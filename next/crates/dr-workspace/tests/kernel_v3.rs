@@ -674,6 +674,24 @@ fn v3_autolinks_follow_the_entrys_own_switch_never_membership_or_residence() {
     // Another entry made under `host` (it starts linked) CAN use the same name
     // because `outsider` does not claim it.
     let same_name = create(&e, &b, &host, "Synthetic Person", "tpl-character");
+    // Made with its switch on, it links the name already written in the
+    // bodies in the background; wait for that, so what the chapter links
+    // below does not depend on when the worker runs.
+    assert!(
+        e.ws()
+            .wait_for_link_backfill(std::time::Duration::from_secs(30))
+    );
+    let links = |e: &Env| -> Vec<String> {
+        let state = e.ws().library().load_copy(&doc.to_string()).unwrap();
+        let p = dr_doc::prose::ProseReader::from_loro(doc.clone(), &state).unwrap();
+        p.view()
+            .paragraphs()
+            .flat_map(|p| p.runs)
+            .flat_map(|r| r.marks.entities)
+            .map(|l| l.target)
+            .collect()
+    };
+    assert!(links(&e).contains(&same_name));
     e.call("entry.trash", json!({"book":b,"id":same_name}));
 
     e.call(
@@ -700,13 +718,10 @@ fn v3_autolinks_follow_the_entrys_own_switch_never_membership_or_residence() {
             json!({"book":b,"owner":chapter,"module":"mod-prose","paragraphs":[{"text":"Synthetic Person FirstAlias"}]}),
         )
         .unwrap();
-    let state = e.ws().library().load_copy(&doc.to_string()).unwrap();
-    let p = dr_doc::prose::ProseReader::from_loro(doc.clone(), &state).unwrap();
+    // The unchanged paragraph keeps the trashed entry's link; none is
+    // `outsider`'s.
     assert!(
-        p.view()
-            .paragraphs()
-            .flat_map(|p| p.runs)
-            .all(|r| r.marks.entities.is_empty()),
+        !links(&e).contains(&outsider),
         "residence alone must not auto-link"
     );
     // Turning its own switch on makes it auto-linked and enforces uniqueness.

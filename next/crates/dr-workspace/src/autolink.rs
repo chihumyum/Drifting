@@ -197,6 +197,16 @@ pub(crate) fn book_cache(slot: &BookSlot) -> SlotLinkCache {
     if let Some((frontiers, names, matcher)) = computed {
         let mut guard = crate::holder::lock(&slot.link_names);
         if guard.0 == epoch {
+            // The same epoch: no write that touches a name was delivered
+            // since this read began (reads run between the holder's writes),
+            // so a table another reader stored meanwhile (the backfill
+            // worker, an editor) has these very names. Keep its `Arc`s, which
+            // callers compare by pointer to skip work, and move it to what
+            // was read; replacing it would make an unchanged table look new.
+            if let Some((cached_at, kept_names, kept_matcher)) = &mut guard.1 {
+                *cached_at = frontiers.clone();
+                return (frontiers, kept_names.clone(), kept_matcher.clone());
+            }
             guard.1 = Some((frontiers.clone(), names.clone(), matcher.clone()));
         }
         (frontiers, names, matcher)
