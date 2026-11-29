@@ -6,8 +6,11 @@
 //! 「自动链接」 from off to on, while the author's setting is on: the
 //! workspace compares each entry's switch before and after every commit
 //! that can change it ([`crate::workspace`]'s store events,
-//! `BookViewV3::auto_link_switches`). An entry made with its switch on, or
-//! brought back from Recently Deleted, is not turned on. The author's
+//! `BookViewV3::auto_link_tracks`). An entry made with its switch on, or
+//! brought back from Recently Deleted, is not turned on; but it, and an
+//! entry already on that is renamed or given an alias, has its names
+//! linked in the bodies only (`Want::prose_entries`, 2026-11-26), never in
+//! the comments or relation descriptions. The author's
 //! setting going on ([`crate::Workspace::set_auto_links`]) asks for every
 //! book of the library and every entry whose switch is on; a book that is
 //! not open waits until it is. Another device's switch comes by sync and
