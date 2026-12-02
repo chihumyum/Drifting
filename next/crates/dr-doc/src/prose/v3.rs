@@ -1,18 +1,18 @@
 //! Version-explicit entity links. The persisted key stays `entity:<target>`;
 //! module, range and unknown metadata belong to its value, never its id.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use dr_model::id::{AssetId, BlockId, EmbedId, EntryId, ModuleId};
 use dr_model::kind::EntityKind;
-use dr_model::prose::PARAGRAPH_END;
+use dr_model::prose::{OBJECT_CHAR, PARAGRAPH_END};
 use dr_model::v3::EntityLinkV3;
 use loro::{LoroText, LoroValue, TextDelta};
 
 use super::{ProseTxn, ProseView};
 use crate::error::{DocError, Result};
-use crate::schema::inline;
+use crate::schema::{block, inline};
 
 fn invalid() -> DocError {
     DocError::NotInProfile("invalid v3 entity link")
@@ -280,6 +280,54 @@ impl ProseView<'_> {
         }
         Ok(runs)
     }
+
+    /// Raw text and every non-block inline mark over `range` of the body, run
+    /// by run (adjacent runs with identical marks coalesced). Unknown inline
+    /// keys and unknown fields inside entity link values are kept verbatim so
+    /// undo/redo of a passage replacement ([`ProseTxn::replace_inline_runs`])
+    /// puts back the exact formatting and links that were there.
+    pub fn inline_runs(&self, range: Range<usize>) -> Result<Vec<InlineRun>> {
+        check_range(self.text, &range)?;
+        let mut runs: Vec<InlineRun> = Vec::new();
+        if range.is_empty() {
+            return Ok(runs);
+        }
+        let delta =
+            self.text
+                .slice_delta(range.start, range.end, loro::cursor::PosType::Unicode)?;
+        for delta in delta {
+            let TextDelta::Insert { insert, attributes } = delta else {
+                continue;
+            };
+            if insert.is_empty() {
+                continue;
+            }
+            let mut marks = BTreeMap::new();
+            if let Some(attrs) = attributes {
+                for (k, v) in attrs {
+                    if !block::is_block_key(&k) && !v.is_null() {
+                        marks.insert(k, v);
+                    }
+                }
+            }
+            match runs.last_mut() {
+                Some(last) if last.marks == marks => last.text.push_str(&insert),
+                _ => runs.push(InlineRun {
+                    text: insert,
+                    marks,
+                }),
+            }
+        }
+        Ok(runs)
+    }
+}
+
+/// One contiguous run of single-paragraph text with its raw inline marks
+/// (all non-block keys as stored in Loro).
+#[derive(Clone, Debug, PartialEq)]
+pub struct InlineRun {
+    pub text: String,
+    pub marks: BTreeMap<String, LoroValue>,
 }
 
 impl ProseTxn<'_> {
@@ -426,6 +474,85 @@ impl ProseTxn<'_> {
             None => self.view.text.unmark(range, &key)?,
         }
         Ok(())
+    }
+
+    /// Replace a single-paragraph `range` with `runs` and their exact raw
+    /// inline marks, clearing any `ExpandType::After` styles inherited from
+    /// before `range.start` so the restored passage carries no stray marks.
+    /// Validated completely before mutating Loro. Returns the new range.
+    pub fn replace_inline_runs(
+        &mut self,
+        range: Range<usize>,
+        runs: &[InlineRun],
+    ) -> Result<Range<usize>> {
+        check_range(self.view.text, &range)?;
+        let existing = self.view.text_in(range.clone())?;
+        if existing.contains(PARAGRAPH_END) || existing.contains(OBJECT_CHAR) {
+            return Err(DocError::NewlineInText);
+        }
+        let mut text = String::new();
+        for run in runs {
+            if run.text.contains(PARAGRAPH_END) || run.text.contains(OBJECT_CHAR) {
+                return Err(DocError::NewlineInText);
+            }
+            for (k, v) in &run.marks {
+                if k.is_empty()
+                    || block::is_block_key(k)
+                    || k == inline::EMBED
+                    || v.is_null()
+                    || (inline::entity_target(k).is_some() && !matches!(v, LoroValue::Map(_)))
+                {
+                    return Err(invalid());
+                }
+            }
+            text.push_str(&run.text);
+        }
+        let at = range.start;
+        if !range.is_empty() {
+            self.delete(range)?;
+        }
+        let new_len = text.chars().count();
+        if new_len > 0 {
+            self.insert_text(at, &text)?;
+            let new_range = at..at + new_len;
+            // Clear any marks Loro inherited via `ExpandType::After` from the
+            // character immediately before `at` before writing the saved marks.
+            let delta = self.view.text.slice_delta(
+                new_range.start,
+                new_range.end,
+                loro::cursor::PosType::Unicode,
+            )?;
+            let mut present: BTreeSet<String> = BTreeSet::new();
+            for item in delta {
+                if let TextDelta::Insert {
+                    attributes: Some(attrs),
+                    ..
+                } = item
+                {
+                    for (k, v) in attrs {
+                        if !block::is_block_key(&k) && !v.is_null() {
+                            present.insert(k);
+                        }
+                    }
+                }
+            }
+            for key in present {
+                self.view.text.unmark(new_range.clone(), &key)?;
+            }
+            let mut pos = at;
+            for run in runs {
+                let rlen = run.text.chars().count();
+                let r = pos..pos + rlen;
+                pos = r.end;
+                if r.is_empty() {
+                    continue;
+                }
+                for (k, v) in &run.marks {
+                    self.view.text.mark(r.clone(), k, v.clone())?;
+                }
+            }
+        }
+        Ok(at..at + new_len)
     }
 }
 

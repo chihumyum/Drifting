@@ -229,8 +229,6 @@ globalSearch.noResults
 globalSearch.stats
 guide.back
 guide.done
-guide.hints.search
-guide.hints.timeline
 guide.next
 guide.skip
 guide.workspace.agent.title

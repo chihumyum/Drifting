@@ -3,15 +3,16 @@
 //! about its models. Chat itself goes through the shared transport with
 //! [`crate::chat`].
 //!
-//! This computer (`localhost`, `127.0.0.0/8`, `::1`) and the local network
-//! (`10/8`, `172.16/12`, `192.168/16`, `*.local`) are accepted over `http`
-//! or `https`. Anywhere else is a service on the internet, accepted over
-//! `https` only (作者 2026-11-23, chihumyum/Drifting#3); plain `http` to it
-//! is refused before any request. An address written without a scheme is
-//! `http` here and `https` on the internet (作者 2026-11-24).
+//! This computer (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`) and the
+//! local network (`10/8`, `172.16/12`, `192.168/16`, `*.local`) — the same
+//! single rule [`dr_platform::proxy::reach`] uses to bypass the system proxy —
+//! are accepted over `http` or `https`. Anywhere else is a service on the
+//! internet, accepted over `https` only (作者 2026-11-23,
+//! chihumyum/Drifting#3); plain `http` to it is refused before any request. An
+//! address written without a scheme is `http` here and `https` on the internet
+//! (作者 2026-11-24).
 
 use std::collections::{HashMap, HashSet};
-use std::net::{Ipv4Addr, Ipv6Addr};
 use std::time::Duration;
 
 use reqwest::Url;
@@ -104,7 +105,14 @@ impl LocalAddress {
         url.set_path(&path);
         let base_url = url.as_str().trim_end_matches('/').to_owned();
         let host = match reach {
-            Reach::ThisComputer => "localhost".to_owned(),
+            Reach::ThisComputer => {
+                let raw_host = url.host_str().unwrap_or_default().trim_end_matches('.');
+                if raw_host.to_ascii_lowercase().ends_with(".localhost") {
+                    raw_host.to_owned()
+                } else {
+                    "localhost".to_owned()
+                }
+            }
             Reach::LocalNetwork | Reach::Internet => url.host_str().unwrap_or_default().to_owned(),
         };
         let display = match url.port() {
@@ -132,48 +140,18 @@ pub fn on_the_internet(raw: &str) -> bool {
     }
 }
 
-/// Where a URL's host is. `None` only without a host. This computer and the
-/// local network are the same set `dr_platform::proxy` sends directly (no
-/// proxy); everything else is the internet.
+/// Where a URL's host is. `None` only without a host. Delegates to
+/// [`dr_platform::proxy::reach`] so custom-service validation and proxy
+/// direct-connect use one single definition of this computer and the local
+/// network (`localhost`, `*.localhost`, `127.0.0.0/8`, `::1`, `10/8`,
+/// `172.16/12`, `192.168/16`, `*.local`).
 fn reach(url: &Url) -> Option<Reach> {
     let host = url.host_str()?;
-    if let Some(v6) = host.strip_prefix('[').and_then(|h| h.strip_suffix(']')) {
-        return Some(if v6.parse::<Ipv6Addr>().is_ok_and(|ip| ip.is_loopback()) {
-            Reach::ThisComputer
-        } else {
-            Reach::Internet
-        });
-    }
-    if let Ok(ip) = host.parse::<Ipv4Addr>() {
-        return Some(ipv4_reach(ip));
-    }
-    let domain = host.trim_end_matches('.').to_ascii_lowercase();
-    Some(if domain == "localhost" {
-        Reach::ThisComputer
-    } else if domain.len() > ".local".len()
-        && domain.ends_with(".local")
-        && !domain.starts_with('.')
-    {
-        Reach::LocalNetwork
-    } else {
-        Reach::Internet
+    Some(match dr_platform::proxy::reach(host) {
+        Some(dr_platform::proxy::Reach::ThisComputer) => Reach::ThisComputer,
+        Some(dr_platform::proxy::Reach::LocalNetwork) => Reach::LocalNetwork,
+        None => Reach::Internet,
     })
-}
-
-fn ipv4_reach(ip: Ipv4Addr) -> Reach {
-    if ip.is_loopback() {
-        Reach::ThisComputer
-    } else if private(ip) {
-        Reach::LocalNetwork
-    } else {
-        Reach::Internet
-    }
-}
-
-/// Exactly 10/8, 172.16/12 and 192.168/16.
-fn private(ip: Ipv4Addr) -> bool {
-    let [a, b, ..] = ip.octets();
-    a == 10 || (a == 172 && (16..=31).contains(&b)) || (a == 192 && b == 168)
 }
 
 /// The transport's check for a frozen route: the same rule as the settings
@@ -686,6 +664,18 @@ mod tests {
                 Reach::ThisComputer,
             ),
             (
+                "ollama.localhost:11434/v1",
+                "http://ollama.localhost:11434",
+                "ollama.localhost:11434",
+                Reach::ThisComputer,
+            ),
+            (
+                "http://API.LOCALHOST.:8080",
+                "http://api.localhost.:8080",
+                "api.localhost:8080",
+                Reach::ThisComputer,
+            ),
+            (
                 "gpu-box.local:11434/v1",
                 "http://gpu-box.local:11434",
                 "gpu-box.local:11434",
@@ -723,6 +713,7 @@ mod tests {
             "http://[::ffff:192.168.1.20]:11434",
             "http://local",
             "http://.local",
+            "http://.localhost",
             "http://intranet",
         ] {
             assert_eq!(

@@ -386,8 +386,10 @@ fn serving_the_0_1_connections_changes_only_mcp_state() {
             paths = paths.with_loopback();
         }
         let folders = dr_mcp::v1::folders(&dirs.data, &paths.directory);
+        let legacy_scope = dr_mcp::v1::load_or_pin_legacy(&dirs.data, &paths.directory);
         assert_eq!(folders.len(), 1, "{layout:?}: {folders:?}");
         assert_eq!(folders[0].directory, account.join("mcp"));
+        assert!(legacy_scope.is_some(), "{layout:?}");
         // The account's library here is the one its 0.1 folder reaches.
         let open = dr_account::LibraryRegistry::load_or_init(&dirs.own)
             .unwrap()
@@ -401,14 +403,33 @@ fn serving_the_0_1_connections_changes_only_mcp_state() {
             .unwrap();
         reactor.block_on(async {
             let host = dr_mcp::host::Host::new(tokio::runtime::Handle::current());
-            let own = dr_mcp::inbound::serve(paths.clone(), host).await.unwrap();
+            let legacy_host = dr_mcp::host::Host::new(tokio::runtime::Handle::current());
+            let scoped = legacy_scope.map(|scope| {
+                (
+                    scope.owner,
+                    dr_mcp::inbound::ScopedHost {
+                        grants: scope.grants,
+                        host: legacy_host.clone(),
+                    },
+                )
+            });
+            let (legacy_owner, scoped) = match scoped {
+                Some((owner, scoped)) => (Some(owner), Some(scoped)),
+                None => (None, None),
+            };
+            let own = dr_mcp::inbound::serve_scoped(paths.clone(), host, scoped)
+                .await
+                .unwrap();
             assert!(own.warnings.is_empty(), "{layout:?}: {:?}", own.warnings);
-            let served = dr_mcp::v1::Connections::serve(
+            let mut served = dr_mcp::v1::Connections::serve(
                 folders,
                 &paths,
                 &tokio::runtime::Handle::current(),
                 Box::pin(async {}),
             );
+            if let Some(owner) = legacy_owner {
+                served = served.with_legacy(owner, legacy_host);
+            }
             for opened in served.opened().await {
                 assert!(opened.unwrap().warnings.is_empty(), "{layout:?}");
             }
@@ -424,6 +445,8 @@ fn serving_the_0_1_connections_changes_only_mcp_state() {
             changed.iter().all(|change| is_mcp_state(change)),
             "{layout:?}: {changed:?}"
         );
+        let pin = format!("added mcp/{}", dr_mcp::v1::LEGACY_OWNERS_FILE);
+        assert!(changed.contains(&pin), "{layout:?}: {changed:?}");
         if windows {
             for connection in &made {
                 let file = connection.file.strip_prefix(&dirs.data).unwrap();
@@ -431,8 +454,16 @@ fn serving_the_0_1_connections_changes_only_mcp_state() {
                 assert!(changed.contains(&name), "{layout:?}: {changed:?}");
             }
         } else {
-            assert_eq!(changed, Vec::<String>::new(), "{layout:?}");
+            assert_eq!(changed, vec![pin], "{layout:?}");
         }
+        // Second startup reads the existing pin file without adding or mutating anything.
+        let before_second = snapshot(&dirs.data);
+        assert!(dr_mcp::v1::load_or_pin_legacy(&dirs.data, &paths.directory).is_some());
+        assert_eq!(
+            changes(&before_second, &snapshot(&dirs.data)),
+            Vec::<String>::new(),
+            "{layout:?}"
+        );
         let after: Vec<_> = made.iter().map(|c| v1_mcp::launch(&home, c)).collect();
         assert_eq!(after, launches, "{layout:?}");
     }

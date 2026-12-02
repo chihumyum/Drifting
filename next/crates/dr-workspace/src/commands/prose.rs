@@ -3,6 +3,8 @@
 //! back what a change of links found there). Editing proper is the editor's
 //! (F4); the Agent's projection of prose into editable text is M29.
 
+use std::collections::BTreeMap;
+
 use dr_model::DocId;
 use dr_model::kind::{EntityKind, ListKind};
 use dr_model::v3::EntityLinkV3;
@@ -18,6 +20,7 @@ use crate::registry::Registry;
 pub(crate) fn register(r: &mut Registry) {
     r.add::<ProseRead>()
         .add::<ProseReplace>()
+        .add::<ProseRestoreSpan>()
         .add::<ProseRestore>()
         .add::<ProseLink>()
         .add::<ProseUnlink>()
@@ -244,7 +247,7 @@ op! {
         let slot = cx.prose(&doc)?;
         cx.summarize(format!("{} → {}", input.find, input.replace));
         let (find, replace, block) = (input.find.clone(), input.replace.clone(), input.block_id.clone());
-        let (at, bid, linked, changed) = cx.write_prose(&slot, move |txn| {
+        let (at, bid, linked, undo_span) = cx.write_prose(&slot, move |txn| {
             // Validate on the state the edit applies to, before writing.
             let view = txn.view();
             let mut hits = Vec::new();
@@ -260,32 +263,235 @@ op! {
                 1 => hits.remove(0),
                 n => return Err(WsError::Ambiguous(format!("{find:?} occurs {n} times"))),
             };
-            if find == replace { return Ok((at, bid, 0, false)); }
+            if find == replace { return Ok((at, bid, 0, None)); }
             let len = find.chars().count();
+            let before = txn.view().inline_runs(at..at + len)?;
             txn.delete(at..at + len)?;
             txn.insert_text(at, &replace)?;
+            let replace_len = replace.chars().count();
             // Links on names inside the new text, in this commit: the
-            // inverse deletes the text and its links with it.
+            // inverse (`prose.restore_span`) puts back the original runs
+            // (styles and links included) and removes the replacement.
             let linked = match &names {
-                Some(n) => crate::autolink::link_written_v3(txn, n, at..at + replace.chars().count())?,
+                Some(n) => crate::autolink::link_written_v3(txn, n, at..at + replace_len)?,
                 None => 0,
             };
-            Ok((at, bid, linked, true))
+            let span = if replace_len > 0 {
+                let after = txn.view().inline_runs(at..at + replace_len)?;
+                let anchor = txn.view().anchor(at..at + replace_len);
+                Some((anchor, after, before))
+            } else {
+                Some((None, Vec::new(), before))
+            };
+            Ok((at, bid, linked, span))
         })?;
-        if !changed {
+        let Some((anchor, after, before)) = undo_span else {
             cx.undo_nothing();
             return Ok(Replaced { at, block_id: bid.map(|b| b.to_string()), linked });
-        }
+        };
         cx.effect(EffectAction::Updated, "prose", input.doc.as_str(), None);
-        if input.replace.is_empty() {
-            cx.irreversible();
-        } else {
-            cx.undo_with(Invocation::new("prose.replace", ProseReplaceIn {
-                doc: input.doc.clone(), find: input.replace.clone(), replace: input.find.clone(),
-                block_id: bid.as_ref().map(|b| b.to_string()),
+        if let (Some(anchor), Some(expected), Some(runs)) =
+            (anchor, encode_runs(&after), encode_runs(&before))
+        {
+            cx.undo_with(Invocation::new("prose.restore_span", ProseRestoreSpanIn {
+                doc: input.doc.clone(),
+                anchor: crate::dto::AnchorBytes::from(&anchor.encode()),
+                expected,
+                runs,
             }));
+        } else {
+            cx.irreversible();
         }
         Ok(Replaced { at, block_id: bid.map(|b| b.to_string()), linked })
+    }
+}
+
+/// One run of single-paragraph prose with its raw inline marks, as carried by
+/// [`ProseRestoreSpanIn`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct ProseRun {
+    pub text: String,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub marks: BTreeMap<String, Value>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct ProseRestoreSpanIn {
+    pub doc: String,
+    /// The replaced span as an anchor (two cursors), so edits elsewhere do
+    /// not shift it.
+    pub anchor: crate::dto::AnchorBytes,
+    /// The runs as the recorded write left them (text and raw inline marks).
+    pub expected: Vec<ProseRun>,
+    /// The runs to put back (text and raw inline marks).
+    pub runs: Vec<ProseRun>,
+}
+
+fn encode_runs(runs: &[dr_doc::prose::InlineRun]) -> Option<Vec<ProseRun>> {
+    if runs.iter().all(|r| r.text.is_empty()) {
+        return None;
+    }
+    let mut out = Vec::with_capacity(runs.len());
+    for r in runs {
+        if r.text.is_empty() {
+            continue;
+        }
+        let mut marks = BTreeMap::new();
+        for (k, v) in &r.marks {
+            let json = Value::from(v.clone());
+            if loro::LoroValue::from(json.clone()) != *v {
+                return None;
+            }
+            marks.insert(k.clone(), json);
+        }
+        out.push(ProseRun {
+            text: r.text.clone(),
+            marks,
+        });
+    }
+    if out.is_empty() { None } else { Some(out) }
+}
+
+fn decode_runs(runs: &[ProseRun]) -> Result<Vec<dr_doc::prose::InlineRun>> {
+    let mut out: Vec<dr_doc::prose::InlineRun> = Vec::new();
+    for r in runs {
+        if r.text.contains('\n') || r.text.contains('\u{FFFC}') {
+            return Err(WsError::invalid("restored runs stay inside one paragraph"));
+        }
+        if r.text.is_empty() {
+            continue;
+        }
+        let mut marks = BTreeMap::new();
+        for (k, json) in &r.marks {
+            if k.is_empty()
+                || dr_doc::schema::block::is_block_key(k)
+                || k == dr_doc::schema::inline::EMBED
+            {
+                return Err(WsError::invalid(format!("invalid inline mark key {k:?}")));
+            }
+            if json.is_null() {
+                return Err(WsError::invalid(format!("mark {k:?} cannot be null")));
+            }
+            if dr_doc::schema::inline::entity_target(k).is_some() && !json.is_object() {
+                return Err(WsError::invalid(format!(
+                    "entity link mark {k:?} must be an object"
+                )));
+            }
+            let value = loro::LoroValue::from(json.clone());
+            if Value::from(value.clone()) != *json {
+                return Err(WsError::invalid(format!(
+                    "mark {k:?} cannot be put back exactly"
+                )));
+            }
+            marks.insert(k.clone(), value);
+        }
+        match out.last_mut() {
+            Some(last) if last.marks == marks => last.text.push_str(&r.text),
+            _ => out.push(dr_doc::prose::InlineRun {
+                text: r.text.clone(),
+                marks,
+            }),
+        }
+    }
+    if out.is_empty() {
+        return Err(WsError::invalid("restored runs are empty"));
+    }
+    Ok(out)
+}
+
+op! {
+    ProseRestoreSpan = "prose.restore_span", Write, Book,
+    "Undo or redo a passage replacement (`prose.replace`): on an anchored span put back `runs` (text, inline styles and links) while the span still reads `expected` (already reading `runs` is left alone). Any other edit inside the span refuses the call before anything is written.",
+    fn(cx, input: ProseRestoreSpanIn) -> Done {
+        let doc = doc_id(&input.doc)?;
+        let anchor = super::comment_shared::decode_anchor(&input.anchor)?;
+        let expected = decode_runs(&input.expected)?;
+        let restore = decode_runs(&input.runs)?;
+        let lib = cx.workspace().library();
+        let info = lib
+            .doc_info(&doc.to_string())?
+            .ok_or_else(|| WsError::not_found("document", doc.to_string()))?;
+        if let Some(b) = info.book_id {
+            let slot = cx.book_v3(&b)?;
+            let view = slot.reader_v3.view();
+            for run in &restore {
+                for (k, v) in &run.marks {
+                    let Some(target) = dr_doc::schema::inline::entity_target(k) else {
+                        continue;
+                    };
+                    let Some(kind) = value_kind(v) else {
+                        continue;
+                    };
+                    let stored = match kind {
+                        EntityKind::Entry => dr_model::id::EntryId::parse(target)
+                            .is_ok_and(|id| view.entry_raw(&id).is_some()),
+                        EntityKind::Asset => dr_model::id::AssetId::parse(target)
+                            .is_ok_and(|id| view.asset_raw(&id).is_some()),
+                        _ => false,
+                    };
+                    if !stored {
+                        return Err(WsError::not_found("link target", target));
+                    }
+                }
+            }
+        }
+        let slot = cx.prose(&doc)?;
+        {
+            let document = slot.handle.doc().with_doc(Clone::clone);
+            let vv = document.oplog_vv();
+            super::comment_shared::anchor_known_in(&vv, &doc, &anchor)?;
+        }
+        let doc_for_write = doc.clone();
+        let written = cx.write_prose_raw(&slot, move |d| {
+            let b = dr_doc::prose::BorrowedProse::new(d, &doc_for_write)?;
+            let mut txn = b.txn();
+            let resolved = txn
+                .view()
+                .resolve(&anchor)
+                .filter(|r| !r.collapsed)
+                .ok_or_else(|| {
+                    WsError::Conflict(
+                        "the replaced passage changed after the recorded write".into(),
+                    )
+                })?;
+            let current = txn.view().inline_runs(resolved.range.clone())?;
+            if current == restore {
+                return Ok(None);
+            }
+            if current != expected {
+                return Err(WsError::Conflict(
+                    "the replaced passage changed after the recorded write".into(),
+                ));
+            }
+            let new_range = txn.replace_inline_runs(resolved.range, &restore)?;
+            let written_runs = txn.view().inline_runs(new_range.clone())?;
+            let new_anchor = txn.view().anchor(new_range).ok_or_else(|| {
+                WsError::Internal("a restored passage has no anchor".into())
+            })?;
+            Ok(Some((new_anchor, written_runs, current)))
+        })?;
+        match written {
+            Some((new_anchor, written_runs, previous_runs)) => {
+                cx.effect(EffectAction::Updated, "prose", input.doc.as_str(), None);
+                if let (Some(expected_json), Some(runs_json)) =
+                    (encode_runs(&written_runs), encode_runs(&previous_runs))
+                {
+                    cx.undo_with(Invocation::new(
+                        "prose.restore_span",
+                        ProseRestoreSpanIn {
+                            doc: input.doc.clone(),
+                            anchor: crate::dto::AnchorBytes::from(&new_anchor.encode()),
+                            expected: expected_json,
+                            runs: runs_json,
+                        },
+                    ));
+                } else {
+                    cx.irreversible();
+                }
+            }
+            None => cx.undo_nothing(),
+        }
+        Ok(Done { id: input.doc })
     }
 }
 

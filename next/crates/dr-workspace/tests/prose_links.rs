@@ -549,3 +549,130 @@ fn restore_links_refuses_what_it_cannot_put_back() {
     e.ws().undo(&Actor::User).unwrap().unwrap();
     assert_eq!(stored(&e, &doc), before);
 }
+
+/// `prose.replace` undo (`prose.restore_span`) puts back the original text
+/// together with all inline styles and entity links (manual or automatic),
+/// removes autolinks added on the replacement, and redoes cleanly.
+#[test]
+fn prose_replace_undo_restores_styles_and_links_verbatim() {
+    use dr_model::prose::InlineStyle;
+
+    let e = env();
+    let b = e.book();
+    let anna = character(&e, &b, "安娜");
+    let lin = character(&e, &b, "林凯");
+    let doc = chapter(&e, &b, "一", "序安娜读信尾。");
+
+    // Bold surrounding prefix "序" (tests ExpandType::After isolation),
+    // italic + highlight + manual link on "安娜", bold + URL link on "读信".
+    e.ws()
+        .prose_session(&doc)
+        .unwrap()
+        .edit({
+            let anna = anna.clone();
+            move |t| {
+                t.set_style(0..1, &InlineStyle::Bold)?;
+                t.set_style(1..3, &InlineStyle::Italic)?;
+                t.set_style(1..3, &InlineStyle::Highlight("amber".into()))?;
+                t.link_entity_v3(
+                    1..3,
+                    &EntityLinkV3 {
+                        kind: EntityKind::Entry,
+                        target: anna,
+                        module: None,
+                        block: None,
+                        end_block: None,
+                        manual: true,
+                    },
+                )?;
+                t.set_style(3..5, &InlineStyle::Bold)?;
+                t.set_style(3..5, &InlineStyle::Link("https://example.com".into()))?;
+                Ok(())
+            }
+        })
+        .unwrap();
+
+    let before_runs = e
+        .ws()
+        .prose_session(&doc)
+        .unwrap()
+        .reader()
+        .view()
+        .inline_runs(0..6)
+        .unwrap();
+    let before = stored(&e, &doc);
+
+    // Agent replaces "安娜读信" with "林凯写诗" (which auto-links 林凯).
+    let out = by_agent(
+        &e,
+        "prose.replace",
+        json!({"doc": doc, "find": "安娜读信", "replace": "林凯写诗"}),
+    );
+    assert_eq!(out["undo"][0]["command"], "prose.restore_span");
+    assert_eq!(
+        links(&e, &doc),
+        [("林凯".into(), lin.clone(), false)],
+        "replacement gets an automatic link to 林凯"
+    );
+    let after = stored(&e, &doc);
+
+    // Undo restores exact original text, bold, italic, highlight, URL link,
+    // manual entity link, and removes the automatic link on 林凯.
+    e.ws().undo(&agent()).unwrap().unwrap();
+    assert_eq!(stored(&e, &doc), before);
+    let restored_runs = e
+        .ws()
+        .prose_session(&doc)
+        .unwrap()
+        .reader()
+        .view()
+        .inline_runs(0..6)
+        .unwrap();
+    assert_eq!(restored_runs, before_runs);
+
+    // Redo puts the replacement and its automatic link back.
+    e.ws().redo(&agent()).unwrap().unwrap();
+    assert_eq!(stored(&e, &doc), after);
+
+    // Typing inside the replaced passage refuses undo with Conflict.
+    e.ws()
+        .prose_session(&doc)
+        .unwrap()
+        .edit(|t| t.insert_text(2, "小"))
+        .unwrap();
+    assert!(matches!(
+        e.ws().undo(&agent()),
+        Err(dr_workspace::WsError::Conflict(_))
+    ));
+}
+
+#[test]
+fn prose_replace_undo_works_when_replacement_repeats_in_paragraph_and_retires_if_target_purged() {
+    let e = env();
+    let b = e.book();
+    let anna = character(&e, &b, "安娜");
+    let doc = chapter(&e, &b, "一", "安娜看他，他笑了。");
+    pick(&e, &doc, 0..2, &anna, None);
+    let before = stored(&e, &doc);
+
+    // Replacing "安娜" with "他" creates a duplicate "他" in the same paragraph;
+    // anchored undo still locates the exact replaced span.
+    let replaced = by_agent(
+        &e,
+        "prose.replace",
+        json!({"doc": doc, "find": "安娜", "replace": "他"}),
+    );
+    let seq = replaced["journal"].as_i64().unwrap();
+    e.ws().undo(&agent()).unwrap().unwrap();
+    assert_eq!(stored(&e, &doc), before);
+
+    // Redo, then purge 安娜: undoing this replace step (which would restore a
+    // link to a purged entry) retires the step cleanly (`NotFound`) without
+    // modifying the passage or skipping into earlier steps when scoped by seq.
+    e.ws().redo(&agent()).unwrap().unwrap();
+    let after = stored(&e, &doc);
+    e.call("entry.trash", json!({"book": b, "id": anna}));
+    e.call("entry.purge", json!({"book": b, "id": anna}));
+    assert!(e.ws().undo_in(&agent(), &b, Some(seq)).unwrap().is_none());
+    assert_eq!(stored(&e, &doc), after);
+}

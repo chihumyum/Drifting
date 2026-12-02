@@ -179,13 +179,25 @@ async fn a_client_configured_by_0_1_reads_its_owners_book_through_the_updated_ex
     )
     .with_socket_root(short);
     let host = Host::new(Handle::current());
-    let own = inbound::serve(paths.clone(), host.clone()).await.unwrap();
+    let legacy_scope = v1::load_or_pin_legacy(&base, &paths.directory).unwrap();
+    let legacy_host = Host::new(Handle::current());
+    let own = inbound::serve_scoped(
+        paths.clone(),
+        host.clone(),
+        Some(inbound::ScopedHost {
+            grants: legacy_scope.grants.clone(),
+            host: legacy_host.clone(),
+        }),
+    )
+    .await
+    .unwrap();
     let served = Connections::serve(
         v1::folders(&base, &paths.directory),
         &paths,
         &Handle::current(),
         async {}.boxed(),
-    );
+    )
+    .with_legacy(legacy_scope.owner, legacy_host);
     for opened in served.opened().await {
         opened.unwrap();
     }
@@ -196,8 +208,8 @@ async fn a_client_configured_by_0_1_reads_its_owners_book_through_the_updated_ex
 
     for (owner, reads, refused) in [
         (Owner::Account(A.into()), "legacy", "local"),
-        (Owner::Local, "local", "account"),
-        (Owner::Account(B.into()), "account", "local"),
+        (Owner::Local, "local", "legacy"),
+        (Owner::Account(B.into()), "account", "legacy"),
     ] {
         host.replace(Some(book.clone()), Some(backend.clone()));
         served.attach(Some(&owner), Some(book.clone()), Some(backend.clone()));

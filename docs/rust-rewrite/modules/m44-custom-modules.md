@@ -596,7 +596,7 @@ Bench::undo_top() -> Option<&ModuleValue>;                        // ⌘Z 下一
 ### 待协调
 
 - 悬停卡要和原型一模一样的整块缩放，得在 `dr-view-module-look` 的画法里加一个缩放系数（让它自己定死的记号、点、轴线也跟着缩）；那是 CR 那一路的 crate，这一路没动。
-- 测试窗口里关掉工作台的药丸以后，它的 `Bench` 没有释放（`bench_of` 等了 10 秒还拿得到），没查清是谁还拿着它（CM3 起就这样，不是这一路加的）。后果：药丸关了以后 Agent 改的，那个还活着的工作台照「开着时改的」接到撤销串上，再打开时用的还是它，作者看到的结果一样；另外每开关过一个模块的工作台，就留着一个听书库事件的监听。
+- ~~测试窗口里关掉工作台的药丸以后，它的 `Bench` 没有释放~~：**2026-12-02 已修**。根因是 `dr-shell/src/workspace/mod.rs` 里 6 处清理 `self.editors` 的路径（恢复布局、载入书、换库、回书架、释放书库等）未同步清理 `self.page_panels` 与 `self.page_tabs`，导致已关闭或离开书的页面实体仍被工作区哈希表强引用；另在 `dr-view-module-bench/src/state.rs` 的 `bench_for` 中顺带清理已失效的 `WeakEntity`。回归：`dr-view-module-bench/tests/bench.rs` 的 `closing_the_pill_and_leaving_the_book_drop_the_workbench_entity`（在 `GPUI_LEAK_DETECTION=1` 下通过）。
 - GPUI v1.29.3 照旧：最后一次输入是键盘时，拖进窗口的文件被忽略（`div.rs` 的 drop 监听用 `hitbox.is_hovered`，键盘模式下恒为否；`FileDrop` 事件不把输入方式改回鼠标）。稿纸也一样，要动一下鼠标再拖。没改 GPUI。
 
 ### 代码位置

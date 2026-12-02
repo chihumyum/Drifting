@@ -23,6 +23,7 @@ use crate::schema::{self, GENESIS_VERSION, SCHEMA_VERSION};
 pub use embed::{EmbedKind, EmbedView, FileEmbedLook, TableLine, TableWriter};
 pub use event::{ProseEvent, TextChange, Trigger};
 pub use txn::{ProseTxn, StyleKey};
+pub use v3::InlineRun;
 pub use view::{BlockRef, Paragraph, Paragraphs, ProseView, Run};
 
 /// The deterministic genesis change of a prose document: `meta` plus one

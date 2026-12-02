@@ -18,9 +18,9 @@
 use std::{cell::Cell, rc::Rc};
 
 use gpui::{
-    App, ElementId, Global, IntoElement, ParentElement as _, RenderOnce, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, prelude::FluentBuilder as _,
-    px,
+    App, ElementId, Global, InteractiveElement as _, IntoElement, ParentElement as _, RenderOnce,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -165,6 +165,7 @@ impl RenderOnce for ColorSwatch {
             disabled: self.disabled,
             ..Mode::default()
         };
+        let selector = self.id.clone();
         let on_pick = self.on_pick.clone();
         let swatch = glass::glass_box(
             self.id.clone(),
@@ -175,6 +176,7 @@ impl RenderOnce for ColorSwatch {
             window,
             cx,
         )
+        .debug_selector(move || selector.to_string())
         .flex_none()
         .size(px(SWATCH))
         .rounded(px(SWATCH / 2.0))

@@ -520,8 +520,8 @@
       "diagnosticsCopyFailed": "Não foi possível escrever na área de transferência. A permissão pode estar indisponível.",
       "fullPolicy": "Ver política de privacidade completa",
       "lastUpdated": "Última atualização: 2026-10-31",
-      "noteHosted": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais) ou criar um link (a parte compartilhada). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados abaixo, chegam ao mantenedor; os diagnósticos não contêm texto do manuscrito. Solicitações de IA e transcrição vão diretamente ao provedor escolhido, sem passar pelo Drifting, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede.",
-      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. IA e transcrição vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
+      "noteHosted": "Seu trabalho é salvo primeiro neste dispositivo. Só chega ao servidor Drifting ao conectar Hosted (projetos e recursos originais) ou criar um link (a parte compartilhada). Com a sincronização, preferências de aparência, tipografia e atalhos acompanham sua conta. Feedback enviado e diagnósticos de falha, se ativados abaixo, chegam ao mantenedor; os diagnósticos não contêm texto do manuscrito. Solicitações de IA vão diretamente ao provedor escolhido, sem passar pelo Drifting, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede.",
+      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
     },
     "about": {
       "kicker": "SOBRE",

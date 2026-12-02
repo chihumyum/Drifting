@@ -417,10 +417,6 @@
   "guide": {
     "back": "Retour",
     "done": "Terminé",
-    "hints": {
-      "search": "Tout rechercher",
-      "timeline": "Chronologie"
-    },
     "next": "Suivant",
     "skip": "Passer la visite",
     "workspace": {
@@ -1703,7 +1699,7 @@
       "diagnosticsCopyFailed": "Impossible d’écrire dans le presse-papiers. L’autorisation est peut-être indisponible.",
       "diagnosticsDesc": "Copie la version, plateforme, disponibilité des fonctions, compteurs et catégories d’erreur de synchronisation, et état des mises à jour. Sans manuscrit, identifiants secrets, identifiant de projet ni chemin absolu. Jamais téléversé automatiquement.",
       "fullPolicy": "Voir la politique de confidentialité complète",
-      "noteLocal": "Cette version ne contacte jamais un serveur Drifting ; vos écrits restent sur l’appareil. L’IA et la transcription vont directement au fournisseur choisi, selon ses conditions de données et d’entraînement. Les extensions MCP distantes ajoutées utilisent aussi le réseau."
+      "noteLocal": "Cette version ne contacte jamais un serveur Drifting ; vos écrits restent sur l’appareil. Les requêtes IA vont directement au fournisseur choisi, selon ses conditions de données et d’entraînement. Les extensions MCP distantes ajoutées utilisent aussi le réseau."
     },
     "rail": {
       "about_app": "À propos de Drifting",

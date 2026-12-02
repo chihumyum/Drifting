@@ -190,6 +190,8 @@ fn running(r: &Running, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
         .width(WIDTH)
         .body(
             div()
+                .w_full()
+                .min_w_0()
                 .flex()
                 .flex_row()
                 .items_baseline()
@@ -202,7 +204,7 @@ fn running(r: &Running, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
                         .text_color(theme.palette.ink(1).solid())
                         .child(what),
                 )
-                .children(count.map(|c| index(c, window, cx))),
+                .children(count.map(|c| index(c, window, cx).flex_none().whitespace_nowrap())),
         )
         .body(Bar::new(share))
         .status(
@@ -233,6 +235,8 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
     let now = now_ms();
     let mut rows = div()
         .id("legacy-import-found")
+        .w_full()
+        .min_w_0()
         .max_h(px(LIST_MAX_H))
         .overflow_y_scroll()
         .flex()
@@ -259,6 +263,8 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
                 .id(("legacy-import-library", i))
                 .role(gpui::Role::Button)
                 .aria_label(name)
+                .w_full()
+                .min_w_0()
                 .flex()
                 .flex_row()
                 .items_baseline()
@@ -270,13 +276,20 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |import, cx| import.pick(i, window, cx))
                 })
-                .child(div().text_color(p.ink(1).solid()).child(kind))
-                .child(div().flex_1().min_w_0().truncate().child(index(
-                    library.folder.clone(),
-                    window,
-                    cx,
-                )))
-                .children(when.map(|w| index(w, window, cx))),
+                .child(
+                    div()
+                        .flex_none()
+                        .whitespace_nowrap()
+                        .text_color(p.ink(1).solid())
+                        .child(kind),
+                )
+                .child(
+                    index(library.folder.clone(), window, cx)
+                        .flex_1()
+                        .min_w_0()
+                        .truncate(),
+                )
+                .children(when.map(|w| index(w, window, cx).flex_none().whitespace_nowrap())),
         );
     }
     let close = closer(cx);
@@ -368,17 +381,28 @@ fn blocked(b: &Blocked, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
         .border_color(p.hairline());
     for (book, name) in books {
         let rows = by_book.get(book).map(Vec::as_slice).unwrap_or_default();
-        let mut group = div().flex().flex_col().gap(px(2.0)).child(
-            div()
-                .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
-                .weight(weight::SEMIBOLD)
-                .text_color(p.ink(1).solid())
-                .child(name_or_untitled(name.unwrap_or(""), cx)),
-        );
+        let mut group = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(2.0))
+            .child(
+                div()
+                    .w_full()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Ui)
+                    .type_px(s.secondary, s.line_body)
+                    .weight(weight::SEMIBOLD)
+                    .text_color(p.ink(1).solid())
+                    .child(name_or_untitled(name.unwrap_or(""), cx)),
+            );
         for body in rows {
             group = group.child(
                 div()
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_baseline()
@@ -528,20 +552,29 @@ fn differences(d: &Done, window: &Window, cx: &App) -> AnyElement {
         .enumerate()
     {
         let name = name_or_untitled(&book.name, cx);
-        let mut group = div().flex().flex_col().gap(px(4.0)).child(
-            div()
-                .id(SharedString::from(format!(
-                    "legacy-import-differences-book-{i}"
-                )))
-                .debug_selector(move || format!("legacy-import-differences-book-{i}"))
-                .role(gpui::Role::Label)
-                .aria_label(name.clone())
-                .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
-                .weight(weight::SEMIBOLD)
-                .text_color(p.ink(1).solid())
-                .child(name),
-        );
+        let mut group = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .id(SharedString::from(format!(
+                        "legacy-import-differences-book-{i}"
+                    )))
+                    .debug_selector(move || format!("legacy-import-differences-book-{i}"))
+                    .role(gpui::Role::Label)
+                    .aria_label(name.clone())
+                    .w_full()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Ui)
+                    .type_px(s.secondary, s.line_body)
+                    .weight(weight::SEMIBOLD)
+                    .text_color(p.ink(1).solid())
+                    .child(name),
+            );
         let mut materials_heading = false;
         for (j, line) in book.differences.iter().enumerate() {
             if line.block == Block::Materials && !materials_heading {
@@ -623,6 +656,8 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
     );
     let mut rows = div()
         .id("legacy-import-books")
+        .w_full()
+        .min_w_0()
         .max_h(px(LIST_MAX_H))
         .overflow_y_scroll()
         .flex()
@@ -657,6 +692,8 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
         });
         rows = rows.child(
             div()
+                .w_full()
+                .min_w_0()
                 .flex()
                 .flex_row()
                 .items_baseline()
@@ -669,8 +706,8 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
                         .text_color(p.ink(1).solid())
                         .child(name_or_untitled(&book.name, cx)),
                 )
-                .children(words.map(|w| index(w, window, cx)))
-                .child(status),
+                .children(words.map(|w| index(w, window, cx).flex_none().whitespace_nowrap()))
+                .child(div().flex_none().whitespace_nowrap().child(status)),
         );
     }
     let close = closer(cx);

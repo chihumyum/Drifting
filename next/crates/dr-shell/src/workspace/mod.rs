@@ -798,6 +798,8 @@ impl Workspace {
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
         self.editors.clear();
+        self.page_panels.clear();
+        self.page_tabs.clear();
         self.v3_sidebar = None;
         self.v3_sidebar_secondary = None;
         self.focused_editor = None;
@@ -897,7 +899,10 @@ impl Workspace {
                     }
                     for target in &gone {
                         self.nav.forget(target);
-                        self.editors.remove(&target.key());
+                        let key = target.key();
+                        self.editors.remove(&key);
+                        self.page_panels.remove(&key);
+                        self.page_tabs.remove(&key);
                     }
                     let id = book.id.clone();
                     if !same_revision {
@@ -1034,6 +1039,8 @@ impl Workspace {
         }
         if book_purged {
             self.editors.clear();
+            self.page_panels.clear();
+            self.page_tabs.clear();
             self.release_words(cx);
             self.focused_editor = None;
             self.book_id.clear();
@@ -1053,7 +1060,10 @@ impl Workspace {
             let prev_editors = self.editors.len();
             for target in &gone {
                 self.nav.forget(target);
-                self.editors.remove(&target.key());
+                let key = target.key();
+                self.editors.remove(&key);
+                self.page_panels.remove(&key);
+                self.page_tabs.remove(&key);
             }
             self.changed(cx);
             if self.editors.len() < prev_editors {
@@ -1230,6 +1240,8 @@ impl Workspace {
         }
         self.store_layout(cx);
         self.editors.clear();
+        self.page_panels.clear();
+        self.page_tabs.clear();
         self.release_words(cx);
         self.focused_editor = None;
         self.set_immersive(false, cx);
@@ -1366,6 +1378,8 @@ impl Workspace {
         self.pending_v3_links.clear();
         self.touched = None;
         self.editors.clear();
+        self.page_panels.clear();
+        self.page_tabs.clear();
         self.v3_sidebar = None;
         self.v3_sidebar_secondary = None;
         self.release_words(cx);

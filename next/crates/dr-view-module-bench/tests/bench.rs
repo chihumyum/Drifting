@@ -819,3 +819,26 @@ fn the_paper_has_no_corner_tools_and_the_pill_rests_stitched(cx: &mut TestAppCon
     until(cx, "the resting dock", move |cx| shown(cx, &icon));
     assert!(!shown(cx, &entry_icon), "an entry rests as its own mark");
 }
+
+#[gpui::test]
+fn closing_the_pill_and_leaving_the_book_drop_the_workbench_entity(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = workspace(cx, &e);
+    let weak = {
+        let bench = open_bench(&view, &e, cx);
+        until(cx, "the workbench is drawn", |cx| shown(cx, "module-bench"));
+        bench.downgrade()
+    };
+    // Close the workbench pill and draw so GPUI drops its rendered frame too.
+    view.update(cx, |ws, cx| {
+        ws.nav.forget(&module_target(&e));
+        cx.notify();
+    });
+    until(cx, "workbench closed", |cx| !shown(cx, "module-bench"));
+    draw(cx);
+    draw(cx);
+    assert!(
+        weak.upgrade().is_none(),
+        "closing the pill must release the Bench entity"
+    );
+}

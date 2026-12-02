@@ -415,10 +415,6 @@
   "guide": {
     "back": "Back",
     "done": "Done",
-    "hints": {
-      "search": "Search everything",
-      "timeline": "Timeline"
-    },
     "next": "Next",
     "skip": "Skip tour",
     "workspace": {
@@ -1693,7 +1689,7 @@
       "diagnosticsCopyFailed": "Could not write to the clipboard. Clipboard permission may be unavailable.",
       "diagnosticsDesc": "Copy version, platform, feature availability, sync counts/error categories, and update state. It contains no manuscript, credential, project identifier, or absolute path and is never uploaded automatically.",
       "fullPolicy": "View full privacy policy",
-      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI and voice-transcription requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network."
+      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network."
     },
     "rail": {
       "about_app": "About Drifting",

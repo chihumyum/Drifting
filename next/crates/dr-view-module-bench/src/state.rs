@@ -801,8 +801,8 @@ pub fn bench_for(
     }
     let book = host.book.clone();
     let bench = cx.new(|cx| Bench::new(id.clone(), ws.clone(), lib.clone(), book, window, cx));
-    cx.default_global::<crate::Benches>()
-        .0
-        .insert(key, bench.downgrade());
+    let benches = &mut cx.default_global::<crate::Benches>().0;
+    benches.retain(|_, weak| weak.upgrade().is_some());
+    benches.insert(key, bench.downgrade());
     bench
 }

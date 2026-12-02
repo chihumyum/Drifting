@@ -390,8 +390,9 @@ impl Render for EntryHistoryDialog {
                         .flex()
                         .flex_col()
                         .gap(px(space::S3));
-                    for (section, (label, text)) in
-                        preview_sections(preview).into_iter().enumerate()
+                    for (section, (label, text)) in preview_sections(preview, &self.strings)
+                        .into_iter()
+                        .enumerate()
                     {
                         detail = detail
                             .child(
@@ -480,7 +481,10 @@ impl Render for EntryHistoryDialog {
 
 /// Display historical definitions and stored content, without current-template
 /// filtering. Unnamed retained modules still show all their content.
-pub(crate) fn preview_sections(p: &api::PreviewOut) -> Vec<(String, String)> {
+pub(crate) fn preview_sections(
+    p: &api::PreviewOut,
+    strings: &dr_i18n::I18n,
+) -> Vec<(String, String)> {
     let modules = p
         .template
         .as_ref()
@@ -510,16 +514,18 @@ pub(crate) fn preview_sections(p: &api::PreviewOut) -> Vec<(String, String)> {
         for (module, values) in fields {
             if let Some(values) = values.as_object() {
                 for (id, value) in values {
-                    let rendered = format_field_value(value);
+                    let def = modules
+                        .iter()
+                        .find(|m| &m.id == module)
+                        .and_then(|m| m.config.defs.iter().find(|d| &d.id == id));
+                    let is_enum = def.map_or(id == "status", |d| {
+                        matches!(d.field_type.as_str(), "select" | "multi_select")
+                    });
+                    let rendered = format_field_value(value, is_enum, strings);
                     if rendered.trim().is_empty() {
                         continue;
                     }
-                    let label = modules
-                        .iter()
-                        .find(|m| &m.id == module)
-                        .and_then(|m| m.config.defs.iter().find(|d| &d.id == id))
-                        .map(|d| d.name.clone())
-                        .unwrap_or_else(|| id.clone());
+                    let label = def.map(|d| d.name.clone()).unwrap_or_else(|| id.clone());
                     out.push((label, rendered));
                 }
             }
@@ -565,13 +571,39 @@ pub(crate) fn preview_sections(p: &api::PreviewOut) -> Vec<(String, String)> {
     out
 }
 
-fn format_field_value(v: &serde_json::Value) -> String {
+fn option_label(raw: &str, strings: &dr_i18n::I18n) -> String {
+    use dr_i18n::keys::editor_top_bar::status;
+    let key = match raw {
+        "draft" => status::DRAFT,
+        "finished" => status::FINISHED,
+        "discarded" => status::DISCARDED,
+        "drifting" => status::DRIFTING,
+        "resting" => status::RESTING,
+        _ => return raw.to_owned(),
+    };
+    strings.t(key).to_owned()
+}
+
+fn format_field_value(v: &serde_json::Value, is_enum: bool, strings: &dr_i18n::I18n) -> String {
     match v {
         serde_json::Value::Null => String::new(),
-        serde_json::Value::String(s) => s.clone(),
+        serde_json::Value::String(s) => {
+            if is_enum {
+                option_label(s, strings)
+            } else {
+                s.clone()
+            }
+        }
         serde_json::Value::Array(items) => items
             .iter()
             .filter_map(|x| x.as_str())
+            .map(|s| {
+                if is_enum {
+                    option_label(s, strings)
+                } else {
+                    s.to_owned()
+                }
+            })
             .collect::<Vec<_>>()
             .join(" · "),
         serde_json::Value::Bool(b) => if *b { "✓" } else { "—" }.into(),

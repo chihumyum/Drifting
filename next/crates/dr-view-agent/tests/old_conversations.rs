@@ -479,3 +479,62 @@ fn the_search_box_finds_new_and_old_conversations_together(cx: &mut TestAppConte
     assert_eq!(driver.requests().len(), 1);
     close(&views, &fixture, cx);
 }
+
+#[gpui::test]
+fn a_comment_pointing_to_a_0_1_conversation_opens_it_read_only_and_returns_to_review(
+    cx: &mut TestAppContext,
+) {
+    let fixture = imported();
+    let driver = answer();
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    let head_panel = views.panel.clone();
+    let mut head_app = cx.cx.clone();
+    let (_, head) = head_app.add_window_view(move |_, cx| PanelHead::new_observed(head_panel, cx));
+    // Request opening an archived 0.1 conversation (non-UUID id) as Review's
+    // 「打开对话」 does when a migrated comment links to a 0.1 conversation.
+    cx.update(|_, cx| {
+        dr_shell::review_agent::request_open_conversation(
+            dr_shell::review_agent::CompanionFocusRequest {
+                book_id: fixture.book.to_string(),
+                conversation_id: c::TITLED.to_owned(),
+                comment_id: "comment-legacy-1".to_owned(),
+                return_title: "阿Q正传".to_owned(),
+            },
+            cx,
+        );
+    });
+    draw(cx);
+    wait(cx, "the 0.1 conversation opens from review", |cx| {
+        views.panel.read_with(cx, |p, _| {
+            p.old_conversation()
+                .is_some_and(|(conv, turns)| conv.id == c::TITLED && turns.is_some())
+        })
+    });
+    draw(cx);
+    draw(head);
+    // Header shows the back-to-review button while preserving read-only mode.
+    assert!(
+        views
+            .panel
+            .read_with(cx, |p, _| p.return_to_review().is_some())
+    );
+    assert!(cx.debug_bounds("agent-old-turn-0").is_some());
+    assert!(cx.debug_bounds("agent-send").is_none());
+    assert!(head.debug_bounds("agent-old-title").is_some());
+    // Clicking back in the header returns to Review and closes the old conversation.
+    let back = head.debug_bounds("agent-back-to-review").unwrap().center();
+    head.simulate_click(back, gpui::Modifiers::none());
+    draw(cx);
+    assert!(
+        views
+            .panel
+            .read_with(cx, |p, _| p.old_conversation().is_none())
+    );
+    assert!(
+        views
+            .panel
+            .read_with(cx, |p, _| p.return_to_review().is_none())
+    );
+    assert!(driver.requests().is_empty());
+    close(&views, &fixture, cx);
+}

@@ -520,8 +520,8 @@
       "diagnosticsCopyFailed": "No se pudo escribir en el portapapeles. Puede faltar el permiso de acceso.",
       "fullPolicy": "Ver política de privacidad completa",
       "lastUpdated": "Última actualización: 2026-10-31",
-      "noteHosted": "Tu obra se guarda primero en este dispositivo. Solo llega al servidor de Drifting al conectar Hosted (proyectos y recursos originales) o crear un enlace (la parte compartida). Con la sincronización, preferencias como apariencia, tipografía y atajos siguen tu cuenta. Los comentarios enviados y, si activas la opción inferior, los diagnósticos de fallos llegan al responsable; estos no incluyen texto del manuscrito. Las solicitudes de IA y transcripción van directamente al proveedor elegido, sin pasar por Drifting, y se rigen por sus condiciones de datos y entrenamiento. Las extensiones MCP remotas que añadas también usan la red.",
-      "noteLocal": "Esta compilación nunca contacta con servidores de Drifting; tu obra queda en este dispositivo. La IA y la transcripción van directamente al proveedor elegido, bajo sus condiciones de datos y entrenamiento. Las extensiones MCP remotas añadidas también usan la red."
+      "noteHosted": "Tu obra se guarda primero en este dispositivo. Solo llega al servidor de Drifting al conectar Hosted (proyectos y recursos originales) o crear un enlace (la parte compartida). Con la sincronización, preferencias como apariencia, tipografía y atajos siguen tu cuenta. Los comentarios enviados y, si activas la opción inferior, los diagnósticos de fallos llegan al responsable; estos no incluyen texto del manuscrito. Las solicitudes de IA van directamente al proveedor elegido, sin pasar por Drifting, y se rigen por sus condiciones de datos y entrenamiento. Las extensiones MCP remotas que añadas también usan la red.",
+      "noteLocal": "Esta compilación nunca contacta con servidores de Drifting; tu obra queda en este dispositivo. Las solicitudes de IA van directamente al proveedor elegido, bajo sus condiciones de datos y entrenamiento. Las extensiones MCP remotas añadidas también usan la red."
     },
     "about": {
       "kicker": "ACERCA DE",

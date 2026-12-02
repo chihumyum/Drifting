@@ -417,10 +417,6 @@
   "guide": {
     "back": "Volver",
     "done": "Listo",
-    "hints": {
-      "search": "Buscar en todo",
-      "timeline": "Cronología"
-    },
     "next": "Siguiente",
     "skip": "Omitir recorrido",
     "workspace": {
@@ -1703,7 +1699,7 @@
       "diagnosticsCopyFailed": "No se pudo escribir en el portapapeles. Puede faltar el permiso de acceso.",
       "diagnosticsDesc": "Copia versión, plataforma, disponibilidad de funciones, recuentos y tipos de error de sincronización y estado de actualización. No incluye manuscrito, credenciales, identificadores de proyecto ni rutas absolutas, y nunca se sube automáticamente.",
       "fullPolicy": "Ver política de privacidad completa",
-      "noteLocal": "Esta compilación nunca contacta con servidores de Drifting; tu obra queda en este dispositivo. La IA y la transcripción van directamente al proveedor elegido, bajo sus condiciones de datos y entrenamiento. Las extensiones MCP remotas añadidas también usan la red."
+      "noteLocal": "Esta compilación nunca contacta con servidores de Drifting; tu obra queda en este dispositivo. Las solicitudes de IA van directamente al proveedor elegido, bajo sus condiciones de datos y entrenamiento. Las extensiones MCP remotas añadidas también usan la red."
     },
     "rail": {
       "about_app": "Acerca de Drifting",

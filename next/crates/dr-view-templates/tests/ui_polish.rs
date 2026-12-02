@@ -187,3 +187,75 @@ fn the_template_editors_word_selects_draw_one_fold(cx: &mut TestAppContext) {
         );
     }
 }
+
+/// Clicking the template editor's colour swatch invokes the colour picker,
+/// syncs the hex value into the draft and reveals the reset button; clicking
+/// reset clears the colour again.
+#[gpui::test]
+fn the_template_editor_color_swatch_picks_and_resets_the_color(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    cx.update(|_, cx| {
+        dr_ui::components::color::set_color_picker(cx, |_, on_pick, window, cx| {
+            on_pick(dr_ui::tokens::color::Rgb::hex(0x336699), window, cx);
+        });
+    });
+    let template = view.read_with(cx, |ws, _| {
+        ws.book
+            .v3()
+            .unwrap()
+            .templates
+            .iter()
+            .find(|t| t.color.is_none())
+            .or_else(|| ws.book.v3().unwrap().templates.first())
+            .unwrap()
+            .id
+            .clone()
+    });
+    view.update(cx, |ws, cx| {
+        ws.open(Target::Template(template.parse().unwrap()), Open::KEEP, cx)
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let swatch = loop {
+        pump(cx);
+        if let Some(bounds) = cx.debug_bounds("k5-color-swatch") {
+            break bounds;
+        }
+        assert!(Instant::now() < deadline, "k5-color-swatch drawn");
+    };
+    cx.simulate_click(swatch.center(), gpui::Modifiers::none());
+    pump(cx);
+    let reset = cx
+        .debug_bounds("k5-color-reset")
+        .expect("picking a colour should reveal k5-color-reset");
+    // Save the picked colour and verify it reaches the book.
+    let save = cx
+        .debug_bounds("k5-save")
+        .expect("k5-save should be rendered");
+    cx.simulate_click(save.center(), gpui::Modifiers::none());
+    wait(&view, cx, "saved template colour", |ws, _| {
+        ws.book
+            .v3()
+            .and_then(|v| v.template(&template))
+            .and_then(|t| t.color.as_deref())
+            == Some("#336699")
+    });
+    // Reset clears the colour and hides the reset button.
+    cx.simulate_click(reset.center(), gpui::Modifiers::none());
+    pump(cx);
+    assert!(
+        cx.debug_bounds("k5-color-reset").is_none(),
+        "resetting the colour should hide k5-color-reset"
+    );
+    let save = cx
+        .debug_bounds("k5-save")
+        .expect("k5-save should stay rendered");
+    cx.simulate_click(save.center(), gpui::Modifiers::none());
+    wait(&view, cx, "cleared template colour", |ws, _| {
+        ws.book
+            .v3()
+            .and_then(|v| v.template(&template))
+            .is_some_and(|t| t.color.is_none())
+    });
+}

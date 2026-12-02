@@ -1,5 +1,7 @@
 # K6：通用帮手工具与书的结构说明（方案）
 
+> 2026-12-02（`prose.replace` 原样撤销）：作者拍板发布前补齐。`dr-doc` 新增 `InlineRun`、`ProseView::inline_runs(range)` 与 `ProseTxn::replace_inline_runs(range, runs)`（插入后清除继承自前字的 `ExpandType::After` 行内样式，再无损恢复原有行内样式与手动／自动条目链接）；`dr-workspace` 新增内部命令 `prose.restore_span`，`prose.replace` 改用它记录撤销／重做载荷（含原锚点、并发修改冲突检测及恢复目标已彻底清除时报错）。`prose.restore_span` 在 `dr-agent-tools/src/catalog.rs` 显式排除出 Agent 与 MCP 工具目录（`exclusion_v3`），目录快照与注册表快照同步更新。回归：`dr-doc` `inline_runs_and_replace_inline_runs_round_trip_marks_and_block_inherited_styles`、`dr-workspace/tests/prose_links.rs`、`dr-agent-tools/tests/prose_links.rs`。
+
 > 2026-11-24（CM4b 条目模块自定义：Agent 的工具）：照 [custom-modules.md](../custom-modules.md) 第 5、13 节放开 CM1 先关着的自定义模块命令，规则和数据层接口在 [M44](m44-custom-modules.md) 的「Agent 的工具（CM4b）」。
 >
 > - **目录**：我的模块只开 `custom_module.list`、`get`、`create`、`update`、`rename`、`save_as`（`catalog::OPEN_CUSTOM_MODULE_TOOLS`，按名字放行，照项目模板）；`import`、`export`、`remove`、`adopt`（存进我的模块）、`uses`、`sync_copies` 和以后同族的命令（社区）按名字关着，一个理由。条目里的值 `module.read_custom`、`set_custom_value`、`add_custom_item`、`remove_custom_item`、`move_custom_item` 是书一级的命令，照通用规则在目录里。我的模块是书库的东西，`id` 只认 id，不按名字找（`facade_schema_v3` 像 `project_template` 一样跳过 `custom_module`）。

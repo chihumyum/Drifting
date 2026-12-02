@@ -16678,6 +16678,93 @@ expression: json
     "summary": "Undo or redo a change of entity links on anchored spans of prose documents: on each span put back `value` while the link there still reads `expected` (a span already reading `value` is left alone). A link changed otherwise since refuses the whole call before anything is written."
   },
   {
+    "access": "write",
+    "concurrency": "book",
+    "input": {
+      "$defs": {
+        "AnchorBytes": {
+          "description": "A comment's anchor as stored: the two Loro cursors dr-doc writes\n(`Cursor::encode()`, the start on the first anchored character, the end\non the last), each in base64 (standard alphabet, padded). The editor\nmoves these bytes between the book and the prose document unchanged.",
+          "properties": {
+            "end": {
+              "type": "string"
+            },
+            "start": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "start",
+            "end"
+          ],
+          "type": "object"
+        },
+        "ProseRun": {
+          "description": "One run of single-paragraph prose with its raw inline marks, as carried by\n[`ProseRestoreSpanIn`].",
+          "properties": {
+            "marks": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        }
+      },
+      "properties": {
+        "anchor": {
+          "$ref": "#/$defs/AnchorBytes",
+          "description": "The replaced span as an anchor (two cursors), so edits elsewhere do\nnot shift it."
+        },
+        "doc": {
+          "type": "string"
+        },
+        "expected": {
+          "description": "The runs as the recorded write left them (text and raw inline marks).",
+          "items": {
+            "$ref": "#/$defs/ProseRun"
+          },
+          "type": "array"
+        },
+        "runs": {
+          "description": "The runs to put back (text and raw inline marks).",
+          "items": {
+            "$ref": "#/$defs/ProseRun"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "doc",
+        "anchor",
+        "expected",
+        "runs"
+      ],
+      "title": "ProseRestoreSpanIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "prose.restore_span",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Undo or redo a passage replacement (`prose.replace`): on an anchored span put back `runs` (text, inline styles and links) while the span still reads `expected` (already reading `runs` is left alone). Any other edit inside the span refuses the call before anything is written."
+  },
+  {
     "access": "read",
     "concurrency": "shared",
     "input": {

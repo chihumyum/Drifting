@@ -415,10 +415,6 @@
   "guide": {
     "back": "Zurück",
     "done": "Fertig",
-    "hints": {
-      "search": "Alles durchsuchen",
-      "timeline": "Zeitleiste"
-    },
     "next": "Nächste",
     "skip": "Tour überspringen",
     "workspace": {
@@ -1693,7 +1689,7 @@
       "diagnosticsCopyFailed": "Die Zwischenablage konnte nicht beschrieben werden. Möglicherweise fehlt die Berechtigung.",
       "diagnosticsDesc": "Kopiert Version, Plattform, Funktionsverfügbarkeit, Synchronisierungszahlen und Fehlerkategorien sowie Updatestatus. Ohne Manuskript, Zugangsdaten, Projektkennungen oder absolute Pfade; wird nie automatisch hochgeladen.",
       "fullPolicy": "Vollständige Datenschutzerklärung ansehen",
-      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI- und Transkriptionsanfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
+      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
     },
     "rail": {
       "about_app": "Über Drifting",

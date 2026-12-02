@@ -63,22 +63,46 @@ pub struct Network {
     pub warnings: Vec<String>,
 }
 
+/// Subset of grants in a served folder routed to a dedicated [`Host`] (used
+/// for 0.1 `legacy` grants pinned to their original library owner while newer
+/// grants in the same root `mcp/` folder remain app-wide).
+#[derive(Clone)]
+pub struct ScopedHost {
+    pub grants: Arc<HashSet<String>>,
+    pub host: Host,
+}
+
 /// Serve the grants in `paths.directory` to `host`'s book: bind the folder's
 /// endpoint (its socket, or a new loopback port), open the grants, bring
 /// their connection files to that endpoint and the client entries this
 /// installation still owns to the current executable, then accept. Runs on
 /// the reactor that will run the server.
 pub async fn serve(paths: GrantPaths, host: Host) -> Result<Network> {
+    serve_scoped(paths, host, None).await
+}
+
+/// Like [`serve`], routing grants listed in `scoped` to `scoped.host` and
+/// marking them as legacy-scoped in the [`GrantStore`].
+pub async fn serve_scoped(
+    paths: GrantPaths,
+    host: Host,
+    scoped: Option<ScopedHost>,
+) -> Result<Network> {
     let listener = Listener::bind(&paths).await?;
     let endpoint = listener.endpoint()?;
-    let grants = tokio::task::spawn_blocking(move || GrantStore::open(paths, endpoint))
-        .await
-        .map_err(|_| "MCP authorization initialization ended".to_owned())??;
+    let pinned = scoped
+        .as_ref()
+        .map(|s| s.grants.clone())
+        .unwrap_or_else(|| Arc::new(HashSet::new()));
+    let grants =
+        tokio::task::spawn_blocking(move || GrantStore::open_with_pinned(paths, endpoint, pinned))
+            .await
+            .map_err(|_| "MCP authorization initialization ended".to_owned())??;
     // Refresh only entries still owned by this installation. Missing client
     // entries stay missing; no home is rewritten merely because somebody
     // removed their configuration.
     let report = grants.repair_owned(true).await?;
-    let server = Server::start(listener, grants.clone(), host, &Handle::current());
+    let server = Server::start_scoped(listener, grants.clone(), host, scoped, &Handle::current());
     Ok(Network {
         grants,
         server: Arc::new(server),
@@ -99,6 +123,16 @@ impl Server {
     /// The listener/grant store belong to the app identity and survive library
     /// switches. Host owns no controller after the shell's release boundary.
     pub fn start(listener: Listener, grants: GrantStore, host: Host, reactor: &Handle) -> Self {
+        Self::start_scoped(listener, grants, host, None, reactor)
+    }
+
+    pub fn start_scoped(
+        listener: Listener,
+        grants: GrantStore,
+        host: Host,
+        scoped: Option<ScopedHost>,
+        reactor: &Handle,
+    ) -> Self {
         let stop = CancellationToken::new();
         let cancel = stop.clone();
         let (send, receive) = oneshot::channel();
@@ -113,12 +147,17 @@ impl Server {
                     accepted = listener.accept() => match accepted {
                         Ok(stream) => {
                             let Ok(permit) = limits.clone().try_acquire_owned() else { continue; };
-                            let (store, host, stop) = (grants.clone(), host.clone(), cancel.clone());
+                            let (store, host, scoped, stop) = (
+                                grants.clone(),
+                                host.clone(),
+                                scoped.clone(),
+                                cancel.clone(),
+                            );
                             connections.spawn(async move {
                                 let _permit = permit;
                                 // A rejected credential or disconnected client is not an
                                 // application failure and never logs its input bytes.
-                                let _ = serve_connection(stream, store, host, stop).await;
+                                let _ = serve_connection(stream, store, host, scoped, stop).await;
                             });
                         }
                         Err(error) => break Err(format!("MCP listener stopped: {error}")),
@@ -158,6 +197,7 @@ async fn serve_connection(
     stream: transport::LocalStream,
     store: GrantStore,
     host: Host,
+    scoped: Option<ScopedHost>,
     stop: CancellationToken,
 ) -> Result<()> {
     let (read, mut write) = tokio::io::split(stream);
@@ -180,6 +220,10 @@ async fn serve_connection(
         )
         .await;
         return Err("MCP access denied".into());
+    };
+    let host = match &scoped {
+        Some(scoped) if scoped.grants.contains(&lease.info().id) => scoped.host.clone(),
+        _ => host,
     };
     tokio::time::timeout(
         transport::HANDSHAKE_TIMEOUT,

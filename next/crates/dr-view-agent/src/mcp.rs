@@ -112,7 +112,7 @@ impl McpService {
 
     fn new(
         paths: Result<GrantPaths>,
-        v1: Option<(Vec<v1::Folder>, OwnerOf)>,
+        v1: Option<(Vec<v1::Folder>, Option<v1::LegacyScope>, OwnerOf)>,
         secrets: Arc<SecretStore>,
         slot: PluginSlot,
         tools: AgentTools,
@@ -123,7 +123,10 @@ impl McpService {
             .thread_name("dr-mcp")
             .enable_all()
             .build();
-        let (folders, owner_of) = v1.unzip();
+        let (folders, legacy_scope, owner_of) = match v1 {
+            Some((folders, legacy, owner_of)) => (Some(folders), legacy, Some(owner_of)),
+            None => (None, None, None),
+        };
         let mut service = Self {
             reactor: None,
             host: None,
@@ -155,6 +158,15 @@ impl McpService {
                 let host = Host::new(handle.clone());
                 service.host = Some(host.clone());
                 service.reactor = Some(reactor);
+                let legacy_host = legacy_scope.as_ref().map(|_| Host::new(handle.clone()));
+                let scoped =
+                    legacy_scope
+                        .as_ref()
+                        .zip(legacy_host.as_ref())
+                        .map(|(scope, legacy_host)| inbound::ScopedHost {
+                            grants: scope.grants.clone(),
+                            host: legacy_host.clone(),
+                        });
                 let v1 = match (&paths, folders) {
                     (Ok(paths), Some(folders)) => Some((folders, paths.clone())),
                     _ => None,
@@ -162,7 +174,7 @@ impl McpService {
                 let (send, receive) = oneshot::channel();
                 handle.spawn(async move {
                     let result = match paths {
-                        Ok(paths) => inbound::serve(paths, host).await,
+                        Ok(paths) => inbound::serve_scoped(paths, host, scoped).await,
                         Err(error) => Err(error),
                     };
                     let _ = send.send(result);
@@ -176,10 +188,17 @@ impl McpService {
                 .shared();
                 // The 0.1 folders start after this app's own folder: each
                 // start repairs the same client configurations.
-                if let Some((folders, paths)) = v1 {
-                    let after = opening.clone().map(drop).boxed();
-                    service.v1 = Connections::serve(folders, &paths, &handle, after);
+                let mut connections = match v1 {
+                    Some((folders, paths)) => {
+                        let after = opening.clone().map(drop).boxed();
+                        Connections::serve(folders, &paths, &handle, after)
+                    }
+                    None => Connections::default(),
+                };
+                if let (Some(scope), Some(legacy_host)) = (legacy_scope, legacy_host) {
+                    connections = connections.with_legacy(scope.owner, legacy_host);
                 }
+                service.v1 = connections;
                 service.opening = Some(opening.clone());
                 service.opening_task = Some(cx.spawn(async move |this, cx| {
                     let result = opening.await;
@@ -483,9 +502,11 @@ pub fn init_with(
     cx: &mut App,
 ) {
     let v1 = match (&paths, v1) {
-        (Ok(paths), Some(V1 { data, owner_of })) => {
-            Some((v1::folders(&data, &paths.directory), owner_of))
-        }
+        (Ok(paths), Some(V1 { data, owner_of })) => Some((
+            v1::folders(&data, &paths.directory),
+            v1::load_or_pin_legacy(&data, &paths.directory),
+            owner_of,
+        )),
         _ => None,
     };
     let slot = PluginSlot::default();

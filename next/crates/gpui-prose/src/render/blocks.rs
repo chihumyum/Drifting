@@ -331,7 +331,7 @@ pub(crate) fn linked_todo(attrs: &BlockAttrs) -> Option<&str> {
     }
 }
 
-fn truthy(value: Option<&LoroValue>) -> bool {
+pub(crate) fn truthy(value: Option<&LoroValue>) -> bool {
     match value {
         Some(LoroValue::Bool(b)) => *b,
         Some(LoroValue::Null) | None => false,

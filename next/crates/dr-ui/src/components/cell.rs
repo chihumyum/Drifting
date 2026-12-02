@@ -246,9 +246,10 @@ impl RenderOnce for SandCell {
         let two_lines = self.sub.is_some();
         let label = div()
             // A dense row sizes to its words (a column of actions as wide
-            // as its longest); a list row fills its width.
-            .when(!dense, |el| el.flex_1().min_w_0().overflow_hidden())
-            .whitespace_nowrap()
+            // as its longest); a list row fills its width and truncates with
+            // an ellipsis rather than hard-clipping mid-character.
+            .when(!dense, |el| el.flex_1().min_w_0().truncate())
+            .when(dense, |el| el.whitespace_nowrap())
             .when(self.italic, |el| el.italic_face())
             .child(self.label.clone());
         let label = match self.sub {
@@ -261,8 +262,8 @@ impl RenderOnce for SandCell {
                 .child(label)
                 .child(
                     div()
-                        .overflow_hidden()
-                        .whitespace_nowrap()
+                        .min_w_0()
+                        .truncate()
                         .font_role(Role::Index)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.muted().solid())

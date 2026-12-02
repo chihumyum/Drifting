@@ -400,7 +400,9 @@ DRIFTING_WINDOW_DISPLAY=secondary cargo drifting workspace scenario crates/dr-vi
 
 验收记录（2026-11-21，副屏）：**88 步、0 pending 全过**。浅色、深色各三张（「历史」带「Drifting 0.1」一节、打开的旧对话、搜索结果）逐张看过，和原型第二页甲甲甲一致；截图是记录，不进仓库。导入换库以后右栏回到「审阅」，场景先点右栏的「Agent」；连上脚本模型以后焦点没有自己进输入框，场景照 `companion.json` 点「发送」上方进去；搜索框不在辅助功能树里（`ui.focus` 也够不着），场景点「工作记忆」下方 42 像素进去。
 
-**没做的。** 新对话从搜索结果打开时不停在命中那一轮（见上）；旧对话里命中的字不加深；从批注「交给 Agent」记下的 0.1 对话编号（`comment.agent_conversation`）打开时不会去找存档里的那段旧对话。
+**没做的。** 新对话从搜索结果打开时不停在命中那一轮（见上）；旧对话里命中的字不加深。
+
+**2026-12-02（批注指向 0.1 对话补齐）。** 作者定下补齐：批注的 `agent_conversation` 指向 0.1 存档对话时，点击「打开对话」会经 `Archive::conversation(book, id)` 在后台按 id 查出只读 0.1 旧对话并打开（同时兼容非 UUID 形式的旧 id），页头返回按钮显示并回到「审阅」；对该批注再次点击「交给 Agent」时，`review_bridge` 检测到编号仅存在于 0.1 只读存档会自动分配新的 v2 `ConversationId` 发起新对话而不撞只读旧编号。回归：`dr-view-agent/tests/old_conversations.rs` 的 `a_comment_pointing_to_a_0_1_conversation_opens_it_read_only_and_returns_to_review`。
 
 ## 图片（CM4a，2026-11-24）
 

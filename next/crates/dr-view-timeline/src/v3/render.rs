@@ -735,16 +735,18 @@ impl Timeline {
                 .flex()
                 .items_center()
                 .child(div().flex_1().min_w_0().child(lane_cell_hover))
-                .child(
-                    div()
-                        .id(SharedString::from(format!("v3-lane-count-{}", lane.id)))
-                        .flex_none()
-                        .text_xs()
-                        .opacity(self.fill_t)
-                        .role(gpui::Role::Label)
-                        .aria_label(count)
-                        .child(lane.members.to_string()),
-                );
+                .when(self.fill_t > 0.0, |row| {
+                    row.child(
+                        div()
+                            .id(SharedString::from(format!("v3-lane-count-{}", lane.id)))
+                            .flex_none()
+                            .text_xs()
+                            .opacity(self.fill_t)
+                            .role(gpui::Role::Label)
+                            .aria_label(count)
+                            .child(lane.members.to_string()),
+                    )
+                });
             let mut actions = div()
                 .absolute()
                 .top_0()
