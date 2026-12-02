@@ -20,13 +20,19 @@
       "placeholder": "Agent fragen… (Enter zum Senden, Shift+Enter für eine neue Zeile)",
       "send": "Senden",
       "steer": "Nachsteuern",
-      "stop": "Stoppen"
+      "steerTitle": "Ergänzt oder korrigiert Anweisungen nach der laufenden Aktion",
+      "stop": "Stoppen",
+      "stopAfterToolTitle": "Stoppt die Runde am sicheren Haltepunkt des Werkzeugs und deaktiviert die automatische Fortsetzung"
     },
     "config": {
+      "aria": "Modell- und Denkeinstellungen",
       "effort": "Aufwand · {{effort}}",
       "effortLabel": "Aufwand",
       "model": "Modell",
-      "modelUnavailable": "Das gewählte Modell fehlt im aktuellen Katalog. Wähle ein anderes."
+      "modelUnavailable": "Das gewählte Modell fehlt im aktuellen Katalog. Wähle ein anderes.",
+      "reasoning": "Schlussfolgern",
+      "switchModel": "Modell wechseln",
+      "title": "Modell und Schlussfolgern"
     },
     "context": {
       "allocation": {

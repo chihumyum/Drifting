@@ -20,13 +20,19 @@
       "placeholder": "Pregunta a Agent… (Enter para enviar, Shift+Enter para un salto de línea)",
       "send": "Enviar",
       "steer": "Orientar",
-      "stop": "Detener"
+      "steerTitle": "Añade o corrige instrucciones al terminar la operación actual",
+      "stop": "Detener",
+      "stopAfterToolTitle": "Detiene el turno al llegar la herramienta a un punto seguro y desactiva la continuación automática"
     },
     "config": {
+      "aria": "Ajustes de modelo y razonamiento",
       "effort": "Esfuerzo · {{effort}}",
       "effortLabel": "Esfuerzo",
       "model": "Modelo",
-      "modelUnavailable": "El modelo elegido no figura en el catálogo actual. Elige otro."
+      "modelUnavailable": "El modelo elegido no figura en el catálogo actual. Elige otro.",
+      "reasoning": "Razonamiento",
+      "switchModel": "Cambiar modelo",
+      "title": "Modelo y razonamiento"
     },
     "context": {
       "allocation": {

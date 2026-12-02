@@ -20,13 +20,19 @@
       "placeholder": "向 Agent 提問…（Enter 傳送，Shift+Enter 換行）",
       "send": "傳送",
       "steer": "補充指示",
-      "stop": "停止"
+      "steerTitle": "目前操作結束後，為進行中的任務補充或修正指令",
+      "stop": "停止",
+      "stopAfterToolTitle": "等目前工具到達安全邊界後停止本回合，並關閉自動接續"
     },
     "config": {
+      "aria": "模型與推理設定",
       "effort": "強度 · {{effort}}",
       "effortLabel": "強度",
       "model": "模型",
-      "modelUnavailable": "目前目錄中沒有選取的模型，請選擇其他模型。"
+      "modelUnavailable": "目前目錄中沒有選取的模型，請選擇其他模型。",
+      "reasoning": "推理",
+      "switchModel": "切換模型",
+      "title": "模型與推理"
     },
     "context": {
       "allocation": {

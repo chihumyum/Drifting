@@ -20,13 +20,19 @@
       "placeholder": "Demandez à Agent… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)",
       "send": "Envoyer",
       "steer": "Orienter",
-      "stop": "Arrêter"
+      "steerTitle": "Ajoute ou corrige les instructions une fois l’opération actuelle terminée",
+      "stop": "Arrêter",
+      "stopAfterToolTitle": "Arrête le tour au point sûr de l’outil actuel et désactive la reprise automatique"
     },
     "config": {
+      "aria": "Réglages du modèle et du raisonnement",
       "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Modèle",
-      "modelUnavailable": "Le modèle sélectionné ne figure pas au catalogue actuel. Choisissez-en un autre."
+      "modelUnavailable": "Le modèle sélectionné ne figure pas au catalogue actuel. Choisissez-en un autre.",
+      "reasoning": "Raisonnement",
+      "switchModel": "Changer de modèle",
+      "title": "Modèle et raisonnement"
     },
     "context": {
       "allocation": {

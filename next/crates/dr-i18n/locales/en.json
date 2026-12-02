@@ -20,13 +20,19 @@
       "placeholder": "Ask the agent… (Enter to send, Shift+Enter for a new line)",
       "send": "Send",
       "steer": "Steer",
-      "stop": "Stop"
+      "steerTitle": "Add or correct instructions for the running task after the current operation finishes",
+      "stop": "Stop",
+      "stopAfterToolTitle": "Stop this turn after the current tool reaches a safe boundary, and disable automatic continuation"
     },
     "config": {
+      "aria": "Model and reasoning settings",
       "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Model",
-      "modelUnavailable": "The selected model is absent from the current catalog. Choose another model."
+      "modelUnavailable": "The selected model is absent from the current catalog. Choose another model.",
+      "reasoning": "Reasoning",
+      "switchModel": "Switch model",
+      "title": "Model and reasoning"
     },
     "context": {
       "allocation": {

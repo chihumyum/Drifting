@@ -6,10 +6,10 @@ use dr_i18n::{Key, keys};
 use dr_shell::strings::t;
 use dr_ui::{
     Theme,
-    components::{Button, Choice, SandCell, Select},
+    components::{Button, SandCell},
     fonts::Role,
     input::{FieldEvent, TextField},
-    sand::{Icon, Kind},
+    sand::Kind,
     style::DrStyled,
 };
 use gpui::{
@@ -19,7 +19,7 @@ use gpui::{
 };
 
 use crate::connection::{
-    Connections, Failure, Operation, PROVIDERS, Readiness, key_page, provider_name, thinking_levels,
+    Connections, Failure, Operation, PROVIDERS, Readiness, key_page, provider_name,
 };
 use crate::local_view::{self, LocalConnectionView};
 
@@ -555,140 +555,4 @@ impl Render for ConnectionView {
         }
         content
     }
-}
-
-/// Composer controls contain only usable routes. The run freezes this choice
-/// when it starts; choosing another model affects the next send only.
-pub fn composer_controls(
-    connections: Entity<Connections>,
-    _window: &mut Window,
-    cx: &mut App,
-) -> AnyElement {
-    let state = connections.read(cx);
-    // `server` is set for a local model only.
-    let mut routes: Vec<(Provider, Option<String>, String, String)> = PROVIDERS
-        .into_iter()
-        .filter(|provider| state.readiness(*provider) == Readiness::Ready)
-        .flat_map(|provider| {
-            state.models(provider).iter().map(move |model| {
-                (
-                    provider,
-                    None,
-                    model.id.clone(),
-                    if model.short.starts_with(provider_name(provider)) {
-                        model.short.clone()
-                    } else {
-                        format!("{} · {}", provider_name(provider), model.short)
-                    },
-                )
-            })
-        })
-        .collect();
-    routes.extend(
-        local_view::routes(state)
-            .into_iter()
-            .map(|(server, model, label)| (Provider::Local, Some(server), model, label)),
-    );
-    if routes.is_empty() {
-        return div().into_any_element();
-    }
-    let preferences = state.preferences();
-    let selected = routes.iter().position(|(provider, server, id, _)| {
-        *provider == preferences.route.provider
-            && id == &preferences.route.model
-            && (*provider != Provider::Local || *server == preferences.local_server)
-    });
-    let mut choices: Vec<_> = routes
-        .iter()
-        .map(|(_, _, _, label)| Choice::new(Icon::Thinking, label.clone()))
-        .collect();
-    // A saved model removed from the live catalog remains visibly unavailable.
-    let selected_index = selected.unwrap_or_else(|| {
-        choices.insert(
-            0,
-            Choice::new(Icon::Thinking, t(cx, keys::agent_panel::config::MODEL)),
-        );
-        0
-    });
-    let offset = usize::from(selected.is_none());
-    let levels = state
-        .selected_model()
-        .map(thinking_levels)
-        .unwrap_or_default();
-    let thinking = state.preferences().route.thinking;
-    let reasoning = local_view::has_reasoning(state);
-    let busy = state.operation.is_some();
-    let model_connections = connections.clone();
-    let model = Select::new("agent-composer-model", choices, selected_index)
-        .disabled(busy || routes.is_empty())
-        .on_change(move |index, _, cx| {
-            if let Some((provider, server, id, _)) = index
-                .checked_sub(offset)
-                .and_then(|index| routes.get(index))
-            {
-                model_connections.update(cx, |connections, cx| match server {
-                    Some(server) => {
-                        connections.select_local(server, id, cx);
-                    }
-                    None => {
-                        connections.select_model(*provider, id, cx);
-                    }
-                });
-            }
-        });
-    let level_choices = levels
-        .iter()
-        .map(|level| Choice::new(Icon::Thinking, thinking_label(*level, cx)))
-        .collect();
-    let selected_level = levels
-        .iter()
-        .position(|level| *level == thinking)
-        .unwrap_or(0);
-    let catalog_connections = connections.clone();
-    let effort = Select::new("agent-composer-thinking", level_choices, selected_level)
-        .disabled(busy || levels.is_empty())
-        .on_change(move |index, _, cx| {
-            if let Some(level) = levels.get(index) {
-                connections.update(cx, |connections, cx| {
-                    connections.set_thinking(*level, cx);
-                });
-            }
-        });
-    div()
-        .w_full()
-        .min_w_0()
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
-        .child(
-            div()
-                .w_full()
-                .min_w_0()
-                .max_w_full()
-                .flex()
-                .flex_col()
-                .on_mouse_down(gpui::MouseButton::Left, move |_, _, cx| {
-                    catalog_connections.update(cx, |connections, cx| {
-                        for provider in PROVIDERS {
-                            connections.load_catalog(provider, cx);
-                        }
-                        connections.load_local_catalogs(cx);
-                    });
-                })
-                .child(model),
-        )
-        // A local model has no reasoning setting: the control is not shown
-        // (作者 2026-11-16, 甲).
-        .when(reasoning, |controls| {
-            controls.child(
-                div()
-                    .w_full()
-                    .min_w_0()
-                    .max_w_full()
-                    .flex()
-                    .flex_col()
-                    .child(effort),
-            )
-        })
-        .into_any_element()
 }

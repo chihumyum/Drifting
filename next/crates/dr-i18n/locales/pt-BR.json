@@ -20,13 +20,19 @@
       "placeholder": "Pergunte ao Agent… (Enter para enviar, Shift+Enter para uma nova linha)",
       "send": "Enviar",
       "steer": "Orientar",
-      "stop": "Parar"
+      "steerTitle": "Adiciona ou corrige instruções após a operação atual terminar",
+      "stop": "Parar",
+      "stopAfterToolTitle": "Para o turno quando a ferramenta atual chegar a um ponto seguro e desativa a continuação automática"
     },
     "config": {
+      "aria": "Configurações de modelo e raciocínio",
       "effort": "Esforço · {{effort}}",
       "effortLabel": "Esforço",
       "model": "Modelo",
-      "modelUnavailable": "O modelo escolhido não está no catálogo atual. Escolha outro."
+      "modelUnavailable": "O modelo escolhido não está no catálogo atual. Escolha outro.",
+      "reasoning": "Raciocínio",
+      "switchModel": "Trocar modelo",
+      "title": "Modelo e raciocínio"
     },
     "context": {
       "allocation": {

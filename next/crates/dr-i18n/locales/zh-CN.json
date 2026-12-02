@@ -20,13 +20,19 @@
       "placeholder": "询问 Agent…（Enter 发送，Shift+Enter 换行）",
       "send": "发送",
       "steer": "补充",
-      "stop": "停止"
+      "steerTitle": "把补充或纠正加入当前任务，在当前操作结束后交给 Agent 处理",
+      "stop": "停止",
+      "stopAfterToolTitle": "让当前工具安全结束后停止本轮，并停止自动续跑"
     },
     "config": {
+      "aria": "模型与推理设置",
       "effort": "强度 · {{effort}}",
       "effortLabel": "推理强度",
       "model": "模型",
-      "modelUnavailable": "当前目录中没有已选模型，请选择其他模型。"
+      "modelUnavailable": "当前目录中没有已选模型，请选择其他模型。",
+      "reasoning": "推理",
+      "switchModel": "切换模型",
+      "title": "模型与推理"
     },
     "context": {
       "allocation": {
