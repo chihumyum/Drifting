@@ -854,8 +854,6 @@ settings.keys.actions.nextTab.desc
 settings.keys.actions.nextTab.label
 settings.keys.actions.prevTab.desc
 settings.keys.actions.prevTab.label
-settings.keys.actions.toggleBottomTimeline.desc
-settings.keys.actions.toggleBottomTimeline.label
 settings.keys.actions.toggleImmersiveWriting.desc
 settings.keys.actions.toggleImmersiveWriting.label
 settings.keys.allActionsShort

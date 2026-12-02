@@ -1,0 +1,699 @@
+//! The bottom panel's lanes after the author's 2026-12-03 smoke test, over
+//! dr-testkit's tiny seed:
+//!
+//! - a second and a third lane drop into a view, not only the first (the
+//!   room under the lanes took a drop only while the view was empty);
+//! - a plus heads the room under the last lane, and another the room under
+//!   the last act track (at the top while there is none): each adds an
+//!   entry already in the book or makes a new one, and the header has no
+//!   lanes menu any more;
+//! - a lane's buttons are on its hover card, beside its name, not over it;
+//! - the lanes' paper reaches past the panel's right edge however wide it
+//!   is, and a screen past the last card;
+//! - a card dragged in its lanes shows only its own slab moving in them; the
+//!   ghost under the hand shows only once it leaves the timeline;
+//! - the panel is called the bottom panel, not the storyline timeline.
+
+use std::{
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use dr_doc::v3::novel::{TPL_ACT_TRACK, TPL_CHAPTER, TPL_STORYLINE};
+use dr_shell::{
+    Services, SettingsFile, ShellInfo, Workspace,
+    book::Book,
+    pages::{BottomHost, PageViewHost},
+    v3::EntryDrag,
+};
+use dr_view_timeline::v3::{Timeline, model};
+use dr_workspace::{Actor, Workspace as Library};
+use gpui::{
+    Bounds, Context, Entity, Modifiers, MouseButton, Pixels, Render, TestAppContext,
+    VisualTestContext, Window, div, point, prelude::*, px, size,
+};
+use serde_json::{Value, json};
+
+const VIEW: &str = "r1203-view";
+
+fn seed() -> (tempfile::TempDir, Library, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path(), dr_workspace::library_options("0.2.0-dev")).unwrap();
+    let made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let id = made.books[0].book_id().to_string();
+    made.write_to(&store).unwrap();
+    store.close().unwrap();
+    let lib = Library::open_dir(dir.path(), "0.2.0-dev").unwrap();
+    (dir, lib, id)
+}
+
+fn call(lib: &Library, name: &str, input: Value) -> Value {
+    lib.call(&Actor::User, name, input).unwrap()["output"].clone()
+}
+
+fn root_of(lib: &Library, id: &str, template: &str) -> String {
+    Book::load(lib, id)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some(template) && e.parent.is_none())
+        .unwrap()
+        .id
+        .clone()
+}
+
+fn create(lib: &Library, id: &str, parent: Option<&str>, template: &str, title: &str) -> String {
+    call(
+        lib,
+        "entry.create",
+        json!({"book": id, "parent": parent, "template": template, "title": title}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+/// A new, empty view the timeline shows.
+fn empty_view(lib: &Library, id: &str) {
+    call(
+        lib,
+        "timeline_view.put",
+        json!({"book": id, "view": {"id": VIEW, "name": "Smoke view"}}),
+    );
+}
+
+/// The view's lanes as stored: `(entry, act track)`, in order.
+fn lanes_of(lib: &Library, id: &str) -> Vec<(String, bool)> {
+    call(lib, "timeline_view.list", json!({"book": id}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == VIEW)
+        .unwrap()["lanes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|l| {
+            (
+                l["entry"].as_str().unwrap().to_owned(),
+                l["act_track"] == json!(true),
+            )
+        })
+        .collect()
+}
+
+struct Host {
+    timeline: Entity<Timeline>,
+    workspace: Entity<Workspace>,
+    drag: Option<EntryDrag>,
+}
+
+impl Render for Host {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .when_some(self.drag.clone(), |el, drag| {
+                el.child(
+                    div()
+                        .id("r1203-drag-source")
+                        .debug_selector(|| "r1203-drag-source".into())
+                        .w(px(200.))
+                        .h(px(30.))
+                        .flex_none()
+                        .on_drag(drag, |_, _, _, cx| cx.new(|_| DragPreview)),
+                )
+            })
+            .child(div().flex_1().min_h_0().child(self.timeline.clone()))
+    }
+}
+
+struct DragPreview;
+impl Render for DragPreview {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size(px(1.))
+    }
+}
+
+fn frame(cx: &mut VisualTestContext) {
+    cx.update(|w, cx| w.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        frame(cx);
+        if done(cx) {
+            break;
+        }
+        assert!(Instant::now() < until, "the timeline timed out");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn visual<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Library,
+    id: &str,
+) -> (Entity<Host>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(id.to_owned()),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let book = Rc::new(Book::load(lib, id).unwrap());
+    let (host, vcx) = cx.add_window_view(|w, cx| {
+        let ws = cx.new(|cx| Workspace::new(w, cx));
+        let host = BottomHost {
+            workspace: ws.downgrade(),
+            library: Some(lib.clone()),
+            book_id: id.to_owned(),
+            book,
+            target: None,
+        };
+        Host {
+            timeline: cx.new(|_| Timeline::new(&host)),
+            workspace: ws,
+            drag: None,
+        }
+    });
+    vcx.simulate_resize(size(px(1280.0), px(720.0)));
+    (host, vcx)
+}
+
+/// The timeline follows the book the workspace holds now, as the shell's
+/// refresh does.
+fn sync(host: &Entity<Host>, lib: &Library, id: &str, cx: &mut VisualTestContext) {
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    let target = Book::load(lib, id).unwrap().v3().unwrap().revision.clone();
+    wait(cx, |cx| {
+        ws.read_with(cx, |ws, _| {
+            ws.book.v3().is_some_and(|b| b.revision == target)
+        })
+    });
+    let book = ws.read_with(cx, |ws, _| ws.book.clone());
+    let bottom = BottomHost {
+        workspace: ws.downgrade(),
+        library: Some(lib.clone()),
+        book_id: id.to_owned(),
+        book,
+        target: None,
+    };
+    host.update(cx, |h, cx| {
+        h.timeline.update(cx, |t, cx| t.refresh(&bottom, cx));
+    });
+    frame(cx);
+    frame(cx);
+}
+
+/// Opens the timeline on [`VIEW`].
+fn open_view(host: &Entity<Host>, lib: &Library, id: &str, cx: &mut VisualTestContext) {
+    sync(host, lib, id, cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    t.update(cx, |t, cx| t.select(VIEW.into(), cx));
+    sync(host, lib, id, cx);
+}
+
+fn page(host: &Entity<Host>, lib: &Library, id: &str, cx: &mut VisualTestContext) -> PageViewHost {
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    let book = ws.read_with(cx, |ws, _| ws.book.clone());
+    PageViewHost {
+        workspace: ws.downgrade(),
+        library: lib.clone(),
+        book_id: id.to_owned(),
+        book,
+    }
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &'static str) -> Bounds<Pixels> {
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+}
+
+/// Drags `drag` from the host's drag source and lets go `offset_x` into
+/// `target`, at its vertical middle.
+fn drop_on(
+    host: &Entity<Host>,
+    drag: EntryDrag,
+    target: &'static str,
+    offset_x: f32,
+    cx: &mut VisualTestContext,
+) {
+    host.update(cx, |h, cx| {
+        h.drag = Some(drag);
+        cx.notify();
+    });
+    frame(cx);
+    let source = bounds(cx, "r1203-drag-source").center();
+    let b = bounds(cx, target);
+    let to = point(b.origin.x + px(offset_x), b.center().y);
+    cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        source + point(px(8.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    host.update(cx, |h, cx| {
+        h.drag = None;
+        cx.notify();
+    });
+    frame(cx);
+}
+
+fn click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_click(at, Modifiers::none());
+    frame(cx);
+}
+
+/// Rests the pointer on `selector` until its hover card shows (220ms).
+fn hover(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    frame(cx);
+    cx.executor().advance_clock(Duration::from_millis(240));
+    frame(cx);
+    frame(cx);
+}
+
+/// The root cause of 「拖进去一个 lane 后，不能再拖」: the room under the
+/// lanes took a lane only while the view had none, so once one was in there
+/// was nowhere under it to let go of the next. Now the room stays under the
+/// last lane; the name column takes a drop as well. An entry already in the
+/// view is not taken twice.
+#[gpui::test]
+fn a_second_and_a_third_lane_drop_into_the_view(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let lines: Vec<String> = ["甲线", "乙线", "丙线"]
+        .iter()
+        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
+        .collect();
+    empty_view(&lib, &id);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let ids =
+        |lib: &Library| -> Vec<String> { lanes_of(lib, &id).into_iter().map(|(e, _)| e).collect() };
+
+    for (n, line) in lines.iter().take(2).enumerate() {
+        let drag = EntryDrag::new(page(&host, &lib, &id, cx), line, line.as_str());
+        drop_on(&host, drag, "v3-empty-lanes-drop", 160.0, cx);
+        wait(cx, |_| ids(&lib).len() == n + 1);
+        sync(&host, &lib, &id, cx);
+        // The room is under the last lane.
+        let last = bounds(cx, leak(format!("v3-track-{line}")));
+        let room = bounds(cx, "v3-empty-lanes-drop");
+        assert!(
+            room.origin.y + px(0.5) >= last.bottom(),
+            "{room:?} under {last:?}"
+        );
+        assert!(room.size.height + px(0.5) >= px(model::ROW));
+    }
+    assert_eq!(ids(&lib), lines[..2].to_vec());
+
+    // The name column takes the third.
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[2], "丙线");
+    drop_on(&host, drag, "v3-lane-rail", 40.0, cx);
+    wait(cx, |_| ids(&lib).len() == 3);
+    assert_eq!(ids(&lib), lines);
+    sync(&host, &lib, &id, cx);
+
+    // One already in the view is not added again.
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[0], "甲线");
+    drop_on(&host, drag, "v3-empty-lanes-drop", 160.0, cx);
+    sync(&host, &lib, &id, cx);
+    assert_eq!(ids(&lib), lines);
+}
+
+/// The pluses (2026-12-03): with no lane, one at the top left for the act
+/// tracks and one under it for the lanes; each under the last of its kind
+/// once there are some. Each adds an entry already in the book that takes
+/// entries from elsewhere, or makes a new one from a template; what only
+/// has its level on (the manuscript) is not offered. The header's lanes
+/// menu is gone.
+#[gpui::test]
+fn the_pluses_add_lanes_and_act_tracks_under_the_last_of_their_kind(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let line = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
+    let act = create(&lib, &id, None, TPL_ACT_TRACK, "第一幕");
+    empty_view(&lib, &id);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    assert!(cx.debug_bounds("v3-timeline-lanes").is_none());
+
+    // Empty: the act tracks' plus at the top left, the lanes' under it.
+    let rail = bounds(cx, "v3-lane-rail");
+    let act_plus = bounds(cx, "v3-add-act-track");
+    let lane_plus = bounds(cx, "v3-add-lane");
+    for plus in [act_plus, lane_plus] {
+        assert!(plus.origin.x >= rail.origin.x && plus.right() <= rail.right());
+        assert!(
+            plus.origin.x - rail.origin.x < px(12.0),
+            "at the start of the row"
+        );
+    }
+    assert!(act_plus.origin.y > rail.origin.y + px(model::RULER - 1.0));
+    assert!(act_plus.bottom() <= lane_plus.origin.y + px(0.5));
+    assert!(lane_plus.origin.y - act_plus.bottom() < px(model::PLUS_ROW));
+
+    // The lanes' plus: an existing entry that takes entries from elsewhere.
+    click(cx, "v3-add-lane");
+    assert!(cx.debug_bounds("v3-lane-new-lane").is_some());
+    assert!(
+        cx.debug_bounds(leak(format!("v3-lane-add-{manuscript}")))
+            .is_none()
+    );
+    click(cx, leak(format!("v3-lane-add-{line}")));
+    wait(cx, |_| lanes_of(&lib, &id) == vec![(line.clone(), false)]);
+    sync(&host, &lib, &id, cx);
+    let row = bounds(cx, leak(format!("v3-track-{line}")));
+    let act_plus = bounds(cx, "v3-add-act-track");
+    let lane_plus = bounds(cx, "v3-add-lane");
+    assert!(
+        act_plus.bottom() <= row.origin.y + px(0.5),
+        "act plus above"
+    );
+    assert!(
+        lane_plus.origin.y + px(0.5) >= row.bottom(),
+        "lane plus under"
+    );
+
+    // The act tracks' plus: an existing act, as an act track, at the top.
+    click(cx, "v3-add-act-track");
+    assert!(cx.debug_bounds("v3-lane-new-act-track").is_some());
+    click(cx, leak(format!("v3-act-add-{act}")));
+    wait(cx, |_| {
+        lanes_of(&lib, &id) == vec![(act.clone(), true), (line.clone(), false)]
+    });
+    sync(&host, &lib, &id, cx);
+    let act_row = bounds(cx, leak(format!("v3-track-{act}")));
+    let line_row = bounds(cx, leak(format!("v3-track-{line}")));
+    let act_plus = bounds(cx, "v3-add-act-track");
+    assert!(act_plus.origin.y + px(0.5) >= act_row.bottom());
+    assert!(act_plus.bottom() <= line_row.origin.y + px(0.5));
+
+    // A new act track goes under the last one; a new lane under the last.
+    click(cx, "v3-add-act-track");
+    click(cx, "v3-lane-new-act-track");
+    click(cx, leak(format!("v3-act-template-{TPL_ACT_TRACK}")));
+    wait(cx, |_| lanes_of(&lib, &id).len() == 3);
+    let lanes = lanes_of(&lib, &id);
+    assert_eq!(&lanes[0], &(act.clone(), true));
+    assert!(lanes[1].1, "the new act track is under the first");
+    assert_eq!(&lanes[2], &(line.clone(), false));
+    sync(&host, &lib, &id, cx);
+    click(cx, "v3-add-lane");
+    click(cx, "v3-lane-new-lane");
+    click(cx, leak(format!("v3-lane-template-{TPL_STORYLINE}")));
+    wait(cx, |_| lanes_of(&lib, &id).len() == 4);
+    let lanes = lanes_of(&lib, &id);
+    assert!(!lanes[3].1);
+    assert_eq!(
+        call(&lib, "entry.get", json!({"book": id, "id": lanes[3].0}))["template"],
+        TPL_STORYLINE
+    );
+}
+
+/// 「hover 时层级开头的区域变成按钮」: nothing comes over a lane's name any
+/// more; its buttons are rows of its hover card, which floats beside the
+/// name as a left-column row's does.
+#[gpui::test]
+fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let first = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
+    let second = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "乙线");
+    empty_view(&lib, &id);
+    for lane in [&first, &second] {
+        call(
+            &lib,
+            "timeline_view.add_lane",
+            json!({"book": id, "view": VIEW, "lane": lane}),
+        );
+    }
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let row = |what: &str, lane: &str| leak(format!("v3-lane-hc-{what}-{lane}"));
+
+    // Under the hand but before the card: nothing over the name.
+    let name = leak(format!("v3-lane-row-{first}"));
+    let at = bounds(cx, name).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds(row("entries", &first)).is_none());
+    assert!(
+        cx.debug_bounds(leak(format!("v3-lane-actions-{first}")))
+            .is_none()
+    );
+
+    hover(cx, name);
+    for what in ["open", "book", "entries", "down", "act", "remove"] {
+        assert!(cx.debug_bounds(row(what, &first)).is_some(), "{what}");
+    }
+    assert!(
+        cx.debug_bounds(row("up", &first)).is_none(),
+        "the first lane"
+    );
+    let rail = bounds(cx, "v3-lane-rail");
+    assert!(
+        bounds(cx, row("entries", &first)).origin.x >= rail.right(),
+        "the card floats beside the name"
+    );
+
+    // New entry: the picker of what to hang on the lane.
+    click(cx, row("entries", &first));
+    assert!(cx.debug_bounds("v3-lane-new-entry").is_some());
+    cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
+    cx.simulate_click(point(px(900.), px(700.)), Modifiers::none());
+    frame(cx);
+
+    // Down: the two lanes change places.
+    hover(cx, name);
+    click(cx, row("down", &first));
+    wait(cx, |_| {
+        lanes_of(&lib, &id) == vec![(second.clone(), false), (first.clone(), false)]
+    });
+    sync(&host, &lib, &id, cx);
+
+    // Act track: it goes to the top.
+    cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
+    frame(cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    frame(cx);
+    hover(cx, leak(format!("v3-lane-row-{first}")));
+    click(cx, row("act", &first));
+    wait(cx, |_| {
+        lanes_of(&lib, &id)
+            .iter()
+            .any(|(e, act)| e == &first && *act)
+    });
+    sync(&host, &lib, &id, cx);
+
+    // Remove from view.
+    cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
+    frame(cx);
+    cx.executor().advance_clock(Duration::from_millis(300));
+    frame(cx);
+    hover(cx, leak(format!("v3-lane-row-{first}")));
+    click(cx, row("remove", &first));
+    wait(cx, |_| lanes_of(&lib, &id) == vec![(second.clone(), false)]);
+}
+
+/// 「lane 的白底宽度还是很窄」: the paper was as wide as the scale out to
+/// its last card, at least 800 px, so a wider panel showed its end. Now it
+/// reaches a screen past the last card and twice the panel's width at
+/// least, following the panel as it widens.
+#[gpui::test]
+fn the_lanes_paper_reaches_past_the_panel_and_a_screen_past_the_last_card(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let line = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
+    let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
+    empty_view(&lib, &id);
+    call(
+        &lib,
+        "timeline_view.add_lane",
+        json!({"book": id, "view": VIEW, "lane": line}),
+    );
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": id, "host": line, "member": chapter}),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let track = leak(format!("v3-track-{line}"));
+    // The tracks' width on screen: the window's (the timeline fills it)
+    // less the name column's.
+    let visible = |cx: &mut VisualTestContext| {
+        let window = cx.update(|w, _| w.viewport_size().width);
+        window - bounds(cx, "v3-lane-rail").right()
+    };
+
+    let tracks_w = visible(cx);
+    let paper = bounds(cx, track);
+    assert!(paper.size.width + px(0.5) >= tracks_w * 2.0, "{paper:?}");
+    assert!(paper.right() >= bounds(cx, "v3-lane-rail").right() + tracks_w);
+
+    // A wider panel: the paper follows.
+    cx.simulate_resize(size(px(2200.0), px(720.0)));
+    frame(cx);
+    frame(cx);
+    let tracks_w = visible(cx);
+    assert!(tracks_w > px(2000.0));
+    assert!(bounds(cx, track).size.width + px(0.5) >= tracks_w * 2.0);
+
+    // A card far to the right: a screen of paper past it.
+    call(
+        &lib,
+        "timeline_view.place",
+        json!({"book": id, "view": VIEW, "entry": chapter, "at": 900.0}),
+    );
+    sync(&host, &lib, &id, cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let unit = t.read_with(cx, |t, _| t.scale().unit());
+    let card_end = (900.0 + model::DEFAULT_SPAN) as f32 * unit;
+    assert!(
+        bounds(cx, track).size.width + px(0.5) >= px(card_end) + tracks_w,
+        "{:?} for a card ending {card_end} px in",
+        bounds(cx, track)
+    );
+}
+
+/// 「拖动时……只保留这个 indicator」: a card dragged in its lanes shows its
+/// own slab moving in them and nothing under the hand; taken out of the
+/// timeline (towards the left column) the ghost shows, and back over the
+/// lanes it goes again. The drop still moves the card to the other lane.
+#[gpui::test]
+fn a_card_dragged_in_the_lanes_shows_only_its_slab(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let first = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
+    let second = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "乙线");
+    let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
+    empty_view(&lib, &id);
+    for lane in [&first, &second] {
+        call(
+            &lib,
+            "timeline_view.add_lane",
+            json!({"book": id, "view": VIEW, "lane": lane}),
+        );
+    }
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": id, "host": first, "member": chapter}),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let clip = leak(format!("v3-clip-{first}-{chapter}"));
+    wait(cx, |cx| cx.debug_bounds(clip).is_some());
+
+    let from = bounds(cx, clip);
+    let from = point(from.origin.x + px(10.), from.center().y);
+    let other = bounds(cx, leak(format!("v3-track-{second}")));
+    let over_other = point(other.origin.x + px(240.), other.center().y);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(8.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(over_other, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-drag-slab").is_some(), "the slab moves");
+    assert!(
+        cx.debug_bounds("v3-drag-ghost").is_none(),
+        "nothing under the hand"
+    );
+
+    // Out over the header (above the lanes, outside them): the ghost shows.
+    let header = point(px(400.), bounds(cx, "v3-lane-rail").origin.y - px(10.));
+    cx.simulate_mouse_move(header, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-drag-ghost").is_some());
+
+    cx.simulate_mouse_move(over_other, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-drag-ghost").is_none());
+    cx.simulate_mouse_up(over_other, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| {
+        call(&lib, "membership.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["member"] == chapter)
+            .map(|m| m["host"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+            == vec![second.clone()]
+    });
+}
+
+/// 「底栏别叫故事线时间线了，就叫底栏就行」: the bottom panel's toggle, its
+/// tooltip and screen-reader name, says bottom panel in every language.
+#[test]
+fn the_bottom_panel_is_not_called_the_storyline_timeline() {
+    let own = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../dr-i18n/own");
+    let mut languages = 0;
+    for entry in std::fs::read_dir(&own).unwrap() {
+        let path = entry.unwrap().path();
+        let raw = std::fs::read_to_string(&path).unwrap();
+        for old in [
+            "故事线时间线",
+            "故事線時間線",
+            "Storyline Timeline",
+            "ストーリーラインのタイムライン",
+            "스토리라인 타임라인",
+        ] {
+            assert!(!raw.contains(old), "{path:?} still says {old}");
+        }
+        let v: Value = serde_json::from_str(&raw).unwrap();
+        for key in ["collapseTimeline", "expandTimeline"] {
+            assert!(v["v3Shell"][key].is_string(), "{path:?} {key}");
+        }
+        languages += 1;
+    }
+    assert_eq!(languages, 9);
+    let zh: Value =
+        serde_json::from_str(&std::fs::read_to_string(own.join("zh-CN.json")).unwrap()).unwrap();
+    assert_eq!(zh["v3Shell"]["collapseTimeline"], "收起底栏");
+    assert_eq!(zh["v3Shell"]["expandTimeline"], "展开底栏");
+}

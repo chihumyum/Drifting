@@ -71,9 +71,10 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Add lane",
+        "label": "Add act track",
         "role": "Button"
-      }
+      },
+      "note": "The act tracks' plus: at the top while the view has none, 2026-12-03."
     },
     {
       "app": "ui.press",
@@ -122,10 +123,22 @@
       }
     },
     {
-      "app": "ui.press",
+      "app": "ui.hover",
+      "params": {
+        "label": "Acts",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
       "params": {
         "label": "New entry",
-        "role": "Button"
+        "role": "MenuItem",
+        "timeout_ms": 6000
       }
     },
     {
@@ -133,6 +146,17 @@
       "params": {
         "label": "New entry",
         "role": "MenuItem"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "New entry",
+        "role": "MenuItem",
+        "within": {
+          "label": "Place entry",
+          "role": "Group"
+        }
       },
       "note": "2. 在幕轨道里新建条目：默认用构想模板住在幕下，并直接赋予区间长度。"
     },
@@ -149,16 +173,35 @@
       }
     },
     {
-      "app": "ui.press",
+      "app": "input.move",
       "params": {
-        "label": "Place entry",
-        "role": "Button"
+        "x": 640,
+        "y": 20
+      }
+    },
+    {
+      "app": "ui.hover",
+      "params": {
+        "label": "Acts",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "New entry",
+        "role": "MenuItem",
+        "timeout_ms": 6000
       }
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "Acts",
+        "label": "New entry",
         "role": "MenuItem"
       }
     },
@@ -185,14 +228,6 @@
       "save": "act_lane_now"
     },
     {
-      "app": "ui.find",
-      "params": {
-        "label": "20",
-        "role": "StaticText"
-      },
-      "save": "tick20"
-    },
-    {
       "app": "input.drag",
       "params": {
         "from": [
@@ -200,7 +235,7 @@
           "${pick.nodes.0.center.1}"
         ],
         "to": [
-          "${tick20.nodes.0.center.0}",
+          700,
           "${act_lane_now.nodes.0.center.1}"
         ],
         "steps": 12
@@ -250,14 +285,6 @@
       "note": "The slider is on the entry's card in the Acts lane. The new act track's page is open on the paper, and its 「挂在这里的条目」 block (kernel-v5 §16 「条目页」) lists the entry just hung there, a Group of the same name that comes first in the tree (below the window's bottom edge): the card is looked for inside 「Lane Acts」."
     },
     {
-      "app": "ui.find",
-      "params": {
-        "label": "40",
-        "role": "StaticText"
-      },
-      "save": "tick40"
-    },
-    {
       "app": "input.drag",
       "params": {
         "from": [
@@ -265,7 +292,7 @@
           "${resize_handle.nodes.0.center.1}"
         ],
         "to": [
-          "${tick40.nodes.0.center.0}",
+          900,
           "${act_lane_now.nodes.0.center.1}"
         ],
         "steps": 12
