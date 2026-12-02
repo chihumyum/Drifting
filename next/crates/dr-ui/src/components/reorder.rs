@@ -2,11 +2,19 @@
 //! 稿纸顶部」「拖拽排序有重量」): where a dragged pill would land and how the
 //! others make way, how everything lands after the drop, and how a dock pill
 //! grows out of its mark. Pure functions; [`PillGroup`](super::PillGroup)
-//! and [`TabDock`](super::TabDock) apply them.
+//! and [`TabDock`](super::TabDock) apply them. A row that wraps onto several
+//! lines (the left column's Tabs while managing) cannot work out where its
+//! things go by itself: each is a [`Glide`], laid out where it now belongs
+//! and shown sliding there on the same spring.
 
 use std::time::{Duration, Instant};
 
-use crate::tokens::motion;
+use gpui::{
+    AnyElement, App, Bounds, Element, ElementId, Entity, GlobalElementId, InspectorElementId,
+    IntoElement, LayoutId, Pixels, Point, Window, point, px,
+};
+
+use crate::{anim, theme::Theme, tokens::motion};
 
 /// One pill's place in its row: where it starts and how wide its slot is
 /// (the gap after it included, so the slots tile the row).
@@ -153,6 +161,142 @@ impl Slide {
 
     pub fn settled(&self, now: Instant) -> bool {
         self.from == self.to || now.saturating_duration_since(self.start) >= motion::SPRING_DURATION
+    }
+}
+
+/// Where a [`Glide`] was laid out last frame and how it is sliding, kept
+/// between frames ([`use_glide`]).
+#[derive(Default)]
+pub struct GlideState {
+    laid: Option<Point<Pixels>>,
+    arranged: u64,
+    slide: Option<Slide>,
+}
+
+impl GlideState {
+    /// How far from where it is laid out it is shown at `now`.
+    pub fn offset(&self, now: Instant) -> (f32, f32) {
+        self.slide.map_or((0.0, 0.0), |s| s.value(now))
+    }
+}
+
+/// The keyed state of one [`Glide`].
+pub fn use_glide(
+    id: impl Into<ElementId>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<GlideState> {
+    window.use_keyed_state(id, cx, |_, _| GlideState::default())
+}
+
+/// One thing in a row whose arrangement changes (a Tab making way for the
+/// one in the hand): laid out where it now belongs, it is shown sliding
+/// there from where it was shown the frame before, on the weighted spring
+/// ([`Slide`]). Only a new arrangement starts a slide (`arranged`, a count
+/// the owner moves on whenever the row's order or gap changes), so a row
+/// moving with its column or its list scrolling slides nothing. [`Glide::from`]
+/// starts it from a point in the window instead (a Tab let go: from the copy
+/// in the hand). Under reduced motion it is shown where it is laid out.
+pub struct Glide {
+    state: Entity<GlideState>,
+    arranged: u64,
+    from: Option<Point<Pixels>>,
+    child: Option<AnyElement>,
+}
+
+/// `child` gliding into its place in a row arranged `arranged` times.
+pub fn glide(state: Entity<GlideState>, arranged: u64, child: impl IntoElement) -> Glide {
+    Glide {
+        state,
+        arranged,
+        from: None,
+        child: Some(child.into_any_element()),
+    }
+}
+
+impl Glide {
+    /// Starts this frame from `at` (window coordinates): where the thing was
+    /// just shown somewhere else, such as the copy in the hand.
+    pub fn from(mut self, at: Option<Point<Pixels>>) -> Self {
+        self.from = at;
+        self
+    }
+}
+
+impl Element for Glide {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let mut child = self.child.take().expect("laid out once");
+        (child.request_layout(window, cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        bounds: Bounds<Pixels>,
+        child: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        let reduce = Theme::of(window, cx).reduce_motion;
+        let now = anim::now();
+        let laid = bounds.origin;
+        let (from, arranged) = (self.from, self.arranged);
+        let (offset, moving) = self.state.update(cx, |s, _| {
+            let away = |at: Point<Pixels>| (f32::from(at.x - laid.x), f32::from(at.y - laid.y));
+            if let Some(at) = from {
+                s.slide = Some(Slide::home_from(away(at), now));
+            } else if let Some(was) = s.laid
+                && s.arranged != arranged
+                && was != laid
+            {
+                let (dx, dy) = s.offset(now);
+                s.slide = Some(Slide::home_from(
+                    away(point(was.x + px(dx), was.y + px(dy))),
+                    now,
+                ));
+            }
+            s.laid = Some(laid);
+            s.arranged = arranged;
+            if reduce || s.slide.is_some_and(|sl| sl.settled(now)) {
+                s.slide = None;
+            }
+            (s.offset(now), s.slide.is_some())
+        });
+        window.with_element_offset(point(px(offset.0), px(offset.1)), |window| {
+            child.prepaint(window, cx)
+        });
+        anim::keep_going(moving, window);
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx);
     }
 }
 

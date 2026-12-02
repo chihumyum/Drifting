@@ -1299,10 +1299,10 @@ G1 正式接线后，`#L3-L7` 按既定范围语义选择起止块，而旧 F6 �
 > 2026-11-16（内核 v5 DV）：Tab 不能挂视图（作者：「左栏不能挂视图，视图和底栏是绑定的。」kernel-v5 第 15 节第 15 条）。管理时左栏下面的结构里「视图」那一节去掉了（`manage::Structure` 只剩「全部」、「条目」和「成书」，调试桥 `structure.folded` 只剩一项）；挂视图的 Tab 那一种显示（`tabs::view_list`、`tabs::drop_in_view` 和刻度落点 `scale_at`）删了；书里存着的挂视图的 Tab 一律读作不在（`tabs::is_gone`，视图还在也一样），叫视图的名字，「去掉这个 Tab」照旧。成书 Tab 和「全部」里拖动的 `tabs::move_beside` 一律按文件夹里存着的兄弟换算 `index`（文件夹在视图里时也一样，`entry.move` 不再按刻度落）。`BookV3::lane_entries` 只给挂在泳道上的。下面写的「一节「视图」」「视图是各条泳道……拖动改的是刻度」「视图删了」「视图 Tab 里拖动改刻度」「视图沿刻度列泳道的条目」「`v3/tabs.rs` 的刻度落点单测」是当时的记录。
 
 - **Tab 那一行**：项目的 Tab 按先后排成一排玻璃按钮（`Segmented`，当前那个选中），放不下就横着滚；行末一颗管理按钮，砂笔记号「筝柱」（`Icon::Bridges`，`scripts/design-assets/brushicons.py` 的 `bridges`，种子 9202，和原型那张一样）。Tab 上写的是挂的东西的名字（`tabs::mount_name`：条目的标题，进了最近删除的从 `BookV3::trashed_titles` 读；视图的名字；「成书」；根是「全部」）。挂的东西不在了的 Tab 画成弱下去的样子（`Segmented::faint`）。
-- **管理**（`Sidebar::set_managing`）：管理按钮保持按下；Tab 行换成一颗颗单独的 Tab，折成几行全部摊开，原地抖（GPUI 不能旋转带字的元素，抖是每个 Tab 一个很小的来回位移，相邻的反着、每第三个慢一点，每 33ms 画一帧；减少动态效果时不抖）；除了「全部」每个 Tab 右上角一个删除角标，角标不跟着抖，点了直接删（`tab.remove`，不弹确认，⌘Z 撤回）。Tab 在行里拖着调先后（`tab.move`）；拖动时行里让出一个虚线的空位（`Sidebar::index_at`：落在指针上方或左半边的第一个 Tab 前面）。左栏下面整块换成项目的结构（`manage::Structure`，单独一个视图；不做成缓存视图，复用的缓存视图会把它的行漏出无障碍树）：「全部」、一节「条目」（整棵树，按住处缩进，能折叠）、一节「视图」、「成书」（项目开着成书时）。能挂、还没挂在 Tab 上的行用玻璃框亮着，拖进 Tab 行就是加一个（`tab.put`，落在空位那里）；叶子和已经在 Tab 上的淡着、拖不动；点一下不加。再点一下管理按钮、按 Esc、在左栏外面按下鼠标，都结束管理。
+- **管理**（`Sidebar::set_managing`）：管理按钮保持按下；Tab 行换成一颗颗单独的 Tab，折成几行全部摊开，原地抖（GPUI 不能旋转带字的元素，抖是每个 Tab 一个很小的来回位移，相邻的反着、每第三个慢一点，每 33ms 画一帧；减少动态效果时不抖）；除了「全部」每个 Tab 右上角一个删除角标，角标不跟着抖，点了直接删（`tab.remove`，不弹确认，⌘Z 撤回）。Tab 在行里拖着调先后（`tab.move`）；拖动时行里让出一个虚线的空位（`Sidebar::index_at`：落在指针上方或左半边的第一个 Tab 前面；2026-12-03 起空位怎么算、怎么动见本页末尾的「左栏 Tab 拖动重排修好（2026-12-03）」）。左栏下面整块换成项目的结构（`manage::Structure`，单独一个视图；不做成缓存视图，复用的缓存视图会把它的行漏出无障碍树）：「全部」、一节「条目」（整棵树，按住处缩进，能折叠）、一节「视图」、「成书」（项目开着成书时）。能挂、还没挂在 Tab 上的行用玻璃框亮着，拖进 Tab 行就是加一个（`tab.put`，落在空位那里）；叶子和已经在 Tab 上的淡着、拖不动；点一下不加。再点一下管理按钮、按 Esc、在左栏外面按下鼠标，都结束管理。
 - **四种挂法里看到的**：根和条目照旧是 `LevelDisplay`（根是 `ROOT_LEVEL`，即空字符串，列最外层的每一样）；视图是各条泳道（记号加名字）和沿刻度排的条目（`BookV3::lane_entries`，挂在两条线上的章两条下面都出现），在一条泳道里拖动改的是刻度（`tabs::drop_in_view` → `timeline_view.place`，落在新邻居中间）；成书是成书序列，行首序号（`manuscript_number`），拖动改起点那里的顺序（起点是文件夹：`tabs::move_beside` 换算 `index` 调 `entry.move`，文件夹在视图里时按 `entry.get` 的 `below.children` 换算；起点是视图或泳道：刻度）。
 - **挂的东西没了**（`tabs::is_gone`）：条目进了最近删除、两个开关都关了、书里没有它；视图删了；项目关了成书。Tab 还在，变暗；点进去左栏只说「「回忆线」不在了」，加一颗「去掉这个 Tab」（`Sidebar::remove_gone`：去掉以后回到第一个 Tab）。东西回来了，Tab 自己亮回来。
-- **停在哪个 Tab** 跟着项目：选 Tab 时写 `tab.select`（记在 `layout:<书>`，不进撤销），打开项目时停在记着的那个（`BookV3::stored_tab` 是存着的原样，`project.selected_tab` 只在那个 Tab 还在时有）；记着的已经不在了，停到第一个 Tab；从没选过，停在「全部」；选着的 Tab 被删了，回到第一个（作者 2026-11-15 第七轮）。调试桥的 `v3Sidebar` 给 `tabs`（每个带 `name`、`gone`、`root`）、`selected`（Tab 的 id）、`entry`（它挂的条目，场景用这个）、`display`、`managing`、`slot`、`structure`（管理时每一行的 `row`、`lit`、`depth`）、`registered`、`templates`。`Sidebar::select(id)` 认 Tab 的 id，也认挂着的条目 id（基准测试和场景用）。
+- **停在哪个 Tab** 跟着项目：选 Tab 时写 `tab.select`（记在 `layout:<书>`，不进撤销），打开项目时停在记着的那个（`BookV3::stored_tab` 是存着的原样，`project.selected_tab` 只在那个 Tab 还在时有）；记着的已经不在了，停到第一个 Tab；从没选过，停在「全部」；选着的 Tab 被删了，回到第一个（作者 2026-11-15 第七轮）。调试桥的 `v3Sidebar` 给 `tabs`（每个带 `name`、`gone`、`root`）、`selected`（Tab 的 id）、`entry`（它挂的条目，场景用这个）、`display`、`managing`、`slot`、`dragging`（2026-12-03 起：手里的 Tab）、`structure`（管理时每一行的 `row`、`lit`、`depth`）、`registered`、`templates`。`Sidebar::select(id)` 认 Tab 的 id，也认挂着的条目 id（基准测试和场景用）。
 - 左栏 Tab 里的树没有排序切换，也不读条目页上记下的排序（`LevelDisplay::new` 对 `DisplaySurface::Sidebar` 一律手动先后），永远是作者拖出来的先后（作者 2026-11-15 选乙）；条目页上的列表照旧能排。
 - 最外层没挂到别的 Tab 的条目在「全部」里，不再单独列在左栏底部。「全部」打开时最外层那几样是收着的（照原型；`LevelDisplay::new` 对左栏里的根层级预先收起有东西的最外层条目），别的 Tab 打开时照旧展开。
 
@@ -1437,3 +1437,25 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 - `pages::add_page_without_corner_tools(cx, |target| -> bool)`：页面不要稿纸右下角的工具（竹子、托盘、一炷香）；`corner.rs` 先问它。只有工作台用。
 - 稿纸顶上的药丸收着时的记号：`DockMark` 多一个 `icon`（dr-ui），工作台的药丸收着时也画「线装」（`dock.rs` 的 `dock_mark`）。
 - 测试：`dr-view-module-bench/tests/bench.rs` 的 `images_dropped_or_pasted_on_the_paper_go_to_the_agent`、`the_paper_has_no_corner_tools_and_the_pill_rests_stitched`，`dr-view-agent/tests/attachments.rs` 的 `images_handed_over_from_a_page_wait_in_the_windows_agent_composer`，`dock.rs` 的单元测试。详见 [m44-custom-modules.md](../modules/m44-custom-modules.md)「工作台的几处后续（CW）」。
+
+## 左栏 Tab 拖动重排修好（2026-12-03）
+
+**大白话。** 作者说管理 Tab 时拖着调先后「完全是坏的」：拖的时候看不到会落在哪，别的 Tab 让位时是一下子跳过去的，拖走以后放不回原来的位置。原因：拿起的那个 Tab 一被藏起来，它原来那一格就合上了，后面的 Tab 往前挤，但算落点时还在用一半旧、一半新的位置；它自己的那一格也不算落点，所以指针回到原位右半边时被算成「放到下一个后面」，一松手就挪了。现在：
+
+- 拿起那一刻把整行每个 Tab 在哪记下来，整个拖动都按这份算落点，不跟着让位后的样子变。
+- 手里那个 Tab 原来的位置就是空位：拿起来时空位就在原处，大小和它一样，画成一圈虚线（用的是左栏树里拖动落点那条线的颜色，不加新样子）；指针在它原来那一格的任意一半、或下一个 Tab 的左半边、或拿到行外，都算「回原位」，空位回到原处，松手什么都不写。
+- 空位挪到哪，旁边的 Tab 沿拖药丸的那条弹簧（`motion::SPRING_DURATION`，520 ms）滑过去让位（`dr_ui::components::reorder::glide`）；松手时那个 Tab 从手里那份所在处滑进空位；拖到行外松手也滑回原位。减少动态效果时直接到位。
+- 松手后的新先后先照着画（等 `tab.move` / `tab.put` 写完、书目更新再换成书里的），不会先弹回旧位置再跳过去；写失败（弹「保存失败」）就回到书里的先后。
+- 从下面的结构里拖进来时，空位宽 40 px，和以前一样。
+
+**代码。** `v3/sidebar.rs`：`RowDrag`（拿起时记下的整行位置、指针在手里那份上的哪一点、空位在哪）、`Pending`（松手后等写完的先后）、`Sidebar::landing_at`（落点：原位那几种都算原位）、`row_items`（行里该画的：Tab 和空位）、`drop_tab` / `drop_mount`；`v3/tabs.rs` 多了 `write_or`（写失败时多一个回调，`write` 照旧）。`state()` 里的 `slot` 现在拿起时就是手里那个 Tab 原来的位置（以前那时是空），并多一个 `dragging`（手里是哪个 Tab）。
+
+**测试。** `dr-shell/tests/v5_t1_tabs.rs` 的 `a_dragged_tab_opens_its_gap_the_others_slide_and_it_lands_there`（拿起时空位在原处；拖到别处，后面的 Tab 先还在原处、过一会在半路、最后到新位置；松手后从手里那份所在处滑进空位，书里的先后变了）和 `a_tab_taken_away_goes_back_to_its_own_place`（拖到别处再拖回原位右半边、松手不写；拖出行外、拖进来到别处、再拖出去、在行外松手，不写）；`v3/sidebar.rs` 的单元测试 `a_tab_in_the_hand_over_its_own_place_or_off_the_row_is_home`；`dr-ui/tests/reorder.rs` 的 `a_new_arrangement_glides_and_a_row_moving_as_a_whole_does_not`。
+
+## 左栏层级行的「＋」进框（2026-12-03）
+
+作者说左栏层级那一行指上去时那圈框没包住行尾的「＋」，浮起的悬停卡还盖住了它。现在「＋」画在行的 cell 里面（`dr-view-elements` 的 `panel.rs`：`entry_at` 多一个 `trail` 参数，层级行把「＋」交给它），指上去的那圈玻璃、键盘停着的那圈都把它包进去；悬停卡贴的是整个 cell 的右边，所以卡在「＋」右边、不盖住它，这和别的侧栏悬停卡一样贴在行旁边，不另做规矩。按「＋」不算按在行上（不拖、不打开那一行），但照悬停卡「按一下就收起」的规矩，会把这一列开着的卡关掉（`SidebarCards::dismiss`）。测试：`dr-view-elements/tests/v5_kb_keyboard.rs` 的 `a_level_rows_add_button_is_inside_the_row_and_clear_of_its_card`。
+
+## 左栏底部「新建条目」建好后打开（2026-12-03）
+
+作者说左栏底部的「新建条目」建了以后不跳到它的编辑器。原因：`tabs::write` 交给回调的已经是命令的 `output`，`Sidebar::create_entry_here` 又往下读了一层 `output.id`，读到空的，就什么都没打开。现在读 `id`：建在选着的 Tab 挂的条目下面（「全部」时建在最外层），建好就作为一个固定的药丸在稿纸上打开、标题拿到光标（`Open::KEEP.at_title()`，和以前写的一样）。这颗按钮以后可能换成药丸行的加号，等作者定。测试：`dr-shell/tests/v5_t1_tabs.rs` 的 `the_columns_new_entry_opens_on_the_paper`。
