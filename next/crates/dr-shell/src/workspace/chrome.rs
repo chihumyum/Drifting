@@ -2,8 +2,9 @@
 //! the window, the buttons fixed right of the traffic lights (全部项目, the
 //! Project Home, the notification center, the account menu and the left
 //! sidebar's overlapping moon pair), the right sidebar's overlapping moon pair
-//! in the other corner (`W25Final`, `kernel-v5.md` §17 「栏开关」), and the
-//! Windows caption pill.
+//! (`W25Final`, `kernel-v5.md` §17 「栏开关」: in the other corner while the
+//! right column is shut, just left of its Tabs while it is open), each
+//! column's split toggle beside its moons, and the Windows caption pill.
 
 use dr_ui::{
     Theme,
@@ -72,8 +73,17 @@ pub const LEFT_CRESCENT_X: f32 =
 /// Where the left cluster ends (the right edge of the left moon pair's hitbox).
 pub const CLUSTER_END: f32 = LEFT_CRESCENT_X + MOON_OFFSET + g::ROUND / 2.0;
 
-/// Distance from the right window edge to the inner edge of the right moon pair.
+/// Distance from the right window edge to the inner edge of the right moon
+/// pair while the right column is shut (open, its Tabs stand between).
 pub const RIGHT_TOGGLE_END: f32 = TRAILING_INSET + g::ROUND + MOON_OFFSET;
+
+/// A moon pair's width.
+pub const MOON_PAIR_WIDTH: f32 = g::ROUND + MOON_OFFSET;
+
+/// A split toggle's slot beside its moons: the gap and the round button
+/// (2026-12-03: 0.1's two hanging scrolls, right of the left moons and left
+/// of the right ones).
+pub const SPLIT_SLOT: f32 = TOGGLE_GAP + g::ROUND;
 
 /// Makes `el` a strip that moves the window: on macOS a press that moves
 /// starts a native window drag and a double click does what the system
@@ -107,6 +117,9 @@ pub fn drag_region(el: Stateful<gpui::Div>, cx: &mut Context<Workspace>) -> Stat
 /// (`W25Final`): no outer ring or glass border on the moons; whichever state
 /// the sidebar is in sits in front at full ink, and the other sits `8px` away
 /// behind it at `0.42` opacity with the front moon's circle cut out (`gap = 0`).
+/// A column wide enough for two halves shows its split toggle beside its
+/// moons: right of the left pair, left of the right pair (2026-12-03), so
+/// on the right the row reads split toggle, moons, Tabs towards the edge.
 pub fn sidebar_toggles(
     ws: &Workspace,
     window: &mut Window,
@@ -120,6 +133,21 @@ pub fn sidebar_toggles(
         cx,
     );
     let right_moons = moon_pair(ws, Side::Right, window, cx);
+    let right_inset = right_moons_inset(ws, window, cx);
+    let left_split = split_toggle(ws, Side::Left, cx).map(|button| {
+        div()
+            .absolute()
+            .top(px(top))
+            .left(px(CLUSTER_END + TOGGLE_GAP))
+            .child(button)
+    });
+    let right_split = split_toggle(ws, Side::Right, cx).map(|button| {
+        div()
+            .absolute()
+            .top(px(top))
+            .right(px(right_inset + MOON_PAIR_WIDTH + TOGGLE_GAP))
+            .child(button)
+    });
     div()
         .absolute()
         .top_0()
@@ -140,13 +168,107 @@ pub fn sidebar_toggles(
                 .left(px(LEFT_CRESCENT_X - g::ROUND / 2.0))
                 .child(left_moons),
         )
+        .children(left_split)
         .child(
             div()
                 .absolute()
                 .top(px(top))
-                .right(px(TRAILING_INSET))
+                .right(px(right_inset))
                 .child(right_moons),
         )
+        .children(right_split)
+}
+
+/// How far the right moon pair stands from the window's right edge: in the
+/// corner while the column is shut; open, just left of the Tabs at the
+/// window's edge (2026-12-03: 「把右栏的Toggle放到Tabs左边」), so neither
+/// moves as the column's inner edge is dragged or the column fills. The
+/// Tabs push the pair along as they slide in and out with the column (the
+/// structural motion).
+pub fn right_moons_inset(ws: &Workspace, window: &Window, cx: &App) -> f32 {
+    if ws.immersive {
+        return TRAILING_INSET;
+    }
+    let window_w = f32::from(window.viewport_size().width);
+    let (laid_out, visible) = ws.sidebar_drawn_widths(Side::Right, window_w);
+    if visible <= 0.0 {
+        return TRAILING_INSET;
+    }
+    // How far the column's content still lies past the window's edge.
+    let hidden = (laid_out - visible).max(0.0);
+    let tabs = super::sidebar::right_edge_tabs_width(ws, window, cx);
+    (TRAILING_INSET + tabs + TOGGLE_GAP - hidden).max(TRAILING_INSET)
+}
+
+/// Where the controls by the moons end, from the window's edge: the left
+/// one's right end, the right one's left end. The pill row keeps clear of
+/// them.
+pub fn controls_extent(ws: &Workspace, side: Side, window: &Window, cx: &App) -> f32 {
+    match side {
+        Side::Left => {
+            CLUSTER_END
+                + if split_toggle_shown(ws, Side::Left) {
+                    SPLIT_SLOT
+                } else {
+                    0.0
+                }
+        }
+        Side::Right => {
+            right_moons_inset(ws, window, cx)
+                + MOON_PAIR_WIDTH
+                + if split_toggle_shown(ws, Side::Right) {
+                    SPLIT_SLOT
+                } else {
+                    0.0
+                }
+        }
+    }
+}
+
+/// Whether `side`'s split toggle shows: the column open and wide enough
+/// for two halves (「进入双栏宽度后始终可见」), not a page's own column,
+/// and not while it fills (the split's halves stay as they were through a
+/// fill).
+pub fn split_toggle_shown(ws: &Workspace, side: Side) -> bool {
+    let (open, can_split, place) = match side {
+        Side::Left => (ws.left.open, ws.left.panes.can_split, FillPlace::Left),
+        Side::Right => (ws.right.open, ws.right.panes.can_split, FillPlace::Right),
+    };
+    open && can_split
+        && !ws.immersive
+        && !ws.page_panels_shown()
+        && !ws.is_filled(place)
+        && ws.fill_progress(place) <= 0.0
+}
+
+/// 0.1's split button (`SidebarSplitButton`, the two hanging scrolls) as a
+/// toggle by the moons: two halves or one. Its glass is held while the
+/// column is split.
+fn split_toggle(ws: &Workspace, side: Side, cx: &mut Context<Workspace>) -> Option<AnyElement> {
+    if !split_toggle_shown(ws, side) {
+        return None;
+    }
+    let split = match side {
+        Side::Left => ws.left.panes.is_split(),
+        Side::Right => ws.right.panes.is_split(),
+    };
+    let id = match side {
+        Side::Left => "split-toggle-left",
+        Side::Right => "split-toggle-right",
+    };
+    let label = if split {
+        keys::shell_ui::SINGLE_COLUMN
+    } else {
+        keys::sidebar_layout::SPLIT
+    };
+    Some(
+        IconButton::new(id, Icon::Split)
+            .in_tray()
+            .selected(split)
+            .label(t(cx, label))
+            .on_click(cx.listener(move |ws, _, window, cx| ws.toggle_split(side, window, cx)))
+            .into_any_element(),
+    )
 }
 
 /// What one overlapping moon pair shows (`W25Final`, `kernel-v5.md` §17

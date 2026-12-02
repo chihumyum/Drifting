@@ -50,12 +50,12 @@ pub fn on_split_resize(
     let left_w = if ws.immersive {
         0.0
     } else {
-        ws.sidebar_drawn_widths(Side::Left, window_w).1
+        ws.sidebar_room(Side::Left)
     };
     let right_w = if ws.immersive {
         0.0
     } else {
-        ws.sidebar_drawn_widths(Side::Right, window_w).1
+        ws.sidebar_room(Side::Right)
     };
     let column_w = (window_w - left_w - right_w).max(1.0);
     let ratio = ((f32::from(e.event.position.x) - left_w) / column_w).clamp(0.2, 0.8);
@@ -132,15 +132,15 @@ fn turn_key(target: Option<&Target>) -> SharedString {
 pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let entity = cx.entity();
     let look = EditorLook::read(cx);
-    // The middle column's size, for the outline rail's margin.
+    // The middle column's size, for the outline rail's margin: the room
+    // the columns leave it (a fill lies over it, and changes nothing here).
     let viewport = window.viewport_size();
     let window_w = f32::from(viewport.width);
     let column_w = (window_w
         - if ws.immersive {
             0.0
         } else {
-            ws.sidebar_drawn_widths(Side::Left, window_w).1
-                + ws.sidebar_drawn_widths(Side::Right, window_w).1
+            ws.sidebar_room(Side::Left) + ws.sidebar_room(Side::Right)
         })
     .max(0.0);
     // A module filling the middle column (CM2): the paper at the column's

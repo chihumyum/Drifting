@@ -546,6 +546,7 @@
     "project_facts": "Project facts",
     "search_hint": "Type to search across this project",
     "search_placeholder": "Search titles, prose, fields, and files…",
+    "single_column": "Back to one column",
     "swap_split": "Swap split panes",
     "templates_plain": "Templates",
     "toggle_comment_marks": "Show comment marks",

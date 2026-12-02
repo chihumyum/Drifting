@@ -1802,6 +1802,7 @@
     "project_facts": "作品情報",
     "search_hint": "キーワードを入力してプロジェクト全体を検索",
     "search_placeholder": "タイトル、本文、フィールド、資料を検索…",
+    "single_column": "1列表示に戻す",
     "swap_split": "左右ペインを入れ替え",
     "templates_plain": "テンプレート",
     "toggle_comment_marks": "注釈マークを表示",
