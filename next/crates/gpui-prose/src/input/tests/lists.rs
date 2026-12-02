@@ -196,11 +196,62 @@ fn tab_and_shift_tab_change_levels(cx: &mut TestAppContext) {
             .cloned()
     });
     assert_eq!(stored, None);
-    // Outside any item the editor leaves Tab alone.
+    // Outside any item `shift_list_level` declines, while Tab / Shift+Tab
+    // indent and outdent the paragraph itself (`block::INDENT`, 0..=8).
     select(&editor, cx, 0, 7);
     let handled = editor.update_in(cx, |e, window, cx| e.shift_list_level(1, window, cx));
     assert!(!handled);
     assert_eq!(level(&editor, cx, 2), None);
+}
+
+#[gpui::test]
+fn tab_and_shift_tab_indent_and_outdent_paragraphs(cx: &mut TestAppContext) {
+    let (editor, cx) = note(cx, &[("第一段", None), ("第二段", None), ("第三段", None)]);
+    let indent_of = |editor: &gpui::Entity<crate::ProseEditor>,
+                     cx: &mut gpui::VisualTestContext,
+                     line: usize| {
+        editor.update(cx, |e, _| {
+            e.book().chapters[0]
+                .doc
+                .line(line)
+                .block
+                .get(block::INDENT)
+                .and_then(|v| match v {
+                    loro::LoroValue::I64(n) => Some(*n),
+                    _ => None,
+                })
+        })
+    };
+    select(&editor, cx, 0, 1);
+    cx.simulate_keystrokes("tab");
+    assert_eq!(indent_of(&editor, cx, 0), Some(1));
+    assert_eq!(indent_of(&editor, cx, 1), None);
+    // Clamped at 8, never inserts a tab character.
+    for _ in 0..10 {
+        cx.simulate_keystrokes("tab");
+    }
+    assert_eq!(indent_of(&editor, cx, 0), Some(8));
+    assert_eq!(lines(&editor, cx)[0], "第一段");
+    // Multi-paragraph selection indents/outdents every touched paragraph in one undo step.
+    editor.update_in(cx, |e, window, cx| e.select(0, 0..10, window, cx));
+    cx.simulate_keystrokes("shift-tab");
+    assert_eq!(indent_of(&editor, cx, 0), Some(7));
+    assert_eq!(indent_of(&editor, cx, 1), None);
+    cx.simulate_keystrokes("tab");
+    assert_eq!(indent_of(&editor, cx, 0), Some(8));
+    assert_eq!(indent_of(&editor, cx, 1), Some(1));
+    assert_eq!(indent_of(&editor, cx, 2), Some(1));
+    // Undo takes the multi-line indent back in one step.
+    cx.simulate_keystrokes("cmd-z");
+    assert_eq!(indent_of(&editor, cx, 0), Some(7));
+    assert_eq!(indent_of(&editor, cx, 1), None);
+    assert_eq!(indent_of(&editor, cx, 2), None);
+    // Outdenting back to 0 clears the stored attribute.
+    select(&editor, cx, 0, 1);
+    for _ in 0..8 {
+        cx.simulate_keystrokes("shift-tab");
+    }
+    assert_eq!(indent_of(&editor, cx, 0), None);
 }
 
 #[gpui::test]

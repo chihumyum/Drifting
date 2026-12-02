@@ -1428,18 +1428,20 @@ impl PlotPlanner {
             mark = mark.color(color);
         }
         div()
-            .h(px(BAR_H))
+            .min_h(px(BAR_H))
             .flex_none()
             .pl(px(14.0))
             .pr(px(8.0))
+            .py(px(2.0))
             .flex()
             .flex_row()
+            .flex_wrap()
             .items_center()
             .gap(px(2.0))
             .child(
                 div()
                     .flex_1()
-                    .min_w_0()
+                    .min_w(px(100.0))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1461,42 +1463,57 @@ impl PlotPlanner {
                     .child(div().flex_none().child(t(cx, k::TITLE))),
             )
             .child(
-                Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
-                    .text()
-                    .small()
-                    .icon(Icon::CommentPlus)
-                    .disabled(self.resolved_selected_cell(window, cx).is_none())
-                    .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
-                        p.comment_selected_cell(Some(e.position()), window, cx)
-                    })),
-            )
-            .child(
-                Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx))),
-            )
-            .child(
-                Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
-                    .text()
-                    .small()
-                    .icon(Icon::Plus)
-                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Column, window, cx))),
-            )
-            .child(
-                Button::new("plot-fit", t(cx, k::FIT))
-                    .text()
-                    .small()
-                    .icon(Icon::Fullscreen)
-                    .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
-            )
-            .child(
-                Button::new("plot-clear", t(cx, k::CLEAR))
-                    .text()
-                    .small()
-                    .icon(Icon::Eraser)
-                    .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
+                div()
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(
+                        Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
+                            .text()
+                            .small()
+                            .icon(Icon::CommentPlus)
+                            .disabled(self.resolved_selected_cell(window, cx).is_none())
+                            .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
+                                p.comment_selected_cell(Some(e.position()), window, cx)
+                            })),
+                    )
+                    .child(
+                        Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
+                            .text()
+                            .small()
+                            .icon(Icon::Plus)
+                            .on_click(
+                                cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx)),
+                            ),
+                    )
+                    .child(
+                        Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
+                            .text()
+                            .small()
+                            .icon(Icon::Plus)
+                            .on_click(
+                                cx.listener(|p, _, window, cx| {
+                                    p.add_line(Axis::Column, window, cx)
+                                }),
+                            ),
+                    )
+                    .child(
+                        Button::new("plot-fit", t(cx, k::FIT))
+                            .text()
+                            .small()
+                            .icon(Icon::Fullscreen)
+                            .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
+                    )
+                    .child(
+                        Button::new("plot-clear", t(cx, k::CLEAR))
+                            .text()
+                            .small()
+                            .icon(Icon::Eraser)
+                            .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
+                    ),
             )
     }
 

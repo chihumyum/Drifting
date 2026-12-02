@@ -117,6 +117,12 @@ impl DecorLooks {
         }
     }
 
+    /// Override the per-level block indent width (in ems, from `editor.tab_indent_width`).
+    pub fn with_indent_step(mut self, step: f32) -> Self {
+        self.block.indent_step = step;
+        self
+    }
+
     /// A comment's swash at rest 0.27, pointed at 0.61.
     pub fn comment_wash(&self) -> Wash {
         self.swash(self.comment, Strength::new(0.27, 0.61))

@@ -38,7 +38,7 @@ use super::Selection;
 use super::actions::{IndentListItem, OutdentListItem, ToggleTask};
 use crate::{
     ProseEditor,
-    render::blocks::{ListItem, ListMark, list_item},
+    render::blocks::{ListItem, ListMark, callout_kind, code_language, list_item, truthy},
     schema::block,
     text::{BlockKind, Edit, ORIGIN_USER, ProseDoc},
 };
@@ -248,13 +248,79 @@ impl ProseEditor {
         !tasks.is_empty()
     }
 
+    /// Moves the non-list indentable paragraphs (body, headings, blockquotes)
+    /// the selection touches `delta` indent levels (Tab: 1, ⇧Tab: −1, clamped
+    /// 0..=8). Returns `true` whenever at least one indentable line was
+    /// touched (even already at 0 or 8) so Tab never escapes focus from the
+    /// editor, matching the 0.1 `ParagraphIndent` extension.
+    pub fn shift_paragraph_indent(
+        &mut self,
+        delta: i64,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if self.composition.is_some() || self.selection.spans_chapters() {
+            return false;
+        }
+        let chapter = self.selection.chapter;
+        let doc = &self.book.chapters[chapter].doc;
+        let items: Vec<(usize, i64)> = self
+            .selected_lines()
+            .filter_map(|line| {
+                let para = doc.line(line);
+                if para.text.contains('\u{FFFC}')
+                    || list_item(&para.block).is_some()
+                    || code_language(&para.block).is_some()
+                    || callout_kind(&para.block).is_some()
+                    || truthy(para.block.get(block::RULE))
+                {
+                    return None;
+                }
+                let level = match para.block.get(block::INDENT) {
+                    Some(LoroValue::I64(n)) => (*n).clamp(0, MAX_LEVEL),
+                    Some(LoroValue::Double(n)) => n.clamp(0., MAX_LEVEL as f64) as i64,
+                    _ => 0,
+                };
+                Some((line, level))
+            })
+            .collect();
+        if items.is_empty() {
+            return false;
+        }
+        let moved: Vec<(usize, i64)> = items
+            .into_iter()
+            .map(|(line, level)| (line, (level + delta).clamp(0, MAX_LEVEL), level))
+            .filter(|(_, to, from)| to != from)
+            .map(|(line, to, _)| (line, to))
+            .collect();
+        if !moved.is_empty() {
+            self.edit(window, cx, |doc, _| {
+                doc.checkpoint();
+                let newlines: Vec<(usize, Option<LoroValue>)> = moved
+                    .iter()
+                    .map(|&(line, to)| (newline_of(doc, line), level_value(to)))
+                    .collect();
+                let edits: Vec<Edit> = newlines
+                    .iter()
+                    .map(|(newline, value)| Edit::SetBlockAttr {
+                        newline: *newline,
+                        key: block::INDENT,
+                        value: value.clone(),
+                    })
+                    .collect();
+                doc.edit_batch(&edits, ORIGIN_USER);
+            });
+        }
+        true
+    }
+
     pub(crate) fn on_indent_list_item(
         &mut self,
         _: &IndentListItem,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.shift_list_level(1, window, cx) {
+        if !self.shift_list_level(1, window, cx) && !self.shift_paragraph_indent(1, window, cx) {
             cx.propagate();
         }
     }
@@ -265,7 +331,7 @@ impl ProseEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.shift_list_level(-1, window, cx) {
+        if !self.shift_list_level(-1, window, cx) && !self.shift_paragraph_indent(-1, window, cx) {
             cx.propagate();
         }
     }

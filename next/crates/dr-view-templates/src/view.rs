@@ -10,8 +10,9 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
+    components::color,
     components::overlay::{self, Layer, Place},
-    components::{Button, Choice, Dialog, Menu, MenuItem, Select, Switch},
+    components::{Button, Choice, ColorSwatch, Dialog, Menu, MenuItem, Select, Switch},
     fonts::Role,
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon},
@@ -1170,6 +1171,7 @@ impl Render for TemplateEditor {
         let color =
             (!compact).then(|| self.field(Binding::Color, t(cx, k::COLOR), false, window, cx));
         let mark = dr_shell::book::v3::mark(self.draft.mark.as_deref(), &self.draft.id);
+        let parsed_color = self.draft.color.as_deref().and_then(color::parse_hex);
         let save = Button::new("k5-save", t(cx, common::SAVE))
             .small()
             .primary()
@@ -1183,6 +1185,10 @@ impl Render for TemplateEditor {
                     }),
             )
             .on_click(cx.listener(|this, _, _, cx| this.save(cx)));
+        let mut mark_symbol = sand::KindMark::new("k5-mark-symbol", mark).scale(1.5);
+        if let Some(rgb) = parsed_color {
+            mark_symbol = mark_symbol.color(rgb);
+        }
         let head = div()
             .debug_selector(|| "k5-head".into())
             .flex()
@@ -1196,7 +1202,7 @@ impl Render for TemplateEditor {
                     .aria_label(t(cx, k::MARK))
                     .cursor_pointer()
                     .on_click(cx.listener(|this, _, w, cx| this.show_marks(w, cx)))
-                    .child(sand::KindMark::new("k5-mark-symbol", mark).scale(1.5)),
+                    .child(mark_symbol),
             )
             .child(div().flex_1().min_w_0().type_px(28., 40.).child(name))
             .child(
@@ -1304,6 +1310,14 @@ impl Render for TemplateEditor {
                     )),
             )
             .child(t(cx, k::LINKABLE));
+        let has_color = self
+            .draft
+            .color
+            .as_deref()
+            .is_some_and(|c| !c.trim().is_empty());
+        let swatch_rgb = parsed_color.unwrap_or(p.accent);
+        let color_pick_entity = cx.entity();
+        let color_reset_entity = cx.entity();
         let mut content = div()
             .flex()
             .flex_col()
@@ -1314,7 +1328,45 @@ impl Render for TemplateEditor {
                     .gap(px(12.))
                     .items_center()
                     .child(t(cx, k::COLOR))
+                    .child(
+                        ColorSwatch::new("k5-color-swatch", swatch_rgb)
+                            .mark(mark)
+                            .label(t(cx, common::CUSTOM_COLOR))
+                            .on_pick(move |rgb, _, cx| {
+                                let hex_value = color::hex(rgb);
+                                color_pick_entity.update(cx, |this, cx| {
+                                    this.draft.color = Some(hex_value.clone());
+                                    if let Some(Input::Line(field, _)) =
+                                        this.inputs.get(&Binding::Color)
+                                    {
+                                        field.update(cx, |f, cx| f.set_text(hex_value, cx));
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                    )
                     .child(color)
+                    .when(has_color, |row| {
+                        row.child(
+                            Button::new(
+                                "k5-color-reset",
+                                t(cx, keys::settings::appearance::ACCENT_RESET),
+                            )
+                            .text()
+                            .small()
+                            .on_click(move |_, _, cx| {
+                                color_reset_entity.update(cx, |this, cx| {
+                                    this.draft.color = None;
+                                    if let Some(Input::Line(field, _)) =
+                                        this.inputs.get(&Binding::Color)
+                                    {
+                                        field.update(cx, |f, cx| f.set_text("", cx));
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                    })
             }))
             .child(
                 div()

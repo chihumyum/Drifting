@@ -417,10 +417,6 @@
   "guide": {
     "back": "Voltar",
     "done": "Concluir",
-    "hints": {
-      "search": "Buscar em tudo",
-      "timeline": "Linha do tempo"
-    },
     "next": "Próxima",
     "skip": "Pular apresentação",
     "workspace": {
@@ -1703,7 +1699,7 @@
       "diagnosticsCopyFailed": "Não foi possível escrever na área de transferência. A permissão pode estar indisponível.",
       "diagnosticsDesc": "Copia versão, plataforma, disponibilidade de funções, contagens e categorias de erros de sincronização e status de atualização. Sem manuscrito, credenciais, identificadores de projeto ou caminhos absolutos; nunca é enviado automaticamente.",
       "fullPolicy": "Ver política de privacidade completa",
-      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. IA e transcrição vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
+      "noteLocal": "Esta compilação nunca contata um servidor Drifting; seu trabalho fica neste dispositivo. Solicitações de IA vão diretamente ao provedor escolhido, sob os termos de dados e treinamento dele. Extensões MCP remotas adicionadas também usam a rede."
     },
     "rail": {
       "about_app": "Sobre o Drifting",

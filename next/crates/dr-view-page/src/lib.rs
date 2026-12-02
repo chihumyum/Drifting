@@ -202,12 +202,7 @@ impl PageChrome for Chrome {
         if !page.chrome {
             return 0.0;
         }
-        let hints = if page.empty {
-            tk::HINTS_TOP + 140.0
-        } else {
-            0.0
-        };
-        hints + tk::BOTTOM
+        tk::BOTTOM
     }
 }
 

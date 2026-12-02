@@ -222,11 +222,29 @@ impl Fixture {
             ]
         );
         let host = Host::new(Handle::current());
-        let own = inbound::serve(paths.clone(), host.clone()).await.unwrap();
+        let legacy_scope = if v1 {
+            v1::load_or_pin_legacy(&base, &paths.directory)
+        } else {
+            None
+        };
+        let legacy_host = legacy_scope.as_ref().map(|_| Host::new(Handle::current()));
+        let scoped = legacy_scope
+            .as_ref()
+            .zip(legacy_host.as_ref())
+            .map(|(scope, legacy_host)| inbound::ScopedHost {
+                grants: scope.grants.clone(),
+                host: legacy_host.clone(),
+            });
+        let own = inbound::serve_scoped(paths.clone(), host.clone(), scoped)
+            .await
+            .unwrap();
         assert!(own.warnings.is_empty(), "{:?}", own.warnings);
         // After the app's own folder started, as the app orders them.
         let folders = if v1 { folders } else { Vec::new() };
-        let v1 = Connections::serve(folders, &paths, &Handle::current(), async {}.boxed());
+        let mut v1 = Connections::serve(folders, &paths, &Handle::current(), async {}.boxed());
+        if let (Some(scope), Some(legacy_host)) = (legacy_scope, legacy_host) {
+            v1 = v1.with_legacy(scope.owner, legacy_host);
+        }
         for opened in v1.opened().await {
             let network = opened.unwrap();
             assert!(network.warnings.is_empty(), "{:?}", network.warnings);
@@ -448,19 +466,90 @@ async fn each_library_kind_reaches_its_owners_books_and_no_other(loopback: bool)
     sees_no_book(&f, Kind::Local).await;
     sees_no_book(&f, Kind::Account).await;
 
-    // Signed out: the local library.
+    // Signed out: the local library. Legacy (owned by A) must NOT see Local!
     f.open(Owner::Local);
     reads_the_open_book(&f, Kind::Local).await;
     sees_no_book(&f, Kind::Account).await;
+    sees_no_book(&f, Kind::Legacy).await;
 
-    // Account B's library: B's connection, and not the local one.
+    // Account B's library: B's connection, and not Local or Legacy (owned by A).
     f.open(Owner::Account(format!(" {B} ")));
     reads_the_open_book(&f, Kind::Account).await;
     sees_no_book(&f, Kind::Local).await;
+    sees_no_book(&f, Kind::Legacy).await;
 
-    // An owner that cannot be told reaches no 0.1 library's folder.
+    // An owner that cannot be told reaches no 0.1 library's folder, including pinned Legacy.
     f.v1.attach(None, Some(f.book.clone()), None);
     sees_no_book(&f, Kind::Account).await;
+    sees_no_book(&f, Kind::Legacy).await;
+    f.finish().await;
+}
+
+/// Grants created in v2 inside the shared root `mcp/` folder stay app-wide
+/// across all libraries and survive restarts without being captured by
+/// `legacy-owners.json`, while reconnecting a client that held a pinned 0.1
+/// legacy grant installs a fresh app-wide grant and retires the old pinned one.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn new_v2_grants_stay_cross_library_and_reconnect_replaces_pinned_legacy_grant() {
+    let f = Fixture::new(cfg!(not(unix))).await;
+    assert!(f.base.join("mcp").join(v1::LEGACY_OWNERS_FILE).is_file());
+    let pinned_id = f.connection(Kind::Legacy).id.clone();
+
+    // Create a fresh v2 manual grant in the same root `mcp/` store.
+    let v2_desc = f.own.grants.create_manual("v2 client").await.unwrap();
+    let v2_file = f
+        .base
+        .join("mcp")
+        .join(format!("connection-{}.json", v2_desc.grant.id));
+    let v2_cred = Credential::read_private(&v2_file).unwrap();
+
+    // Open Account B (NOT legacy owner A): pinned legacy grant is refused,
+    // new v2 grant reads Account B's book freely.
+    f.open(Owner::Account(B.into()));
+    sees_no_book(&f, Kind::Legacy).await;
+    let (client, pipes) = tokio::io::duplex(64 * 1024);
+    let (read, write) = tokio::io::split(pipes);
+    let bridging = tokio::spawn(bridge::forward(v2_cred, read, write));
+    let client = timeout(WAIT, ().serve(client)).await.unwrap().unwrap();
+    let reply = call(&client, "entry.list", json!({"book": f.book})).await;
+    assert_ne!(reply.is_error, Some(true), "{}", text(&reply));
+    timeout(WAIT, client.cancel()).await.unwrap().unwrap();
+    timeout(WAIT, bridging).await.unwrap().unwrap().unwrap();
+
+    // A second load of the pin file does NOT capture the newly created v2 grant.
+    let reloaded = v1::load_or_pin_legacy(&f.base, &f.base.join("mcp")).unwrap();
+    assert!(reloaded.grants.contains(&pinned_id));
+    assert!(!reloaded.grants.contains(&v2_desc.grant.id));
+
+    // Reconnecting Codex in v2 installs a fresh app-wide grant (different ID)
+    // and retires the old pinned 0.1 legacy grant.
+    let outcome = f
+        .own
+        .grants
+        .connect(dr_mcp::Client::Codex, "Codex")
+        .await
+        .unwrap();
+    assert_ne!(outcome.connection.grant.id, pinned_id);
+    assert!(
+        !f.own.grants.list().iter().any(|g| g.id == pinned_id),
+        "old pinned legacy grant should be retired on reconnect"
+    );
+
+    // The fresh Codex grant sees Account B (cross-library).
+    let fresh_file = f
+        .base
+        .join("mcp")
+        .join(format!("connection-{}.json", outcome.connection.grant.id));
+    let fresh_cred = Credential::read_private(&fresh_file).unwrap();
+    let (client, pipes) = tokio::io::duplex(64 * 1024);
+    let (read, write) = tokio::io::split(pipes);
+    let bridging = tokio::spawn(bridge::forward(fresh_cred, read, write));
+    let client = timeout(WAIT, ().serve(client)).await.unwrap().unwrap();
+    let reply = call(&client, "entry.list", json!({"book": f.book})).await;
+    assert_ne!(reply.is_error, Some(true), "{}", text(&reply));
+    timeout(WAIT, client.cancel()).await.unwrap().unwrap();
+    timeout(WAIT, bridging).await.unwrap().unwrap().unwrap();
+
     f.finish().await;
 }
 

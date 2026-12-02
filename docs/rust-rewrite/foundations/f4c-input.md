@@ -1,5 +1,7 @@
 # F4c 输入：查找替换、选择扩展、读屏、Windows
 
+> 2026-12-02（段落 `Tab` / `Shift+Tab` 缩进）：按作者决定补齐 `Tab` / `Shift+Tab` 段落缩进（不补段落对齐／引用／列表快捷键）。光标不在表格且不在列表项中时，`Tab` / `Shift+Tab` 对选区覆盖的普通段落、标题与引用块增减 `block::INDENT`（0–8 级，边界处吞键不失焦，跳过列表／分割线／代码块／标注／嵌入块）；`dr-shell` 将 `editor.tab_indent_width` 设置实时接入 `BlockStyle.indent_step` 与 `DecorLooks::with_indent_step`。回归：`gpui-prose` 的 `tab_and_shift_tab_indent_and_outdent_paragraphs`。
+
 > 2026-11-14 内核 v5 P2 更新：正文统一为一种格式档后，列表编辑键（回车续项、空项退出、项首退格、Tab / ⇧Tab 改缩进层级、⌘↩ / Ctrl+Enter 勾任务）在所有正文中生效；段首列表／任务／代码块捷径（`- `、`1. `、`[ ] `、` ``` `）与高亮／行内代码捷径（`==`、`` ` ``）由宿主按条目父层级的 `format_shortcuts` 开关（`Full` / `Notes` 开启，`Plain` 关闭），只影响打字顺手度，不限制文档可承载或通过菜单／浮条／快捷键施加的格式。详见 [f4e-editor.md](f4e-editor.md)。
 
 2026-11-08。F4 编辑引擎的输入子线（[f4-editor.md](f4-editor.md)「下一轮怎么拆」的 F4c 一行，和「GPUI 补丁台账」的 G4）。代码在 `next/crates/gpui-prose/src/input/`（MIT OR Apache-2.0，不依赖任何 `dr-*`），`editor.rs` 只加了一个字段、一行注册和一处视图包装（见「改了 editor.rs 的哪几行」）。

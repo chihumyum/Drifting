@@ -132,6 +132,7 @@ prose.read                   query    shared   Read paragraphs of a prose docume
 prose.replace                command  book     Replace one exact passage of prose with new text (it must occur exactly once, in one paragraph).
 prose.restore                command  book     Restore a prose document to an earlier version, as a new change (history stays).
 prose.restore_links          command  book     Undo or redo a change of entity links on anchored spans of prose documents: on each span put back `value` while the link there still reads `expected` (a span already reading `value` is left alone). A link changed otherwise since refuses the whole call before anything is written.
+prose.restore_span           command  book     Undo or redo a passage replacement (`prose.replace`): on an anchored span put back `runs` (text, inline styles and links) while the span still reads `expected` (already reading `runs` is left alone). Any other edit inside the span refuses the call before anything is written.
 prose.shape                  query    shared   Shape of a prose document: paragraphs, sentences, the share of dialogue, its checklist, the files it embeds and the files it links to (with those in Recently Deleted).
 prose.unlink                 command  book     Take links to entities off anchored ranges of prose documents (anchors, not positions).
 recent.list                  query    shared   List this device's live pages, retaining each entry's selected module.

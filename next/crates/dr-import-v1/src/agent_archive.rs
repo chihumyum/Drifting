@@ -236,6 +236,36 @@ impl Archive {
         Ok(out)
     }
 
+    /// Look up one archived 0.1 conversation in `book` by its `id` (e.g. a
+    /// migrated comment's `agent_conversation` link), whether or not it is in
+    /// the main chat list.
+    pub fn conversation(&self, book: &str, id: &str) -> Result<Option<Conversation>> {
+        let deleted = if self.deleted {
+            " AND deleted_at IS NULL"
+        } else {
+            ""
+        };
+        let mut stmt = self.conn.prepare(&format!(
+            "SELECT rowid, id, title, updated_at FROM {CONVERSATIONS} WHERE project_id = ?1 AND id = ?2{deleted} LIMIT 1"
+        ))?;
+        let mut rows = stmt.query([book, id])?;
+        let Some(r) = rows.next()? else {
+            return Ok(None);
+        };
+        let row = r.get::<_, i64>(0)?;
+        let Some(id) = text(r.get_ref(1)?) else {
+            return Ok(None);
+        };
+        let title = text(r.get_ref(2)?).unwrap_or_default();
+        let updated = text(r.get_ref(3)?);
+        Ok(Some(Conversation {
+            id,
+            title,
+            updated_ms: updated.as_deref().and_then(crate::time::parse_iso_ms),
+            row,
+        }))
+    }
+
     /// The branches of `book` 0.1 did not list: a branch whose one live
     /// child, ready, was forked at its head (the conversation continued on
     /// this device from another device's).

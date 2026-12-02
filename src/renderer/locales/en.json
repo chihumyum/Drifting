@@ -518,8 +518,8 @@
       "diagnosticsCopyFailed": "Could not write to the clipboard. Clipboard permission may be unavailable.",
       "fullPolicy": "View full privacy policy",
       "lastUpdated": "Last updated 2026-10-31",
-      "noteHosted": "Your work is saved on this device first and reaches the Drifting server only when you connect hosted sync (projects and original assets) or create a share link (the shared part). With hosted sync connected, preferences such as appearance, typography and shortcuts also follow your account. Feedback you send and, when turned on below, crash diagnostics also go to the maintainer; diagnostics contain no manuscript text. AI and voice-transcription requests go straight from this device to the provider you chose, never through Drifting, under that provider's data and training terms; remote MCP extensions you add also use the network.",
-      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI and voice-transcription requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network."
+      "noteHosted": "Your work is saved on this device first and reaches the Drifting server only when you connect hosted sync (projects and original assets) or create a share link (the shared part). With hosted sync connected, preferences such as appearance, typography and shortcuts also follow your account. Feedback you send and, when turned on below, crash diagnostics also go to the maintainer; diagnostics contain no manuscript text. AI requests go straight from this device to the provider you chose, never through Drifting, under that provider's data and training terms; remote MCP extensions you add also use the network.",
+      "noteLocal": "This build never contacts a Drifting server; your work stays on this device. AI requests go straight from this device to the provider you chose, under that provider's data and training terms; remote MCP extensions you add also use the network."
     },
     "about": {
       "kicker": "ABOUT",

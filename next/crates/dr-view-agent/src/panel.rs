@@ -699,24 +699,27 @@ impl AgentPanel {
         {
             self.book = Some(book);
         }
-        let Ok(conv_id) = ConversationId::parse(&req.conversation_id) else {
-            return;
-        };
         self.return_to_review = Some(ReturnToReview {
             book_id: req.book_id.clone(),
             comment_id: req.comment_id,
             title: req.return_title,
         });
         dr_shell::review_agent::mark_viewed(&req.book_id, &req.conversation_id, cx);
-        self.select_conversation_keep_return(conv_id, cx);
+        self.open_from_review(req.conversation_id, cx);
     }
 
     pub fn back_to_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(ret) = self.return_to_review.take() else {
             return;
         };
-        if let (Some(book), Some(conv)) = (&self.book, &self.selected) {
-            dr_shell::review_agent::mark_viewed(book.as_str(), conv.as_str(), cx);
+        let old_id = self.old.opened_id().map(str::to_owned);
+        self.old.leave();
+        if let Some(book) = &self.book {
+            if let Some(conv) = &old_id {
+                dr_shell::review_agent::mark_viewed(book.as_str(), conv, cx);
+            } else if let Some(conv) = &self.selected {
+                dr_shell::review_agent::mark_viewed(book.as_str(), conv.as_str(), cx);
+            }
         }
         if let Some(ws) = self.ws.upgrade() {
             ws.update(cx, |ws, cx| {

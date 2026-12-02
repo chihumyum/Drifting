@@ -236,9 +236,9 @@ fn end_bounds(cx: &mut VisualTestContext, doc: &str) -> gpui::Bounds<gpui::Pixel
     cx.debug_bounds(selector).expect("the page's end is drawn")
 }
 
-/// The chapter-end mark and its actions are gone (kernel-v5 §15, item 34):
-/// under a chapter's text there is the page's bottom padding and nothing
-/// else; under an empty chapter, the hint and the same padding.
+/// The chapter-end mark, its actions (kernel-v5 §15, item 34), and the lonely
+/// empty-page shortcut table (2026-12-02) are gone: under written or empty
+/// chapters there is only the page's bottom padding.
 #[gpui::test]
 fn the_end_draws_only_the_room_under_the_text(cx: &mut TestAppContext) {
     let e = env();
@@ -253,8 +253,8 @@ fn the_end_draws_only_the_room_under_the_text(cx: &mut TestAppContext) {
     let mut app = cx.cx.clone();
     let (_, mut cx2) = open(&mut app, &e, &empty);
     let (_, end) = cx2.update(|_, cx| page_views(&empty, cx)).unwrap();
-    assert!(end.read_with(&cx2, |end, _| end.shows_hint()));
-    assert!(end_bounds(&mut cx2, &empty).size.height > room);
+    assert!(!end.read_with(&cx2, |end, _| end.shows_hint()));
+    assert_eq!(end_bounds(&mut cx2, &empty).size.height, room);
 }
 
 /// A chapter just made (any create row calls `focus_new_title`) opens with

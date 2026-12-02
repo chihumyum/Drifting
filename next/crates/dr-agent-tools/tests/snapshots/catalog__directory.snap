@@ -292,6 +292,7 @@ project_template.remove: a project template reaches the Agent through list, get 
 project_template.update: a project template reaches the Agent through list, get and save only; importing, exporting, editing and the community are the author's
 project_template.working_copies: a project template reaches the Agent through list, get and save only; importing, exporting, editing and the community are the author's
 prose.restore_links: scoped prose link undo is internal until K6 provides a guarded facade
+prose.restore_span: scoped prose replace undo is internal until K6 provides a guarded facade
 recent.touch: storage, editor, or derived-state maintenance
 relation_type.restore: scoped relation undo is internal until K6 provides a guarded facade
 timeline_view.add_lane: local timeline edits need exact lane, placement, and pin read coverage

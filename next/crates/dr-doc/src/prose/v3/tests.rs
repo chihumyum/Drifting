@@ -697,3 +697,83 @@ fn set_table_cell_runs_v3_and_remove_cell_preserve_rich_marks_links_and_prefligh
     assert_eq!(d.view().table_cell(&table, "r0", "c0"), Some(plain_runs));
     assert_eq!(d.view().table_cell(&table, "r0", "c1"), None);
 }
+
+#[test]
+fn inline_runs_and_replace_inline_runs_round_trip_marks_and_block_inherited_styles() {
+    use dr_model::prose::InlineStyle;
+    let mut a = doc("body:entry-source/prose", 1);
+    user(&mut a, |t| {
+        t.insert_text(0, "前甲乙丙后")?;
+        // Surrounding bold right before the span; middle span is plain + italic + link.
+        t.set_style(0..1, &InlineStyle::Bold)?;
+        t.set_style(1..2, &InlineStyle::Italic)?;
+        t.set_style(2..3, &InlineStyle::Highlight("amber".into()))?;
+        t.link_entity_v3(
+            1..3,
+            &EntityLinkV3 {
+                kind: EntityKind::Entry,
+                target: "entry-a".into(),
+                module: None,
+                block: None,
+                end_block: None,
+                manual: true,
+            },
+        )?;
+        t.set_style(4..5, &InlineStyle::Bold)
+    });
+    // Also attach an unknown inline mark on part of the span.
+    a.inner
+        .text
+        .mark(3..4, "future_inline", LoroValue::from("keep-me"))
+        .unwrap();
+    a.inner.core.doc.commit();
+
+    let before_delta = a.inner.text.to_delta();
+    let saved = a.view().inline_runs(1..4).unwrap();
+    assert_eq!(saved.len(), 3);
+
+    // Replace the span with plain text (which inherits bold from char 0).
+    user(&mut a, |t| {
+        t.delete(1..4)?;
+        t.insert_text(1, "替代")
+    });
+    assert_ne!(a.inner.text.to_delta(), before_delta);
+
+    // Restore the saved runs verbatim: inherited bold must not bleed onto char 1,
+    // and surrounding bold on chars 0 and last stays untouched.
+    let new_range = a
+        .edit(Origin::User, |t| t.replace_inline_runs(1..3, &saved))
+        .0
+        .unwrap();
+    assert_eq!(new_range, 1..4);
+    assert_eq!(a.inner.text.to_delta(), before_delta);
+
+    // Preflight rejects newlines, block keys, null values, and bad entity maps before mutating.
+    let ver = a.version();
+    let bad_runs = [
+        vec![crate::prose::InlineRun {
+            text: "a\nb".into(),
+            marks: BTreeMap::new(),
+        }],
+        vec![crate::prose::InlineRun {
+            text: "x".into(),
+            marks: BTreeMap::from([("heading".into(), LoroValue::from(1i64))]),
+        }],
+        vec![crate::prose::InlineRun {
+            text: "x".into(),
+            marks: BTreeMap::from([("entity:entry-a".into(), LoroValue::from("not-a-map"))]),
+        }],
+        vec![crate::prose::InlineRun {
+            text: "x".into(),
+            marks: BTreeMap::from([("bold".into(), LoroValue::Null)]),
+        }],
+    ];
+    for runs in bad_runs {
+        assert!(
+            a.edit(Origin::User, |t| t.replace_inline_runs(1..4, &runs))
+                .0
+                .is_err()
+        );
+    }
+    assert_eq!(a.version(), ver);
+}

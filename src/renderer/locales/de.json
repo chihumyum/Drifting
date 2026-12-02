@@ -518,8 +518,8 @@
       "diagnosticsCopyFailed": "Die Zwischenablage konnte nicht beschrieben werden. Möglicherweise fehlt die Berechtigung.",
       "fullPolicy": "Vollständige Datenschutzerklärung ansehen",
       "lastUpdated": "Zuletzt aktualisiert: 2026-10-31",
-      "noteHosted": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet, bei Freigabelinks nur der freigegebene Teil. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls unten aktivierte Fehlerdiagnosen gehen an den Betreuer; Diagnosen enthalten keinen Manuskripttext. KI- und Transkriptionsanfragen gehen direkt vom Gerät an den gewählten Anbieter, nicht über Drifting. Es gelten dessen Daten- und Trainingsbedingungen. Hinzugefügte entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk.",
-      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI- und Transkriptionsanfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
+      "noteHosted": "Dein Werk wird zuerst auf diesem Gerät gespeichert. Nur bei verbundener Hosted-Synchronisierung werden Projekte und Originalmedien an Drifting gesendet, bei Freigabelinks nur der freigegebene Teil. Bei aktiver Synchronisierung folgen auch Darstellung, Schriftbild und Tastenkürzel deinem Konto. Gesendetes Feedback und gegebenenfalls unten aktivierte Fehlerdiagnosen gehen an den Betreuer; Diagnosen enthalten keinen Manuskripttext. KI-Anfragen gehen direkt vom Gerät an den gewählten Anbieter, nicht über Drifting. Es gelten dessen Daten- und Trainingsbedingungen. Hinzugefügte entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk.",
+      "noteLocal": "Dieser Build kontaktiert keinen Drifting-Server; dein Werk bleibt auf dem Gerät. KI-Anfragen gehen direkt an den gewählten Anbieter unter dessen Daten- und Trainingsbedingungen. Entfernte MCP-Erweiterungen nutzen ebenfalls das Netzwerk."
     },
     "about": {
       "kicker": "INFO",

@@ -35,7 +35,7 @@
 新建成功后等待外壳读到模板，再打开模板标签。
 
 记号使用外壳已经映射的砂笔集合。未知记号显示通用方印；未主动换记号时，
-保存仍保留原字符串。颜色与所有未编辑的模块配置也一并保留。
+保存仍保留原字符串。颜色与所有未编辑的模块配置也一并保留。2026-12-02 补齐「颜色」一行的原生取色器（`ColorSwatch`、`k5-color-swatch`）与清除按钮（`k5-color-reset`），与十六进制输入框双向同步并实时染到模板记号（回归：`dr-view-templates/tests/ui_polish.rs::the_template_editor_color_swatch_picks_and_resets_the_color`）。
 
 ## 默认「层级」开关、「下面」的设置与帮手说明
 

@@ -432,6 +432,10 @@ struct SharedStore {
     endpoint: Endpoint,
     available: AtomicBool,
     entries: RwLock<Vec<Arc<Entry>>>,
+    /// Grant IDs inherited from 0.1's `legacy` library on first release-identity
+    /// startup: routed to `legacy`'s owner rather than app-wide, and retired on
+    /// explicit reconnect just like `project_id`-scoped grants.
+    pinned_legacy: Arc<std::collections::HashSet<String>>,
     disk: Mutex<Option<Vec<u8>>>,
 }
 type Job = Box<dyn FnOnce(&Arc<SharedStore>) + Send>;
@@ -440,9 +444,47 @@ pub struct GrantStore {
     shared: Arc<SharedStore>,
     queue: mpsc::Sender<Job>,
 }
+
+fn parse_registry(bytes: &[u8]) -> Result<Vec<Record>> {
+    let registry: Registry =
+        serde_json::from_slice(bytes).map_err(|_| "Invalid MCP grant registry".to_owned())?;
+    if registry.version != 1 {
+        return Err("Unsupported MCP grant registry".into());
+    }
+    let mut seen = std::collections::HashSet::new();
+    for record in &registry.grants {
+        valid_id(&record.id)?;
+        if !seen.insert(&record.id) {
+            return Err("Duplicate MCP grant identity".into());
+        }
+    }
+    Ok(registry.grants)
+}
+
+/// Read the grant IDs currently stored in `directory/grants.json`, if present.
+pub(crate) fn read_grant_ids(directory: &Path) -> Result<Vec<String>> {
+    let Some(bytes) = private_files::read_optional_private(&directory.join("grants.json"))? else {
+        return Ok(Vec::new());
+    };
+    Ok(parse_registry(&bytes)?
+        .into_iter()
+        .map(|record| record.id)
+        .collect())
+}
+
 impl GrantStore {
     /// Startup I/O. The caller binds the endpoint first; call off the UI thread.
     pub fn open(paths: GrantPaths, endpoint: Endpoint) -> Result<Self> {
+        Self::open_with_pinned(paths, endpoint, Arc::new(std::collections::HashSet::new()))
+    }
+
+    /// Startup I/O with a set of 0.1 `legacy` grant IDs pinned to their
+    /// original library owner (`m32-mcp.md`).
+    pub fn open_with_pinned(
+        paths: GrantPaths,
+        endpoint: Endpoint,
+        pinned_legacy: Arc<std::collections::HashSet<String>>,
+    ) -> Result<Self> {
         endpoint.validate()?;
         if !paths.executable.is_absolute() {
             return Err("MCP executable path must be absolute".into());
@@ -450,21 +492,7 @@ impl GrantStore {
         private_files::ensure_private_dir(&paths.directory)?;
         let disk = private_files::read_optional_private(&paths.directory.join("grants.json"))?;
         let records = match &disk {
-            Some(bytes) => {
-                let registry: Registry = serde_json::from_slice(bytes)
-                    .map_err(|_| "Invalid MCP grant registry".to_owned())?;
-                if registry.version != 1 {
-                    return Err("Unsupported MCP grant registry".into());
-                }
-                let mut seen = std::collections::HashSet::new();
-                for record in &registry.grants {
-                    valid_id(&record.id)?;
-                    if !seen.insert(&record.id) {
-                        return Err("Duplicate MCP grant identity".into());
-                    }
-                }
-                registry.grants
-            }
+            Some(bytes) => parse_registry(bytes)?,
             None => Vec::new(),
         };
         let shared = Arc::new(SharedStore {
@@ -478,6 +506,7 @@ impl GrantStore {
                     .map(|record| Arc::new(Entry::new(record)))
                     .collect(),
             ),
+            pinned_legacy,
             disk: Mutex::new(disk),
         });
         let (queue, receiver) = mpsc::channel::<Job>();
@@ -547,7 +576,7 @@ impl GrantStore {
                 .records()
                 .into_iter()
                 .filter(|record| {
-                    record.project_id.is_some()
+                    store.is_legacy_scoped(record)
                         && record.installation.as_ref().is_some_and(|old| {
                             old.client == client && old.config_path == installation.config_path
                         })
@@ -649,6 +678,10 @@ impl SharedStore {
             .map(|entry| entry.record.clone())
             .collect()
     }
+    fn is_legacy_scoped(&self, record: &Record) -> bool {
+        record.project_id.is_some() || self.pinned_legacy.contains(&record.id)
+    }
+
     fn installation(&self, client: Client) -> Result<Installation> {
         let config_path = self.paths.clients.path(client)?.to_owned();
         let records = self.records();
@@ -657,7 +690,7 @@ impl SharedStore {
         };
         if let Some(existing) = records
             .iter()
-            .filter(|record| record.project_id.is_none())
+            .filter(|record| !self.is_legacy_scoped(record))
             .filter_map(|record| record.installation.as_ref())
             .find(|installation| same_client(installation))
         {
@@ -764,7 +797,7 @@ impl SharedStore {
         let before = self.records();
         if let Some(installation) = &installation
             && let Some(record) = before.iter().find(|record| {
-                record.project_id.is_none() && record.installation.as_ref() == Some(installation)
+                !self.is_legacy_scoped(record) && record.installation.as_ref() == Some(installation)
             })
         {
             let credential = Credential::read_private(&self.path(&record.id))?;

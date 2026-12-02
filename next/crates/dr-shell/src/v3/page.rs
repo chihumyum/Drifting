@@ -1439,7 +1439,7 @@ impl Render for EntryPage {
             })
             .px_8()
             .pt_16()
-            .pb_8()
+            .pb(px(96.0))
             .font_role(FontRole::Structure)
             .text_color(theme.palette.ink(1).solid())
             .into_any_element();

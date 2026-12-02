@@ -123,7 +123,8 @@ pub(crate) fn install(
             let reused = req
                 .existing_conversation
                 .as_deref()
-                .and_then(|s| ConversationId::parse(s).ok());
+                .and_then(|s| ConversationId::parse(s).ok())
+                .filter(|id| !is_archived_only_v1(&controller, book.as_str(), id));
             let need_link = reused.is_none();
             let conversation = reused.unwrap_or_else(ConversationId::new_v7);
             let conv_str = conversation.to_string();
@@ -205,4 +206,33 @@ pub(crate) fn install(
     );
     let hub_w = hub.clone();
     cx.new(|cx| BridgeWatcher::new(hub_w, tracker, cx))
+}
+
+/// True when `id` is not a live v2 conversation in the workspace, and exists
+/// in this library's archived 0.1 conversations (`import-v1/receipt.sqlite`).
+/// In that case 「交给 Agent」 mints a fresh v2 conversation rather than
+/// colliding with the read-only 0.1 archive ID.
+fn is_archived_only_v1(controller: &AgentController, book: &str, id: &ConversationId) -> bool {
+    if controller.active_control_for_conversation(id).is_some() {
+        return false;
+    }
+    let doc_id = dr_model::DocId::Conversation(id.clone()).to_string();
+    let Ok((live, root)) = controller.with_workspace_read(|ws| {
+        let lib = ws.library();
+        Ok((
+            lib.doc_info(&doc_id).ok().flatten().is_some(),
+            lib.paths().root.clone(),
+        ))
+    }) else {
+        return false;
+    };
+    if live {
+        return false;
+    }
+    dr_import_v1::agent_archive::Archive::open(&root)
+        .ok()
+        .flatten()
+        .and_then(|archive| archive.conversation(book, id.as_str()).ok())
+        .flatten()
+        .is_some()
 }

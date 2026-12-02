@@ -420,7 +420,8 @@ fn preview_shows_each_body_once_by_its_module_name() {
         .unwrap()
         .output;
     assert!(preview.bodies.len() >= 2);
-    let sections = super::preview_sections(&preview);
+    let strings = dr_i18n::I18n::new(dr_i18n::Locale::ZhCn, dr_i18n::Platform::Mac);
+    let sections = super::preview_sections(&preview, &strings);
     assert!(!sections.iter().any(|(title, _)| title.starts_with("body:")));
     let shown: Vec<_> = sections
         .iter()
@@ -428,4 +429,50 @@ fn preview_shows_each_body_once_by_its_module_name() {
         .collect();
     assert_eq!(shown.len(), 1);
     assert!(shown[0].1.contains("Synthetic aside text"));
+}
+
+#[test]
+fn preview_sections_localizes_builtin_status_enum_values() {
+    let (_dir, ws, target) = setup();
+    let book = target.book.clone();
+    call(
+        &ws,
+        "module.set_field",
+        json!({"book": book, "entry": target.entry, "module": "mod-fields", "field": "status", "value": "draft"}),
+    );
+    let point = call(
+        &ws,
+        "entry_snapshot.create",
+        json!({"book": book, "entry": target.entry}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let mut preview = ws
+        .run::<api::Preview>(&Actor::User, api::PointIn { target, point })
+        .unwrap()
+        .output;
+    let zh = dr_i18n::I18n::new(dr_i18n::Locale::ZhCn, dr_i18n::Platform::Mac);
+    let draft_zh = zh
+        .t(dr_i18n::keys::editor_top_bar::status::DRAFT)
+        .to_owned();
+    assert_ne!(draft_zh, "draft");
+    let sections = super::preview_sections(&preview, &zh);
+    assert!(
+        sections.iter().any(|(_, v)| v == &draft_zh),
+        "expected localized status `{draft_zh}` in {sections:?}"
+    );
+    assert!(
+        !sections.iter().any(|(_, v)| v == "draft"),
+        "raw enum key `draft` must not leak into preview: {sections:?}"
+    );
+    // Even without template metadata (e.g. orphan/legacy snapshot), `status` still localizes.
+    preview.template = None;
+    let sections = super::preview_sections(&preview, &zh);
+    assert!(
+        sections
+            .iter()
+            .any(|(k, v)| k == "status" && v == &draft_zh)
+    );
+    ws.close();
 }

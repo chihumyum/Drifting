@@ -35,6 +35,7 @@
 //! folder; the folders start one after another, after the app's own, since
 //! they repair the same client files.
 
+use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -46,13 +47,147 @@ use futures::{
     channel::oneshot,
     future::{BoxFuture, Shared, join_all},
 };
+use serde::{Deserialize, Serialize};
 use tokio::runtime::Handle;
 
 use crate::{
-    GrantPaths, Result,
+    GrantPaths, Result, grants,
     host::{Backend, Host},
     inbound::{self, Network},
+    private_files,
 };
+
+/// Private marker file written once inside `<0.1 data>/mcp/` on the first
+/// release-identity startup to record which grant IDs belonged to 0.1's
+/// `legacy` library (and who owned it). Keeps `grants.json` byte-compatible
+/// with 0.1 while preventing 0.1 `legacy` grants from reading other accounts'
+/// libraries (`m32-mcp.md`).
+pub const LEGACY_OWNERS_FILE: &str = "legacy-owners.json";
+
+#[derive(Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+enum StoredOwner {
+    Local,
+    Account { subject: String },
+}
+
+impl From<&Owner> for StoredOwner {
+    fn from(owner: &Owner) -> Self {
+        match owner {
+            Owner::Local => Self::Local,
+            Owner::Account(subject) => Self::Account {
+                subject: subject.clone(),
+            },
+        }
+    }
+}
+
+impl From<StoredOwner> for Owner {
+    fn from(stored: StoredOwner) -> Self {
+        match stored {
+            StoredOwner::Local => Self::Local,
+            StoredOwner::Account { subject } => Self::Account(subject),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyScopeFile {
+    version: u32,
+    owner: StoredOwner,
+    grants: Vec<String>,
+}
+
+/// Pinned owner scope for 0.1's `legacy` grants in the shared root `mcp/`
+/// folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacyScope {
+    pub owner: Owner,
+    pub grants: Arc<HashSet<String>>,
+}
+
+/// Load or initialize the 0.1 `legacy` owner pin file in `served` when
+/// `served` is `<v1_data>/mcp` (the release-identity case where 0.1's
+/// pre-registry library shares the root `mcp/` folder with the new app).
+///
+/// On the first run, records all grant IDs currently in `served/grants.json`
+/// together with `legacy`'s owner into `served/legacy-owners.json` (even if
+/// `grants` is empty, so grants created later in the new app are never
+/// captured on subsequent startups). Returns `None` when `served` is not
+/// `v1_data/mcp` or no `legacy` library exists under `v1_data`.
+pub fn load_or_pin_legacy(v1_data: &Path, served: &Path) -> Option<LegacyScope> {
+    if served != v1_data.join("mcp") {
+        return None;
+    }
+    let path = served.join(LEGACY_OWNERS_FILE);
+    match private_files::read_optional_private(&path) {
+        Ok(Some(bytes)) => match serde_json::from_slice::<LegacyScopeFile>(&bytes) {
+            Ok(file) if file.version == 1 => {
+                return Some(LegacyScope {
+                    owner: file.owner.into(),
+                    grants: Arc::new(file.grants.into_iter().collect()),
+                });
+            }
+            Ok(file) => {
+                log::warn!(
+                    "unsupported {LEGACY_OWNERS_FILE} version {}; leaving legacy MCP grants unscoped",
+                    file.version
+                );
+                return None;
+            }
+            Err(error) => {
+                log::warn!("could not parse {LEGACY_OWNERS_FILE}: {error}");
+                return None;
+            }
+        },
+        Ok(None) => {}
+        Err(error) => {
+            log::warn!("could not read {LEGACY_OWNERS_FILE}: {error}");
+            return None;
+        }
+    }
+    let libraries = match locate::discover(v1_data) {
+        Ok(libraries) => libraries,
+        Err(error) => {
+            log::warn!("could not inspect 0.1 libraries for legacy MCP scoping: {error}");
+            return None;
+        }
+    };
+    let legacy = libraries
+        .into_iter()
+        .find(|library| library.root.join("mcp") == served)?;
+    let owner = match legacy.owner {
+        None | Some(locate::Owner::Local) => Owner::Local,
+        Some(locate::Owner::Account { subject }) => Owner::Account(subject),
+    };
+    let grant_ids = match grants::read_grant_ids(served) {
+        Ok(ids) => ids,
+        Err(error) => {
+            log::warn!("could not read 0.1 legacy MCP grants: {error}");
+            return None;
+        }
+    };
+    let file = LegacyScopeFile {
+        version: 1,
+        owner: StoredOwner::from(&owner),
+        grants: grant_ids.clone(),
+    };
+    match serde_json::to_vec_pretty(&file) {
+        Ok(bytes) => {
+            if let Err(error) = private_files::atomic_write(&path, &bytes, None, false, true) {
+                log::warn!("could not persist {LEGACY_OWNERS_FILE}: {error}");
+            }
+        }
+        Err(error) => {
+            log::warn!("could not encode {LEGACY_OWNERS_FILE}: {error}");
+        }
+    }
+    Some(LegacyScope {
+        owner,
+        grants: Arc::new(grant_ids.into_iter().collect()),
+    })
+}
 
 /// Whose books a 0.1 library's connections reach in this client.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,13 +268,24 @@ struct Served {
     opening: Opening,
 }
 
-/// The 0.1 folders being served, each with its own [`Host`].
+/// The 0.1 folders being served, each with its own [`Host`], plus an optional
+/// owner-scoped [`Host`] for 0.1 `legacy` grants pinned inside the shared root
+/// `mcp/` folder.
 #[derive(Default)]
 pub struct Connections {
     served: Vec<Served>,
+    legacy: Option<(Owner, Host)>,
 }
 
 impl Connections {
+    /// Attach the owner-scoped [`Host`] for pinned 0.1 `legacy` grants in the
+    /// shared root `mcp/` folder so `attach`/`select`/`suspend`/`follow` drive
+    /// it with the same owner rules as `libraries/<id>/mcp/`.
+    pub fn with_legacy(mut self, owner: Owner, host: Host) -> Self {
+        self.legacy = Some((owner, host));
+        self
+    }
+
     /// Starts serving every folder on `reactor` (as the app's own folder:
     /// [`inbound::serve`] with `paths`' executable, clients and transport) and
     /// returns at once. The folders start one after another once `after`
@@ -196,7 +342,10 @@ impl Connections {
                 }
             });
         }
-        Self { served }
+        Self {
+            served,
+            legacy: None,
+        }
     }
 
     /// Each folder, with the Host its connections see the open book through.
@@ -204,6 +353,11 @@ impl Connections {
         self.served
             .iter()
             .map(|served| (&served.folder, &served.host))
+    }
+
+    /// The owner-scoped Host for pinned 0.1 `legacy` grants, if active.
+    pub fn legacy_host(&self) -> Option<(&Owner, &Host)> {
+        self.legacy.as_ref().map(|(owner, host)| (owner, host))
     }
 
     /// Lend `backend` and `book` to the folders `open` owns, the library
@@ -217,6 +371,13 @@ impl Connections {
                 served.host.replace(None, None);
             }
         }
+        if let Some((owner, host)) = &self.legacy {
+            if open.is_some_and(|open| open.is(owner)) {
+                host.replace(book, backend);
+            } else {
+                host.replace(None, None);
+            }
+        }
     }
 
     /// The open book changed. A folder without the library's backend stays
@@ -225,6 +386,9 @@ impl Connections {
         for served in &self.served {
             served.host.select(book.clone());
         }
+        if let Some((_, host)) = &self.legacy {
+            host.select(book);
+        }
     }
 
     /// Before the library is released: every folder loses the backend.
@@ -232,15 +396,23 @@ impl Connections {
         for served in &self.served {
             served.host.suspend();
         }
+        if let Some((_, host)) = &self.legacy {
+            host.suspend();
+        }
     }
 
     /// The library's book edits, for each folder's catalog notifications (a
     /// folder without the book ignores them). Drop before the release.
     pub fn follow(&self, workspace: &Workspace) -> Vec<Subscription> {
-        self.served
+        let mut subs: Vec<Subscription> = self
+            .served
             .iter()
             .map(|served| served.host.follow(workspace))
-            .collect()
+            .collect();
+        if let Some((_, host)) = &self.legacy {
+            subs.push(host.follow(workspace));
+        }
+        subs
     }
 
     /// Every folder's network once it is served, or why it is not.

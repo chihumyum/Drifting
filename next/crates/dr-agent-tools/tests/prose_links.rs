@@ -175,11 +175,18 @@ fn the_agents_link_is_made_by_hand_and_the_undo_in_its_result_replays() {
     // The undo is the workspace's, not a tool of the Agent's (nor MCP's).
     let catalog = Catalog::new();
     assert!(catalog.descriptor("prose.restore_links").is_none());
+    assert!(catalog.descriptor("prose.restore_span").is_none());
     assert!(
         catalog
             .exclusions()
             .iter()
             .any(|(name, _)| name == "prose.restore_links")
+    );
+    assert!(
+        catalog
+            .exclusions()
+            .iter()
+            .any(|(name, _)| name == "prose.restore_span")
     );
     assert!(
         f.invoke("prose.restore_links", undo[0]["input"].clone())

@@ -465,6 +465,7 @@ impl RenderOnce for Dialog {
             .when(!self.body.is_empty(), |el| {
                 el.child(
                     div()
+                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap(px(space::S4))

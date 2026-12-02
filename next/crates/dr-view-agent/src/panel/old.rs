@@ -58,6 +58,7 @@ pub(super) struct Old {
     collapsed: bool,
     opened: Option<Opened>,
     opening: u64,
+    resolving: bool,
     field: Entity<TextField>,
     query: String,
     results: Option<std::rc::Rc<Results>>,
@@ -114,6 +115,7 @@ impl Old {
                 collapsed: false,
                 opened: None,
                 opening: 0,
+                resolving: false,
                 field,
                 query: String::new(),
                 results: None,
@@ -129,13 +131,20 @@ impl Old {
         self.opened.is_some()
     }
 
+    pub(super) fn opened_id(&self) -> Option<&str> {
+        self.opened.as_ref().map(|o| o.conversation.id.as_str())
+    }
+
     /// Another conversation is shown: the old one closes.
     pub(super) fn leave(&mut self) {
+        self.opening += 1;
+        self.resolving = false;
         self.opened = None;
     }
 
     pub(super) fn settled(&self) -> bool {
         !self.reading
+            && !self.resolving
             && self.searching.is_none()
             && self.opened.as_ref().is_none_or(|o| o.turns.is_some())
     }
@@ -304,7 +313,7 @@ impl AgentPanel {
     /// Another book: nothing of the last one's history stays.
     pub(super) fn reset_old(&mut self, cx: &mut Context<Self>) {
         self.forget_old_list();
-        self.old.opened = None;
+        self.old.leave();
         self.old.collapsed = false;
         self.old.field.update(cx, |f, cx| {
             f.set_text("", cx);
@@ -373,8 +382,102 @@ impl AgentPanel {
         else {
             return false;
         };
+        self.return_to_review = None;
         self.open_old(conversation, None, cx);
         true
+    }
+
+    /// Open a conversation referenced by a comment's 「打开对话」: handles both
+    /// live v2 conversations and archived 0.1 conversations (whether their id
+    /// is a UUID or a legacy string), preserving `self.return_to_review`.
+    pub(super) fn open_from_review(&mut self, id: String, cx: &mut Context<Self>) {
+        let parsed = ConversationId::parse(&id).ok();
+        if let Some(conv_id) = &parsed
+            && self.conversations.iter().any(|c| c.id == *conv_id)
+        {
+            self.select_conversation_keep_return(conv_id.clone(), cx);
+            return;
+        }
+        if let Some(conversation) = self
+            .old
+            .list
+            .as_ref()
+            .and_then(|list| list.iter().find(|c| c.id == id).cloned())
+        {
+            self.show_list = false;
+            self.open_old(conversation, None, cx);
+            return;
+        }
+        let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
+            if let Some(conv_id) = parsed {
+                self.select_conversation_keep_return(conv_id, cx);
+            }
+            return;
+        };
+        if let Some(conv_id) = &parsed
+            && controller
+                .active_control_for_conversation(conv_id)
+                .is_some()
+        {
+            self.select_conversation_keep_return(conv_id.clone(), cx);
+            return;
+        }
+        self.old.opening += 1;
+        let serial = self.old.opening;
+        self.old.resolving = true;
+        enum Found {
+            Live(ConversationId),
+            Old(Conversation),
+            Fallback(ConversationId),
+            Missing,
+        }
+        cx.spawn(async move |this, cx| {
+            let found = cx
+                .background_executor()
+                .spawn(async move {
+                    if let Some(conv_id) = &parsed {
+                        let doc_id = dr_model::DocId::Conversation(conv_id.clone()).to_string();
+                        let live = controller
+                            .with_workspace_read(|ws| {
+                                Ok(ws.library().doc_info(&doc_id).ok().flatten().is_some())
+                            })
+                            .unwrap_or(false);
+                        if live {
+                            return Found::Live(conv_id.clone());
+                        }
+                    }
+                    if let Some(archive) = open_archive(&controller)
+                        && let Ok(Some(conv)) = archive.conversation(book.as_str(), &id)
+                    {
+                        return Found::Old(conv);
+                    }
+                    match parsed {
+                        Some(conv_id) => Found::Fallback(conv_id),
+                        None => Found::Missing,
+                    }
+                })
+                .await;
+            let _ = this.update(cx, |panel, cx| {
+                if panel.old.opening != serial {
+                    return;
+                }
+                panel.old.resolving = false;
+                match found {
+                    Found::Live(conv_id) | Found::Fallback(conv_id) => {
+                        panel.select_conversation_keep_return(conv_id, cx);
+                    }
+                    Found::Old(conv) => {
+                        panel.show_list = false;
+                        panel.open_old(conv, None, cx);
+                    }
+                    Found::Missing => {
+                        cx.notify();
+                    }
+                }
+            });
+        })
+        .detach();
+        cx.notify();
     }
 
     fn open_old(
@@ -732,7 +835,10 @@ impl AgentPanel {
                     };
                     column = column.child(self.row(
                         row,
-                        move |panel, _, cx| panel.open_old(conversation.clone(), reveal, cx),
+                        move |panel, _, cx| {
+                            panel.return_to_review = None;
+                            panel.open_old(conversation.clone(), reveal, cx);
+                        },
                         window,
                         cx,
                     ));
@@ -884,7 +990,10 @@ impl AgentPanel {
                     let conversation = conversation.clone();
                     column = column.child(self.row(
                         row,
-                        move |panel, _, cx| panel.open_old(conversation.clone(), None, cx),
+                        move |panel, _, cx| {
+                            panel.return_to_review = None;
+                            panel.open_old(conversation.clone(), None, cx);
+                        },
                         window,
                         cx,
                     ));
@@ -1004,22 +1113,39 @@ impl AgentPanel {
 }
 
 /// The head of an opened old conversation: the back arrow and its title.
+/// When opened from a comment's 「打开对话」, the back button returns to Review.
 pub(super) fn head(
     panel: &Entity<AgentPanel>,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
-    let title = {
+    let (title, ret) = {
         let state = panel.read(cx);
         let opened = state.old.opened.as_ref()?;
-        opened.conversation.title.clone()
+        (
+            opened.conversation.title.clone(),
+            state.return_to_review().cloned(),
+        )
     };
-    let title: SharedString = if title.is_empty() {
-        t(cx, k::history::UNTITLED)
-    } else {
+    let title: SharedString = if !title.is_empty() {
         title.into()
+    } else if let Some(ret) = &ret
+        && !ret.title.is_empty()
+    {
+        ret.title.clone().into()
+    } else {
+        t(cx, k::history::UNTITLED)
     };
     let back = panel.clone();
+    let back_button = if ret.is_some() {
+        IconButton::new("agent-back-to-review", Icon::ArrowBack)
+            .label(t(cx, dr_i18n::keys::v3_review::BACK_TO_REVIEW))
+            .on_click(move |_, window, cx| back.update(cx, |p, cx| p.back_to_review(window, cx)))
+    } else {
+        IconButton::new("agent-old-back", Icon::ArrowBack)
+            .label(t(cx, keys::auth::BACK))
+            .on_click(move |_, _, cx| back.update(cx, |p, cx| p.close_old(cx)))
+    };
     Some(
         div()
             .flex()
@@ -1027,11 +1153,7 @@ pub(super) fn head(
             .gap(px(8.))
             .w_full()
             .min_w_0()
-            .child(
-                IconButton::new("agent-old-back", Icon::ArrowBack)
-                    .label(t(cx, keys::auth::BACK))
-                    .on_click(move |_, _, cx| back.update(cx, |p, cx| p.close_old(cx))),
-            )
+            .child(back_button)
             .child(
                 div()
                     .debug_selector(|| "agent-old-title".into())

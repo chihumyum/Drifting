@@ -1,5 +1,7 @@
 # M09 快照历史
 
+> 2026-12-02（预览枚举本地化）：快照预览里的单选／多选字段及孤立 `status` 值不再显示原始英文枚举（如 `draft`／`finished`／`discarded`／`drifting`／`resting`），改为按界面语言映射到对应的写作状态名称（`dr-view-history/src/v3.rs` `option_label`，回归 `v3_tests.rs::preview_sections_localizes_builtin_status_enum_values`）。
+
 2026-11-08，第一个里程碑。计划见 [modules.md 的 M09](../modules.md)。界面在 `next/crates/dr-view-history/`，后端是 F3 的 `history.points`、`history.preview`、`history.restore_point`（`next/crates/dr-workspace/src/commands/points.rs`，说明见 [f3-workspace.md 第四轮](../foundations/f3-workspace.md)），历史点本身是 F2 的历史标签。外壳里只挂了一处入口。
 
 ## 做了什么（大白话）
