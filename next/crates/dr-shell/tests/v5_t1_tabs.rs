@@ -21,8 +21,9 @@ use dr_shell::{
 use dr_ui::sand;
 use dr_workspace::{Actor, Workspace, commands::v3::types::TabMount};
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, Modifiers, Render, ScrollDelta,
-    ScrollEvent, TestAppContext, VisualTestContext, Window, div, point, px,
+    App, AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers, MouseButton, Pixels,
+    Point, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, div, point,
+    px,
 };
 use serde_json::{Value, json};
 
@@ -328,6 +329,278 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
     cx.simulate_keystrokes("escape");
     pump(cx);
     sidebar.read_with(cx, |s, _| assert!(!s.is_managing()));
+}
+
+/// A Tab's chip in the managed row as it is drawn (`None`: not drawn, it
+/// is in the hand).
+fn chip(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(format!("v3-tab-chip-{id}").into_boxed_str()))
+}
+
+/// The gap where what is dragged would land.
+fn gap(cx: &mut VisualTestContext) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds("v3-tab-slot")
+}
+
+/// Within the jiggle (a third of a pixel) of each other.
+fn near(a: Point<Pixels>, b: Point<Pixels>) -> bool {
+    (f32::from(a.x) - f32::from(b.x)).abs() <= 1.5 && (f32::from(a.y) - f32::from(b.y)).abs() <= 1.5
+}
+
+/// The book's Tabs, in order, and its revision.
+fn order(view: &Entity<Shell>, cx: &mut VisualTestContext) -> (Vec<String>, String) {
+    view.read_with(cx, |ws, _| {
+        (
+            tabs_of(ws).into_iter().map(|(id, _)| id).collect(),
+            ws.book.v3().unwrap().revision.clone(),
+        )
+    })
+}
+
+/// Managing, the column open and done sliding in, with the clock stopped
+/// at the moment returned: the second, third and fourth Tabs as drawn, all
+/// on the first line.
+fn managed_row(
+    view: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+) -> (Instant, Vec<String>, [Bounds<Pixels>; 3]) {
+    let sidebar = sidebar(view, cx);
+    wait(view, cx, "the left column open", |ws, _| {
+        ws.left.shown() >= 1.0
+    });
+    let t0 = Instant::now();
+    dr_ui::anim::freeze(Some(t0));
+    cx.update(|window, cx| sidebar.update(cx, |s, cx| s.set_managing(true, window, cx)));
+    pump(cx);
+    let (ids, _) = order(view, cx);
+    let drawn = [1, 2, 3].map(|i| chip(cx, &ids[i]).expect("drawn"));
+    assert!(
+        drawn
+            .iter()
+            .all(|b| near(point(b.left(), b.top()), point(b.left(), drawn[0].top()))),
+        "one line: {drawn:?}"
+    );
+    (t0, ids, drawn)
+}
+
+/// Picks up the Tab drawn at `b`: pressed in its middle, the drag starts
+/// past GPUI's threshold and the row hears of it from the next move, a
+/// little right of the middle.
+fn pick_up(b: Bounds<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_down(b.center(), MouseButton::Left, Modifiers::none());
+    for dx in [3.0, 6.0] {
+        cx.simulate_mouse_move(
+            b.center() + point(px(dx), px(0.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        pump(cx);
+    }
+}
+
+fn hand_to(at: Point<Pixels>, cx: &mut VisualTestContext) {
+    cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    pump(cx);
+}
+
+/// Lets the row's clock run on to `t`.
+fn at_time(t: Instant, cx: &mut VisualTestContext) {
+    dr_ui::anim::freeze(Some(t));
+    pump(cx);
+}
+
+/// Smoke 2026-12-03 (「没有drag indicator，Tab被移位的时候没动画」): picked
+/// up, a Tab leaves its own place open as an outlined gap; over another
+/// Tab's right half the gap goes after it and the Tabs between slide over on
+/// the reorder's spring; let go, the Tab is shown in the gap at once (sliding
+/// in from the copy in the hand) and the book has it there.
+#[gpui::test]
+fn a_dragged_tab_opens_its_gap_the_others_slide_and_it_lands_there(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let (t0, ids, [b, c, d]) = managed_row(&view, cx);
+    let spacing = f32::from(c.left() - b.right());
+
+    pick_up(b, cx);
+    assert!(chip(cx, &ids[1]).is_none(), "in the hand");
+    let home = gap(cx).expect("its own place stays open");
+    assert!(near(home.origin, b.origin), "{home:?} {b:?}");
+    assert!((f32::from(home.size.width - b.size.width)).abs() < 1.0);
+    assert!(near(chip(cx, &ids[2]).unwrap().origin, c.origin));
+
+    // Over the fourth Tab's right half: the gap goes after it.
+    let over = point(d.right() - px(3.0), d.center().y);
+    hand_to(over, cx);
+    // The moment it moves the others are still where they were...
+    assert!(near(chip(cx, &ids[2]).unwrap().origin, c.origin));
+    assert!(near(chip(cx, &ids[3]).unwrap().origin, d.origin));
+    // ... on their way a little later ...
+    at_time(t0 + dr_ui::tokens::motion::SPRING_DURATION / 5, cx);
+    let between = f32::from(chip(cx, &ids[2]).unwrap().left());
+    assert!(
+        between < f32::from(c.left()) - 1.0 && between > f32::from(b.left()) + 1.0,
+        "sliding: {between}"
+    );
+    // ... and then each one along to the left, the gap after them.
+    let settled = t0 + dr_ui::tokens::motion::SPRING_DURATION;
+    at_time(settled, cx);
+    let c_now = chip(cx, &ids[2]).unwrap();
+    let d_now = chip(cx, &ids[3]).unwrap();
+    assert!(near(c_now.origin, b.origin), "{c_now:?}");
+    let d_left = b.left() + c.size.width + px(spacing);
+    assert!(near(d_now.origin, point(d_left, b.top())), "{d_now:?}");
+    let there = gap(cx).unwrap();
+    assert!(
+        near(
+            there.origin,
+            point(d_left + d.size.width + px(spacing), b.top())
+        ),
+        "{there:?}"
+    );
+
+    // Let go: in the gap at once, sliding in from the hand's copy.
+    cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
+    pump(cx);
+    assert!(gap(cx).is_none());
+    let landed = chip(cx, &ids[1]).expect("shown again");
+    assert!(
+        f32::from(landed.left()) > f32::from(there.left()) + 1.0,
+        "from the hand: {landed:?}"
+    );
+    at_time(settled + dr_ui::tokens::motion::SPRING_DURATION, cx);
+    assert!(near(chip(cx, &ids[1]).unwrap().origin, there.origin));
+    let mut moved = ids.clone();
+    let tab = moved.remove(1);
+    moved.insert(3, tab);
+    wait(&view, cx, "the move", |ws, _| {
+        tabs_of(ws)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect::<Vec<_>>()
+            == moved
+    });
+    pump(cx);
+    assert!(near(chip(cx, &ids[1]).unwrap().origin, there.origin));
+    dr_ui::anim::freeze(None);
+}
+
+/// Smoke 2026-12-03 (「被拖走之后Tab还放不回之前的位置」): a Tab taken
+/// elsewhere and brought back over its own place (its right half too, where
+/// the row used to close up under the hand) shows its gap there again, and
+/// let go there nothing moves and nothing is written. Taken off the row it
+/// keeps its own gap open; let go off the row it goes back.
+#[gpui::test]
+fn a_tab_taken_away_goes_back_to_its_own_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let (t0, ids, [b, c, d]) = managed_row(&view, cx);
+    let before = order(&view, cx);
+    let spring = dr_ui::tokens::motion::SPRING_DURATION;
+
+    // Elsewhere, then back over its own place's right half.
+    pick_up(b, cx);
+    hand_to(point(d.right() - px(3.0), d.center().y), cx);
+    at_time(t0 + spring, cx);
+    assert!(!near(gap(cx).unwrap().origin, b.origin));
+    let own = point(b.left() + b.size.width * 0.75, b.center().y);
+    hand_to(own, cx);
+    at_time(t0 + spring * 2, cx);
+    assert!(near(gap(cx).unwrap().origin, b.origin), "home again");
+    assert!(near(chip(cx, &ids[2]).unwrap().origin, c.origin));
+    assert!(near(chip(cx, &ids[3]).unwrap().origin, d.origin));
+    cx.simulate_mouse_up(own, MouseButton::Left, Modifiers::none());
+    pump(cx);
+    at_time(t0 + spring * 3, cx);
+    assert!(near(chip(cx, &ids[1]).unwrap().origin, b.origin));
+    for _ in 0..5 {
+        pump(cx);
+    }
+    assert_eq!(order(&view, cx), before, "nothing written");
+
+    // Off the row, it keeps its own gap; over another Tab, the gap goes
+    // there; off the row again, home; let go there, nothing moves.
+    pick_up(b, cx);
+    let off = point(b.center().x, b.bottom() + px(300.0));
+    hand_to(off, cx);
+    assert!(near(gap(cx).unwrap().origin, b.origin), "off the row: home");
+    hand_to(point(d.right() - px(3.0), d.center().y), cx);
+    at_time(t0 + spring * 4, cx);
+    assert!(!near(gap(cx).unwrap().origin, b.origin));
+    hand_to(off, cx);
+    at_time(t0 + spring * 5, cx);
+    assert!(near(gap(cx).unwrap().origin, b.origin), "off the row again");
+    cx.simulate_mouse_up(off, MouseButton::Left, Modifiers::none());
+    pump(cx);
+    assert!(gap(cx).is_none());
+    at_time(t0 + spring * 6, cx);
+    assert!(near(chip(cx, &ids[1]).unwrap().origin, b.origin), "back");
+    assert!(near(chip(cx, &ids[2]).unwrap().origin, c.origin));
+    for _ in 0..5 {
+        pump(cx);
+    }
+    assert_eq!(order(&view, cx), before, "nothing written");
+    dr_ui::anim::freeze(None);
+}
+
+/// Smoke 2026-12-03 (「新建了还不能跳到对应的编辑器」): the column's
+/// 「新建条目」 makes an entry under the selected Tab's and opens it on the
+/// paper, kept (a pill of its own). It used to read the new id one level too
+/// deep in the command's answer, found none and opened nothing.
+#[gpui::test]
+fn the_columns_new_entry_opens_on_the_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let sidebar = sidebar(&view, cx);
+    let (manuscript, before): (String, Vec<String>) = view.read_with(cx, |ws, _| {
+        let v = ws.book.v3().unwrap();
+        (
+            root_of(v, "tpl-manuscript"),
+            v.entries.iter().map(|e| e.id.clone()).collect(),
+        )
+    });
+    sidebar.update(cx, |s, cx| s.select(&manuscript, cx));
+    // Open and done sliding in, so the press lands where it was drawn.
+    wait(&view, cx, "the left column open", |ws, _| {
+        ws.left.shown() >= 1.0
+    });
+    let button = cx
+        .debug_bounds("v5-new-entry-plain")
+        .expect("「新建条目」 at the column's foot");
+    cx.simulate_click(button.center(), Modifiers::none());
+    wait(&view, cx, "the new entry", |ws, _| {
+        ws.book
+            .v3()
+            .is_some_and(|v| v.entries.iter().any(|e| !before.contains(&e.id)))
+    });
+    let made = view.read_with(cx, |ws, _| {
+        let v = ws.book.v3().unwrap();
+        let e = v.entries.iter().find(|e| !before.contains(&e.id)).unwrap();
+        assert_eq!(
+            e.parent.as_deref(),
+            Some(manuscript.as_str()),
+            "under the Tab's"
+        );
+        e.id.clone()
+    });
+    let page = Target::Entry {
+        id: made.parse().unwrap(),
+        module: None,
+    };
+    wait(&view, cx, "the new entry on the paper", |ws, _| {
+        ws.nav.current() == Some(&page)
+    });
+    view.read_with(cx, |ws, _| {
+        assert!(
+            ws.nav.tabs().iter().any(|tab| matches!(
+                tab,
+                dr_shell::nav::Tab::Leaf(leaf) if leaf.target == page && !leaf.preview
+            )),
+            "a pill of its own, kept"
+        );
+    });
 }
 
 #[gpui::test]

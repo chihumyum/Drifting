@@ -122,6 +122,7 @@ gpui_platform::application()
 | `Segmented`（多选一，旧版的 `GlassSlider`） | 并排几个字，底下一块无圆角的玻璃方块（不透明稿纸底 + 选中玻璃），换选时沿 520 ms 的弹簧滑过去，纹理随滑过的距离流动。侧栏的 Panel Tab 是同一块方块：跟着面板走 265 ms 的重冰推进、同一刻落地，点当前的标签也回调（收起这一半），字用结构字、`label` 字号。`.keyboard(Some(i))` 是键盘停在第 i 个上（左栏 Tab 行，KB） | `Segmented::new(id, ["全部","批注","TODO"], i).on_change(…).disabled(bool)`；Panel Tab 加 `.motion(motion::PUSH).report_selected().font(Role::Structure).text_size(scale.label)` |
 | `PillGroup`（药丸组） | 玻璃药丸（静止细线、悬停流动），换选中时选中的晕像一道水波从旧药丸推到新药丸：每跨一颗多 70 ms（最多 4 颗），中途变宽、变淡、边变软，途经的药丸按自己的颜色亮起又退去；新药丸在水波到达前保持细线，到达后自己的晕再晕开。药丸能拖：手里是一份静止的副本（稿纸底、选中玻璃、不加阴影），按刚度 150 的临界阻尼弹簧略落后地跟着指针、不越过它；在行上时其余药丸按同一条弹簧让出它会落下的空位（它的前缘越过下一格的一半就算过去，宽的分屏标签也能越过窄的）；拿到离行一行高以外，它原来的位置收拢、两边接上，在这之间晃不动；松手时每颗药丸从显示的位置弹进新位置，手里那颗从副本所在处弹回。拖动换序后选中跟着那颗药丸走，不推水波 | `PillGroup::new(id, vec![Pill::new("第一章").mark(Kind, 颜色).preview(b).loading(b).key(…).content(…)], i).on_change(…).draggable(\|i\| 载荷, \|载荷, 落到第几位, w, cx\| …).map_pill(\|i, pill, 元素\| 元素.on_mouse_up(…))`。落在药丸行上才回调，给的是它让出空位的那一位（落回原位不回调）；载荷是 GPUI 的拖动值，稿纸左右半边这类别处的落点用 `on_drop::<载荷>` 照样接得到，那时药丸弹回原位、组不回调。`map_pill` 给每颗药丸加组件自己不管的事件（双击固定预览、中键关闭）；`.on_lift(\|拿起, w, cx\| …)` 在拿起和松手时各告诉一次 |
 | `TabDock`（标签坞） | 平时一排砂笔记号，一页一个（分屏标签两个并排、窄一点），类型变化处多空 8 px；打开的那页记号大一号；页面准备超过 240 ms 的记号外面一圈小小的流动玻璃。指上去、锁住、或自己的药丸在手里时，每个记号原地长成玻璃药丸（340 ms 的 Dock 药丸曲线：玻璃从记号的 20 px 宽长到自己的宽度，字在 45% 以后才淡入，记号在玻璃下放大散开）；离开后等 260 ms 收回，记号像砂一样落回来。锁和 `+` 由调用方给，只在打开时出现，不随药丸滚动。药丸就是 `PillGroup`：水波、拖动、让位、收拢、落位都一样 | `TabDock::new(id, vec![DockTab::new(Pill…)], 打开的那个).locked(b).leading(\|w, cx\| 锁).trailing(\|w, cx\| 加号).on_change(…).draggable(…).map_pill(…)`；分屏标签 `DockTab::new(pill).marks([DockMark::new(Kind, 颜色).hollow(b), …], 焦点在哪一半)`；`.held_open(b)` 给调用方在别的拖动时撑开它 |
+| `reorder::glide`（让位滑动） | 不画任何东西：一行里先后变了的东西，从刚才显示的地方沿拖药丸的那条弹簧（520 ms）滑进新位置。只有调用方说「排列变了」才滑，整行跟着栏一起挪时不滑；也能从调用方给的一个点开始滑（松手时手里那份所在处）；减少动态效果时直接到位 | `let s = reorder::use_glide(id, window, cx); reorder::glide(s, 排列的版本号, 元素).from(起点)`；左栏管理 Tab 时的 Tab 行用（2026-12-03，只加不改） |
 | `SandCell`（列表 cell） | 侧栏的章节、要素、故事线，统计的跳转行，时间线泳道名：不垫底；指着时沿四边出一圈发丝流动玻璃（取自身颜色与无色玻璃各半），没有按下态；选中时环退去，砂笔从记号旁起笔绕它画一圈；打不开的行没有环。`.keyboard(b)` 是键盘停在这一行：环一直亮、不流动，和砂笔框能同时在（KB）。`.dense()` 是一小列动作里的一行（章末 ⁂ 的菜单）：22 px、等宽字、墨 3，宽度跟着字。`.lead(元素)` 把自己的东西放在最前面（素材库的展开箭头和图标、缩略图），`.subline(文字)` 在名字下面加一行淡字（素材的开头几个字或类型），行高跟着变（M19） | `SandCell::new(id, 名字).mark(Kind).color(颜色).hollow(b).font(Role::Structure).italic(b).selected(b).disabled(b).on_click(\|e, w, cx\| …)`，后面还能 `.child(…)` 放数量这类尾巴；`e.click_count()` 分单击、双击；动作行用 `.icon(Icon).dense()` |
 | `Range`（数值滑块，旧版的 `GlassRange`） | 1 px 发丝轨，走过的部分是 2 px 墨线；圆钮就是 Switch 的圆钮；指着、拖着、键盘焦点在上面时，圆钮周围晕出一圈 24 px 的圆形玻璃并流动，拖住时加深。点轨道任一处跳过去、拖着走（拖出轨道两端停在端点）；方向键一格、Page Up / Down 十分之一、Home / End 到头。读屏软件看到的是带值和上下限的滑块，能增减 | `Range::new(id, 值, 最小, 最大).step(0.05).label(名字).wide().on_change(\|值, w, cx\| …).disabled(b)`，回调的值已经落在格上 |
 | `NumberField`（数字框） | 滑块旁边的小号等宽单行输入框，单位作为读数写在框尾，框里上下两枚平面细笔折微调；停用时连同笔折一起停用 | `NumberField::new(id, 值, 最小, 最大).decimals(2).unit("px").label(名字).on_change(…).disabled(b)`。打字时只有在范围内的数才立即预览；回车或离开时越界的收回到端点、不是数就恢复原值；↑↓ 和笔折按最后一位（整数为 1）加减 |
@@ -145,6 +146,7 @@ gpui_platform::application()
 - 落在哪里由纯函数 `overlay::place(place, 内容尺寸, 窗口尺寸)` 算，`components/overlay.rs` 的测试守着：下方、翻到上方、贴边、按点翻转、居中。
 - `MenuItem::plain(id, 文字)` 是没有图标的一行（一列名字，同一个菜单里要么都有图标要么都没有），`Menu::exactly(宽)` 用设计给的宽度（PT3 的「覆盖…」列表 220）；两者都只加不改。
 - 菜单、悬停卡、下拉列表、对话框都走它；以后图上点开的卡（要素全景、故事图谱）用 `Place::Point` 或 `Place::Rect`，能展开成编辑器只是卡里的内容变大，不另起外壳。悬停的停留和宽限沿用 `tokens::motion::dwell`，数值与旧版 `src/renderer/lib/motion.ts` 相同。
+- `SidebarCards::dismiss(cx)` 关掉一个侧栏列表开着的那张卡：行里自己的按钮（层级行行尾的「＋」）不让按下传到行上时，由它自己关，和按在行上一样（2026-12-03，只加不改）。
 - `ContextMenuSurface` 主要是手机长按菜单，新版不做右键菜单，不搬。
 
 ### 给设置注册表用的控件约定
@@ -478,11 +480,11 @@ M3 Pro，release 构建，1280×800 的样张、2 倍屏。帧时间是离屏（
 | `src/assets.rs`、`assets/icons/`、`assets/sand/`、`assets/glass/` | 资源（从 `src/assets/design/` 拷来，来源见 `ASSET_PROVENANCE.md`）与 `AssetSource` |
 | `src/glass/` | 玻璃的状态（`state.rs`）和画法（`paint.rs`），平色底的声明 |
 | `src/sand/` | 图标、记号、砂笔框（`stroke.rs` 是旧版 `lib/sand-frame.ts` 的移植）、读数 |
-| `src/components/` | 组件；`dock.rs` 是标签坞，`reorder.rs` 是拖动让位、落位和药丸长出的几何与时间（纯函数） |
+| `src/components/` | 组件；`dock.rs` 是标签坞，`reorder.rs` 是拖动让位、落位和药丸长出的几何与时间（纯函数），以及一行先后变了时的让位滑动（`Glide`） |
 | `src/text.rs` | 按中文规则换行的界面文字（`wrapped`），以及多行输入共用的分段排版 |
 | `src/input/` | 单行输入（`field.rs`，含无边框的 `bare`）、多行输入（`area.rs`：排版、断行、上下移动、软换行处的光标）；`ime.rs` 是 `gpui-ime` 之外的两样：字素边界、让系统丢弃拼音 |
 | `src/transitions.rs` | 翻页（`with_level` 把透明度交给页面）、推进 |
 | `src/components/color.rs` | 色标和系统取色器（macOS `NSColorPanel`、Windows `ChooseColorW`） |
 | `src/anim.rs` | 补间、截图时冻结时钟、只在动的时候要下一帧 |
 | `examples/gallery/` | 样张、离屏截图与测量 |
-| `tests/` | 单行和多行输入、悬停卡、取值控件（Panel Tab、滑块、数字框、拖药丸）、标签坞、对话框的两个关闭回调、界面文字换行、翻页透明度、色标的行为测试 |
+| `tests/` | 单行和多行输入、悬停卡、取值控件（Panel Tab、滑块、数字框、拖药丸）、标签坞、对话框的两个关闭回调、界面文字换行、翻页透明度、色标、让位滑动（`tests/reorder.rs`）的行为测试 |

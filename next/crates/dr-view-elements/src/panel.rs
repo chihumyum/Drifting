@@ -1808,7 +1808,18 @@ pub mod v3 {
         ) -> AnyElement {
             // The Tab's own entry, above its list: the keyboard's first stop.
             let key = stop_key(None, id, false);
-            self.entry_at(id, depth, tile, "root", None, None, Some(&key), window, cx)
+            self.entry_at(
+                id,
+                depth,
+                tile,
+                "root",
+                None,
+                None,
+                Some(&key),
+                None,
+                window,
+                cx,
+            )
         }
         fn entry_scoped(
             &self,
@@ -1819,7 +1830,7 @@ pub mod v3 {
             window: &mut Window,
             cx: &mut App,
         ) -> AnyElement {
-            self.entry_at(id, 0, tile, scope, None, None, key, window, cx)
+            self.entry_at(id, 0, tile, scope, None, None, key, None, window, cx)
         }
         /// The stop of list row `row` (its tile `id`'s for a grid's row).
         fn stop_of(&self, row: usize, id: &str) -> Option<String> {
@@ -1838,6 +1849,7 @@ pub mod v3 {
             hung_host: Option<&str>,
             board: Option<(String, (f64, f64))>,
             key: Option<&str>,
+            trail: Option<AnyElement>,
             window: &mut Window,
             cx: &mut App,
         ) -> AnyElement {
@@ -1982,6 +1994,7 @@ pub mod v3 {
                             .truncate()
                             .child(entry.title.clone())
                     })
+                    .children(trail)
                     .into_any_element()
             } else {
                 let theme = Theme::of(window, cx);
@@ -2099,7 +2112,8 @@ pub mod v3 {
                             )
                         },
                     )
-                    .when_some(trailing_meta, |cell, meta| cell.child(meta));
+                    .when_some(trailing_meta, |cell, meta| cell.child(meta))
+                    .when_some(trail, |cell, trail| cell.child(trail));
                 if muted_row {
                     div().w_full().opacity(0.62).child(cell).into_any_element()
                 } else {
@@ -2478,20 +2492,29 @@ pub mod v3 {
                                 }),
                         );
                     }
+                    // The row's 「＋」, at its end inside the cell: the ring
+                    // the pointer lights goes round it too, and the hover
+                    // card, beside the cell, stands clear of it. A press on
+                    // it is not the row's (no drag, no opening the entry)
+                    // but closes the row's card, as a press on the row does.
                     let quick_add = (self.host.surface.is_sidebar() && is_level_row)
                         .then(|| {
                             let target = entry_target(id)?;
                             let ws = self.host.page.workspace.upgrade()?;
                             let menu_host = dr_shell::pages::PageMenuHost::of(&ws, cx);
                             let run = entry_action(EntryAction::New, &target, &menu_host, cx)?;
+                            let cards = self.sidebar_cards.clone();
+                            let add_selector = format!("g2-add-{scope}-{id}");
                             Some(
                                 div()
+                                    .debug_selector(move || add_selector)
                                     .flex_none()
                                     .opacity(0.0)
                                     .group_hover(row_group, |st| st.opacity(1.0))
-                                    .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                         window.prevent_default();
                                         cx.stop_propagation();
+                                        cards.dismiss(cx);
                                     })
                                     .child(
                                         PanelIconButton::new(
@@ -2518,10 +2541,10 @@ pub mod v3 {
                         hung_host,
                         None,
                         key.as_deref(),
+                        quick_add.map(IntoElement::into_any_element),
                         window,
                         cx,
                     )))
-                    .children(quick_add)
                     .into_any_element()
                 }
                 Row::Tiles { ids, depth } => {
@@ -2782,6 +2805,7 @@ pub mod v3 {
                             scope,
                             None,
                             Some((self.host.level.clone(), *position)),
+                            None,
                             None,
                             window,
                             cx,

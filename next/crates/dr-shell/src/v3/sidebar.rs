@@ -41,6 +41,7 @@ use dr_ui::{
     Theme, anim,
     components::{
         Button, DraggedPill, IconButton, PanelIconButton, Pill, SandCell, Segmented, overlay,
+        reorder,
     },
     fonts::Role,
     sand::{self, Icon},
@@ -65,6 +66,80 @@ struct TabDrag {
     name: SharedString,
 }
 
+/// A Tab, or a row of the structure, dragged over the Tab row while
+/// managing.
+struct RowDrag {
+    /// The Tab in the hand; `None` for a row of the structure (a Tab to add).
+    tab: Option<String>,
+    /// The Tabs as they were drawn when the drag began, and where. Where the
+    /// hand would land is read against these, which never move while the
+    /// drag lasts (the others making way would move them under the hand).
+    ids: Vec<String>,
+    rects: Vec<Option<Bounds<Pixels>>>,
+    /// Where the hand took the Tab, from its top-left corner.
+    grab: Point<Pixels>,
+    /// How wide the gap it opens is: the Tab's own width (a slot's for a row
+    /// of the structure).
+    width: f32,
+    /// Where it would land: before the Tab at this index of `ids`
+    /// (`ids.len()`: the end). The Tab's own place is a landing like any
+    /// other: dropped there nothing moves. `None`: nowhere (a row of the
+    /// structure away from the row).
+    slot: Option<usize>,
+}
+
+impl RowDrag {
+    /// Where the Tab in the hand was in the row.
+    fn from(&self) -> Option<usize> {
+        let tab = self.tab.as_ref()?;
+        self.ids.iter().position(|id| id == tab)
+    }
+    /// Whether it would land where it was.
+    fn at_home(&self) -> bool {
+        self.from().is_some_and(|from| self.slot == Some(from))
+    }
+    /// The Tab the gap opens before (`None`: the row's end).
+    fn before(&self) -> Option<String> {
+        let slot = self.slot?;
+        self.ids
+            .iter()
+            .skip(slot)
+            .find(|id| Some(*id) != self.tab.as_ref())
+            .cloned()
+    }
+}
+
+/// A Tab write on its way: what the row shows until the book has it.
+struct Pending {
+    /// The Tabs as the book had them when it went out: once the book's
+    /// differ, it has caught up (or someone else wrote first).
+    was: Vec<String>,
+    /// The order to show meanwhile (a Tab moved).
+    order: Vec<String>,
+    /// The gap kept open meanwhile, before which Tab and how wide (a Tab
+    /// added: it will stand there).
+    gap: Option<(Option<String>, f32)>,
+}
+
+/// `ids` with `tab` taken out and put back before `before` (at the end for
+/// `None`).
+fn reordered(ids: &[String], tab: &str, before: Option<&str>) -> Vec<String> {
+    let mut out: Vec<String> = ids.iter().filter(|id| *id != tab).cloned().collect();
+    let at = before
+        .and_then(|b| out.iter().position(|id| id == b))
+        .unwrap_or(out.len());
+    out.insert(at, tab.to_owned());
+    out
+}
+
+/// One thing in the managed row: a Tab, or the gap where the hand would
+/// land.
+#[derive(Clone, PartialEq)]
+enum RowItem {
+    Tab(String),
+    Gap(f32),
+}
+
 pub struct Sidebar {
     host: PageViewHost,
     /// Second pane in a dual-pane left sidebar: independent tab selection and
@@ -81,10 +156,19 @@ pub struct Sidebar {
     /// Whether the workspace offers a split button / close-pane button here.
     can_split: bool,
     is_split: bool,
-    /// Where something dragged over the row would land (an index into the
-    /// Tabs), and the Tab being dragged.
-    slot: Option<usize>,
-    dragging: Option<String>,
+    /// What is dragged over the row while managing, and where it would
+    /// land.
+    row_drag: Option<RowDrag>,
+    /// A Tab write the book has not caught up with yet.
+    pending: Option<Pending>,
+    /// The managed row as it was last drawn, and how many times it has been
+    /// arranged differently: a new arrangement slides its Tabs into their
+    /// new places ([`dr_ui::components::reorder::Glide`]).
+    arrangement: Vec<RowItem>,
+    arranged: u64,
+    /// A Tab just let go, and where its copy in the hand was: it slides from
+    /// there into its place.
+    landing: Option<(String, Point<Pixels>)>,
     focus: FocusHandle,
     /// The Tab row's own focus, while the keyboard is on it (KB).
     tab_focus: FocusHandle,
@@ -130,8 +214,11 @@ impl Sidebar {
             browsing_templates: false,
             can_split: false,
             is_split: false,
-            slot: None,
-            dragging: None,
+            row_drag: None,
+            pending: None,
+            arrangement: Vec::new(),
+            arranged: 0,
+            landing: None,
             focus: cx.focus_handle(),
             tab_focus: cx.focus_handle(),
             want_tree_keys: false,
@@ -178,8 +265,7 @@ impl Sidebar {
 
     pub fn enter_structure(&mut self, _window: &mut Window, cx: &mut Context<Self>) {
         self.managing = None;
-        self.slot = None;
-        self.dragging = None;
+        self.row_drag = None;
         if self.template_structure.is_none() {
             self.template_structure =
                 Some(cx.new(|_| super::template_structure::Structure::new(self.host.clone())));
@@ -284,8 +370,8 @@ impl Sidebar {
             self.selected = None;
             self.restored = false;
             self.managing = None;
-            self.slot = None;
-            self.dragging = None;
+            self.row_drag = None;
+            self.pending = None;
             self.in_structure = false;
             self.displays.clear();
             self.filled_displays.clear();
@@ -476,7 +562,8 @@ impl Sidebar {
             "fillLayout": selected.as_ref().filter(|_| self.filled && !self.in_structure)
                 .map(|tab| self.fill_layout(tab)),
 
-            "slot": self.slot,
+            "slot": self.row_drag.as_ref().and_then(|d| d.slot),
+            "dragging": self.row_drag.as_ref().and_then(|d| d.tab.clone()),
             "structure": self.managing.map(|_| self.structure.read(cx).state()),
             "registered": self.selected.as_ref().is_some_and(|id| self.displays.contains_key(id)),
             "templates": v.map(|v| v.templates.iter().filter(|t| t.deleted_at.is_none()).map(|t| &t.id).collect::<Vec<_>>()).unwrap_or_default()
@@ -496,8 +583,7 @@ impl Sidebar {
             return;
         }
         self.managing = on.then(anim::now);
-        self.slot = None;
-        self.dragging = None;
+        self.row_drag = None;
         if on {
             self.managing_return = window.focused(cx).filter(|f| *f != self.focus);
             window.focus(&self.focus, cx);
@@ -701,23 +787,133 @@ impl Sidebar {
         }
         rects.len()
     }
+    /// Where what is dragged lands with the hand at `at` (`inside` the row
+    /// or not), the Tab in the hand having been at `from`: [`Self::index_at`]
+    /// on the row as it was drawn when the drag began. The Tab's own place
+    /// is one answer, `from`, whether the hand is over its first half, its
+    /// second or the next Tab's first, and off the row it is home. A row of
+    /// the structure off the row lands nowhere.
+    pub fn landing_at(
+        rects: &[Option<Bounds<Pixels>>],
+        from: Option<usize>,
+        at: Point<Pixels>,
+        inside: bool,
+    ) -> Option<usize> {
+        if !inside {
+            return from;
+        }
+        let i = Self::index_at(rects, at);
+        Some(match from {
+            Some(from) if i == from + 1 => from,
+            _ => i,
+        })
+    }
+    /// The hand moved to `at` (`inside` the row or not). The first move of a
+    /// drag takes the row as it was last drawn (`drawn`: each Tab and where
+    /// it was) as the places to land against; then where it would land
+    /// follows the hand. A Tab in the hand is home whenever the hand is off
+    /// the row or over its own place (either half of it, or the left half
+    /// of the next): dropped there, nothing moves.
     fn drag_moved(
         &mut self,
         inside: bool,
         at: Point<Pixels>,
-        rects: &[Option<Bounds<Pixels>>],
+        drawn: &[(String, Option<Bounds<Pixels>>)],
         tab: Option<&str>,
         cx: &mut Context<Self>,
     ) {
-        let slot = inside.then(|| Self::index_at(rects, at)).filter(|&i| {
-            // A Tab dropped next to itself does not move.
-            let from = tab.and_then(|id| self.tabs().iter().position(|t| t.id == id));
-            from.is_none_or(|from| i != from && i != from + 1)
+        let started = self.row_drag.is_none();
+        let drag = self.row_drag.get_or_insert_with(|| {
+            let (ids, rects): (Vec<_>, Vec<_>) = drawn.iter().cloned().unzip();
+            let own = tab
+                .and_then(|tab| ids.iter().position(|id| id == tab))
+                .and_then(|i| rects[i]);
+            RowDrag {
+                tab: tab.map(str::to_owned),
+                ids,
+                rects,
+                grab: own.map_or_else(Point::default, |r| at - r.origin),
+                width: own.map_or(SLOT_WIDTH, |r| f32::from(r.size.width)),
+                slot: None,
+            }
         });
-        if slot != self.slot {
-            self.slot = slot;
+        let slot = Self::landing_at(&drag.rects, drag.from(), at, inside);
+        if started || slot != drag.slot {
+            drag.slot = slot;
             cx.notify();
         }
+    }
+
+    /// The Tab in the hand was let go over the row: it moves to where the
+    /// gap is (nothing is written when that is its own place), and slides
+    /// there from where its copy in the hand was.
+    fn drop_tab(&mut self, window: &Window, cx: &mut Context<Self>) {
+        let Some(drag) = self.row_drag.take() else {
+            return;
+        };
+        let Some(tab) = drag.tab.clone() else {
+            return;
+        };
+        self.landing = Some((tab.clone(), window.mouse_position() - drag.grab));
+        if drag.slot.is_some() && !drag.at_home() {
+            let before = drag.before();
+            let was = self.tab_ids();
+            let order = reordered(&was, &tab, before.as_deref());
+            self.pending = Some(Pending {
+                was,
+                order,
+                gap: None,
+            });
+            let place = match &before {
+                Some(next) => json!({ "before": next }),
+                None => json!("last"),
+            };
+            self.write_pending("tab.move", json!({ "id": tab, "place": place }), cx);
+        }
+        cx.notify();
+    }
+
+    /// A row of the structure was let go over the row: a Tab on it where the
+    /// gap is, the gap held open until the book has it.
+    fn drop_mount(&mut self, mount: TabMount, cx: &mut Context<Self>) {
+        let drag = self.row_drag.take();
+        let tabs = self.tabs();
+        if tabs.iter().any(|t| t.mount == mount) {
+            cx.notify();
+            return;
+        }
+        let before = drag.as_ref().and_then(RowDrag::before);
+        let width = drag.as_ref().map_or(SLOT_WIDTH, |d| d.width);
+        self.pending = Some(Pending {
+            was: tabs.into_iter().map(|t| t.id).collect(),
+            order: self.tab_ids(),
+            gap: Some((before.clone(), width)),
+        });
+        let place = match &before {
+            Some(next) => json!({ "before": next }),
+            None => json!("last"),
+        };
+        self.write_pending("tab.put", json!({ "mount": mount, "place": place }), cx);
+        cx.notify();
+    }
+
+    /// Writes what [`Self::pending`] shows early; refused, the row shows
+    /// the book again.
+    fn write_pending(&self, command: &'static str, input: Value, cx: &mut Context<Self>) {
+        let me = cx.entity().downgrade();
+        tabs::write_or(
+            &self.host,
+            command,
+            input,
+            |_, _| {},
+            move |cx| {
+                let _ = me.update(cx, |this, cx| {
+                    this.pending = None;
+                    cx.notify();
+                });
+            },
+            cx,
+        );
     }
 
     // Drawing.
@@ -905,29 +1101,87 @@ impl Sidebar {
             .into_any_element()
     }
 
+    /// What the managed row shows, in order: the book's Tabs (or the order a
+    /// write on its way will give them), without the Tab in the hand, and
+    /// the gap where what is dragged would land.
+    fn row_items(&mut self) -> Vec<RowItem> {
+        let ids = self.tab_ids();
+        if self.pending.as_ref().is_some_and(|p| p.was != ids) {
+            // The book has it now (or someone else wrote first).
+            self.pending = None;
+        }
+        let order = match &self.pending {
+            Some(p) => p.order.clone(),
+            None => ids,
+        };
+        let gap = match (&self.row_drag, &self.pending) {
+            (Some(d), _) => d.slot.map(|_| (d.before(), d.width)),
+            (None, Some(p)) => p.gap.clone(),
+            (None, None) => None,
+        };
+        let hand = self.row_drag.as_ref().and_then(|d| d.tab.clone());
+        let mut items = Vec::with_capacity(order.len() + 1);
+        let mut gap_left = gap;
+        for id in order {
+            if let Some((Some(before), width)) = &gap_left
+                && *before == id
+            {
+                items.push(RowItem::Gap(*width));
+                gap_left = None;
+            }
+            if hand.as_ref() != Some(&id) {
+                items.push(RowItem::Tab(id));
+            }
+        }
+        if let Some((_, width)) = gap_left {
+            items.push(RowItem::Gap(width));
+        }
+        items
+    }
+
     /// The row while managing: every Tab, wrapped onto as many lines as it
     /// takes, jiggling; a remove badge on each but 「全部」; dragging along
     /// the row reorders, and a row of the structure dropped on it adds a
-    /// Tab where the slot opens.
+    /// Tab. What is dragged opens a gap where it would land, outlined in the
+    /// drop line's colour; the others make way, sliding on the reorder's
+    /// spring; a Tab taken off the row keeps its own gap open (let go
+    /// there, or anywhere off the row, nothing moves); let go, it slides in
+    /// from where its copy in the hand was.
     fn managed_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let Some(v) = self.host.book.v3() else {
+        let book = self.host.book.clone();
+        let Some(v) = book.v3() else {
             return div().into_any_element();
         };
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        if !cx.has_active_drag() {
-            self.slot = None;
-            self.dragging = None;
+        if !cx.has_active_drag()
+            && let Some(drag) = self.row_drag.take()
+            && let Some(tab) = drag.tab
+        {
+            // Let go off the row: it springs home.
+            self.landing = Some((tab, window.mouse_position() - drag.grab));
         }
-        let tabs = v.project.tabs.clone();
+        let tabs: BTreeMap<String, ProjectTab> = v
+            .project
+            .tabs
+            .iter()
+            .map(|t| (t.id.clone(), t.clone()))
+            .collect();
+        let items = self.row_items();
+        if items != self.arrangement {
+            self.arrangement = items.clone();
+            self.arranged += 1;
+        }
+        let arranged = self.arranged;
+        let landing = self.landing.take();
         let owner = cx.entity_id();
         let elapsed = self
             .managing
             .map(|since| anim::now().saturating_duration_since(since).as_secs_f32())
             .unwrap_or(0.0);
         let still = theme.reduce_motion;
-        let mut probes = Vec::with_capacity(tabs.len());
+        let mut probes = Vec::with_capacity(items.len());
         let mut wrap = div()
             .id(self.id_of("v3-tab-wrap"))
             .flex_1()
@@ -938,33 +1192,49 @@ impl Sidebar {
             .items_center()
             .gap_x(px(4.0))
             .gap_y(px(8.0));
-        let slot = || {
+        // The gap: as wide as what would land there, outlined in the colour
+        // the column's other drops draw their line in.
+        let slot_id = self.id_of("v3-tab-slot");
+        let slot = |width: f32| {
+            let selector = slot_id.clone();
             div()
-                .id(self.id_of("v3-tab-slot"))
+                .id(slot_id.clone())
+                .debug_selector(move || selector.to_string())
                 .flex_none()
-                .w(px(SLOT_WIDTH))
+                .w(px(width))
                 .h(px(26.0))
                 .rounded(px(radius::SM))
                 .border_1()
                 .border_dashed()
-                .border_color(p.ink(3).alpha(0.55))
+                .border_color(p.accent.alpha(0.55))
         };
-        for (i, tab) in tabs.iter().enumerate() {
-            if self.slot == Some(i) {
-                wrap = wrap.child(slot());
-            }
+        for item in &items {
+            let tab = match item {
+                RowItem::Gap(width) => {
+                    let glide = reorder::use_glide(self.id_of("v3-tab-slot-glide"), window, cx);
+                    wrap = wrap.child(reorder::glide(glide, arranged, slot(*width)));
+                    continue;
+                }
+                RowItem::Tab(id) => match tabs.get(id) {
+                    Some(tab) => tab,
+                    None => continue,
+                },
+            };
             let bounds =
                 overlay::use_bounds(self.id_of(&format!("v3-tab-bounds-{}", tab.id)), window, cx);
-            probes.push(bounds.clone());
-            // Smoke #7: hide the dragged chip in place instead of leaving a faint ghost.
-            if self.dragging.as_ref() == Some(&tab.id) {
-                continue;
-            }
+            probes.push((tab.id.clone(), bounds.clone()));
             let name = self.name(tab, cx);
             let root = tab.mount == TabMount::Root;
             let on = self.selected.as_ref() == Some(&tab.id);
             let gone = tabs::is_gone(v, &tab.mount);
             // Smoke #7: gentle, unhurried jiggle; still under reduced motion.
+            // Its phase goes with the Tab, not with where it is drawn.
+            let i = v
+                .project
+                .tabs
+                .iter()
+                .position(|t| t.id == tab.id)
+                .unwrap_or(0);
             let (dx, dy) = if still {
                 (0.0, 0.0)
             } else {
@@ -974,8 +1244,10 @@ impl Sidebar {
                 (0.35 * a, 0.15 * (elapsed / period * TAU).cos() * side)
             };
             let id = tab.id.clone();
+            let chip_id = self.id_of(&format!("v3-tab-chip-{}", tab.id));
             let chip = div()
-                .id(self.id_of(&format!("v3-tab-chip-{}", tab.id)))
+                .id(chip_id.clone())
+                .debug_selector(move || chip_id.to_string())
                 .relative()
                 .left(px(dx))
                 .top(px(dy))
@@ -1041,19 +1313,33 @@ impl Sidebar {
                     cx.stop_propagation();
                     this.remove(&remove, cx);
                 }));
+            let glide =
+                reorder::use_glide(self.id_of(&format!("v3-tab-glide-{}", tab.id)), window, cx);
+            let from = landing
+                .as_ref()
+                .filter(|(landed, _)| *landed == tab.id)
+                .map(|(_, at)| *at);
             wrap = wrap.child(
-                div()
-                    .id(self.id_of(&format!("v3-tab-{}", tab.id)))
-                    .relative()
-                    .flex_none()
-                    .child(overlay::probe(bounds))
-                    .child(chip)
-                    .when(!root, |el| el.child(badge)),
+                reorder::glide(
+                    glide,
+                    arranged,
+                    div()
+                        .id(self.id_of(&format!("v3-tab-{}", tab.id)))
+                        .relative()
+                        .flex_none()
+                        .child(overlay::probe(bounds))
+                        .child(chip)
+                        .when(!root, |el| el.child(badge)),
+                )
+                .from(from),
             );
         }
-        if self.slot == Some(tabs.len()) {
-            wrap = wrap.child(slot());
-        }
+        let drawn = |probes: &[(String, Entity<Option<Bounds<Pixels>>>)], cx: &App| {
+            probes
+                .iter()
+                .map(|(id, b)| (id.clone(), *b.read(cx)))
+                .collect::<Vec<_>>()
+        };
         let tab_probes = probes.clone();
         let mount_probes = probes;
         let wrap = wrap
@@ -1063,19 +1349,18 @@ impl Sidebar {
                     return;
                 }
                 let tab = drag.tab.clone();
-                this.dragging = Some(tab.clone());
-                let rects: Vec<_> = tab_probes.iter().map(|b| *b.read(cx)).collect();
+                let drawn = drawn(&tab_probes, cx);
                 let inside = e.bounds.contains(&e.event.position);
-                this.drag_moved(inside, e.event.position, &rects, Some(&tab), cx);
+                this.drag_moved(inside, e.event.position, &drawn, Some(&tab), cx);
             }))
             .on_drag_move::<MountDrag>(cx.listener(
                 move |this, e: &DragMoveEvent<MountDrag>, _, cx| {
                     if e.drag(cx).owner != owner {
                         return;
                     }
-                    let rects: Vec<_> = mount_probes.iter().map(|b| *b.read(cx)).collect();
+                    let drawn = drawn(&mount_probes, cx);
                     let inside = e.bounds.contains(&e.event.position);
-                    this.drag_moved(inside, e.event.position, &rects, None, cx);
+                    this.drag_moved(inside, e.event.position, &drawn, None, cx);
                 },
             ))
             .can_drop(move |value, _, _| {
@@ -1086,17 +1371,11 @@ impl Sidebar {
                         .downcast_ref::<MountDrag>()
                         .is_some_and(|d| d.owner == owner)
             })
-            .on_drop(cx.listener(|this, drag: &TabDrag, _, cx| {
-                if let Some(index) = this.slot.take() {
-                    this.move_to(&drag.tab, index, cx);
-                }
-                this.dragging = None;
-                cx.notify();
+            .on_drop(cx.listener(|this, _: &TabDrag, window, cx| {
+                this.drop_tab(window, cx);
             }))
             .on_drop(cx.listener(|this, drag: &MountDrag, _, cx| {
-                let index = this.slot.take().unwrap_or(usize::MAX);
-                this.add_at(drag.mount.clone(), index, cx);
-                cx.notify();
+                this.drop_mount(drag.mount.clone(), cx);
             }));
         let jiggling = !still;
         div()
@@ -1323,8 +1602,9 @@ impl Sidebar {
             &self.host,
             "entry.create",
             input,
+            // `out` is the command's output already (`tabs::write`).
             move |out, cx| {
-                if let Some(id) = out["output"]["id"].as_str()
+                if let Some(id) = out["id"].as_str()
                     && let Ok(eid) = id.parse()
                 {
                     let _ = ws.update(cx, |ws, cx| {
@@ -1778,5 +2058,31 @@ mod tests {
         );
         assert_eq!(at(5.0, 45.0), 3);
         assert_eq!(at(30.0, 45.0), 4, "the end");
+    }
+
+    #[test]
+    fn a_tab_in_the_hand_over_its_own_place_or_off_the_row_is_home() {
+        let rects = [
+            rect(0.0, 0.0, 40.0),
+            rect(44.0, 0.0, 40.0),
+            rect(88.0, 0.0, 40.0),
+        ];
+        let lands = |from: Option<usize>, x: f32, inside: bool| {
+            Sidebar::landing_at(&rects, from, point(px(x), px(10.0)), inside)
+        };
+        // The second Tab in the hand: either half of its own place, or the
+        // first half of the next, is home.
+        assert_eq!(lands(Some(1), 50.0, true), Some(1));
+        assert_eq!(lands(Some(1), 80.0, true), Some(1));
+        assert_eq!(lands(Some(1), 95.0, true), Some(1));
+        // The next Tab's second half: after it.
+        assert_eq!(lands(Some(1), 120.0, true), Some(3));
+        assert_eq!(lands(Some(1), 5.0, true), Some(0));
+        // Off the row: home.
+        assert_eq!(lands(Some(1), 120.0, false), Some(1));
+        // A row of the structure: lands where the hand is, off the row
+        // nowhere.
+        assert_eq!(lands(None, 95.0, true), Some(2));
+        assert_eq!(lands(None, 95.0, false), None);
     }
 }

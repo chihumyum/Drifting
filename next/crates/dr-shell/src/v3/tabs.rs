@@ -86,11 +86,26 @@ pub fn tab_name(v: &BookV3, tab: &ProjectTab, cx: &App) -> SharedString {
 pub fn write(
     host: &PageViewHost,
     command: &'static str,
-    mut input: Value,
+    input: Value,
     done: impl FnOnce(Value, &mut App) + 'static,
     cx: &mut App,
 ) {
+    write_or(host, command, input, done, |_| {}, cx);
+}
+
+/// [`write`], and `failed` when the write is refused (after the notice) or
+/// never goes out (the book is no longer the one open): whoever showed it
+/// early takes it back.
+pub fn write_or(
+    host: &PageViewHost,
+    command: &'static str,
+    mut input: Value,
+    done: impl FnOnce(Value, &mut App) + 'static,
+    failed: impl FnOnce(&mut App) + 'static,
+    cx: &mut App,
+) {
     if !host_still_valid(host, cx) {
+        failed(cx);
         return;
     }
     input["book"] = json!(host.book_id);
@@ -105,7 +120,10 @@ pub fn write(
         }
         Err(error) => {
             log::warn!("{command} failed: {error}");
-            cx.update(|cx| toast_save_failed(&host, cx));
+            cx.update(|cx| {
+                toast_save_failed(&host, cx);
+                failed(cx);
+            });
         }
     })
     .detach();
