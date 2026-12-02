@@ -282,7 +282,6 @@ pub fn exit(ws: &Workspace, window: &mut Window, cx: &mut App) -> AnyElement {
                 .children(readout)
                 .child(
                     IconButton::new("immersive-leave", dr_ui::sand::Icon::Incense)
-                        .floating()
                         .selected(true)
                         .label(t(cx, dr_i18n::keys::immersive_writing::LEAVE))
                         .on_click(|_, window, cx| {

@@ -228,6 +228,87 @@ fn a_narrow_slip_wraps_its_closing_marks_and_resize_keeps_the_text(cx: &mut Test
     }
 }
 
+/// Draws the window as it is now.
+fn draw(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// The slip of `row` × `col` as last drawn.
+fn slip_bounds(row: &str, col: &str, cx: &mut VisualTestContext) -> gpui::Bounds<gpui::Pixels> {
+    cx.debug_bounds(Box::leak(format!("plot-slip-{row}-{col}").into_boxed_str()))
+        .expect("the slip is drawn")
+}
+
+/// A press anywhere on a slip types into it, not only on its first row (the
+/// author's smoke test: a press in the middle pressed the glass and left
+/// the slip unfocused). The middle of an empty slip, the bottom-right of a
+/// written one: the caret nearest the point, here the end of the text.
+#[gpui::test]
+fn a_press_anywhere_on_a_slip_types_into_it(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    let grid = view.read_with(cx, |p, _| p.grid().clone());
+    let field_of = |r: &str, c: &str, cx: &mut VisualTestContext| {
+        view.read_with(cx, |p, _| p.field(&Field::Cell(r.into(), c.into())))
+            .expect("the field is made")
+    };
+    let focused = |area: &Entity<dr_ui::input::TextArea>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| area.read(cx).focus_handle(cx).is_focused(window))
+    };
+    draw(cx);
+
+    // The middle of an empty slip (吴妈 × 五条件), well below its one row.
+    let (r1, c3) = (grid.rows[1].id.clone(), grid.cols[3].id.clone());
+    let empty = field_of(&r1, &c3, cx);
+    let bounds = slip_bounds(&r1, &c3, cx);
+    let row_h = empty
+        .read_with(cx, |a, _| a.offset_bounds(0))
+        .map(|b| b.size.height);
+    assert!(
+        row_h.is_some_and(|h| bounds.size.height > h * 2.0),
+        "the slip is taller than its text, so its middle is off the text"
+    );
+    cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+    draw(cx);
+    assert!(
+        focused(&empty, cx),
+        "a press in the middle types into the slip"
+    );
+    cx.simulate_input("答应了");
+    assert_eq!(
+        view.read_with(cx, |p, _| p.grid().cell(&r1, &c3).to_owned()),
+        "答应了"
+    );
+
+    // The bottom-right corner of a written slip (阿Q × 一跪): the caret
+    // after the last character, as a press past the end of the last row.
+    let (r0, c1) = (grid.rows[0].id.clone(), grid.cols[1].id.clone());
+    let written = field_of(&r0, &c1, cx);
+    let text = written.read_with(cx, |a, _| a.text());
+    let bounds = slip_bounds(&r0, &c1, cx);
+    let corner = bounds.bottom_right() - point(px(3.0), px(3.0));
+    cx.simulate_click(corner, gpui::Modifiers::none());
+    draw(cx);
+    assert!(
+        focused(&written, cx),
+        "a press in the corner types into the slip"
+    );
+    assert!(!focused(&empty, cx));
+    assert_eq!(
+        written.read_with(cx, |a, _| a.composer().selection()),
+        text.len()..text.len()
+    );
+    cx.simulate_input("。");
+    assert_eq!(
+        view.read_with(cx, |p, _| p.grid().cell(&r0, &c1).to_owned()),
+        format!("{text}。")
+    );
+    settle(&view, cx);
+    assert_eq!(cell_text(&stored(&s, 3), &r1, &c3), "答应了");
+    assert_eq!(cell_text(&stored(&s, 3), &r0, &c1), format!("{text}。"));
+}
+
 /// The clipboard goes through the actual field shortcut; a module API
 /// call alone would miss capture/bubble propagation and the focused field.
 fn paste(text: &str, cx: &mut VisualTestContext) {

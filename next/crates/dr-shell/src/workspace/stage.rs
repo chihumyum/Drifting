@@ -8,13 +8,13 @@
 //! (`dr-editor`, see [`super::editors`]): one prose document's, or the
 //! whole book's (M05).
 
-use dr_i18n::{keys, number::compact};
+use dr_i18n::keys;
 use dr_ui::{
     Theme, anim,
     components::IconButton,
     fonts::Role,
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
-    sand::{Icon, Readout},
+    sand::Icon,
     style::DrStyled,
     tokens::{glass as g, surface},
     transitions::PageTurn,
@@ -29,7 +29,7 @@ use gpui::{
 use super::chrome::{self, TITLEBAR_HEIGHT};
 use super::dock::DockDrag;
 use super::fill::FillPlace;
-use super::sidebar::{NoPreview, RightTab, Side};
+use super::sidebar::{NoPreview, Side};
 use super::{PageSide, Workspace, bottom, corner, outline};
 use crate::Settings;
 use crate::nav::{Tab, Target};
@@ -414,7 +414,6 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     let dragging = cx.has_active_drag() && ws.nav.active_index().is_some();
     let bottom_fill_t = ws.fill.progress(FillPlace::Bottom);
     let desk = Theme::of(window, cx).palette.desk.solid();
-    let tally = word_tally(ws, window, cx);
     let pages = div()
         .relative()
         .flex_1()
@@ -431,7 +430,6 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             cx.listener(|ws, _: &gpui::MouseDownEvent, window, cx| ws.pressed_paper(window, cx)),
         )
         .child(pages)
-        .children(tally)
         .when(bottom_fill_t > 0.0, |el| {
             el.child(div().absolute().inset_0().bg(desk).opacity(bottom_fill_t))
         })
@@ -450,110 +448,6 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
         .children(find)
         .children(leave)
         .into_any_element()
-}
-
-/// Persistent subtle bottom-left word tally pill on the paper; clicking opens
-/// the Stats panel in the right sidebar.
-fn word_tally(
-    ws: &Workspace,
-    window: &mut Window,
-    cx: &mut Context<Workspace>,
-) -> Option<AnyElement> {
-    if ws.immersive || ws.fill_covers_paper() || ws.book.is_empty() {
-        return None;
-    }
-    let v3 = ws.book.v3()?;
-    let pb = v3.project.book.as_ref()?;
-    let live = dr_view_stats::LiveWords::read(cx);
-    let locale = Settings::locale(cx);
-    let current_doc = ws
-        .nav
-        .current()
-        .and_then(|t| ws.page_of(t))
-        .and_then(|p| p.doc.as_deref());
-    let (label, count) = if let Some(sel) = live.selection {
-        (t(cx, keys::workspace_word_tally::SELECTION), sel)
-    } else if let Some(doc) = current_doc
-        && let Some(m) = live.docs.get(doc)
-    {
-        (t(cx, keys::k4_book::ENTRY_WORDS), m.words)
-    } else {
-        return None;
-    };
-    let today = dr_view_stats::today_live(&ws.book_id, cx).unwrap_or(0);
-    let goal = pb.daily_word_target.unwrap_or(0);
-    let progress = (goal > 0).then(|| (today.max(0) as f32 / goal as f32).clamp(0.0, 1.0));
-    let theme = Theme::of(window, cx);
-    let p = theme.palette;
-    let s = theme.scale;
-    let entity = cx.entity();
-    let mut pill = glass::glass_box(
-        "workspace-word-tally",
-        GlassKind::Surface,
-        Mode::default(),
-        false,
-        Spec::new(Tone::Clear, g::PILL_HEIGHT / 2.0)
-            .rim(10.0)
-            .ground(Ground::Uneven),
-        window,
-        cx,
-    )
-    .rounded_full()
-    .bg(p.page.solid())
-    .px(px(10.0))
-    .py(px(4.0))
-    .flex()
-    .flex_row()
-    .items_center()
-    .gap(px(8.0))
-    .cursor_pointer()
-    .role(gpui::Role::Button)
-    .aria_label(t(cx, keys::right_sidebar::tabs::STATS))
-    .on_click(move |_, window, cx| {
-        entity.update(cx, |ws, cx| {
-            let reduce = Theme::of(window, cx).reduce_motion;
-            if !ws.right.open {
-                ws.right.set_open(true, reduce);
-            }
-            let pane = ws.right.panes.focused;
-            let current = ws.right.panes.focused_tab();
-            if current != RightTab::Stats {
-                ws.right.panes.click(pane, RightTab::Stats);
-            }
-            ws.changed(cx);
-        });
-    })
-    .child(
-        div()
-            .font_role(Role::Index)
-            .type_px(s.caption, s.line_caption)
-            .text_color(p.ink(2).solid())
-            .child(format!("{label} {}", compact(count, locale))),
-    );
-    if today > 0 {
-        pill = pill.child(
-            div()
-                .font_role(Role::Index)
-                .type_px(s.caption, s.line_caption)
-                .text_color(p.ink(3).solid())
-                .child(format!("+{}", compact(today as u64, locale))),
-        );
-    }
-    if let Some(value) = progress {
-        pill = pill.child(
-            div()
-                .w(px(36.0))
-                .child(Readout::new("workspace-word-tally-bar", value).color(p.accent)),
-        );
-    }
-    Some(
-        div()
-            .absolute()
-            .left(px(corner::CORNER_INSET))
-            .bottom(px(corner::CORNER_INSET))
-            .child(pill)
-            .into_any_element(),
-    )
 }
 
 /// While a pill is in the hand: the paper's halves, to split onto.

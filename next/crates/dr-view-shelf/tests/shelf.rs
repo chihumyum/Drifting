@@ -345,6 +345,83 @@ fn a_card_opens_its_book_the_row_of_projects_drops_and_the_red_light_closes(
     assert!(cx.simulate_close());
 }
 
+/// The row of projects comes down with its first card, the open project,
+/// open sideways as if the pointer rested on it (the author, 12-03).
+/// Pointing at another card moves the opening there at once; when the
+/// pointer leaves the row, the first card opens again.
+#[gpui::test]
+fn the_row_of_projects_drops_with_the_open_project_open(cx: &mut TestAppContext) {
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let (_dir, library) = library();
+    let (view, cx) = setup(cx, library);
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |d| d.books.len() == 2);
+    let (open, other) = shelf.read_with(cx, |s, _| {
+        let books = &s.data.as_ref().unwrap().books;
+        (books[1].id.clone(), books[0].id.clone())
+    });
+    cx.update(|window, cx| shelf.update(cx, |s, cx| s.open(&open, window, cx)));
+    wait_for(cx, |cx| view.read_with(cx, |ws, _| ws.book.id == open));
+    cx.dispatch_action(dr_shell::actions::ToggleProjects);
+    let projects = view
+        .read_with(cx, |ws, _| ws.projects.clone())
+        .expect("projects row is mounted")
+        .downcast::<dr_view_shelf::projects::Projects>()
+        .expect("projects view");
+    wait_for(cx, |cx| {
+        cx.update(|window, _| window.refresh());
+        projects.read_with(cx, |p, _| p.data().is_some_and(|d| d.books.len() == 2))
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    };
+    draw(cx);
+    let open_card = |cx: &mut VisualTestContext| {
+        projects.read_with(cx, |p, _| p.open_card().map(str::to_owned))
+    };
+    // Down, nothing pointed at: the open project's card is first, and open.
+    assert_eq!(open_card(cx), Some(open.clone()));
+    let first = cx
+        .debug_bounds(leak(format!("projects-card-{open}")))
+        .unwrap();
+    let second = cx
+        .debug_bounds(leak(format!("projects-card-{other}")))
+        .unwrap();
+    assert!(first.left() < second.left(), "the open project comes first");
+    assert!(
+        cx.debug_bounds(leak(format!("projects-words-{open}")))
+            .is_some(),
+        "its figures show, as under the pointer"
+    );
+    assert!(
+        cx.debug_bounds(leak(format!("projects-words-{other}")))
+            .is_none()
+    );
+
+    // The row takes no pointing while the sheet settles (Smoke #19).
+    std::thread::sleep(Duration::from_millis(500));
+    cx.simulate_mouse_move(second.center(), None, Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        open_card(cx),
+        Some(other.clone()),
+        "pointing at another card opens it at once"
+    );
+    // Off the row (well below it, on the paper): a moment later the first
+    // card is open again.
+    let below = point(second.center().x, second.bottom() + px(200.0));
+    cx.simulate_mouse_move(below, None, Modifiers::none());
+    draw(cx);
+    assert_eq!(open_card(cx), Some(other.clone()), "not at once");
+    cx.executor().advance_clock(Duration::from_millis(300));
+    draw(cx);
+    assert_eq!(open_card(cx), Some(open.clone()));
+}
+
 #[gpui::test]
 fn a_new_book_is_created_and_opened(cx: &mut TestAppContext) {
     let (_dir, library) = library();

@@ -13,10 +13,12 @@
 //! - **A card held under the pointer opens sideways** (220 ms, as a hover
 //!   card): its state, words, the last 30 days with 16 weeks of writing
 //!   days, the target, storylines and elements; the cards after it make
-//!   way. Pointing at another card moves the opening there at once; 260 ms
-//!   after the pointer leaves the row it folds back. A card that would open
-//!   past the row's edge scrolls into view, and the row takes no pointing
-//!   until it has settled.
+//!   way. The row comes down with its first card (the open project) open
+//!   so, as if the pointer rested on it (the author, 12-03). Pointing at
+//!   another card moves the opening there at once; 260 ms after the
+//!   pointer leaves the row the opening goes back to the first card. A
+//!   card that would open past the row's edge scrolls into view, and the
+//!   row takes no pointing until it has settled.
 //!
 //! The shell (`dr_shell::pages::set_projects`) mounts it at the window's
 //! top: it comes down over the title row too, as one sheet, with the
@@ -98,6 +100,9 @@ pub struct Projects {
     /// The card opened sideways, and how far it is open (0 → 1).
     open: Option<String>,
     opening: Tween,
+    /// Nothing pointed at: the first card stands open (as the row drops,
+    /// and again after the pointer leaves the row).
+    resting: bool,
     dwell: Option<Task<()>>,
     leave: Option<Task<()>>,
     /// Pointing counts again from then (a card scrolled into view).
@@ -135,6 +140,7 @@ impl Projects {
             drop: Tween::still(1.0),
             open: None,
             opening: Tween::still(0.0),
+            resting: true,
             dwell: None,
             leave: None,
             settle_until: None,
@@ -182,14 +188,16 @@ impl Projects {
     }
 
     /// The row dropped again: down from the top, the shelf read afresh,
-    /// nothing open.
+    /// the first card open as the sheet comes down (one piece, no opening
+    /// of its own).
     fn dropped(&mut self, window: &Window, cx: &mut Context<Self>) {
         let reduce = Theme::of(window, cx).reduce_motion;
         self.drop = Tween::still(0.0);
         self.drop
             .retarget_motion(1.0, anim::now(), motion::STRUCTURAL, reduce);
-        self.open = None;
-        self.opening = Tween::still(0.0);
+        self.open = self.books(cx).first().map(|b| b.id.clone());
+        self.opening = Tween::still(1.0);
+        self.resting = true;
         self.dwell = None;
         self.leave = None;
         // Smoke #19: ignore stray pointer crossings while the sheet drops in.
@@ -359,6 +367,7 @@ impl Projects {
 
     fn widen_now(&mut self, book: String, reduce: bool, cx: &mut Context<Self>) {
         self.dwell = None;
+        self.resting = false;
         let index = self.books(cx).iter().position(|b| b.id == book);
         self.open = Some(book);
         self.opening = Tween::still(0.0);
@@ -373,20 +382,46 @@ impl Projects {
         cx.notify();
     }
 
-    fn row_left(&mut self, cx: &mut Context<Self>) {
+    /// The pointer left the row: a moment later the opening goes back to
+    /// the first card.
+    fn row_left(&mut self, reduce: bool, cx: &mut Context<Self>) {
         self.dwell = None;
-        if self.open.is_none() {
+        if self.resting {
             return;
         }
         self.leave = Some(cx.spawn(async move |this, cx| {
             cx.background_executor().timer(LEAVE).await;
             this.update(cx, |p, cx| {
                 p.leave = None;
-                p.open = None;
-                cx.notify();
+                p.rest(reduce, cx);
             })
             .ok();
         }));
+    }
+
+    /// The first card opens again, as a pointed one does (scrolled into
+    /// view); the one that was open closes.
+    fn rest(&mut self, reduce: bool, cx: &mut Context<Self>) {
+        match self.books(cx).first().map(|b| b.id.clone()) {
+            Some(first) if self.open.as_deref() != Some(first.as_str()) => {
+                self.widen_now(first, reduce, cx);
+            }
+            _ => cx.notify(),
+        }
+        self.resting = true;
+    }
+
+    /// The first card, while nothing is pointed at: the order may have
+    /// changed (the shelf read afresh, the first read only now landed).
+    fn keep_resting(&mut self, books: &[ShelfBook]) {
+        if !self.resting {
+            return;
+        }
+        let first = books.first().map(|b| b.id.clone());
+        if self.open != first {
+            self.open = first;
+            self.opening = Tween::still(1.0);
+        }
     }
 
     // Acting.
@@ -493,6 +528,8 @@ impl Render for Projects {
         if self.stale && self.task.is_none() {
             self.reload(cx);
         }
+        let books = self.books(cx);
+        self.keep_resting(&books);
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let now = anim::now();
@@ -504,7 +541,6 @@ impl Render for Projects {
         );
 
         let head = head(self, window, cx);
-        let books = self.books(cx);
         let current = self.current(cx);
         let entity = cx.entity();
         let mut row = div()
@@ -520,9 +556,10 @@ impl Render for Projects {
             .pt(px(2.0))
             .pb(px(14.0))
             .overflow_x_scroll()
-            .on_hover(move |on: &bool, _, cx| {
+            .on_hover(move |on: &bool, window, cx| {
                 if !*on {
-                    entity.update(cx, |p, cx| p.row_left(cx));
+                    let reduce = Theme::of(window, cx).reduce_motion;
+                    entity.update(cx, |p, cx| p.row_left(reduce, cx));
                 }
             });
         for book in books {
