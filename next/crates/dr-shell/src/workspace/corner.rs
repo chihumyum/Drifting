@@ -3,6 +3,8 @@
 //! right, the incense stick that enters immersive writing. Always there,
 //! never hidden under the hand; it stands on the desk beside the page and
 //! does not scroll (and rides above the Bottom Panel when that is open).
+//! Clear glass with no fill of its own, as the dock's pills on the paper's
+//! top edge: the round buttons and the tray each keep a resting line.
 //!
 //! - **Bamboo** (`bamboo`): [`ToggleBottomTimeline`] (⌘J), the timeline in
 //!   the Bottom Panel. Like the incense stick, only on the right page of a
@@ -284,26 +286,26 @@ pub fn corner(
             Kind::Surface,
             Mode::default(),
             false,
-            // Round with nothing round its corners, as a floating button:
-            // the corner may stand on the desk or on the paper (UP).
+            // Clear glass on whatever is under it, as the dock's pills on
+            // the paper's top edge (the author, 12-03): no fill, the resting
+            // line, flowing under the hand; its buttons deepen when pressed.
+            // Round with nothing round its corners: the corner may stand on
+            // the desk or on the paper (UP).
             Spec::new(Tone::Clear, (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0)
                 .origin(glass::SAMPLE_ORIGINS[0])
-                .rim(12.0)
                 .ground(glass::Ground::Uneven),
             window,
             cx,
         )
         .rounded_full()
-        .bg(p.page.solid())
-        .child(glass::surface(
-            glass::Ground::flat(p.page),
+        .child(
             div()
                 .flex()
                 .flex_row()
                 .gap(px(2.0))
                 .p(px(g::TRAY_PADDING))
                 .children(tools),
-        ))
+        )
     });
 
     let timeline = (trailing && pages::has_bottom_panel_for(BottomPane::Timeline, &w.book, cx))
@@ -313,7 +315,6 @@ pub fn corner(
                 gpui::ElementId::Name(format!("corner-timeline-{key}").into()),
                 Icon::Bamboo,
             )
-            .floating()
             .selected(shown)
             .label(t(
                 cx,
@@ -331,7 +332,6 @@ pub fn corner(
             gpui::ElementId::Name(format!("corner-incense-{key}").into()),
             Icon::Incense,
         )
-        .floating()
         .label(t(cx, keys::immersive_writing::ENTER))
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleImmersiveWriting), cx))
     });
