@@ -13,6 +13,10 @@
 //! - Clicking a filled sidebar's crescent moon exits fill and closes that
 //!   sidebar together (`W25Final`).
 //! - Fill is transient and never persisted in `BookLayout`.
+//! - A side fill lies over the paper (2026-12-03): the paper keeps the
+//!   place and width it had, the pill row stays above both, and in a
+//!   split column only the half by the paper widens while the half by the
+//!   window's edge keeps its place and width ([`Workspace::sidebar_room`]).
 
 use dr_ui::{anim, tokens::motion};
 use gpui::{Context, Window};
@@ -24,6 +28,9 @@ use crate::nav::{Open, Target};
 
 /// Narrowest width a filled sidebar may be dragged to when exposing paper beside it.
 pub const MIN_FILL_WIDTH: f32 = 480.0;
+
+/// How far a fill narrowed beside a page it opens stays off the paper.
+const PAPER_CLEARANCE: f32 = 12.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -328,8 +335,35 @@ impl Workspace {
         }
     }
 
+    /// The room `side` takes in the row beside the paper on this frame (in
+    /// px): its open width as much as it shows, never a fill's. A fill lies
+    /// over the paper as a layer of its own (the author, 2026-12-03: 「就
+    /// 做成像横向z轴更高地盖过去一样」), so the paper keeps its place and
+    /// width, and its lines never rewrap, as a fill comes, goes, or its
+    /// edge is dragged.
+    pub fn sidebar_room(&self, side: Side) -> f32 {
+        match side {
+            Side::Left => (self.left.width * self.left.room()).round(),
+            Side::Right => (self.right.width * self.right.room()).round(),
+        }
+    }
+
+    /// A fill went from a column: the room it held in the row opens or
+    /// closes with the column ([`super::Sidebar::room`]).
+    fn settle_rooms(&mut self, reduce: bool) {
+        if !self.is_filled(FillPlace::Left) {
+            self.left.release_room(reduce);
+        }
+        if !self.is_filled(FillPlace::Right) {
+            self.right.release_room(reduce);
+        }
+    }
+
     /// Width (in px) drawn for `side` on this frame, interpolating smoothly
-    /// across Closed, Open, and Filled states (`motion::STRUCTURAL`).
+    /// across Closed, Open, and Filled states (`motion::STRUCTURAL`). The
+    /// first is the width the column's content is laid out at, the second
+    /// how much of it shows from the window's edge; past the column's room
+    /// ([`Self::sidebar_room`]) it lies over the paper.
     pub fn sidebar_drawn_widths(&self, side: Side, window_w: f32) -> (f32, f32) {
         let (base_w, shown, place) = match side {
             Side::Left => (self.left.width, self.left.shown(), FillPlace::Left),
@@ -414,6 +448,9 @@ impl Workspace {
             FillPlace::Left => {
                 let was = self.left.open;
                 if !was {
+                    // The fill lies over the paper; the column's room in
+                    // the row opens only once the fill goes.
+                    self.left.hold_room();
                     self.left.set_open(true, reduce);
                     layout_changed = true;
                 }
@@ -428,6 +465,7 @@ impl Workspace {
             FillPlace::Right => {
                 let was = self.right.open;
                 if !was {
+                    self.right.hold_room();
                     self.right.set_open(true, reduce);
                     layout_changed = true;
                 }
@@ -445,6 +483,7 @@ impl Workspace {
 
         self.set_immersive(false, cx);
         self.fill.set_place(Some((place, was_open)), reduce);
+        self.settle_rooms(reduce);
         if layout_changed {
             self.changed(cx);
         } else {
@@ -498,6 +537,7 @@ impl Workspace {
             }
         }
         self.fill.set_place(None, reduce);
+        self.settle_rooms(reduce);
         cx.notify();
         true
     }
@@ -556,6 +596,7 @@ impl Workspace {
                 }
             }
         }
+        self.settle_rooms(reduce);
         self.changed(cx);
     }
 
@@ -705,7 +746,10 @@ impl Workspace {
     }
 
     /// Opens `target` on the paper beside a narrowed Left fill (`完整编辑`,
-    /// `W12Template` 42甲) without exiting fill.
+    /// `W12Template` 42甲) without exiting fill. The fill lies over the
+    /// paper, which stays where it was (2026-12-03): it narrows to the
+    /// paper's left edge, so the page opened there shows whole, at most to
+    /// 55% of its room and never under the narrowest fill.
     pub fn open_alongside_fill(
         &mut self,
         target: Target,
@@ -716,7 +760,14 @@ impl Workspace {
         if self.is_filled(FillPlace::Left) {
             let window_w = f32::from(window.viewport_size().width);
             let max_w = self.max_fill_width(Side::Left, window_w);
-            let narrowed = (max_w * 0.55).round().max(MIN_FILL_WIDTH);
+            let room = self.sidebar_room(Side::Left);
+            let column = window_w - room - self.sidebar_room(Side::Right);
+            let page = super::stage::EditorLook::read(cx).page_width;
+            let paper_left = room + ((column - page) / 2.0).max(0.0);
+            let narrowed = (max_w * 0.55)
+                .min(paper_left - PAPER_CLEARANCE)
+                .round()
+                .max(MIN_FILL_WIDTH);
             self.fill.set_custom_width(Some(narrowed));
         }
         self.open_page(target, how, cx);

@@ -299,6 +299,13 @@ pub struct Sidebar<T> {
     pub reveal: Tween,
     pub width: f32,
     pub panes: Panes<T>,
+    /// How much of its width the column takes in the row beside the paper,
+    /// when that is not how much of it shows ([`Self::room`]): a fill
+    /// opened over a closed column lies over the paper and leaves the
+    /// paper's room as it was until the fill goes.
+    room: Option<Tween>,
+    /// The room is held where it was while a fill lies over it.
+    room_held: bool,
 }
 
 impl<T: Copy + PartialEq> Sidebar<T> {
@@ -313,6 +320,8 @@ impl<T: Copy + PartialEq> Sidebar<T> {
             reveal: Tween::still(if saved.open { 1.0 } else { 0.0 }),
             width: saved.width,
             panes: saved.panes.restored(fallback, valid),
+            room: None,
+            room_held: false,
         }
     }
 
@@ -321,14 +330,61 @@ impl<T: Copy + PartialEq> Sidebar<T> {
         self.reveal.value(dr_ui::anim::now())
     }
 
+    /// How much of its width it takes in the row now, 0–1: the paper has
+    /// the rest. As much as shows, except under a fill opened over the
+    /// closed column (`k4-panel-fill.md`): the fill lies over the paper and
+    /// the room opens only as the fill goes back to the open column.
+    pub fn room(&self) -> f32 {
+        let now = dr_ui::anim::now();
+        match &self.room {
+            Some(room) if self.room_held || !room.settled(now) => room.value(now),
+            _ => self.shown(),
+        }
+    }
+
     fn set_open(&mut self, open: bool, reduce: bool) {
         self.open = open;
-        self.reveal.retarget_motion(
-            if open { 1.0 } else { 0.0 },
-            dr_ui::anim::now(),
-            motion::STRUCTURAL,
-            reduce,
-        );
+        let now = dr_ui::anim::now();
+        let to = if open { 1.0 } else { 0.0 };
+        self.reveal
+            .retarget_motion(to, now, motion::STRUCTURAL, reduce);
+        if !self.room_held
+            && let Some(room) = &mut self.room
+        {
+            room.retarget_motion(to, now, motion::STRUCTURAL, reduce);
+        }
+    }
+
+    /// A fill is about to open over the column: its room in the row stays
+    /// where it is now.
+    fn hold_room(&mut self) {
+        if !self.room_held {
+            self.room = Some(Tween::still(self.room()));
+            self.room_held = true;
+        }
+    }
+
+    /// The fill over the column went: its room heads for the column's
+    /// state, open or closed, on the structural motion.
+    fn release_room(&mut self, reduce: bool) {
+        if !std::mem::take(&mut self.room_held) {
+            return;
+        }
+        if let Some(room) = &mut self.room {
+            room.retarget_motion(
+                if self.open { 1.0 } else { 0.0 },
+                dr_ui::anim::now(),
+                motion::STRUCTURAL,
+                reduce,
+            );
+        }
+    }
+
+    /// Whether the room is still moving (a frame more is wanted).
+    fn room_moving(&self) -> bool {
+        self.room
+            .as_ref()
+            .is_some_and(|room| !room.settled(dr_ui::anim::now()))
     }
 
     fn saved(&self) -> SideLayout<T> {
@@ -1401,6 +1457,8 @@ impl Workspace {
         self.library_panel.borrow_mut().clear();
         self.relations_panel.borrow_mut().clear();
         self.fill.reset();
+        self.left.release_room(true);
+        self.right.release_room(true);
         self.want_new_template = false;
         self.created_templates.clear();
         self.hovered_moon = None;
@@ -1785,6 +1843,55 @@ impl Workspace {
         self.click_crescent(sidebar::Side::Right, window, cx);
     }
 
+    /// The split toggle by `side`'s moons (2026-12-03): two halves, or back
+    /// to one. A Tab no longer closes a half. Going back to one keeps the
+    /// half the author was in (the left column's half by the window's edge,
+    /// which the left's closing ✕ used to keep; the right's focused half,
+    /// as when the column gets too narrow), and the split comes back on the
+    /// side it went from (`panes::Panes::close_pane`).
+    pub fn toggle_split(
+        &mut self,
+        side: sidebar::Side,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match side {
+            sidebar::Side::Left => {
+                if self.left.panes.is_split() {
+                    // The keyboard in the half that goes back to the page.
+                    let stranded = self
+                        .v3_sidebar_secondary
+                        .as_ref()
+                        .is_some_and(|half| half.read(cx).has_keyboard(window, cx));
+                    self.left.panes.close_pane(panes::PaneId::Secondary);
+                    if stranded {
+                        self.keyboard_to_page(window, cx);
+                    }
+                } else {
+                    self.left.panes.split(&LeftTab::ORDER);
+                }
+            }
+            sidebar::Side::Right => {
+                if self.right.panes.is_split() {
+                    let focused = self.right.panes.focused;
+                    if let Some(other) = self
+                        .right
+                        .panes
+                        .panes
+                        .iter()
+                        .find(|pane| pane.id != focused)
+                        .map(|pane| pane.id)
+                    {
+                        self.right.panes.close_pane(other);
+                    }
+                } else {
+                    self.right.panes.split(&RightTab::ORDER);
+                }
+            }
+        }
+        self.changed(cx);
+    }
+
     // Layers.
 
     /// Settings, the shelf or a dialog covers the workspace: nothing
@@ -2102,6 +2209,9 @@ impl Render for Workspace {
         self.sea_guide(window, cx);
 
         let immersive = self.immersive;
+        // The columns lie over the row (a fill reaches over the paper,
+        // `k4-panel-fill.md`); in the row each keeps only its room, so a
+        // fill coming or going never moves or rewraps the paper.
         let left = (!immersive)
             .then(|| sidebar::left(self, window, cx))
             .map(|el| Self::on_sea("sea-left", el, ebbing, cx));
@@ -2109,13 +2219,25 @@ impl Render for Workspace {
             .then(|| sidebar::right(self, window, cx))
             .map(|el| Self::on_sea("sea-right", el, ebbing, cx));
         let mid = stage::mid(self, window, cx);
+        dr_ui::anim::keep_going(self.left.room_moving() || self.right.room_moving(), window);
+        let room = |w: f32| div().flex_none().h_full().w(px(w));
+        let rooms = (!immersive).then(|| {
+            (
+                room(self.sidebar_room(sidebar::Side::Left)),
+                room(self.sidebar_room(sidebar::Side::Right)),
+            )
+        });
+        let (left_room, right_room) = match rooms {
+            Some((l, r)) => (Some(l), Some(r)),
+            None => (None, None),
+        };
         let row = div()
             .size_full()
             .flex()
             .flex_row()
-            .children(left)
+            .children(left_room)
             .child(mid)
-            .children(right);
+            .children(right_room);
 
         let dock = (!immersive || self.immersion.top).then(|| dock::dock(self, window, cx));
         let root = div()
@@ -2152,6 +2274,8 @@ impl Render for Workspace {
             }))
             .children(Self::backdrop(window, cx))
             .child(row)
+            .children(left)
+            .children(right)
             .children(dock)
             .children(self.projects_layer(window, cx))
             .when(!immersive, |el| {

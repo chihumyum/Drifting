@@ -20,13 +20,19 @@
       "placeholder": "Ask the agent… (Enter to send, Shift+Enter for a new line)",
       "send": "Send",
       "steer": "Steer",
-      "stop": "Stop"
+      "steerTitle": "Add or correct instructions for the running task after the current operation finishes",
+      "stop": "Stop",
+      "stopAfterToolTitle": "Stop this turn after the current tool reaches a safe boundary, and disable automatic continuation"
     },
     "config": {
+      "aria": "Model and reasoning settings",
       "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Model",
-      "modelUnavailable": "The selected model is absent from the current catalog. Choose another model."
+      "modelUnavailable": "The selected model is absent from the current catalog. Choose another model.",
+      "reasoning": "Reasoning",
+      "switchModel": "Switch model",
+      "title": "Model and reasoning"
     },
     "context": {
       "allocation": {
@@ -1656,10 +1662,6 @@
           "desc": "Move left through open tabs",
           "label": "Previous tab"
         },
-        "toggleBottomTimeline": {
-          "desc": "Show or hide the bottom timeline",
-          "label": "Toggle bottom timeline"
-        },
         "toggleImmersiveWriting": {
           "desc": "Leave only the paper; press again or Esc to come back",
           "label": "Immersive writing"
@@ -1808,6 +1810,7 @@
     "project_facts": "Project facts",
     "search_hint": "Type to search across this project",
     "search_placeholder": "Search titles, prose, fields, and files…",
+    "single_column": "Back to one column",
     "swap_split": "Swap split panes",
     "templates_plain": "Templates",
     "toggle_comment_marks": "Show comment marks",
@@ -2083,12 +2086,12 @@
     "bookView": "Book view",
     "changeTemplate": "Change template",
     "childrenEntries": "Entries below",
-    "collapseTimeline": "Collapse Storyline Timeline",
+    "collapseTimeline": "Collapse Bottom Panel",
     "editTemplate": "Edit template",
     "entries": "Entries",
     "entryUntemplated": "Entry",
     "entry_count": "{{count}} entries",
-    "expandTimeline": "Expand Storyline Timeline",
+    "expandTimeline": "Expand Bottom Panel",
     "external_unread": "Unread external edits",
     "grid": "Grid",
     "hideOutline": "Hide TOC",
@@ -2108,6 +2111,10 @@
     "settings": "Settings",
     "showOutline": "Show TOC",
     "templates": "Templates",
+    "toggleBottomPanel": {
+      "desc": "Show or hide the bottom panel",
+      "label": "Toggle bottom panel"
+    },
     "trash": "Move to Recently Deleted",
     "turnOffLevelBody_one": "{{count}} entry below will move to Recently Deleted.",
     "turnOffLevelBody_other": "{{count}} entries below will move to Recently Deleted.",
@@ -2128,13 +2135,14 @@
   },
   "v3Timeline": {
     "actLevelName": "Acts",
+    "addActTrack": "Add act track",
     "addLane": "Add lane",
     "bindEntry": "Attach entry",
     "colorValue": "Color value",
     "deleteView": "Delete view",
     "detachEntry": "Detach entry",
     "empty_book_view": "Place at least one entry in this view first",
-    "laneActions": "Lane actions",
+    "laneNames": "Lane names",
     "laneTrack": "Lane {{name}}",
     "locate_current": "Locate current entry",
     "members": "{{count}} members",
@@ -2155,7 +2163,6 @@
     "ruler": "Scale ruler",
     "section_create": "Create",
     "section_existing": "Add existing entries",
-    "selectLane": "Select lane",
     "setActTrack": "Use as act track · {{name}}",
     "unsetActTrack": "Use as regular lane · {{name}}",
     "view_actions": "View actions",

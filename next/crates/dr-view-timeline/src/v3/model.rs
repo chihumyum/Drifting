@@ -16,8 +16,14 @@ pub const RAIL: f32 = 96.0;
 pub const FILLED_RAIL: f32 = 140.0;
 pub const HEAD: f32 = 30.0;
 pub const RULER: f32 = 40.0;
-pub const ROW: f32 = 36.0;
+/// A lane in the bar at first. `W9Bottom` drew 36; the author found lanes
+/// dragged into the bar too low (2026-12-03), so 48.
+pub const ROW: f32 = 48.0;
+/// A lane in the filled panel at first (`W9Bottom`: 76).
 pub const FILLED_ROW: f32 = 76.0;
+/// The row with a plus that adds a lane (or an act track) to the view: under
+/// the last lane of its kind, its plus at the start of the row (2026-12-03).
+pub const PLUS_ROW: f32 = 28.0;
 /// The narrowest card (`W9Bottom`: 14); it is wider when the title's first
 /// character needs it ([`card_min_width`]).
 pub const MIN_CARD: f32 = 14.0;
@@ -59,7 +65,7 @@ impl Scale {
     }
 }
 
-/// The bar's scale at first (`W9Bottom` `zb`: 24 px a tick, 36 a lane).
+/// The bar's scale at first (`W9Bottom` `zb`: 24 px a tick; a lane [`ROW`]).
 pub const BAR: Scale = Scale {
     step: 24.0,
     band: ROW,
@@ -155,6 +161,18 @@ pub fn remove_lane(
         .collect();
     view.placements
         .retain(|p| members.contains(p.entry.as_str()));
+}
+
+/// How wide the lanes' paper is drawn: the scale out to its last card,
+/// then one more `visible` width (the tracks' width on screen), and never
+/// under twice that, so the paper reaches past the right edge however wide
+/// the panel is and a card can be dropped anywhere in sight; dragging one
+/// to the far end opens another screen of paper (2026-12-03).
+pub fn paper_width(scale_px: f32, visible: f32) -> f32 {
+    let visible = visible.max(0.0);
+    (scale_px.max(0.0) + visible)
+        .max(2.0 * visible)
+        .clamp(800.0, 10_000_000.0)
 }
 
 pub fn extent(view: &TimelineView) -> (f64, f64) {
@@ -267,4 +285,27 @@ pub fn slice_whole_chars(
         }
     }
     title[..end].to_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_paper_reaches_a_screen_past_the_scale_and_twice_the_panel_at_least() {
+        // A short scale in a wide panel: twice the panel.
+        assert_eq!(paper_width(250.0, 1200.0), 2400.0);
+        // A long one: a screen past its end.
+        assert_eq!(paper_width(5000.0, 1200.0), 6200.0);
+        // Never under 800, even before the panel is measured.
+        assert_eq!(paper_width(0.0, 0.0), 800.0);
+        assert_eq!(paper_width(100.0, 300.0), 800.0);
+    }
+
+    #[test]
+    fn lanes_start_taller_in_the_bar_than_w9bottom_drew_them() {
+        assert_eq!(BAR.band, 48.0);
+        assert_eq!(FILLED.band, 76.0);
+        assert!(BAR.band >= BAND_RANGE.0 && BAR.band <= BAND_RANGE.1);
+    }
 }

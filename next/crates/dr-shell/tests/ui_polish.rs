@@ -253,6 +253,49 @@ fn a_fill_over_the_paper_takes_the_sync_mark_with_the_paper(cx: &mut TestAppCont
     }
 }
 
+/// The paper's bottom left is the sync mark's alone, as in the 0.1 client
+/// (the author, 12-03: the entry's word count there was ugly, the cloud
+/// belongs there). A word-count pill stood on the same spot over the mark:
+/// a press on the mark opened the Stats tab. Now nothing else is there,
+/// with words counted and selected, and a press on the mark opens nothing.
+#[gpui::test]
+fn the_papers_bottom_left_is_the_sync_marks_alone(cx: &mut TestAppContext) {
+    use dr_shell::sync::{MarkSpec, MarkVisual, set_mark_hook};
+    use gpui::Modifiers;
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    cx.update(|_, cx| {
+        // What the old pill showed: the selection's words, and today's.
+        dr_view_stats::LiveWords::set_selection(Some(1234), cx);
+        set_mark_hook(cx, |_, _, _, _, _| {
+            Some(MarkSpec {
+                visual: MarkVisual::DangerExclamation,
+                faded_for_typing: false,
+                title: "Synthetic sync failure".into(),
+                detail: "Synthetic".into(),
+                meta: None,
+                progress: None,
+                actions: Vec::new(),
+            })
+        });
+    });
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while cx.debug_bounds("paper-sync-mark").is_none() {
+        cx.executor().advance_clock(Duration::from_millis(40));
+        pump(cx);
+        assert!(Instant::now() < deadline, "the sync mark by the paper");
+    }
+    assert!(view.read_with(cx, |ws, _| !ws.right.open));
+    let mark = cx.debug_bounds("paper-sync-mark").unwrap();
+    cx.simulate_click(mark.center(), Modifiers::none());
+    pump(cx);
+    assert!(
+        view.read_with(cx, |ws, _| !ws.right.open),
+        "nothing over the sync mark takes the press"
+    );
+}
+
 /// A level display that says which kind it is, where it was drawn.
 struct KindPart(&'static str);
 impl Render for KindPart {

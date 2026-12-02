@@ -20,13 +20,19 @@
       "placeholder": "Agent에게 질문…(Enter로 전송, Shift+Enter로 줄바꿈)",
       "send": "보내기",
       "steer": "추가 지시",
-      "stop": "중지"
+      "steerTitle": "현재 작업이 끝난 뒤 진행 중인 작업의 지시를 추가하거나 수정합니다",
+      "stop": "중지",
+      "stopAfterToolTitle": "현재 도구가 안전한 경계에 도달하면 턴을 중지하고 자동 계속을 끕니다"
     },
     "config": {
+      "aria": "모델 및 추론 설정",
       "effort": "강도 · {{effort}}",
       "effortLabel": "강도",
       "model": "모델",
-      "modelUnavailable": "선택한 모델이 현재 목록에 없습니다. 다른 모델을 선택하세요."
+      "modelUnavailable": "선택한 모델이 현재 목록에 없습니다. 다른 모델을 선택하세요.",
+      "reasoning": "추론",
+      "switchModel": "모델 전환",
+      "title": "모델 및 추론"
     },
     "context": {
       "allocation": {
@@ -1648,10 +1654,6 @@
           "desc": "열린 탭을 왼쪽으로 이동합니다",
           "label": "이전 탭"
         },
-        "toggleBottomTimeline": {
-          "desc": "하단 타임라인을 표시하거나 숨깁니다",
-          "label": "하단 타임라인 전환"
-        },
         "toggleImmersiveWriting": {
           "desc": "페이지만 남깁니다. 다시 누르거나 Esc로 돌아옵니다.",
           "label": "몰입 쓰기"
@@ -1800,6 +1802,7 @@
     "project_facts": "작품 정보",
     "search_hint": "프로젝트 전체를 검색할 키워드를 입력하세요",
     "search_placeholder": "제목, 본문, 필드 및 자료 검색…",
+    "single_column": "한 열로 보기",
     "swap_split": "좌우 분할 바꾸기",
     "templates_plain": "템플릿",
     "toggle_comment_marks": "주석 표시 보이기",
@@ -2075,12 +2078,12 @@
     "bookView": "책 보기",
     "changeTemplate": "템플릿 변경",
     "childrenEntries": "아래 항목",
-    "collapseTimeline": "스토리라인 타임라인 접기",
+    "collapseTimeline": "하단 패널 접기",
     "editTemplate": "템플릿 편집",
     "entries": "항목",
     "entryUntemplated": "항목",
     "entry_count": "{{count}}개",
-    "expandTimeline": "스토리라인 타임라인 펼치기",
+    "expandTimeline": "하단 패널 펼치기",
     "external_unread": "읽지 않은 외부 편집",
     "grid": "그리드",
     "hideOutline": "목차 숨기기",
@@ -2100,6 +2103,10 @@
     "settings": "설정",
     "showOutline": "목차 표시",
     "templates": "템플릿",
+    "toggleBottomPanel": {
+      "desc": "하단 패널을 표시하거나 숨깁니다",
+      "label": "하단 패널 전환"
+    },
     "trash": "최근 삭제 항목으로 이동",
     "turnOffLevelBody_other": "아래의 항목 {{count}}개가 최근 삭제 항목으로 이동합니다.",
     "turnOffLevelConfirm": "끄기",
@@ -2119,13 +2126,14 @@
   },
   "v3Timeline": {
     "actLevelName": "막",
+    "addActTrack": "막 트랙 추가",
     "addLane": "레인 추가",
     "bindEntry": "항목 연결",
     "colorValue": "색상 값",
     "deleteView": "보기 삭제",
     "detachEntry": "항목 연결 해제",
     "empty_book_view": "먼저 이 보기에 항목을 배치하세요",
-    "laneActions": "레인 작업",
+    "laneNames": "레인 이름",
     "laneTrack": "레인 {{name}}",
     "locate_current": "현재 항목으로 이동",
     "members": "구성원 {{count}}개",
@@ -2146,7 +2154,6 @@
     "ruler": "눈금자",
     "section_create": "새로 만들기",
     "section_existing": "기존 항목 추가",
-    "selectLane": "레인 선택",
     "setActTrack": "막 트랙으로 사용 · {{name}}",
     "unsetActTrack": "일반 레인으로 전환 · {{name}}",
     "view_actions": "보기 작업",

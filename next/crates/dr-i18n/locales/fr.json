@@ -20,13 +20,19 @@
       "placeholder": "Demandez à Agent… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)",
       "send": "Envoyer",
       "steer": "Orienter",
-      "stop": "Arrêter"
+      "steerTitle": "Ajoute ou corrige les instructions une fois l’opération actuelle terminée",
+      "stop": "Arrêter",
+      "stopAfterToolTitle": "Arrête le tour au point sûr de l’outil actuel et désactive la reprise automatique"
     },
     "config": {
+      "aria": "Réglages du modèle et du raisonnement",
       "effort": "Effort · {{effort}}",
       "effortLabel": "Effort",
       "model": "Modèle",
-      "modelUnavailable": "Le modèle sélectionné ne figure pas au catalogue actuel. Choisissez-en un autre."
+      "modelUnavailable": "Le modèle sélectionné ne figure pas au catalogue actuel. Choisissez-en un autre.",
+      "reasoning": "Raisonnement",
+      "switchModel": "Changer de modèle",
+      "title": "Modèle et raisonnement"
     },
     "context": {
       "allocation": {
@@ -1666,10 +1672,6 @@
           "desc": "Parcourt les onglets ouverts vers la gauche",
           "label": "Onglet précédent"
         },
-        "toggleBottomTimeline": {
-          "desc": "Affiche ou masque la chronologie inférieure",
-          "label": "Basculer la chronologie inférieure"
-        },
         "toggleImmersiveWriting": {
           "desc": "Ne garde que la page ; appuyez à nouveau ou sur Échap pour revenir",
           "label": "Écriture immersive"
@@ -1818,6 +1820,7 @@
     "project_facts": "Informations du projet",
     "search_hint": "Saisissez un mot-clé pour rechercher dans tout le projet",
     "search_placeholder": "Rechercher titres, textes, champs et fichiers…",
+    "single_column": "Revenir à une colonne",
     "swap_split": "Inverser les volets",
     "templates_plain": "Modèles",
     "toggle_comment_marks": "Afficher les marques de commentaire",
@@ -2093,12 +2096,12 @@
     "bookView": "Vue livre",
     "changeTemplate": "Changer de modèle",
     "childrenEntries": "Entrées en dessous",
-    "collapseTimeline": "Réduire la chronologie des intrigues",
+    "collapseTimeline": "Réduire le panneau inférieur",
     "editTemplate": "Modifier le modèle",
     "entries": "Entrées",
     "entryUntemplated": "Entrée",
     "entry_count": "{{count}} entrées",
-    "expandTimeline": "Développer la chronologie des intrigues",
+    "expandTimeline": "Développer le panneau inférieur",
     "external_unread": "Modifications externes non lues",
     "grid": "Grille",
     "hideOutline": "Masquer la table des matières",
@@ -2118,6 +2121,10 @@
     "settings": "Réglages",
     "showOutline": "Afficher la table des matières",
     "templates": "Modèles",
+    "toggleBottomPanel": {
+      "desc": "Affiche ou masque le panneau inférieur",
+      "label": "Basculer le panneau inférieur"
+    },
     "trash": "Déplacer vers les suppressions récentes",
     "turnOffLevelBody_one": "{{count}} entrée en dessous sera déplacée vers les suppressions récentes.",
     "turnOffLevelBody_other": "{{count}} entrées en dessous seront déplacées vers les suppressions récentes.",
@@ -2138,13 +2145,14 @@
   },
   "v3Timeline": {
     "actLevelName": "Actes",
+    "addActTrack": "Ajouter une piste d’actes",
     "addLane": "Ajouter une piste",
     "bindEntry": "Associer une entrée",
     "colorValue": "Valeur de couleur",
     "deleteView": "Supprimer la vue",
     "detachEntry": "Dissocier l’entrée",
     "empty_book_view": "Placez d’abord au moins une entrée dans cette vue",
-    "laneActions": "Actions de piste",
+    "laneNames": "Noms des pistes",
     "laneTrack": "Piste {{name}}",
     "locate_current": "Localiser l’entrée actuelle",
     "members": "{{count}} membres",
@@ -2165,7 +2173,6 @@
     "ruler": "Règle d’échelle",
     "section_create": "Créer",
     "section_existing": "Ajouter des entrées existantes",
-    "selectLane": "Choisir une piste",
     "setActTrack": "Utiliser comme piste d’actes · {{name}}",
     "unsetActTrack": "Revenir à une piste normale · {{name}}",
     "view_actions": "Actions de vue",

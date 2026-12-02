@@ -20,13 +20,19 @@
       "placeholder": "Pregunta a Agent… (Enter para enviar, Shift+Enter para un salto de línea)",
       "send": "Enviar",
       "steer": "Orientar",
-      "stop": "Detener"
+      "steerTitle": "Añade o corrige instrucciones al terminar la operación actual",
+      "stop": "Detener",
+      "stopAfterToolTitle": "Detiene el turno al llegar la herramienta a un punto seguro y desactiva la continuación automática"
     },
     "config": {
+      "aria": "Ajustes de modelo y razonamiento",
       "effort": "Esfuerzo · {{effort}}",
       "effortLabel": "Esfuerzo",
       "model": "Modelo",
-      "modelUnavailable": "El modelo elegido no figura en el catálogo actual. Elige otro."
+      "modelUnavailable": "El modelo elegido no figura en el catálogo actual. Elige otro.",
+      "reasoning": "Razonamiento",
+      "switchModel": "Cambiar modelo",
+      "title": "Modelo y razonamiento"
     },
     "context": {
       "allocation": {
@@ -1666,10 +1672,6 @@
           "desc": "Recorre las pestañas abiertas hacia la izquierda",
           "label": "Pestaña anterior"
         },
-        "toggleBottomTimeline": {
-          "desc": "Muestra u oculta la cronología inferior",
-          "label": "Alternar cronología inferior"
-        },
         "toggleImmersiveWriting": {
           "desc": "Solo queda la página; vuelve a pulsar o pulsa Esc para regresar",
           "label": "Escritura inmersiva"
@@ -1818,6 +1820,7 @@
     "project_facts": "Datos del proyecto",
     "search_hint": "Escribe para buscar en todo el proyecto",
     "search_placeholder": "Buscar títulos, texto, campos y archivos…",
+    "single_column": "Volver a una columna",
     "swap_split": "Intercambiar paneles",
     "templates_plain": "Plantillas",
     "toggle_comment_marks": "Mostrar marcas de comentario",
@@ -2093,12 +2096,12 @@
     "bookView": "Vista de libro",
     "changeTemplate": "Cambiar plantilla",
     "childrenEntries": "Entradas debajo",
-    "collapseTimeline": "Contraer cronología de tramas",
+    "collapseTimeline": "Contraer panel inferior",
     "editTemplate": "Editar plantilla",
     "entries": "Entradas",
     "entryUntemplated": "Entrada",
     "entry_count": "{{count}} entradas",
-    "expandTimeline": "Expandir cronología de tramas",
+    "expandTimeline": "Expandir panel inferior",
     "external_unread": "Cambios externos sin leer",
     "grid": "Cuadrícula",
     "hideOutline": "Ocultar índice",
@@ -2118,6 +2121,10 @@
     "settings": "Ajustes",
     "showOutline": "Mostrar índice",
     "templates": "Plantillas",
+    "toggleBottomPanel": {
+      "desc": "Muestra u oculta el panel inferior",
+      "label": "Alternar panel inferior"
+    },
     "trash": "Mover a Eliminados recientemente",
     "turnOffLevelBody_one": "{{count}} entrada debajo se moverá a Eliminados recientemente.",
     "turnOffLevelBody_other": "{{count}} entradas debajo se moverán a Eliminados recientemente.",
@@ -2138,13 +2145,14 @@
   },
   "v3Timeline": {
     "actLevelName": "Actos",
+    "addActTrack": "Añadir pista de actos",
     "addLane": "Añadir carril",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor del color",
     "deleteView": "Eliminar vista",
     "detachEntry": "Desvincular entrada",
     "empty_book_view": "Coloca al menos una entrada en esta vista primero",
-    "laneActions": "Acciones del carril",
+    "laneNames": "Nombres de carriles",
     "laneTrack": "Carril {{name}}",
     "locate_current": "Ubicar entrada actual",
     "members": "{{count}} miembros",
@@ -2165,7 +2173,6 @@
     "ruler": "Regla de escala",
     "section_create": "Crear",
     "section_existing": "Añadir entradas existentes",
-    "selectLane": "Elegir carril",
     "setActTrack": "Usar como pista de actos · {{name}}",
     "unsetActTrack": "Volver a carril normal · {{name}}",
     "view_actions": "Acciones de vista",

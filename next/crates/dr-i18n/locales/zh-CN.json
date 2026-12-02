@@ -20,13 +20,19 @@
       "placeholder": "询问 Agent…（Enter 发送，Shift+Enter 换行）",
       "send": "发送",
       "steer": "补充",
-      "stop": "停止"
+      "steerTitle": "把补充或纠正加入当前任务，在当前操作结束后交给 Agent 处理",
+      "stop": "停止",
+      "stopAfterToolTitle": "让当前工具安全结束后停止本轮，并停止自动续跑"
     },
     "config": {
+      "aria": "模型与推理设置",
       "effort": "强度 · {{effort}}",
       "effortLabel": "推理强度",
       "model": "模型",
-      "modelUnavailable": "当前目录中没有已选模型，请选择其他模型。"
+      "modelUnavailable": "当前目录中没有已选模型，请选择其他模型。",
+      "reasoning": "推理",
+      "switchModel": "切换模型",
+      "title": "模型与推理"
     },
     "context": {
       "allocation": {
@@ -1641,10 +1647,6 @@
           "desc": "在已打开的标签页间向左切换",
           "label": "切换到上一个标签页"
         },
-        "toggleBottomTimeline": {
-          "desc": "切换底部时间轴的显示与隐藏",
-          "label": "展开 / 收起底部时间轴"
-        },
         "toggleImmersiveWriting": {
           "desc": "只留稿纸；再按一次或按 Esc 回来",
           "label": "沉浸写作"
@@ -1793,6 +1795,7 @@
     "project_facts": "作品设定",
     "search_hint": "输入关键词搜索整个项目",
     "search_placeholder": "搜索标题、正文、字段与素材…",
+    "single_column": "收起双栏",
     "swap_split": "互换左右分栏",
     "templates_plain": "模板",
     "toggle_comment_marks": "显示批注砂痕",
@@ -2068,12 +2071,12 @@
     "bookView": "整书视图",
     "changeTemplate": "换模板",
     "childrenEntries": "下面的条目",
-    "collapseTimeline": "收起故事线时间线",
+    "collapseTimeline": "收起底栏",
     "editTemplate": "编辑模板",
     "entries": "条目",
     "entryUntemplated": "条目",
     "entry_count": "{{count}} 条",
-    "expandTimeline": "展开故事线时间线",
+    "expandTimeline": "展开底栏",
     "external_unread": "外部未读改动",
     "grid": "网格",
     "hideOutline": "隐藏目录",
@@ -2093,6 +2096,10 @@
     "settings": "设置",
     "showOutline": "显示目录",
     "templates": "模板集合",
+    "toggleBottomPanel": {
+      "desc": "切换底栏的显示与隐藏",
+      "label": "展开 / 收起底栏"
+    },
     "trash": "放进最近删除",
     "turnOffLevelBody_other": "下面的 {{count}} 个条目会放进最近删除。",
     "turnOffLevelConfirm": "关掉",
@@ -2112,13 +2119,14 @@
   },
   "v3Timeline": {
     "actLevelName": "幕",
+    "addActTrack": "添加幕轨道",
     "addLane": "添加泳道",
     "bindEntry": "挂条目",
     "colorValue": "颜色值",
     "deleteView": "删除视图",
     "detachEntry": "解除条目",
     "empty_book_view": "请先在当前视图中放置条目",
-    "laneActions": "泳道操作",
+    "laneNames": "泳道名",
     "laneTrack": "泳道 {{name}}",
     "locate_current": "定位到当前条目",
     "members": "{{count}} 个成员",
@@ -2139,7 +2147,6 @@
     "ruler": "刻度标尺",
     "section_create": "新建",
     "section_existing": "加入已有条目",
-    "selectLane": "选择泳道",
     "setActTrack": "设为幕轨道 · {{name}}",
     "unsetActTrack": "取消幕轨道 · {{name}}",
     "view_actions": "视图操作",

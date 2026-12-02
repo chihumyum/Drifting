@@ -27,12 +27,17 @@ use std::{
 enum MenuOf {
     Views,
     ViewActions,
-    Lanes,
+    /// The plus under the last lane: a new lane, or an entry added as one.
+    AddLane,
+    /// The plus under the last act track (at the top while there is none).
+    AddActTrack,
     LaneTemplates,
     ActTrackTemplates,
-    LaneActions(String),
     Entries(String),
-    Clip { entry: String, lane: String },
+    Clip {
+        entry: String,
+        lane: String,
+    },
     Pin(String),
     Bind(String),
 }

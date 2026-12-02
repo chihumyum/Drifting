@@ -483,7 +483,7 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
     assert_eq!(view_seq(), vec![ch_b.clone(), ch_c.clone(), ch_a.clone()]);
 
     // Open Whole-Book View from the view and from a lane via the real
-    // LaneActions menu; neither menu sets a book start any more.
+    // lane's hover card; neither sets a book start any more.
     sync_all(&host, &ws, &lib, &id, cx);
     t.update(cx, |t, cx| t.open_book_view(cx));
     let view_target = Target::BookView("t4-auth-view".parse().unwrap());
@@ -491,12 +491,17 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
         ws.read_with(cx, |ws, _| ws.nav.is_selected(&view_target))
     });
 
-    let lane_actions_sel: &'static str =
-        Box::leak(format!("v3-lane-actions-{lane_top}").into_boxed_str());
-    let actions_pt = cx.debug_bounds(lane_actions_sel).unwrap().center();
-    cx.simulate_click(actions_pt, Modifiers::none());
+    // The lane's whole-book view is a row of its hover card (2026-12-03:
+    // the lane's ⋯ menu is gone, its rows are on the card).
+    let lane_row_sel: &'static str = Box::leak(format!("v3-lane-row-{lane_top}").into_boxed_str());
+    let lane_book_sel: &'static str =
+        Box::leak(format!("v3-lane-hc-book-{lane_top}").into_boxed_str());
+    let lane_row_pt = cx.debug_bounds(lane_row_sel).unwrap().center();
+    cx.simulate_mouse_move(lane_row_pt, None, Modifiers::none());
     frame(cx);
-    let open_lane_book_pt = cx.debug_bounds("v3-lane-open-book").unwrap().center();
+    cx.executor().advance_clock(Duration::from_millis(240));
+    frame(cx);
+    let open_lane_book_pt = cx.debug_bounds(lane_book_sel).unwrap().center();
     cx.simulate_click(open_lane_book_pt, Modifiers::none());
     let lane_target = Target::BookLane {
         view: "t4-auth-view".parse().unwrap(),
@@ -506,10 +511,7 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
         ws.read_with(cx, |ws, _| ws.nav.is_selected(&lane_target))
     });
 
-    let actions_pt = cx.debug_bounds(lane_actions_sel).unwrap().center();
-    cx.simulate_click(actions_pt, Modifiers::none());
-    frame(cx);
-    assert!(cx.debug_bounds("v3-lane-open-book").is_some());
+    assert!(cx.debug_bounds(lane_book_sel).is_some());
     assert!(cx.debug_bounds("v3-lane-set-book-root").is_none());
     assert_eq!(
         flat(dr_model::v3::FlattenFrom::Lane {
@@ -600,7 +602,7 @@ fn the_chapter_folder_does_not_go_into_a_view_and_the_lane_menus_offer_only_what
 
     // The lanes menu lists what can be a lane, and the new-lane menu the
     // templates whose entries take entries from elsewhere.
-    let lanes_btn = cx.debug_bounds("v3-timeline-lanes").unwrap().center();
+    let lanes_btn = cx.debug_bounds("v3-add-lane").unwrap().center();
     cx.simulate_click(lanes_btn, Modifiers::none());
     frame(cx);
     let add = |id: &str| format!("v3-lane-add-{id}");
@@ -649,7 +651,7 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
     refresh(&host, &lib, &id, cx);
 
     // 1. Create a normal storyline lane (`level == false, accept == true`) via `v3-lane-new-lane`.
-    let lanes_btn = cx.debug_bounds("v3-timeline-lanes").unwrap().center();
+    let lanes_btn = cx.debug_bounds("v3-add-lane").unwrap().center();
     cx.simulate_click(lanes_btn, Modifiers::none());
     frame(cx);
     let new_lane_btn = cx.debug_bounds("v3-lane-new-lane").unwrap().center();
@@ -1095,7 +1097,12 @@ fn cross_lane_drag_moves_hang_option_multi_hangs_sidebar_drop_detaches_and_narro
     });
 
     // 6. Pinch zooms horizontal scale, and ⌥+pinch zooms vertical lane height.
-    let track_center = cx.debug_bounds(track_b).unwrap().center();
+    // A point on the lane inside the window: the lane's paper reaches past
+    // the panel's right edge (2026-12-03), its centre is off to the right.
+    let track_center = {
+        let b = cx.debug_bounds(track_b).unwrap();
+        point(b.left() + px(120.), b.center().y)
+    };
     cx.simulate_event(gpui::PinchEvent {
         position: track_center,
         delta: 0.25,

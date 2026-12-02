@@ -12,7 +12,7 @@ use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as ShellWorkspace,
     panes::PaneId,
     settings::{self, panel::PanelEvent},
-    workspace::RightTab,
+    workspace::{RightTab, Side},
 };
 use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{AgentViews, panel::AgentPanel, tools::CompanionTools};
@@ -279,16 +279,14 @@ fn cached_agent_bodies_follow_their_pane_and_settings_cover(cx: &mut TestAppCont
     draw(cx);
     assert!(visible(&shell, &first, cx));
     assert!(visible(&shell, &second, cx));
-    shell.update(cx, |shell, cx| {
-        assert!(
-            shell
-                .right
-                .panes
-                .click(PaneId::Primary, RightTab::Companion)
-        );
-        cx.notify();
+    // Back to one half by the split toggle (a selected Tab no longer
+    // closes a half, 2026-12-03): the focused half stays.
+    shell.update_in(cx, |shell, window, cx| {
+        assert_eq!(shell.right.panes.focused, PaneId::Secondary);
+        shell.toggle_split(Side::Right, window, cx);
     });
     draw(cx);
+    assert!(!shell.read_with(cx, |shell, _| shell.right.panes.is_split()));
     assert!(!visible(&shell, &first, cx));
     assert!(visible(&shell, &second, cx));
 

@@ -17,6 +17,9 @@ pub(super) type Job = Box<dyn FnOnce() + Send>;
 pub(super) enum ViewEdit {
     Rename(String),
     AddLane(String),
+    /// An entry already in the book added as an act track: under the view's
+    /// last act track, or first when it has none (the act tracks' plus).
+    AddActTrack(String),
     RemoveLane(String),
     Reorder(String, isize),
     SetActTrack(String, bool),
@@ -42,6 +45,25 @@ fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), 
             "timeline_view.add_lane",
             serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane}),
         ),
+        ViewEdit::AddActTrack(lane) => {
+            let place = scope
+                .lanes
+                .iter()
+                .rfind(|(_, act)| *act)
+                .map_or(dr_workspace::naming::Place::First, |(last, _)| {
+                    dr_workspace::naming::Place::After(last.clone())
+                });
+            (
+                "timeline_view.add_lane",
+                serde_json::json!({
+                    "book": scope.book,
+                    "view": scope.view,
+                    "lane": lane,
+                    "place": place,
+                    "act_track": true,
+                }),
+            )
+        }
         ViewEdit::RemoveLane(lane) => (
             "timeline_view.remove_lane",
             serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane}),

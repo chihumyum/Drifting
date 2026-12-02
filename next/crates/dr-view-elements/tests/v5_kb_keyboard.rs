@@ -1689,6 +1689,64 @@ fn sidebar_hover_card_opens_beside_the_row_and_replaces_the_keyboard_card(cx: &m
     );
 }
 
+/// A level row's 「＋」 is inside the row (the ring the pointer lights goes
+/// round it), the row's hover card opens beside the row with the 「＋」
+/// clear of it, and a press on the 「＋」 closes the card.
+#[gpui::test]
+fn a_level_rows_add_button_is_inside_the_row_and_clear_of_its_card(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    tab(&ws, cx, Some(&ids.manuscript));
+    let key = keys_of(&ws, cx, &ids.act1).remove(0);
+    let n = list_row(&ws, cx, &key);
+    let at = row_at(cx, &key);
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    pump(cx);
+    cx.executor()
+        .advance_clock(dr_ui::tokens::motion::dwell::HOVER_CARD_DELAY);
+    pump(cx);
+    let popup = |cx: &mut VisualTestContext| {
+        cx.debug_bounds(Box::leak(
+            format!("g2-card-{}-row-{n}-{}-card-popup", ids.manuscript, ids.act1).into_boxed_str(),
+        ))
+    };
+    let card = popup(cx).expect("the row's card is drawn");
+    let row = cx
+        .debug_bounds(Box::leak(format!("kb-row-{key}").into_boxed_str()))
+        .unwrap();
+    let add = cx
+        .debug_bounds(Box::leak(
+            format!("g2-add-row-{n}-{}", ids.act1).into_boxed_str(),
+        ))
+        .expect("the level row's 「＋」");
+    assert!(
+        add.left() >= row.left() && add.right() <= row.right(),
+        "the 「＋」 {add:?} is inside the row {row:?}"
+    );
+    assert!(
+        card.left() >= add.right(),
+        "the card {card:?} stands clear of the 「＋」 {add:?}"
+    );
+
+    cx.simulate_event(MouseDownEvent {
+        button: MouseButton::Left,
+        position: add.center(),
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    pump(cx);
+    assert!(popup(cx).is_none(), "a press on the 「＋」 closes the card");
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: add.center(),
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    });
+    pump(cx);
+}
+
 /// The keyboard's row has the still ring, beside the brush frame of the
 /// page in front; the pointer over another row leaves it there; out of the
 /// column the ring goes; on the Tab row the ring is on the selected Tab.

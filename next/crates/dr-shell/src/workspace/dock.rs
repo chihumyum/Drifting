@@ -12,8 +12,11 @@
 //!
 //! While a panel fills (`W11Right`) the row stays above it and looks and
 //! answers the same: dots that grow into pills under the hand; a click on a
-//! pill leaves the fill and shows that document. Immersed, with the top
-//! band showing, the row is centred on the whole window.
+//! pill leaves the fill and shows that document. A side fill passes under
+//! the row without moving it; pills too many for the room over the paper
+//! may reach on over the fill (2026-12-03). Immersed, with the top band
+//! showing, the row is centred on the whole window. The row keeps its own
+//! wheel: scrolling it never scrolls the page under it.
 //!
 //! Pills drag: dropped on another pill a tab takes its place; dropped on the
 //! paper's left or right half it splits the page with the active one. A
@@ -27,11 +30,12 @@ use dr_ui::{
     tokens::Rgb,
 };
 use gpui::{
-    AnyElement, Context, ElementId, InteractiveElement, IntoElement, MouseButton, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-use super::chrome::{CLUSTER_END, LEADING_INSET, RIGHT_TOGGLE_END, TITLEBAR_HEIGHT, TOGGLE_GAP};
+use super::chrome::{self, LEADING_INSET, TITLEBAR_HEIGHT, TOGGLE_GAP};
 use super::fill::FillPlace;
 use super::sidebar::Side;
 use super::{PageSide, Workspace};
@@ -223,18 +227,50 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                     })
                 })
         });
-    let (lead, trail) = dock_insets(ws, window_w);
+    let place = dock_place(ws, window_w, window, cx);
+    let span = (place.to - place.from).max(0.0);
+    // The row keeps its centre: at least as wide as the room either side
+    // of it allows alike, centred there. Pills too many for that slide on
+    // towards the roomier side only as far as they need (a fill's room
+    // over the fill), never past `from` or `to`; past that they scroll. The
+    // two gaps give way alike to the row (each shrinks by half of it: their
+    // shrink factors cancel their bases) and stop at nothing. The factors
+    // are kept at 1 or more, or flexbox would only give way that fraction
+    // of the overflow.
+    let lead = (place.centre - place.from).clamp(0.0, span);
+    let trail = span - lead;
+    let least = 2.0 * lead.min(trail);
+    let scale = lead.max(trail).max(1.0);
+    let gap = |basis: f32| {
+        div()
+            .h_full()
+            .min_w_0()
+            .flex_basis(px(basis))
+            .flex_shrink(scale / basis.max(1.0))
+    };
     div()
         .absolute()
         .top_0()
-        .left(px(lead))
-        .right(px(trail))
+        .left(px(place.from))
+        .w(px(span))
         .h(px(TITLEBAR_HEIGHT))
         .flex()
-        .justify_center()
+        .flex_row()
         .items_center()
-        .debug_selector(|| DOCK_ROW.into())
-        .child(tab_dock)
+        .child(gap(lead))
+        .child(
+            div()
+                .debug_selector(|| DOCK_ROW.into())
+                .flex_none()
+                .h_full()
+                .min_w(px(least))
+                .max_w(px(span))
+                .flex()
+                .justify_center()
+                .items_center()
+                .child(tab_dock),
+        )
+        .child(gap(trail))
         .into_any_element()
 }
 
@@ -244,49 +280,64 @@ pub const DOCK_ROW: &str = "dock-row";
 /// have grown into pills.
 pub const DOCK_NEW: &str = "dock-new";
 
-/// How far the dock row stays from the window's left and right edges: over
-/// the middle column, clear of the toggles. Immersed, the sidebars and the
-/// toggles are not drawn, so the row is centred on the whole window, clear
-/// of the window controls on both sides alike.
-fn dock_insets(ws: &Workspace, window_w: f32) -> (f32, f32) {
+/// Where the pill row lies: from `from` to `to` (from the window's left
+/// edge) about `centre`.
+struct DockPlace {
+    from: f32,
+    to: f32,
+    centre: f32,
+}
+
+/// Where the pill row lies. Over the paper's room between the columns,
+/// clear of the controls by the moons, about its middle. A fill lies over
+/// the paper and moves nothing under it, the row neither (the author,
+/// 2026-12-03: 「应该让左右栏直接从药丸底下穿过去，药丸不动。除非药丸能变得
+/// 更宽」): pills too many for the room over the paper may then reach on
+/// over the fill up to the controls on its side (a right fill's Tabs and
+/// moons). Immersed, the sidebars and the toggles are not drawn, so the row
+/// is centred on the whole window, clear of the window controls on both
+/// sides alike.
+fn dock_place(ws: &Workspace, window_w: f32, window: &Window, cx: &App) -> DockPlace {
     if ws.immersive {
-        return (LEADING_INSET, LEADING_INSET);
+        return DockPlace {
+            from: LEADING_INSET,
+            to: window_w - LEADING_INSET,
+            centre: window_w / 2.0,
+        };
     }
-    let min_lead = CLUSTER_END + TOGGLE_GAP;
-    let min_trail = RIGHT_TOGGLE_END + TOGGLE_GAP;
-    let left_base = (ws.left.width * ws.left.shown()).round();
-    let right_base = (ws.right.width * ws.right.shown()).round();
-    let (mut lead, mut trail) = match ws.filled() {
-        Some(FillPlace::Left) => {
-            let (_, left_vis) = ws.sidebar_drawn_widths(Side::Left, window_w);
-            let max_fill = ws.max_fill_width(Side::Left, window_w);
-            let l = if left_vis < max_fill - 80.0 {
-                (left_vis + 12.0).max(min_lead)
-            } else {
-                (left_base + 12.0).max(min_lead)
-            };
-            (l, (right_base + 12.0).max(min_trail))
-        }
-        Some(FillPlace::Right) => {
-            let (_, right_vis) = ws.sidebar_drawn_widths(Side::Right, window_w);
-            let max_fill = ws.max_fill_width(Side::Right, window_w);
-            let r = if right_vis < max_fill - 80.0 {
-                (right_vis + 12.0).max(min_trail)
-            } else {
-                (right_base + 12.0).max(min_trail)
-            };
-            ((left_base + 12.0).max(min_lead), r)
-        }
-        _ => (
-            (left_base + 12.0).max(min_lead),
-            (right_base + 12.0).max(min_trail),
-        ),
-    };
+    let left_end = chrome::controls_extent(ws, Side::Left, window, cx) + TOGGLE_GAP;
+    let right_end = chrome::controls_extent(ws, Side::Right, window, cx) + TOGGLE_GAP;
+    let (mut lead, mut trail) = (
+        (ws.sidebar_room(Side::Left) + 12.0).max(left_end),
+        (ws.sidebar_room(Side::Right) + 12.0).max(right_end),
+    );
     if lead + trail > window_w - 80.0 {
-        lead = min_lead;
-        trail = min_trail;
+        lead = left_end;
+        trail = right_end;
     }
-    (lead, trail)
+    let centre = (lead + window_w - trail) / 2.0;
+    let (from, to) = match ws.filled() {
+        Some(FillPlace::Left) => (left_end, window_w - trail),
+        Some(FillPlace::Right) => (lead, window_w - right_fill_end(ws, right_end, window, cx)),
+        _ => (lead, window_w - trail),
+    };
+    DockPlace {
+        from: from.min(centre),
+        to: to.max(centre),
+        centre,
+    }
+}
+
+/// How far from the window's right edge a right fill's own controls reach:
+/// the Tabs and moons at the edge, or, split, the filling half's Tabs at
+/// its right end beside the outer half.
+fn right_fill_end(ws: &Workspace, controls: f32, window: &Window, cx: &App) -> f32 {
+    if !ws.right.panes.is_split() {
+        return controls;
+    }
+    let outer = super::sidebar::outer_half_width(Side::Right, ws);
+    let tabs = super::sidebar::right_edge_tabs_width(ws, window, cx);
+    controls.max(outer + 1.0 + 6.0 + tabs + TOGGLE_GAP)
 }
 
 /// One page of a pill: a tab's leaf, or one side of a split.

@@ -20,13 +20,19 @@
       "placeholder": "Pergunte ao Agent… (Enter para enviar, Shift+Enter para uma nova linha)",
       "send": "Enviar",
       "steer": "Orientar",
-      "stop": "Parar"
+      "steerTitle": "Adiciona ou corrige instruções após a operação atual terminar",
+      "stop": "Parar",
+      "stopAfterToolTitle": "Para o turno quando a ferramenta atual chegar a um ponto seguro e desativa a continuação automática"
     },
     "config": {
+      "aria": "Configurações de modelo e raciocínio",
       "effort": "Esforço · {{effort}}",
       "effortLabel": "Esforço",
       "model": "Modelo",
-      "modelUnavailable": "O modelo escolhido não está no catálogo atual. Escolha outro."
+      "modelUnavailable": "O modelo escolhido não está no catálogo atual. Escolha outro.",
+      "reasoning": "Raciocínio",
+      "switchModel": "Trocar modelo",
+      "title": "Modelo e raciocínio"
     },
     "context": {
       "allocation": {
@@ -1666,10 +1672,6 @@
           "desc": "Percorre as abas abertas à esquerda",
           "label": "Aba anterior"
         },
-        "toggleBottomTimeline": {
-          "desc": "Mostra ou oculta a linha do tempo inferior",
-          "label": "Alternar linha do tempo inferior"
-        },
         "toggleImmersiveWriting": {
           "desc": "Fica só a página; pressione de novo ou Esc para voltar",
           "label": "Escrita imersiva"
@@ -1818,6 +1820,7 @@
     "project_facts": "Dados do projeto",
     "search_hint": "Digite para pesquisar em todo o projeto",
     "search_placeholder": "Pesquisar títulos, textos, campos e arquivos…",
+    "single_column": "Voltar a uma coluna",
     "swap_split": "Trocar painéis divididos",
     "templates_plain": "Modelos",
     "toggle_comment_marks": "Mostrar marcas de comentário",
@@ -2093,12 +2096,12 @@
     "bookView": "Vista do livro",
     "changeTemplate": "Trocar modelo",
     "childrenEntries": "Entradas abaixo",
-    "collapseTimeline": "Recolher linha do tempo narrativa",
+    "collapseTimeline": "Recolher painel inferior",
     "editTemplate": "Editar modelo",
     "entries": "Entradas",
     "entryUntemplated": "Entrada",
     "entry_count": "{{count}} entradas",
-    "expandTimeline": "Expandir linha do tempo narrativa",
+    "expandTimeline": "Expandir painel inferior",
     "external_unread": "Alterações externas não lidas",
     "grid": "Grade",
     "hideOutline": "Ocultar sumário",
@@ -2118,6 +2121,10 @@
     "settings": "Configurações",
     "showOutline": "Mostrar sumário",
     "templates": "Modelos",
+    "toggleBottomPanel": {
+      "desc": "Mostra ou oculta o painel inferior",
+      "label": "Alternar painel inferior"
+    },
     "trash": "Mover para Excluídos recentemente",
     "turnOffLevelBody_one": "{{count}} entrada abaixo será movida para Excluídos recentemente.",
     "turnOffLevelBody_other": "{{count}} entradas abaixo serão movidas para Excluídos recentemente.",
@@ -2138,13 +2145,14 @@
   },
   "v3Timeline": {
     "actLevelName": "Atos",
+    "addActTrack": "Adicionar faixa de atos",
     "addLane": "Adicionar faixa",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor da cor",
     "deleteView": "Excluir visualização",
     "detachEntry": "Desvincular entrada",
     "empty_book_view": "Coloque ao menos uma entrada nesta visualização primeiro",
-    "laneActions": "Ações da faixa",
+    "laneNames": "Nomes das faixas",
     "laneTrack": "Faixa {{name}}",
     "locate_current": "Localizar entrada atual",
     "members": "{{count}} membros",
@@ -2165,7 +2173,6 @@
     "ruler": "Régua de escala",
     "section_create": "Criar",
     "section_existing": "Adicionar entradas existentes",
-    "selectLane": "Selecionar faixa",
     "setActTrack": "Usar como faixa de atos · {{name}}",
     "unsetActTrack": "Voltar para faixa normal · {{name}}",
     "view_actions": "Ações da visualização",

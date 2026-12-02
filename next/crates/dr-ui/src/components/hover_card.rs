@@ -316,6 +316,19 @@ impl SidebarCards {
             });
         }
     }
+
+    /// Closes the card the list has open, if any: a press on a button inside
+    /// a row (its 「＋」) is the row's, which a press closes, but the button
+    /// keeps the press from reaching the row.
+    pub fn dismiss(&self, cx: &mut App) {
+        let open = self.0.borrow().as_ref().and_then(WeakEntity::upgrade);
+        if let Some(card) = open {
+            card.update(cx, |state, cx| {
+                state.dismiss();
+                cx.notify();
+            });
+        }
+    }
 }
 
 #[derive(Clone)]

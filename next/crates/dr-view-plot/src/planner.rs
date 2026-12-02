@@ -21,10 +21,10 @@ use dr_workspace::commands::v3::plot::{Axis, PlotGridInfo};
 use dr_workspace::{Workspace as Library, WsEvent};
 use gpui::{
     AnyElement, AnyWindowHandle, App, AppContext as _, Bounds, Context, DispatchPhase, Entity,
-    FocusHandle, Focusable, InteractiveElement as _, IntoElement, MouseButton, MouseMoveEvent,
-    MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    FocusHandle, Focusable, InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent,
+    MouseMoveEvent, MouseUpEvent, ParentElement as _, Pixels, Point, Render, ScrollHandle,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task, TextRun,
+    Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::model::{
@@ -1758,7 +1758,7 @@ impl PlotPlanner {
             window,
             cx,
         );
-        let to_focus = area.as_ref().map(|a| a.focus_handle(cx));
+        let pressed_area = area.clone();
         let placeholder = (empty && area.is_some()).then(|| {
             div()
                 .absolute()
@@ -1807,7 +1807,8 @@ impl PlotPlanner {
             .when(row_index > 0, |el| el.border_t(px(0.5)))
             .border_color(p.desk.solid())
             .child(
-                slip.group(id)
+                slip.group(id.clone())
+                    .debug_selector(move || id.to_string())
                     .role(gpui::Role::Group)
                     .aria_label(if empty {
                         t(cx, k::EMPTY_CELL)
@@ -1836,13 +1837,19 @@ impl PlotPlanner {
                             }
                         },
                     ))
-                    .when_some(to_focus, |el, handle| {
+                    // A press anywhere on the slip types into it: off the
+                    // text (its padding, the space below the last row) the
+                    // caret lands nearest the point. The field itself takes
+                    // presses on its text and stops the planner taking
+                    // focus back; a press beside it must stop that too.
+                    .when_some(pressed_area, |el, area| {
                         el.on_mouse_down(
                             MouseButton::Left,
-                            cx.listener(move |p, _, window, cx| {
+                            cx.listener(move |p, event: &MouseDownEvent, window, cx| {
                                 p.selected_cell = Some((select_r.clone(), select_c.clone()));
-                                if !handle.is_focused(window) {
-                                    window.focus(&handle, cx);
+                                if !window.default_prevented() {
+                                    area.update(cx, |a, cx| a.press_beside(event, window, cx));
+                                    window.prevent_default();
                                 }
                                 cx.notify();
                             }),

@@ -20,13 +20,19 @@
       "placeholder": "向 Agent 提問…（Enter 傳送，Shift+Enter 換行）",
       "send": "傳送",
       "steer": "補充指示",
-      "stop": "停止"
+      "steerTitle": "目前操作結束後，為進行中的任務補充或修正指令",
+      "stop": "停止",
+      "stopAfterToolTitle": "等目前工具到達安全邊界後停止本回合，並關閉自動接續"
     },
     "config": {
+      "aria": "模型與推理設定",
       "effort": "強度 · {{effort}}",
       "effortLabel": "強度",
       "model": "模型",
-      "modelUnavailable": "目前目錄中沒有選取的模型，請選擇其他模型。"
+      "modelUnavailable": "目前目錄中沒有選取的模型，請選擇其他模型。",
+      "reasoning": "推理",
+      "switchModel": "切換模型",
+      "title": "模型與推理"
     },
     "context": {
       "allocation": {
@@ -1648,10 +1654,6 @@
           "desc": "向左切換開啟的分頁",
           "label": "上一個分頁"
         },
-        "toggleBottomTimeline": {
-          "desc": "顯示或隱藏底部時間線",
-          "label": "切換底部時間線"
-        },
         "toggleImmersiveWriting": {
           "desc": "只留頁面；再按一次或按 Esc 回來",
           "label": "沉浸寫作"
@@ -1800,6 +1802,7 @@
     "project_facts": "作品設定",
     "search_hint": "輸入關鍵字搜尋整個專案",
     "search_placeholder": "搜尋標題、正文、欄位與素材…",
+    "single_column": "收起雙欄",
     "swap_split": "互換左右分欄",
     "templates_plain": "範本",
     "toggle_comment_marks": "顯示批註砂痕",
@@ -2075,12 +2078,12 @@
     "bookView": "整書檢視",
     "changeTemplate": "更換範本",
     "childrenEntries": "下面的條目",
-    "collapseTimeline": "收合故事線時間線",
+    "collapseTimeline": "收合底欄",
     "editTemplate": "編輯範本",
     "entries": "條目",
     "entryUntemplated": "條目",
     "entry_count": "{{count}} 項",
-    "expandTimeline": "展開故事線時間線",
+    "expandTimeline": "展開底欄",
     "external_unread": "外部未讀變更",
     "grid": "網格",
     "hideOutline": "隱藏目錄",
@@ -2100,6 +2103,10 @@
     "settings": "設定",
     "showOutline": "顯示目錄",
     "templates": "範本集合",
+    "toggleBottomPanel": {
+      "desc": "顯示或隱藏底欄",
+      "label": "切換底欄"
+    },
     "trash": "移至最近刪除",
     "turnOffLevelBody_other": "下面的 {{count}} 個條目會移至最近刪除。",
     "turnOffLevelConfirm": "關掉",
@@ -2119,13 +2126,14 @@
   },
   "v3Timeline": {
     "actLevelName": "幕",
+    "addActTrack": "加入幕軌道",
     "addLane": "加入泳道",
     "bindEntry": "掛條目",
     "colorValue": "顏色值",
     "deleteView": "刪除視圖",
     "detachEntry": "解除條目",
     "empty_book_view": "請先在目前檢視中放置條目",
-    "laneActions": "泳道操作",
+    "laneNames": "泳道名",
     "laneTrack": "泳道 {{name}}",
     "locate_current": "定位到目前條目",
     "members": "{{count}} 個成員",
@@ -2146,7 +2154,6 @@
     "ruler": "刻度標尺",
     "section_create": "新建",
     "section_existing": "加入已有條目",
-    "selectLane": "選擇泳道",
     "setActTrack": "設為幕軌道 · {{name}}",
     "unsetActTrack": "取消幕軌道 · {{name}}",
     "view_actions": "檢視操作",

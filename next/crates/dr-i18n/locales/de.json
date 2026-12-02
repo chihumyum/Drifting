@@ -20,13 +20,19 @@
       "placeholder": "Agent fragen… (Enter zum Senden, Shift+Enter für eine neue Zeile)",
       "send": "Senden",
       "steer": "Nachsteuern",
-      "stop": "Stoppen"
+      "steerTitle": "Ergänzt oder korrigiert Anweisungen nach der laufenden Aktion",
+      "stop": "Stoppen",
+      "stopAfterToolTitle": "Stoppt die Runde am sicheren Haltepunkt des Werkzeugs und deaktiviert die automatische Fortsetzung"
     },
     "config": {
+      "aria": "Modell- und Denkeinstellungen",
       "effort": "Aufwand · {{effort}}",
       "effortLabel": "Aufwand",
       "model": "Modell",
-      "modelUnavailable": "Das gewählte Modell fehlt im aktuellen Katalog. Wähle ein anderes."
+      "modelUnavailable": "Das gewählte Modell fehlt im aktuellen Katalog. Wähle ein anderes.",
+      "reasoning": "Schlussfolgern",
+      "switchModel": "Modell wechseln",
+      "title": "Modell und Schlussfolgern"
     },
     "context": {
       "allocation": {
@@ -1656,10 +1662,6 @@
           "desc": "Wechselt durch offene Tabs nach links",
           "label": "Vorheriger Tab"
         },
-        "toggleBottomTimeline": {
-          "desc": "Zeigt oder verbirgt die untere Zeitleiste",
-          "label": "Untere Zeitleiste umschalten"
-        },
         "toggleImmersiveWriting": {
           "desc": "Nur die Seite bleibt; erneut drücken oder Esc, um zurückzukehren",
           "label": "Immersives Schreiben"
@@ -1808,6 +1810,7 @@
     "project_facts": "Projektangaben",
     "search_hint": "Suchbegriff für das gesamte Projekt eingeben",
     "search_placeholder": "Titel, Text, Felder und Dateien durchsuchen…",
+    "single_column": "Zurück zu einer Spalte",
     "swap_split": "Geteilte Bereiche tauschen",
     "templates_plain": "Vorlagen",
     "toggle_comment_marks": "Kommentarmarkierungen anzeigen",
@@ -2083,12 +2086,12 @@
     "bookView": "Buchansicht",
     "changeTemplate": "Vorlage wechseln",
     "childrenEntries": "Einträge darunter",
-    "collapseTimeline": "Handlungsstrang-Zeitleiste einklappen",
+    "collapseTimeline": "Untere Leiste einklappen",
     "editTemplate": "Vorlage bearbeiten",
     "entries": "Einträge",
     "entryUntemplated": "Eintrag",
     "entry_count": "{{count}} Einträge",
-    "expandTimeline": "Handlungsstrang-Zeitleiste aufklappen",
+    "expandTimeline": "Untere Leiste aufklappen",
     "external_unread": "Ungelesene externe Änderungen",
     "grid": "Raster",
     "hideOutline": "Inhaltsverzeichnis ausblenden",
@@ -2108,6 +2111,10 @@
     "settings": "Einstellungen",
     "showOutline": "Inhaltsverzeichnis anzeigen",
     "templates": "Vorlagen",
+    "toggleBottomPanel": {
+      "desc": "Zeigt oder verbirgt die untere Leiste",
+      "label": "Untere Leiste umschalten"
+    },
     "trash": "Zu „Zuletzt gelöscht“ verschieben",
     "turnOffLevelBody_one": "{{count}} untergeordneter Eintrag wird nach „Zuletzt gelöscht“ verschoben.",
     "turnOffLevelBody_other": "{{count}} untergeordnete Einträge werden nach „Zuletzt gelöscht“ verschoben.",
@@ -2128,13 +2135,14 @@
   },
   "v3Timeline": {
     "actLevelName": "Akte",
+    "addActTrack": "Aktspur hinzufügen",
     "addLane": "Spur hinzufügen",
     "bindEntry": "Eintrag verknüpfen",
     "colorValue": "Farbwert",
     "deleteView": "Ansicht löschen",
     "detachEntry": "Eintrag lösen",
     "empty_book_view": "Platziere zuerst mindestens einen Eintrag in dieser Ansicht",
-    "laneActions": "Spuraktionen",
+    "laneNames": "Spurnamen",
     "laneTrack": "Spur {{name}}",
     "locate_current": "Aktuellen Eintrag finden",
     "members": "{{count}} Mitglieder",
@@ -2155,7 +2163,6 @@
     "ruler": "Skalenlineal",
     "section_create": "Erstellen",
     "section_existing": "Vorhandene Einträge hinzufügen",
-    "selectLane": "Spur auswählen",
     "setActTrack": "Als Aktspur verwenden · {{name}}",
     "unsetActTrack": "Als normale Spur verwenden · {{name}}",
     "view_actions": "Ansichtsaktionen",

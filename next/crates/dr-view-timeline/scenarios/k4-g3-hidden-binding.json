@@ -194,10 +194,29 @@
       "save": "environment"
     },
     {
+      "app": "ui.hover",
+      "params": {
+        "label": "${first.title}",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Move down",
+        "role": "MenuItem",
+        "timeout_ms": 6000
+      }
+    },
+    {
       "app": "ui.press",
       "params": {
         "label": "Move down",
-        "role": "Button"
+        "role": "MenuItem"
       }
     },
     {
@@ -210,11 +229,36 @@
       }
     },
     {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      }
+    },
+    {
+      "app": "ui.hover",
+      "params": {
+        "label": "${second.title}",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Remove from view",
+        "role": "MenuItem",
+        "timeout_ms": 6000
+      }
+    },
+    {
       "app": "ui.press",
       "params": {
         "label": "Remove from view",
-        "role": "Button",
-        "nth": 0
+        "role": "MenuItem"
       }
     },
     {
@@ -264,13 +308,14 @@
       "params": {
         "label": "New lane",
         "role": "MenuItem"
-      }
+      },
+      "save": "lane_menu"
     },
     {
       "app": "input.scroll",
       "params": {
-        "x": 1300,
-        "y": 550,
+        "x": "${lane_menu.nodes.0.center.0}",
+        "y": "${lane_menu.nodes.0.center.1}",
         "dy": 380
       }
     },
@@ -293,7 +338,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "${views.0.name}",
+        "label": "View actions",
         "role": "Button"
       }
     },
@@ -338,7 +383,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Synthetic local view",
+        "label": "View actions",
         "role": "Button"
       }
     },
