@@ -8,11 +8,17 @@ agentPanel.composer.answer
 agentPanel.composer.placeholder
 agentPanel.composer.send
 agentPanel.composer.steer
+agentPanel.composer.steerTitle
 agentPanel.composer.stop
+agentPanel.composer.stopAfterToolTitle
+agentPanel.config.aria
 agentPanel.config.effort
 agentPanel.config.effortLabel
 agentPanel.config.model
 agentPanel.config.modelUnavailable
+agentPanel.config.reasoning
+agentPanel.config.switchModel
+agentPanel.config.title
 agentPanel.context.allocation.free
 agentPanel.context.allocation.input
 agentPanel.context.allocation.output

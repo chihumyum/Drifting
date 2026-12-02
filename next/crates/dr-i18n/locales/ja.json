@@ -20,13 +20,19 @@
       "placeholder": "Agentに質問…（Enterで送信、Shift+Enterで改行）",
       "send": "送信",
       "steer": "追加指示",
-      "stop": "停止"
+      "steerTitle": "現在の操作が終わったら、実行中タスクの指示を追加・修正します",
+      "stop": "停止",
+      "stopAfterToolTitle": "現在のツールが安全な区切りに達したら停止し、自動続行も無効にします"
     },
     "config": {
+      "aria": "モデル・推論の設定",
       "effort": "強度・{{effort}}",
       "effortLabel": "強度",
       "model": "モデル",
-      "modelUnavailable": "選択したモデルは現在の一覧にありません。別のモデルを選んでください。"
+      "modelUnavailable": "選択したモデルは現在の一覧にありません。別のモデルを選んでください。",
+      "reasoning": "推論",
+      "switchModel": "モデルを切り替え",
+      "title": "モデルと推論"
     },
     "context": {
       "allocation": {

@@ -51,6 +51,7 @@ use crate::{
     },
 };
 
+mod config;
 mod continuity;
 mod old;
 mod rewind;
@@ -128,6 +129,8 @@ pub struct AgentPanel {
     visible_limit: usize,
     /// Current Fill width when the right sidebar fills the workspace (`None` when narrow).
     fill_width: Option<f32>,
+    /// The composer's 「模型与推理」 menu.
+    config: config::Config,
 }
 
 impl AgentPanel {
@@ -186,14 +189,18 @@ impl AgentPanel {
             renaming: None,
             visible_limit: 40,
             fill_width: None,
+            config: Default::default(),
         };
-        panel._subs.push(
-            cx.subscribe_in(&composer, window, |panel, _, event, _, cx| {
-                if matches!(event, FieldEvent::Submitted(_)) {
-                    panel.send(cx);
-                }
-            }),
-        );
+        panel._subs.push(cx.subscribe_in(
+            &composer,
+            window,
+            |panel, _, event, _, cx| match event {
+                FieldEvent::Submitted(_) => panel.send(cx),
+                // Esc in the composer closes the open 「模型与推理」 menu.
+                FieldEvent::Cancelled => panel.close_config(cx),
+                _ => {}
+            },
+        ));
         panel
             ._subs
             .push(cx.observe(&connections, |_, _, cx| cx.notify()));
@@ -1425,20 +1432,32 @@ impl AgentPanel {
                         Some(d) => format!("{title} · {d}").into(),
                         None => title.into(),
                     };
+                    let label_selector = format!("agent-tool-label-{}", call.id);
                     column = column.child(
                         div()
                             .flex()
                             .flex_col()
+                            .min_w_0()
                             .gap(px(5.))
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
                                     .flex()
                                     .items_center()
+                                    .min_w_0()
                                     .gap(px(6.))
                                     .font_role(Role::Index)
                                     .type_px(theme.scale.caption, theme.scale.line_caption)
                                     .text_color(p.ink(3).solid())
-                                    .child(label),
+                                    // One line that ends in an ellipsis at the
+                                    // panel's edge, as the thinking preview above.
+                                    .child(
+                                        div()
+                                            .debug_selector(move || label_selector)
+                                            .flex_1()
+                                            .min_w_0()
+                                            .truncate()
+                                            .child(label),
+                                    ),
                             )
                             .when(open, |el| {
                                 el.child(
@@ -2242,14 +2261,18 @@ impl AgentPanel {
             .child(div().h_full().flex_1());
         let legend_item = |dot_color: gpui::Hsla, label: SharedString, val: u64| {
             div()
+                .max_w_full()
                 .flex()
                 .items_center()
                 .gap(px(5.0))
                 .font_role(Role::Index)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
-                .child(div().size(px(8.0)).rounded_full().bg(dot_color))
-                .child(format!("{label} {}", format_compact_tokens(val)))
+                .child(div().flex_none().size(px(8.0)).rounded_full().bg(dot_color))
+                .child(div().min_w_0().child(text::wrapped(format!(
+                    "{label} {}",
+                    format_compact_tokens(val)
+                ))))
         };
         let categories: &[(dr_i18n::Key, u64)] = &[
             (k::context::categories::SYSTEM_PROMPT, bd.system_prompt),
@@ -2293,9 +2316,16 @@ impl AgentPanel {
                     .justify_between()
                     .gap(px(8.0))
                     .type_px(s.caption, s.line_caption)
-                    .child(div().text_color(p.ink(2).solid()).child(t(cx, key)))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_color(p.ink(2).solid())
+                            .child(text::wrapped(t(cx, key))),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
                             .font_role(Role::Index)
                             .text_color(p.ink(3).solid())
                             .child(format!("{} ({pct}%)", format_compact_tokens(tokens))),
@@ -2315,25 +2345,34 @@ impl AgentPanel {
                 ],
             )
         };
+        // The body takes the card's width (it was a fixed 420 inside the
+        // 420 card, its 20px padding pushing every row's end out past the
+        // card's edge), and its words wrap there (2026-12-03).
         let body = div()
+            .debug_selector(|| "agent-context-body".into())
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
             .gap(px(12.0))
-            .w(px(420.0))
             .child(
                 div()
                     .flex()
                     .items_baseline()
                     .justify_between()
+                    .gap(px(8.0))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
                             .font_role(Role::Structure)
                             .weight(weight::SEMIBOLD)
                             .text_color(p.ink(1).solid())
-                            .child(summary_text),
+                            .child(text::wrapped(summary_text)),
                     )
                     .child(
                         div()
+                            .flex_none()
                             .font_role(Role::Index)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
@@ -2342,9 +2381,11 @@ impl AgentPanel {
             )
             .child(
                 div()
+                    .debug_selector(|| "agent-context-description".into())
+                    .min_w_0()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(3).solid())
-                    .child(t(cx, k::context::DESCRIPTION)),
+                    .child(text::wrapped(t(cx, k::context::DESCRIPTION))),
             )
             .child(
                 div()
@@ -2421,14 +2462,17 @@ impl AgentPanel {
                     )
                     .child(
                         div()
+                            .min_w_0()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
-                            .child(compaction_text),
+                            .child(text::wrapped(compaction_text)),
                     ),
             );
         let dismiss = cx.entity();
         let close = cx.entity();
         let dialog = Dialog::new("agent-context-modal", t(cx, k::context::TITLE))
+            // 420 inside the card's 20px padding, as the body was meant.
+            .width(460.0)
             .body(body)
             .action(
                 Button::new("agent-context-close", t(cx, dr_i18n::keys::common::CLOSE))
@@ -2473,6 +2517,14 @@ impl Render for AgentPanel {
                     }
                 }
             })
+            // Esc closes the open 「模型与推理」 menu (the composer's own
+            // Esc arrives as its `Cancelled`).
+            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+                if panel.config.open && event.keystroke.key == "escape" {
+                    cx.stop_propagation();
+                    panel.close_config(cx);
+                }
+            }))
             .size_full()
             .flex()
             .flex_col()
@@ -2719,6 +2771,7 @@ impl Render for AgentPanel {
                     .child(
                         div()
                             .id("agent-context-usage")
+                            .debug_selector(|| "agent-context-usage".into())
                             .cursor_pointer()
                             .hover(|st| st.text_color(p.ink(1).solid()))
                             .on_click(cx.listener(|panel, _, _, cx| {
@@ -2729,17 +2782,85 @@ impl Render for AgentPanel {
                     .when_some(session_summary, |el, s| el.child(s)),
             );
         }
+        // Under the composer, one row: the 「模型与推理」 entry at its start,
+        // stop, steer and send at its end (2026-12-03; 0.1's composer bar,
+        // outside the field now).
+        let config_bounds =
+            dr_ui::components::overlay::use_bounds(config::ENTRY_BOUNDS, window, cx);
+        let config_entry = self.config_entry(config_bounds.clone(), window, cx);
+        // No entry (no model to choose any more): no menu either.
+        let config_menu = if config_entry.is_some() {
+            self.config_menu(config_bounds, window, cx)
+        } else {
+            None
+        };
+        let question = active.as_ref().is_some_and(|r| r.question.is_some());
+        let send_label = t(
+            cx,
+            if question {
+                k::composer::ANSWER
+            } else if active.is_some() {
+                k::composer::STEER
+            } else {
+                k::composer::SEND
+            },
+        );
+        // Answering is sending; steering joins the running task (0.1).
+        let send = dr_ui::components::IconButton::new(
+            "agent-send",
+            if active.is_some() && !question {
+                sand::Icon::LiftBent
+            } else {
+                sand::Icon::Lift
+            },
+        )
+        .tone(glass::Tone::Accent)
+        .label(send_label.clone())
+        .tooltip(if active.is_some() && !question {
+            t(cx, k::composer::STEER_TITLE)
+        } else {
+            send_label
+        })
+        .disabled(
+            self.busy
+                || self.book.is_none()
+                || self.controller.is_none()
+                || dr_shell::release::is_releasing(cx),
+        )
+        .on_click(cx.listener(|panel, _, _, cx| panel.send(cx)));
+        let stop = active.is_some().then(|| {
+            dr_ui::components::IconButton::new("agent-stop", sand::Icon::Stop)
+                .label(t(cx, k::composer::STOP))
+                .tooltip(t(cx, k::composer::STOP_AFTER_TOOL_TITLE))
+                .disabled(self.busy)
+                .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx)))
+        });
+        let bar = div()
+            .id("agent-composer-bar")
+            .debug_selector(|| "agent-composer-bar".into())
+            .flex()
+            .flex_row()
+            .items_center()
+            .justify_between()
+            .gap(px(8.))
+            .child(div().flex().items_center().children(config_entry))
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.))
+                    .children(stop)
+                    .child(send),
+            )
+            .children(config_menu);
         footer = footer
-            .child(connection_view::composer_controls(
-                self.connections.clone(),
-                window,
-                cx,
-            ))
             .when(!self.attached.is_empty(), |el| {
                 el.child(self.tray(window, cx))
             })
             .child(
                 div()
+                    .debug_selector(|| "agent-composer-field".into())
                     .key_context("DrAgentComposer")
                     // ⌘V with an image or files on the clipboard attaches
                     // them; anything with text is the field's own paste.
@@ -2750,45 +2871,7 @@ impl Render for AgentPanel {
                     }))
                     .child(self.composer.clone()),
             )
-            .child(
-                div()
-                    .flex()
-                    .justify_end()
-                    .gap(px(6.))
-                    .when(active.is_some(), |el| {
-                        el.child(
-                            Button::new("agent-stop", t(cx, k::composer::STOP))
-                                .text()
-                                .small()
-                                .disabled(self.busy)
-                                .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx))),
-                        )
-                    })
-                    .child(
-                        Button::new(
-                            "agent-send",
-                            t(
-                                cx,
-                                if active.as_ref().is_some_and(|r| r.question.is_some()) {
-                                    k::composer::ANSWER
-                                } else if active.is_some() {
-                                    k::composer::STEER
-                                } else {
-                                    k::composer::SEND
-                                },
-                            ),
-                        )
-                        .primary()
-                        .small()
-                        .disabled(
-                            self.busy
-                                || self.book.is_none()
-                                || self.controller.is_none()
-                                || dr_shell::release::is_releasing(cx),
-                        )
-                        .on_click(cx.listener(|panel, _, _, cx| panel.send(cx))),
-                    ),
-            );
+            .child(bar);
         let scrolled_up = !self.show_list
             && self.continuity.shown.is_none()
             && self.scroll.max_offset().y + self.scroll.offset().y > px(80.);

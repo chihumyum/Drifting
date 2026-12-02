@@ -73,6 +73,7 @@ pub struct MenuItem {
     current: bool,
     disabled: bool,
     trailing: Option<SharedString>,
+    opens: bool,
     on_click: Option<OnClick>,
 }
 
@@ -100,6 +101,7 @@ impl MenuItem {
             current: false,
             disabled: false,
             trailing: None,
+            opens: false,
             on_click: None,
         }
     }
@@ -133,11 +135,22 @@ impl MenuItem {
         self
     }
 
+    /// A row that opens a further list in the same menu (the Agent
+    /// composer's 「切换模型」, 0.1's `agt-menu__caret`): a faint brush fold
+    /// at its end, after the trailing word.
+    pub fn opens(mut self) -> Self {
+        self.opens = true;
+        self
+    }
+
     pub fn on_click(mut self, f: impl Fn(&ClickEvent, &mut Window, &mut App) + 'static) -> Self {
         self.on_click = Some(Rc::new(f));
         self
     }
 }
+
+/// The fold at the end of a row that [`MenuItem::opens`] another list.
+const OPENS_ICON: f32 = 10.0;
 
 pub(crate) fn row_icon(icon: RowIcon, id: &ElementId, ink: Hsla) -> AnyElement {
     match icon {
@@ -220,6 +233,9 @@ impl RenderOnce for MenuItem {
         })
         .when(self.checked, |el| {
             el.child(sand::icon(Icon::Check, m::ICON, ink.solid()))
+        })
+        .when(self.opens, |el| {
+            el.child(sand::icon(Icon::ChevronRight, OPENS_ICON, p.ink(4).solid()))
         })
         .when(interactive, |el| el.cursor_pointer())
         // In the accessibility tree by its words (VoiceOver, and the debug
