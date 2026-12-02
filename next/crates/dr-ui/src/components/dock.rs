@@ -296,7 +296,11 @@ impl RenderOnce for TabDock {
             .items_center()
             .justify_center()
             .gap(px(4.0))
-            .on_hover(move |hovered, _, cx| hover.update(cx, |s, cx| s.hover(*hovered, cx)));
+            .on_hover(move |hovered, _, cx| hover.update(cx, |s, cx| s.hover(*hovered, cx)))
+            // The wheel over the dock is the dock's: its pills scroll (the
+            // inner row's own listener runs first), and nothing under it
+            // does (a page under the dock scrolled with it, 2026-12-03).
+            .on_scroll(|_, _, cx| cx.stop_propagation());
         if !open {
             return root.child(marks_row(
                 &self.id,

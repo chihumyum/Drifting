@@ -6,8 +6,9 @@
 //! - wide enough for two tab rows, a sidebar splits on its own: the current
 //!   tab stays, the other half opens the next tab in order (the last wraps
 //!   to the first);
-//! - clicking a half's selected tab closes that half; the only half's
-//!   selected tab closes the whole sidebar;
+//! - the only half's selected tab closes the whole sidebar; with two
+//!   halves a selected tab does nothing (2026-12-03: 「别用点Tab来收起双栏
+//!   了」), the split toggle by the moons goes back to one;
 //! - going back to one half by hand while two fit is remembered
 //!   (`keep_single`): crossing the width again does not split until the
 //!   author splits by hand; the split comes back on the side last closed.
@@ -154,8 +155,10 @@ impl<T: Copy + PartialEq> Panes<T> {
         }
     }
 
-    /// A tab clicked in `pane`'s row. Returns `false` when it closed the
-    /// last half, so the sidebar closes (the half is kept for reopening).
+    /// A tab clicked in `pane`'s row. Returns `false` when it was the only
+    /// half's selected tab, so the sidebar closes (the half is kept for
+    /// reopening). A split half's selected tab only takes the focus: the
+    /// split toggle closes a half ([`Self::close_pane`]).
     pub fn click(&mut self, pane: PaneId, tab: T) -> bool {
         let Some(at) = self.panes.iter().position(|p| p.id == pane) else {
             return true;
@@ -164,10 +167,7 @@ impl<T: Copy + PartialEq> Panes<T> {
             if self.panes.len() == 1 {
                 return false;
             }
-            self.split_edge = if at == 0 { Edge::Start } else { Edge::End };
-            self.panes.remove(at);
-            self.focused = self.panes[0].id;
-            self.keep_single = true;
+            self.focused = pane;
             return true;
         }
         self.panes[at].tab = tab;
@@ -254,8 +254,8 @@ mod tests {
     fn closing_a_half_by_hand_is_remembered_until_splitting_by_hand() {
         let mut p = Panes::single(T::A);
         p.resize(true, &ORDER);
-        // Clicking the outer half's selected tab closes it.
-        assert!(p.click(PaneId::Primary, T::A));
+        // The split toggle closes the outer half.
+        assert!(p.close_pane(PaneId::Primary));
         assert_eq!(tabs(&p), [T::B]);
         assert!(p.keep_single);
         assert_eq!(p.split_edge, Edge::Start);
@@ -268,6 +268,22 @@ mod tests {
             [T::C, T::B],
             "the new half comes in where one was closed"
         );
+        assert!(!p.keep_single);
+    }
+
+    #[test]
+    fn a_split_halfs_selected_tab_keeps_both_halves() {
+        let mut p = Panes::single(T::A);
+        p.resize(true, &ORDER);
+        assert_eq!(tabs(&p), [T::A, T::B]);
+        // Clicking either half's selected tab closes nothing: it only
+        // takes the focus.
+        assert!(p.click(PaneId::Secondary, T::B));
+        assert_eq!(tabs(&p), [T::A, T::B]);
+        assert_eq!(p.focused, PaneId::Secondary);
+        assert!(p.click(PaneId::Primary, T::A));
+        assert_eq!(tabs(&p), [T::A, T::B]);
+        assert_eq!(p.focused, PaneId::Primary);
         assert!(!p.keep_single);
     }
 

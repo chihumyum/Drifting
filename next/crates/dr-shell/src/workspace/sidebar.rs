@@ -35,13 +35,12 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     tokens::{Rgb, menu as m, motion, radius},
-    transitions::Push,
 };
 use dr_workspace::dto::GroupInfo;
 use gpui::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, InteractiveElement,
     IntoElement, ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, TextRun,
-    Window, div, prelude::FluentBuilder as _, px, relative, uniform_list,
+    Window, div, prelude::FluentBuilder as _, px, uniform_list,
 };
 use serde::{Deserialize, Serialize};
 
@@ -161,10 +160,36 @@ const TAB_PAD: f32 = 10.0;
 /// The width of a tab row: the labels with their padding, 6px at each end,
 /// and the toggle's slot for the half by the window edge.
 fn row_width(labels: &[Key], with_toggle: bool, side: Side, window: &Window, cx: &App) -> f32 {
+    let toggle = match (with_toggle, side) {
+        (false, _) => 0.0,
+        (true, Side::Left) => chrome::CLUSTER_END + TOGGLE_GAP,
+        (true, Side::Right) => RIGHT_TOGGLE_END + TOGGLE_GAP,
+    };
+    tabs_width(labels, window, cx) + 12.0 + toggle
+}
+
+/// How wide the Tabs at the right column's window edge are drawn: the
+/// moons and the split toggle stand left of them (`chrome.rs`).
+pub(super) fn right_edge_tabs_width(ws: &Workspace, window: &Window, cx: &App) -> f32 {
+    let labels: Vec<Key> = match ws.page_panels() {
+        Some(panels) => panels
+            .right
+            .iter()
+            .map(|tab| tab.label)
+            .chain([RightTab::Companion.label()])
+            .collect(),
+        None => RightTab::ORDER.iter().map(|t| t.label()).collect(),
+    };
+    tabs_width(&labels, window, cx)
+}
+
+/// The width of a row of Panel Tabs (`Segmented`): each label with its
+/// padding, rounded up.
+fn tabs_width(labels: &[Key], window: &Window, cx: &App) -> f32 {
     let theme = Theme::of(window, cx);
     let size = px(theme.scale.label);
     let font = Role::Structure.font(weight::REGULAR);
-    let text: f32 = labels
+    labels
         .iter()
         .map(|key| {
             let s = t(cx, *key);
@@ -185,13 +210,7 @@ fn row_width(labels: &[Key], with_toggle: bool, side: Side, window: &Window, cx:
             .ceil()
                 + 2.0 * TAB_PAD
         })
-        .sum();
-    let toggle = match (with_toggle, side) {
-        (false, _) => 0.0,
-        (true, Side::Left) => chrome::CLUSTER_END + TOGGLE_GAP,
-        (true, Side::Right) => RIGHT_TOGGLE_END + TOGGLE_GAP,
-    };
-    text + 12.0 + toggle
+        .sum()
 }
 
 /// The narrowest a sidebar may be: one tab row (`split` false), or the
@@ -202,7 +221,13 @@ pub fn min_width(side: Side, split: bool, window: &Window, cx: &App) -> f32 {
         Side::Right => RightTab::ORDER.iter().map(|t| t.label()).collect(),
     };
     let outer = row_width(&labels, true, side, window, cx);
-    if split { outer * 2.0 + 1.0 } else { outer }
+    match (split, side) {
+        (false, _) => outer,
+        // Split, the right column's outer half also holds the split toggle
+        // left of the moons (`chrome.rs`): each half has room for it.
+        (true, Side::Right) => (outer + chrome::SPLIT_SLOT) * 2.0 + 1.0,
+        (true, Side::Left) => outer * 2.0 + 1.0,
+    }
 }
 
 pub fn on_resize(
@@ -289,13 +314,15 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                     cx.new(|cx| crate::v3::sidebar::Sidebar::new_secondary(host.clone(), cx))
                 })
                 .clone();
-            // Dual-pane Fill rule: when left sidebar is split and enters Fill,
-            // only the inner (middle-adjacent) pane expands while the outer
-            // (window-edge) pane stays intact at its pre-fill width.
+            // A split column's fill (the author, 2026-12-03: 「双栏铺满和收
+            // 起，只有内栏动，外栏不应该动」): the half by the window's edge
+            // keeps its place and width the whole way in and out; only the
+            // half by the paper widens over it.
             primary.update(cx, |panel, cx| {
                 panel.sync(host.clone(), cx);
                 panel.sync_fill(false, &ws.tab_fill_layouts, cx);
-                panel.set_pane_controls(false, true, cx);
+                // The split toggle is by the moons now (`chrome.rs`).
+                panel.set_pane_controls(false, false, cx);
                 if want_keyboard {
                     panel.take_keyboard(window, cx);
                 }
@@ -303,7 +330,7 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             secondary.update(cx, |panel, cx| {
                 panel.sync(host, cx);
                 panel.sync_fill(left_filled, &ws.tab_fill_layouts, cx);
-                panel.set_pane_controls(false, true, cx);
+                panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
                 }
@@ -311,37 +338,19 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                     panel.new_structure_template(window, cx);
                 }
             });
-            let outer_w = (ws.left.width * ws.left.panes.ratio).round().max(180.0);
+            let filling = left_filled || ws.fill_progress(FillPlace::Left) > 0.0;
             let outer_pane = div()
+                .flex_none()
+                .w(px(outer_pane_width(
+                    Side::Left,
+                    ws.left.width,
+                    ws.left.panes.ratio,
+                )))
                 .h_full()
                 .min_w_0()
                 .overflow_hidden()
-                .when(left_filled, |el| el.flex_none().w(px(outer_w)))
-                .when(!left_filled, |el| el.w(relative(ws.left.panes.ratio)))
                 .child(primary);
-            let divider = if left_filled {
-                div()
-                    .flex_none()
-                    .w(px(0.5))
-                    .h_full()
-                    .bg(p.local_hairline())
-                    .into_any_element()
-            } else {
-                div()
-                    .id("left-split-divider")
-                    .flex_none()
-                    .w(px(5.0))
-                    .mx(px(-2.0))
-                    .h_full()
-                    .cursor_col_resize()
-                    .flex()
-                    .justify_center()
-                    .on_drag(SidebarSplitDrag(Side::Left), |_, _, _, cx| {
-                        cx.new(|_| NoPreview)
-                    })
-                    .child(div().w(px(0.5)).h_full().bg(p.local_hairline()))
-                    .into_any_element()
-            };
+            let divider = pane_divider(Side::Left, !filling, p.local_hairline());
             let inner_pane = div()
                 .flex_1()
                 .min_w_0()
@@ -364,11 +373,10 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                         .child(inner_pane),
                 )
         } else {
-            let can_split = !left_filled && ws.left.panes.can_split && ws.left.panes.keep_single;
             primary.update(cx, |panel, cx| {
                 panel.sync(host, cx);
                 panel.sync_fill(left_filled, &ws.tab_fill_layouts, cx);
-                panel.set_pane_controls(can_split, false, cx);
+                panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
                 }
@@ -395,6 +403,7 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         Side::Left,
         inner_w,
         visible,
+        ws.sidebar_room(Side::Left),
         can_resize,
         ws.is_filled(FillPlace::Left),
         ws.left.shown(),
@@ -416,6 +425,7 @@ pub fn right(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace
             Side::Right,
             inner_w,
             visible,
+            ws.sidebar_room(Side::Right),
             can_resize,
             false,
             ws.right.shown(),
@@ -432,6 +442,7 @@ pub fn right(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace
         Side::Right,
         inner_w,
         visible,
+        ws.sidebar_room(Side::Right),
         can_resize,
         ws.is_filled(FillPlace::Right),
         ws.right.shown(),
@@ -493,17 +504,18 @@ fn page_panes(
         .flex_none()
         .h(px(TITLEBAR_HEIGHT))
         .pl(px(6.0))
-        .pr(px(RIGHT_TOGGLE_END + TOGGLE_GAP))
+        .pr(px(chrome::TRAILING_INSET))
         .flex()
         .flex_row()
         .items_center()
         .gap(px(6.0))
+        // At the window's edge, the moons left of them (`chrome.rs`).
+        .child(div().flex_1())
         .child(crate::pages::anchor(
             crate::pages::anchors::AGENT_TAB,
             tabs,
             cx,
-        ))
-        .child(div().flex_1());
+        ));
     let tab_row = chrome::drag_region(tab_row, cx);
     let agent = slugs.get(selected).is_some_and(|s| s.as_ref() == AGENT_TAB);
     let header_h = (theme.scale.row_height * 1.25).max(40.0);
@@ -527,32 +539,21 @@ fn page_panes(
                     .map(|c| div().size_full().child(c.head.clone())),
             )
     });
-    let bodies: Rc<Vec<(SharedString, gpui::AnyView)>> = Rc::new(
+    // The panel changes in place; only the Tab's glass block glides.
+    let shown = slugs.get(selected).cloned().unwrap_or_default();
+    let body = if shown.as_ref() == AGENT_TAB {
+        companion.map_or_else(|| div().into_any_element(), |c| c.body.into_any_element())
+    } else {
         panels
             .right
             .iter()
-            .map(|tab| (tab.slug.clone(), tab.body.clone()))
-            .collect(),
-    );
-    let agent_body = companion.map(|c| c.body);
-    let body = Push::new(
-        "right-page-push",
-        slugs.get(selected).cloned().unwrap_or_default(),
-        selected,
-        move |slug, _, _| {
-            if slug.as_ref() == AGENT_TAB {
-                return match &agent_body {
-                    Some(body) => body.clone().into_any_element(),
-                    None => div().into_any_element(),
-                };
-            }
-            bodies
-                .iter()
-                .find(|(s, _)| s == slug)
-                .map(|(_, body)| body.clone().into_any_element())
-                .unwrap_or_else(|| div().into_any_element())
-        },
-    );
+            .find(|tab| tab.slug == shown)
+            .map_or_else(
+                || div().into_any_element(),
+                |tab| tab.body.clone().into_any_element(),
+            )
+    };
+    let body = still_panel("right-page-panel".into(), body);
     div()
         .size_full()
         .flex()
@@ -570,12 +571,17 @@ fn page_panes(
         )
 }
 
-/// The sidebar content slides with its edge.
+/// A column, lying over the row from the window's edge: as wide as it
+/// shows, its content sliding with its inner edge. In the row it keeps only
+/// its room ([`Workspace::sidebar_room`]); past that it lies over the paper
+/// (a fill, `k4-panel-fill.md`) on the desk's colour, and nothing under it
+/// answers the hand.
 #[allow(clippy::too_many_arguments)]
 fn column(
     side: Side,
     width: f32,
     visible: f32,
+    room: f32,
     can_resize: bool,
     filled: bool,
     shown: f32,
@@ -591,6 +597,7 @@ fn column(
         return div().into_any_element();
     }
     let offset = visible - width;
+    let over = visible > room + 0.5;
     let handle = can_resize.then(|| {
         let id = match (side, filled) {
             (Side::Left, false) => "resize-left",
@@ -620,12 +627,21 @@ fn column(
         }
         h
     });
+    let id = match side {
+        Side::Left => "column-left",
+        Side::Right => "column-right",
+    };
     div()
-        .relative()
-        .flex_none()
-        .h_full()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(side == Side::Left, |el| el.left_0())
+        .when(side == Side::Right, |el| el.right_0())
         .w(px(visible))
         .overflow_hidden()
+        .when(over, |el| el.occlude().bg(p.desk.solid()))
         .when(side == Side::Left, |el| {
             el.border_r(px(0.5)).border_color(p.hairline())
         })
@@ -661,14 +677,13 @@ where
     let p = theme.palette;
     let n = panes.panes.len();
     let mut row = div().flex_1().min_h_0().flex().flex_row();
-    let outer_fixed_w = if n == 2 && filled {
-        match side {
-            Side::Left => (ws.left.width * panes.ratio).round().max(180.0),
-            Side::Right => (ws.right.width * (1.0 - panes.ratio)).round().max(180.0),
-        }
-    } else {
-        0.0
+    let width = match side {
+        Side::Left => ws.left.width,
+        Side::Right => ws.right.width,
     };
+    // The half by the window's edge is as wide in a fill as out of it: only
+    // the half by the paper widens (2026-12-03).
+    let outer_w = outer_pane_width(side, width, panes.ratio);
     for (i, pane) in panes.panes.iter().enumerate() {
         let outer = match side {
             Side::Left => i == 0,
@@ -679,61 +694,61 @@ where
                 Side::Left => i == n - 1,
                 Side::Right => i == 0,
             };
-        let split_button =
-            (!filled && n == 1 && panes.can_split && panes.keep_single).then_some(panes.split_edge);
-        let el = pane_view(
-            ws,
-            side,
-            pane.id,
-            pane.tab,
-            outer,
-            is_filling,
-            split_button,
-            window,
-            cx,
-        );
+        let el = pane_view(ws, side, pane.id, pane.tab, outer, is_filling, window, cx);
         if i == 1 {
-            if filled {
-                row = row.child(div().flex_none().w(px(0.5)).h_full().bg(p.local_hairline()));
-            } else {
-                let id = match side {
-                    Side::Left => "left-panes-divider",
-                    Side::Right => "right-panes-divider",
-                };
-                row = row.child(
-                    div()
-                        .id(id)
-                        .flex_none()
-                        .w(px(5.0))
-                        .mx(px(-2.0))
-                        .h_full()
-                        .cursor_col_resize()
-                        .flex()
-                        .justify_center()
-                        .on_drag(SidebarSplitDrag(side), |_, _, _, cx| cx.new(|_| NoPreview))
-                        .child(div().w(px(0.5)).h_full().bg(p.local_hairline())),
-                );
-            }
+            row = row.child(pane_divider(side, !filled, p.local_hairline()));
         }
-        let cell = if n == 2 && filled && !is_filling {
-            div()
-                .flex_none()
-                .w(px(outer_fixed_w))
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
-        } else if n == 2 && !filled && i == 0 {
-            div()
-                .w(relative(panes.ratio))
-                .min_w_0()
-                .h_full()
-                .overflow_hidden()
+        let cell = if n == 2 && outer {
+            div().flex_none().w(px(outer_w))
         } else {
-            div().flex_1().min_w_0().h_full().overflow_hidden()
+            div().flex_1()
         };
-        row = row.child(cell.child(el));
+        row = row.child(cell.min_w_0().h_full().overflow_hidden().child(el));
     }
     div().size_full().flex().flex_col().child(row)
+}
+
+/// How wide `side`'s half by the window's edge is while it is split.
+pub(super) fn outer_half_width(side: Side, ws: &Workspace) -> f32 {
+    match side {
+        Side::Left => outer_pane_width(side, ws.left.width, ws.left.panes.ratio),
+        Side::Right => outer_pane_width(side, ws.right.width, ws.right.panes.ratio),
+    }
+}
+
+/// How wide the half of a split column by the window's edge is: its share
+/// of the column's open width, the same whether the column fills or not.
+/// The other half takes the rest, past the 1 px the divider takes.
+fn outer_pane_width(side: Side, width: f32, ratio: f32) -> f32 {
+    match side {
+        Side::Left => width * ratio,
+        Side::Right => width * (1.0 - ratio) - 1.0,
+    }
+}
+
+/// The hairline between a split column's halves: it drags their share,
+/// except while the column fills. It takes 1 px of the row either way, so
+/// the halves stay where they are as a fill comes and goes.
+fn pane_divider(side: Side, draggable: bool, hairline: gpui::Hsla) -> AnyElement {
+    let id = match side {
+        Side::Left => "left-split-divider",
+        Side::Right => "right-panes-divider",
+    };
+    div()
+        .id(id)
+        .debug_selector(move || id.to_string())
+        .flex_none()
+        .w(px(5.0))
+        .mx(px(-2.0))
+        .h_full()
+        .flex()
+        .justify_center()
+        .when(draggable, |el| {
+            el.cursor_col_resize()
+                .on_drag(SidebarSplitDrag(side), |_, _, _, cx| cx.new(|_| NoPreview))
+        })
+        .child(div().w(px(0.5)).h_full().bg(hairline))
+        .into_any_element()
 }
 
 /// What a sidebar tab knows about itself.
@@ -748,7 +763,6 @@ pub trait PanelTab: Sized + 'static {
         window: &mut Window,
         cx: &mut Context<Workspace>,
     );
-    fn split(ws: &mut Workspace, cx: &mut Context<Workspace>);
     fn header(
         self,
         ws: &Workspace,
@@ -798,10 +812,6 @@ impl PanelTab for RightTab {
         if filled && !ws.right_can_fill() {
             ws.exit_fill(window, cx);
         }
-        ws.changed(cx);
-    }
-    fn split(ws: &mut Workspace, cx: &mut Context<Workspace>) {
-        ws.right.panes.split(&RightTab::ORDER);
         ws.changed(cx);
     }
     fn header(
@@ -881,7 +891,6 @@ fn pane_view<T>(
     tab: T,
     outer: bool,
     is_filling: bool,
-    split_button: Option<crate::panes::Edge>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement
@@ -896,8 +905,10 @@ where
     let selected = T::ORDER.iter().position(|t| *t == tab).unwrap_or(0);
     let order = T::ORDER;
     let entity = cx.entity();
-    // Panel Tabs: the block rides the panel's push and lands with it; a
-    // click on the current one closes the half.
+    // Panel Tabs: the glass block glides to the chosen word on the push's
+    // curve; the panel under it changes in place (the author, 2026-12-03:
+    // 「只保留Tab的玻璃块移动效果」). The only half's chosen word closes the
+    // column ([`RightTab::click`]).
     let tabs = Segmented::new(ElementId::Name(id("tabs")), labels, selected)
         .motion(motion::PUSH)
         .report_selected()
@@ -907,22 +918,13 @@ where
             let tab = order[i];
             entity.update(cx, |ws, cx| T::click(ws, pane, tab, window, cx));
         });
-    let split = split_button.map(|edge| {
-        let entity = cx.entity();
-        (
-            edge,
-            Button::new(
-                ElementId::Name(id("split")),
-                t(cx, keys::sidebar_layout::SPLIT),
-            )
-            .text()
-            .small()
-            .on_click(move |_, _, cx| entity.update(cx, |ws, cx| T::split(ws, cx))),
-        )
-    });
+    // The right column's outer half keeps its Tabs at the window's edge,
+    // with the moons and the split toggle left of them (`chrome.rs`): they
+    // stay put as the column's inner edge is dragged, and a fill leaves the
+    // pill row the room left of them (2026-12-03).
     let (lead, trail) = match (outer, side) {
         (true, Side::Left) => (chrome::CLUSTER_END + TOGGLE_GAP, 6.0),
-        (true, Side::Right) => (6.0, RIGHT_TOGGLE_END + TOGGLE_GAP),
+        (true, Side::Right) => (6.0, chrome::TRAILING_INSET),
         _ => (6.0, 6.0),
     };
     let mut tab_row = div()
@@ -935,11 +937,6 @@ where
         .flex_row()
         .items_center()
         .gap(px(6.0));
-    let split_at_start = matches!(split, Some((crate::panes::Edge::Start, _)));
-    let mut split = split.map(|(_, b)| b);
-    if split_at_start {
-        tab_row = tab_row.child(split.take().expect("just checked"));
-    }
     // M24's tour rings the left tabs, and the Agent's tab on the right.
     let tabs = if side == Side::Left {
         crate::pages::anchor(crate::pages::anchors::LEFT_PANEL_TAB, tabs, cx)
@@ -954,15 +951,12 @@ where
             None => tabs.into_any_element(),
         }
     };
-    // Smoke #8/#10: when the right panel fills the center column, right-align
-    // its tabs beside the right moon pair instead of running into the left cluster.
-    if side == Side::Right && is_filling {
+    // Smoke #8/#10: the half that fills the middle keeps its tabs at its
+    // right end too, clear of the pill row.
+    if side == Side::Right && (outer || is_filling) {
         tab_row = tab_row.child(div().flex_1()).child(tabs);
     } else {
         tab_row = tab_row.child(tabs).child(div().flex_1());
-    }
-    if let Some(button) = split {
-        tab_row = tab_row.child(button);
     }
     let tab_row = chrome::drag_region(tab_row, cx);
     let header_h = (theme.scale.row_height * 1.25).max(40.0);
@@ -979,21 +973,7 @@ where
             .items_center()
             .child(head)
     });
-    let index = selected;
-    let ws_handle = cx.entity();
-    let body = Push::new(
-        ElementId::Name(id("push")),
-        SharedString::new_static(tab.slug()),
-        index,
-        move |slug, window, cx| {
-            let tab = order
-                .iter()
-                .copied()
-                .find(|t| t.slug() == slug.as_ref())
-                .unwrap_or(order[0]);
-            ws_handle.update(cx, |ws, cx| tab.body(ws, pane, window, cx))
-        },
-    );
+    let body = still_panel(ElementId::Name(id("panel")), tab.body(ws, pane, window, cx));
     let has_header = header.is_some();
     div()
         .size_full()
@@ -1008,6 +988,27 @@ where
                 .when(!has_header, |el| {
                     el.border_t(px(0.5)).border_color(p.local_hairline())
                 })
+                .child(body),
+        )
+        .into_any_element()
+}
+
+/// A right-column panel, laid out where the push used to lay it, changed
+/// in place when its Tab changes.
+fn still_panel(id: ElementId, body: AnyElement) -> AnyElement {
+    let selector = id.to_string();
+    div()
+        .id(id)
+        .relative()
+        .size_full()
+        .overflow_hidden()
+        .child(
+            div()
+                .debug_selector(move || selector)
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
                 .child(body),
         )
         .into_any_element()
@@ -1811,10 +1812,8 @@ fn right_pane_fill_width(ws: &Workspace, pane: PaneId, window: &Window) -> Optio
     (ws.is_filled(FillPlace::Right) && pane == ws.right_fill_pane_id()).then(|| {
         let total = ws.target_fill_width(Side::Right, f32::from(window.viewport_size().width));
         if ws.right.panes.is_split() {
-            let outer = (ws.right.width * (1.0 - ws.right.panes.ratio))
-                .round()
-                .max(180.0);
-            (total - outer).max(240.0)
+            let outer = outer_pane_width(Side::Right, ws.right.width, ws.right.panes.ratio);
+            (total - outer - 1.0).max(240.0)
         } else {
             total
         }
