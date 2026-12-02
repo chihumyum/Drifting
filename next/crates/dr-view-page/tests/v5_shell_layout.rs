@@ -151,6 +151,19 @@ fn open_long_chapter(
     view: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> &'static str {
+    let (target, body) = long_chapter(lib, view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(view, cx, &target, body);
+    body
+}
+
+/// A chapter of the book given a body long enough to scroll: its page, and
+/// its body's debug selector.
+fn long_chapter(
+    lib: &Library,
+    view: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+) -> (Target, &'static str) {
     let (book, entry) = view.read_with(cx, |ws, _| {
         let v3 = ws.book.v3().unwrap();
         let entry = v3
@@ -173,8 +186,17 @@ fn open_long_chapter(
     )
     .expect("module.set_prose");
     let target = Target::from_key(&format!("entry:{entry}/mod-prose")).unwrap();
-    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
-    // Until the page has its body editor, and a few frames since.
+    (target, leak(format!("v3-body-{entry}-mod-prose")))
+}
+
+/// Draws until `target`'s page has its body editor, a few frames since,
+/// and its body is drawn.
+fn settle(
+    view: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    target: &Target,
+    body: &'static str,
+) {
     let owner = view.entity_id();
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -194,9 +216,7 @@ fn open_long_chapter(
     for _ in 0..8 {
         draw(cx);
     }
-    let body = leak(format!("v3-body-{entry}-mod-prose"));
     wait_drawn(cx, body);
-    body
 }
 
 /// A click where `selector` is drawn, as the hand would.
@@ -346,6 +366,38 @@ fn a_side_fill_lies_over_the_paper_and_moves_neither_it_nor_the_pill_row(cx: &mu
     });
     assert_eq!(bounds(cx, body), wide, "filled from shut");
     assert!(view.read_with(cx, |ws, _| ws.left.open));
+}
+
+/// 「完整编辑」 from a left fill (`W12Template` 42甲) opens its page on the
+/// paper beside the fill, which stays filled: the fill narrows to the
+/// paper's left edge, so the page, lying where it was, shows whole. Before,
+/// the fill narrowed to 55% of the window and covered the paper's left.
+#[gpui::test]
+fn a_page_opened_beside_a_left_fill_shows_whole(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.left.width = 300.0;
+    });
+    draw(cx);
+    view.update_in(cx, |ws, window, cx| {
+        assert!(ws.enter_fill(FillPlace::Left, window, cx));
+    });
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update_in(cx, |ws, window, cx| {
+        ws.open_alongside_fill(target.clone(), Open::KEEP, window, cx)
+    });
+    settle(&view, cx, &target, body);
+    let page = bounds(cx, body);
+    let fill = bounds(cx, "column-left");
+    assert_eq!(
+        view.read_with(cx, |ws, _| ws.filled()),
+        Some(FillPlace::Left)
+    );
+    assert!(
+        fill.right() <= page.left(),
+        "the page shows whole beside the fill: {fill:?} {page:?}"
+    );
 }
 
 /// 「……药丸不动。除非药丸能变得更宽」: pills too many for the room over the

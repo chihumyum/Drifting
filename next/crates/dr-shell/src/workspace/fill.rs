@@ -29,6 +29,9 @@ use crate::nav::{Open, Target};
 /// Narrowest width a filled sidebar may be dragged to when exposing paper beside it.
 pub const MIN_FILL_WIDTH: f32 = 480.0;
 
+/// How far a fill narrowed beside a page it opens stays off the paper.
+const PAPER_CLEARANCE: f32 = 12.0;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum FillPlace {
@@ -743,7 +746,10 @@ impl Workspace {
     }
 
     /// Opens `target` on the paper beside a narrowed Left fill (`完整编辑`,
-    /// `W12Template` 42甲) without exiting fill.
+    /// `W12Template` 42甲) without exiting fill. The fill lies over the
+    /// paper, which stays where it was (2026-12-03): it narrows to the
+    /// paper's left edge, so the page opened there shows whole, at most to
+    /// 55% of its room and never under the narrowest fill.
     pub fn open_alongside_fill(
         &mut self,
         target: Target,
@@ -754,7 +760,14 @@ impl Workspace {
         if self.is_filled(FillPlace::Left) {
             let window_w = f32::from(window.viewport_size().width);
             let max_w = self.max_fill_width(Side::Left, window_w);
-            let narrowed = (max_w * 0.55).round().max(MIN_FILL_WIDTH);
+            let room = self.sidebar_room(Side::Left);
+            let column = window_w - room - self.sidebar_room(Side::Right);
+            let page = super::stage::EditorLook::read(cx).page_width;
+            let paper_left = room + ((column - page) / 2.0).max(0.0);
+            let narrowed = (max_w * 0.55)
+                .min(paper_left - PAPER_CLEARANCE)
+                .round()
+                .max(MIN_FILL_WIDTH);
             self.fill.set_custom_width(Some(narrowed));
         }
         self.open_page(target, how, cx);

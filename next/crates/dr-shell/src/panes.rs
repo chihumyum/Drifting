@@ -254,7 +254,7 @@ mod tests {
     fn closing_a_half_by_hand_is_remembered_until_splitting_by_hand() {
         let mut p = Panes::single(T::A);
         p.resize(true, &ORDER);
-        // The split toggle closes the outer half.
+        // A half closed by hand (the split toggle goes back to one).
         assert!(p.close_pane(PaneId::Primary));
         assert_eq!(tabs(&p), [T::B]);
         assert!(p.keep_single);
