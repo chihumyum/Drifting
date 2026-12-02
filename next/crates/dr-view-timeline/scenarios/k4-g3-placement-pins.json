@@ -204,8 +204,8 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "Move up",
-        "role": "Button",
+        "label": "Lane ${second.title}",
+        "role": "Group",
         "count": 1
       }
     },
@@ -235,16 +235,28 @@
       "save": "lane1"
     },
     {
-      "app": "ui.press",
+      "app": "ui.hover",
       "params": {
-        "label": "Place entry",
-        "role": "Button"
+        "label": "${first.title}",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "New entry",
+        "role": "MenuItem",
+        "timeout_ms": 6000
       }
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "${first.title}",
+        "label": "New entry",
         "role": "MenuItem"
       }
     },
@@ -278,7 +290,7 @@
           "${pick.nodes.0.center.1}"
         ],
         "to": [
-          "${lane0.nodes.0.center.0}",
+          700,
           "${lane0.nodes.0.center.1}"
         ],
         "steps": 12
@@ -314,7 +326,7 @@
           "${clip.nodes.0.center.1}"
         ],
         "to": [
-          "${lane1.nodes.0.center.0}",
+          "${clip.nodes.0.center.0}",
           "${lane1.nodes.0.center.1}"
         ],
         "steps": 12
@@ -513,7 +525,7 @@
     {
       "app": "input.click",
       "params": {
-        "x": "${ruler.nodes.0.center.0}",
+        "x": 700,
         "y": "${ruler.nodes.0.center.1}",
         "count": 2
       }

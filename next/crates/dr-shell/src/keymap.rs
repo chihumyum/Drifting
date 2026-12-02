@@ -148,8 +148,10 @@ pub static REGISTRY: &[Shortcut] = &[
         "toggleBottomTimeline",
         "workspace::ToggleBottomTimeline",
         &["secondary-j"],
-        a::toggle_bottom_timeline::LABEL,
-        a::toggle_bottom_timeline::DESC,
+        // The panel is called the bottom panel (底栏), not the 0.1
+        // client's bottom timeline (author, 2026-12-03).
+        keys::v3_shell::toggle_bottom_panel::LABEL,
+        keys::v3_shell::toggle_bottom_panel::DESC,
     ),
     listed(
         "toggleImmersiveWriting",

@@ -212,10 +212,17 @@ fn drag_to_lane(host: &Entity<Host>, drag: EntryDrag, lane: &str, cx: &mut Visua
     });
     frame(cx);
     let source = cx.debug_bounds("g3-test-drag-source").unwrap().center();
-    let target = cx
+    // The middle of the lane in sight: its paper reaches past the panel's
+    // right edge (2026-12-03), further once the scale is pinched out, so
+    // its own centre is off to the right.
+    let track = cx
         .debug_bounds(Box::leak(format!("v3-track-{lane}").into_boxed_str()))
-        .unwrap()
-        .center();
+        .unwrap();
+    let right = cx.update(|w, _| w.viewport_size().width);
+    let target = point(
+        track.center().x.min((track.left() + right) / 2.),
+        track.center().y,
+    );
     cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
         source + point(px(8.), px(0.)),
@@ -1296,12 +1303,15 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     assert!(t.read_with(cx, |t, _| t.lanes().iter().all(|l| !l.act_track)));
     // The bar starts as dense as `W9Bottom` draws it (24 px between two
     // ruler ticks); pinched out to 100 px a tick, an interval and a short
-    // segment are told apart by their widths below.
+    // segment are told apart by their widths below. Pinched at the start of
+    // the scale: the paper reaches past the panel (2026-12-03), so the scale
+    // keeps the pinched point under the hand, and the cards made at the
+    // start of the scale below stay in sight.
     let track = cx
         .debug_bounds(Box::leak(format!("v3-track-{storyline0}").into_boxed_str()))
         .unwrap();
     cx.simulate_event(gpui::PinchEvent {
-        position: point(track.left() + px(120.), track.center().y),
+        position: point(track.left() + px(1.), track.center().y),
         delta: 100. / 24. - 1.,
         modifiers: Modifiers::none(),
         phase: gpui::TouchPhase::Moved,
@@ -1886,8 +1896,8 @@ fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
     let t = host.read_with(cx, |h, _| h.timeline.clone());
 
     // 1. Multiple eligible templates -> clicking `New act track` opens template picker submenu.
-    let lanes_btn = cx.debug_bounds("v3-timeline-lanes").unwrap().center();
-    cx.simulate_click(lanes_btn, Modifiers::none());
+    let act_plus = cx.debug_bounds("v3-add-act-track").unwrap().center();
+    cx.simulate_click(act_plus, Modifiers::none());
     frame(cx);
     let new_act_btn = cx.debug_bounds("v3-lane-new-act-track").unwrap().center();
     cx.simulate_click(new_act_btn, Modifiers::none());
@@ -1953,8 +1963,8 @@ fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
     );
     refresh(&host, &lib, &id, cx);
     frame(cx);
-    let lanes_btn = cx.debug_bounds("v3-timeline-lanes").unwrap().center();
-    cx.simulate_click(lanes_btn, Modifiers::none());
+    let act_plus = cx.debug_bounds("v3-add-act-track").unwrap().center();
+    cx.simulate_click(act_plus, Modifiers::none());
     frame(cx);
     let new_act_btn = cx.debug_bounds("v3-lane-new-act-track").unwrap().center();
     cx.simulate_click(new_act_btn, Modifiers::none());

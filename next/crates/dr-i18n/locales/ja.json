@@ -1648,10 +1648,6 @@
           "desc": "開いているタブを左へ移動します",
           "label": "前のタブ"
         },
-        "toggleBottomTimeline": {
-          "desc": "下部タイムラインを表示・非表示にします",
-          "label": "下部タイムラインを切り替え"
-        },
         "toggleImmersiveWriting": {
           "desc": "ページだけを残します。もう一度押すか Esc で戻ります。",
           "label": "没入執筆"
@@ -2075,12 +2071,12 @@
     "bookView": "ブック表示",
     "changeTemplate": "テンプレートを変更",
     "childrenEntries": "下の項目",
-    "collapseTimeline": "ストーリーラインのタイムラインを折りたたむ",
+    "collapseTimeline": "下部パネルを折りたたむ",
     "editTemplate": "テンプレートを編集",
     "entries": "項目",
     "entryUntemplated": "項目",
     "entry_count": "{{count}} 件",
-    "expandTimeline": "ストーリーラインのタイムラインを展開",
+    "expandTimeline": "下部パネルを展開",
     "external_unread": "未読の外部編集",
     "grid": "グリッド",
     "hideOutline": "目次を非表示",
@@ -2100,6 +2096,10 @@
     "settings": "設定",
     "showOutline": "目次を表示",
     "templates": "テンプレート",
+    "toggleBottomPanel": {
+      "desc": "下部パネルを表示・非表示にします",
+      "label": "下部パネルを切り替え"
+    },
     "trash": "最近削除した項目に移動",
     "turnOffLevelBody_other": "下の {{count}} 件の項目は最近削除した項目に移動します。",
     "turnOffLevelConfirm": "オフにする",
@@ -2119,13 +2119,14 @@
   },
   "v3Timeline": {
     "actLevelName": "幕",
+    "addActTrack": "幕トラックを追加",
     "addLane": "レーンを追加",
     "bindEntry": "項目を関連付け",
     "colorValue": "色の値",
     "deleteView": "ビューを削除",
     "detachEntry": "項目の関連付けを解除",
     "empty_book_view": "先にこのビューへ項目を配置してください",
-    "laneActions": "レーンの操作",
+    "laneNames": "レーン名",
     "laneTrack": "レーン {{name}}",
     "locate_current": "現在の項目へ移動",
     "members": "メンバー {{count}} 件",
@@ -2146,7 +2147,6 @@
     "ruler": "目盛り",
     "section_create": "新規作成",
     "section_existing": "既存の項目を追加",
-    "selectLane": "レーンを選択",
     "setActTrack": "幕トラックにする · {{name}}",
     "unsetActTrack": "通常のレーンに戻す · {{name}}",
     "view_actions": "ビュー操作",

@@ -157,9 +157,9 @@ fn leak(s: String) -> &'static str {
 }
 
 /// `W9Bottom`: the bar spreads a tick of the ruler over 24 px and a lane
-/// over 36, the filled panel over 100 and 76; each is pinched on its own
-/// and keeps its own. The lane-name column is 96 wide in the bar, 140
-/// filled.
+/// over [`model::ROW`] (48 since 2026-12-03, `W9Bottom` drew 36), the
+/// filled panel over 100 and 76; each is pinched on its own and keeps its
+/// own. The lane-name column is 96 wide in the bar, 140 filled.
 #[gpui::test]
 fn the_bar_and_the_fill_each_keep_their_scale_and_name_column(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -174,7 +174,7 @@ fn the_bar_and_the_fill_each_keep_their_scale_and_name_column(cx: &mut TestAppCo
         (f32::from(rail.size.width), f32::from(track.size.height))
     };
     assert_eq!(t.read_with(cx, |t, _| t.scale()), model::BAR);
-    assert_eq!(drawn(cx), (96.0, 36.0));
+    assert_eq!(drawn(cx), (96.0, model::ROW));
 
     // Pinched in the bar: only the bar's scale moves.
     let at = on_track(cx, track);
@@ -212,7 +212,7 @@ fn the_bar_and_the_fill_each_keep_their_scale_and_name_column(cx: &mut TestAppCo
         },
         "the bar kept its own"
     );
-    assert_eq!(drawn(cx), (96.0, 36.0));
+    assert_eq!(drawn(cx), (96.0, model::ROW));
     fill(&ws, true, cx);
     assert_eq!(
         t.read_with(cx, |t, _| t.scale()),

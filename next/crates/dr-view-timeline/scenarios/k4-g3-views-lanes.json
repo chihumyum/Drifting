@@ -102,20 +102,22 @@
       "params": {
         "label": "Add lane",
         "role": "Button"
-      }
+      },
+      "note": "The lanes' plus: under the last lane (an empty view has only the pluses), 2026-12-03."
     },
     {
       "app": "ui.find",
       "params": {
         "label": "New lane",
         "role": "MenuItem"
-      }
+      },
+      "save": "lane_menu"
     },
     {
       "app": "input.scroll",
       "params": {
-        "x": 1300,
-        "y": 550,
+        "x": "${lane_menu.nodes.0.center.0}",
+        "y": "${lane_menu.nodes.0.center.1}",
         "dy": 380
       }
     },
@@ -168,13 +170,14 @@
       "params": {
         "label": "New lane",
         "role": "MenuItem"
-      }
+      },
+      "save": "lane_menu2"
     },
     {
       "app": "input.scroll",
       "params": {
-        "x": 1300,
-        "y": 550,
+        "x": "${lane_menu2.nodes.0.center.0}",
+        "y": "${lane_menu2.nodes.0.center.1}",
         "dy": 380
       }
     },
@@ -186,18 +189,29 @@
       }
     },
     {
+      "app": "ui.hover",
+      "params": {
+        "label": "${second.title}",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
+      }
+    },
+    {
       "app": "ui.find",
       "params": {
         "label": "Move up",
-        "role": "Button",
-        "count": 1
+        "role": "MenuItem",
+        "timeout_ms": 6000
       }
     },
     {
       "app": "ui.press",
       "params": {
         "label": "Move up",
-        "role": "Button"
+        "role": "MenuItem"
       }
     },
     {
@@ -229,7 +243,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Synthetic G3 view",
+        "label": "View actions",
         "role": "Button"
       }
     },
@@ -261,18 +275,51 @@
       }
     },
     {
-      "app": "ui.press",
+      "app": "input.move",
       "params": {
-        "label": "Remove from view",
-        "role": "Button",
-        "nth": 0
+        "x": 640,
+        "y": 20
+      }
+    },
+    {
+      "app": "ui.hover",
+      "params": {
+        "label": "${second.title}",
+        "role": "Group",
+        "within": {
+          "label": "Lane names",
+          "role": "Group"
+        }
       }
     },
     {
       "app": "ui.find",
       "params": {
         "label": "Remove from view",
-        "role": "Button",
+        "role": "MenuItem",
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Remove from view",
+        "role": "MenuItem"
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane ${second.title}",
+        "role": "Group",
+        "absent": true
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane ${entries.[template=tpl-storyline].title}",
+        "role": "Group",
         "count": 1
       },
       "note": "G3 泳道加进、排序、拿出；写入与读回由契约核对，窗口确认最终只有一条泳道。"
@@ -293,7 +340,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Synthetic G3 renamed",
+        "label": "View actions",
         "role": "Button"
       }
     },

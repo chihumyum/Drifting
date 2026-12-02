@@ -1641,10 +1641,6 @@
           "desc": "在已打开的标签页间向左切换",
           "label": "切换到上一个标签页"
         },
-        "toggleBottomTimeline": {
-          "desc": "切换底部时间轴的显示与隐藏",
-          "label": "展开 / 收起底部时间轴"
-        },
         "toggleImmersiveWriting": {
           "desc": "只留稿纸；再按一次或按 Esc 回来",
           "label": "沉浸写作"
@@ -2068,12 +2064,12 @@
     "bookView": "整书视图",
     "changeTemplate": "换模板",
     "childrenEntries": "下面的条目",
-    "collapseTimeline": "收起故事线时间线",
+    "collapseTimeline": "收起底栏",
     "editTemplate": "编辑模板",
     "entries": "条目",
     "entryUntemplated": "条目",
     "entry_count": "{{count}} 条",
-    "expandTimeline": "展开故事线时间线",
+    "expandTimeline": "展开底栏",
     "external_unread": "外部未读改动",
     "grid": "网格",
     "hideOutline": "隐藏目录",
@@ -2093,6 +2089,10 @@
     "settings": "设置",
     "showOutline": "显示目录",
     "templates": "模板集合",
+    "toggleBottomPanel": {
+      "desc": "切换底栏的显示与隐藏",
+      "label": "展开 / 收起底栏"
+    },
     "trash": "放进最近删除",
     "turnOffLevelBody_other": "下面的 {{count}} 个条目会放进最近删除。",
     "turnOffLevelConfirm": "关掉",
@@ -2112,13 +2112,14 @@
   },
   "v3Timeline": {
     "actLevelName": "幕",
+    "addActTrack": "添加幕轨道",
     "addLane": "添加泳道",
     "bindEntry": "挂条目",
     "colorValue": "颜色值",
     "deleteView": "删除视图",
     "detachEntry": "解除条目",
     "empty_book_view": "请先在当前视图中放置条目",
-    "laneActions": "泳道操作",
+    "laneNames": "泳道名",
     "laneTrack": "泳道 {{name}}",
     "locate_current": "定位到当前条目",
     "members": "{{count}} 个成员",
@@ -2139,7 +2140,6 @@
     "ruler": "刻度标尺",
     "section_create": "新建",
     "section_existing": "加入已有条目",
-    "selectLane": "选择泳道",
     "setActTrack": "设为幕轨道 · {{name}}",
     "unsetActTrack": "取消幕轨道 · {{name}}",
     "view_actions": "视图操作",
