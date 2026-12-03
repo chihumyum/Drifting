@@ -559,7 +559,7 @@ fn paper(
             .overflow_hidden()
             .bg(p.page.solid())
             .rounded(px(surface::PAGE_RADIUS))
-            .shadow(dr_ui::components::paper::sheet_shadow(&p))
+            .shadow(dr_ui::components::paper::sheet_shadow(p))
     };
     // While the sea ebbs (M24) the desk leaves its colour to it.
     let ebbing = ws.read(cx).ebbing();

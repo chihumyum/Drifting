@@ -89,7 +89,7 @@ pub fn sheet(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) -
             .min_w_0()
             .bg(p.page.solid())
             .rounded(px(surface::PAGE_RADIUS))
-            .shadow(sheet_shadow(&p))
+            .shadow(sheet_shadow(p))
             .pt(px(SHEET_PAD_TOP))
             .pb(px(SHEET_PAD_BOTTOM))
             .px(px(SHEET_PAD_X))
@@ -104,7 +104,7 @@ pub fn slip(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) ->
     let p = theme.palette;
     glass::surface(
         Ground::flat(p.paper),
-        slip_box(id, &p)
+        slip_box(id, p)
             .px(px(SLIP_PAD_X))
             .py(px(SLIP_PAD_Y))
             .child(child),

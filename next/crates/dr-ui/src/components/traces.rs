@@ -65,6 +65,13 @@ const MOUNT_STRENGTH: f32 = 0.55;
 /// The dry stroke under a picked entry's title, and its strength.
 const TRACE_UL_STRENGTH: f32 = 0.7;
 
+/// What [`Choices`] calls with the word pressed (`None`: the circled one,
+/// cleared).
+type OnPick = Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>;
+
+/// What [`Ticks`] calls with the word pressed and whether it is ticked now.
+type OnToggle = Rc<dyn Fn(usize, bool, &mut Window, &mut App)>;
+
 /// A glass box whose ring shows only under the pointer.
 fn pressable(
     id: impl Into<ElementId>,
@@ -93,7 +100,7 @@ fn mask_layer(mask: SandMask, color: Rgb, strength: f32) -> impl IntoElement {
         |_, _, _| (),
         move |bounds, _, window, cx| {
             let p = Theme::of(window, cx).palette;
-            let tint = sand::sand_color(&p, color).alpha(strength);
+            let tint = sand::sand_color(p, color).alpha(strength);
             sand::paint_mask(mask, bounds, tint, window, cx);
         },
     )
@@ -109,7 +116,7 @@ fn icon_layer(icon: Icon, color: Rgb, strength: f32) -> impl IntoElement {
         |_, _, _| (),
         move |bounds, _, window, cx| {
             let p = Theme::of(window, cx).palette;
-            let tint = sand::sand_color(&p, color).alpha(strength);
+            let tint = sand::sand_color(p, color).alpha(strength);
             let _ = window.paint_svg(
                 bounds,
                 icon.shared_path(),
@@ -234,7 +241,7 @@ pub struct Choices {
     chosen: Option<usize>,
     name: SharedString,
     disabled: bool,
-    on_pick: Option<Rc<dyn Fn(Option<usize>, &mut Window, &mut App)>>,
+    on_pick: Option<OnPick>,
 }
 
 impl Choices {
@@ -339,7 +346,7 @@ pub struct Ticks {
     id: ElementId,
     options: Vec<(SharedString, bool)>,
     disabled: bool,
-    on_toggle: Option<Rc<dyn Fn(usize, bool, &mut Window, &mut App)>>,
+    on_toggle: Option<OnToggle>,
 }
 
 impl Ticks {
