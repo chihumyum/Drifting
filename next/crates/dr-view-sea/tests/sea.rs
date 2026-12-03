@@ -1,7 +1,8 @@
 //! The sea on GPUI's test platform: holds turn it on and let it ebb, a
 //! press drops a ring that stirs the characters, a wait raises 「Loading」
 //! only past the loading delay while a first run raises the name at once,
-//! glass on the sea is read; and the first run's stages.
+//! glass on the sea is read; and the first run's stages, its Markdown
+//! folder step turned off in a real workspace included.
 
 use std::{
     cell::Cell,
@@ -361,4 +362,91 @@ async fn a_new_library_writes_both_v3_samples_once_and_marks_them_landing(cx: &m
             assert!(on.waiting && on.landing, "{book}: {on:?}");
         }
     });
+}
+
+struct Blank;
+
+impl Render for Blank {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// Where the button `id` is drawn now, if it is.
+fn button(id: &'static str, cx: &mut VisualTestContext) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.debug_bounds(id)
+}
+
+/// The author's smoke test (2026-12-03): on the first run, 关闭 on the
+/// Markdown folder step and 关闭 again in its question turned the folders
+/// off but left the card where it was. The question's button answers inside
+/// its own click, while the window is still in use, so the step's 「go on」
+/// could not reach the window. Now the card goes on, the folders stay off,
+/// and a later launch does not ask again.
+#[gpui::test]
+fn turning_the_markdown_folders_off_on_the_first_run_goes_on_and_stays_off(
+    cx: &mut TestAppContext,
+) {
+    use dr_shell::{
+        Settings, Workspace, mirror,
+        pages::{self, ShelfPage},
+        settings::registry,
+    };
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(registry::UI_LOCALE, "zh-CN".into(), None).ok();
+        // The card at once, without the name standing first.
+        file.set(registry::REDUCE_MOTION, true.into(), None).ok();
+        dr_shell::init(info(), Services::default(), file, cx);
+        dr_view_sea::shell::init(cx);
+        mirror::init(cx);
+        first_run::add_folder_step(cx);
+        pages::set_shelf(cx, |_, _, cx| ShelfPage {
+            view: cx.new(|_| Blank).into(),
+            bell: None,
+        });
+    });
+    let (ws, cx) = cx.add_window_view(Workspace::new);
+    assert!(ws.read_with(cx, |ws, _| ws.sea.first_run_shows()));
+    let off = button("folder-off", cx).expect("the folder step is on the card");
+    assert!(button("folder-continue", cx).is_none(), "no folder chosen");
+
+    // 关闭 asks first, as the window's dialog.
+    cx.simulate_click(off.center(), gpui::Modifiers::none());
+    let confirm = button("markdown-off-confirm", cx).expect("the question is asked");
+    cx.simulate_click(confirm.center(), gpui::Modifiers::none());
+    assert!(
+        button("markdown-off-confirm", cx).is_none(),
+        "the question closed"
+    );
+    assert!(!cx.update(|_, cx| mirror::is_on(cx)), "the folders are off");
+    assert_eq!(
+        cx.update(|_, cx| Settings::device_memory(cx, mirror::OFF_KEY)),
+        Some(serde_json::json!(true))
+    );
+
+    // The card goes on: no step is left, so it leaves for the shelf.
+    assert!(
+        cx.update(|_, cx| first_run::arriving(cx)),
+        "the step went on and the card is leaving"
+    );
+    cx.executor()
+        .advance_clock(first_run::LEAVE + Duration::from_millis(10));
+    cx.run_until_parked();
+    assert!(ws.read_with(cx, |ws, _| !ws.sea.first_run_shows()));
+
+    // The next launch on this device: no first run, and the step would not
+    // be asked again either.
+    let (again, cx) = cx.add_window_view(Workspace::new);
+    assert!(again.read_with(cx, |ws, _| !ws.sea.first_run_shows()));
+    let run = cx.update(|window, cx| cx.new(|cx| FirstRun::new(window, cx, |_, _| {})));
+    cx.update(|window, cx| run.update(cx, |r, cx| r.show_card(window, cx)));
+    assert_eq!(
+        run.read_with(cx, |r, _| r.stage()),
+        Stage::Leaving,
+        "no step is left to ask"
+    );
 }

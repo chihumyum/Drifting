@@ -1,6 +1,8 @@
 //! The plot planner: one chapter's (or idea's) grid under the paper.
 
+use std::cell::Cell;
 use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::rc::Rc;
 use std::time::Duration;
 
 use dr_i18n::keys;
@@ -173,6 +175,19 @@ struct Drag {
     start: CellSize,
 }
 
+/// A 「适应」 and what it replaced. While the grid still shows what it made
+/// (its size, scrolled where it stood once that size was laid out), the
+/// next 「适应」 puts back what was before.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Fitted {
+    before: CellSize,
+    before_scroll: Point<Pixels>,
+    size: CellSize,
+    /// Read after the scroller's next prepaint, which keeps the offset
+    /// inside the fitted table.
+    scroll: Option<Point<Pixels>>,
+}
+
 pub struct PlotPlanner {
     module: String,
     host: PlannerHost,
@@ -209,6 +224,9 @@ pub struct PlotPlanner {
     ratio_failed: bool,
     body: Entity<Option<Bounds<Pixels>>>,
     scroll: ScrollHandle,
+    /// The last 「适应」, while the next one goes back ([`Fitted`]); the body
+    /// reads where the fitted grid stands once it is laid out.
+    fitted: Rc<Cell<Option<Fitted>>>,
     /// A line added at an end: scroll it into view on the next frames.
     reveal: Option<(Axis, u8)>,
     /// The ids `plot_grid.create` gave the unstored grid's `~` lines: the
@@ -358,6 +376,7 @@ impl PlotPlanner {
             ratio_failed: false,
             body,
             scroll: ScrollHandle::new(),
+            fitted: Rc::default(),
             reveal: None,
             aliases: BTreeMap::new(),
             window: window.window_handle(),
@@ -1199,9 +1218,19 @@ impl PlotPlanner {
     }
 
     /// 适应: the cells sized so the table fills the panel (keeping a
-    /// hand-set shape), stored.
+    /// hand-set shape), stored. Pressed again before the author sized the
+    /// cells or scrolled the grid, it puts back the size and the scroll it
+    /// replaced (stored too); after that, it fits afresh.
     pub fn fit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.accepts(cx) {
+            return;
+        }
+        if let Some(back) = self.fitted.take()
+            && self.still_fitted(&back)
+        {
+            self.set_size(back.before, false, window, cx);
+            self.scroll.set_offset(back.before_scroll);
+            cx.notify();
             return;
         }
         let Some(bounds) = *self.body.read(cx) else {
@@ -1216,7 +1245,32 @@ impl PlotPlanner {
             head,
             self.ratio,
         );
+        let (before, before_scroll) = (self.grid.size, self.scroll.offset());
         self.set_size(size, false, window, cx);
+        self.fitted.set(Some(Fitted {
+            before,
+            before_scroll,
+            size: self.grid.size,
+            scroll: None,
+        }));
+    }
+
+    /// Whether the grid still shows what `fitted` made: its size, and the
+    /// scroll it stood at once laid out (not read yet: not moved).
+    fn still_fitted(&self, fitted: &Fitted) -> bool {
+        self.live.is_none()
+            && self.grid.size == fitted.size
+            && fitted.scroll.is_none_or(|at| at == self.scroll.offset())
+    }
+
+    /// Whether 「适应」 now goes back to what the last one replaced.
+    pub fn fit_goes_back(&self) -> bool {
+        self.fitted.get().is_some_and(|f| self.still_fitted(&f))
+    }
+
+    /// Where the grid is scrolled to (negative: moved up and left).
+    pub fn scroll_offset(&self) -> Point<Pixels> {
+        self.scroll.offset()
     }
 
     /// Stores a cell size (within F3's bounds); `by_hand` also fixes the
@@ -1233,6 +1287,8 @@ impl PlotPlanner {
         }
         let size = clamp_size(size);
         if by_hand {
+            // Sized by hand: the next 「适应」 fits afresh.
+            self.fitted.set(None);
             let ratio = size.w / size.h;
             if self.ratio != Some(ratio) {
                 self.ratio = Some(ratio);
@@ -1575,6 +1631,24 @@ impl PlotPlanner {
                 .text_color(p.muted().solid())
                 .child(format!("{} × {}", live.w, live.h))
         });
+        // After the scroller's prepaint has kept its offset inside the
+        // table: where a fitted grid stands once laid out.
+        let (fitted, scroll) = (self.fitted.clone(), self.scroll.clone());
+        let fitted_at = canvas(
+            move |_, _, _| {
+                if let Some(f) = fitted.get()
+                    && f.scroll.is_none()
+                {
+                    fitted.set(Some(Fitted {
+                        scroll: Some(scroll.offset()),
+                        ..f
+                    }));
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .size_0();
         div()
             .id("plot-body")
             .group("plot-body")
@@ -1586,6 +1660,7 @@ impl PlotPlanner {
             .child(
                 div()
                     .id("plot-scroll")
+                    .debug_selector(|| "plot-scroll".into())
                     .absolute()
                     .top_0()
                     .left_0()
@@ -1594,6 +1669,7 @@ impl PlotPlanner {
                     .track_scroll(&self.scroll)
                     .child(table),
             )
+            .child(fitted_at)
             .children(badge)
     }
 
