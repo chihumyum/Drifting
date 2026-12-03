@@ -16,7 +16,7 @@ use dr_ui::{
     fonts::Role,
     glass::{self, Ground},
     style::DrStyled,
-    tokens::{Palette, radius},
+    tokens::{Palette, radius, surface},
 };
 use gpui::{
     AnyElement, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -91,22 +91,24 @@ pub fn module(
 }
 
 /// A slip: the paper colour flat on the desk, a hairline round it. Glass
-/// inside it (fields, buttons) lies on the paper.
+/// inside it (fields, buttons) lies on the paper. The same paper as the
+/// entry page's slips (`dr_ui::components::paper`).
 pub fn slip(body: impl IntoElement, p: &Palette) -> impl IntoElement {
+    use dr_ui::components::paper;
     glass::surface(
         Ground::flat(p.paper),
         div()
             .w_full()
             .min_w_0()
-            .rounded(px(radius::SM))
+            .rounded(px(surface::PAGE_RADIUS))
             .bg(p.paper.solid())
-            .border(px(0.5))
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
-            .px(px(18.0))
-            .py(px(16.0))
+            .px(px(paper::SLIP_PAD_X))
+            .py(px(paper::SLIP_PAD_Y))
             .flex()
             .flex_col()
-            .gap(px(12.0))
+            .gap(px(paper::SLIP_GAP))
             .child(body),
     )
 }
