@@ -423,8 +423,21 @@ pub struct BookLayout {
     /// The Bottom Panel: which pane, its height.
     #[serde(default)]
     pub bottom: BottomLayout,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    /// How each left Tab fills (`crate::v3::tab_fill`). A list or grid kept
+    /// here before 2026-12-04 reads as never chosen.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::v3::tab_fill::lenient_choices"
+    )]
     pub tab_fill_layouts: BTreeMap<String, crate::v3::tab_fill::FillLayout>,
+    /// How each left Tab shows its entries while the column is not filled.
+    #[serde(
+        default,
+        skip_serializing_if = "BTreeMap::is_empty",
+        deserialize_with = "crate::v3::tab_fill::lenient_choices"
+    )]
+    pub tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
 }
 
 /// Where [`Workspace::book_memory`] lives: F2's `local_state` (scope
@@ -569,6 +582,7 @@ pub struct Workspace {
     /// A module of an entry page filling the middle column (CM2).
     module_fill: Option<fill::ModuleFill>,
     tab_fill_layouts: BTreeMap<String, crate::v3::tab_fill::FillLayout>,
+    tab_unfilled_layouts: BTreeMap<String, crate::v3::tab_fill::UnfilledLayout>,
     want_template_structure: bool,
     /// 「新建模板」 while the left column fills and its sidebar is not made
     /// yet: the structure opens a new template in its floating panel.
@@ -760,6 +774,7 @@ impl Workspace {
             fill: Default::default(),
             module_fill: None,
             tab_fill_layouts: BTreeMap::new(),
+            tab_unfilled_layouts: BTreeMap::new(),
             want_template_structure: false,
             want_new_template: false,
             created_templates: BTreeMap::new(),
@@ -843,6 +858,10 @@ impl Workspace {
         self.tab_fill_layouts = saved
             .as_ref()
             .map(|layout| layout.tab_fill_layouts.clone())
+            .unwrap_or_default();
+        self.tab_unfilled_layouts = saved
+            .as_ref()
+            .map(|layout| layout.tab_unfilled_layouts.clone())
             .unwrap_or_default();
         self.bottom.layout = saved.map(|l| l.bottom).unwrap_or_default();
         self.bottom.forget();
@@ -1463,6 +1482,7 @@ impl Workspace {
         self.created_templates.clear();
         self.hovered_moon = None;
         self.tab_fill_layouts.clear();
+        self.tab_unfilled_layouts.clear();
         self.want_template_structure = false;
         self.bottom.forget();
         self.modules.clear();
@@ -1598,6 +1618,7 @@ impl Workspace {
             book_positions: self.book_positions.clone(),
             bottom: self.bottom.layout.clone(),
             tab_fill_layouts: self.tab_fill_layouts.clone(),
+            tab_unfilled_layouts: self.tab_unfilled_layouts.clone(),
         }
     }
 

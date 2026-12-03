@@ -88,7 +88,7 @@ fn open<'a>(
             cx,
         );
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
-        for display in ["list", "board", "grid", "island"] {
+        for display in ["list", "board", "grid", "island", "compact", "tiles"] {
             v3::add_level_display(cx, display, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
         }
         v3::add_level_settings(cx, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
@@ -1303,7 +1303,7 @@ fn a_left_tab_switch_changes_the_panel_in_place(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|_, cx| {
-        for display in ["list", "board", "grid", "island"] {
+        for display in ["list", "board", "grid", "island", "compact", "tiles"] {
             v3::add_level_display(cx, display, |host, _, cx| {
                 let selector = probe_of(&host.level);
                 Rendered::new(cx.new(move |_| PanelProbe(selector)))

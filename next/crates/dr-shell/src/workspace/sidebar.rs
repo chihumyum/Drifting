@@ -320,7 +320,7 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             // half by the paper widens over it.
             primary.update(cx, |panel, cx| {
                 panel.sync(host.clone(), cx);
-                panel.sync_fill(false, &ws.tab_fill_layouts, cx);
+                panel.sync_fill(false, &ws.tab_fill_layouts, &ws.tab_unfilled_layouts, cx);
                 // The split toggle is by the moons now (`chrome.rs`).
                 panel.set_pane_controls(false, false, cx);
                 if want_keyboard {
@@ -329,7 +329,12 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             });
             secondary.update(cx, |panel, cx| {
                 panel.sync(host, cx);
-                panel.sync_fill(left_filled, &ws.tab_fill_layouts, cx);
+                panel.sync_fill(
+                    left_filled,
+                    &ws.tab_fill_layouts,
+                    &ws.tab_unfilled_layouts,
+                    cx,
+                );
                 panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
@@ -375,7 +380,12 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         } else {
             primary.update(cx, |panel, cx| {
                 panel.sync(host, cx);
-                panel.sync_fill(left_filled, &ws.tab_fill_layouts, cx);
+                panel.sync_fill(
+                    left_filled,
+                    &ws.tab_fill_layouts,
+                    &ws.tab_unfilled_layouts,
+                    cx,
+                );
                 panel.set_pane_controls(false, false, cx);
                 if want_struct {
                     panel.enter_structure(window, cx);
