@@ -12,7 +12,10 @@
 //!   is, and a screen past the last card;
 //! - a card dragged in its lanes shows only its own slab moving in them; the
 //!   ghost under the hand shows only once it leaves the timeline;
-//! - the panel is called the bottom panel, not the storyline timeline.
+//! - the panel is called the bottom panel, not the storyline timeline;
+//! - something the lanes take, dragged near their bottom, scrolls them down
+//!   (near their top, up), in the bar and filled (the author's answer to
+//!   that round's open question, the same day).
 
 use std::{
     rc::Rc,
@@ -25,6 +28,7 @@ use dr_shell::{
     book::Book,
     pages::{BottomHost, PageViewHost},
     v3::EntryDrag,
+    workspace::FillPlace,
 };
 use dr_view_timeline::v3::{Timeline, model};
 use dr_workspace::{Actor, Workspace as Library};
@@ -696,4 +700,238 @@ fn the_bottom_panel_is_not_called_the_storyline_timeline() {
         serde_json::from_str(&std::fs::read_to_string(own.join("zh-CN.json")).unwrap()).unwrap();
     assert_eq!(zh["v3Shell"]["collapseTimeline"], "收起底栏");
     assert_eq!(zh["v3Shell"]["expandTimeline"], "展开底栏");
+}
+
+/// Adds `lanes` to [`VIEW`], in order.
+fn add_lanes(lib: &Library, id: &str, lanes: &[String]) {
+    for lane in lanes {
+        call(
+            lib,
+            "timeline_view.add_lane",
+            json!({"book": id, "view": VIEW, "lane": lane}),
+        );
+    }
+}
+
+/// The lanes' window on screen: under the ruler, down to the panel's
+/// bottom (the name column is as tall as the panel's body).
+fn lanes_window(cx: &mut VisualTestContext) -> (Pixels, Pixels) {
+    let rail = bounds(cx, "v3-lane-rail");
+    (rail.origin.y + px(model::RULER), rail.bottom())
+}
+
+/// Where the lane `lane` stands now: its track's top and its name's.
+fn lane_tops(cx: &mut VisualTestContext, lane: &str) -> (Pixels, Pixels) {
+    (
+        bounds(cx, leak(format!("v3-track-{lane}"))).origin.y,
+        bounds(cx, leak(format!("v3-lane-row-{lane}"))).origin.y,
+    )
+}
+
+/// The lane's name moved as far as its track (`lane_tops` before, after).
+fn went_together(from: (Pixels, Pixels), to: (Pixels, Pixels)) {
+    let (track, name) = (from.0 - to.0, from.1 - to.1);
+    assert!(
+        (track - name).abs() < px(0.5),
+        "the track went {track:?}, the name {name:?}"
+    );
+}
+
+/// The drag moves to `to`, `times` times over (each move a frame).
+fn drag_over(cx: &mut VisualTestContext, to: gpui::Point<Pixels>, times: usize) {
+    for _ in 0..times {
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        frame(cx);
+    }
+}
+
+/// Starts dragging what the host's drag source holds.
+fn pick_up(cx: &mut VisualTestContext) -> gpui::Point<Pixels> {
+    let source = bounds(cx, "r1203-drag-source").center();
+    cx.simulate_mouse_down(source, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        source + point(px(8.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    source
+}
+
+/// 「底栏默认只有 180 高，泳道改 48 后两条就满了」(2026-12-03, the
+/// author took 乙): an entry dragged from the left column near the lanes'
+/// bottom scrolls them down a step on each move, the name column with
+/// them, until the room under the last lane shows, and no further; in the
+/// middle nothing scrolls; near their top they scroll back up, to where
+/// they started and no further. The room that scrolled into sight takes
+/// the drop.
+#[gpui::test]
+fn a_drag_near_the_lanes_bottom_scrolls_them_down_to_the_room_under_the_last(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线", "戊线"]
+        .iter()
+        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
+        .collect();
+    empty_view(&lib, &id);
+    add_lanes(&lib, &id, &lines[..4]);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    // The bar at its first height (180), under the host's drag source.
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[4], "戊线");
+    host.update(cx, |h, cx| {
+        h.drag = Some(drag);
+        cx.notify();
+    });
+    cx.simulate_resize(size(px(1280.0), px(30.0 + 180.0)));
+    frame(cx);
+    frame(cx);
+    let (top, bottom) = lanes_window(cx);
+    assert!(((bottom - top) - px(180.0 - model::HEAD - model::RULER)).abs() < px(0.5));
+    let first = lines[0].as_str();
+    let start = lane_tops(cx, first);
+    let room = bounds(cx, "v3-empty-lanes-drop");
+    assert!(room.origin.y > bottom, "the room is out of sight: {room:?}");
+
+    let source = pick_up(cx);
+    let x = bounds(cx, "v3-lane-rail").right() + px(300.);
+
+    // In the middle: nothing scrolls.
+    drag_over(cx, point(x, (top + bottom) / 2.0), 6);
+    assert_eq!(lane_tops(cx, first), start);
+
+    // Near the bottom: down, the names with the lanes.
+    drag_over(cx, point(x, bottom - px(6.)), 3);
+    let (track, name) = lane_tops(cx, first);
+    assert!(track < start.0, "{track:?} from {:?}", start.0);
+    went_together(start, (track, name));
+
+    // On to the end: the room under the last lane in sight, and no further.
+    drag_over(cx, point(x, bottom - px(6.)), 40);
+    let end = lane_tops(cx, first);
+    let room = bounds(cx, "v3-empty-lanes-drop");
+    assert!(
+        (room.bottom() - bottom).abs() < px(1.0),
+        "{room:?} ends at the lanes' bottom {bottom:?}"
+    );
+    assert!(room.origin.y + px(model::ROW) <= bottom + px(1.0));
+    drag_over(cx, point(x, bottom - px(1.)), 5);
+    assert_eq!(lane_tops(cx, first), end, "stops at the end");
+    went_together(start, end);
+
+    // The room that came into sight takes the drop.
+    let at = point(x, bottom - px(6.));
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| lanes_of(&lib, &id).len() == 5);
+    assert_eq!(lanes_of(&lib, &id)[4].0, lines[4]);
+    sync(&host, &lib, &id, cx);
+
+    // Near the top: back up, to where it started and no further.
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[1], "乙线");
+    host.update(cx, |h, cx| {
+        h.drag = Some(drag);
+        cx.notify();
+    });
+    frame(cx);
+    let (top, bottom) = lanes_window(cx);
+    let low = lane_tops(cx, first);
+    assert!(low.0 < start.0, "still scrolled: {low:?}");
+    assert_eq!(pick_up(cx), source);
+    drag_over(cx, point(x, (top + bottom) / 2.0), 3);
+    assert_eq!(lane_tops(cx, first), low);
+    drag_over(cx, point(x, top + px(6.)), 3);
+    let up = lane_tops(cx, first);
+    assert!(up.0 > low.0, "{up:?} from {low:?}");
+    drag_over(cx, point(x, top + px(6.)), 40);
+    assert_eq!(lane_tops(cx, first), start, "back where it started");
+    drag_over(cx, point(x, top - px(4.)), 5);
+    assert_eq!(lane_tops(cx, first), start, "not past the top");
+    // Let go over the drag source, outside the panel: nothing changes.
+    cx.simulate_mouse_up(source, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert_eq!(lanes_of(&lib, &id).len(), 5);
+}
+
+/// Filled (lanes 76 high), a card dragged in its lanes near their bottom
+/// scrolls them down as well, and lets go on a lane that was out of sight.
+#[gpui::test]
+fn filled_a_card_dragged_near_the_lanes_bottom_scrolls_them_too(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线"]
+        .iter()
+        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
+        .collect();
+    let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
+    empty_view(&lib, &id);
+    add_lanes(&lib, &id, &lines);
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": id, "host": lines[0], "member": chapter}),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    ws.update(cx, |ws, cx| {
+        // Reduced motion: filled at once.
+        assert!(ws.enter_fill_with_motion(FillPlace::Bottom, true, cx));
+    });
+    cx.simulate_resize(size(px(1280.0), px(300.0)));
+    frame(cx);
+    frame(cx);
+    let first = lines[0].as_str();
+    let last = leak(format!("v3-track-{}", lines[3]));
+    assert_eq!(
+        bounds(cx, leak(format!("v3-track-{first}"))).size.height,
+        px(model::FILLED_ROW)
+    );
+    let (top, bottom) = lanes_window(cx);
+    assert!(
+        bounds(cx, last).center().y > bottom,
+        "the last lane is below"
+    );
+    let clip = leak(format!("v3-clip-{first}-{chapter}"));
+    wait(cx, |cx| cx.debug_bounds(clip).is_some());
+
+    let from = bounds(cx, clip);
+    let from = point(from.origin.x + px(10.), from.center().y);
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(8.), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    let start = lane_tops(cx, first);
+    let x = px(600.);
+    drag_over(cx, point(x, (top + bottom) / 2.0), 4);
+    assert_eq!(lane_tops(cx, first), start);
+    drag_over(cx, point(x, bottom - px(4.)), 40);
+    let end = lane_tops(cx, first);
+    assert!(end.0 < start.0, "{end:?} from {start:?}");
+    went_together(start, end);
+    let room = bounds(cx, "v3-empty-lanes-drop");
+    assert!((room.bottom() - bottom).abs() < px(1.0), "{room:?}");
+
+    // Over the last lane, now in sight: let go there.
+    let over = point(x, bounds(cx, last).center().y);
+    assert!(over.y > top && over.y < bottom);
+    drag_over(cx, over, 1);
+    cx.simulate_mouse_up(over, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| {
+        call(&lib, "membership.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|m| m["member"] == chapter)
+            .map(|m| m["host"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+            == vec![lines[3].clone()]
+    });
 }

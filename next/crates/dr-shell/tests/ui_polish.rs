@@ -296,6 +296,101 @@ fn the_papers_bottom_left_is_the_sync_marks_alone(cx: &mut TestAppContext) {
     );
 }
 
+/// What the round button drawn at `at` paints of its own: whether a quad
+/// of its size (or its inset fill) fills its middle with `fill`, and
+/// whether its resting line shows (a quad round its bounds with a visible
+/// border).
+fn painted_over(
+    window: &Window,
+    at: gpui::Bounds<gpui::Pixels>,
+    fill: gpui::Background,
+) -> (bool, bool) {
+    let scale = window.scale_factor();
+    let at = at.scale(scale);
+    let middle = at.center();
+    let near = |a: gpui::ScaledPixels, b: gpui::ScaledPixels| (a.0 - b.0).abs() <= scale + 0.5;
+    let quads = window.painted_quads();
+    let own = |q: &gpui::Quad| {
+        let grown = gpui::Bounds {
+            origin: gpui::point(
+                gpui::ScaledPixels(at.origin.x.0 - scale - 0.5),
+                gpui::ScaledPixels(at.origin.y.0 - scale - 0.5),
+            ),
+            size: gpui::size(
+                gpui::ScaledPixels(at.size.width.0 + 2.0 * scale + 1.0),
+                gpui::ScaledPixels(at.size.height.0 + 2.0 * scale + 1.0),
+            ),
+        };
+        grown.contains(&q.bounds.origin) && grown.contains(&q.bounds.bottom_right())
+    };
+    let filled = quads.iter().any(|q| {
+        own(q)
+            && q.background == fill
+            && q.bounds.contains(&middle)
+            && q.content_mask.bounds.contains(&middle)
+    });
+    let line = quads.iter().any(|q| {
+        near(q.bounds.origin.x, at.origin.x)
+            && near(q.bounds.origin.y, at.origin.y)
+            && near(q.bounds.size.width, at.size.width)
+            && near(q.bounds.size.height, at.size.height)
+            && q.border_widths.top.0 > 0.0
+            && q.border_color.a > 0.0
+    });
+    (filled, line)
+}
+
+/// The buttons right of the traffic lights (全部项目, the Project Home, the
+/// notifications, the account), with the left column shut, stand on the
+/// desk as clear glass: a resting line and no fill of their own, as the
+/// paper's corner and the dock's pills (the author, 2026-12-03, in place of
+/// 11-14's opaque fill). Over the open column they show no glass at rest.
+#[gpui::test]
+fn the_buttons_by_the_traffic_lights_are_clear_glass(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| {
+            if ws.left.open {
+                ws.toggle_left(window, cx);
+            }
+        })
+    });
+    wait(&view, cx, "the left column shut", |ws, _| {
+        !ws.left.open && ws.left.shown() <= 0.0
+    });
+    pump(cx);
+    let buttons = ["projects", "home", "notifications", "account"]
+        .map(|id| (id, cx.debug_bounds(id).expect("the button is drawn")));
+    cx.update(|window, cx| {
+        let p = dr_ui::Theme::of(window, cx).palette;
+        for (id, at) in buttons {
+            let (filled, line) = painted_over(window, at, p.page.solid().into());
+            assert!(!filled, "{id}: no paper fill of its own on the desk");
+            assert!(line, "{id}: a resting line on the desk");
+        }
+    });
+
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.toggle_left(window, cx)));
+    wait(&view, cx, "the left column open", |ws, _| {
+        ws.left.shown() >= 1.0
+    });
+    pump(cx);
+    let buttons = ["projects", "home", "notifications", "account"]
+        .map(|id| (id, cx.debug_bounds(id).expect("the button is drawn")));
+    cx.update(|window, cx| {
+        let p = dr_ui::Theme::of(window, cx).palette;
+        for (id, at) in buttons {
+            let (filled, line) = painted_over(window, at, p.page.solid().into());
+            assert!(!filled, "{id}: no paper fill of its own over the column");
+            // The Project Home is in front: its button holds the selected
+            // glass, still; the others show nothing at rest.
+            assert_eq!(line, id == "home", "{id}: glass at rest over the column");
+        }
+    });
+}
+
 /// A level display that says which kind it is, where it was drawn.
 struct KindPart(&'static str);
 impl Render for KindPart {

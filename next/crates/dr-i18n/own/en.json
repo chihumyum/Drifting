@@ -950,7 +950,8 @@
       "title": "Left sidebar"
     },
     "timeline": {
-      "body": "Slides up from under the page and lays out the attached entries by view."
+      "body": "Slides up from under the page and lays out the attached entries by view.",
+      "title": "Bottom panel"
     }
   }
 }

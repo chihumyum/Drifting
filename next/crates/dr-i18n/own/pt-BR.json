@@ -953,7 +953,8 @@
       "title": "Barra esquerda"
     },
     "timeline": {
-      "body": "Sobe de baixo da página e organiza as entradas vinculadas por visualização."
+      "body": "Sobe de baixo da página e organiza as entradas vinculadas por visualização.",
+      "title": "Painel inferior"
     }
   }
 }

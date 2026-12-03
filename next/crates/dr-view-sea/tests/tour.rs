@@ -374,6 +374,36 @@ fn shortcuts_read_as_the_registry_binds_them(cx: &mut TestAppContext) {
     });
 }
 
+/// The step at the bottom panel's toggle is called the bottom panel
+/// (2026-12-03), with this client's own key, not the 0.1 client's
+/// 「时间线」: in every language the same words as the toggle's name.
+#[test]
+fn the_bottom_panels_step_is_called_the_bottom_panel() {
+    use dr_i18n::{I18n, Locale, Platform, keys};
+    let step = tour::WORKSPACE_TOUR
+        .iter()
+        .find(|s| s.targets.contains(&ids::TIMELINE_TOGGLE))
+        .expect("a step at the bottom panel's toggle");
+    assert_eq!(step.title, keys::v5_tour::timeline::TITLE);
+    for platform in [Platform::Mac, Platform::Windows] {
+        for locale in Locale::ALL {
+            let strings = I18n::new(locale, platform);
+            let title = strings.t(step.title).to_lowercase();
+            let toggle = strings.t(keys::v3_shell::COLLAPSE_TIMELINE).to_lowercase();
+            assert!(
+                !title.is_empty() && toggle.contains(&title),
+                "{locale:?}: the step says {title:?}, the toggle {toggle:?}"
+            );
+        }
+    }
+    let zh = I18n::new(Locale::ZhCn, Platform::Mac);
+    assert_eq!(zh.t(step.title), "底栏");
+    assert_eq!(
+        I18n::new(Locale::En, Platform::Mac).t(step.title),
+        "Bottom panel"
+    );
+}
+
 // The 0.1 client's tour-geometry.test.ts, in a 1440 × 900 window.
 
 const WINDOW: Size<Pixels> = Size {

@@ -11,8 +11,9 @@
 //!
 //! Every sample definition is laid out by dr-samples (`dr_samples::layout`)
 //! as the 0.1 sample writer did; 《慢钟》 and the shelf come from
-//! `fixtures/` (`fixtures/README.md`). Illustrations are listed but their
-//! image files are not copied yet.
+//! `fixtures/` (`fixtures/README.md`). Illustrations are recorded as files
+//! of the book; only dr-samples' `write_book` stores their bytes, so here
+//! they read as not on this device.
 
 use std::collections::BTreeMap;
 

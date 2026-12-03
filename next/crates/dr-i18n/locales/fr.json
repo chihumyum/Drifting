@@ -431,9 +431,6 @@
       },
       "create": {
         "title": "Nouveau"
-      },
-      "timeline": {
-        "title": "Chronologie"
       }
     }
   },
@@ -2326,7 +2323,8 @@
       "title": "Panneau gauche"
     },
     "timeline": {
-      "body": "Glisse depuis le bas de la page et range les entrées rattachées par vue."
+      "body": "Glisse depuis le bas de la page et range les entrées rattachées par vue.",
+      "title": "Panneau inférieur"
     }
   },
   "windowCaption": {
