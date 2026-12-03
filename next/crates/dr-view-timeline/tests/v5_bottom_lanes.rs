@@ -15,7 +15,9 @@
 //! - the panel is called the bottom panel, not the storyline timeline;
 //! - something the lanes take, dragged near their bottom, scrolls them down
 //!   (near their top, up), in the bar and filled (the author's answer to
-//!   that round's open question, the same day).
+//!   that round's open question, the same day);
+//! - one wheel gesture scrolls one way: up and down only the lanes,
+//!   sideways only the tracks (2026-12-04).
 
 use std::{
     rc::Rc,
@@ -33,8 +35,9 @@ use dr_shell::{
 use dr_view_timeline::v3::{Timeline, model};
 use dr_workspace::{Actor, Workspace as Library};
 use gpui::{
-    Bounds, Context, Entity, Modifiers, MouseButton, Pixels, Render, TestAppContext,
-    VisualTestContext, Window, div, point, prelude::*, px, size,
+    Bounds, Context, Entity, Modifiers, MouseButton, Pixels, Render, ScrollDelta, ScrollEvent,
+    ScrollSource, TestAppContext, TouchPhase, VisualTestContext, Window, div, point, prelude::*,
+    px, size,
 };
 use serde_json::{Value, json};
 
@@ -934,4 +937,214 @@ fn filled_a_card_dragged_near_the_lanes_bottom_scrolls_them_too(cx: &mut TestApp
             .collect::<Vec<_>>()
             == vec![lines[3].clone()]
     });
+}
+
+/// A wheel event at `at` with `delta` px (a trackpad's), then a frame.
+fn wheel(
+    cx: &mut VisualTestContext,
+    at: gpui::Point<Pixels>,
+    delta: (f32, f32),
+    phase: TouchPhase,
+    modifiers: Modifiers,
+) {
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(delta.0), px(delta.1))),
+        modifiers,
+        touch_phase: phase,
+        source: ScrollSource::Pointer,
+    });
+    frame(cx);
+}
+
+/// A mouse wheel's turn at `at`, `lines` each way (no touch phases).
+fn wheel_lines(
+    cx: &mut VisualTestContext,
+    at: gpui::Point<Pixels>,
+    lines: (f32, f32),
+    modifiers: Modifiers,
+) {
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Lines(point(lines.0, lines.1)),
+        modifiers,
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    frame(cx);
+}
+
+/// Where the lanes stand: how far the first lane's track starts from the
+/// left (it moves left as the tracks scroll sideways), and its track's
+/// and name's tops (they move up as the lanes scroll down).
+fn lanes_at(cx: &mut VisualTestContext, lane: &str) -> (Pixels, (Pixels, Pixels)) {
+    (
+        bounds(cx, leak(format!("v3-track-{lane}"))).origin.x,
+        lane_tops(cx, lane),
+    )
+}
+
+/// Four lanes in a view, the timeline in the bar at its first height
+/// (180): the lanes scroll up and down (two show), the tracks sideways
+/// (the paper is two screens wide at least).
+fn four_lanes_in_the_bar(
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<Host>,
+    Vec<String>,
+    &mut VisualTestContext,
+) {
+    let (dir, lib, id) = seed();
+    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线"]
+        .iter()
+        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
+        .collect();
+    empty_view(&lib, &id);
+    add_lanes(&lib, &id, &lines);
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    cx.simulate_resize(size(px(1280.0), px(180.0)));
+    frame(cx);
+    frame(cx);
+    (dir, host, lines, cx)
+}
+
+/// 「底栏上下滚动时会触发左右滚动。」(2026-12-04): GPUI turned a vertical
+/// wheel sideways in the box that scrolls only sideways, and gave each
+/// box its own axis of a slanting swipe, so scrolling the lanes also
+/// scrolled the tracks. Now a gesture goes the way its first movement
+/// mostly went, until it ends (the momentum after the lift is part of it):
+/// up and down scrolls only the lanes (their names with them), sideways
+/// only the tracks. A mouse's wheel scrolls up and down; with Shift,
+/// sideways, straight after. ⌘ and the wheel zoom without scrolling. Over
+/// the names the wheel only scrolls up and down, over the ruler only
+/// sideways (each turned the other way before).
+#[gpui::test]
+fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext) {
+    let (_dir, host, lines, cx) = four_lanes_in_the_bar(cx);
+    let first = lines[0].as_str();
+    let (top, bottom) = lanes_window(cx);
+    let x = bounds(cx, "v3-lane-rail").right() + px(300.);
+    let over_lanes = point(x, (top + bottom) / 2.0);
+    let start = lanes_at(cx, first);
+
+    // A trackpad's swipe upwards (the lanes scroll down), drifting
+    // sideways, once mostly so; the lift and the momentum after it.
+    let none = Modifiers::none();
+    wheel(cx, over_lanes, (2., -10.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-30., -4.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (0., -12.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (0., 0.), TouchPhase::Ended, none);
+    wheel(cx, over_lanes, (-6., -3.), TouchPhase::Moved, none);
+    let down = lanes_at(cx, first);
+    assert_eq!(down.0, start.0, "the tracks did not scroll sideways");
+    assert!(
+        ((start.1.0 - down.1.0) - px(29.)).abs() < px(0.5),
+        "the lanes went down 29 px: {down:?} from {start:?}"
+    );
+    went_together(start.1, down.1);
+
+    // A sideways swipe, drifting up and down, once mostly so.
+    wheel(cx, over_lanes, (-40., -3.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-20., -15.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (-5., -30.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (0., 0.), TouchPhase::Ended, none);
+    let aside = lanes_at(cx, first);
+    assert_eq!(aside.1, down.1, "the lanes did not scroll up or down");
+    assert!(
+        ((down.0 - aside.0) - px(65.)).abs() < px(0.5),
+        "the tracks went 65 px sideways: {aside:?} from {down:?}"
+    );
+
+    // A mouse's wheel, a moment later (a pause ends the swipe's gesture,
+    // the lift does not): up and down; Shift and the wheel (turned
+    // sideways by the system): sideways, straight after; without Shift
+    // again: up and down.
+    cx.executor().advance_clock(Duration::from_millis(150));
+    wheel_lines(cx, over_lanes, (0., -1.), none);
+    let turned = lanes_at(cx, first);
+    assert_eq!(turned.0, aside.0);
+    assert!(turned.1.0 < aside.1.0, "{turned:?} from {aside:?}");
+    wheel_lines(cx, over_lanes, (-1., 0.), Modifiers::shift());
+    let shifted = lanes_at(cx, first);
+    assert_eq!(shifted.1, turned.1);
+    assert!(shifted.0 < turned.0, "{shifted:?} from {turned:?}");
+    wheel_lines(cx, over_lanes, (0., -1.), none);
+    let again = lanes_at(cx, first);
+    assert_eq!(again.0, shifted.0);
+    assert!(again.1.0 < shifted.1.0, "{again:?} from {shifted:?}");
+
+    // ⌘ and the wheel over the tracks: zoomed, nothing scrolled.
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    wheel(
+        cx,
+        over_lanes,
+        (0., -40.),
+        TouchPhase::Started,
+        Modifiers::command(),
+    );
+    assert!(t.read_with(cx, |t, _| t.zoom()) < 1.0);
+    assert_eq!(lanes_at(cx, first).1, again.1);
+
+    // Over the names: sideways does nothing (it scrolled them up and down
+    // before); up and down scrolls them with the lanes.
+    let names = bounds(cx, "v3-lane-rail");
+    let over_names = point(names.center().x, (top + bottom) / 2.0);
+    let before = lanes_at(cx, first);
+    wheel(cx, over_names, (-40., 0.), TouchPhase::Started, none);
+    assert_eq!(lanes_at(cx, first), before, "sideways over the names");
+    wheel(cx, over_names, (0., 10.), TouchPhase::Started, none);
+    let up = lanes_at(cx, first);
+    assert_eq!(up.0, before.0);
+    assert!(((up.1.0 - before.1.0) - px(10.)).abs() < px(0.5), "{up:?}");
+    went_together(before.1, up.1);
+
+    // Over the ruler: up and down does nothing (it scrolled the tracks
+    // sideways before); sideways scrolls them.
+    let over_ruler = point(x, top - px(model::RULER / 2.0));
+    wheel(cx, over_ruler, (0., -20.), TouchPhase::Started, none);
+    assert_eq!(lanes_at(cx, first), up, "up and down over the ruler");
+    wheel(cx, over_ruler, (-20., 0.), TouchPhase::Started, none);
+    let ruled = lanes_at(cx, first);
+    assert_eq!(ruled.1, up.1);
+    assert!(((up.0 - ruled.0) - px(20.)).abs() < px(0.5), "{ruled:?}");
+}
+
+/// Filled (lanes 76 high) the wheel goes one way a gesture as well.
+#[gpui::test]
+fn filled_the_wheel_scrolls_one_way_a_gesture_too(cx: &mut TestAppContext) {
+    let (_dir, host, lines, cx) = four_lanes_in_the_bar(cx);
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    ws.update(cx, |ws, cx| {
+        // Reduced motion: filled at once.
+        assert!(ws.enter_fill_with_motion(FillPlace::Bottom, true, cx));
+    });
+    cx.simulate_resize(size(px(1280.0), px(300.0)));
+    frame(cx);
+    frame(cx);
+    let first = lines[0].as_str();
+    assert_eq!(
+        bounds(cx, leak(format!("v3-track-{first}"))).size.height,
+        px(model::FILLED_ROW)
+    );
+    let (top, bottom) = lanes_window(cx);
+    let over_lanes = point(px(600.), (top + bottom) / 2.0);
+    let none = Modifiers::none();
+    let start = lanes_at(cx, first);
+    wheel(cx, over_lanes, (1., -10.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-25., -5.), TouchPhase::Moved, none);
+    let down = lanes_at(cx, first);
+    assert_eq!(down.0, start.0, "the tracks did not scroll sideways");
+    assert!(
+        ((start.1.0 - down.1.0) - px(15.)).abs() < px(0.5),
+        "{down:?}"
+    );
+    went_together(start.1, down.1);
+    wheel(cx, over_lanes, (-30., -2.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-4., -25.), TouchPhase::Moved, none);
+    let aside = lanes_at(cx, first);
+    assert_eq!(aside.1, down.1, "the lanes did not scroll up or down");
+    assert!(((down.0 - aside.0) - px(34.)).abs() < px(0.5), "{aside:?}");
 }
