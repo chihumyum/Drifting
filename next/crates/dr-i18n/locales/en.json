@@ -1648,8 +1648,10 @@
           "label": "Go forward"
         },
         "newEntity": {
-          "desc": "Open Project Home with its create row in reach",
           "label": "New"
+        },
+        "newPage": {
+          "desc": "Open the New page"
         },
         "nextTab": {
           "desc": "Move right through open tabs",

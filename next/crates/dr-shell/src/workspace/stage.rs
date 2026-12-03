@@ -204,6 +204,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                             PageSide::Right => "page-right",
                         },
                         Some(&leaf.target),
+                        false,
                         &entity,
                         look,
                     ))
@@ -367,6 +368,8 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
         }
         tab => {
             let target = tab.map(|t| t.focused().target.clone());
+            // No tab: the home page, or the 「新建」 page (r1204).
+            let creating = target.is_none() && ws.nav.creating();
             // A module filling the column leaves no margin for the rail,
             // until the paper is back at its width.
             let rail = if module_t > 0.0 {
@@ -377,7 +380,13 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             div()
                 .relative()
                 .size_full()
-                .child(page_turn("page-main", target.as_ref(), &entity, look))
+                .child(page_turn(
+                    "page-main",
+                    target.as_ref(),
+                    creating,
+                    &entity,
+                    look,
+                ))
                 .children(rail)
                 .child(crate::sync::paper_corner(ws, "main", false, window, cx))
                 .child(corner::corner(
@@ -477,15 +486,27 @@ fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElem
         .child(zone("drop-right", PageSide::Right, cx))
 }
 
+/// The key the 「新建」 page is turned by (no target has it).
+const NEW_PAGE_KEY: &str = "new";
+
 fn page_turn(
     id: &'static str,
     target: Option<&Target>,
+    creating: bool,
     ws: &Entity<Workspace>,
     look: EditorLook,
 ) -> PageTurn {
     let ws = ws.clone();
     let shown = target.cloned();
-    PageTurn::new(id, turn_key(target), move |key, window, cx| {
+    let key = if creating {
+        NEW_PAGE_KEY.into()
+    } else {
+        turn_key(target)
+    };
+    PageTurn::new(id, key, move |key, window, cx| {
+        if key.as_ref() == NEW_PAGE_KEY {
+            return create_page(&ws, window, cx);
+        }
         // The page in front is drawn for its target, module and all; one
         // being turned away from, by its page.
         let target = shown
@@ -567,6 +588,25 @@ fn paper(
         .child(glass::surface(Ground::flat(p.page), sheet))
         .into_any_element()
 }
+
+/// The 「新建」 page (r1204, the author's prototype 甲): on the desk, no
+/// raised paper (that is for text alone), what the registered view draws
+/// ([`crate::pages::set_v3_create`]).
+fn create_page(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> AnyElement {
+    let desk = Theme::of(window, cx).palette.desk.solid();
+    let ebbing = ws.read(cx).ebbing();
+    let view = ws.read(cx).v3_create.clone();
+    div()
+        .id("page-new")
+        .debug_selector(|| NEW_PAGE.into())
+        .size_full()
+        .when(!ebbing, |el| el.bg(desk))
+        .children(view)
+        .into_any_element()
+}
+
+/// The 「新建」 page's debug selector (tests).
+pub const NEW_PAGE: &str = "page-new";
 
 fn home(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> AnyElement {
     if ws.read(cx).book.v3().is_some()

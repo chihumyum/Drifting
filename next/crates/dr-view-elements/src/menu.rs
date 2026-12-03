@@ -175,7 +175,7 @@ pub mod v3 {
         .detach();
     }
 
-    fn open_when_visible(host: PageViewHost, target: Target, cx: &mut App) {
+    pub(crate) fn open_when_visible(host: PageViewHost, target: Target, cx: &mut App) {
         let Some(workspace) = host.workspace.upgrade() else {
             return;
         };

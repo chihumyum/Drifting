@@ -86,7 +86,7 @@ pub use sea::{FIRST_RUN_DONE, SeaState};
 pub use sidebar::{
     LeftTab, RightTab, Side, page_hover_card, page_hover_card_keyed, sidebar_page_hover_card,
 };
-pub use stage::EditorLook;
+pub use stage::{EditorLook, NEW_PAGE};
 
 /// The 0.1 client's default and minimum window sizes.
 pub const DEFAULT_SIZE: Size<gpui::Pixels> = size(px(1440.), px(900.));
@@ -617,6 +617,10 @@ pub struct Workspace {
     /// made with the workspace, kept while the window lives.
     /// Versioned Project Home; never rendered for a legacy book.
     pub v3_home: Option<AnyView>,
+    /// The 「新建」 page the dock's `+` and ⌘N open (r1204), when one is
+    /// registered ([`pages::set_v3_create`]): made with the workspace, kept
+    /// while the window lives, like [`Self::v3_home`].
+    pub v3_create: Option<AnyView>,
     /// A left press on a drag region that has not moved yet (macOS).
     drag_armed: bool,
     /// Last author keystroke timestamp (`WritingTyped`) for fading `Syncing` mark.
@@ -781,6 +785,7 @@ impl Workspace {
             shelf_if_unread: has_shelf && !shelf_first && named.is_none() && !failed,
             shelf_wanted: false,
             v3_home: None,
+            v3_create: None,
             drag_armed: false,
             last_typing_ms: None,
             typing_settle_task: None,
@@ -792,6 +797,7 @@ impl Workspace {
         ws.restore_layout(cx);
         ws.listen_to_library(cx);
         ws.v3_home = pages::make_v3_home(cx.weak_entity(), window, cx);
+        ws.v3_create = pages::make_v3_create(cx.weak_entity(), window, cx);
         if shelf_first {
             ws.show_shelf(window, cx);
             ws.sea_first_run(window, cx);
@@ -1453,6 +1459,7 @@ impl Workspace {
         self.shelf = None;
         self.shelf_open = false;
         self.v3_home = None;
+        self.v3_create = None;
         self.companion.borrow_mut().clear();
         self.library_panel.borrow_mut().clear();
         self.relations_panel.borrow_mut().clear();
@@ -1501,6 +1508,7 @@ impl Workspace {
         self.sea_swapped();
         self.listen_to_library(cx);
         self.v3_home = pages::make_v3_home(cx.weak_entity(), window, cx);
+        self.v3_create = pages::make_v3_create(cx.weak_entity(), window, cx);
         if !self.show_shelf(window, cx) {
             let last = Settings::read(cx).last_book().map(str::to_owned);
             if let Some(book) = first_choice(&lib, last.as_deref()) {
@@ -2082,22 +2090,12 @@ impl Workspace {
                 ws.changed(cx);
             }
         }))
+        // The dock's `+` and ⌘N: the 「新建」 page (r1204, the author's
+        // prototype 甲). It no longer goes home: the torii does.
         .on_action(cx.listener(|ws, _: &NewEntity, window, cx| {
-            ws.exit_fill(window, cx);
-            if ws.nav.current().is_some() {
-                if ws.nav.go_home() {
-                    ws.changed(cx);
-                }
-            } else {
-                // Already on Project Home: open the left sidebar if closed so
-                // create controls are immediately visible.
-                if !ws.left.open {
-                    let reduce = ws.reduce_motion(window, cx);
-                    ws.left.set_open(true, reduce);
-                    ws.changed(cx);
-                } else {
-                    cx.notify();
-                }
+            let exited = ws.exit_fill(window, cx);
+            if ws.nav.go_new() || exited {
+                ws.changed(cx);
             }
         }))
         .on_action(cx.listener(|ws, _: &ShowProjectHome, window, cx| {

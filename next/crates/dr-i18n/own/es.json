@@ -490,6 +490,9 @@
         "focusLeftSidebar": {
           "desc": "Recorre la barra lateral izquierda con las flechas; vuelve a pulsar o pulsa Esc para volver a la página",
           "label": "Ir a la barra lateral izquierda"
+        },
+        "newPage": {
+          "desc": "Abre la página Nuevo"
         }
       }
     },

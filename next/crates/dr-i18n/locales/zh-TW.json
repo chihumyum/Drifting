@@ -1640,8 +1640,10 @@
           "label": "前進"
         },
         "newEntity": {
-          "desc": "開啟作品首頁，並顯示新增操作列",
           "label": "新增"
+        },
+        "newPage": {
+          "desc": "開啟「新增」頁"
         },
         "nextTab": {
           "desc": "向右切換開啟的分頁",

@@ -146,8 +146,8 @@ impl Home {
         })
     }
 
-    /// Home is in front when no tab is open and nothing covers the
-    /// workspace or its paper (settings, the shelf, a dialog, a filled
+    /// Home is in front when no tab is open (and not the 「新建」 page, which
+    /// has no tab either) and nothing covers the workspace or its paper (settings, the shelf, a dialog, a filled
     /// panel). Coming to the front (or to another book while in front, or
     /// back from a filled panel) asks the cards to look.
     fn follow_front(
@@ -158,7 +158,7 @@ impl Home {
     ) {
         let (front, book) = {
             let w = ws.read(cx);
-            let front = w.nav.active_tab().is_none()
+            let front = w.nav.page() == dr_shell::nav::Page::Home
                 && !w.covered()
                 && !w.fill_covers_paper()
                 && w.book.v3().is_some();

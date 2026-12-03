@@ -487,6 +487,9 @@
         "focusLeftSidebar": {
           "desc": "Die linke Seitenleiste mit den Pfeiltasten durchgehen; erneut drücken oder Esc, um zur Seite zurückzukehren",
           "label": "In die linke Seitenleiste"
+        },
+        "newPage": {
+          "desc": "Öffnet die Seite „Neu“"
         }
       }
     },

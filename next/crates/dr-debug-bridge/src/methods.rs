@@ -915,6 +915,7 @@ fn state_of(owner: gpui::EntityId, ws: &Workspace, window: &Window, cx: &App) ->
         .collect();
     let (page, title) = match ws.nav.page() {
         Page::Home => (json!("home"), Value::Null),
+        Page::New => (json!("new"), Value::Null),
         Page::Target(t) => (json!(t.key()), json!(title_of(book, &t, cx).to_string())),
     };
     // Every page is an editor (F6): one document's, or the whole book's.

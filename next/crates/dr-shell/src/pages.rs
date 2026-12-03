@@ -435,6 +435,7 @@ struct Pages {
     shelf: Option<MakeShelf>,
     projects: Option<MakeHome>,
     v3_home: Option<MakeHome>,
+    v3_create: Option<MakeHome>,
     chrome: Vec<MakeChrome>,
     views: Vec<MakeView>,
     menus: Vec<MakeMenu>,
@@ -575,6 +576,15 @@ pub fn set_v3_home(
     make: impl Fn(WeakEntity<Workspace>, &mut Window, &mut App) -> AnyView + 'static,
 ) {
     cx.default_global::<Pages>().v3_home = Some(Rc::new(make));
+}
+
+/// Registers the 「新建」 page the dock's `+` and ⌘N open (r1204), drawn on
+/// the desk while [`crate::nav::Navigator::creating`].
+pub fn set_v3_create(
+    cx: &mut App,
+    make: impl Fn(WeakEntity<Workspace>, &mut Window, &mut App) -> AnyView + 'static,
+) {
+    cx.default_global::<Pages>().v3_create = Some(Rc::new(make));
 }
 
 /// Registers what a page draws around its text: asked once for each page
@@ -972,6 +982,15 @@ pub(crate) fn make_v3_home(
     cx: &mut App,
 ) -> Option<AnyView> {
     let make = cx.try_global::<Pages>()?.v3_home.clone()?;
+    Some(make(ws, window, cx))
+}
+
+pub(crate) fn make_v3_create(
+    ws: WeakEntity<Workspace>,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyView> {
+    let make = cx.try_global::<Pages>()?.v3_create.clone()?;
     Some(make(ws, window, cx))
 }
 

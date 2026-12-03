@@ -853,7 +853,6 @@ settings.keys.actions.goBack.desc
 settings.keys.actions.goBack.label
 settings.keys.actions.goForward.desc
 settings.keys.actions.goForward.label
-settings.keys.actions.newEntity.desc
 settings.keys.actions.newEntity.label
 settings.keys.actions.nextTab.desc
 settings.keys.actions.nextTab.label

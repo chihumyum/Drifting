@@ -1658,8 +1658,10 @@
           "label": "Adelante"
         },
         "newEntity": {
-          "desc": "Abre el inicio del proyecto con la fila de creación a mano",
           "label": "Nuevo"
+        },
+        "newPage": {
+          "desc": "Abre la página Nuevo"
         },
         "nextTab": {
           "desc": "Recorre las pestañas abiertas hacia la derecha",
