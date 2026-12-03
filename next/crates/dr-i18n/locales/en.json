@@ -2326,6 +2326,7 @@
   "workspaceWordTally": {
     "book": "Book",
     "counting": "counting",
-    "selection": "Selected"
+    "selection": "Selected",
+    "today": "Today"
   }
 }

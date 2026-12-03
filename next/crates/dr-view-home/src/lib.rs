@@ -1,5 +1,6 @@
 //! Canonical Project Home (`kernel-v5.md` §2 & §3).
 mod agent_cards;
+mod desk;
 mod project_template;
 pub mod save_template;
 mod structure_thumbnail;

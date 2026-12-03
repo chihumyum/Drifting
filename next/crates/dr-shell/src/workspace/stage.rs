@@ -528,6 +528,13 @@ fn paper(
     // sheet: M19's picture is itself the raised paper (the 0.1 client's
     // shell mode).
 
+    // Project Home has no prose, so no white sheet: it lies on the desk in
+    // the paper's place and draws its own slips (r1204 H, the author's
+    // 2026-12-03 「桌面分区」).
+    let desk_page = target.is_none() && {
+        let w = ws.read(cx);
+        w.book.v3().is_some() && w.v3_home.is_some()
+    };
     let content = match target {
         None => home(ws, window, cx),
         Some(target) => document(ws, target, window, cx),
@@ -551,20 +558,23 @@ fn paper(
         .w(px(look.page_width))
         .max_w(relative(1.0))
         .overflow_hidden()
-        .bg(p.page.solid())
-        .rounded(px(surface::PAGE_RADIUS))
-        .shadow(shadow)
+        .when(!desk_page, |el| {
+            el.bg(p.page.solid())
+                .rounded(px(surface::PAGE_RADIUS))
+                .shadow(shadow)
+        })
         .relative()
         .child(probe)
         .child(content);
     // While the sea ebbs (M24) the desk leaves its colour to it.
     let ebbing = ws.read(cx).ebbing();
+    let ground = if desk_page { p.desk } else { p.page };
     div()
         .size_full()
         .when(!ebbing, |el| el.bg(p.desk.solid()))
         .flex()
         .justify_center()
-        .child(glass::surface(Ground::flat(p.page), sheet))
+        .child(glass::surface(Ground::flat(ground), sheet))
         .into_any_element()
 }
 

@@ -2307,6 +2307,7 @@
   "workspaceWordTally": {
     "book": "全書",
     "counting": "計算中",
-    "selection": "選取"
+    "selection": "選取",
+    "today": "今天"
   }
 }

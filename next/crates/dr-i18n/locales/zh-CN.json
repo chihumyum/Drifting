@@ -2300,6 +2300,7 @@
   "workspaceWordTally": {
     "book": "全书",
     "counting": "统计中",
-    "selection": "选中"
+    "selection": "选中",
+    "today": "今日"
   }
 }

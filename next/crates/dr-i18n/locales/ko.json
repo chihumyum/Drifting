@@ -2307,6 +2307,7 @@
   "workspaceWordTally": {
     "book": "작품 전체",
     "counting": "계산 중",
-    "selection": "선택 영역"
+    "selection": "선택 영역",
+    "today": "오늘"
   }
 }
