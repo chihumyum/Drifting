@@ -950,7 +950,8 @@
       "title": "Linke Seitenleiste"
     },
     "timeline": {
-      "body": "Gleitet unter der Seite hervor und ordnet die angehängten Einträge nach Ansicht."
+      "body": "Gleitet unter der Seite hervor und ordnet die angehängten Einträge nach Ansicht.",
+      "title": "Untere Leiste"
     }
   }
 }

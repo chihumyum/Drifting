@@ -118,7 +118,7 @@ fn pick(
 }
 
 /// The first time a book opens on this device: the left column's Tabs,
-/// its moons (open and fill), making things, the timeline, the Agent and
+/// its moons (open and fill), making things, the bottom panel, the Agent and
 /// the way back to Project Home (UP, kernel-v5 §15 item 50: six steps,
 /// the prototype's cards). Each step points at the control itself; a
 /// closed column's step points at its crescent until it opens.
@@ -157,7 +157,9 @@ pub static WORKSPACE_TOUR: [Step; 6] = [
         id: "timeline",
         targets: &[ids::TIMELINE_TOGGLE],
         pick: Pick::First,
-        title: w::timeline::TITLE,
+        // The bottom panel, as its toggle is called (2026-12-03), not the
+        // 0.1 client's 「时间线」.
+        title: t::timeline::TITLE,
         body: t::timeline::BODY,
         fallback: None,
         shortcuts: &[Shortcut::Bound("toggleBottomTimeline")],

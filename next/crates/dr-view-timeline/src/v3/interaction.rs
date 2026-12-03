@@ -386,6 +386,13 @@ impl Timeline {
         cx: &mut Context<Self>,
     ) {
         self.auto_scroll_edge(event.event.position.x, cx);
+        let taken = self
+            .page_host()
+            .is_some_and(|page| event.drag(cx).matches(&page))
+            && event.drag(cx).is_current(cx);
+        if taken {
+            self.auto_scroll_lanes(event.event.position, cx);
+        }
         let rows: Vec<crate::spring::Row> = self
             .lane_rows
             .borrow()
@@ -429,21 +436,49 @@ impl Timeline {
         };
         let track_left = f32::from(bounds.origin.x) + self.rail_width();
         let track_right = f32::from(bounds.right());
-        let px_x = f32::from(pointer_x);
-        const EDGE: f32 = 36.0;
-        const STEP: f32 = 16.0;
-        let cur = -f32::from(self.scroll.offset().x);
-        let next = if px_x < track_left + EDGE && px_x >= track_left - 24.0 {
-            let ratio = ((track_left + EDGE - px_x) / EDGE).clamp(0.2, 1.0);
-            (cur - STEP * ratio).max(0.0)
-        } else if px_x > track_right - EDGE && px_x <= track_right + 24.0 {
-            let ratio = ((px_x - (track_right - EDGE)) / EDGE).clamp(0.2, 1.0);
-            cur + STEP * ratio
-        } else {
+        let push = edge_push(f32::from(pointer_x), track_left, track_right);
+        if push == 0.0 {
             return;
-        };
+        }
+        let cur = -f32::from(self.scroll.offset().x);
+        let next = (cur + push).max(0.0);
         if (next - cur).abs() > 0.5 {
             self.scroll.set_offset(point(px(-next), px(0.0)));
+            cx.notify();
+        }
+    }
+    /// The lanes scroll down while something they take is dragged near
+    /// their bottom, and up near their top (the bar shows two lanes; the
+    /// third, and the room under the last one, sit below: 2026-12-03). The
+    /// same band, step and slack as the sideways edge ([`edge_push`]), on
+    /// each drag move; the name column and the lanes go together, and stop
+    /// at either end. Over the bottom panel only, from side to side.
+    pub(super) fn auto_scroll_lanes(&mut self, pointer: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(body) = self.bounds.get() else {
+            return;
+        };
+        if pointer.x < body.left() || pointer.x > body.right() {
+            return;
+        }
+        // The lanes' own window: under the ruler, to the panel's bottom.
+        let lanes = self.v_scroll.bounds();
+        if lanes.size.height <= px(0.0) {
+            return;
+        }
+        let push = edge_push(
+            f32::from(pointer.y),
+            f32::from(lanes.top()),
+            f32::from(lanes.bottom()),
+        );
+        if push == 0.0 {
+            return;
+        }
+        let end = f32::from(self.v_scroll.max_offset().y).max(0.0);
+        let cur = -f32::from(self.v_scroll.offset().y);
+        let next = (cur + push).clamp(0.0, end);
+        if (next - cur).abs() > 0.5 {
+            self.v_scroll.set_offset(point(px(0.0), px(-next)));
+            self.rail_scroll.set_offset(point(px(0.0), px(-next)));
             cx.notify();
         }
     }
@@ -554,5 +589,51 @@ impl Timeline {
         let after = self.scale().unit();
         self.scroll
             .set_offset(point(px(-(anchor * after - x).max(0.)), px(0.)));
+    }
+}
+
+/// How near an end a drag starts scrolling that way, inside it.
+const EDGE: f32 = 36.0;
+/// How far past an end the drag still scrolls (outside the tracks).
+const EDGE_SLACK: f32 = 24.0;
+/// The most one drag move scrolls, right at the end.
+const EDGE_STEP: f32 = 16.0;
+
+/// How far one drag move at `at` scrolls a run from `start` to `end`:
+/// toward the start (negative) within [`EDGE`] of it, toward the end
+/// (positive) within [`EDGE`] of that, nearer the end faster (a fifth of
+/// [`EDGE_STEP`] at the band's inner side, all of it at the end and up to
+/// [`EDGE_SLACK`] past it); 0 elsewhere. The sideways edge since M14's
+/// third round, the lanes' top and bottom since 2026-12-03.
+fn edge_push(at: f32, start: f32, end: f32) -> f32 {
+    if at < start + EDGE && at >= start - EDGE_SLACK {
+        -EDGE_STEP * ((start + EDGE - at) / EDGE).clamp(0.2, 1.0)
+    } else if at > end - EDGE && at <= end + EDGE_SLACK {
+        EDGE_STEP * ((at - (end - EDGE)) / EDGE).clamp(0.2, 1.0)
+    } else {
+        0.0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::edge_push;
+
+    /// A run from 100 to 400 (the tracks sideways, the lanes up and down).
+    #[test]
+    fn an_end_pushes_harder_nearer_it_and_nothing_in_between() {
+        let push = |at: f32| edge_push(at, 100.0, 400.0);
+        for between in [136.0, 250.0, 364.0] {
+            assert_eq!(push(between), 0.0, "{between}");
+        }
+        assert_eq!(push(400.0), 16.0);
+        assert_eq!(push(382.0), 8.0, "half way into the band, half a step");
+        assert_eq!(push(365.0), 16.0 * 0.2, "never under a fifth");
+        assert_eq!(push(424.0), 16.0, "a little past the end");
+        assert_eq!(push(425.0), 0.0);
+        assert_eq!(push(100.0), -16.0);
+        assert_eq!(push(118.0), -8.0);
+        assert_eq!(push(76.0), -16.0);
+        assert_eq!(push(75.0), 0.0);
     }
 }
