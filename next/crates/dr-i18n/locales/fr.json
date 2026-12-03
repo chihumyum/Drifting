@@ -1658,8 +1658,10 @@
           "label": "Suivant"
         },
         "newEntity": {
-          "desc": "Ouvre l’accueil du projet avec la ligne de création accessible",
           "label": "Nouveau"
+        },
+        "newPage": {
+          "desc": "Ouvre la page « Nouveau »"
         },
         "nextTab": {
           "desc": "Parcourt les onglets ouverts vers la droite",

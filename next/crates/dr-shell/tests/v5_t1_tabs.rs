@@ -544,63 +544,32 @@ fn a_tab_taken_away_goes_back_to_its_own_place(cx: &mut TestAppContext) {
     dr_ui::anim::freeze(None);
 }
 
-/// Smoke 2026-12-03 (「新建了还不能跳到对应的编辑器」): the column's
-/// 「新建条目」 makes an entry under the selected Tab's and opens it on the
-/// paper, kept (a pill of its own). It used to read the new id one level too
-/// deep in the command's answer, found none and opened nothing.
+/// r1204 (the author's prototype 甲, 「先建后选」): the column's foot keeps
+/// 「模板」 alone; 「新建条目」 left it for the 「新建」 page the dock's `+`
+/// and ⌘N open (`dr-view-elements/tests/v5_new_page.rs`). Until r1204 a
+/// press on the foot's 「新建条目」 made an entry under the selected Tab's
+/// and opened it kept (smoke 2026-12-03).
 #[gpui::test]
-fn the_columns_new_entry_opens_on_the_paper(cx: &mut TestAppContext) {
+fn the_columns_foot_has_no_new_entry(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
     let sidebar = sidebar(&view, cx);
-    let (manuscript, before): (String, Vec<String>) = view.read_with(cx, |ws, _| {
-        let v = ws.book.v3().unwrap();
-        (
-            root_of(v, "tpl-manuscript"),
-            v.entries.iter().map(|e| e.id.clone()).collect(),
-        )
-    });
+    let manuscript = view.read_with(cx, |ws, _| root_of(ws.book.v3().unwrap(), "tpl-manuscript"));
     sidebar.update(cx, |s, cx| s.select(&manuscript, cx));
-    // Open and done sliding in, so the press lands where it was drawn.
+    // Open and done sliding in, so what is drawn is the column's foot.
     wait(&view, cx, "the left column open", |ws, _| {
         ws.left.shown() >= 1.0
     });
-    let button = cx
-        .debug_bounds("v5-new-entry-plain")
-        .expect("「新建条目」 at the column's foot");
-    cx.simulate_click(button.center(), Modifiers::none());
-    wait(&view, cx, "the new entry", |ws, _| {
-        ws.book
-            .v3()
-            .is_some_and(|v| v.entries.iter().any(|e| !before.contains(&e.id)))
-    });
-    let made = view.read_with(cx, |ws, _| {
-        let v = ws.book.v3().unwrap();
-        let e = v.entries.iter().find(|e| !before.contains(&e.id)).unwrap();
-        assert_eq!(
-            e.parent.as_deref(),
-            Some(manuscript.as_str()),
-            "under the Tab's"
-        );
-        e.id.clone()
-    });
-    let page = Target::Entry {
-        id: made.parse().unwrap(),
-        module: None,
-    };
-    wait(&view, cx, "the new entry on the paper", |ws, _| {
-        ws.nav.current() == Some(&page)
-    });
-    view.read_with(cx, |ws, _| {
-        assert!(
-            ws.nav.tabs().iter().any(|tab| matches!(
-                tab,
-                dr_shell::nav::Tab::Leaf(leaf) if leaf.target == page && !leaf.preview
-            )),
-            "a pill of its own, kept"
-        );
-    });
+    pump(cx);
+    assert!(
+        cx.debug_bounds("v5-templates-plain").is_some(),
+        "「模板」 at the column's foot"
+    );
+    assert!(
+        cx.debug_bounds("v5-new-entry-plain").is_none(),
+        "no 「新建条目」 at the column's foot"
+    );
 }
 
 #[gpui::test]

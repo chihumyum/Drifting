@@ -631,7 +631,8 @@ fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
     let p = Theme::of(window, cx).palette;
     let open = ws.left.open;
     let seat = |button: IconButton| if open { button.in_tray() } else { button };
-    let home = ws.nav.current().is_none() && ws.filled().is_none();
+    // The 「新建」 page has no tab either: the torii is lit on home alone.
+    let home = ws.nav.page() == crate::nav::Page::Home && ws.filled().is_none();
     let bell = overlay::use_bounds("bell-bounds", window, cx);
     let account = overlay::use_bounds("account-bounds", window, cx);
     let projects = crate::pages::anchor(

@@ -12,6 +12,7 @@ use std::{collections::BTreeMap, rc::Rc};
 pub mod card;
 mod drag;
 mod editor;
+pub mod fresh;
 pub mod history;
 pub mod level_switch;
 pub mod manage;

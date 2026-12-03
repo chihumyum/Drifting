@@ -476,6 +476,9 @@
         "focusLeftSidebar": {
           "desc": "键盘到左栏里用方向键走；再按一次或按 Esc 回到稿纸",
           "label": "进出左栏"
+        },
+        "newPage": {
+          "desc": "打开「新建」页"
         }
       }
     },

@@ -437,6 +437,24 @@ impl Sidebar {
             cx.notify();
         }
     }
+    /// Where an entry made now lives by default (the 「新建」 page, r1204):
+    /// in the entry the selected Tab is mounted on, when it is a level;
+    /// `None` is the outermost (「全部」, a view's or the book's Tab, or a
+    /// Tab on an entry whose 「层级」 is off).
+    pub fn new_entry_home(&self) -> Option<String> {
+        let v = self.host.book.v3()?;
+        let tab = self
+            .selected
+            .as_ref()
+            .and_then(|id| v.project.tabs.iter().find(|t| &t.id == id))?;
+        match &tab.mount {
+            TabMount::Entry { entry } if v.entry(entry).is_some_and(|e| e.level) => {
+                Some(entry.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The project's Tabs, in order.
     pub fn tabs(&self) -> Vec<ProjectTab> {
         self.host
@@ -1570,61 +1588,6 @@ impl Sidebar {
         }
     }
 
-    /// Creates a new entry under the selected tab's entry (or root).
-    fn create_entry_here(&self, cx: &mut Context<Self>) {
-        let Some(v) = self.host.book.v3() else {
-            return;
-        };
-        let parent = self
-            .selected
-            .as_ref()
-            .and_then(|id| v.project.tabs.iter().find(|t| &t.id == id))
-            .and_then(|tab| match &tab.mount {
-                TabMount::Entry { entry } => Some(entry.clone()),
-                _ => None,
-            });
-        let template = parent
-            .as_deref()
-            .and_then(|pid| v.levels.get(pid))
-            .and_then(|lvl| lvl.settings.default_template.clone())
-            .filter(|tid| v.template(tid).is_some());
-        let title = t(cx, keys::v3_shell::UNTITLED_ENTRY).to_string();
-        let mut input = json!({
-            "title": title,
-            "parent": parent,
-        });
-        if let Some(tid) = template {
-            input["template"] = json!(tid);
-        }
-        let ws = self.host.workspace.clone();
-        let expected_book = self.host.book_id.clone();
-        tabs::write(
-            &self.host,
-            "entry.create",
-            input,
-            // `out` is the command's output already (`tabs::write`).
-            move |out, cx| {
-                if let Some(id) = out["id"].as_str()
-                    && let Ok(eid) = id.parse()
-                {
-                    let _ = ws.update(cx, |ws, cx| {
-                        if ws.book_id == expected_book {
-                            ws.open(
-                                crate::nav::Target::Entry {
-                                    id: eid,
-                                    module: None,
-                                },
-                                crate::nav::Open::KEEP.at_title(),
-                                cx,
-                            );
-                        }
-                    });
-                }
-            },
-            cx,
-        );
-    }
-
     /// Inline template browser shown in the left sidebar when 「模板」 is active (Smoke #11/#12).
     fn template_list_body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(v) = self.host.book.v3() else {
@@ -1698,8 +1661,10 @@ impl Sidebar {
         list.into_any_element()
     }
 
-    /// Smoke #11 & #12: plain-text two-button footer.
-    /// - Normal mode: 「新建条目」 + 「模板」 (no icons, no mixed CN/EN).
+    /// Smoke #11 & #12: plain-text footer.
+    /// - Normal mode: 「模板」 alone, at the end (r1204: 「新建条目」 left the
+    ///   column for the 「新建」 page the dock's `+` opens; the author's
+    ///   prototype 甲, `.foot.end`).
     /// - Template browsing / Template structure mode: template count + 「新建模板」 + 「返回」.
     fn templates(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
@@ -1794,17 +1759,8 @@ impl Sidebar {
             .py(px(6.0))
             .flex()
             .items_center()
-            .justify_between()
+            .justify_end()
             .gap_2()
-            .child(
-                Button::new(
-                    self.id_of("v5-new-entry-plain"),
-                    t(cx, keys::shell_ui::NEW_ENTRY_PLAIN),
-                )
-                .text()
-                .small()
-                .on_click(cx.listener(|this, _, _, cx| this.create_entry_here(cx))),
-            )
             .child(
                 Button::new(
                     self.id_of("v5-templates-plain"),

@@ -18,7 +18,9 @@
 //! - splits never nest; the whole book always opens at the top level;
 //! - closing the active tab activates its right neighbour, else the last.
 //!
-//! No tab active means the Project Home is showing.
+//! No tab active means the Project Home is showing, or the 「新建」 page
+//! the dock's `+` and ⌘N open (r1204, the author's prototype 甲): a page of
+//! its own, like the home page, that takes no pill.
 
 pub mod location;
 
@@ -309,11 +311,14 @@ impl Open {
     }
 }
 
-/// A place in the history: the home page, or a target.
+/// A place in the history: the home page, the 「新建」 page, or a target.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Page {
     Home,
+    /// The 「新建」 page (the dock's `+`, ⌘N): no tab active, like the home
+    /// page.
+    New,
     Target(Target),
 }
 
@@ -332,9 +337,18 @@ pub const HISTORY_LIMIT: usize = 100;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Navigator {
     tabs: Vec<Tab>,
-    /// Index into `tabs`; `None` shows the Project Home.
+    /// Index into `tabs`; `None` shows the Project Home, or the 「新建」
+    /// page while `creating`.
     active: Option<usize>,
     next_split_id: u64,
+    /// The 「新建」 page is showing (with no tab active). Not kept with the
+    /// layout: a book opens on its home page, never on this one.
+    #[serde(skip)]
+    creating: bool,
+    /// How many times the 「新建」 page was opened: what it was set to on
+    /// one visit (where the new entry will live) is not kept for the next.
+    #[serde(skip)]
+    visits: u64,
     #[serde(skip)]
     history: VecDeque<Page>,
     #[serde(skip)]
@@ -354,6 +368,8 @@ impl Default for Navigator {
             tabs: Vec::new(),
             active: None,
             next_split_id: 1,
+            creating: false,
+            visits: 0,
             history: VecDeque::from([Page::Home]),
             cursor: 0,
             reveal: None,
@@ -379,8 +395,20 @@ impl Navigator {
     pub fn page(&self) -> Page {
         match self.current() {
             Some(target) => Page::Target(target.clone()),
+            None if self.creating => Page::New,
             None => Page::Home,
         }
+    }
+
+    /// Whether the 「新建」 page is showing.
+    pub fn creating(&self) -> bool {
+        self.active.is_none() && self.creating
+    }
+
+    /// Which opening of the 「新建」 page this is (it counts up each time
+    /// the page is opened).
+    pub fn visit(&self) -> u64 {
+        self.visits
     }
 
     /// The target with the focus, if any (the focused side of a split).
@@ -560,10 +588,24 @@ impl Navigator {
 
     /// The Project Home: no tab active.
     pub fn go_home(&mut self) -> bool {
-        let changed = self.active.is_some();
+        let changed = self.active.is_some() || self.creating;
         self.active = None;
+        self.creating = false;
         self.record();
         changed
+    }
+
+    /// The 「新建」 page (the dock's `+`, ⌘N): no tab active, no pill of its
+    /// own. Opened again while it shows, it changes nothing.
+    pub fn go_new(&mut self) -> bool {
+        if self.creating() {
+            return false;
+        }
+        self.active = None;
+        self.creating = true;
+        self.visits += 1;
+        self.record();
+        true
     }
 
     /// Closes the tab at `index`. The active tab passes to its right
@@ -736,6 +778,11 @@ impl Navigator {
     /// Notes the current page, unless it already is the one under the
     /// cursor. Anything forward of the cursor is dropped.
     fn record(&mut self) {
+        // A tab came to the front: the 「新建」 page is left. Closing the
+        // last tab later shows the home page, not this one.
+        if self.active.is_some() {
+            self.creating = false;
+        }
         let page = self.page();
         if self.history.get(self.cursor) == Some(&page) {
             return;
@@ -779,8 +826,21 @@ impl Navigator {
 
     fn show_history_page(&mut self) {
         match self.history[self.cursor].clone() {
-            Page::Home => self.active = None,
-            Page::Target(target) => self.open_inner(target, Open::PREVIEW),
+            Page::Home => {
+                self.active = None;
+                self.creating = false;
+            }
+            Page::New => {
+                self.active = None;
+                self.creating = true;
+                self.visits += 1;
+            }
+            Page::Target(target) => {
+                self.open_inner(target, Open::PREVIEW);
+                if self.active.is_some() {
+                    self.creating = false;
+                }
+            }
         }
     }
 
@@ -819,6 +879,7 @@ impl Navigator {
             .max()
             .unwrap_or(0);
         saved.next_split_id = saved.next_split_id.max(max_split + 1);
+        saved.creating = false;
         saved.history = VecDeque::from([saved.page()]);
         saved.cursor = 0;
         saved.reveal = None;
@@ -960,6 +1021,43 @@ mod tests {
         nav.close_active();
         assert_eq!(nav.page(), Page::Home);
         assert!(!nav.close_active());
+    }
+
+    /// r1204 (the author's prototype 甲): the dock's `+` opens the 「新建」
+    /// page, a page of its own with no tab active; a tab coming to the
+    /// front leaves it, and closing the last tab then shows the home page.
+    #[test]
+    fn the_new_page_is_a_page_without_a_tab() {
+        let mut nav = Navigator::default();
+        nav.open(ch(1), Open::KEEP);
+        assert!(nav.go_new());
+        assert_eq!(nav.page(), Page::New);
+        assert!(nav.creating());
+        assert_eq!(nav.current(), None);
+        assert_eq!(nav.tabs().len(), 1, "no pill of its own");
+        let first = nav.visit();
+        assert!(!nav.go_new(), "already showing");
+        assert_eq!(nav.visit(), first);
+        // Back to the chapter and forward to the page again.
+        assert!(nav.back());
+        assert_eq!(nav.current(), Some(&ch(1)));
+        assert!(!nav.creating());
+        assert!(nav.forward());
+        assert_eq!(nav.page(), Page::New);
+        assert!(nav.visit() > first, "a visit of its own");
+        // A tab to the front leaves it; closing the last tab is home.
+        nav.activate(0);
+        assert_eq!(nav.page(), Page::Target(ch(1)));
+        nav.close_active();
+        assert_eq!(nav.page(), Page::Home);
+        // The home page leaves it too.
+        nav.go_new();
+        assert!(nav.go_home());
+        assert_eq!(nav.page(), Page::Home);
+        // Never restored with a layout.
+        nav.go_new();
+        let restored = Navigator::restored(nav.clone(), |_| true);
+        assert_eq!(restored.page(), Page::Home);
     }
 
     #[test]

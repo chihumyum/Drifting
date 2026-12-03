@@ -1648,8 +1648,10 @@
           "label": "Vorwärts"
         },
         "newEntity": {
-          "desc": "Öffnet die Projektstartseite mit erreichbarer Erstellungsleiste",
           "label": "Neu"
+        },
+        "newPage": {
+          "desc": "Öffnet die Seite „Neu“"
         },
         "nextTab": {
           "desc": "Wechselt durch offene Tabs nach rechts",
