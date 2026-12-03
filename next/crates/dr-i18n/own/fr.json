@@ -72,6 +72,17 @@
     "table_delete_col": "Supprimer la colonne",
     "table_delete_row": "Supprimer la ligne"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "dimanche",
+      "monday": "lundi",
+      "tuesday": "mardi",
+      "wednesday": "mercredi",
+      "thursday": "jeudi",
+      "friday": "vendredi",
+      "saturday": "samedi"
+    }
+  },
   "entrySnapshot": {
     "empty": "Aucun instantané pour le moment",
     "save": "Enregistrer un instantané",

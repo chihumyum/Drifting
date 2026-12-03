@@ -70,6 +70,17 @@
     "table_delete_col": "열 삭제",
     "table_delete_row": "행 삭제"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "일요일",
+      "monday": "월요일",
+      "tuesday": "화요일",
+      "wednesday": "수요일",
+      "thursday": "목요일",
+      "friday": "금요일",
+      "saturday": "토요일"
+    }
+  },
   "entrySnapshot": {
     "empty": "아직 스냅샷이 없습니다",
     "save": "스냅샷 저장",

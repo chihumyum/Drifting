@@ -366,6 +366,17 @@
       "aliasConflict": "別名を追加できません。「{{name}}」は要素「{{conflicting}}」で使用されています。"
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "金曜日",
+      "monday": "月曜日",
+      "saturday": "土曜日",
+      "sunday": "日曜日",
+      "thursday": "木曜日",
+      "tuesday": "火曜日",
+      "wednesday": "水曜日"
+    }
+  },
   "entrySnapshot": {
     "empty": "スナップショットはまだありません",
     "save": "スナップショットを保存",

@@ -72,6 +72,17 @@
     "table_delete_col": "Excluir coluna",
     "table_delete_row": "Excluir linha"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "domingo",
+      "monday": "segunda-feira",
+      "tuesday": "terça-feira",
+      "wednesday": "quarta-feira",
+      "thursday": "quinta-feira",
+      "friday": "sexta-feira",
+      "saturday": "sábado"
+    }
+  },
   "entrySnapshot": {
     "empty": "Ainda não há instantâneos",
     "save": "Salvar instantâneo",

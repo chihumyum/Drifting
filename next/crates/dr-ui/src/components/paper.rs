@@ -1,0 +1,144 @@
+//! The two papers on the desk (r1204, the entry page's 「纸片一摞」; the
+//! project home lays its blocks the same way).
+//!
+//! - [`sheet`]: the raised white page, the one surface that is written on
+//!   (an entry's 正文). The page's elevation, [`sheet_shadow`], is the one
+//!   the middle column's paper has always had.
+//! - [`slip`]: a slip of paper lying flat on the desk for everything else
+//!   (a module that is not prose): a shade darker than the page, a hairline
+//!   round it, no shadow, a share narrower than the sheet ([`SLIP_SHARE`]).
+//! - [`label`]: a module's name, written on the desk above its paper.
+//!
+//! Neither tells anything apart by colour: the sheet is the page token,
+//! the slip the paper token, as everywhere else.
+
+use gpui::{
+    BoxShadow, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
+    SharedString, Stateful, Styled, div, point, px, relative,
+};
+
+use crate::{
+    fonts::Role,
+    glass::{self, Ground, GroundScope},
+    style::DrStyled as _,
+    theme::Theme,
+    tokens::{Palette, surface},
+};
+
+/// How much of the sheet's width a slip takes (576 of the prototype's 720
+/// px page): the head, the slips and the switches under them are this
+/// share of the column, centred; the sheet is all of it.
+pub const SLIP_SHARE: f32 = 0.8;
+
+/// The sheet's padding round what is written on it: 40 px at the sides and
+/// the top, 44 px under it.
+pub const SHEET_PAD_X: f32 = 40.0;
+pub const SHEET_PAD_TOP: f32 = 40.0;
+pub const SHEET_PAD_BOTTOM: f32 = 44.0;
+
+/// A slip's padding (16 px above and under, 18 px at the sides) and the gap
+/// between what it holds.
+pub const SLIP_PAD_X: f32 = 18.0;
+pub const SLIP_PAD_Y: f32 = 16.0;
+pub const SLIP_GAP: f32 = 12.0;
+
+/// From a module's name down to its paper.
+pub const LABEL_GAP: f32 = 7.0;
+
+/// Between one module and the next, down the desk.
+pub const STACK_GAP: f32 = 18.0;
+
+/// The room a column leaves at each side of its sheet for the sheet's
+/// shadow. GPUI clips a scrolling element on both axes, so a sheet as wide
+/// as its scrolling column has its fall cut off in hard edges at the sides;
+/// 32 px out (about 2.3 times the fall's 14 px blur) the fall is below 1 %
+/// even in the dark palette.
+pub const SHEET_REACH: f32 = 32.0;
+
+/// The raised page's elevation (`--page-elevation`): a one-pixel edge and
+/// a soft fall under it.
+pub fn sheet_shadow(p: &Palette) -> Vec<BoxShadow> {
+    let (edge, fall) = p.page_shadow;
+    vec![
+        BoxShadow {
+            color: p.shadow_ink.alpha(edge),
+            offset: point(px(0.0), px(0.0)),
+            blur_radius: px(0.0),
+            spread_radius: px(1.0),
+            inset: false,
+        },
+        BoxShadow {
+            color: p.shadow_ink.alpha(fall),
+            offset: point(px(0.0), px(2.0)),
+            blur_radius: px(14.0),
+            spread_radius: px(0.0),
+            inset: false,
+        },
+    ]
+}
+
+/// The raised white page `child` is written on, the whole column wide:
+/// glass inside it rims against the page.
+pub fn sheet(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) -> GroundScope {
+    let p = theme.palette;
+    glass::surface(
+        Ground::flat(p.page),
+        div()
+            .id(id.into())
+            .w_full()
+            .min_w_0()
+            .bg(p.page.solid())
+            .rounded(px(surface::PAGE_RADIUS))
+            .shadow(sheet_shadow(&p))
+            .pt(px(SHEET_PAD_TOP))
+            .pb(px(SHEET_PAD_BOTTOM))
+            .px(px(SHEET_PAD_X))
+            .child(child),
+    )
+}
+
+/// A slip lying flat on the desk, holding `child`: the paper token, a
+/// hairline round it, no shadow. It fills what it is put in; [`narrow`]
+/// gives it the slip's share of the column.
+pub fn slip(id: impl Into<ElementId>, theme: &Theme, child: impl IntoElement) -> GroundScope {
+    let p = theme.palette;
+    glass::surface(
+        Ground::flat(p.paper),
+        slip_box(id, &p)
+            .px(px(SLIP_PAD_X))
+            .py(px(SLIP_PAD_Y))
+            .child(child),
+    )
+}
+
+/// A slip's paper with nothing in it and no padding: the paper token, the
+/// hairline round it, the small corner.
+pub fn slip_box(id: impl Into<ElementId>, p: &Palette) -> Stateful<Div> {
+    div()
+        .id(id.into())
+        .w_full()
+        .min_w_0()
+        .flex()
+        .flex_col()
+        .gap(px(SLIP_GAP))
+        .bg(p.paper.solid())
+        .border(px(surface::HAIRLINE))
+        .border_color(p.hairline())
+        .rounded(px(surface::PAGE_RADIUS))
+}
+
+/// `el` at the slip's share of the column, centred in it.
+pub fn narrow<E: Styled>(el: E) -> E {
+    el.w(relative(SLIP_SHARE)).mx_auto()
+}
+
+/// A module's name on the desk above its paper: the structure face, ink 3.
+pub fn label(name: impl Into<SharedString>, theme: &Theme) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
+    div()
+        .font_role(Role::Structure)
+        .type_px(s.secondary, s.secondary + 5.0)
+        .text_color(p.ink(3).solid())
+        .px(px(2.0))
+        .child(name.into())
+}

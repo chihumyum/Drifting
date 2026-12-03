@@ -209,7 +209,12 @@ pub struct Rendered {
     /// Optional layered Escape dismissal hook for filled canvases (returns
     /// `true` if an inner overlay/sheet/mode was dismissed, keeping Fill open).
     pub close_panel: Option<ClosePanel>,
+    /// Whether the module draws its own paper on the entry page (r1204: a
+    /// custom module whose look sets an edge, a ground or a corner), which
+    /// then lies on the desk as it is instead of on the default slip.
+    pub own_surface: Option<OwnSurface>,
 }
+pub type OwnSurface = Rc<dyn Fn(&App) -> bool>;
 pub type ToggleCollapseAll = Rc<dyn Fn(&mut App)>;
 pub type ClosePanel = Rc<dyn Fn(&mut App) -> bool>;
 pub type Leave = Rc<dyn Fn(&mut App)>;
@@ -232,7 +237,14 @@ impl Rendered {
             tick_strip: None,
             toggle_collapse_all: None,
             close_panel: None,
+            own_surface: None,
         }
+    }
+    /// Says whether the module draws its own paper on the entry page
+    /// ([`Rendered::own_surface`]).
+    pub fn on_own_surface(mut self, f: impl Fn(&App) -> bool + 'static) -> Self {
+        self.own_surface = Some(Rc::new(f));
+        self
     }
     /// Registers a Collapse-All / Expand-All handler for sidebar tree displays.
     pub fn on_toggle_collapse_all(mut self, f: impl Fn(&mut App) + 'static) -> Self {

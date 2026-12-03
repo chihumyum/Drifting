@@ -70,6 +70,17 @@
     "table_delete_col": "列を削除",
     "table_delete_row": "行を削除"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "日曜日",
+      "monday": "月曜日",
+      "tuesday": "火曜日",
+      "wednesday": "水曜日",
+      "thursday": "木曜日",
+      "friday": "金曜日",
+      "saturday": "土曜日"
+    }
+  },
   "entrySnapshot": {
     "empty": "スナップショットはまだありません",
     "save": "スナップショットを保存",

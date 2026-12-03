@@ -366,6 +366,17 @@
       "aliasConflict": "無法新增別名：「{{name}}」已被要素「{{conflicting}}」使用。"
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "星期五",
+      "monday": "星期一",
+      "saturday": "星期六",
+      "sunday": "星期日",
+      "thursday": "星期四",
+      "tuesday": "星期二",
+      "wednesday": "星期三"
+    }
+  },
   "entrySnapshot": {
     "empty": "尚無快照",
     "save": "儲存快照",

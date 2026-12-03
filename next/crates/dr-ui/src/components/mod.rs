@@ -19,11 +19,13 @@ pub mod feedback;
 pub mod hover_card;
 pub mod menu;
 pub mod overlay;
+pub mod paper;
 pub mod range;
 pub mod reorder;
 pub mod select;
 pub mod toggles;
 pub mod tooltip;
+pub mod traces;
 
 pub use button::{Button, IconButton, PanelIconButton, Seat, Variant};
 pub use cell::SandCell;
@@ -38,3 +40,4 @@ pub use range::{NumberField, Range};
 pub use select::{Choice, Select};
 pub use toggles::{Chip, ScopeToggle, Switch};
 pub use tooltip::{Tooltip, tooltip, tooltip_with_shortcut};
+pub use traces::{AddMark, Choices, Leaf, LeafDay, Mount, Seal, TaskBox, Ticks, Traced};
