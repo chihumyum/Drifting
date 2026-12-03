@@ -2309,6 +2309,7 @@
   "workspaceWordTally": {
     "book": "全編",
     "counting": "集計中",
-    "selection": "選択範囲"
+    "selection": "選択範囲",
+    "today": "今日"
   }
 }

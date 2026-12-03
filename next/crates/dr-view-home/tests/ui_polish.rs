@@ -105,33 +105,34 @@ fn open_workspace<'a>(
     (ws, home, vcx)
 }
 
+/// On the desk (r1204 H) a 继续写 row is as wide as its slip's inside, and
+/// its name starts right after its mark: at the slip's left, not centred.
 #[gpui::test]
-fn continue_rows_start_at_the_column_edge_and_keep_their_width(cx: &mut TestAppContext) {
+fn continue_rows_fill_their_slip_and_names_start_at_its_edge(cx: &mut TestAppContext) {
     let (_dir, _root, lib, book) = seed_library();
     let (_ws, _home, vcx) = open_workspace(cx, &lib, &book);
     wait(vcx, "a page to continue", |vcx| {
         vcx.debug_bounds("v3-home-continue-0-row").is_some()
     });
     let words = vcx.debug_bounds("v3-home-words").unwrap();
-    let block = vcx.debug_bounds("v3-home-project-template").unwrap();
+    let module = vcx.debug_bounds("v3-home-continue").unwrap();
     let row = vcx.debug_bounds("v3-home-continue-0-row").unwrap();
-    // The text button's own 6px inset at most; not centred in the column.
+    let name = vcx.debug_bounds("v3-home-continue-0").unwrap();
+    // The slip starts at the column's left edge, as the head does; the row
+    // is its inside: a hairline and 18 in on each side.
+    assert_eq!(module.left(), words.left());
+    assert_eq!(row.left(), module.left() + px(18.5));
+    assert_eq!(row.right(), module.right() - px(18.5));
     assert!(
-        row.left() - words.left() <= px(1.0),
-        "continue row at {:?}, the column starts at {:?}",
-        row.left(),
-        words.left()
-    );
-    assert!(
-        row.size.width < block.size.width / 2.0,
-        "continue row {:?} wide in a column of {:?}",
-        row.size.width,
-        block.size.width
+        name.left() - row.left() <= px(40.0),
+        "the page's name at {:?}, its row starts at {:?}",
+        name.left(),
+        row.left()
     );
 }
 
-/// A long page name stays inside the column: the row gives way at the
-/// column's edge (its words end in 「…」) instead of running past the sheet.
+/// A long page name stays inside its slip: the name gives way (its words
+/// end in 「…」) before the level it lives in, at the row's end.
 #[gpui::test]
 fn a_long_page_name_under_continue_stays_inside_the_column(cx: &mut TestAppContext) {
     let (_dir, _root, lib, book) = seed_library();
@@ -156,19 +157,27 @@ fn a_long_page_name_under_continue_stays_inside_the_column(cx: &mut TestAppConte
             .unwrap();
         }
     }
-    let (_ws, _home, vcx) = open_workspace(cx, &lib, &book);
+    let (ws, _home, vcx) = open_workspace(cx, &lib, &book);
     wait(vcx, "the long page to continue", |vcx| {
-        vcx.debug_bounds("v3-home-continue-0")
-            .is_some_and(|button| button.size.width > px(300.0))
+        vcx.debug_bounds("v3-home-continue-0").is_some()
+            && ws.read_with(vcx, |ws, _| {
+                ws.book
+                    .v3()
+                    .is_some_and(|v| v.entries.iter().any(|e| e.title == long))
+            })
     });
-    let block = vcx.debug_bounds("v3-home-project-template").unwrap();
-    let button = vcx.debug_bounds("v3-home-continue-0").unwrap();
+    let row = vcx.debug_bounds("v3-home-continue-0-row").unwrap();
+    let name = vcx.debug_bounds("v3-home-continue-0").unwrap();
+    let place = vcx.debug_bounds("v3-home-continue-0-place").unwrap();
+    let left = vcx.debug_bounds("v3-home-left").unwrap();
     assert!(
-        button.right() <= block.right() + px(0.5),
-        "the page's name ends at {:?}, the column at {:?}",
-        button.right(),
-        block.right()
+        name.right() <= place.left(),
+        "the page's name ends at {:?}, where it lives starts at {:?}",
+        name.right(),
+        place.left()
     );
+    assert!(place.right() <= row.right() + px(0.5));
+    assert!(row.right() <= left.right());
 }
 
 /// A tall stack of unused templates makes the board narrow. The counts

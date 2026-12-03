@@ -2338,6 +2338,7 @@
   "workspaceWordTally": {
     "book": "Livro",
     "counting": "contando",
-    "selection": "Seleção"
+    "selection": "Seleção",
+    "today": "Hoje"
   }
 }

@@ -1009,3 +1009,4 @@ windowCaption.restore
 workspaceWordTally.book
 workspaceWordTally.counting
 workspaceWordTally.selection
+workspaceWordTally.today

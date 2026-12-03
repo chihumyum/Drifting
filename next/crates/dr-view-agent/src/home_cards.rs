@@ -763,12 +763,14 @@ impl Render for HomeCards {
             );
         }
         if let Some(state) = state.filter(|s| !s.cards.is_empty()) {
-            let mut grid = div().w_full().grid().grid_cols(2).gap(px(10.0));
+            // One to a row: Home's slips are two columns and the cards are
+            // in the left one (r1204 H, the 「桌面分区」 prototype).
+            let mut list = div().w_full().flex().flex_col().gap(px(10.0));
             let locked = self.cards_locked(activity);
             for (index, stored) in state.cards.iter().enumerate() {
-                grid = grid.child(self.card(index, stored, window, cx, locked));
+                list = list.child(self.card(index, stored, window, cx, locked));
             }
-            column = column.child(grid);
+            column = column.child(list);
         }
         column
     }

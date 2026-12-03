@@ -643,7 +643,7 @@ M3 Pro，release 构建。离屏的帧时间是「重新渲染 + 排版 + 绘制
    - **M11（要素）**：⋯ 菜单的挂接点是 `pages::add_page_menu`，`PageMenuItem.icon` 第七轮起收 `RowIcon`（`MenuRow` 原样搬过来，`run` 里把 `host.workspace` 交给它）；左栏的要素面板第七轮已接上。要素页的提醒可以改走 `dialogs::show`。
    - **F5（dr-ui / dr-view-sea）**：分段控件（`Segmented`）要能把某一段单独交给导览标出来（右栏的「帮手」标签现在只能整行标）。dr-view-sea 这一轮外壳这边动了三处：新文件 `shell.rs`（登记）、`tour::ids` 改成转用外壳的 `pages::anchors`、`Cargo.toml` 加了 `serde_json`。首次运行的确认对话框默认焦点还没放在「取消」上（dr-ui 的按钮还不能拿焦点）。
    - **M01（书架）**：画风已经存进本机值（`dr_view_shelf::art::STYLE_KEY`，外壳这边改的）。m24-sea.md 里「M01（书架）」那几条（按下起波、样书落位）归书架。
-   - **M02（作品主页）**：导览的「新建」那一步要主页自己用 `dr_shell::pages::anchor(anchors::HOME_CREATE, …)` 标出来。
+   - **M02（作品主页）**：导览的「新建」那一步要主页自己用 `dr_shell::pages::anchor(anchors::HOME_CREATE, …)` 标出来。（2026-12-04 r1204 H 起主页没有新建那一排，不再标它；这一步暂时没有目标、按导览规矩跳过。）
    - **M40（Markdown 文件夹）**：挂接点 1–3 第九轮做了；首次运行那一步也接上了。通知点开别的书时只打开那本书，不定位到那一章。
    - **M14（时间线）**：底部面板、⌘J、竹子开关、按书记住第八轮都接上了（`dr_view_timeline::init`、`kept.rs`，这两处是外壳这边写进 dr-view-timeline 的）。片段和泳道名字的悬停卡用 `workspace::page_hover_card`（「转移至未归属」「回到未放置」这类放进 `extra`）。
    - **M15（情节规划）**：底部面板和工具托盘里的开关第八轮接上了（`dr_view_plot::init` 是外壳这边写的：按前面的章节或构想做一个，改名时 `set_title`）。按表记住宽高比可以用 `book_memory`（比如键 `plot`，里面按节点存）。

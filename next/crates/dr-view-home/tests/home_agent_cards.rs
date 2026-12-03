@@ -151,6 +151,11 @@ fn open_workspace<'a>(
     (ws, home, vcx)
 }
 
+/// 继续写's row `i` (`debug_bounds` takes a static name).
+fn row_selector(i: usize) -> &'static str {
+    Box::leak(format!("v3-home-continue-{i}-row").into_boxed_str())
+}
+
 fn stand(made: &Made) -> Entity<Stand> {
     let made = made.borrow();
     assert_eq!(made.len(), 1, "one Home makes its cards once");
@@ -171,21 +176,40 @@ fn first_entry(ws: &Entity<Workspace>, vcx: &mut VisualTestContext) -> Target {
     })
 }
 
-/// Below 继续写, above the create row; a project with or without 成书 alike.
+/// Under 继续写 in the left column of slips, the last thing in it (Home has
+/// no row of 「新建……」 buttons under them any more, r1204 H); above
+/// 项目模板; a project with or without 成书 alike.
 #[gpui::test]
-fn the_cards_sit_below_continue_and_above_the_create_row(cx: &mut TestAppContext) {
+fn the_cards_sit_under_continue_at_the_foot_of_the_left_column(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed_library();
     let made = Made::default();
     let (ws, _home, vcx) = open_workspace(cx, &lib, &book, &made);
+    wait(vcx, "继续写", |vcx| {
+        vcx.debug_bounds("v3-home-continue").is_some()
+    });
     let cards = vcx.debug_bounds("v3-home-agent-cards").unwrap();
     assert_eq!(cards.size.height, px(120.0));
     let today = vcx.debug_bounds("v3-home-today").unwrap();
     let block = vcx.debug_bounds("v3-home-project-template").unwrap();
+    let left = vcx.debug_bounds("v3-home-left").unwrap();
+    let continued = vcx.debug_bounds("v3-home-continue").unwrap();
     assert!(today.bottom() < cards.top() && cards.bottom() < block.top());
+    // One slip gap under 继续写, as wide as the column, at its foot.
+    assert_eq!(cards.top() - continued.bottom(), px(18.0));
+    assert_eq!((cards.left(), cards.right()), (left.left(), left.right()));
+    assert_eq!(cards.bottom(), left.bottom());
+    assert!(vcx.debug_bounds("v3-home-create-row").is_none());
 
-    // Right above them (one gap up) is the last 继续写 row: it opens a page.
+    // Right above them is 继续写's last row (its slip's foot between): it
+    // opens a page.
+    let mut last = 0;
+    while vcx.debug_bounds(row_selector(last + 1)).is_some() {
+        last += 1;
+    }
+    let row = vcx.debug_bounds(row_selector(last)).unwrap();
+    assert!(row.bottom() < cards.top() && cards.top() - row.bottom() < px(40.0));
     vcx.simulate_click(
-        point(cards.left() + px(10.0), cards.top() - px(24.0 + 6.0)),
+        point(row.left() + px(10.0), row.center().y),
         Modifiers::none(),
     );
     wait(vcx, "继续写 opened a page", |vcx| {
@@ -194,18 +218,6 @@ fn the_cards_sit_below_continue_and_above_the_create_row(cx: &mut TestAppContext
     ws.update(vcx, |ws, cx| ws.open_home(cx));
     wait(vcx, "home again", |vcx| {
         vcx.debug_bounds("v3-home-agent-cards").is_some()
-    });
-    // Right below them is the create row: its first button asks for a name.
-    let cards = vcx.debug_bounds("v3-home-agent-cards").unwrap();
-    vcx.simulate_click(
-        point(cards.left() + px(10.0), cards.bottom() + px(24.0 + 6.0)),
-        Modifiers::none(),
-    );
-    wait(vcx, "the create dialog", |vcx| {
-        ws.read_with(vcx, |ws, _| ws.dialog.is_some())
-    });
-    vcx.update(|window, cx| {
-        ws.update(cx, |ws, cx| ws.dismiss(window, cx));
     });
 
     // Without 成书 the cards are there just the same.
@@ -224,8 +236,10 @@ fn the_cards_sit_below_continue_and_above_the_create_row(cx: &mut TestAppContext
     lib.close();
 }
 
-/// Nothing to draw (or nothing registered): no slot and no gap; the blocks
-/// below move up by exactly the cards' height and one gap.
+/// Nothing to draw (or nothing registered): no slot and no gap. The left
+/// column gets shorter by exactly the cards' height and one gap; the head
+/// and the right column stay; 项目模板 stays one gap under the taller
+/// column.
 #[gpui::test]
 fn without_cards_home_leaves_no_gap(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed_library();
@@ -234,6 +248,9 @@ fn without_cards_home_leaves_no_gap(cx: &mut TestAppContext) {
     let cards = vcx.debug_bounds("v3-home-agent-cards").unwrap();
     let today = vcx.debug_bounds("v3-home-today").unwrap();
     let block = vcx.debug_bounds("v3-home-project-template").unwrap();
+    let left = vcx.debug_bounds("v3-home-left").unwrap();
+    let right = vcx.debug_bounds("v3-home-right").unwrap();
+    assert_eq!(block.top() - left.bottom().max(right.bottom()), px(18.0));
 
     stand(&made).update(vcx, |s, cx| {
         s.drawn = false;
@@ -242,9 +259,16 @@ fn without_cards_home_leaves_no_gap(cx: &mut TestAppContext) {
     wait(vcx, "nothing drawn", |vcx| {
         vcx.debug_bounds("v3-home-agent-cards").is_none()
     });
-    let moved = vcx.debug_bounds("v3-home-project-template").unwrap();
-    assert_eq!(block.top() - moved.top(), cards.size.height + px(24.0));
+    let shorter = vcx.debug_bounds("v3-home-left").unwrap();
+    assert_eq!(
+        left.size.height - shorter.size.height,
+        cards.size.height + px(18.0)
+    );
+    assert_eq!(shorter.top(), left.top());
+    assert_eq!(vcx.debug_bounds("v3-home-right").unwrap(), right);
     assert_eq!(vcx.debug_bounds("v3-home-today").unwrap(), today);
+    let moved = vcx.debug_bounds("v3-home-project-template").unwrap();
+    assert_eq!(moved.top() - shorter.bottom().max(right.bottom()), px(18.0));
 
     stand(&made).update(vcx, |s, cx| {
         s.drawn = true;
@@ -253,6 +277,7 @@ fn without_cards_home_leaves_no_gap(cx: &mut TestAppContext) {
     wait(vcx, "drawn again", |vcx| {
         vcx.debug_bounds("v3-home-agent-cards").is_some()
     });
+    assert_eq!(vcx.debug_bounds("v3-home-left").unwrap(), left);
     assert_eq!(vcx.debug_bounds("v3-home-project-template").unwrap(), block);
 
     vcx.update(|_, cx| {
