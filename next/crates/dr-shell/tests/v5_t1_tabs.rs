@@ -1151,9 +1151,10 @@ fn a_lane_lists_what_is_hung_on_it_along_its_scale() {
 /// T9 review item 5: the left column redraws every frame. What its filled
 /// Tab shows is refreshed when the book changes, not on every redraw (a
 /// refresh sorts the whole list and may read update times from the
-/// library).
+/// library). Since r1204 a filled Tab shows its board (`FillLayout`); the
+/// list is the unfilled column's.
 #[gpui::test]
-fn a_filled_tab_refreshes_its_list_only_when_the_book_changes(cx: &mut TestAppContext) {
+fn a_filled_tab_refreshes_its_board_only_when_the_book_changes(cx: &mut TestAppContext) {
     use dr_shell::workspace::FillPlace;
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
@@ -1161,7 +1162,7 @@ fn a_filled_tab_refreshes_its_list_only_when_the_book_changes(cx: &mut TestAppCo
     let made = Rc::new(Cell::new(0usize));
     let (count, makes) = (refreshes.clone(), made.clone());
     cx.update(|_, cx| {
-        v3::add_level_display(cx, "list", move |_, _, cx| {
+        v3::add_level_display(cx, "board", move |_, _, cx| {
             makes.set(makes.get() + 1);
             let count = count.clone();
             Rendered::new(cx.new(|_| DummyPart)).on_refresh(move |_, _| count.set(count.get() + 1))
@@ -1177,7 +1178,7 @@ fn a_filled_tab_refreshes_its_list_only_when_the_book_changes(cx: &mut TestAppCo
     wait(&view, cx, "the filled column", |ws, _| {
         ws.is_filled(FillPlace::Left) && ws.fill_progress(FillPlace::Left) >= 1.0
     });
-    wait(&view, cx, "the filled list", |_, _| made.get() > 0);
+    wait(&view, cx, "the filled board", |_, _| made.get() > 0);
     let before = refreshes.get();
     for _ in 0..12 {
         // Every frame draws the column again.
@@ -1201,7 +1202,7 @@ fn a_filled_tab_refreshes_its_list_only_when_the_book_changes(cx: &mut TestAppCo
     });
     pump(cx);
     let after = refreshes.get();
-    assert!(after > before, "a new book refreshes the list");
+    assert!(after > before, "a new book refreshes the board");
     for _ in 0..12 {
         sidebar.update(cx, |_, cx| cx.notify());
         pump(cx);

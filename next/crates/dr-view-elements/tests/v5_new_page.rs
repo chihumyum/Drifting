@@ -30,6 +30,8 @@ const BODY: &str = "mod-prose";
 const UNTITLED: &str = "未命名条目";
 /// The torii by the traffic lights (`chrome.rs`).
 const TORII: &str = "home";
+/// The page being turned away from, while the next one comes in over it.
+const TURNING: &str = "page-main-under";
 
 fn seed() -> (tempfile::TempDir, Workspace, String) {
     let dir = tempfile::tempdir().unwrap();
@@ -462,7 +464,9 @@ fn a_new_entry_lives_where_the_tab_is_and_opens_with_its_title_selected(cx: &mut
     wait(&ws, cx, "the chapter", |w, _| {
         w.nav.current() == Some(&entry(&ids.chapter))
     });
-    pump(cx);
+    // Once the new entry's page has turned away (it stays whole underneath
+    // while the chapter's comes in over it).
+    wait_until(cx, "the page turned", |cx| !drawn(cx, TURNING));
     assert!(!drawn(cx, ROW), "only a new entry's page has the row");
 }
 
