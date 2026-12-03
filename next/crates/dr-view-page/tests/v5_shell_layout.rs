@@ -6,19 +6,24 @@
 //! stays put through a fill; the right moons stand left of the right Tabs
 //! and stay put; the split toggle by the moons switches the halves, and a
 //! half's selected Tab closes nothing; the wheel over the pill row leaves
-//! the page where it is.
+//! the page where it is; a side fill leaves the bottom panel where and as it
+//! was, under it.
 
+use std::cell::Cell;
+use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use dr_shell::nav::{Open, Target};
+use dr_shell::pages::{self, BottomPane, BottomPanel};
 use dr_shell::panes::PaneId;
 use dr_shell::settings::registry;
 use dr_shell::workspace::{DOCK_ROW, FillPlace, RightTab};
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace};
 use dr_workspace::{Actor, Workspace as Library};
 use gpui::{
-    Bounds, Entity, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, ScrollSource,
-    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+    App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+    MouseButton, Pixels, Render, ScrollDelta, ScrollEvent, ScrollSource, Styled as _,
+    TestAppContext, TouchPhase, VisualTestContext, Window, div, point, px, size,
 };
 use serde_json::json;
 
@@ -55,6 +60,19 @@ fn setup(
     Entity<Workspace>,
     &mut VisualTestContext,
 ) {
+    setup_with(cx, |_| {})
+}
+
+/// [`setup`], with `more` registered after the shell and the page module.
+fn setup_with(
+    cx: &mut TestAppContext,
+    more: impl FnOnce(&mut App),
+) -> (
+    tempfile::TempDir,
+    Library,
+    Entity<Workspace>,
+    &mut VisualTestContext,
+) {
     // F3 reads and delivers events on its own threads.
     cx.executor().allow_parking();
     let (dir, lib) = slow_clock();
@@ -76,6 +94,7 @@ fn setup(
         // Structural movements land at once, as they have after 420 ms in
         // the app.
         Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(true), None)).unwrap();
+        more(cx);
     });
     let (view, cx) = cx.add_window_view(Workspace::new);
     cx.run_until_parked();
@@ -655,4 +674,152 @@ fn the_wheel_over_the_pill_row_leaves_the_page_where_it_is(cx: &mut TestAppConte
         before.top(),
         "the wheel over the paper"
     );
+}
+
+/// A bottom panel that counts the presses that reach it. It answers the
+/// middle button, which nothing in the columns answers, so a press over a
+/// fill reaches it only when nothing lies over it.
+struct BottomProbe(Rc<Cell<usize>>);
+
+impl Render for BottomProbe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let presses = self.0.clone();
+        div()
+            .id("bottom-probe")
+            .debug_selector(|| "bottom-probe".into())
+            .size_full()
+            .on_mouse_down(MouseButton::Middle, move |_, _, _| {
+                presses.set(presses.get() + 1)
+            })
+    }
+}
+
+/// A middle press at `at`.
+fn middle_press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_mouse_down(at, MouseButton::Middle, Modifiers::none());
+    cx.simulate_mouse_up(at, MouseButton::Middle, Modifiers::none());
+    draw(cx);
+}
+
+/// The author's answer of 2026-12-03 (「都按照推荐做」, route L's open
+/// question 4): a side fill, lying over the paper, no longer puts the bottom
+/// panel away. Through the fill and after it the panel is open, as tall and
+/// where it was, and the paper as tall; the fill lies over the panel (no
+/// press reaches it), and its edge dragged back shows the paper and the
+/// panel as before, the panel answering the hand there. Before, the panel
+/// slid away with the fill and the paper grew into its place.
+#[gpui::test]
+fn a_side_fill_leaves_the_bottom_panel_where_it_was_under_it(cx: &mut TestAppContext) {
+    let presses = Rc::new(Cell::new(0usize));
+    let counted = presses.clone();
+    let (_dir, lib, view, cx) = setup_with(cx, move |cx| {
+        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, move |_, _, cx| {
+            let counted = counted.clone();
+            Some(BottomPanel::new(cx.new(move |_| BottomProbe(counted))))
+        });
+    });
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 300.0;
+        ws.right.width = 300.0;
+    });
+    let body = open_long_chapter(&lib, &view, cx);
+    let panel = wait_drawn(cx, "bottom-probe");
+    let shows = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, cx| {
+            ws.bottom_pane(cx) == Some(BottomPane::Timeline)
+        })
+    };
+    assert!(shows(cx), "the timeline pane shows");
+    let height = view.read_with(cx, |ws, _| ws.bottom_height());
+    let grip = bounds(cx, "bottom-panel-grip");
+    let paper = bounds(cx, body);
+    // The paper's corner stands on the paper's foot, just over the panel.
+    let corner = bounds(cx, "paper-corner");
+    assert!(
+        corner.bottom() <= grip.top() && grip.top() - corner.bottom() <= px(24.0),
+        "the paper ends where the panel begins: {corner:?} {grip:?}"
+    );
+    middle_press(cx, panel.center());
+    assert_eq!(presses.get(), 1, "the open panel answers the hand");
+
+    for (place, column, edge, inward, dx) in [
+        (
+            FillPlace::Left,
+            "column-left",
+            "fill-resize-left",
+            -1.0,
+            -300.0,
+        ),
+        (
+            FillPlace::Right,
+            "column-right",
+            "fill-resize-right",
+            1.0,
+            300.0,
+        ),
+    ] {
+        view.update_in(cx, |ws, window, cx| {
+            assert!(ws.enter_fill(place, window, cx), "{place:?} fills");
+        });
+        draw(cx);
+        assert!(shows(cx), "{place:?} filled: the panel stays open");
+        assert_eq!(
+            cx.debug_bounds("bottom-probe"),
+            Some(panel),
+            "{place:?} filled: the panel where and as tall as it was"
+        );
+        assert_eq!(bounds(cx, "bottom-panel-grip"), grip, "{place:?} filled");
+        assert_eq!(bounds(cx, body), paper, "{place:?} filled: the paper");
+        // Over all of the panel the window shows (the panel's content runs
+        // a hairline past the window's foot, under its top border).
+        let over = bounds(cx, column);
+        assert!(
+            over.left() <= panel.left()
+                && over.right() >= panel.right()
+                && over.top() <= panel.top()
+                && over.bottom() >= px(900.0),
+            "{place:?} filled: the fill lies over the panel: {over:?} {panel:?}"
+        );
+        let before = presses.get();
+        middle_press(cx, panel.center());
+        assert_eq!(
+            presses.get(),
+            before,
+            "{place:?} filled: no press reaches the panel under the fill"
+        );
+
+        // The fill's edge dragged back shows the paper and the panel as
+        // they were, the panel answering the hand there.
+        drag(cx, edge, inward, dx);
+        let shown = bounds(cx, column);
+        assert!(
+            shown.size.width < over.size.width - px(200.0),
+            "{place:?}: the edge followed the hand: {over:?} → {shown:?}"
+        );
+        assert_eq!(bounds(cx, "paper-corner"), corner, "{place:?}: the paper");
+        assert_eq!(cx.debug_bounds("bottom-probe"), Some(panel), "{place:?}");
+        let bare = match place {
+            FillPlace::Left => point((shown.right() + panel.right()) / 2.0, panel.center().y),
+            _ => point((panel.left() + shown.left()) / 2.0, panel.center().y),
+        };
+        middle_press(cx, bare);
+        assert_eq!(
+            presses.get(),
+            before + 1,
+            "{place:?}: the panel shown beside the fill answers the hand"
+        );
+
+        view.update_in(cx, |ws, window, cx| ws.exit_fill(window, cx));
+        draw(cx);
+        assert!(shows(cx), "{place:?}: the fill went");
+        assert_eq!(cx.debug_bounds("bottom-probe"), Some(panel), "{place:?}");
+        assert_eq!(bounds(cx, "bottom-panel-grip"), grip, "{place:?}");
+        assert_eq!(bounds(cx, "paper-corner"), corner, "{place:?}");
+        assert_eq!(bounds(cx, body), paper, "{place:?}: the fill went");
+        assert_eq!(view.read_with(cx, |ws, _| ws.bottom_height()), height);
+    }
 }
