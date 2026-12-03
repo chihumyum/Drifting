@@ -85,7 +85,7 @@ fn open<'a>(
             )
         })
         .unwrap();
-        for display in ["list", "board", "grid", "island"] {
+        for display in ["list", "board", "grid", "island", "compact", "tiles"] {
             v3::add_level_display(cx, display, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
         }
         v3::add_level_settings(cx, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));

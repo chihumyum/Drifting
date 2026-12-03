@@ -53,7 +53,7 @@
 | C1 / C2 | 简中统一「设置」，头像菜单外观顺序与完整说法为「跟随系统 · 浅色 · 深色」；菜单按实际本地化字宽扩到足以保留既有行内边距 |
 | T | 左栏 Tab、叠月、新建、时间线、Agent、作品主页六步；设备一次，设置重放后下次开书再出 |
 
-**两种记忆分开。** 未铺满按条目保存在书里的 raw `settings.display`：grid/island 共用带类别砂笔框的紧凑索引，其余是树；铺满按设备内每 Tab 的 `FillLayout`，仍有 List/Grid/Board/Island/Relation 五种。改铺满选择不写回 raw display，收回再铺满以及重开设置都保留五种选择；原 island 首次默认 Relation 不变。原 raw grid 的空间方向键按实际格子 bounds 走，类别框头可进入/折叠/返回；没有给原 raw island 新加键盘规则。
+**两种记忆分开。** 本批时未铺满照书里的 raw `settings.display`（grid/island 共用带类别砂笔框的紧凑索引，其余是树），铺满有 List/Grid/Board/Island/Relation 五种。2026-12-04（r1204）起两边各有一个开关、各三种：未铺满是列表、紧凑索引、网格（`tab_fill::UnfilledLayout`，设备内每 Tab 记在 `BookLayout.tab_unfilled_layouts`），铺满是看板、岛屿、关系（`FillLayout`，`tab_fill_layouts`）；raw display 只给没切过的 Tab 定第一次的样子（grid → 网格，island → 紧凑索引／关系，其余 → 列表／看板），两个开关都不写回它。以前存下的铺满列表、网格读作没选过。规则见 [栏的铺满](../modules/k4-panel-fill.md)。紧凑索引和网格的方向键按实际格子 bounds 走；分类框紧凑索引（`Display::Islands`）只留给条目页的岛屿显示。
 
 **导览是实际宿主。** Agent 只标自己的标签片段，栏关闭或开启动画尚未完成时保留各自月牙 fallback，真实控件可见后优先跟随它；新建圈来自主页的真实动作行，没有动作就跳过。书架、换书、设置或铺满遮住工作区时先收起，回来从头开始并从当前焦点取得返回位置；resize 先采下一帧重排的锚点，不拿旧窗坐标把还在屏上的步骤跳掉。设备 `guides.seen` 不跟书同步，换书或重启不重复；设置清除后重新打开同一本书也能再看。实现和键盘边界见 [M24](../modules/m24-sea.md)。
 
@@ -1358,12 +1358,12 @@ G1 正式接线后，`#L3-L7` 按既定范围语义选择起止块，而旧 F6 �
 - **打开但键盘不过去**：`nav::Open` 多一个 `stay`（`Open::PREVIEW.stay()`），照 `Open::at_title` 的做法：`open_page` 记下这一页（这一页本来就在前面时不记），`focus_page` 认出它就只记 `focused_editor`、不挪键盘。这个记号不留着过期：`focus_page` 一进来，前面已经不是记着的那一页就清掉；前面这一页没换（`want == focused_editor`）也清掉。不然在树里单击正开着那一页的行、Esc 回稿纸、再用 ⌘[ ⌘] 或标签切回这一页（这些路不经过 `open`），旧记号会让它的编辑器拿不到键盘（审出来的，`a_click_on_the_page_in_front_leaves_no_stay_mark`）。SC 修过的「键盘已经在前面这一页里时不挪」那一处没动。
 - **关左栏**：键盘在左栏里时点月牙或 `ToggleLeftSidebar` 关左栏（`fill.rs` 的 `click_crescent`），先 `keyboard_to_page` 把键盘还给稿纸（原型关栏时 `toPaper`）；铺满左栏原来就 `refocus`，键盘离开左栏，铺满退出时正文拿回键盘。
 - **Tab 行**（`v3/sidebar.rs`）：Tab 行自己一个 `FocusHandle`、键上下文 `LeftColumnTabs`（`keymap::LEFT_TABS`），绑 ←→↓ 和 Esc（`actions::left`）；别的键没绑，不做事。键盘在 Tab 行时 `Segmented::keyboard(选中的那个)`：选中的那块上面另画一圈静止的细环（原型 `.tabs .tb.kb`），进 Tab 行前后看得出来。在 Tab 行上按下鼠标不挪键盘（`prevent_default`，照原型：点 Tab、点管理按钮，键盘留在原处）；键盘在树里时点 Tab，换了以后在新 Tab 的树里落下。铺满或在模板结构里时 Tab 行不拿键盘。`set_managing` 开的时候记下当时拿着键盘的 `FocusHandle`，关的时候还回去。`keyboard_state` 给调试桥（`v3Sidebar.keyboard`：`in` 是 `tabs`／`tree`／`column`／空，`tree` 是树自己报的行）。
-- **树接口**：`Rendered` 多两个口：`on_land`（外壳把键盘交给这棵树，它照「落在哪」停下，并 focus 自己）和 `on_keyboard_state`（给调试桥）。没有 `on_land` 的部件（岛屿；成书 Tab 不是 `LevelDisplay`；挂的东西不在了的 Tab）键盘停在 Tab 行上。看板在没铺满的左栏里画成列表树（视觉打磨 P10，`sidebar::unfilled_display`），键盘照列表走。
+- **树接口**：`Rendered` 多两个口：`on_land`（外壳把键盘交给这棵树，它照「落在哪」停下，并 focus 自己）和 `on_keyboard_state`（给调试桥）。没有 `on_land` 的部件（岛屿；成书 Tab 不是 `LevelDisplay`；挂的东西不在了的 Tab）键盘停在 Tab 行上。看板在没铺满的左栏里画成列表树（视觉打磨 P10；2026-12-04 起没铺满的左栏按 Tab 的 `UnfilledLayout` 画列表、紧凑索引或网格，`Sidebar::unfilled_layout`），键盘照画出来的走。
 - **左栏的卡贴在这一行旁边**（`workspace/sidebar.rs` 的 `sidebar_page_hover_card`）：指针停出和空格打开都用同一个位置，左栏右边、顶和这一行对齐。见下方 SF。
 - **卡**（`v3/card.rs`）：`card::Row` 多一个 `stays_open`，只有 `entry-toggle-level`（「层级」，`STAYS_OPEN`）是 true；`TRASH` 是放进最近删除那一行的 id。`card::body_keyed` 和 `workspace::page_hover_card_keyed` 把 `CardKeys` 一路带到卡上：每次画卡时把「哪几行能停」（`run` 不是 `None` 的行）告诉 `CardKeys`，每一行 `CardAction::keys`。行的先后和 `card::rows` 一样，所以树按下标就能执行。
 - **按键表**：`keymap::apply` 每次重绑时也绑 `keymap::left_column_bindings()`（树的键上下文 `LeftColumnTree` 绑 ↑↓←→、回车、空格、Esc；Tab 行的见上）和 `dr_ui::components::hover_card::key_bindings()`。⌘Z 没在这几个上下文里绑，照旧走到外壳的 `edit::Undo`，`structure_has_keyboard` 认它是书的（这几个键上下文的名字里没有输入框、编辑器的字样）。
 
-**树这边**（`dr-view-elements` 的 `panel.rs`）：只有左栏里的列表和网格（`DisplaySurface::Sidebar`、`Display::List`／`Grid`，`LevelDisplay::walks`）拿方向键，左栏铺满着时不拿（`keys_live`）。
+**树这边**（`dr-view-elements` 的 `panel.rs`）：只有左栏里的列表和网格（`DisplaySurface::Sidebar`、`Display::List`／`Grid`，2026-12-04 起加上紧凑索引 `Compact` 和网格 `Tiles`，`LevelDisplay::walks`）拿方向键，左栏铺满着时不拿（`keys_live`）。
 
 - **停在哪**：每次重排行时算一遍 `KeyStop`：Tab 自己的那个条目（列表上面那一行）、列表里的每一行、网格一行里的每一格，按画出来的先后。每个停处用路径认（上面几层的 id 加自己的，挂着的前面带 `~`），同一个条目出现两回就是两个停处。行没了（被鼠标收起、删掉），键盘去最近的、还在的上一层，再没有就第一行。
 - **键**：键上下文 `LeftColumnTree` 只在树上，方向键、回车、空格、Esc 走 `actions::left`；外面有浮层（通知、项目下拉、搜索）时 Esc 往上交，照旧关浮层。↑ 在第一行时把键盘交给 Tab 行（`Sidebar::keyboard_to_tabs`）。回车：前面那一页就是这一行时 `Open::KEEP` 加 `keyboard_to_page`，否则 `Open::PREVIEW.stay()`。走动时 `ListState::scroll_to_reveal_item`，只滚树。

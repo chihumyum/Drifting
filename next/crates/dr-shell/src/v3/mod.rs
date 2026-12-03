@@ -7,7 +7,10 @@ use crate::{
 };
 use dr_workspace::commands::v3::types::ModuleSpec;
 use gpui::{AnyElement, AnyView, App, FocusHandle, Global, Window};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 pub mod card;
 mod drag;
@@ -207,11 +210,24 @@ pub struct Rendered {
     pub tick_strip: Option<TickStrip>,
     /// Optional Collapse-All / Expand-All handler for sidebar tree displays.
     pub toggle_collapse_all: Option<ToggleCollapseAll>,
+    /// What a tree has folded, and a way to fold the same: the left column
+    /// carries it to the layout a Tab is switched to ([`Folds`]).
+    pub folds: Option<Folds>,
     /// Optional layered Escape dismissal hook for filled canvases (returns
     /// `true` if an inner overlay/sheet/mode was dismissed, keeping Fill open).
     pub close_panel: Option<ClosePanel>,
 }
 pub type ToggleCollapseAll = Rc<dyn Fn(&mut App)>;
+/// A tree's folded levels ([`Rendered::folds`]): switching a left-column
+/// Tab between the list and the compact index (through the grid, which folds
+/// nothing) keeps what the author opened.
+#[derive(Clone)]
+pub struct Folds {
+    pub read: ReadFolds,
+    pub write: WriteFolds,
+}
+pub type ReadFolds = Rc<dyn Fn(&App) -> BTreeSet<String>>;
+pub type WriteFolds = Rc<dyn Fn(BTreeSet<String>, &mut App)>;
 pub type ClosePanel = Rc<dyn Fn(&mut App) -> bool>;
 pub type Leave = Rc<dyn Fn(&mut App)>;
 pub type HeadAction = Rc<dyn Fn(&Window, &App) -> AnyElement>;
@@ -232,8 +248,22 @@ impl Rendered {
             head_action: None,
             tick_strip: None,
             toggle_collapse_all: None,
+            folds: None,
             close_panel: None,
         }
+    }
+    /// What this tree has folded, and how to fold the same
+    /// ([`Rendered::folds`]).
+    pub fn with_folds(
+        mut self,
+        read: impl Fn(&App) -> BTreeSet<String> + 'static,
+        write: impl Fn(BTreeSet<String>, &mut App) + 'static,
+    ) -> Self {
+        self.folds = Some(Folds {
+            read: Rc::new(read),
+            write: Rc::new(write),
+        });
+        self
     }
     /// Registers a Collapse-All / Expand-All handler for sidebar tree displays.
     pub fn on_toggle_collapse_all(mut self, f: impl Fn(&mut App) + 'static) -> Self {

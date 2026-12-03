@@ -414,8 +414,8 @@ fn cmd_shift_l_goes_in_on_the_page_in_front_and_three_ways_back(cx: &mut TestApp
 /// It lands on the row of the page in front; folded away, on the nearest
 /// row shown above it; not in the Tab (or nothing in front), on the first.
 /// A board's Tab is drawn as the list tree while the column is not filled
-/// (UP, P10), so the keyboard walks it; islands walk no tree, so it stops
-/// on the Tab row.
+/// (UP, P10), so the keyboard walks it; an island Tab opens on the compact
+/// index (r1204), which it walks too.
 #[gpui::test]
 fn the_keyboard_lands_on_the_page_in_front_or_nearest_or_first(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -452,10 +452,16 @@ fn the_keyboard_lands_on_the_page_in_front_or_nearest_or_first(cx: &mut TestAppC
         kb(&ws, cx)
     );
     keys(cx, "escape");
-    // Islands (故事线 here) walk no tree: the keyboard stops on the Tab row.
+    // Islands (故事线 here) open on the compact index, a tree the keyboard
+    // walks (r1204; the category frames drawn before walked none, and the
+    // keyboard stopped on the Tab row).
     tab(&ws, cx, Some(&ids.storylines));
     keys(cx, "secondary-shift-l");
-    assert!(tabs_have_keys(&ws, cx), "islands: the Tab row");
+    assert!(
+        kb(&ws, cx).1 && !tabs_have_keys(&ws, cx),
+        "islands: the compact index's tree, not {:?}",
+        kb(&ws, cx)
+    );
     keys(cx, "escape");
     assert!(editor_has_keys(&ws, cx, &ch3));
     ws.update(cx, |w, cx| {
@@ -1383,6 +1389,31 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         .iter()
         .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
         .collect();
+    // A grid Tab opens on the grid (r1204): the Tab's own entries, the
+    // group among them, each a tile the keyboard stops on.
+    let group_tile: &'static str = Box::leak(format!("g2-tile-name-{after}").into_boxed_str());
+    wait_until(cx, "the grid's tiles drawn", |cx| {
+        selectors.iter().all(|s| cx.debug_bounds(s).is_some())
+            && cx.debug_bounds(group_tile).is_some()
+    });
+    assert_eq!(
+        tree(&ws, cx)
+            .read_with(cx, |t, _| t.stops())
+            .iter()
+            .filter(|s| s.tile && s.parent.as_deref() == Some(people.as_str()))
+            .map(|s| s.id.clone())
+            .collect::<Vec<_>>(),
+        tiles.iter().chain([&after]).cloned().collect::<Vec<_>>()
+    );
+    // The walk below is the compact index's: the group a row after the
+    // tiles, what lives in it tiles under it.
+    sidebar(&ws, cx).update(cx, |s, cx| {
+        s.choose_unfilled_layout(dr_shell::v3::tab_fill::UnfilledLayout::Compact, cx)
+    });
+    wait_until(cx, "the compact index", |cx| {
+        tree(&ws, cx).read_with(cx, |t, _| t.display)
+            == dr_view_elements::panel::v3::Display::Compact
+    });
     wait_until(cx, "the grid tiles drawn", |cx| {
         selectors.iter().all(|s| cx.debug_bounds(s).is_some())
     });
@@ -1478,8 +1509,7 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         in_tree(&ws, cx, tiles.last().unwrap()),
         "back into the grid: its last line"
     );
-    // The common compact presentation frames this category, but a stored
-    // grid keeps its existing keyboard walk, including cells in the frame.
+    // The group's own entries are tiles under its row.
     keys(cx, "down right");
     assert!(
         in_tree(&ws, cx, &grouped),
@@ -1487,7 +1517,7 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
     );
     assert!(
         tile_ring(cx, &ws, &grouped),
-        "the framed tile has its keyboard ring"
+        "the group's tile has its keyboard ring"
     );
     keys(cx, "left");
     assert!(
@@ -1534,9 +1564,12 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         );
         keys(cx, "escape");
     }
+    // The compact index's columns are as wide as the longest name among its
+    // tiles, the group's 「合成框内人物」 here: four to a 600px line (in the
+    // category frames drawn before, all five stood on one line).
     assert_eq!(
         lines,
-        [tiles.len(), narrowest_fits, tiles.len()],
+        [4, narrowest_fits, 4],
         "grid keys saw the actual reflowed rows"
     );
 }

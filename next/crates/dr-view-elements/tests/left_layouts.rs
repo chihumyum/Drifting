@@ -1,0 +1,562 @@
+//! r1204 (the author, 2026-12-03): the left column's two switches. As it
+//! usually is: 「左栏不展开默认应该有列表和0.1紧凑索引两种样式，现在只有列表。」
+//! 「grid模式不能横向平铺」; filled: 「左栏铺满模式list 似乎没什么意义，grid
+//! 也是。这两种都保留给普通左栏用。」「board现在是坏的。只显示层级，底下条目
+//! 都没有。」
+use std::{
+    cell::Cell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use dr_shell::{
+    Services, SettingsFile, ShellInfo, Workspace as Shell,
+    book::Book,
+    pages::RunRow,
+    v3::{
+        DisplaySurface, ROOT_LEVEL,
+        card::EntryAction,
+        tab_fill::{FillLayout, UnfilledLayout},
+    },
+    workspace::FillPlace,
+};
+use dr_view_elements::panel::v3::{Display, LevelDisplay, board_cards, board_scope};
+use dr_workspace::{Actor, Workspace};
+use gpui::{
+    App, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, Window,
+    point, px, size,
+};
+use serde_json::{Value, json};
+
+fn seed() -> (tempfile::TempDir, Workspace, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path(), dr_workspace::library_options("0.2.0-dev")).unwrap();
+    let made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let id = made.books[0].book_id().to_string();
+    made.write_to(&store).unwrap();
+    store.close().unwrap();
+    let ws = Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
+    (dir, ws, id)
+}
+
+fn call(ws: &Workspace, name: &str, input: Value) -> Value {
+    ws.call(&Actor::User, name, input)
+        .unwrap_or_else(|e| panic!("{name}: {e}"))["output"]
+        .clone()
+}
+
+/// The tiny seed's entries these tests use, by title.
+struct Ids {
+    manuscript: String,
+    act1: String,
+    ideas: String,
+    /// 第1章, 第2章: both in the first act.
+    ch: Vec<String>,
+}
+
+fn ids(lib: &Workspace, book: &str) -> Ids {
+    let snapshot = Book::load(lib, book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let id = |title: &str| {
+        v.entries
+            .iter()
+            .find(|e| e.title.starts_with(title))
+            .unwrap_or_else(|| panic!("no entry {title}"))
+            .id
+            .clone()
+    };
+    Ids {
+        manuscript: id("书稿"),
+        act1: id("第一幕"),
+        ideas: id("构想"),
+        ch: (1..=2).map(|n| id(&format!("第{n}章"))).collect(),
+    }
+}
+
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: Some(dr_ui::Appearance::Light),
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(book.to_owned()),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        dr_view_page::init(cx);
+        dr_view_elements::init(cx);
+    });
+    let (ws, vcx) = cx.add_window_view(Shell::new);
+    vcx.update(|window, _| window.activate_window());
+    vcx.simulate_resize(size(px(1280.0), px(860.0)));
+    wait(&ws, vcx, "the book", |w, _| {
+        w.book.v3().is_some() && w.book_memory_ready()
+    });
+    (ws, vcx)
+}
+
+fn pump(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        window.simulate_next_frame(cx);
+        window.draw(cx).clear(cx);
+    });
+    cx.run_until_parked();
+}
+
+fn wait(
+    view: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl Fn(&Shell, &App) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        pump(cx);
+        if view.read_with(cx, |ws, cx| done(ws, cx)) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn wait_until(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        pump(cx);
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn sidebar(
+    ws: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+) -> Entity<dr_shell::v3::sidebar::Sidebar> {
+    if !ws.read_with(cx, |w, _| w.left.open) {
+        ws.update_in(cx, |w, window, cx| w.toggle_left(window, cx));
+    }
+    wait(ws, cx, "the left column", |w, _| {
+        w.v3_sidebar.is_some() && w.left.shown() >= 1.0
+    });
+    ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap())
+}
+
+fn tree_of(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Entity<LevelDisplay>> {
+    ws.read_with(cx, |w, cx| {
+        w.v3_sidebar
+            .as_ref()?
+            .read(cx)
+            .shown_display()?
+            .downcast::<LevelDisplay>()
+            .ok()
+    })
+}
+
+/// Waits until the selected Tab is drawn as `display`.
+fn shown_as(ws: &Entity<Shell>, cx: &mut VisualTestContext, display: Display) {
+    wait_until(cx, "the Tab's display", |cx| {
+        tree_of(ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == display)
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+}
+
+fn name(id: &str) -> &'static str {
+    Box::leak(format!("g2-tile-name-{id}").into_boxed_str())
+}
+
+fn drawn(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(name(id))
+}
+
+/// The column as it usually is switches 「全部」 between the list, the
+/// compact index and the grid; the Tab remembers its choice while another
+/// Tab keeps its own. The grid fills a line before the next.
+#[gpui::test]
+fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let roots = Book::load(&lib, &book).unwrap().v3().unwrap().roots.clone();
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    // Before it is ever switched: the list, a row for each entry.
+    shown_as(&ws, cx, Display::List);
+    assert_eq!(
+        sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
+        json!(UnfilledLayout::List)
+    );
+    assert!(drawn(cx, &ids.manuscript).is_none(), "a row, not a tile");
+
+    // The switch in the line under the Tab row, whole at the column's
+    // first width.
+    let switch = cx
+        .debug_bounds("v5-tab-unfilled-layout")
+        .expect("the switch");
+    let room = cx
+        .debug_bounds("v5-tab-unfilled-layout-scroll")
+        .expect("its place");
+    assert!(
+        switch.size.width <= room.size.width + px(0.5),
+        "the switch is cut: {switch:?} in {room:?}"
+    );
+    // The grid: the Tab's own entries, each a tile, side by side.
+    let grid = cx
+        .debug_bounds("v5-tab-unfilled-layout-网格")
+        .expect("the grid's choice");
+    cx.simulate_click(grid.center(), Modifiers::none());
+    shown_as(&ws, cx, Display::Tiles);
+    ws.update(cx, |w, cx| {
+        w.left.width = 600.0;
+        cx.notify();
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    wait_until(cx, "the outermost entries' tiles", |cx| {
+        roots.iter().all(|id| drawn(cx, id).is_some())
+    });
+    let tiles: Vec<_> = roots.iter().map(|id| drawn(cx, id).unwrap()).collect();
+    assert_eq!(tiles[0].origin.y, tiles[1].origin.y, "one line first");
+    assert!(tiles[1].origin.x > tiles[0].origin.x);
+    assert!(
+        tiles
+            .iter()
+            .filter(|b| b.origin.y == tiles[0].origin.y)
+            .count()
+            >= 3,
+        "a 600px column holds three of these names to a line: {tiles:?}"
+    );
+    // What lives under them is not the Tab's own.
+    assert!(drawn(cx, &ids.ch[0]).is_none());
+
+    // The compact index: a level stays a row of the tree (folding as the
+    // list's), what lives under it holding nothing are name tiles.
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    });
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    wait_until(cx, "the chapters' tiles", |cx| {
+        ids.ch.iter().all(|id| drawn(cx, id).is_some())
+    });
+    assert!(drawn(cx, &ids.manuscript).is_none(), "a level is a row");
+    assert!(drawn(cx, &ids.act1).is_none(), "a level is a row");
+    let (one, two) = (
+        drawn(cx, &ids.ch[0]).unwrap(),
+        drawn(cx, &ids.ch[1]).unwrap(),
+    );
+    assert_eq!(one.origin.y, two.origin.y, "the chapters side by side");
+    assert!(two.origin.x > one.origin.x);
+
+    // Another Tab keeps its own; back on 「全部」, the compact index again.
+    sb.update(cx, |s, cx| s.select(&ids.ideas, cx));
+    shown_as(&ws, cx, Display::List);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tab = sb.read_with(cx, |s, cx| s.state(cx)["selected"].clone());
+    assert_eq!(tab, json!("tab-all"));
+    assert_eq!(
+        sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
+        json!(UnfilledLayout::Compact)
+    );
+}
+
+/// The filled column's board on 「全部」 shows every entry, those under a
+/// level in that level's column below its card; it showed only the
+/// outermost levels.
+#[gpui::test]
+fn a_filled_board_shows_the_entries_under_each_level(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    ws.update_in(cx, |w, window, cx| {
+        w.enter_fill(FillPlace::Left, window, cx)
+    });
+    wait(&ws, cx, "filled", |w, _| {
+        w.is_filled(FillPlace::Left) && w.fill_progress(FillPlace::Left) >= 1.0
+    });
+    assert_eq!(
+        sb.read_with(cx, |s, cx| s.state(cx)["fillLayout"].clone()),
+        json!(FillLayout::Board),
+        "「全部」 fills as its board"
+    );
+    wait_until(cx, "the chapters' cards", |cx| {
+        ids.ch.iter().all(|id| drawn(cx, id).is_some())
+    });
+    let act = drawn(cx, &ids.act1).expect("the act's card");
+    let manuscript = drawn(cx, &ids.manuscript).expect("the manuscript's card");
+    let (one, two) = (
+        drawn(cx, &ids.ch[0]).unwrap(),
+        drawn(cx, &ids.ch[1]).unwrap(),
+    );
+    // The act's column: its card on top, its chapters beneath.
+    assert_eq!(one.origin.x, act.origin.x);
+    assert_eq!(two.origin.x, act.origin.x);
+    assert!(act.origin.y < one.origin.y && one.origin.y < two.origin.y);
+    // A level under another starts a column of its own.
+    assert!(act.origin.x > manuscript.origin.x);
+}
+
+/// A card moved on 「全部」's board stays where it was put. Its places went
+/// to an empty scope, which the book refuses, so the move was lost.
+#[gpui::test]
+fn a_card_moved_on_the_outermost_board_stays_where_it_was_put(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    ws.update_in(cx, |w, window, cx| {
+        w.enter_fill(FillPlace::Left, window, cx)
+    });
+    wait(&ws, cx, "filled", |w, _| {
+        w.is_filled(FillPlace::Left) && w.fill_progress(FillPlace::Left) >= 1.0
+    });
+    let card = ids.manuscript.clone();
+    let first = board_cards(
+        &Book::load(&lib, &book).unwrap(),
+        ROOT_LEVEL,
+        DisplaySurface::Sidebar,
+    )
+    .into_iter()
+    .find(|(id, _)| id == &card)
+    .unwrap()
+    .1;
+    wait_until(cx, "the manuscript's card", |cx| drawn(cx, &card).is_some());
+    let from = drawn(cx, &card).unwrap().center();
+    let to = from + point(px(40.0), px(24.0));
+    cx.simulate_mouse_move(from, None, Modifiers::none());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(8.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    pump(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    pump(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    pump(cx);
+    // 「全部」's board keeps its places under `root`.
+    let scope = "root";
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let at = loop {
+        pump(cx);
+        let stored = Book::load(&lib, &book)
+            .unwrap()
+            .v3()
+            .unwrap()
+            .layout_position(scope, "board", &card);
+        if let Some(at) = stored {
+            break at;
+        }
+        assert!(Instant::now() < deadline, "the move was never stored");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    assert!(
+        (at.0 - first.0 - 40.0).abs() < 1.0 && (at.1 - first.1 - 24.0).abs() < 1.0,
+        "where it was put: {at:?} from {first:?}"
+    );
+    wait_until(cx, "the card where it was put", |cx| {
+        drawn(cx, &card).is_some_and(|b| (b.center().x - to.x).abs() < px(1.0))
+    });
+}
+
+/// A Tab's board holds every entry living in the Tab once, and what hangs
+/// on a level from outside the Tab; an entry page's blocks are as they
+/// were.
+#[test]
+fn a_tab_board_holds_everything_in_the_tab_once() {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    let mut living = Vec::new();
+    let mut todo = v.roots.clone();
+    while let Some(id) = todo.pop() {
+        if let Some(level) = v.levels.get(&id) {
+            todo.extend(level.children.iter().cloned());
+        }
+        living.push(id);
+    }
+    let cards = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let mut shown: Vec<_> = cards.iter().map(|(id, _)| id.clone()).collect();
+    shown.sort();
+    let before = shown.len();
+    shown.dedup();
+    assert_eq!(before, shown.len(), "each once");
+    living.sort();
+    assert_eq!(shown, living);
+
+    // A chapter hung on 「构想」 (living in the manuscript): on 「构想」's
+    // board after the ideas, on 「全部」's only where it lives.
+    let chapter = ids.ch[0].clone();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.ideas, "overrides": {"accept": true}}),
+    );
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": book, "host": ids.ideas, "member": chapter}),
+    );
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let ideas = board_cards(&snapshot, &ids.ideas, DisplaySurface::Sidebar);
+    assert_eq!(ideas.iter().filter(|(id, _)| id == &chapter).count(), 1);
+    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let act = all.iter().find(|(id, _)| id == &ids.act1).unwrap().1;
+    let at = all.iter().find(|(id, _)| id == &chapter).unwrap().1;
+    assert_eq!(at.0, act.0, "under its act, where it lives");
+    assert_eq!(all.iter().filter(|(id, _)| id == &chapter).count(), 1);
+    assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::Sidebar), "root");
+    assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::BookTab), "book");
+    assert_eq!(board_scope(&ids.ideas, DisplaySurface::Page), ids.ideas);
+}
+
+/// r1204: 「傲慢与偏见这种书左栏列表滚动感觉卡卡的」. Each level row's 「＋」
+/// asks whether an entry can be made there, and asking reads the whole book
+/// over; the list draws its rows on every frame it scrolls. A row asks once
+/// for each book it is drawn with; a changed book asks again.
+#[gpui::test]
+fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    // Count the asks: answered as the menu answers where it can make one,
+    // with a 「＋」 that runs.
+    let asks = Rc::new(Cell::new(0usize));
+    let counted = asks.clone();
+    cx.update(|_, cx| {
+        dr_shell::v3::add_entry_action(cx, EntryAction::New, move |_, _, _| {
+            counted.set(counted.get() + 1);
+            Some(Rc::new(|_: &mut Window, _: &mut App| {}) as RunRow)
+        });
+    });
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::List);
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let first = asks.get();
+    assert!(first > 0, "the level rows have their 「＋」");
+    assert_eq!(tree.read_with(cx, |t, _| t.quick_add_asks()), first);
+    for _ in 0..12 {
+        tree.update(cx, |_, cx| cx.notify());
+        pump(cx);
+    }
+    assert_eq!(asks.get(), first, "redrawing the same book asks nothing");
+
+    // Another book (a renamed act): the rows ask again, once.
+    let revision = |w: &Shell| w.book.v3().map(|v| v.revision.clone());
+    let before = ws.read_with(cx, |w, _| revision(w));
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.act1, "title": "第一幕（改）"}),
+    );
+    wait(&ws, cx, "the renamed act", |w, _| revision(w) != before);
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let second = asks.get();
+    assert!(second > first, "the new book is asked");
+    for _ in 0..12 {
+        tree.update(cx, |_, cx| cx.notify());
+        pump(cx);
+    }
+    assert_eq!(asks.get(), second);
+}
+
+/// r1204 real window: what the author opened in 「全部」's list stays open
+/// in the compact index, and what was folded there stays folded back in
+/// the list, passing through the grid (which folds nothing).
+#[gpui::test]
+fn switching_the_layout_keeps_what_was_opened(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::List);
+    let list = tree_of(&ws, cx).unwrap();
+    assert!(
+        list.read_with(cx, |t, _| t.folded.contains(&ids.manuscript)),
+        "「全部」 opens with the outermost entries folded"
+    );
+    list.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if list.read_with(cx, |t, _| !t.folded.is_empty()) {
+        list.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    assert!(list.read_with(cx, |t, _| t.folded.is_empty()));
+
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    });
+    shown_as(&ws, cx, Display::Compact);
+    let compact = tree_of(&ws, cx).unwrap();
+    assert!(
+        compact.read_with(cx, |t, _| t.folded.is_empty()),
+        "everything the list had open is open"
+    );
+    compact.update(cx, |t, cx| t.toggle(&ids.act1, cx));
+
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Grid, cx)
+    });
+    shown_as(&ws, cx, Display::Tiles);
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::List, cx)
+    });
+    shown_as(&ws, cx, Display::List);
+    let back = tree_of(&ws, cx).unwrap();
+    assert_eq!(
+        back.read_with(cx, |t, _| t.folded.iter().cloned().collect::<Vec<_>>()),
+        vec![ids.act1.clone()],
+        "only the act folded in the compact index"
+    );
+}
