@@ -65,9 +65,14 @@ impl Scale {
     }
 }
 
-/// The bar's scale at first (`W9Bottom` `zb`: 24 px a tick; a lane [`ROW`]).
+/// The bar's scale at first: 100 px a tick, a lane [`ROW`]. `W9Bottom`'s
+/// `zb` drew 24 px a tick, so a card without a span ([`DEFAULT_SPAN`],
+/// four units) was 19.2 px wide and showed one character; the author found
+/// it too narrow (2026-12-04, 「底栏node默认宽度太窄了。」). Now such a card
+/// is 80 px wide, as in the filled panel and as 0.1's timeline drew a
+/// chapter at its first zoom (four grid units of 20 px).
 pub const BAR: Scale = Scale {
-    step: 24.0,
+    step: 100.0,
     band: ROW,
 };
 /// The filled panel's scale at first (`W9Bottom` `zf`: 100 px a tick, 76 a
@@ -307,5 +312,18 @@ mod tests {
         assert_eq!(BAR.band, 48.0);
         assert_eq!(FILLED.band, 76.0);
         assert!(BAR.band >= BAND_RANGE.0 && BAR.band <= BAND_RANGE.1);
+    }
+
+    /// 「底栏node默认宽度太窄了。」(2026-12-04): a card without a span
+    /// starts 80 px wide in the bar (it was 19.2), as filled and as 0.1's
+    /// timeline drew a chapter; both scales can still be pinched either
+    /// way from there.
+    #[test]
+    fn a_card_without_a_span_starts_as_wide_as_in_0_1() {
+        assert_eq!(DEFAULT_SPAN as f32 * BAR.unit(), 80.0);
+        assert_eq!(DEFAULT_SPAN as f32 * FILLED.unit(), 80.0);
+        for first in [BAR, FILLED] {
+            assert!(first.step > STEP_RANGE.0 && first.step < STEP_RANGE.1);
+        }
     }
 }
