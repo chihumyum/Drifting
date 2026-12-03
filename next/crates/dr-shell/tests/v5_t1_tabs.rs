@@ -21,9 +21,9 @@ use dr_shell::{
 use dr_ui::sand;
 use dr_workspace::{Actor, Workspace, commands::v3::types::TabMount};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers, MouseButton, Pixels,
-    Point, Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window, div, point,
-    px,
+    App, AppContext as _, Bounds, Context, Entity, InteractiveElement as _, IntoElement, Modifiers,
+    MouseButton, Pixels, Point, Render, ScrollDelta, ScrollEvent, Styled as _, TestAppContext,
+    VisualTestContext, Window, div, point, px,
 };
 use serde_json::{Value, json};
 
@@ -1238,4 +1238,115 @@ fn a_filled_tab_refreshes_its_list_only_when_the_book_changes(cx: &mut TestAppCo
         pump(cx);
     }
     assert_eq!(refreshes.get(), after);
+}
+
+/// What a left Tab shows, as a box that says which level it is: where the
+/// panel lays it out, frame by frame.
+struct PanelProbe(String);
+impl Render for PanelProbe {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let selector = self.0.clone();
+        div().size_full().debug_selector(move || selector)
+    }
+}
+
+fn probe_of(level: &str) -> String {
+    if level.is_empty() {
+        "left-probe-root".into()
+    } else {
+        format!("left-probe-{level}")
+    }
+}
+
+fn probe_bounds(cx: &mut VisualTestContext, level: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(probe_of(level).into_boxed_str()))
+}
+
+/// The level a Tab on the root or an entry shows.
+fn level_of(mount: &TabMount) -> String {
+    match mount {
+        TabMount::Entry { entry } => entry.clone(),
+        _ => String::new(),
+    }
+}
+
+/// `half` switched to `tab` with the clock held, then let run on past the
+/// sidebars' push (265 ms) and the Tab's glass block (520 ms): the new
+/// Tab's panel stands where it lands, at `place`, from the first frame on.
+fn switch_in_place(
+    half: &Entity<Sidebar>,
+    tab: &(String, TabMount),
+    place: Bounds<Pixels>,
+    cx: &mut VisualTestContext,
+) {
+    let t0 = Instant::now();
+    at_time(t0, cx);
+    half.update(cx, |s, cx| s.choose(&tab.0, cx));
+    let level = level_of(&tab.1);
+    for ms in [0u64, 16, 60, 130, 200, 265, 400, 600] {
+        at_time(t0 + Duration::from_millis(ms), cx);
+        assert_eq!(
+            probe_bounds(cx, &level),
+            Some(place),
+            "{ms} ms after the switch to {level:?}, the panel is where it lands"
+        );
+    }
+    dr_ui::anim::freeze(None);
+}
+
+/// The author, 2026-12-03, of the right column: 「右栏切Tab的Panel内部内容
+/// 的左右滑动的动效删了吧。看着太累了」, and the left column alike (12-03,
+/// daytime): a Tab switch changes the panel in place, in one half and in
+/// either of two halves; only the Tab's glass block moves.
+#[gpui::test]
+fn a_left_tab_switch_changes_the_panel_in_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|_, cx| {
+        for display in ["list", "board", "grid", "island"] {
+            v3::add_level_display(cx, display, |host, _, cx| {
+                let selector = probe_of(&host.level);
+                Rendered::new(cx.new(move |_| PanelProbe(selector)))
+            });
+        }
+    });
+    cx.simulate_resize(gpui::size(px(1800.0), px(900.0)));
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let primary = sidebar(&view, cx);
+    wait(&view, cx, "the column open", |ws, _| ws.left.shown() >= 1.0);
+    let tabs = view.read_with(cx, |ws, _| {
+        tabs_of(ws)
+            .into_iter()
+            .filter(|(_, m)| matches!(m, TabMount::Root | TabMount::Entry { .. }))
+            .collect::<Vec<_>>()
+    });
+    assert!(tabs.len() >= 4, "「全部」 and three levels: {tabs:?}");
+
+    // One half.
+    primary.update(cx, |s, cx| s.choose(&tabs[0].0, cx));
+    pump(cx);
+    pump(cx);
+    let place = probe_bounds(cx, &level_of(&tabs[0].1)).expect("the first Tab's panel");
+    assert!(place.size.width > px(100.0), "a panel: {place:?}");
+    switch_in_place(&primary, &tabs[1], place, cx);
+    switch_in_place(&primary, &tabs[0], place, cx);
+
+    // Two halves: each half's panel changes in place too.
+    view.update(cx, |ws, cx| {
+        ws.left.width = 1000.0;
+        cx.notify();
+    });
+    wait(&view, cx, "two left halves", |ws, _| {
+        ws.left.panes.is_split() && ws.v3_sidebar_secondary.is_some()
+    });
+    let secondary = view.read_with(cx, |ws, _| ws.v3_sidebar_secondary.clone().unwrap());
+    primary.update(cx, |s, cx| s.choose(&tabs[0].0, cx));
+    secondary.update(cx, |s, cx| s.choose(&tabs[1].0, cx));
+    pump(cx);
+    pump(cx);
+    let outer = probe_bounds(cx, &level_of(&tabs[0].1)).expect("the outer half's panel");
+    let inner = probe_bounds(cx, &level_of(&tabs[1].1)).expect("the inner half's panel");
+    assert!(outer.right() <= inner.left(), "{outer:?} {inner:?}");
+    switch_in_place(&secondary, &tabs[2], inner, cx);
+    switch_in_place(&primary, &tabs[3], outer, cx);
 }

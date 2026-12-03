@@ -17,6 +17,8 @@
 //!   place and width it had, the pill row stays above both, and in a
 //!   split column only the half by the paper widens while the half by the
 //!   window's edge keeps its place and width ([`Workspace::sidebar_room`]).
+//!   The bottom panel stays open and as tall as it was under the fill
+//!   ([`Workspace::bottom_pane`]), so the paper keeps its height too.
 
 use dr_ui::{anim, tokens::motion};
 use gpui::{Context, Window};

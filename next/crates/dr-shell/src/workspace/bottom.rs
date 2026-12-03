@@ -131,15 +131,14 @@ fn bounds(pane_min: f32, column_h: f32) -> (f32, f32) {
 }
 
 impl Workspace {
-    /// What the Bottom Panel shows now, if anything. A side panel's fill and
-    /// a module filling the middle column (CM2) put it away; it slides away
-    /// and back with their structural motion.
+    /// What the Bottom Panel shows now, if anything. A module filling the
+    /// middle column (CM2) puts it away; it slides away and back with the
+    /// fill's structural motion. A side panel's fill does not (2026-12-03):
+    /// it lies over the paper and the panel alike, which stay where and as
+    /// they were under it, so the paper keeps its height and dragging the
+    /// fill's edge back shows them as before.
     pub fn bottom_pane(&self, cx: &App) -> Option<BottomPane> {
-        if self.immersive
-            || self.book_id.is_empty()
-            || matches!(self.filled(), Some(FillPlace::Left | FillPlace::Right))
-            || self.filled_module().is_some()
-        {
+        if self.immersive || self.book_id.is_empty() || self.filled_module().is_some() {
             return None;
         }
         let planned = matches!(self.nav.current(), Some(Target::Entry { .. }));

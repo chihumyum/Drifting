@@ -623,16 +623,14 @@ pub fn place_traffic_lights(window: &Window) {
 pub fn place_traffic_lights(_: &Window) {}
 
 /// 全部项目, the Project Home, the notification center, and the account menu.
+/// Over the open left column they show glass only under the pointer; with
+/// the column shut they stand on the desk as clear glass with a resting
+/// line, no fill of their own, as the paper's corner and the dock's pills
+/// (the author, 2026-12-03, in place of 11-14's opaque fill).
 fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let open = ws.left.open;
-    let seat = |button: IconButton| {
-        if open {
-            button.in_tray()
-        } else {
-            button.floating()
-        }
-    };
+    let seat = |button: IconButton| if open { button.in_tray() } else { button };
     let home = ws.nav.current().is_none() && ws.filled().is_none();
     let bell = overlay::use_bounds("bell-bounds", window, cx);
     let account = overlay::use_bounds("account-bounds", window, cx);
@@ -684,36 +682,33 @@ fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
         .into_any_element()
 }
 
-/// The account menu's button: the avatar in a round of glass.
+/// The account menu's button: the avatar in a round of glass, seated as the
+/// cluster's other buttons are (clear, with no fill of its own).
 fn account_button(
     ws: &Workspace,
     bounds: Entity<Option<Bounds<Pixels>>>,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
-    let floating = !ws.left.open;
-    let mut spec = Spec::new(Tone::Clear, g::ROUND / 2.0).ground(glass::Ground::Uneven);
-    if floating {
-        spec = spec.filled(p.page);
-    }
+    let on_desk = !ws.left.open;
+    let spec = Spec::new(Tone::Clear, g::ROUND / 2.0).ground(glass::Ground::Uneven);
     let toggle = cx.entity();
     glass::glass_box(
         "account",
-        if floating { Kind::Rest } else { Kind::Hidden },
+        if on_desk { Kind::Rest } else { Kind::Hidden },
         Mode::default(),
         ws.account_open,
         spec,
         window,
         cx,
     )
+    .debug_selector(|| "account".into())
     .size(px(g::ROUND))
     .flex()
     .flex_none()
     .items_center()
     .justify_center()
     .rounded_full()
-    .when(floating, |el| el.bg(p.page.solid()))
     .cursor_pointer()
     .role(gpui::Role::Button)
     .aria_label(crate::account::menu_aria_label(cx))
