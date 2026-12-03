@@ -86,9 +86,7 @@ impl CreatePage {
     /// Where an entry made now lives: chosen on this visit, else where the
     /// left column's selected Tab is (`None`: the outermost).
     pub fn home(&self, cx: &App) -> Option<String> {
-        let Some(ws) = self.ws.upgrade() else {
-            return None;
-        };
+        let ws = self.ws.upgrade()?;
         let ws = ws.read(cx);
         let visit = ws.nav.visit();
         let book = ws.book.clone();

@@ -259,8 +259,7 @@ fn create_page(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Entity<CreateP
             .clone()
             .expect("the 「新建」 page's view")
             .downcast::<CreatePage>()
-            .ok()
-            .expect("a CreatePage")
+            .unwrap_or_else(|_| panic!("a CreatePage"))
     })
 }
 
