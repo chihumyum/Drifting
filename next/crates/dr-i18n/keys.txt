@@ -239,7 +239,6 @@ guide.next
 guide.skip
 guide.workspace.agent.title
 guide.workspace.create.title
-guide.workspace.timeline.title
 immersiveWriting.enter
 immersiveWriting.leave
 importDialog.chooseFiles

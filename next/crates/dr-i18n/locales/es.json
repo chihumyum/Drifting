@@ -431,9 +431,6 @@
       },
       "create": {
         "title": "Nuevo"
-      },
-      "timeline": {
-        "title": "Cronología"
       }
     }
   },
@@ -2326,7 +2323,8 @@
       "title": "Barra izquierda"
     },
     "timeline": {
-      "body": "Sube desde debajo de la página y ordena las entradas vinculadas por vista."
+      "body": "Sube desde debajo de la página y ordena las entradas vinculadas por vista.",
+      "title": "Panel inferior"
     }
   },
   "windowCaption": {
