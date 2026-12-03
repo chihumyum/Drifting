@@ -2,7 +2,7 @@
 use dr_shell::{
     Services, SettingsFile, ShellInfo, book::Book, pages::PageViewHost, v3::ModuleHost,
 };
-use dr_view_elements::fields::v3::{TypedFields, option_label, parse};
+use dr_view_elements::fields::v3::{TypedFields, leaf_day, option_label, parse};
 use dr_workspace::{
     Actor, Workspace,
     commands::v3::types::{FieldDef, FieldValue},
@@ -304,11 +304,13 @@ fn builtin_enum_options_localize_display_labels_without_changing_stored_values(
     assert_eq!(stored["tags"], json!(["drifting"]));
 }
 
-/// Drawn on an entry page: a select field's values are words, so its select
-/// has the one fold at its end and no chevron before the value (it read
-/// 「> 已完成 v」).
+/// Drawn on an entry page (r1204, 「砂笔」): a select field writes every
+/// option out and circles the chosen one; pressing the circled word again
+/// clears it. A toggle is a seal, hollow off and stamped on; a multi-select
+/// ticks each chosen word; a date is a calendar leaf, a faint rule while
+/// there is none. Each press writes what it shows.
 #[gpui::test]
-fn a_select_fields_value_draws_one_fold(cx: &mut TestAppContext) {
+fn sand_controls_write_what_they_show(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let dir = tempfile::tempdir().unwrap();
     let store = dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).unwrap();
@@ -332,7 +334,10 @@ fn a_select_fields_value_draws_one_fold(cx: &mut TestAppContext) {
         .unwrap()
         .to_owned();
     let module = json!({"id":"mod-up","name":"状态","kind":"fields","config":{"defs":[
-        {"id":"status_select","name":"状态单选","field_type":"select","options":["draft","finished"]}
+        {"id":"status_select","name":"状态单选","field_type":"select","options":["draft","finished"]},
+        {"id":"flag","name":"禁术","field_type":"toggle"},
+        {"id":"tags","name":"流派","field_type":"multi_select","options":["风","林","火"]},
+        {"id":"since","name":"立规","field_type":"date"}
     ]}});
     call(
         &ws,
@@ -360,21 +365,142 @@ fn a_select_fields_value_draws_one_fold(cx: &mut TestAppContext) {
             book_id: id.clone(),
             book: Rc::new(Book::load(&ws, &id).unwrap()),
         },
-        entry,
+        entry: entry.clone(),
         module: serde_json::from_value(module).unwrap(),
     };
     let window = cx.add_window(|w, cx| TypedFields::new(host, w, cx));
+    let view = window.root(cx).unwrap();
     let mut vcx = VisualTestContext::from_window(window.into(), cx);
     vcx.update(|w, _| w.activate_window());
     vcx.simulate_resize(size(px(1000.), px(800.)));
+    let shown = |vcx: &mut VisualTestContext, selector: &str| {
+        let selector: &'static str = Box::leak(selector.to_owned().into_boxed_str());
+        vcx.debug_bounds(selector)
+    };
     let deadline = Instant::now() + Duration::from_secs(10);
-    while vcx.debug_bounds("v3-select-mod-up-status_select").is_none() {
+    while shown(&mut vcx, "v3-choices-mod-up-status_select-option-0").is_none() {
         draw(&mut vcx);
-        assert!(Instant::now() < deadline, "the select drawn");
+        assert!(Instant::now() < deadline, "the options drawn");
     }
+    let press = |vcx: &mut VisualTestContext, selector: &str| {
+        draw(vcx);
+        let at = shown(vcx, selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"))
+            .center();
+        vcx.simulate_mouse_move(at, None, gpui::Modifiers::none());
+        draw(vcx);
+        vcx.simulate_click(at, gpui::Modifiers::none());
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            draw(vcx);
+            let book = Rc::new(Book::load(&ws, &id).unwrap());
+            view.update(vcx, |v, cx| v.refresh(book, cx));
+            if view.read_with(vcx, |v, _| v.is_settled()) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{selector}: the write settled");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        draw(vcx);
+    };
+    let stored = |field: &str| {
+        call(
+            &ws,
+            "module.read",
+            json!({"book": id, "entry": entry, "module": "mod-up"}),
+        )["fields"][field]
+            .clone()
+    };
+    // One of a few: nothing circled yet, then the word pressed.
+    for ix in 0..2 {
+        assert!(
+            shown(
+                &mut vcx,
+                &format!("v3-choices-mod-up-status_select-option-{ix}-chosen")
+            )
+            .is_none()
+        );
+    }
+    press(&mut vcx, "v3-choices-mod-up-status_select-option-1");
+    assert_eq!(stored("status_select"), "finished");
+    assert!(shown(&mut vcx, "v3-choices-mod-up-status_select-option-1-chosen").is_some());
+    // The circled word again: cleared.
+    press(&mut vcx, "v3-choices-mod-up-status_select-option-1-chosen");
     assert!(
-        vcx.debug_bounds("v3-select-mod-up-status_select-mark")
-            .is_none(),
-        "the value has a chevron before it"
+        stored("status_select").is_null(),
+        "{}",
+        stored("status_select")
     );
+    assert!(shown(&mut vcx, "v3-choices-mod-up-status_select-option-1-chosen").is_none());
+    // The toggle's seal.
+    assert!(shown(&mut vcx, "v3-seal-mod-up-flag-off").is_some());
+    press(&mut vcx, "v3-seal-mod-up-flag-off");
+    assert_eq!(stored("flag"), true);
+    assert!(shown(&mut vcx, "v3-seal-mod-up-flag-on").is_some());
+    // Several of a few: each ticked word.
+    press(&mut vcx, "v3-ticks-mod-up-tags-option-2");
+    press(&mut vcx, "v3-ticks-mod-up-tags-option-0");
+    assert_eq!(stored("tags"), json!(["火", "风"]));
+    assert!(shown(&mut vcx, "v3-ticks-mod-up-tags-option-0-ticked").is_some());
+    assert!(shown(&mut vcx, "v3-ticks-mod-up-tags-option-1-ticked").is_none());
+    // A date: a faint rule, then a leaf once there is one.
+    assert!(shown(&mut vcx, "v3-written-mod-up-since-blank").is_some());
+    // The rule pressed, the date is typed into its field and left.
+    let field = view.read_with(&vcx, |v, _| v.input("since").unwrap());
+    press(&mut vcx, "v3-written-mod-up-since-blank");
+    assert!(vcx.update(|w, cx| field.focus_handle(cx).is_focused(w)));
+    field.update_in(&mut vcx, |f, w, cx| {
+        f.replace_text_in_range(None, "2024-03-01", w, cx)
+    });
+    vcx.update(|w, cx| w.blur(cx));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while shown(&mut vcx, "v3-leaf-mod-up-since-day").is_none()
+        || !view.read_with(&vcx, |v, _| v.is_settled())
+    {
+        draw(&mut vcx);
+        let book = Rc::new(Book::load(&ws, &id).unwrap());
+        view.update(&mut vcx, |v, cx| v.refresh(book, cx));
+        assert!(Instant::now() < deadline, "the date's leaf, settled");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert_eq!(stored("since"), "2024-03-01");
+    // Pressed, the leaf gives way to the date's field, typed into.
+    press(&mut vcx, "v3-leaf-mod-up-since-day");
+    assert!(shown(&mut vcx, "v3-leaf-mod-up-since-day").is_none());
+    assert!(vcx.update(|w, cx| field.focus_handle(cx).is_focused(w)));
+    assert_eq!(field.read_with(&vcx, |f, _| f.text()), "2024-03-01");
+    // Left, it is a leaf again.
+    vcx.update(|w, cx| w.blur(cx));
+    draw(&mut vcx);
+    assert!(shown(&mut vcx, "v3-leaf-mod-up-since-day").is_some());
+}
+
+/// The weekday under a date's leaf is said in the interface's language.
+#[gpui::test]
+fn a_leaf_says_its_weekday(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "test",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: Some(dr_ui::Appearance::Light),
+            },
+            Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        let day = leaf_day("2024-03-01", cx).expect("a date");
+        assert_eq!((day.year, day.month, day.day), (2024, 3, 1));
+        assert_eq!(day.weekday.as_ref(), "星期五");
+        dr_shell::Strings::install(dr_i18n::Locale::En, cx);
+        assert_eq!(
+            leaf_day("2026-12-04", cx).unwrap().weekday.as_ref(),
+            "Friday"
+        );
+        assert!(leaf_day("2026-02-30", cx).is_none());
+        assert!(leaf_day("", cx).is_none());
+    });
 }

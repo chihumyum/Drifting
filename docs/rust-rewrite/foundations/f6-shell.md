@@ -1468,3 +1468,7 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 - **⌘N 的说明**：键位表里 ⌘N 的说明换成「打开「新建」页」（`settings.keys.actions.newPage.desc`，九种语言写进 `dr-i18n/own`；0.1 的 `newEntity.desc` 从 `keys.txt` 拿掉），名字仍是「新建实体」。
 
 测试：`dr-view-elements/tests/v5_new_page.rs`（⌘N 和 `+` 打开这一页、不回主页、鸟居回主页；建在 Tab 那一层、用默认模板、标题选中、有「选择模板」一行；点模板换模板并收起、点自己的只收起；改标题不收、正文打字收起；「住在」只管这一次、能选最外层、建好后左栏换到它住的那一层的 Tab；「新建模板」走左栏同一个流程），`dr-shell/tests/v5_t1_tabs.rs` 的 `the_columns_foot_has_no_new_entry`（左栏底部只有「模板」，替掉原来的 `the_columns_new_entry_opens_on_the_paper`），`dr-shell` 的 `nav` 单元测试 `the_new_page_is_a_page_without_a_tab`。
+
+## 条目页放在桌面上（r1204，2026-12-04）
+
+条目编辑页改成「纸片一摞」（[k4-g1-pages.md](../modules/k4-g1-pages.md) 的「条目编辑页：纸片一摞、砂笔小控件」）：中间一列是条目页（`Target::Entry`，并且有模块页）时，舞台的 `paper()` 不再画那张抬起的稿纸（不填页面色、没有圆角和投影），地是桌面色。列宽是 `page_width` 两边各加 `paper::SHEET_REACH`（32），条目页左右也留这么多，白纸照旧是 `page_width` 宽：GPUI 的竖向滚动（`overflow_y_*`）也按元素自己的左右边裁，列和白纸一样宽时白纸的落影在两边被裁成硬边（真窗口里看出来的）；沉浸写作的探针仍只量中间 `page_width` 那一段。模块铺满（只有条目页会铺满）时最宽的页也让出这 32（`mid()` 里 `MODULE_FILL_INSET + SHEET_REACH`），列仍离两边 8、不被 `max_w` 卡住，铺满的过程照旧一路变宽；铺满的模块和以前一样宽（列宽减 80）。白纸由条目页自己给正文画（`dr_ui::components::paper::sheet`，投影 `sheet_shadow` 就是原来舞台稿纸的那一份），别的模块是纸片。别的页（模板、素材、全书视图、视图）照旧是舞台的一张稿纸。翻页叠化、沉浸写作的探针、页面的滚动都没动。外壳给模块多了一个可选的问法 `Rendered::on_own_surface`（只加不改）：模块自己画纸（自定义模块的外观定了边、底或圆角）时，条目页不再给它套纸片。

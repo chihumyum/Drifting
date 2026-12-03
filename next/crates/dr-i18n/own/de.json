@@ -70,6 +70,17 @@
     "table_delete_col": "Spalte löschen",
     "table_delete_row": "Zeile löschen"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "Sonntag",
+      "monday": "Montag",
+      "tuesday": "Dienstag",
+      "wednesday": "Mittwoch",
+      "thursday": "Donnerstag",
+      "friday": "Freitag",
+      "saturday": "Samstag"
+    }
+  },
   "entrySnapshot": {
     "empty": "Noch keine Momentaufnahmen",
     "save": "Momentaufnahme speichern",

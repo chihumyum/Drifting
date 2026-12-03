@@ -368,6 +368,17 @@
       "aliasConflict": "Impossible d’ajouter l’alias : « {{name}} » est déjà utilisé par l’élément « {{conflicting}} »."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "vendredi",
+      "monday": "lundi",
+      "saturday": "samedi",
+      "sunday": "dimanche",
+      "thursday": "jeudi",
+      "tuesday": "mardi",
+      "wednesday": "mercredi"
+    }
+  },
   "entrySnapshot": {
     "empty": "Aucun instantané pour le moment",
     "save": "Enregistrer un instantané",

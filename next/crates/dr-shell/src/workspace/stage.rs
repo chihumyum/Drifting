@@ -20,9 +20,9 @@ use dr_ui::{
     transitions::PageTurn,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, DragMoveEvent, ElementId, Entity,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity,
     InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, point, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
     relative,
 };
 
@@ -151,9 +151,12 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     let module_t = ws.fill.module_progress();
     anim::keep_going(ws.fill.animating(), window);
     let look = if module_t > 0.0 {
-        let widest = look
-            .page_width
-            .max(column_w - 2.0 * super::fill::MODULE_FILL_INSET);
+        // Only an entry's page fills a module, and it lies on the desk in a
+        // column wider than the page by the sheet's shadow at each side
+        // (`paper`): the widest page leaves that room too, so the column
+        // still stands the inset in from the edges and never clamps.
+        let room = super::fill::MODULE_FILL_INSET + dr_ui::components::paper::SHEET_REACH;
+        let widest = look.page_width.max(column_w - 2.0 * room);
         EditorLook {
             page_width: if module_t >= 1.0 {
                 widest
@@ -527,27 +530,25 @@ fn paper(
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
-    let (edge, fall) = p.page_shadow;
-    let shadow = vec![
-        BoxShadow {
-            color: p.shadow_ink.alpha(edge),
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(1.0),
-            inset: false,
-        },
-        BoxShadow {
-            color: p.shadow_ink.alpha(fall),
-            offset: point(px(0.0), px(2.0)),
-            blur_radius: px(14.0),
-            spread_radius: px(0.0),
-            inset: false,
-        },
-    ];
     let key = page_key(target);
     // A page a module draws whole lies on the desk at full width, with no
     // sheet: M19's picture is itself the raised paper (the 0.1 client's
     // shell mode).
+    //
+    // An entry's page lies on the desk in the column (r1204, 「纸片一摞」):
+    // its prose is written on a raised sheet of its own and its other
+    // modules lie on slips (`v3/page.rs`), so the stage draws no sheet
+    // under it.
+    let on_desk = matches!(target, Some(Target::Entry { .. }))
+        && target.is_some_and(|t| ws.read(cx).module_page(t).is_some());
+    // GPUI clips a scrolling column at its sides too, so on the desk the
+    // column is wider than the sheet by the sheet's shadow at each side and
+    // the page keeps that much room (`v3/page.rs`).
+    let reach = if on_desk {
+        dr_ui::components::paper::SHEET_REACH
+    } else {
+        0.0
+    };
 
     // Project Home has no prose, so no white sheet: it lies on the desk in
     // the paper's place and draws its own slips (r1204 H, the author's
@@ -571,31 +572,37 @@ fn paper(
     )
     .absolute()
     .top_0()
-    .left_0()
-    .size_full();
-    let sheet = div()
+    .bottom_0()
+    .left(px(reach))
+    .right(px(reach));
+    let column = div()
         .id(ElementId::Name(format!("paper-{key}").into()))
         .h_full()
-        .w(px(look.page_width))
+        .w(px(look.page_width + 2.0 * reach))
         .max_w(relative(1.0))
-        .overflow_hidden()
-        .when(!desk_page, |el| {
-            el.bg(p.page.solid())
-                .rounded(px(surface::PAGE_RADIUS))
-                .shadow(shadow)
-        })
         .relative()
         .child(probe)
         .child(content);
+    let column = if on_desk {
+        column.overflow_y_hidden()
+    } else if desk_page {
+        column.overflow_hidden()
+    } else {
+        column
+            .overflow_hidden()
+            .bg(p.page.solid())
+            .rounded(px(surface::PAGE_RADIUS))
+            .shadow(dr_ui::components::paper::sheet_shadow(p))
+    };
     // While the sea ebbs (M24) the desk leaves its colour to it.
     let ebbing = ws.read(cx).ebbing();
-    let ground = if desk_page { p.desk } else { p.page };
+    let ground = if on_desk || desk_page { p.desk } else { p.page };
     div()
         .size_full()
         .when(!ebbing, |el| el.bg(p.desk.solid()))
         .flex()
         .justify_center()
-        .child(glass::surface(Ground::flat(ground), sheet))
+        .child(glass::surface(Ground::flat(ground), column))
         .into_any_element()
 }
 

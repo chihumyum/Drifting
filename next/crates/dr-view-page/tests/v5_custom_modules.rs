@@ -1116,6 +1116,125 @@ fn the_entry_page_draws_modules_in_the_order_the_template_gives(cx: &mut TestApp
     assert!(tops.windows(2).all(|w| w[0] < w[1]), "{tops:?}");
 }
 
+/// r1204 「纸片一摞」: the entry page lies on the desk. Each prose module is
+/// a raised sheet of its own, the column's width, its name above it (two
+/// bodies, two sheets), with room beside it for its shadow; every other
+/// module lies on a slip a share narrower,
+/// centred; a custom module whose look draws its own paper (魔法规则卡: a
+/// sand edge, the paper ground, a corner) lies on the desk as drawn, with
+/// no slip under it; one whose look sets none (伏笔追踪) on a slip.
+#[gpui::test]
+fn the_entry_page_lays_its_modules_as_papers_on_the_desk(cx: &mut TestAppContext) {
+    let base = env(FORESHADOWING);
+    let magic = call(
+        &base.ws,
+        "custom_module.create",
+        json!({"value": serde_json::from_str::<Value>(MAGIC).unwrap()}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &base.ws,
+        "entry_template.put",
+        json!({"book": base.book, "template": {
+            "id": "tpl-desk", "name": "桌面", "modules": [
+                {"id": "m-text", "kind": "prose", "name": "正文"},
+                {"id": "z-fore", "kind": "custom", "name": "伏笔追踪", "config": {"module": base.module}},
+                {"id": "b-magic", "kind": "custom", "name": "魔法规则卡", "config": {"module": magic}},
+                {"id": "a-facts", "kind": "fields", "name": "字段"},
+                {"id": "m-notes", "kind": "prose", "name": "札记"}
+            ]
+        }}),
+    );
+    let entry = call(
+        &base.ws,
+        "entry.create",
+        json!({"book": base.book, "title": "桌面", "template": "tpl-desk"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let e = Env { entry, ..base };
+    let (view, cx) = workspace(cx, &e);
+    // Tall enough for the whole page.
+    cx.simulate_resize(size(px(1440.0), px(1600.0)));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while view.read_with(cx, |ws, _| ws.book.v3().is_none()) {
+        assert!(Instant::now() < deadline, "the book did not open");
+        draw(cx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    view.update(cx, |ws, cx| {
+        ws.open(
+            Target::Entry {
+                id: e.entry.parse().unwrap(),
+                module: None,
+            },
+            Open::KEEP,
+            cx,
+        )
+    });
+    let wanted = [
+        "v3-sheet-m-text",
+        "v3-slip-z-fore",
+        "v3-own-b-magic",
+        "v3-slip-a-facts",
+        "v3-sheet-m-notes",
+    ];
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while wanted.iter().any(|s| bounds(cx, s).is_none()) {
+        assert!(
+            Instant::now() < deadline,
+            "the papers did not show: {:?}",
+            wanted
+                .iter()
+                .filter(|s| bounds(cx, s).is_none())
+                .collect::<Vec<_>>()
+        );
+        draw(cx);
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let b = |cx: &mut VisualTestContext, s: &str| bounds(cx, s).unwrap();
+    let (body, notes) = (b(cx, "v3-sheet-m-text"), b(cx, "v3-sheet-m-notes"));
+    // Two bodies, two sheets, the same width, one under the other.
+    assert_eq!(body.size.width, notes.size.width);
+    assert!(body.bottom() < notes.top(), "{body:?} {notes:?}");
+    // The scrolling page clips at its sides: it leaves the sheet's shadow
+    // its room there, so the fall is not cut off in hard edges.
+    let page = b(cx, "v3-entry-page");
+    let reach = px(dr_ui::components::paper::SHEET_REACH);
+    assert!(
+        body.left() - page.left() >= reach && page.right() - body.right() >= reach,
+        "room for the sheet's shadow: {page:?} {body:?}"
+    );
+    // Each with its own name above it.
+    for (module, sheet) in [("m-text", body), ("m-notes", notes)] {
+        let section = b(cx, &format!("v3-section-{module}"));
+        assert!(
+            section.top() + px(16.0) <= sheet.top(),
+            "{module}: its name above its sheet ({section:?}, {sheet:?})"
+        );
+    }
+    // The slips: a share of the sheet's width, centred on it.
+    for slip in ["v3-slip-z-fore", "v3-slip-a-facts"] {
+        let s = b(cx, slip);
+        let share = f32::from(s.size.width) / f32::from(body.size.width);
+        assert!(
+            (share - dr_ui::components::paper::SLIP_SHARE).abs() < 0.01,
+            "{slip}: {share}"
+        );
+        let (left, right) = (s.left() - body.left(), body.right() - s.right());
+        assert!(
+            (f32::from(left) - f32::from(right)).abs() < 1.0,
+            "{slip} is centred: {left:?} / {right:?}"
+        );
+    }
+    // The look's own paper, in place of the slip.
+    assert!(bounds(cx, "v3-slip-b-magic").is_none());
+    assert!(bounds(cx, "v3-own-z-fore").is_none());
+}
+
 /// An entry name's hover card: under the synopsis, one 一行 for each custom
 /// module whose copy can be read, with the entry's values.
 #[gpui::test]

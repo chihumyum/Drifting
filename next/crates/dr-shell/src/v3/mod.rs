@@ -216,7 +216,12 @@ pub struct Rendered {
     /// Optional layered Escape dismissal hook for filled canvases (returns
     /// `true` if an inner overlay/sheet/mode was dismissed, keeping Fill open).
     pub close_panel: Option<ClosePanel>,
+    /// Whether the module draws its own paper on the entry page (r1204: a
+    /// custom module whose look sets an edge, a ground or a corner), which
+    /// then lies on the desk as it is instead of on the default slip.
+    pub own_surface: Option<OwnSurface>,
 }
+pub type OwnSurface = Rc<dyn Fn(&App) -> bool>;
 pub type ToggleCollapseAll = Rc<dyn Fn(&mut App)>;
 /// A tree's folded levels ([`Rendered::folds`]): switching a left-column
 /// Tab between the list and the compact index (through the grid, which folds
@@ -250,6 +255,7 @@ impl Rendered {
             toggle_collapse_all: None,
             folds: None,
             close_panel: None,
+            own_surface: None,
         }
     }
     /// What this tree has folded, and how to fold the same
@@ -263,6 +269,12 @@ impl Rendered {
             read: Rc::new(read),
             write: Rc::new(write),
         });
+        self
+    }
+    /// Says whether the module draws its own paper on the entry page
+    /// ([`Rendered::own_surface`]).
+    pub fn on_own_surface(mut self, f: impl Fn(&App) -> bool + 'static) -> Self {
+        self.own_surface = Some(Rc::new(f));
         self
     }
     /// Registers a Collapse-All / Expand-All handler for sidebar tree displays.

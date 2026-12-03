@@ -70,6 +70,17 @@
     "table_delete_col": "刪除欄",
     "table_delete_row": "刪除列"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "星期日",
+      "monday": "星期一",
+      "tuesday": "星期二",
+      "wednesday": "星期三",
+      "thursday": "星期四",
+      "friday": "星期五",
+      "saturday": "星期六"
+    }
+  },
   "entrySnapshot": {
     "empty": "尚無快照",
     "save": "儲存快照",

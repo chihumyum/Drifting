@@ -37,6 +37,7 @@ use dr_ui::{
     Theme,
     components::{Button, Menu, MenuItem, PanelIconButton, overlay},
     fonts::Role,
+    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea},
     sand::{self, Icon},
     style::DrStyled,
@@ -78,11 +79,16 @@ pub fn register(cx: &mut App) {
         );
         let view = cx.new(|cx| CustomModule::new(host, window, cx));
         let weak = view.downgrade();
+        let own = view.downgrade();
         Rendered::new(view)
             .on_refresh(move |book, cx| {
                 weak.update(cx, |v, cx| v.refresh(book, cx)).ok();
             })
             .with_head_action(move |_, cx| fill_button(&ws, &entry, &module, cx))
+            .on_own_surface(move |cx| {
+                own.upgrade()
+                    .is_some_and(|v| v.read(cx).draws_own_surface(cx))
+            })
     });
 }
 
@@ -911,6 +917,22 @@ fn typed_value(kind: BlockKind, text: &str) -> Option<InputValue> {
     })
 }
 
+/// The file a picture (an image asset) is shown from: its display copy,
+/// else its thumbnail, else the file itself; `None` while none is on disk.
+/// A background task's (it reads the library).
+pub fn picture_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path::PathBuf> {
+    [
+        dr_store::asset::Variant::Display,
+        dr_store::asset::Variant::Thumbnail,
+        dr_store::asset::Variant::Source,
+    ]
+    .into_iter()
+    .find_map(|variant| {
+        let rec = lib.library().asset(id, variant).ok()??;
+        rec.path.exists().then_some(rec.path)
+    })
+}
+
 /// The module and what it points to, read off the book (a background task).
 fn read(lib: &dr_workspace::Workspace, target: CustomIn) -> Result<Loaded, WsError> {
     let book = target.book.clone();
@@ -929,16 +951,7 @@ fn read(lib: &dr_workspace::Workspace, target: CustomIn) -> Result<Loaded, WsErr
         let Some((_, name)) = assets.iter().find(|(a, _)| *a == id) else {
             continue;
         };
-        let path = [
-            dr_store::asset::Variant::Display,
-            dr_store::asset::Variant::Thumbnail,
-            dr_store::asset::Variant::Source,
-        ]
-        .into_iter()
-        .find_map(|variant| {
-            let rec = lib.library().asset(&id, variant).ok()??;
-            rec.path.exists().then_some(rec.path)
-        });
+        let path = picture_path(lib, &id);
         pictures.insert(
             id.clone(),
             Picture {
@@ -1098,14 +1111,28 @@ impl Edit for Editor {
         let view = self.view.clone();
         let slot = Self::slot(v);
         let selector = format!("custom-value-{key}");
-        let press = div()
-            .id(id)
-            .debug_selector(move || selector.clone())
-            .min_w_0()
-            .cursor_pointer()
-            .role(gpui::Role::Button)
-            .aria_label(SharedString::from(v.name.clone()))
-            .child(display);
+        // A value that can be pressed shows the glass ring under the
+        // pointer, and only then (r1204, 「砂笔」).
+        let pressable = v.kind != BlockKind::List;
+        let press = if pressable {
+            glass::glass_box(
+                id,
+                GlassKind::Hidden,
+                Mode::default(),
+                false,
+                Spec::new(Tone::Clear, radius::SM),
+                window,
+                cx,
+            )
+        } else {
+            div().id(id)
+        }
+        .debug_selector(move || selector.clone())
+        .min_w_0()
+        .cursor_pointer()
+        .role(gpui::Role::Button)
+        .aria_label(SharedString::from(v.name.clone()))
+        .child(display);
         match (v.kind, v.show) {
             (BlockKind::List, _) => press.into_any_element(),
             (BlockKind::Number, Show::Dots) => press
@@ -1326,6 +1353,22 @@ impl Edit for Editor {
                 })
                 .into_any_element(),
         )
+    }
+}
+
+impl CustomModule {
+    /// Whether the look draws its own paper at the size it is drawn
+    /// ([`look::own_surface`]): it then lies on the desk without a slip.
+    pub fn draws_own_surface(&self, cx: &App) -> bool {
+        let Some(module) = self.loaded.as_ref().and_then(|l| l.data.value.as_ref()) else {
+            return false;
+        };
+        let size = if FilledModule::is(cx, &self.host.entry, &self.host.module.id) {
+            LookSize::Full
+        } else {
+            LookSize::Block
+        };
+        look::own_surface(module, size)
     }
 }
 

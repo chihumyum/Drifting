@@ -366,6 +366,17 @@
       "aliasConflict": "별칭을 추가할 수 없습니다. “{{name}}”은(는) 요소 “{{conflicting}}”에서 이미 사용 중입니다."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "금요일",
+      "monday": "월요일",
+      "saturday": "토요일",
+      "sunday": "일요일",
+      "thursday": "목요일",
+      "tuesday": "화요일",
+      "wednesday": "수요일"
+    }
+  },
   "entrySnapshot": {
     "empty": "아직 스냅샷이 없습니다",
     "save": "스냅샷 저장",

@@ -366,6 +366,17 @@
       "aliasConflict": "Cannot add alias: \"{{name}}\" is already used by element \"{{conflicting}}\"."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "Friday",
+      "monday": "Monday",
+      "saturday": "Saturday",
+      "sunday": "Sunday",
+      "thursday": "Thursday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday"
+    }
+  },
   "entrySnapshot": {
     "empty": "No snapshots yet",
     "save": "Save snapshot",
