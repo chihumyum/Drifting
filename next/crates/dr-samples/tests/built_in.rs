@@ -120,6 +120,205 @@ fn a_new_library_gets_both_samples_once() {
     assert_both_on_the_shelf(&ws, &books);
 }
 
+/// The text of a paragraph.
+fn para_text(p: &dr_doc::prose::Paragraph) -> String {
+    p.runs.iter().map(|r| r.text.as_str()).collect()
+}
+
+/// *Pride and Prejudice* as a new library gets it is the 0.1 sample, as
+/// importing that sample gives it (r1203 I, item 2; the author, 2026-12-03:
+/// 「都按照推荐做」): Elizabeth and Darcy have their portraits, the five
+/// plates are in 0.1's folder, each plate's note is a resolved note on the
+/// file, and the two letters break the line before the signature inside
+/// their last paragraph.
+#[test]
+fn pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1() {
+    use dr_doc::peer::random_device_peer;
+    use dr_doc::v3::novel::{MOD_FIELDS, MOD_PROSE};
+    use dr_model::id::{BookId, ModuleId};
+    use dr_model::kind::{
+        AssetKind, CommentAuthorKind, CommentOrigin, CommentSource, CommentStatus, EntityKind,
+    };
+    use dr_model::prose::LINE_BREAK;
+    use dr_samples::illustrations;
+    use dr_store::asset::Variant;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let Outcome::Created { books } = ensure_built_in(&ws) else {
+        panic!("a new library gets the samples");
+    };
+    let lib = ws.library();
+    let load = |doc: &dr_model::DocId| {
+        lib.load_copy(&doc.to_string())
+            .unwrap()
+            .export(loro::ExportMode::Snapshot)
+            .unwrap()
+    };
+    let book_id = BookId::parse(&books[0]).unwrap();
+    let book = dr_doc::v3::BookDocV3::load(
+        book_id.clone(),
+        random_device_peer(),
+        &[load(&dr_model::DocId::Book(book_id.clone()))],
+    )
+    .unwrap();
+    let v = book.view();
+    let entries = v.entries();
+    let entry = |title: &str| {
+        entries
+            .iter()
+            .find(|e| e.title == title && !e.is_trashed())
+            .unwrap_or_else(|| panic!("no entry {title}"))
+    };
+    let files = v.assets();
+    let fields = ModuleId::parse(MOD_FIELDS).unwrap();
+    let portrait = |e: &dr_model::v3::Entry| {
+        e.fields
+            .get(&fields)
+            .and_then(|f| f.get("portrait"))
+            .and_then(|p| p.as_str())
+            .map(str::to_owned)
+    };
+
+    // The two portraits, in the 「立绘」 field, with their bytes stored. As
+    // importing 0.1 leaves a portrait: a file of the book with no name, at
+    // the top of the asset library.
+    for (name, image) in [
+        ("Elizabeth Bennet", "portrait-elizabeth"),
+        ("Fitzwilliam Darcy", "portrait-darcy"),
+    ] {
+        let id = portrait(entry(name)).unwrap_or_else(|| panic!("{name} has a portrait"));
+        let file = files
+            .iter()
+            .find(|a| a.id.as_str() == id)
+            .unwrap_or_else(|| panic!("{name}'s portrait is a file of the book"));
+        let bundled = illustrations::bundled(image).unwrap();
+        assert_eq!(file.kind, AssetKind::Image);
+        assert_eq!(file.sha256, illustrations::sha256(bundled), "{name}");
+        assert_eq!(
+            (file.width, file.height),
+            (Some(bundled.width.into()), Some(bundled.height.into()))
+        );
+        assert_eq!(file.name, "");
+        assert_eq!(file.folder, None);
+        let stored = lib.asset(&id, Variant::Source).unwrap().expect("stored");
+        assert_eq!(stored.sha256, file.sha256);
+    }
+    assert_eq!(
+        entries.iter().filter(|e| portrait(e).is_some()).count(),
+        2,
+        "only Elizabeth and Darcy have portraits"
+    );
+
+    // The five plates in 0.1's folder, in 0.1's order, with their bytes.
+    let folders = v.asset_folders();
+    assert_eq!(folders.len(), 1);
+    assert_eq!(folders[0].name, "Hugh Thomson’s illustrations (1894)");
+    assert_eq!(folders[0].parent, None);
+    let mut plates: Vec<_> = files
+        .iter()
+        .filter(|a| a.folder.as_ref() == Some(&folders[0].id))
+        .collect();
+    plates.sort_by(|a, b| a.pos.cmp(&b.pos));
+    assert_eq!(files.len(), 7, "five plates and two portraits");
+    // The notes are 0.1's `ILLUSTRATION_NOTES`, word for word.
+    let expected = [
+        (
+            "Mr. & Mrs. Bennet",
+            "Hugh Thomson, for the George Allen edition of 1894. Faces chapter I.",
+        ),
+        (
+            "“She is tolerable”",
+            "Hugh Thomson, 1894. Chapter III: Darcy declines to dance with Elizabeth at the Meryton assembly.",
+        ),
+        (
+            "“Protested that he never read novels”",
+            "Hugh Thomson, 1894. Chapter XIV: Mr. Collins chooses Fordyce’s Sermons.",
+        ),
+        (
+            "“Hearing herself called”",
+            "Hugh Thomson, 1894. Heading to chapter XXXV: Darcy gives Elizabeth his letter.",
+        ),
+        (
+            "“After a short survey”",
+            "Hugh Thomson, 1894. Chapter LVI: Lady Catherine at Longbourn.",
+        ),
+    ];
+    assert_eq!(
+        plates.iter().map(|a| a.name.as_str()).collect::<Vec<_>>(),
+        expected.iter().map(|(t, _)| *t).collect::<Vec<_>>()
+    );
+    // Each plate's note: one resolved, hand-written note on the whole file.
+    let comments = v.comments();
+    for (plate, (title, note)) in plates.iter().zip(expected) {
+        assert!(
+            lib.asset(plate.id.as_str(), Variant::Source)
+                .unwrap()
+                .is_some(),
+            "{title} is stored"
+        );
+        let on_file: Vec<_> = comments
+            .iter()
+            .filter(|c| {
+                c.target
+                    .as_ref()
+                    .is_some_and(|t| t.kind == EntityKind::Asset && t.id == plate.id.as_str())
+            })
+            .collect();
+        assert_eq!(on_file.len(), 1, "{title}");
+        let c = on_file[0];
+        // As stored (readers show its links under their entries' titles).
+        assert_eq!(v.comment_body_raw(&c.id).unwrap().text, note, "{title}");
+        assert_eq!(c.status, CommentStatus::Resolved);
+        assert!(c.resolved_at.is_some());
+        assert_eq!(c.origin, CommentOrigin::Manual);
+        assert_eq!(c.source, CommentSource::Manual);
+        assert_eq!(c.author_kind, CommentAuthorKind::User);
+        assert_eq!(c.target_module, None);
+        assert_eq!(c.part, None);
+        assert_eq!(c.anchor, None);
+        assert_eq!(c.metadata, None);
+    }
+    // The sample's six comments and the five plate notes.
+    assert_eq!(comments.len(), 11);
+    assert_eq!(
+        comments
+            .iter()
+            .filter(|c| c.status == CommentStatus::Resolved)
+            .count(),
+        2 + 5
+    );
+
+    // The two letters: the closing and the signature are one quoted
+    // paragraph with a line break between them, not two paragraphs.
+    for (chapter, closing, signature) in [
+        (
+            "Chapter XLVII",
+            "“Your affectionate friend,",
+            "“Lydia Bennet.”",
+        ),
+        ("Chapter LII", "“Yours, very sincerely,", "“M. Gardiner.”"),
+    ] {
+        let id = dr_samples::v3::body_id(entry(chapter).id.as_str(), MOD_PROSE);
+        let prose =
+            dr_doc::prose::ProseDoc::load(id.clone(), random_device_peer(), &[load(&id)]).unwrap();
+        let view = prose.view();
+        let paragraphs: Vec<_> = view.paragraphs().collect();
+        let want = format!("{closing}{LINE_BREAK}{signature}");
+        let last = paragraphs
+            .iter()
+            .find(|p| para_text(p) == want)
+            .unwrap_or_else(|| panic!("{chapter}: the letter ends in one paragraph"));
+        assert!(last.attrs.quote, "{chapter}: it is the letter's");
+        assert!(
+            paragraphs
+                .iter()
+                .all(|p| para_text(p) != signature && para_text(p) != closing),
+            "{chapter}: the signature is not a paragraph of its own"
+        );
+    }
+}
+
 #[test]
 fn a_deleted_sample_never_comes_back() {
     let dir = tempfile::tempdir().unwrap();

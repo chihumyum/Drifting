@@ -7,20 +7,22 @@
 //! notes and review items. Every id is fixed per sample ([`sample_id`]), so
 //! the same sample is the same book in every library it is written into,
 //! and the documents are byte-identical every time (dr-doc's import peer,
-//! timestamps from [`crate::build::T0`]). Illustrations are listed in the
-//! definitions but their image files are not copied yet.
+//! timestamps from [`crate::build::T0`]). Illustrations become files of the
+//! book as the 0.1 sample writer made them: the plates image materials in
+//! the definition's folder, each carrying its note, and the portraits
+//! element portraits (their bytes are [`crate::illustrations`]').
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use dr_doc::Result;
 use dr_model::id::*;
 use dr_model::import_v1::{
-    ActId, CategoryId, CategoryLayout, ElementId, EntityRef, KvEntry, MaterialId, MaterialKind,
-    NodeId, NodeKind, NodeStatus, StorylineId,
+    ActId, Asset, CategoryId, CategoryLayout, ElementId, EntityRef, KvEntry, MaterialFolderId,
+    MaterialId, MaterialKind, NodeId, NodeKind, NodeStatus, StorylineId,
 };
 use dr_model::kind::*;
 use dr_model::pos::PosKey;
-use dr_model::prose::{Heading, InlineStyle};
+use dr_model::prose::{Heading, InlineStyle, LINE_BREAK};
 use dr_model::{DocId, Timestamp};
 use serde::Deserialize;
 
@@ -85,6 +87,19 @@ struct Element {
     summary: String,
     facts: Vec<Fact>,
     body: Vec<String>,
+    /// The illustration (`illustrations[].name`) that is its portrait.
+    #[serde(default)]
+    portrait: Option<String>,
+}
+
+/// A bundled image: a plate (`"material"`), filed in the illustration
+/// folder with its note, or an element's portrait (`"portrait"`).
+#[derive(Deserialize)]
+struct Illustration {
+    name: String,
+    title: String,
+    #[serde(rename = "use")]
+    usage: String,
 }
 
 #[derive(Deserialize)]
@@ -197,6 +212,14 @@ struct SampleBook {
     finished_chapters: Vec<usize>,
     plot_grid: Option<PlotGrid>,
     material_notes: Vec<MaterialNote>,
+    /// The material folder the plates are filed in.
+    #[serde(default)]
+    illustration_folder: Option<String>,
+    /// Each plate's note, by `illustrations[].name`.
+    #[serde(default)]
+    illustration_notes: BTreeMap<String, String>,
+    #[serde(default)]
+    illustrations: Vec<Illustration>,
     link_forms: Vec<LinkForm>,
     link_boundaries: String,
 }
@@ -415,6 +438,39 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
         .map(|i| NodeId::parse(&sid("chapter", i)).expect("id"))
         .collect();
     let order = |n: usize| n as f64 * 10.0;
+    // A file for every illustration, recorded as the 0.1 client recorded
+    // its assets: no name (a plate takes its material's title), no folder.
+    let files: Vec<Asset> = s
+        .illustrations
+        .iter()
+        .enumerate()
+        .map(|(i, ill)| {
+            let image = crate::illustrations::bundled(&ill.name)
+                .unwrap_or_else(|| panic!("{key}: illustration {} is not bundled", ill.name));
+            Asset {
+                id: AssetId::parse(&sid("asset", i)).expect("id"),
+                name: String::new(),
+                kind: AssetKind::Image,
+                mime: "image/jpeg".into(),
+                size: image.display.len() as i64,
+                sha256: crate::illustrations::sha256(image),
+                width: Some(image.width.into()),
+                height: Some(image.height.into()),
+                created_at: None,
+                folder: None,
+                pos: None,
+                deleted_at: None,
+                trashed_with: None,
+            }
+        })
+        .collect();
+    let file_of = |name: &str| {
+        s.illustrations
+            .iter()
+            .position(|ill| ill.name == name)
+            .map(|i| &files[i].id)
+            .unwrap_or_else(|| panic!("{key}: no illustration {name}"))
+    };
 
     let mut storyline_pos = positions(s.storylines.len()).into_iter();
     let finished: BTreeSet<usize> = s.finished_chapters.iter().copied().collect();
@@ -444,11 +500,15 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
                 .color(&c.color)?
                 .layout(&CategoryLayout::Auto)?;
         }
+        for file in &files {
+            t.put_asset(file)?;
+        }
         for (i, e) in s.elements.iter().enumerate() {
             let w = t.element(&element_ids[i])?;
             w.name(&e.name)?
                 .summary(&e.summary)?
                 .category(categories.get(e.category.as_str()))?
+                .portrait(e.portrait.as_deref().map(file_of))?
                 .created_at(Some(Timestamp(T0 + i as i64)))?;
             for a in &e.aliases {
                 w.add_alias(a)?;
@@ -583,7 +643,9 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
                 Block::Quote(q) => (q.as_slice(), true),
             };
             for line in lines.iter().filter(|l| !l.is_empty()) {
-                let (text, styles) = inline_marks(line);
+                // A `\n` inside a block is a line break in its paragraph
+                // (a letter's closing above its signature), as printed.
+                let (text, styles) = inline_marks(&line.replace('\n', &LINE_BREAK.to_string()));
                 let links = linker.links(&text);
                 paras.push(Para {
                     text,
@@ -609,7 +671,33 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
     let materials: Vec<MaterialId> = (0..s.material_notes.len())
         .map(|i| MaterialId::parse(&sid("material", i)).expect("id"))
         .collect();
-    let material_pos = positions(materials.len());
+    // The plates follow the notes, in the illustration folder, each with
+    // its note (0.1's library items).
+    let plates: Vec<(MaterialId, &Illustration, &Asset)> = s
+        .illustrations
+        .iter()
+        .zip(&files)
+        .filter(|(ill, _)| ill.usage == "material")
+        .enumerate()
+        .map(|(j, (ill, file))| {
+            let id = MaterialId::parse(&sid("material", materials.len() + j)).expect("id");
+            (id, ill, file)
+        })
+        .collect();
+    let plate_folder = s
+        .illustration_folder
+        .as_deref()
+        .filter(|_| !plates.is_empty())
+        .map(|name| {
+            let id = MaterialFolderId::parse(&sid("asset-folder", 0)).expect("id");
+            (id, name)
+        });
+    let plate_note = |ill: &Illustration| {
+        s.illustration_notes
+            .get(&ill.name)
+            .filter(|n| !n.trim().is_empty())
+    };
+    let material_pos = positions(materials.len() + plates.len());
     b.edit_book(|t| {
         for (i, idea) in s.ideas.iter().enumerate() {
             t.node(&ideas[i])?
@@ -626,6 +714,20 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
                 .title(&m.title)?
                 .kind(&MaterialKind::Text)?
                 .pos(&material_pos[i])?;
+        }
+        if let Some((id, name)) = &plate_folder {
+            t.material_folders().create(id.as_str(), None, name)?;
+        }
+        for (j, (id, ill, file)) in plates.iter().enumerate() {
+            let w = t.material(id)?;
+            w.title(&ill.title)?
+                .kind(&MaterialKind::Image)?
+                .asset(Some(&file.id))?
+                .folder(plate_folder.as_ref().map(|(f, _)| f))?
+                .pos(&material_pos[materials.len() + j])?;
+            if let Some(note) = plate_note(ill) {
+                w.description(note)?;
+            }
         }
         Ok(())
     })?;
@@ -703,6 +805,24 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
                     }])?;
             }
         }
+        // A plate's note, as importing the 0.1 sample carries it: a
+        // resolved note on the file (`kernel-v5.md` §15 item 19).
+        for (j, (id, ill, _)) in plates.iter().enumerate() {
+            let Some(note) = plate_note(ill) else {
+                continue;
+            };
+            let at = Some(Timestamp(T0 + (s.comments.len() + j) as i64));
+            t.comment(&CommentId::parse(&sid("illustration-note", j)).expect("id"))?
+                .kind(&CommentKind::Note)?
+                .author_kind(&CommentAuthorKind::User)?
+                .status(&CommentStatus::Resolved)?
+                .source(&CommentSource::Manual)?
+                .target(Some(&EntityRef::new(EntityKind::Material, id.as_str())))?
+                .body(note)?
+                .resolved_at(at)?
+                .created_at(at)?
+                .updated_at(at)?;
+        }
         let pos = positions(s.element_patches.len());
         for (k, (p, place)) in s.element_patches.iter().zip(&patches).enumerate() {
             let Some(&e) = element_index.get(&p.element) else {
@@ -752,6 +872,11 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
             },
             c.body.clone(),
         );
+    }
+    for (_, ill, _) in &plates {
+        if let Some(note) = plate_note(ill) {
+            b.record("comments", note.clone());
+        }
     }
     Ok(b.finish())
 }
