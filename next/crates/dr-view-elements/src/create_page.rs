@@ -71,6 +71,16 @@ impl CreatePage {
         }
     }
 
+    /// Whether the 「新建」 page is the page in front. While the page opened
+    /// from it comes in over it (the page turn's 180 ms), it is still drawn
+    /// whole underneath and still under the pointer: a press there, meant
+    /// for the page coming in, is not one of its own.
+    fn in_front(&self, cx: &App) -> bool {
+        self.ws
+            .upgrade()
+            .is_some_and(|ws| ws.read(cx).nav.creating())
+    }
+
     fn host(&self, cx: &App) -> Option<PageViewHost> {
         let ws = self.ws.upgrade()?;
         let ws = ws.read(cx);
@@ -300,7 +310,11 @@ impl Render for CreatePage {
             window,
             cx,
         )
-        .on_click(cx.listener(|this, _, _, cx| this.create_entry(cx)));
+        .on_click(cx.listener(|this, _, _, cx| {
+            if this.in_front(cx) {
+                this.create_entry(cx);
+            }
+        }));
         let can_template = dr_shell::v3::has_template_creator(cx);
         let template = block(
             NEW_TEMPLATE,
@@ -311,7 +325,11 @@ impl Render for CreatePage {
             cx,
         )
         .when(can_template, |el| {
-            el.on_click(cx.listener(|this, _, window, cx| this.create_template(window, cx)))
+            el.on_click(cx.listener(|this, _, window, cx| {
+                if this.in_front(cx) {
+                    this.create_template(window, cx);
+                }
+            }))
         });
         // Where it lives: a glass button and the menu under it.
         let bounds = overlay::use_bounds("v5-new-page-lives-in-bounds", window, cx);
@@ -342,8 +360,10 @@ impl Render for CreatePage {
         .child(lives_in(&book, home.as_deref(), cx))
         .child(sand::icon(Icon::ChevronDown, 11.0, p.ink(3).solid()))
         .on_click(cx.listener(|this, _, _, cx| {
-            this.menu = !this.menu;
-            cx.notify();
+            if this.in_front(cx) {
+                this.menu = !this.menu;
+                cx.notify();
+            }
         }));
         let menu = self.menu.then(|| {
             let place = match *bounds.read(cx) {

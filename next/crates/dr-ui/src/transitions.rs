@@ -5,8 +5,7 @@
 //!   one in front stays whole underneath until it is covered, so the ink
 //!   never thins. Turned again mid-way, the page that was coming in stays
 //!   whole underneath and the next one carries on from the share it had
-//!   reached. The page underneath takes no pointer while it is covered.
-//!   [`PageTurn::with_level`] tells each page the opacity it is
+//!   reached. [`PageTurn::with_level`] tells each page the opacity it is
 //!   drawn under, for a page whose content is a cached view
 //!   (`ProseEditor::element_at_opacity`).
 //! - [`Push`]: heavy ice. A whole block of content is pushed away and
@@ -136,11 +135,7 @@ impl RenderOnce for PageTurn {
                         .top_0()
                         .left_0()
                         .size_full()
-                        .child(render(&key, 1.0, window, cx))
-                        // The page being turned away from takes no pointer:
-                        // a press on the page coming in, where it is still
-                        // faint, never reaches the one underneath.
-                        .child(div().absolute().top_0().left_0().size_full().occlude()),
+                        .child(render(&key, 1.0, window, cx)),
                 )
             })
             .child(
