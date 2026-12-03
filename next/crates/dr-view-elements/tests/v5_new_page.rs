@@ -20,7 +20,7 @@ use dr_view_elements::{
     create_page::{CreatePage, LIVES_IN, LIVES_IN_ROW, NEW_ENTRY, NEW_TEMPLATE},
     template_row::ROW,
 };
-use dr_workspace::Workspace;
+use dr_workspace::{Workspace, commands::v3::types::TabMount};
 use gpui::{
     App, Entity, Focusable, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Point,
     TestAppContext, VisualTestContext, px, size,
@@ -270,6 +270,33 @@ fn home(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
     cx.update(|_, cx| page.read(cx).home(cx))
 }
 
+/// The left column's selected Tab.
+fn selected_tab(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<String> {
+    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    cx.update(|_, cx| {
+        sidebar.read(cx).state(cx)["selected"]
+            .as_str()
+            .map(str::to_owned)
+    })
+}
+
+/// The Tab on `entry` (`None`: on the root, 「全部」).
+fn tab_on(ws: &Entity<Shell>, cx: &mut VisualTestContext, entry: Option<&str>) -> Option<String> {
+    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    cx.update(|_, cx| {
+        sidebar
+            .read(cx)
+            .tabs()
+            .into_iter()
+            .find(|tab| match (&tab.mount, entry) {
+                (TabMount::Entry { entry: on }, Some(entry)) => on == entry,
+                (TabMount::Root, None) => true,
+                _ => false,
+            })
+            .map(|tab| tab.id)
+    })
+}
+
 fn entry_ids(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
     ws.read_with(cx, |w, _| {
         w.book
@@ -515,6 +542,8 @@ fn writing_in_a_module_folds_the_row(cx: &mut TestAppContext) {
 
 /// 「住在」 lists 「全部」 and every level; a choice holds for this visit of
 /// the page, and the next visit starts from the left column's Tab again.
+/// Once an entry is made, the left column goes to the Tab of where it lives
+/// (the prototype's `openMade`).
 #[gpui::test]
 fn where_it_lives_can_be_chosen_for_one_visit(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -525,10 +554,9 @@ fn where_it_lives_can_be_chosen_for_one_visit(cx: &mut TestAppContext) {
     press(cx, LIVES_IN);
     let root_row = format!("{LIVES_IN_ROW}-root");
     let ideas_row = format!("{LIVES_IN_ROW}-{}", ids.ideas);
+    let manuscript_row = format!("{LIVES_IN_ROW}-{}", ids.manuscript);
     wait_until(cx, "the menu", |cx| {
-        drawn(cx, &root_row)
-            && drawn(cx, &ideas_row)
-            && drawn(cx, &format!("{LIVES_IN_ROW}-{}", ids.manuscript))
+        drawn(cx, &root_row) && drawn(cx, &ideas_row) && drawn(cx, &manuscript_row)
     });
     assert!(
         !drawn(cx, &format!("{LIVES_IN_ROW}-{}", ids.chapter)),
@@ -546,14 +574,30 @@ fn where_it_lives_can_be_chosen_for_one_visit(cx: &mut TestAppContext) {
         ),
         "in 构想, with its default template"
     );
-    // The next visit starts from the Tab again; 「全部」 is the outermost.
+    assert_eq!(
+        selected_tab(&ws, cx),
+        tab_on(&ws, cx, Some(&ids.ideas)),
+        "the left column on 构想's Tab"
+    );
+
+    // The next visit starts from the Tab (now 构想's); a choice not used is
+    // not kept for the visit after.
     new_page(&ws, cx);
+    assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
+    press(cx, LIVES_IN);
+    press(cx, &manuscript_row);
     assert_eq!(home(&ws, cx), Some(ids.manuscript.clone()));
+    ws.update(cx, |w, cx| w.open(entry(&ids.chapter), Open::KEEP, cx));
+    new_page(&ws, cx);
+    assert_eq!(home(&ws, cx), Some(ids.ideas.clone()));
+
+    // 「全部」 is the outermost; the left column goes to 「全部」.
     press(cx, LIVES_IN);
     press(cx, &root_row);
     assert_eq!(home(&ws, cx), None);
     let outer = make_entry(&ws, cx);
     assert_eq!(stored(&ws, cx, &outer).1, None, "at the outermost");
+    assert_eq!(selected_tab(&ws, cx), tab_on(&ws, cx, None));
 }
 
 /// 「新建模板」 is the left column's flow (an 「未命名模板」 pill and its

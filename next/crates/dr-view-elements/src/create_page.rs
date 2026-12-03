@@ -6,7 +6,8 @@
 //! - 「新建条目」 makes 「未命名条目」 at once, with the default template of
 //!   where it lives, and opens it kept with its title selected; the entry
 //!   is [fresh](dr_shell::v3::fresh), so its page shows the row of
-//!   templates under the title ([`crate::template_row`]).
+//!   templates under the title ([`crate::template_row`]). The left column
+//!   goes to the Tab of where it lives.
 //! - 「新建模板」 is the left column's: an 「未命名模板」 pill, its editor.
 //! - Where it lives starts, on each visit, at the level the left column's
 //!   selected Tab is on (the outermost for 「全部」), as the column's own
@@ -32,6 +33,7 @@ use dr_ui::{
     style::DrStyled,
     tokens::radius,
 };
+use dr_workspace::commands::v3::types::{ProjectTab, TabMount};
 use gpui::{prelude::*, *};
 use serde_json::json;
 
@@ -148,6 +150,20 @@ impl CreatePage {
                     return;
                 };
                 dr_shell::v3::fresh::mark(id, cx);
+                // The left column goes to where it lives (the prototype's
+                // `openMade`).
+                let sidebar = opener
+                    .workspace
+                    .upgrade()
+                    .and_then(|ws| ws.read(cx).v3_sidebar.clone());
+                if let Some(sidebar) = sidebar {
+                    let book = opener.book.clone();
+                    sidebar.update(cx, |s, cx| {
+                        if let Some(tab) = tab_for(&book, &s.tabs(), parent.as_deref()) {
+                            s.select(&tab, cx);
+                        }
+                    });
+                }
                 crate::menu::v3::open_when_visible(opener, target, cx);
             },
             cx,
@@ -161,6 +177,26 @@ impl CreatePage {
             dr_shell::v3::create_template(host, window, cx);
         }
     }
+}
+
+/// The left column's Tab for where an entry lives: the Tab on that level,
+/// or on the nearest level above it that has one, else the Tab on the root
+/// (「全部」).
+fn tab_for(book: &Book, tabs: &[ProjectTab], home: Option<&str>) -> Option<String> {
+    let v = book.v3()?;
+    let mut at = home.map(str::to_owned);
+    while let Some(id) = at {
+        let on = tabs
+            .iter()
+            .find(|tab| matches!(&tab.mount, TabMount::Entry { entry } if *entry == id));
+        if let Some(tab) = on {
+            return Some(tab.id.clone());
+        }
+        at = v.entry(&id).and_then(|e| e.parent.clone());
+    }
+    tabs.iter()
+        .find(|tab| tab.mount == TabMount::Root)
+        .map(|tab| tab.id.clone())
 }
 
 fn is_level(book: &Book, id: &str) -> bool {
