@@ -14,6 +14,9 @@
 //!   empties labels and slips, rows and columns stay.
 //! - A shape set by hand is kept per grid on this device (`local_state`,
 //!   tied to the book) and known when the grid opens again.
+//! - 适应 pressed again puts back the size and scroll it replaced, unless
+//!   the author sized the cells or scrolled the grid since: then it fits
+//!   afresh.
 //! - Another writer's change shows (F3's events); a slip with typing not
 //!   yet stored keeps it.
 //! - 清空 asks first, as the workspace window's dialog; Esc closes the
@@ -592,6 +595,135 @@ fn a_hand_set_shape_is_kept_on_this_device(cx: &mut TestAppContext) {
     });
     wait_for(cx, |cx| other.read_with(cx, |p, _| p.is_ratio_settled()));
     assert_eq!(other.read_with(cx, |p, _| p.ratio()), None);
+}
+
+/// Presses 「适应」 in the panel's header.
+fn press_fit(cx: &mut VisualTestContext) {
+    draw(cx);
+    let fit = cx.debug_bounds("plot-fit").expect("适应 is drawn");
+    cx.simulate_click(fit.center(), gpui::Modifiers::none());
+    draw(cx);
+}
+
+/// Scrolls the grid by `by` (negative: the table moves up and left) and
+/// draws, which keeps it inside the table. One axis a gesture: the grid
+/// follows only the larger part of a diagonal one.
+fn scroll_grid(by: gpui::Point<gpui::Pixels>, cx: &mut VisualTestContext) {
+    for step in [point(by.x, px(0.0)), point(px(0.0), by.y)] {
+        if step == point(px(0.0), px(0.0)) {
+            continue;
+        }
+        draw(cx);
+        let grid = cx.debug_bounds("plot-scroll").expect("the grid is drawn");
+        cx.simulate_event(gpui::ScrollEvent {
+            position: grid.center(),
+            delta: gpui::ScrollDelta::Pixels(step),
+            ..Default::default()
+        });
+    }
+    draw(cx);
+}
+
+/// The planner open on 第四章 (4 × 4) in a 900 × 420 window, its cells
+/// sized by hand to [`BY_HAND`]: the table is larger than the panel both
+/// ways.
+fn sized_by_hand<'a>(
+    cx: &'a mut TestAppContext,
+    s: &Setup,
+) -> (Entity<PlotPlanner>, &'a mut VisualTestContext) {
+    let (view, cx) = open(cx, s, 3);
+    cx.simulate_resize(gpui::size(px(900.0), px(420.0)));
+    view.update_in(cx, |p, window, cx| p.set_size(BY_HAND, true, window, cx));
+    settle(&view, cx);
+    (view, cx)
+}
+
+const BY_HAND: CellSize = CellSize { w: 300.0, h: 150.0 };
+
+/// The author's smoke test (2026-12-03): 「适应」 could not be undone. Pressed
+/// again, it puts back the size and the scroll it replaced, stored; a
+/// third press fits again.
+#[gpui::test]
+fn fit_pressed_again_goes_back_to_the_size_and_scroll_before(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = sized_by_hand(cx, &s);
+    scroll_grid(point(px(-120.0), px(-60.0)), cx);
+    let before = view.read_with(cx, |p, _| p.scroll_offset());
+    assert_eq!(before, point(px(-120.0), px(-60.0)), "scrolled both ways");
+    assert!(!view.read_with(cx, |p, _| p.fit_goes_back()));
+
+    press_fit(cx);
+    let fitted = view.read_with(cx, |p, _| p.grid().size);
+    assert_ne!(fitted, BY_HAND, "the cells fill the panel");
+    assert!(view.read_with(cx, |p, _| p.fit_goes_back()));
+    settle(&view, cx);
+    let info = stored(&s, 3);
+    assert_eq!(
+        (info.cell_w, info.cell_h),
+        (f64::from(fitted.w), f64::from(fitted.h))
+    );
+
+    press_fit(cx);
+    assert_eq!(view.read_with(cx, |p, _| p.grid().size), BY_HAND);
+    assert_eq!(view.read_with(cx, |p, _| p.scroll_offset()), before);
+    assert!(!view.read_with(cx, |p, _| p.fit_goes_back()));
+    settle(&view, cx);
+    let info = stored(&s, 3);
+    assert_eq!(
+        (info.cell_w, info.cell_h),
+        (f64::from(BY_HAND.w), f64::from(BY_HAND.h))
+    );
+    // Going back is not sizing by hand: the shape stays.
+    assert_eq!(view.read_with(cx, |p, _| p.ratio()), Some(2.0));
+
+    press_fit(cx);
+    assert_eq!(view.read_with(cx, |p, _| p.grid().size), fitted);
+    assert!(view.read_with(cx, |p, _| p.fit_goes_back()));
+}
+
+/// Once the author sizes the cells or scrolls the grid after 「适应」, it
+/// fits afresh: nothing older comes back.
+#[gpui::test]
+fn after_sizing_or_scrolling_fit_fits_afresh(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = sized_by_hand(cx, &s);
+    let size = |cx: &mut VisualTestContext| view.read_with(cx, |p, _| p.grid().size);
+
+    // Sized with the grip after the fit (4 columns: 160 px is 40 a cell).
+    press_fit(cx);
+    let fitted = size(cx);
+    view.update(cx, |p, cx| p.start_drag(point(px(500.0), px(300.0)), cx));
+    view.update(cx, |p, cx| p.drag_to(point(px(660.0), px(300.0)), cx));
+    cx.update(|window, cx| view.update(cx, |p, cx| p.end_drag(window, cx)));
+    let resized = CellSize {
+        w: fitted.w + 40.0,
+        h: fitted.h,
+    };
+    assert_eq!(size(cx), resized);
+    assert!(!view.read_with(cx, |p, _| p.fit_goes_back()));
+    press_fit(cx);
+    assert_ne!(size(cx), BY_HAND, "not put back to the size before");
+    // That was a fit of its own: pressed again, it goes back to the
+    // grip's size.
+    assert!(view.read_with(cx, |p, _| p.fit_goes_back()));
+    press_fit(cx);
+    assert_eq!(size(cx), resized);
+
+    // Scrolled after the fit. Tall cells, so the fitted table is taller
+    // than the panel: only its width is filled, and it scrolls down.
+    let tall = CellSize { w: 120.0, h: 300.0 };
+    view.update_in(cx, |p, window, cx| p.set_size(tall, true, window, cx));
+    press_fit(cx);
+    let fitted = size(cx);
+    assert_ne!(fitted, tall);
+    let fitted_at = view.read_with(cx, |p, _| p.scroll_offset());
+    assert!(view.read_with(cx, |p, _| p.fit_goes_back()));
+    scroll_grid(point(px(0.0), px(-100.0)), cx);
+    assert_ne!(view.read_with(cx, |p, _| p.scroll_offset()), fitted_at);
+    assert!(!view.read_with(cx, |p, _| p.fit_goes_back()));
+    press_fit(cx);
+    assert_eq!(size(cx), fitted, "fitted afresh, not put back");
+    settle(&view, cx);
 }
 
 #[gpui::test]

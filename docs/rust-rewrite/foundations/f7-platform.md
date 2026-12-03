@@ -102,6 +102,7 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 - 位置照两边的惯例，也和 Tauri 的 `app_log_dir` 同名。
 - `DRIFTING_LOG` 改级别，写法是 `tracing` 的目标语法（`debug`、`warn,dr_platform=trace`）；装好的版本设了它也会同时打到终端。`DRIFTING_LOG_FILE=1` 让开发版也写文件。
 - 每天一个文件，留 14 个；同步写入，不经后台线程，崩溃前最后几行不会丢。
+- 日志文件夹由 `logging::init` 先建好再交给 `tracing-appender`（2026-12-04）：它清旧文件时文件夹要是还不在，会往终端打一行 `Error reading the log directory/files: No such file or directory`，新 profile 第一次启动就会碰到。文件夹建不了就不写文件日志，和原来建不成写入器时一样。测试在子进程里调 `init`（它装的是全局订阅者），核对终端没有这一行、文件夹和当天的文件都在。
 - GPUI 的报错只走 `log`（P0-A 的坑 2）：`tracing-log` 把 `log` 的记录接进来，过同样的级别过滤。
 - 代码：`crates/dr-platform/src/logging.rs`。P0-A 的 `app/drifting/src/logging.rs` 已删。
 

@@ -4,7 +4,9 @@
 //! - Cells have a size of their own (F3's `cell_w` × `cell_h`). Adding rows
 //!   or columns never squeezes them: the table grows and the overflowing
 //!   axis scrolls. 「适应」 is an action that sizes the cells so the table
-//!   fills the panel, stores that size, and leaves it fixed again.
+//!   fills the panel, stores that size, and leaves it fixed again; pressed
+//!   again before the author sized or scrolled anything, the planner puts
+//!   back the size and scroll it replaced.
 //! - A size set by hand (the corner grip) also fixes the cells' shape
 //!   (width over height) for this session; a later fit keeps it and only
 //!   scales: close to the shape that fills both axes, the table is
