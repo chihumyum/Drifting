@@ -17,8 +17,7 @@
 //! The keyboard (KB, `kernel-v5.md` §15 item 48): ⌘⇧L gives the selected
 //! Tab's tree the keyboard ([`Sidebar::take_keyboard`]; the tree lands on the
 //! row of the page in front), or the Tab row when the Tab shows no tree the
-//! keyboard walks (islands, the book, a gone mount; a board is drawn as the
-//! list tree while the column is not filled, [`unfilled_display`]). On the
+//! keyboard walks (the book, a gone mount, a filled column). On the
 //! Tab row the selected Tab has the still ring; ← → choose the Tab before or after
 //! (written with `tab.select`, like a click), stopping at the ends, the
 //! manage button not on the way; ↓ goes back into the tree; Esc back to the
@@ -28,7 +27,7 @@
 use super::{
     DisplaySurface, LevelHost, ROOT_LEVEL, Rendered,
     manage::{MountDrag, Structure},
-    tab_fill::{FillLayout, TabCanvasHost},
+    tab_fill::{FillLayout, TabCanvasHost, UnfilledLayout},
     tabs,
 };
 use crate::{
@@ -51,7 +50,13 @@ use dr_ui::{
 use dr_workspace::commands::v3::types::{ProjectTab, TabMount};
 use gpui::{prelude::*, *};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, f32::consts::TAU, rc::Rc, time::Duration, time::Instant};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    f32::consts::TAU,
+    rc::Rc,
+    time::Duration,
+    time::Instant,
+};
 
 /// A slot's width in the row while something is dragged to that place.
 const SLOT_WIDTH: f32 = 40.0;
@@ -183,14 +188,23 @@ pub struct Sidebar {
     filled: bool,
     template_structure: Option<Entity<super::template_structure::Structure>>,
     fill_layouts: BTreeMap<String, FillLayout>,
+    /// How each Tab shows its entries while the column is not filled, as
+    /// chosen on this device (`tab_fill`).
+    unfilled_layouts: BTreeMap<String, UnfilledLayout>,
     /// A filled Tab's view, with the book it last showed: it catches up
     /// when it is drawn and the book has changed since, never while fill
     /// is closed and never on a redraw of the same book.
     filled_displays: BTreeMap<String, (TabMount, FillLayout, Rendered, Rc<crate::book::Book>)>,
 
-    /// What a Tab on the root or an entry shows (its key: the mount and the
-    /// display), made the first time it is selected.
+    /// What a Tab shows while the column is not filled (its key: the mount
+    /// and the layout drawing it, [`Sidebar::display_key`]), made the first
+    /// time it is selected.
     displays: BTreeMap<String, (String, Rendered)>,
+    /// What a Tab's tree had folded when the Tab was last switched to
+    /// another layout, and what the Tab was mounted on: the list and the
+    /// compact index open what the other had open (the grid folds nothing,
+    /// so it passes through it).
+    kept_folds: BTreeMap<String, (TabMount, BTreeSet<String>)>,
 }
 
 impl Sidebar {
@@ -228,9 +242,11 @@ impl Sidebar {
             filled: false,
             template_structure: None,
             fill_layouts: BTreeMap::new(),
+            unfilled_layouts: BTreeMap::new(),
             filled_displays: BTreeMap::new(),
 
             displays: BTreeMap::new(),
+            kept_folds: BTreeMap::new(),
         }
     }
 
@@ -317,28 +333,52 @@ impl Sidebar {
         &mut self,
         filled: bool,
         layouts: &BTreeMap<String, FillLayout>,
+        unfilled: &BTreeMap<String, UnfilledLayout>,
         cx: &mut Context<Self>,
     ) {
-        if self.filled != filled || &self.fill_layouts != layouts {
+        if self.filled != filled
+            || &self.fill_layouts != layouts
+            || &self.unfilled_layouts != unfilled
+        {
             self.filled = filled;
             self.fill_layouts = layouts.clone();
+            self.unfilled_layouts = unfilled.clone();
             cx.notify();
         }
     }
 
+    /// The `display` of the entry a Tab is mounted on (none for the root or
+    /// the book).
+    fn mount_display(&self, tab: &ProjectTab) -> Option<&str> {
+        let TabMount::Entry { entry } = &tab.mount else {
+            return None;
+        };
+        self.host
+            .book
+            .v3()
+            .and_then(|book| book.levels.get(entry))
+            .map(|level| level.settings.display.as_str())
+    }
+
     fn fill_layout(&self, tab: &ProjectTab) -> FillLayout {
         self.fill_layouts.get(&tab.id).copied().unwrap_or_else(|| {
-            let TabMount::Entry { entry } = &tab.mount else {
-                return FillLayout::List;
-            };
-            self.host
-                .book
-                .v3()
-                .and_then(|book| book.levels.get(entry))
-                .map_or(FillLayout::List, |level| {
-                    FillLayout::default_for(&level.settings.display)
-                })
+            self.mount_display(tab)
+                .map_or_else(FillLayout::default, FillLayout::default_for)
         })
+    }
+
+    /// How the Tab shows its entries while the column is not filled: as
+    /// chosen on this device, else as its entry's `display` gives.
+    pub fn unfilled_layout(&self, tab: &ProjectTab) -> UnfilledLayout {
+        let offered = UnfilledLayout::offered(&tab.mount);
+        self.unfilled_layouts
+            .get(&tab.id)
+            .copied()
+            .filter(|layout| offered.contains(layout))
+            .unwrap_or_else(|| {
+                self.mount_display(tab)
+                    .map_or_else(UnfilledLayout::default, UnfilledLayout::default_for)
+            })
     }
 
     pub fn shows_canvas(&self, tab: &str, layout: FillLayout) -> bool {
@@ -364,6 +404,35 @@ impl Sidebar {
         cx.notify();
     }
 
+    /// Shows the selected Tab's entries as `layout` while the column is not
+    /// filled; this device remembers it for the Tab.
+    pub fn choose_unfilled_layout(&mut self, layout: UnfilledLayout, cx: &mut Context<Self>) {
+        let Some(tab) = self
+            .selected
+            .as_ref()
+            .and_then(|id| self.tabs().into_iter().find(|t| &t.id == id))
+        else {
+            return;
+        };
+        if !UnfilledLayout::offered(&tab.mount).contains(&layout) {
+            return;
+        }
+        if let Some(folds) = self
+            .displays
+            .get(&tab.id)
+            .and_then(|(_, part)| part.folds.as_ref())
+        {
+            let folded = (folds.read)(cx);
+            self.kept_folds
+                .insert(tab.id.clone(), (tab.mount.clone(), folded));
+        }
+        self.unfilled_layouts.insert(tab.id.clone(), layout);
+        let _ = self.host.workspace.update(cx, |ws, cx| {
+            ws.set_tab_unfilled_layout(tab.id.clone(), layout, cx);
+        });
+        cx.notify();
+    }
+
     pub fn sync(&mut self, host: PageViewHost, cx: &mut Context<Self>) {
         let previous = self.selected.clone();
         if self.host.book_id != host.book_id {
@@ -374,6 +443,7 @@ impl Sidebar {
             self.pending = None;
             self.in_structure = false;
             self.displays.clear();
+            self.kept_folds.clear();
             self.filled_displays.clear();
             self.template_structure = None;
         }
@@ -437,6 +507,24 @@ impl Sidebar {
             cx.notify();
         }
     }
+    /// Where an entry made now lives by default (the 「新建」 page, r1204):
+    /// in the entry the selected Tab is mounted on, when it is a level;
+    /// `None` is the outermost (「全部」, a view's or the book's Tab, or a
+    /// Tab on an entry whose 「层级」 is off).
+    pub fn new_entry_home(&self) -> Option<String> {
+        let v = self.host.book.v3()?;
+        let tab = self
+            .selected
+            .as_ref()
+            .and_then(|id| v.project.tabs.iter().find(|t| &t.id == id))?;
+        match &tab.mount {
+            TabMount::Entry { entry } if v.entry(entry).is_some_and(|e| e.level) => {
+                Some(entry.clone())
+            }
+            _ => None,
+        }
+    }
+
     /// The project's Tabs, in order.
     pub fn tabs(&self) -> Vec<ProjectTab> {
         self.host
@@ -493,15 +581,20 @@ impl Sidebar {
             self.choose(&tab.id, cx);
         }
     }
-    /// The display a Tab on the root or an entry shows, keyed by what it is
-    /// mounted on and how that shows its entries.
+    /// The display a Tab shows while the column is not filled, keyed by
+    /// what it is mounted on and the layout drawing it (none for the book's
+    /// list, which is no display of its own).
     fn display_key(&self, tab: &ProjectTab) -> Option<String> {
         let v = self.host.book.v3()?;
+        let kind = self.unfilled_layout(tab).kind();
         match &tab.mount {
-            TabMount::Root => Some("root:list".into()),
+            TabMount::Root => Some(format!("root:{kind}")),
+            TabMount::Book if self.unfilled_layout(tab) != UnfilledLayout::List => {
+                Some(format!("book:{kind}"))
+            }
             TabMount::Entry { entry } if !tabs::is_gone(v, &tab.mount) => {
-                let display = &v.levels.get(entry)?.settings.display;
-                Some(format!("entry:{entry}:{display}"))
+                v.levels.get(entry)?;
+                Some(format!("entry:{entry}:{kind}"))
             }
             _ => None,
         }
@@ -561,6 +654,8 @@ impl Sidebar {
                 .map(|view| view.read(cx).state()),
             "fillLayout": selected.as_ref().filter(|_| self.filled && !self.in_structure)
                 .map(|tab| self.fill_layout(tab)),
+            "unfilledLayout": selected.as_ref().filter(|_| !self.filled && !self.in_structure)
+                .map(|tab| self.unfilled_layout(tab)),
 
             "slot": self.row_drag.as_ref().and_then(|d| d.slot),
             "dragging": self.row_drag.as_ref().and_then(|d| d.tab.clone()),
@@ -1408,6 +1503,42 @@ impl Sidebar {
             .into_any_element()
     }
 
+    /// The three ways the column as it usually is shows the selected Tab's
+    /// entries (two for the book), in the Tab's summary line under the Tab
+    /// row, where 0.1 switched its element panel between the compact index
+    /// and the name list: the same switch the filled column has, so the Tab
+    /// row keeps its room for the Tabs.
+    fn unfilled_layout_selector(&self, tab: &ProjectTab, cx: &mut Context<Self>) -> AnyElement {
+        let offered = UnfilledLayout::offered(&tab.mount);
+        let current = self.unfilled_layout(tab);
+        let selected = offered
+            .iter()
+            .position(|layout| *layout == current)
+            .unwrap_or(0);
+        let weak = cx.weak_entity();
+        let scroll = self.id_of("v5-tab-unfilled-layout-scroll");
+        let selector = scroll.clone();
+        div()
+            .id(scroll)
+            .debug_selector(move || selector.to_string())
+            .min_w_0()
+            .overflow_x_scroll()
+            .child(
+                Segmented::new(
+                    self.id_of("v5-tab-unfilled-layout"),
+                    offered.iter().map(|layout| t(cx, layout.label())),
+                    selected,
+                )
+                .pad_x(6.0)
+                .on_change(move |index, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.choose_unfilled_layout(offered[index], cx)
+                    });
+                }),
+            )
+            .into_any_element()
+    }
+
     fn fill_layout_selector(&self, tab: ProjectTab, cx: &mut Context<Self>) -> AnyElement {
         let selected = FillLayout::ALL
             .iter()
@@ -1435,9 +1566,6 @@ impl Sidebar {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let layout = self.fill_layout(tab);
-        if matches!(tab.mount, TabMount::Book) && layout == FillLayout::List {
-            return tabs::book_list(&self.host, window, cx);
-        }
         let book = self.host.book.clone();
         if let Some((mount, saved, display, seen)) = self.filled_displays.get_mut(&tab.id)
             && mount == &tab.mount
@@ -1530,28 +1658,38 @@ impl Sidebar {
             // A Tab on a view is always gone (handled above): a Tab cannot
             // mount a view (DV, 2026-11-16).
             TabMount::View { .. } => div().into_any_element(),
-            TabMount::Book => tabs::book_list(&self.host, window, cx),
-            TabMount::Root | TabMount::Entry { .. } => {
+            TabMount::Book if self.unfilled_layout(tab) == UnfilledLayout::List => {
+                tabs::book_list(&self.host, window, cx)
+            }
+            TabMount::Root | TabMount::Entry { .. } | TabMount::Book => {
                 let Some(key) = self.display_key(tab) else {
                     return div().into_any_element();
                 };
-                if !self.displays.contains_key(&tab.id) {
-                    let (level, kind) = match &tab.mount {
-                        TabMount::Entry { entry } => (
-                            entry.clone(),
-                            v.levels
-                                .get(entry)
-                                .map(|l| unfilled_display(&l.settings.display).to_owned())
-                                .unwrap_or_else(|| "list".into()),
-                        ),
-                        _ => (ROOT_LEVEL.to_owned(), "list".to_owned()),
+                // Made again when the Tab is switched to another layout.
+                if self
+                    .displays
+                    .get(&tab.id)
+                    .is_none_or(|(made, _)| made != &key)
+                {
+                    self.displays.remove(&tab.id);
+                    let kind = self.unfilled_layout(tab).kind();
+                    let (level, surface) = match &tab.mount {
+                        TabMount::Entry { entry } => (entry.clone(), DisplaySurface::Sidebar),
+                        TabMount::Book => (ROOT_LEVEL.to_owned(), DisplaySurface::BookTab),
+                        _ => (ROOT_LEVEL.to_owned(), DisplaySurface::Sidebar),
                     };
                     let host = LevelHost {
                         page: self.host.clone(),
                         level: level.clone(),
-                        surface: DisplaySurface::Sidebar,
+                        surface,
                     };
-                    if let Some(part) = super::level_display_as(host, &kind, window, cx) {
+                    if let Some(part) = super::level_display_as(host, kind, window, cx) {
+                        if let (Some(folds), Some((mount, folded))) =
+                            (&part.folds, self.kept_folds.get(&tab.id))
+                            && mount == &tab.mount
+                        {
+                            (folds.write)(folded.clone(), cx);
+                        }
                         self.displays.insert(tab.id.clone(), (key, part));
                     } else if level != ROOT_LEVEL {
                         return div()
@@ -1568,61 +1706,6 @@ impl Sidebar {
                 }
             }
         }
-    }
-
-    /// Creates a new entry under the selected tab's entry (or root).
-    fn create_entry_here(&self, cx: &mut Context<Self>) {
-        let Some(v) = self.host.book.v3() else {
-            return;
-        };
-        let parent = self
-            .selected
-            .as_ref()
-            .and_then(|id| v.project.tabs.iter().find(|t| &t.id == id))
-            .and_then(|tab| match &tab.mount {
-                TabMount::Entry { entry } => Some(entry.clone()),
-                _ => None,
-            });
-        let template = parent
-            .as_deref()
-            .and_then(|pid| v.levels.get(pid))
-            .and_then(|lvl| lvl.settings.default_template.clone())
-            .filter(|tid| v.template(tid).is_some());
-        let title = t(cx, keys::v3_shell::UNTITLED_ENTRY).to_string();
-        let mut input = json!({
-            "title": title,
-            "parent": parent,
-        });
-        if let Some(tid) = template {
-            input["template"] = json!(tid);
-        }
-        let ws = self.host.workspace.clone();
-        let expected_book = self.host.book_id.clone();
-        tabs::write(
-            &self.host,
-            "entry.create",
-            input,
-            // `out` is the command's output already (`tabs::write`).
-            move |out, cx| {
-                if let Some(id) = out["id"].as_str()
-                    && let Ok(eid) = id.parse()
-                {
-                    let _ = ws.update(cx, |ws, cx| {
-                        if ws.book_id == expected_book {
-                            ws.open(
-                                crate::nav::Target::Entry {
-                                    id: eid,
-                                    module: None,
-                                },
-                                crate::nav::Open::KEEP.at_title(),
-                                cx,
-                            );
-                        }
-                    });
-                }
-            },
-            cx,
-        );
     }
 
     /// Inline template browser shown in the left sidebar when 「模板」 is active (Smoke #11/#12).
@@ -1698,8 +1781,10 @@ impl Sidebar {
         list.into_any_element()
     }
 
-    /// Smoke #11 & #12: plain-text two-button footer.
-    /// - Normal mode: 「新建条目」 + 「模板」 (no icons, no mixed CN/EN).
+    /// Smoke #11 & #12: plain-text footer.
+    /// - Normal mode: 「模板」 alone, at the end (r1204: 「新建条目」 left the
+    ///   column for the 「新建」 page the dock's `+` opens; the author's
+    ///   prototype 甲, `.foot.end`).
     /// - Template browsing / Template structure mode: template count + 「新建模板」 + 「返回」.
     fn templates(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
@@ -1794,17 +1879,8 @@ impl Sidebar {
             .py(px(6.0))
             .flex()
             .items_center()
-            .justify_between()
+            .justify_end()
             .gap_2()
-            .child(
-                Button::new(
-                    self.id_of("v5-new-entry-plain"),
-                    t(cx, keys::shell_ui::NEW_ENTRY_PLAIN),
-                )
-                .text()
-                .small()
-                .on_click(cx.listener(|this, _, _, cx| this.create_entry_here(cx))),
-            )
             .child(
                 Button::new(
                     self.id_of("v5-templates-plain"),
@@ -1944,6 +2020,7 @@ impl Render for Sidebar {
                     .and_then(|(_, part)| part.toggle_collapse_all.clone());
                 let p = Theme::of(window, cx).palette;
                 let s = Theme::of(window, cx).scale;
+                let switch = self.unfilled_layout_selector(tab, cx);
                 Some(
                     div()
                         .flex_shrink_0()
@@ -1955,15 +2032,24 @@ impl Render for Sidebar {
                         .gap(px(6.0))
                         .child(
                             div()
+                                .min_w_0()
+                                .truncate()
                                 .font_role(Role::Index)
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(4).solid())
                                 .child(tf(cx, keys::v3_shell::ENTRY_COUNT, &[("count", &count)])),
                         )
                         .when(has_unread, |el| {
-                            el.child(div().size(px(6.0)).rounded_full().bg(p.accent.solid()))
+                            el.child(
+                                div()
+                                    .flex_none()
+                                    .size(px(6.0))
+                                    .rounded_full()
+                                    .bg(p.accent.solid()),
+                            )
                         })
                         .child(div().flex_1())
+                        .child(switch)
                         .when_some(toggle_all, |el, toggle| {
                             el.child(
                                 PanelIconButton::new(self.id_of("v3-collapse-all"), Icon::ViewList)
@@ -2015,18 +2101,6 @@ impl Render for Sidebar {
             )
             .child(self.templates(window, cx))
             .into_any_element()
-    }
-}
-
-/// How a Tab shows its entries while the column is not filled (UP,
-/// kernel-v5 §15 item 50: 「Tab只有铺满状态，才有五种。非铺满，只有列表树和
-/// 紧凑索引。」): grid and island both use the same category-framed compact
-/// index. The other choices use the list tree. This does not change the
-/// stored display or the Tab's independently remembered filled layout.
-pub fn unfilled_display(display: &str) -> &str {
-    match display {
-        "grid" | "island" => "island",
-        _ => "list",
     }
 }
 

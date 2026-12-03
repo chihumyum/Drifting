@@ -70,6 +70,17 @@
     "table_delete_col": "열 삭제",
     "table_delete_row": "행 삭제"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "일요일",
+      "monday": "월요일",
+      "tuesday": "화요일",
+      "wednesday": "수요일",
+      "thursday": "목요일",
+      "friday": "금요일",
+      "saturday": "토요일"
+    }
+  },
   "entrySnapshot": {
     "empty": "아직 스냅샷이 없습니다",
     "save": "스냅샷 저장",
@@ -479,6 +490,9 @@
         "focusLeftSidebar": {
           "desc": "왼쪽 사이드바를 화살표 키로 이동합니다. 다시 누르거나 Esc로 페이지에 돌아옵니다.",
           "label": "왼쪽 사이드바로 이동"
+        },
+        "newPage": {
+          "desc": "'새로 만들기' 페이지를 엽니다"
         }
       }
     },
@@ -713,6 +727,7 @@
     "changeTemplate": "템플릿 변경",
     "childrenEntries": "아래 항목",
     "collapseTimeline": "하단 패널 접기",
+    "compactIndex": "간결한 색인",
     "editTemplate": "템플릿 편집",
     "entries": "항목",
     "entryUntemplated": "항목",

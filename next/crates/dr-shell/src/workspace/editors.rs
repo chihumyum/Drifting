@@ -500,11 +500,13 @@ impl Workspace {
                 );
                 page._events.push(comments);
                 page._events.extend(link_events(&editor, cx));
-                page._events.push(
-                    cx.subscribe(&editor, |ws, _, _: &dr_editor::WritingTyped, cx| {
+                page._events.push(cx.subscribe(
+                    &editor,
+                    |ws, _, typed: &dr_editor::WritingTyped, cx| {
+                        crate::v3::fresh::wrote(&typed.doc, cx);
                         ws.author_wrote(cx)
-                    }),
-                );
+                    },
+                ));
                 // F4e: a material embedded in a note opens in a preview tab
                 // (the 0.1 note's embed opened it the same way).
                 page._events.push(cx.subscribe(
@@ -553,11 +555,13 @@ impl Workspace {
                 );
                 page._events.push(comments);
                 page._events.extend(link_events(&editor, cx));
-                page._events.push(
-                    cx.subscribe(&editor, |ws, _, _: &dr_editor::WritingTyped, cx| {
+                page._events.push(cx.subscribe(
+                    &editor,
+                    |ws, _, typed: &dr_editor::WritingTyped, cx| {
+                        crate::v3::fresh::wrote(&typed.doc, cx);
                         ws.author_wrote(cx)
-                    }),
-                );
+                    },
+                ));
                 PageView::Book(editor)
             }
             _ => return,

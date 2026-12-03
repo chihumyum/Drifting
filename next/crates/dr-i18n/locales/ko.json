@@ -366,6 +366,17 @@
       "aliasConflict": "별칭을 추가할 수 없습니다. “{{name}}”은(는) 요소 “{{conflicting}}”에서 이미 사용 중입니다."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "금요일",
+      "monday": "월요일",
+      "saturday": "토요일",
+      "sunday": "일요일",
+      "thursday": "목요일",
+      "tuesday": "화요일",
+      "wednesday": "수요일"
+    }
+  },
   "entrySnapshot": {
     "empty": "아직 스냅샷이 없습니다",
     "save": "스냅샷 저장",
@@ -1640,8 +1651,10 @@
           "label": "앞으로"
         },
         "newEntity": {
-          "desc": "작품 홈을 열고 생성 작업줄을 표시합니다",
           "label": "새로 만들기"
+        },
+        "newPage": {
+          "desc": "'새로 만들기' 페이지를 엽니다"
         },
         "nextTab": {
           "desc": "열린 탭을 오른쪽으로 이동합니다",
@@ -2076,6 +2089,7 @@
     "changeTemplate": "템플릿 변경",
     "childrenEntries": "아래 항목",
     "collapseTimeline": "하단 패널 접기",
+    "compactIndex": "간결한 색인",
     "editTemplate": "템플릿 편집",
     "entries": "항목",
     "entryUntemplated": "항목",
@@ -2307,6 +2321,7 @@
   "workspaceWordTally": {
     "book": "작품 전체",
     "counting": "계산 중",
-    "selection": "선택 영역"
+    "selection": "선택 영역",
+    "today": "오늘"
   }
 }

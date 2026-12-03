@@ -366,6 +366,17 @@
       "aliasConflict": "Alias kann nicht hinzugefügt werden: „{{name}}“ wird bereits vom Element „{{conflicting}}“ verwendet."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "Freitag",
+      "monday": "Montag",
+      "saturday": "Samstag",
+      "sunday": "Sonntag",
+      "thursday": "Donnerstag",
+      "tuesday": "Dienstag",
+      "wednesday": "Mittwoch"
+    }
+  },
   "entrySnapshot": {
     "empty": "Noch keine Momentaufnahmen",
     "save": "Momentaufnahme speichern",
@@ -1648,8 +1659,10 @@
           "label": "Vorwärts"
         },
         "newEntity": {
-          "desc": "Öffnet die Projektstartseite mit erreichbarer Erstellungsleiste",
           "label": "Neu"
+        },
+        "newPage": {
+          "desc": "Öffnet die Seite „Neu“"
         },
         "nextTab": {
           "desc": "Wechselt durch offene Tabs nach rechts",
@@ -2084,6 +2097,7 @@
     "changeTemplate": "Vorlage wechseln",
     "childrenEntries": "Einträge darunter",
     "collapseTimeline": "Untere Leiste einklappen",
+    "compactIndex": "Kompakter Index",
     "editTemplate": "Vorlage bearbeiten",
     "entries": "Einträge",
     "entryUntemplated": "Eintrag",
@@ -2326,6 +2340,7 @@
   "workspaceWordTally": {
     "book": "Buch",
     "counting": "wird gezählt",
-    "selection": "Auswahl"
+    "selection": "Auswahl",
+    "today": "Heute"
   }
 }

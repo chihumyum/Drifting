@@ -1,48 +1,44 @@
-//! Versioned Project Home. Template actions create entries through F3; the
-//! legacy chapter/idea/category routes are never used by this page.
+//! Versioned Project Home, on the desk (r1204 H, [`crate::desk`]): the
+//! book's name and synopsis, three large numbers, and the slips under them.
+//! New entries are made from the dock's ＋ (its own new page), not here: the
+//! row of the templates' 「新建……」 buttons Home had is gone with the
+//! dialog it opened (题三; 「三题整窗原型全部按照你的推荐来」).
 
-use std::rc::Rc;
+use std::{cell::Cell, rc::Rc};
 
-use dr_i18n::{keys, number::compact};
+use dr_i18n::{Locale, keys, number::grouped};
 use dr_shell::{
     Services, Settings, Workspace,
     book::Book,
     nav::{Open, Target},
     t,
+    workspace::EditorLook,
 };
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, PanelIconButton},
+    components::{Button, PanelIconButton},
     fonts::Role,
+    glass::{self, Ground},
     input::{
         TextArea,
         field::{FieldEvent, TextField},
     },
     sand::{Icon, KindMark, Readout},
     style::DrStyled,
-    tokens::radius,
+    tokens::{Palette, radius},
 };
 use dr_view_stats::{
     LiveWords,
     v3::{Loaded, Scope},
 };
-use dr_workspace::{
-    Actor, RecordKey, Workspace as Library, WritePreconditions, WsError,
-    commands::v3::entry::CreateIn, dto::FieldInfo,
-};
+use dr_workspace::{Actor, Workspace as Library, WsError, dto::FieldInfo};
 use gpui::{
-    AppContext as _, Context, ElementId, Entity, Focusable, IntoElement, ParentElement, Render,
-    Styled, Subscription, Task, WeakEntity, Window, div, prelude::*, px,
+    AnyElement, AppContext as _, Context, ElementId, Entity, Focusable, IntoElement, ParentElement,
+    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window, canvas, div, prelude::*,
+    px,
 };
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct CreateAction {
-    pub level: String,
-    pub level_title: String,
-    pub id: String,
-    pub name: String,
-    pub template: Option<String>,
-}
+use crate::desk;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RecentPage {
@@ -94,104 +90,6 @@ pub fn recent(lib: &Library, book: &Book) -> Result<Vec<RecentPage>, WsError> {
         .collect())
 }
 
-/// Resident levels only. Memberships do not duplicate an action and a hidden
-/// ancestor cannot leave its descendants' create buttons on Home.
-pub fn actions(book: &Book) -> Vec<CreateAction> {
-    let Some(v) = book.v3() else {
-        return Vec::new();
-    };
-    let mut out = Vec::new();
-    let mut todo: Vec<_> = v.roots.iter().rev().cloned().collect();
-    let mut seen = std::collections::HashSet::new();
-    while let Some(id) = todo.pop() {
-        if !seen.insert(id.clone()) {
-            continue;
-        }
-        let Some(entry) = v.entry(&id) else {
-            continue;
-        };
-        let Some(level) = v.levels.get(&id) else {
-            continue;
-        };
-        if let Some(template) = v.template_of(&id) {
-            for verb in &template.verbs {
-                if verb
-                    .target_template
-                    .as_ref()
-                    .is_none_or(|id| v.template(id).is_some())
-                {
-                    out.push(CreateAction {
-                        level: id.clone(),
-                        level_title: entry.title.clone(),
-                        id: verb.id.clone(),
-                        name: verb.name.clone(),
-                        template: verb.target_template.clone(),
-                    });
-                }
-            }
-        }
-        todo.extend(level.children.iter().rev().cloned());
-    }
-    out
-}
-
-/// The button text of `action` among `all`: its name, followed by the
-/// title of the level that declares it when another action has the same
-/// name (a book with several manuscripts has a 「新建章节」 for each).
-pub fn action_label(all: &[CreateAction], action: &CreateAction) -> String {
-    if all.iter().filter(|a| a.name == action.name).count() > 1 {
-        format!("{} · {}", action.name, action.level_title)
-    } else {
-        action.name.clone()
-    }
-}
-
-/// A new entry is a partial operation. No read snapshot is ever written back.
-/// Re-check a dialog's declaration before creating; changed actions keep the
-/// title draft and report a conflict rather than silently choosing a new kind.
-pub fn create(
-    lib: &Library,
-    book: &str,
-    action: &CreateAction,
-    title: &str,
-) -> Result<String, WsError> {
-    // An action is declared by a level and its template. Observe both before
-    // re-checking it: the new entry is held to the declaration it was chosen
-    // from, not to the rest of the book.
-    let declared = lib.observe_records(
-        &format!("book:{book}"),
-        &[
-            RecordKey::entry(&action.level),
-            RecordKey::collection("templates"),
-        ],
-    )?;
-    let current = Book::load(lib, book)?;
-    if !actions(&current).iter().any(|a| a == action) {
-        return Err(WsError::Conflict("home action changed".into()));
-    }
-    let result = lib.call_guarded(
-        &Actor::User,
-        "entry.create",
-        serde_json::to_value(CreateIn {
-            book: book.into(),
-            title: title.into(),
-            mark: None,
-            parent: Some(action.level.clone()),
-            host: None,
-            template: action.template.clone(),
-            level: None,
-            bodies: Default::default(),
-            auto_link: None,
-        })
-        .expect("serializable entry input"),
-        WritePreconditions::from_records(declared),
-    )?;
-    result["output"]["id"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| WsError::Internal("entry.create did not return an id".into()))
-}
-
 pub struct Home {
     pub(crate) ws: WeakEntity<Workspace>,
     pub(crate) lib: Option<Library>,
@@ -208,6 +106,9 @@ pub struct Home {
     error: bool,
     pub(crate) inline: crate::project_template::InlineState,
     pub(crate) agent_cards: crate::agent_cards::HomeAgentCards,
+    /// Home's width as last drawn (0 before its first frame), for how the
+    /// slips lie ([`desk::room`]).
+    width: Rc<Cell<f32>>,
     _events: Option<dr_workspace::Subscription>,
     _live: Vec<Subscription>,
 }
@@ -318,6 +219,7 @@ impl Home {
             error: false,
             inline,
             agent_cards: Default::default(),
+            width: Rc::new(Cell::new(0.0)),
             _events: None,
             _live: live,
         };
@@ -508,20 +410,519 @@ impl Home {
         })
         .detach();
     }
+}
 
-    pub fn ask_create(
-        &mut self,
-        action: CreateAction,
-        window: &mut Window,
+/// Where a page lives (the level it is filed under), written at the end of
+/// its 继续写 row; nothing for a page at the top or a material.
+fn lives_in(book: &Book, target: &Target) -> Option<SharedString> {
+    let Target::Entry { id, .. } = target else {
+        return None;
+    };
+    let v = book.v3()?;
+    let parent = v.entry(id.as_ref())?.parent.clone()?;
+    let title = v.entry(&parent)?.title.trim().to_owned();
+    (!title.is_empty()).then(|| title.into())
+}
+
+/// One of the three large numbers: the number, a small part after it, and
+/// under it a label or a stroke.
+fn big_number(
+    id: &'static str,
+    number: SharedString,
+    small: Option<SharedString>,
+    under: Option<AnyElement>,
+    p: &Palette,
+) -> gpui::Stateful<gpui::Div> {
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .flex()
+        .flex_col()
+        .gap(px(6.0))
+        .child(
+            div()
+                .flex()
+                .flex_row()
+                .items_baseline()
+                .gap(px(6.0))
+                .child(
+                    div()
+                        .debug_selector(move || format!("{id}-number"))
+                        .font_role(Role::Prose)
+                        .type_px(34.0, 38.0)
+                        .text_color(p.ink(1).solid())
+                        .whitespace_nowrap()
+                        .child(number),
+                )
+                .children(small.map(|small| {
+                    div()
+                        .font_role(Role::Index)
+                        .type_px(14.0, 18.0)
+                        .text_color(p.ink(3).solid())
+                        .whitespace_nowrap()
+                        .child(small)
+                })),
+        )
+        .children(under)
+}
+
+fn big_label(text: SharedString, p: &Palette) -> AnyElement {
+    div()
+        .font_role(Role::Index)
+        .type_px(13.0, 18.0)
+        .text_color(p.ink(4).solid())
+        .child(text)
+        .into_any_element()
+}
+
+impl Home {
+    /// Home's width as last drawn (0 before its first frame) and what it
+    /// makes of it: the room kept at each side, and whether the slips are
+    /// one column.
+    fn room(&self, cx: &gpui::App) -> (f32, bool) {
+        desk::room(self.width.get(), EditorLook::read(cx).page_width)
+    }
+
+    /// 字数 (with a stroke for the book's progress), 今日, 连续.
+    #[allow(clippy::too_many_arguments)]
+    fn numbers(
+        &self,
+        book: &Book,
+        words: Option<u64>,
+        word_target: Option<i64>,
+        daily_target: Option<i64>,
+        locale: Locale,
+        p: &Palette,
         cx: &mut Context<Self>,
-    ) -> Option<Entity<CreateDialog>> {
-        let lib = self.lib.clone()?;
-        let ws = self.ws.upgrade()?;
-        let book = ws.read(cx).book_id.clone();
-        let weak = self.ws.clone();
-        let dialog = cx.new(|cx| CreateDialog::new(lib, weak, book, action, window, cx));
-        dr_shell::dialogs::show_in(window.window_handle(), cx, dialog.clone().into());
-        Some(dialog)
+    ) -> AnyElement {
+        let unit = t(cx, keys::common::WORDS);
+        let (words_number, words_small, words_label) = match words {
+            Some(total) => {
+                let shown = grouped(total, locale);
+                let label = match word_target {
+                    Some(target) => dr_shell::strings::tf(
+                        cx,
+                        keys::project_home::WORDS_OF_TARGET,
+                        &[
+                            ("words", &shown),
+                            ("target", &grouped(target as u64, locale)),
+                        ],
+                    ),
+                    None => {
+                        dr_shell::strings::tf(cx, keys::project_home::WORDS, &[("words", &shown)])
+                    }
+                };
+                let small: SharedString = match word_target {
+                    Some(target) => format!("/ {} {unit}", grouped(target as u64, locale)).into(),
+                    None => unit.clone(),
+                };
+                (SharedString::from(shown), Some(small), label)
+            }
+            None => {
+                let counting = t(cx, keys::common::COUNTING);
+                (counting.clone(), None, counting)
+            }
+        };
+        let progress = words
+            .zip(word_target)
+            .filter(|&(_, target)| target > 0)
+            .map(|(total, target)| (total as f32 / target as f32).clamp(0.0, 1.0))
+            .map(|value| {
+                div()
+                    .debug_selector(|| "v3-home-words-bar".into())
+                    .w(px(220.0))
+                    .child(Readout::new("v3-home-words-bar", value).height(6.0))
+                    .into_any_element()
+            });
+        let mut row = div()
+            .debug_selector(|| "v3-home-numbers".into())
+            .mt(px(10.0))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_end()
+            .gap_x(px(40.0))
+            .gap_y(px(16.0))
+            .child(
+                big_number("v3-home-words", words_number, words_small, progress, p)
+                    .role(gpui::Role::Label)
+                    .aria_label(words_label),
+            );
+        if let Some(loaded) = &self.loaded {
+            let today = dr_view_stats::model::today_words(
+                &loaded.days,
+                dr_view_stats::today_live(&book.id, cx),
+            )
+            .max(0) as u64;
+            let streak = if today > 0 {
+                loaded.days.streak_before + 1
+            } else {
+                0
+            };
+            let sentence = match daily_target {
+                Some(goal) => dr_shell::strings::tf(
+                    cx,
+                    keys::project_home::TODAY,
+                    &[
+                        ("today", &grouped(today, locale)),
+                        ("goal", &grouped(goal as u64, locale)),
+                        ("streak", &streak),
+                    ],
+                ),
+                None => dr_shell::strings::tf(
+                    cx,
+                    keys::project_home::TODAY_NO_GOAL,
+                    &[("today", &grouped(today, locale)), ("streak", &streak)],
+                ),
+            };
+            let goal = daily_target
+                .map(|g| SharedString::from(format!("/ {}", grouped(g as u64, locale))));
+            let today_label = t(cx, keys::workspace_word_tally::TODAY);
+            let streak_label = t(cx, keys::project_picker::heat::STREAK);
+            let days = t(cx, keys::project_picker::heat::DAYS_UNIT);
+            row = row.child(
+                div()
+                    .id("v3-home-today")
+                    .debug_selector(|| "v3-home-today".into())
+                    .role(gpui::Role::Label)
+                    .aria_label(sentence)
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .items_end()
+                    .gap_x(px(40.0))
+                    .gap_y(px(16.0))
+                    .child(big_number(
+                        "v3-home-today-count",
+                        grouped(today, locale).into(),
+                        goal,
+                        Some(big_label(today_label, p)),
+                        p,
+                    ))
+                    .child(big_number(
+                        "v3-home-streak",
+                        streak.to_string().into(),
+                        Some(days),
+                        Some(big_label(streak_label, p)),
+                        p,
+                    )),
+            );
+        }
+        row.into_any_element()
+    }
+
+    /// The pages to continue: the ones last opened here, or else the page
+    /// last written.
+    fn pages(&self, book: &Book, loaded: &Loaded) -> Vec<RecentPage> {
+        let mut pages = self.recent.clone();
+        if pages.is_empty() {
+            let first = loaded
+                .documents
+                .iter()
+                .filter_map(|d| Some((d, book.v3()?.entry(d.entry.as_deref()?)?)))
+                .max_by_key(|(_, entry)| entry.updated_at.or(entry.created_at));
+            if let Some((doc, entry)) = first {
+                pages.push(RecentPage {
+                    target: Target::Entry {
+                        id: entry.id.parse().expect("validated entry id"),
+                        module: doc
+                            .module
+                            .as_deref()
+                            .map(str::parse)
+                            .transpose()
+                            .expect("validated module id"),
+                    },
+                    title: entry.title.clone(),
+                });
+            } else if let Some(entry) = book.v3().and_then(|v| {
+                v.entries
+                    .iter()
+                    .filter(|e| {
+                        v.is_content(&e.id) && {
+                            let mut cur = e.parent.as_deref();
+                            let mut seen = std::collections::BTreeSet::new();
+                            loop {
+                                let Some(pid) = cur else { break true };
+                                if !seen.insert(pid) {
+                                    break false;
+                                }
+                                let Some(p) = v.entry(pid) else { break false };
+                                cur = p.parent.as_deref();
+                            }
+                        }
+                    })
+                    .max_by_key(|e| e.updated_at.or(e.created_at))
+            }) {
+                pages.push(RecentPage {
+                    target: Target::Entry {
+                        id: entry.id.parse().expect("validated entry id"),
+                        module: None,
+                    },
+                    title: entry.title.clone(),
+                });
+            }
+        }
+        pages
+    }
+
+    /// 继续写: its label with 通览全书, and a slip of the pages.
+    fn continue_module(
+        &self,
+        book: &Rc<Book>,
+        pages: Vec<RecentPage>,
+        has_book: bool,
+        p: &Palette,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let whole_btn = has_book
+            .then(|| book.v3()?.roots.first().cloned())
+            .flatten()
+            .and_then(|root| root.parse::<dr_model::id::EntryId>().ok())
+            .map(|root_id| {
+                let ws = self.ws.clone();
+                let expected_book = book.id.clone();
+                Button::new(
+                    "v3-home-open-whole-book",
+                    t(cx, keys::shell_ui::OPEN_WHOLE_BOOK),
+                )
+                .text()
+                .small()
+                .icon(Icon::OpenBook)
+                .on_click(move |_, _, cx| {
+                    ws.update(cx, |ws, cx| {
+                        if ws.book_id == expected_book {
+                            ws.open(Target::Book(root_id.clone()), Open::KEEP, cx);
+                        }
+                    })
+                    .ok();
+                })
+                .into_any_element()
+            });
+        let mut rows = div().w_full().flex().flex_col();
+        for (i, page) in pages.into_iter().enumerate() {
+            let ws = self.ws.clone();
+            let expected_book = book.id.clone();
+            let (mark, color) = book.mark(&page.target);
+            let mut km = KindMark::new(
+                ElementId::Name(format!("v3-home-continue-mark-{i}").into()),
+                mark,
+            );
+            if let Some(c) = color {
+                km = km.color(c);
+            }
+            let place = lives_in(book, &page.target);
+            let row_selector = format!("v3-home-continue-{i}-row");
+            let btn_selector = format!("v3-home-continue-{i}");
+            let place_selector = format!("v3-home-continue-{i}-place");
+            rows = rows.child(
+                div()
+                    .id(ElementId::Name(format!("v3-home-continue-{i}").into()))
+                    .debug_selector(move || row_selector)
+                    .role(gpui::Role::Button)
+                    .aria_label(page.title.clone())
+                    .w_full()
+                    .min_w_0()
+                    .min_h(px(34.0))
+                    .rounded(px(radius::SM))
+                    .cursor_pointer()
+                    .hover(|st| st.bg(p.desk.alpha(0.55)))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(10.0))
+                    .on_click(move |_, _, cx| {
+                        ws.update(cx, |ws, cx| {
+                            if ws.book_id == expected_book {
+                                ws.open(page.target.clone(), Open::KEEP, cx);
+                            }
+                        })
+                        .ok();
+                    })
+                    .child(km)
+                    .child(
+                        div()
+                            .debug_selector(move || btn_selector)
+                            .min_w_0()
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .font_role(Role::Structure)
+                            .type_px(16.0, 24.0)
+                            .text_color(p.ink(1).solid())
+                            .child(page.title),
+                    )
+                    .children(place.map(|place| {
+                        div()
+                            .debug_selector(move || place_selector)
+                            .ml_auto()
+                            .flex_none()
+                            .whitespace_nowrap()
+                            .font_role(Role::Index)
+                            .type_px(13.0, 18.0)
+                            .text_color(p.ink(4).solid())
+                            .child(place)
+                    })),
+            );
+        }
+        desk::module(
+            "v3-home-continue",
+            t(cx, keys::project_home::continue_::TITLE),
+            whole_btn,
+            rows,
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// 全书: the book's top entries as tiles, each with how many entries are
+    /// under it or attached to it.
+    fn book_module(&self, book: &Rc<Book>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut tiles = div().w_full().grid().grid_cols(2).gap(px(6.0));
+        if let Some(v3) = book.v3() {
+            for id in &v3.roots {
+                let Some(entry) = v3.entry(id) else {
+                    continue;
+                };
+                let target = Target::Entry {
+                    id: id.parse().expect("validated entry id"),
+                    module: None,
+                };
+                let ws = self.ws.clone();
+                let (mark, color) = book.mark(&target);
+                let mut km =
+                    KindMark::new(ElementId::Name(format!("v3-home-mark-{id}").into()), mark);
+                if let Some(c) = color {
+                    km = km.color(c);
+                }
+                let child_count = v3
+                    .levels
+                    .get(id)
+                    .map_or(0, |l| l.children.len() + l.members.len());
+                let selector = format!("v3-home-entry-{id}");
+                tiles = tiles.child(
+                    desk::tile(p)
+                        .id(ElementId::Name(format!("v3-home-entry-{id}").into()))
+                        .debug_selector(move || selector)
+                        .role(gpui::Role::Button)
+                        .aria_label(entry.title.clone())
+                        .cursor_pointer()
+                        .hover(|st| st.bg(p.desk.alpha(0.35)))
+                        .on_click(move |_, _, cx| {
+                            ws.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx))
+                                .ok();
+                        })
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(8.0))
+                                .min_w_0()
+                                .child(km)
+                                .child(
+                                    div()
+                                        .min_w_0()
+                                        .overflow_hidden()
+                                        .whitespace_nowrap()
+                                        .text_ellipsis()
+                                        .font_role(Role::Structure)
+                                        .type_px(15.0, 22.0)
+                                        .text_color(p.ink(1).solid())
+                                        .child(entry.title.clone()),
+                                ),
+                        )
+                        .when(child_count > 0, |el| {
+                            el.child(
+                                div()
+                                    .font_role(Role::Prose)
+                                    .type_px(22.0, 26.0)
+                                    .text_color(p.ink(2).solid())
+                                    .child(child_count.to_string()),
+                            )
+                        }),
+                );
+            }
+        }
+        desk::module(
+            "v3-home-book",
+            t(cx, keys::project_home::book::TITLE),
+            None,
+            tiles,
+            p,
+        )
+        .into_any_element()
+    }
+
+    /// 作品设定 (`fact.list` / `fact.put` / `fact.remove`): a two-column
+    /// table and the row that adds one.
+    fn facts_module(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+        let mut body = div()
+            .id("v3-home-facts")
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(8.0));
+        for fact in self.facts.clone() {
+            let fid = fact.id.clone();
+            body = body.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_baseline()
+                    .gap(px(14.0))
+                    .child(
+                        div()
+                            .w(px(72.0))
+                            .flex_none()
+                            .font_role(Role::Index)
+                            .type_px(13.0, 24.0)
+                            .text_color(p.ink(4).solid())
+                            .truncate()
+                            .child(fact.key),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .font_role(Role::Structure)
+                            .type_px(15.0, 24.0)
+                            .text_color(p.ink(1).solid())
+                            .child(fact.value),
+                    )
+                    .child(
+                        PanelIconButton::new(
+                            ElementId::Name(format!("v3-home-fact-del-{}", fact.id).into()),
+                            Icon::Close,
+                        )
+                        .label(t(cx, keys::common::DELETE))
+                        .on_click(cx.listener(move |h, _, _, cx| h.remove_fact(fid.clone(), cx))),
+                    ),
+            );
+        }
+        body = body.child(
+            div()
+                .mt(px(6.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
+                .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
+                .child(
+                    Button::new("v3-home-fact-add", t(cx, keys::shell_ui::ADD_FACT))
+                        .text()
+                        .small()
+                        .on_click(cx.listener(|h, _, _, cx| h.add_fact(cx))),
+                ),
+        );
+        desk::module(
+            "v3-home-facts",
+            t(cx, keys::shell_ui::PROJECT_FACTS),
+            None,
+            body,
+            p,
+        )
+        .into_any_element()
     }
 }
 
@@ -584,32 +985,9 @@ impl Render for Home {
             .as_ref()
             .and_then(|s| s.book_words(LiveWords::read(cx)))
             .map(|m| m.words);
-        let words = book_words_count
-            .map(|total| {
-                if let Some(target) = effective_word_target {
-                    return dr_shell::strings::tf(
-                        cx,
-                        keys::project_home::WORDS_OF_TARGET,
-                        &[
-                            ("words", &compact(total, locale)),
-                            ("target", &compact(target as u64, locale)),
-                        ],
-                    );
-                }
-                dr_shell::strings::tf(
-                    cx,
-                    keys::project_home::WORDS,
-                    &[("words", &compact(total, locale))],
-                )
-            })
-            .unwrap_or_else(|| t(cx, keys::common::COUNTING));
-        let book_progress = book_words_count
-            .zip(effective_word_target)
-            .filter(|&(_, target)| target > 0)
-            .map(|(total, target)| (total as f32 / target as f32).clamp(0.0, 1.0));
         // The title field is named for the project; without a name, as the
         // placeholder it shows (an entry's title shows only that).
-        let title_label: gpui::SharedString = match book.name.trim() {
+        let title_label: SharedString = match book.name.trim() {
             "" => t(cx, keys::common::UNTITLED),
             name => name.to_owned().into(),
         };
@@ -618,21 +996,14 @@ impl Render for Home {
         let word_lines = has_book && !self.inline.template_copy;
         let title_failed = self.failed_line(crate::Field::Title, window, cx);
         let synopsis_failed = self.failed_line(crate::Field::Synopsis, window, cx);
-        let mut column = div()
+
+        // The head, on the desk: the name, the synopsis, three numbers.
+        let mut head = div()
+            .debug_selector(|| "v3-home-head".into())
             .w_full()
-            .pt(px(64.0))
-            .px(px(48.0))
-            .pb(px(128.0))
             .flex()
             .flex_col()
-            .gap(px(24.0))
-            .child(
-                div()
-                    .font_role(Role::Index)
-                    .type_px(13.0, 18.0)
-                    .text_color(p.ink(4).solid())
-                    .child(t(cx, keys::project_home::KICKER)),
-            )
+            .gap(px(10.0))
             .child(
                 div()
                     .id("v3-home-title-input")
@@ -659,26 +1030,19 @@ impl Render for Home {
             )
             .children(synopsis_failed);
         if !self.error && word_lines {
-            let mut word_card = div().flex().flex_col().gap(px(6.0)).max_w(px(460.0)).child(
-                div()
-                    .id("v3-home-words")
-                    .debug_selector(|| "v3-home-words".into())
-                    .role(gpui::Role::Label)
-                    .aria_label(words.clone())
-                    .font_role(Role::Index)
-                    .type_px(14.0, 20.0)
-                    .text_color(p.ink(2).solid())
-                    .child(words),
-            );
-            if let Some(value) = book_progress {
-                word_card =
-                    word_card.child(Readout::new("v3-home-words-bar", value).color(p.ink(2)));
-            }
-            column = column.child(word_card);
+            head = head.child(self.numbers(
+                &book,
+                book_words_count,
+                effective_word_target,
+                effective_daily_target,
+                locale,
+                p,
+                cx,
+            ));
         }
         if self.error {
             let home = cx.weak_entity();
-            column = column.child(
+            head = head.child(div().mt(px(10.0)).child(
                 Button::new("v3-home-retry", t(cx, keys::manuscript_export::RETRY)).on_click(
                     move |_, _, cx| {
                         home.update(cx, |h, cx| {
@@ -688,517 +1052,70 @@ impl Render for Home {
                         .ok();
                     },
                 ),
-            );
+            ));
         }
+
+        // The slips: 继续写 and the Agent's cards on the left, 全书 and
+        // 作品设定 on the right, 项目模板 across both.
+        let mut left = Vec::new();
+        let mut right = Vec::new();
         if let Some(loaded) = &self.loaded {
-            if word_lines {
-                let today = dr_view_stats::model::today_words(
-                    &loaded.days,
-                    dr_view_stats::today_live(&book.id, cx),
-                );
-                let streak = if today > 0 {
-                    loaded.days.streak_before + 1
-                } else {
-                    0
-                };
-                let today_progress = effective_daily_target
-                    .filter(|&g| g > 0)
-                    .map(|g| (today.max(0) as f32 / g as f32).clamp(0.0, 1.0));
-                let today_text = if let Some(goal) = effective_daily_target {
-                    dr_shell::strings::tf(
-                        cx,
-                        keys::project_home::TODAY,
-                        &[
-                            (
-                                "today",
-                                &dr_i18n::number::grouped(today.max(0) as u64, locale),
-                            ),
-                            ("goal", &dr_i18n::number::grouped(goal as u64, locale)),
-                            ("streak", &streak),
-                        ],
-                    )
-                } else {
-                    dr_shell::strings::tf(
-                        cx,
-                        keys::project_home::TODAY_NO_GOAL,
-                        &[
-                            (
-                                "today",
-                                &dr_i18n::number::grouped(today.max(0) as u64, locale),
-                            ),
-                            ("streak", &streak),
-                        ],
-                    )
-                };
-                let mut today_block = div().flex().flex_col().gap(px(6.0)).max_w(px(460.0)).child(
-                    div()
-                        .id("v3-home-today")
-                        .debug_selector(|| "v3-home-today".into())
-                        .role(gpui::Role::Label)
-                        .aria_label(today_text.clone())
-                        .font_role(Role::Index)
-                        .type_px(13.0, 18.0)
-                        .text_color(p.ink(3).solid())
-                        .child(today_text),
-                );
-                if let Some(value) = today_progress {
-                    today_block =
-                        today_block.child(Readout::new("v3-home-today-bar", value).color(p.accent));
-                }
-                column = column.child(today_block);
-            }
-            let mut pages = self.recent.clone();
-            if pages.is_empty() {
-                let first = loaded
-                    .documents
-                    .iter()
-                    .filter_map(|d| Some((d, book.v3()?.entry(d.entry.as_deref()?)?)))
-                    .max_by_key(|(_, entry)| entry.updated_at.or(entry.created_at));
-                if let Some((doc, entry)) = first {
-                    pages.push(RecentPage {
-                        target: Target::Entry {
-                            id: entry.id.parse().expect("validated entry id"),
-                            module: doc
-                                .module
-                                .as_deref()
-                                .map(str::parse)
-                                .transpose()
-                                .expect("validated module id"),
-                        },
-                        title: entry.title.clone(),
-                    });
-                } else if let Some(entry) = book.v3().and_then(|v| {
-                    v.entries
-                        .iter()
-                        .filter(|e| {
-                            v.is_content(&e.id) && {
-                                let mut cur = e.parent.as_deref();
-                                let mut seen = std::collections::BTreeSet::new();
-                                loop {
-                                    let Some(pid) = cur else { break true };
-                                    if !seen.insert(pid) {
-                                        break false;
-                                    }
-                                    let Some(p) = v.entry(pid) else { break false };
-                                    cur = p.parent.as_deref();
-                                }
-                            }
-                        })
-                        .max_by_key(|e| e.updated_at.or(e.created_at))
-                }) {
-                    pages.push(RecentPage {
-                        target: Target::Entry {
-                            id: entry.id.parse().expect("validated entry id"),
-                            module: None,
-                        },
-                        title: entry.title.clone(),
-                    });
-                }
-            }
+            let pages = self.pages(&book, loaded);
             if !pages.is_empty() {
-                let whole_btn = (has_book)
-                    .then(|| book.v3()?.roots.first().cloned())
-                    .flatten()
-                    .and_then(|root| root.parse::<dr_model::id::EntryId>().ok())
-                    .map(|root_id| {
-                        let ws = self.ws.clone();
-                        let expected_book = book.id.clone();
-                        Button::new(
-                            "v3-home-open-whole-book",
-                            t(cx, keys::shell_ui::OPEN_WHOLE_BOOK),
-                        )
-                        .text()
-                        .small()
-                        .icon(Icon::OpenBook)
-                        .on_click(move |_, _, cx| {
-                            ws.update(cx, |ws, cx| {
-                                if ws.book_id == expected_book {
-                                    ws.open(Target::Book(root_id.clone()), Open::KEEP, cx);
-                                }
-                            })
-                            .ok();
-                        })
-                    });
-                let mut continue_card = div().flex().flex_col().items_start().gap(px(4.0)).child(
-                    div()
-                        .w_full()
-                        .pb(px(4.0))
-                        .border_b(px(0.5))
-                        .border_color(p.subtle_hairline())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .justify_between()
-                        .child(
-                            div()
-                                .font_role(Role::Structure)
-                                .type_px(14.0, 20.0)
-                                .text_color(p.ink(2).solid())
-                                .child(t(cx, keys::project_home::continue_::TITLE)),
-                        )
-                        .children(whole_btn),
-                );
-                for (i, page) in pages.into_iter().enumerate() {
-                    let ws = self.ws.clone();
-                    let expected_book = book.id.clone();
-                    let (mark, color) = book.mark(&page.target);
-                    let mut km = KindMark::new(
-                        ElementId::Name(format!("v3-home-continue-mark-{i}").into()),
-                        mark,
-                    );
-                    if let Some(c) = color {
-                        km = km.color(c);
-                    }
-                    let row_selector = format!("v3-home-continue-{i}-row");
-                    let btn_selector = format!("v3-home-continue-{i}");
-                    continue_card = continue_card.child(
-                        div()
-                            .id(ElementId::Name(format!("v3-home-continue-{i}").into()))
-                            .debug_selector(move || row_selector)
-                            .max_w_full()
-                            .min_w_0()
-                            .py(px(4.0))
-                            .pr(px(8.0))
-                            .rounded(px(radius::SM))
-                            .cursor_pointer()
-                            .hover(|st| st.bg(p.desk.alpha(0.55)))
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |ws, cx| {
-                                    if ws.book_id == expected_book {
-                                        ws.open(page.target.clone(), Open::KEEP, cx);
-                                    }
-                                })
-                                .ok();
-                            })
-                            .child(km)
-                            .child(
-                                div()
-                                    .debug_selector(move || btn_selector)
-                                    .min_w_0()
-                                    .overflow_hidden()
-                                    .whitespace_nowrap()
-                                    .text_ellipsis()
-                                    .font_role(Role::Ui)
-                                    .type_px(14.0, 20.0)
-                                    .text_color(p.ink(1).solid())
-                                    .child(page.title),
-                            ),
-                    );
-                }
-                column = column.child(continue_card);
+                left.push(self.continue_module(&book, pages, has_book, p, cx));
             }
         }
         // HC: the Agent's suggestion cards, below 继续写 (`agent_cards.rs`).
         if let Some(cards) = self.agent_cards(window, cx) {
-            column = column.child(cards);
+            left.push(cards);
         }
-        let mut creations = div()
-            .id("v3-home-create-row")
-            .debug_selector(|| "v3-home-create-row".into())
-            .flex()
-            .flex_wrap()
-            .gap(px(12.0));
-        let all = actions(&book);
-        for action in all.clone() {
-            let home = cx.weak_entity();
-            creations = creations.child(
-                Button::new(
-                    ElementId::Name(
-                        format!("v3-home-create-{}-{}", action.level, action.id).into(),
-                    ),
-                    action_label(&all, &action),
-                )
-                .on_click(move |_, window, cx| {
-                    home.update(cx, |h, cx| {
-                        h.ask_create(action.clone(), window, cx);
-                    })
-                    .ok();
-                }),
-            );
+        if book.v3().is_some() {
+            right.push(self.book_module(&book, p, cx));
         }
-        // The workspace tour's 新建 step rings the row (M24).
-        column = column
-            .child(dr_shell::pages::anchor(
-                dr_shell::pages::anchors::HOME_CREATE,
-                creations,
-                cx,
-            ))
-            .child(
-                div()
-                    .font_role(Role::Structure)
-                    .child(t(cx, keys::project_home::book::TITLE)),
-            );
-        if let Some(v3) = book.v3() {
-            let mut overview = div().flex().flex_row().flex_wrap().gap(px(10.0));
-            for id in &v3.roots {
-                let Some(entry) = v3.entry(id) else {
-                    continue;
-                };
-                let target = Target::Entry {
-                    id: id.parse().expect("validated entry id"),
-                    module: None,
-                };
-                let ws = self.ws.clone();
-                let (mark, color) = book.mark(&target);
-                let mut km =
-                    KindMark::new(ElementId::Name(format!("v3-home-mark-{id}").into()), mark);
-                if let Some(c) = color {
-                    km = km.color(c);
-                }
-                let child_count = v3
-                    .levels
-                    .get(id)
-                    .map_or(0, |l| l.children.len() + l.members.len());
-                overview = overview.child(
-                    div()
-                        .min_w(px(180.0))
-                        .rounded(px(radius::MD))
-                        .bg(p.desk.alpha(0.35))
-                        .border(px(0.5))
-                        .border_color(p.subtle_hairline())
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(km)
-                        .child(
-                            Button::new(
-                                ElementId::Name(format!("v3-home-entry-{id}").into()),
-                                entry.title.clone(),
-                            )
-                            .text()
-                            .on_click(move |_, _, cx| {
-                                ws.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx))
-                                    .ok();
-                            }),
-                        )
-                        .when(child_count > 0, |el| {
-                            el.child(
-                                div()
-                                    .ml_auto()
-                                    .font_role(Role::Index)
-                                    .type_px(12.0, 16.0)
-                                    .text_color(p.muted().solid())
-                                    .child(child_count.to_string()),
-                            )
-                        }),
-                );
-            }
-            column = column.child(overview);
-        }
-        // Project Facts (`项目设定`, backed by `fact.list` / `fact.put` / `fact.remove`).
         if !self.inline.template_copy && !book.id.is_empty() {
-            let mut facts_card = div()
-                .id("v3-home-facts")
-                .rounded(px(radius::MD))
-                .bg(p.desk.alpha(0.35))
-                .border(px(0.5))
-                .border_color(p.subtle_hairline())
-                .p(px(14.0))
-                .flex()
-                .flex_col()
-                .gap(px(8.0))
-                .child(
-                    div()
-                        .font_role(Role::Structure)
-                        .type_px(14.0, 20.0)
-                        .text_color(p.ink(2).solid())
-                        .child(t(cx, keys::shell_ui::PROJECT_FACTS)),
-                );
-            for fact in self.facts.clone() {
-                let fid = fact.id.clone();
-                facts_card = facts_card.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_baseline()
-                        .gap(px(10.0))
-                        .py(px(2.0))
-                        .child(
-                            div()
-                                .w(px(120.0))
-                                .flex_none()
-                                .font_role(Role::Index)
-                                .type_px(13.0, 18.0)
-                                .text_color(p.ink(3).solid())
-                                .truncate()
-                                .child(fact.key),
-                        )
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_role(Role::Ui)
-                                .type_px(14.0, 20.0)
-                                .text_color(p.ink(1).solid())
-                                .child(fact.value),
-                        )
-                        .child(
-                            PanelIconButton::new(
-                                ElementId::Name(format!("v3-home-fact-del-{}", fact.id).into()),
-                                Icon::Close,
-                            )
-                            .label(t(cx, keys::common::DELETE))
-                            .on_click(
-                                cx.listener(move |h, _, _, cx| h.remove_fact(fid.clone(), cx)),
-                            ),
-                        ),
-                );
-            }
-            facts_card = facts_card.child(
-                div()
-                    .pt(px(4.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(div().w(px(132.0)).flex_none().child(self.fact_key.clone()))
-                    .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
-                    .child(
-                        Button::new("v3-home-fact-add", t(cx, keys::shell_ui::ADD_FACT))
-                            .small()
-                            .on_click(cx.listener(|h, _, _, cx| h.add_fact(cx))),
-                    ),
-            );
-            column = column.child(facts_card);
+            right.push(self.facts_module(p, cx));
         }
-        column = column.child(self.render_project_template_block(&book, has_book, window, cx));
+        let template = self.render_project_template_block(&book, has_book, window, cx);
+        let (gutter, stacked) = self.room(cx);
+        let column = div()
+            .w_full()
+            .pt(px(64.0))
+            .px(px(gutter))
+            .pb(px(120.0))
+            .flex()
+            .flex_col()
+            .gap(px(desk::HEAD_GAP))
+            .child(head)
+            .child(desk::columns(stacked, left, right, Some(template)));
+
+        // How wide Home is, for the next frame: crossing into a narrower
+        // or wider room draws Home again at once.
+        let width = self.width.clone();
+        let page_width = EditorLook::read(cx).page_width;
+        let home = cx.entity_id();
+        let probe = canvas(
+            move |bounds, _, cx| {
+                let w = f32::from(bounds.size.width);
+                if (w - width.get()).abs() > 0.25 {
+                    width.set(w);
+                    if desk::room(w, page_width) != (gutter, stacked) {
+                        cx.notify(home);
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
         div()
             .id("project-home-v3")
+            .debug_selector(|| "project-home-v3".into())
+            .relative()
             .size_full()
             .overflow_y_scroll()
-            .child(column)
-    }
-}
-
-pub struct CreateDialog {
-    lib: Library,
-    ws: WeakEntity<Workspace>,
-    book: String,
-    pub action: CreateAction,
-    pub title: Entity<TextField>,
-    pub error: Option<String>,
-    pub busy: bool,
-    _field: Subscription,
-}
-
-impl CreateDialog {
-    fn new(
-        lib: Library,
-        ws: WeakEntity<Workspace>,
-        book: String,
-        action: CreateAction,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let placeholder = t(cx, keys::k4_book::UNTITLED_ENTRY);
-        let title =
-            cx.new(|cx| TextField::new("v3-home-new-title", window, cx).placeholder(placeholder));
-        title.focus_handle(cx).focus(window, cx);
-        let sub = cx.subscribe_in(&title, window, |d, _, event, window, cx| match event {
-            FieldEvent::Submitted(_) => d.submit(window, cx),
-            FieldEvent::Cancelled => d.close(cx),
-            FieldEvent::Changed(_) => cx.notify(),
-            _ => {}
-        });
-        Self {
-            lib,
-            ws,
-            book,
-            action,
-            title,
-            error: None,
-            busy: false,
-            _field: sub,
-        }
-    }
-
-    pub fn close(&mut self, cx: &mut Context<Self>) {
-        if !self.busy {
-            let id = cx.entity_id();
-            dr_shell::dialogs::hide(cx, id);
-        }
-    }
-
-    pub fn submit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let title = self.title.read(cx).text().trim().to_owned();
-        if self.busy || title.is_empty() {
-            return;
-        }
-        self.busy = true;
-        self.error = None;
-        self.title.update(cx, |f, cx| f.set_disabled(true, cx));
-        let (lib, book, action) = (self.lib.clone(), self.book.clone(), self.action.clone());
-        cx.spawn_in(window, async move |this, cx| {
-            let result = cx
-                .background_executor()
-                .spawn(async move { create(&lib, &book, &action, &title) })
-                .await;
-            this.update_in(cx, |d, _, cx| {
-                d.busy = false;
-                d.title.update(cx, |f, cx| f.set_disabled(false, cx));
-                match result {
-                    Ok(id) => {
-                        d.ws.update(cx, |ws, cx| {
-                            if ws.book_id == d.book {
-                                ws.open(
-                                    Target::Entry {
-                                        id: id.parse().expect("validated entry id"),
-                                        module: None,
-                                    },
-                                    Open::KEEP,
-                                    cx,
-                                );
-                            }
-                        })
-                        .ok();
-                        d.close(cx);
-                    }
-                    Err(error) => {
-                        d.error = Some(error.to_string());
-                        cx.notify();
-                    }
-                }
-            })
-            .ok();
-        })
-        .detach();
-        cx.notify();
-    }
-}
-
-impl Render for CreateDialog {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let me = cx.entity();
-        let cancel = me.clone();
-        let close = me.clone();
-        let error = self.error.as_ref().map(|_| {
-            div()
-                .text_color(Theme::of(window, cx).palette.danger.solid())
-                .child(t(cx, keys::common::SAVE_FAILED))
-        });
-        Dialog::new("v3-home-create-dialog", self.action.name.clone())
-            .eyebrow(self.action.level_title.clone())
-            .body(self.title.clone())
-            .body(div().children(error))
-            .action(
-                Button::new("v3-home-create-cancel", t(cx, keys::common::CANCEL))
-                    .disabled(self.busy)
-                    .on_click(move |_, _, cx| cancel.update(cx, |d, cx| d.close(cx))),
-            )
-            .action(
-                Button::new("v3-home-create-submit", self.action.name.clone())
-                    .primary()
-                    .busy(self.busy)
-                    .disabled(self.busy || self.title.read(cx).text().trim().is_empty())
-                    .on_click(move |_, window, cx| me.update(cx, |d, cx| d.submit(window, cx))),
-            )
-            .on_close(move |_, cx| close.update(cx, |d, cx| d.close(cx)))
-            .on_mist(|_, _| {})
+            .child(probe)
+            .child(glass::surface(Ground::flat(p.desk), column))
     }
 }

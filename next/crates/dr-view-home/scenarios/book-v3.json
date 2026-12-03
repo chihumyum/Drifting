@@ -1,5 +1,5 @@
 {
-  "about": "v5-lite 主流程冒烟：作品主页就地改标题并一步撤销、验证底部「项目模板」块（无设定对话框），按模板动作新建，成稿导出，单本书导出并作为新书导入。运行器须把此隔离窗口放在副屏；本场景不做截图或 heavy 测量。",
+  "about": "v5-lite 主流程冒烟：作品主页就地改标题并一步撤销、验证底部「项目模板」块（无设定对话框），经数据层新建一章（主页已无新建一排），成稿导出，单本书导出并作为新书导入。运行器须把此隔离窗口放在副屏；本场景不做截图或 heavy 测量。",
   "steps": [
     {
       "seed": "lite"
@@ -267,34 +267,14 @@
       }
     },
     {
-      "app": "ui.press",
-      "params": {
-        "role": "Button",
-        "label": "新建章节 · 书稿",
-        "nth": 0
-      }
-    },
-    {
-      "app": "input.type",
-      "params": {
-        "text": "G4 synthetic chapter"
-      }
-    },
-    {
-      "app": "input.key",
-      "params": {
-        "keys": "enter"
-      }
-    },
-    {
-      "app": "ui.wait",
-      "params": {
-        "until": "ready",
-        "state": {
-          "/dialog": false
-        },
-        "timeout_ms": 30000
-      }
+      "call": "entry.create",
+      "input": {
+        "book": "${books.0.id}",
+        "template": "tpl-chapter",
+        "parent": "${entries.[template=tpl-manuscript].id}",
+        "title": "G4 synthetic chapter"
+      },
+      "note": "作品主页那一排「新建……」去掉了（r1204 H，新建改由药丸行「＋」的新建页）；这里经数据层建一章，后面照旧核对。"
     },
     {
       "call": "entry.list",

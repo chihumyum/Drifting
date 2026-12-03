@@ -18,6 +18,7 @@ use dr_model::custom_module::{
 };
 use dr_ui::{
     Theme,
+    components::traces,
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, SandFrame, SandMask},
@@ -104,6 +105,12 @@ pub const DOT_GAP: f32 = 3.0;
 pub const MARK: f32 = 13.0;
 /// An image value's height.
 pub const IMAGE_HEIGHT: f32 = 64.0;
+/// An empty image value's brushed mount, its strength (r1204).
+pub const MOUNT_STRENGTH: f32 = 0.55;
+/// Between two entries of an entry value, and the strength of the dry
+/// stroke under each title (r1204).
+pub const ENTRY_GAP: f32 = 18.0;
+pub const ENTRY_STROKE: f32 = 0.7;
 /// A list's axis: the room it takes, where its line runs, its dots.
 const AXIS_ROOM: f32 = 14.0;
 const AXIS_LINE: f32 = 4.0;
@@ -542,17 +549,55 @@ pub fn display(v: &PValue, blanks: Blanks, theme: &Theme) -> AnyElement {
                 .child(text(words))
                 .into_any_element()
         }
-        Content::Toggle(on) => typed_div()
-            .child(format!("{} {}", if *on { "✓" } else { "□" }, v.name))
-            .into_any_element(),
+        // A toggle is a seal (r1204, 「砂笔」): hollow and faint off, stamped
+        // solid on; its name after it.
+        Content::Toggle(on) => {
+            let (_, line) = type_px(v.style.size, theme);
+            let seal = (line - 4.0).clamp(12.0, traces::SEAL_SIZE);
+            let (mask, strength) = if *on {
+                (SandMask::MarkSquare, traces::SEAL_ON)
+            } else {
+                (SandMask::MarkSquareHollow, traces::SEAL_OFF)
+            };
+            typed_div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px((seal * 0.45).round()))
+                .child(
+                    svg()
+                        .path(mask.shared_path())
+                        .size(px(seal))
+                        .flex_none()
+                        .text_color(p.sand_on(p.ink(2), p.page).alpha(strength)),
+                )
+                .child(v.name.clone())
+                .into_any_element()
+        }
         Content::Choices(xs) => typed_div().child(text(xs.join(" · "))).into_any_element(),
+        // Each entry's title with a dry stroke under it (r1204).
         Content::Entries(xs) => typed_div()
-            .child(text(
-                xs.iter()
-                    .map(|e| e.title.as_str())
-                    .collect::<Vec<_>>()
-                    .join(" · "),
-            ))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap_x(px(ENTRY_GAP))
+            .gap_y(px(4.0))
+            .children(xs.iter().map(|e| {
+                div().relative().child(e.title.clone()).child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right(px(-2.0))
+                        .bottom_0()
+                        .h(px(4.0))
+                        .child(
+                            svg()
+                                .path(SandMask::Ul.shared_path())
+                                .size_full()
+                                .text_color(p.sand_on(p.ink(3), p.page).alpha(ENTRY_STROKE)),
+                        ),
+                )
+            }))
             .into_any_element(),
         Content::Dots { filled, of } => {
             let color = sand(ink(v.style.ink, theme));
@@ -586,12 +631,21 @@ pub fn display(v: &PValue, blanks: Blanks, theme: &Theme) -> AnyElement {
                 Some(path) => frame
                     .child(img(path.clone()).size_full().object_fit(ObjectFit::Contain))
                     .into_any_element(),
+                // No picture: a brushed mount round the picture icon (r1204).
                 None => frame
-                    .border(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
+                    .relative()
                     .flex()
                     .items_center()
                     .justify_center()
+                    .child(
+                        svg()
+                            .path(SandMask::FrameBox.shared_path())
+                            .absolute()
+                            .top_0()
+                            .left_0()
+                            .size_full()
+                            .text_color(p.sand_on(p.ink(3), p.page).alpha(MOUNT_STRENGTH)),
+                    )
                     .child(sand::icon(Icon::Image, 16.0, p.ink(4).solid()))
                     .into_any_element(),
             }

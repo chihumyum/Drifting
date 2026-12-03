@@ -28,7 +28,7 @@ pub use values::{EntryName, Item, Names, NoNames, Picture, Scope, Shown};
 use std::rc::Rc;
 use std::sync::Arc;
 
-use dr_model::custom_module::{LookSize, ModuleValue};
+use dr_model::custom_module::{Background, Border, LookSize, ModuleValue, Node};
 use dr_ui::{Theme, fonts::Role, style::DrStyled, tokens::surface};
 use gpui::{
     AnyElement, App, ElementId, Global, InteractiveElement as _, IntoElement, ParentElement as _,
@@ -109,6 +109,27 @@ pub fn render(
 ) -> AnyElement {
     let laid = plan::plan(module, values, size, &AppWords(cx));
     paint::paint(id, &laid, blanks, edit, window, cx)
+}
+
+/// Whether `module`'s look draws its own paper at `size` (r1204, the
+/// entry page's 「纸片一摞」): its outermost box sets an edge, a ground or
+/// a corner. Such a module lies on the desk as the author drew it; any
+/// other lies on the default slip. 铺满 without a tree of its own follows
+/// 一块; an automatic 一行 never does.
+pub fn own_surface(module: &ModuleValue, size: LookSize) -> bool {
+    let tree = match (module.look.own(size), size) {
+        (Some(tree), _) => tree,
+        (None, LookSize::Line) => return false,
+        (None, _) => &module.look.block,
+    };
+    match tree {
+        Node::Box(b) => {
+            b.border.is_some_and(|x| x != Border::None)
+                || b.bg.is_some_and(|x| x != Background::None)
+                || b.radius.is_some_and(|r| r > 0)
+        }
+        _ => false,
+    }
 }
 
 /// What stands for a copy this build cannot read (§16 item 6), or a module

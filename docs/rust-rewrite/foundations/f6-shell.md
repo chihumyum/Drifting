@@ -53,7 +53,7 @@
 | C1 / C2 | 简中统一「设置」，头像菜单外观顺序与完整说法为「跟随系统 · 浅色 · 深色」；菜单按实际本地化字宽扩到足以保留既有行内边距 |
 | T | 左栏 Tab、叠月、新建、时间线、Agent、作品主页六步；设备一次，设置重放后下次开书再出 |
 
-**两种记忆分开。** 未铺满按条目保存在书里的 raw `settings.display`：grid/island 共用带类别砂笔框的紧凑索引，其余是树；铺满按设备内每 Tab 的 `FillLayout`，仍有 List/Grid/Board/Island/Relation 五种。改铺满选择不写回 raw display，收回再铺满以及重开设置都保留五种选择；原 island 首次默认 Relation 不变。原 raw grid 的空间方向键按实际格子 bounds 走，类别框头可进入/折叠/返回；没有给原 raw island 新加键盘规则。
+**两种记忆分开。** 本批时未铺满照书里的 raw `settings.display`（grid/island 共用带类别砂笔框的紧凑索引，其余是树），铺满有 List/Grid/Board/Island/Relation 五种。2026-12-04（r1204）起两边各有一个开关、各三种：未铺满是列表、紧凑索引、网格（`tab_fill::UnfilledLayout`，设备内每 Tab 记在 `BookLayout.tab_unfilled_layouts`），铺满是看板、岛屿、关系（`FillLayout`，`tab_fill_layouts`）；raw display 只给没切过的 Tab 定第一次的样子（grid → 网格，island → 紧凑索引／关系，其余 → 列表／看板），两个开关都不写回它。以前存下的铺满列表、网格读作没选过。规则见 [栏的铺满](../modules/k4-panel-fill.md)。紧凑索引和网格的方向键按实际格子 bounds 走；分类框紧凑索引（`Display::Islands`）只留给条目页的岛屿显示。
 
 **导览是实际宿主。** Agent 只标自己的标签片段，栏关闭或开启动画尚未完成时保留各自月牙 fallback，真实控件可见后优先跟随它；新建圈来自主页的真实动作行，没有动作就跳过。书架、换书、设置或铺满遮住工作区时先收起，回来从头开始并从当前焦点取得返回位置；resize 先采下一帧重排的锚点，不拿旧窗坐标把还在屏上的步骤跳掉。设备 `guides.seen` 不跟书同步，换书或重启不重复；设置清除后重新打开同一本书也能再看。实现和键盘边界见 [M24](../modules/m24-sea.md)。
 
@@ -381,7 +381,7 @@ cargo run --release -p dr-shell --features capture --example shell-capture -- --
 
 ### 4. 标签坞与 Super View 舞台
 
-- **标签坞**在稿纸顶边居中、和红绿灯同一中线。静止时是一排砂笔记号（类型变化处留宽一点的间隔，预览的记号是空心的，分栏是两个相连的记号）；指针移上去（或按了锁）就是一排玻璃药丸：记号 + 名字，当前那颗是静止的选中玻璃，预览的名字要的是斜体（自带字体没有斜体字面，macOS 上拉丁字母和中文都画成正体；Windows 上 2026-11-24 起也不斜，跟 macOS 一样，见 [F5 的字体一节](f5-ui.md)）。左端是锁，右端是 `+`（回作品主页，主页露着时 `+` 是选中的）。指针离开 260 ms 后收回成记号。
+- **标签坞**在稿纸顶边居中、和红绿灯同一中线。静止时是一排砂笔记号（类型变化处留宽一点的间隔，预览的记号是空心的，分栏是两个相连的记号）；指针移上去（或按了锁）就是一排玻璃药丸：记号 + 名字，当前那颗是静止的选中玻璃，预览的名字要的是斜体（自带字体没有斜体字面，macOS 上拉丁字母和中文都画成正体；Windows 上 2026-11-24 起也不斜，跟 macOS 一样，见 [F5 的字体一节](f5-ui.md)）。左端是锁，右端是 `+`（打开「新建」页，那一页露着时 `+` 是选中的；2026-12-04 起不再回作品主页，回主页只按鸟居，见文末「「新建」页」一节）。指针离开 260 ms 后收回成记号。
 - 药丸是 dr-ui 的 `PillGroup`：单击激活（换药丸时有水波），双击留下预览，中键关掉，悬停时末尾出现一个 ×（读屏名「关闭标签页」）；分栏药丸的两半各自可点、各自有 ×，关掉一半另一半成为整个标签。锁和 `+` 有读屏名（「保持展开 / 收回小点」「新建实体」）。
 - **拖动**：拖起的是 dr-ui 的 `DraggedPill`：一份静止的副本按弹簧跟手、不加投影。放到另一颗药丸上就占它的位置；拖着的时候稿纸分成左右两半，放到哪半就和当前页分栏、拖来的那页在那一侧。
 - 指针离开后等 `dwell::DOCK_COLLAPSE`（260 ms）收回成记号。
@@ -643,7 +643,7 @@ M3 Pro，release 构建。离屏的帧时间是「重新渲染 + 排版 + 绘制
    - **M11（要素）**：⋯ 菜单的挂接点是 `pages::add_page_menu`，`PageMenuItem.icon` 第七轮起收 `RowIcon`（`MenuRow` 原样搬过来，`run` 里把 `host.workspace` 交给它）；左栏的要素面板第七轮已接上。要素页的提醒可以改走 `dialogs::show`。
    - **F5（dr-ui / dr-view-sea）**：分段控件（`Segmented`）要能把某一段单独交给导览标出来（右栏的「帮手」标签现在只能整行标）。dr-view-sea 这一轮外壳这边动了三处：新文件 `shell.rs`（登记）、`tour::ids` 改成转用外壳的 `pages::anchors`、`Cargo.toml` 加了 `serde_json`。首次运行的确认对话框默认焦点还没放在「取消」上（dr-ui 的按钮还不能拿焦点）。
    - **M01（书架）**：画风已经存进本机值（`dr_view_shelf::art::STYLE_KEY`，外壳这边改的）。m24-sea.md 里「M01（书架）」那几条（按下起波、样书落位）归书架。
-   - **M02（作品主页）**：导览的「新建」那一步要主页自己用 `dr_shell::pages::anchor(anchors::HOME_CREATE, …)` 标出来。
+   - **M02（作品主页）**：导览的「新建」那一步要主页自己用 `dr_shell::pages::anchor(anchors::HOME_CREATE, …)` 标出来。（2026-12-04 r1204 H 起主页没有新建那一排，不再标它；这一步暂时没有目标、按导览规矩跳过。）
    - **M40（Markdown 文件夹）**：挂接点 1–3 第九轮做了；首次运行那一步也接上了。通知点开别的书时只打开那本书，不定位到那一章。
    - **M14（时间线）**：底部面板、⌘J、竹子开关、按书记住第八轮都接上了（`dr_view_timeline::init`、`kept.rs`，这两处是外壳这边写进 dr-view-timeline 的）。片段和泳道名字的悬停卡用 `workspace::page_hover_card`（「转移至未归属」「回到未放置」这类放进 `extra`）。
    - **M15（情节规划）**：底部面板和工具托盘里的开关第八轮接上了（`dr_view_plot::init` 是外壳这边写的：按前面的章节或构想做一个，改名时 `set_title`）。按表记住宽高比可以用 `book_memory`（比如键 `plot`，里面按节点存）。
@@ -1358,12 +1358,12 @@ G1 正式接线后，`#L3-L7` 按既定范围语义选择起止块，而旧 F6 �
 - **打开但键盘不过去**：`nav::Open` 多一个 `stay`（`Open::PREVIEW.stay()`），照 `Open::at_title` 的做法：`open_page` 记下这一页（这一页本来就在前面时不记），`focus_page` 认出它就只记 `focused_editor`、不挪键盘。这个记号不留着过期：`focus_page` 一进来，前面已经不是记着的那一页就清掉；前面这一页没换（`want == focused_editor`）也清掉。不然在树里单击正开着那一页的行、Esc 回稿纸、再用 ⌘[ ⌘] 或标签切回这一页（这些路不经过 `open`），旧记号会让它的编辑器拿不到键盘（审出来的，`a_click_on_the_page_in_front_leaves_no_stay_mark`）。SC 修过的「键盘已经在前面这一页里时不挪」那一处没动。
 - **关左栏**：键盘在左栏里时点月牙或 `ToggleLeftSidebar` 关左栏（`fill.rs` 的 `click_crescent`），先 `keyboard_to_page` 把键盘还给稿纸（原型关栏时 `toPaper`）；铺满左栏原来就 `refocus`，键盘离开左栏，铺满退出时正文拿回键盘。
 - **Tab 行**（`v3/sidebar.rs`）：Tab 行自己一个 `FocusHandle`、键上下文 `LeftColumnTabs`（`keymap::LEFT_TABS`），绑 ←→↓ 和 Esc（`actions::left`）；别的键没绑，不做事。键盘在 Tab 行时 `Segmented::keyboard(选中的那个)`：选中的那块上面另画一圈静止的细环（原型 `.tabs .tb.kb`），进 Tab 行前后看得出来。在 Tab 行上按下鼠标不挪键盘（`prevent_default`，照原型：点 Tab、点管理按钮，键盘留在原处）；键盘在树里时点 Tab，换了以后在新 Tab 的树里落下。铺满或在模板结构里时 Tab 行不拿键盘。`set_managing` 开的时候记下当时拿着键盘的 `FocusHandle`，关的时候还回去。`keyboard_state` 给调试桥（`v3Sidebar.keyboard`：`in` 是 `tabs`／`tree`／`column`／空，`tree` 是树自己报的行）。
-- **树接口**：`Rendered` 多两个口：`on_land`（外壳把键盘交给这棵树，它照「落在哪」停下，并 focus 自己）和 `on_keyboard_state`（给调试桥）。没有 `on_land` 的部件（岛屿；成书 Tab 不是 `LevelDisplay`；挂的东西不在了的 Tab）键盘停在 Tab 行上。看板在没铺满的左栏里画成列表树（视觉打磨 P10，`sidebar::unfilled_display`），键盘照列表走。
+- **树接口**：`Rendered` 多两个口：`on_land`（外壳把键盘交给这棵树，它照「落在哪」停下，并 focus 自己）和 `on_keyboard_state`（给调试桥）。没有 `on_land` 的部件（岛屿；成书 Tab 不是 `LevelDisplay`；挂的东西不在了的 Tab）键盘停在 Tab 行上。看板在没铺满的左栏里画成列表树（视觉打磨 P10；2026-12-04 起没铺满的左栏按 Tab 的 `UnfilledLayout` 画列表、紧凑索引或网格，`Sidebar::unfilled_layout`），键盘照画出来的走。
 - **左栏的卡贴在这一行旁边**（`workspace/sidebar.rs` 的 `sidebar_page_hover_card`）：指针停出和空格打开都用同一个位置，左栏右边、顶和这一行对齐。见下方 SF。
 - **卡**（`v3/card.rs`）：`card::Row` 多一个 `stays_open`，只有 `entry-toggle-level`（「层级」，`STAYS_OPEN`）是 true；`TRASH` 是放进最近删除那一行的 id。`card::body_keyed` 和 `workspace::page_hover_card_keyed` 把 `CardKeys` 一路带到卡上：每次画卡时把「哪几行能停」（`run` 不是 `None` 的行）告诉 `CardKeys`，每一行 `CardAction::keys`。行的先后和 `card::rows` 一样，所以树按下标就能执行。
 - **按键表**：`keymap::apply` 每次重绑时也绑 `keymap::left_column_bindings()`（树的键上下文 `LeftColumnTree` 绑 ↑↓←→、回车、空格、Esc；Tab 行的见上）和 `dr_ui::components::hover_card::key_bindings()`。⌘Z 没在这几个上下文里绑，照旧走到外壳的 `edit::Undo`，`structure_has_keyboard` 认它是书的（这几个键上下文的名字里没有输入框、编辑器的字样）。
 
-**树这边**（`dr-view-elements` 的 `panel.rs`）：只有左栏里的列表和网格（`DisplaySurface::Sidebar`、`Display::List`／`Grid`，`LevelDisplay::walks`）拿方向键，左栏铺满着时不拿（`keys_live`）。
+**树这边**（`dr-view-elements` 的 `panel.rs`）：只有左栏里的列表和网格（`DisplaySurface::Sidebar`、`Display::List`／`Grid`，2026-12-04 起加上紧凑索引 `Compact` 和网格 `Tiles`，`LevelDisplay::walks`）拿方向键，左栏铺满着时不拿（`keys_live`）。
 
 - **停在哪**：每次重排行时算一遍 `KeyStop`：Tab 自己的那个条目（列表上面那一行）、列表里的每一行、网格一行里的每一格，按画出来的先后。每个停处用路径认（上面几层的 id 加自己的，挂着的前面带 `~`），同一个条目出现两回就是两个停处。行没了（被鼠标收起、删掉），键盘去最近的、还在的上一层，再没有就第一行。
 - **键**：键上下文 `LeftColumnTree` 只在树上，方向键、回车、空格、Esc 走 `actions::left`；外面有浮层（通知、项目下拉、搜索）时 Esc 往上交，照旧关浮层。↑ 在第一行时把键盘交给 Tab 行（`Sidebar::keyboard_to_tabs`）。回车：前面那一页就是这一行时 `Open::KEEP` 加 `keyboard_to_page`，否则 `Open::PREVIEW.stay()`。走动时 `ListState::scroll_to_reveal_item`，只滚树。
@@ -1456,6 +1456,20 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 
 作者说左栏层级那一行指上去时那圈框没包住行尾的「＋」，浮起的悬停卡还盖住了它。现在「＋」画在行的 cell 里面（`dr-view-elements` 的 `panel.rs`：`entry_at` 多一个 `trail` 参数，层级行把「＋」交给它），指上去的那圈玻璃、键盘停着的那圈都把它包进去；悬停卡贴的是整个 cell 的右边，所以卡在「＋」右边、不盖住它，这和别的侧栏悬停卡一样贴在行旁边，不另做规矩。按「＋」不算按在行上（不拖、不打开那一行），但照悬停卡「按一下就收起」的规矩，会把这一列开着的卡关掉（`SidebarCards::dismiss`）。测试：`dr-view-elements/tests/v5_kb_keyboard.rs` 的 `a_level_rows_add_button_is_inside_the_row_and_clear_of_its_card`。
 
-## 左栏底部「新建条目」建好后打开（2026-12-03）
+## 「新建」页（2026-12-04，r1204）
 
-作者说左栏底部的「新建条目」建了以后不跳到它的编辑器。原因：`tabs::write` 交给回调的已经是命令的 `output`，`Sidebar::create_entry_here` 又往下读了一层 `output.id`，读到空的，就什么都没打开。现在读 `id`：建在选着的 Tab 挂的条目下面（「全部」时建在最外层），建好就作为一个固定的药丸在稿纸上打开、标题拿到光标（`Open::KEEP.at_title()`，和以前写的一样）。这颗按钮以后可能换成药丸行的加号，等作者定。测试：`dr-shell/tests/v5_t1_tabs.rs` 的 `the_columns_new_entry_opens_on_the_paper`。
+作者看了整窗原型的题三，选了推荐的甲「先建后选」，待定的几处也都照推荐。
+
+- **入口**：标签坞的 `+` 和 ⌘N 是同一个动作（`NewEntity`），都打开「新建」页；在这一页上再按还是这一页，不回作品主页（以前 `+` 和 ⌘N 回主页、落到主页的新建那一行）。回主页只按鸟居。左栏底部只剩「模板」，「新建条目」那颗按钮拿掉了（以前它建在选着的 Tab 挂的条目下面，2026-12-03 修过建好不打开的问题）。「新建模板」仍在左栏「模板」列表里。
+- **这一页不是标签**：`Navigator` 多一个不存盘的 `creating`，`page()` 在没有标签在前、`creating` 为真时是 `Page::New`；它进历史（后退能回来），但不占药丸，重启后不恢复。`visit()` 每打开一次加一，「住在」的选择只管这一次。`+` 在这一页露着时是选中的，鸟居只在主页露着时选中。稿纸上画的是 `Workspace::v3_create`（`pages::set_v3_create` 登记，`dr-view-elements` 的 `create_page.rs`），调试选择器 `NEW_PAGE`（`page-new`）。
+- **页面**：两块大按钮「新建条目」「新建模板」，下面一个「住在「X」▾」。「住在」默认是左栏选着的 Tab 挂的那一层（Tab 挂的条目「层级」开着时；「全部」、视图或整书的 Tab 是最外层「全部」），点开列出「全部」和每个「层级」开着的条目，按树的顺序缩进。
+- **新建条目**：马上在「住在」的那一层建「未命名条目」，模板用那一层的默认模板，作为固定药丸打开、整个标题选中（`open_when_visible`，和层级块的新建同一条路）；左栏换到它住的那一层的 Tab（那一层没有 Tab 就找上面最近一层的，都没有就是「全部」），照原型的 `openMade`。「层级」关着的地方建不了，命令拒了就弹「保存失败」，和以前一样。
+- **「选择模板」一行**：刚这样建的条目记在 `dr_shell::v3::fresh` 里（只在这次运行里，重启后就不算新的了）。它的页面标题下面多一行「选择模板」和它能换的所有模板（不带层级的一组在前，带层级的一组在后，各按书里的顺序），自己的那个亮着（`dr-view-elements` 的 `template_row.rs`，一个标题区的部件）。点别的模板就换过去，和悬停卡的「换模板」同一个写法（`entry.update` 带 `template`，通知里有「撤销」）；点任何一个这一行都收起。在任何模块里写了东西也收起：正文打字（F4 的 `WritingTyped`，壳子里接）、字段、表格、图片、排列有变化（这一行在页面刷新时比对）。改标题不算。
+- **只在当前页时才动**：从这一页打开的条目翻过来的那 180 ms 里，这一页还完整地留在下面、还在指针底下；那时点在新页上（比如标题下「选择模板」那一行），会同时点到下面的「新建条目」再建一个。它的三个按钮（新建条目、新建模板、「住在」）只在 `nav.creating()` 为真时才动（整合 r1204 时查出来的）。没有给翻页下面那页整个盖一层不接鼠标的：GPUI 的挡鼠标层连外面桌面上的点击（点稿纸外退出沉浸、分栏点哪边聚焦哪边）也一起挡了。
+- **⌘N 的说明**：键位表里 ⌘N 的说明换成「打开「新建」页」（`settings.keys.actions.newPage.desc`，九种语言写进 `dr-i18n/own`；0.1 的 `newEntity.desc` 从 `keys.txt` 拿掉），名字仍是「新建实体」。
+
+测试：`dr-view-elements/tests/v5_new_page.rs`（⌘N 和 `+` 打开这一页、不回主页、鸟居回主页；建在 Tab 那一层、用默认模板、标题选中、有「选择模板」一行；点模板换模板并收起、点自己的只收起；改标题不收、正文打字收起；「住在」只管这一次、能选最外层、建好后左栏换到它住的那一层的 Tab；「新建模板」走左栏同一个流程），`dr-shell/tests/v5_t1_tabs.rs` 的 `the_columns_foot_has_no_new_entry`（左栏底部只有「模板」，替掉原来的 `the_columns_new_entry_opens_on_the_paper`），`dr-shell` 的 `nav` 单元测试 `the_new_page_is_a_page_without_a_tab`。
+
+## 条目页放在桌面上（r1204，2026-12-04）
+
+条目编辑页改成「纸片一摞」（[k4-g1-pages.md](../modules/k4-g1-pages.md) 的「条目编辑页：纸片一摞、砂笔小控件」）：中间一列是条目页（`Target::Entry`，并且有模块页）时，舞台的 `paper()` 不再画那张抬起的稿纸（不填页面色、没有圆角和投影），地是桌面色。列宽是 `page_width` 两边各加 `paper::SHEET_REACH`（32），条目页左右也留这么多，白纸照旧是 `page_width` 宽：GPUI 的竖向滚动（`overflow_y_*`）也按元素自己的左右边裁，列和白纸一样宽时白纸的落影在两边被裁成硬边（真窗口里看出来的）；沉浸写作的探针仍只量中间 `page_width` 那一段。模块铺满（只有条目页会铺满）时最宽的页也让出这 32（`mid()` 里 `MODULE_FILL_INSET + SHEET_REACH`），列仍离两边 8、不被 `max_w` 卡住，铺满的过程照旧一路变宽；铺满的模块和以前一样宽（列宽减 80）。白纸由条目页自己给正文画（`dr_ui::components::paper::sheet`，投影 `sheet_shadow` 就是原来舞台稿纸的那一份），别的模块是纸片。别的页（模板、素材、全书视图、视图）照旧是舞台的一张稿纸。翻页叠化、沉浸写作的探针、页面的滚动都没动。外壳给模块多了一个可选的问法 `Rendered::on_own_surface`（只加不改）：模块自己画纸（自定义模块的外观定了边、底或圆角）时，条目页不再给它套纸片。

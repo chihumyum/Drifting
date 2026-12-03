@@ -98,6 +98,8 @@ pub struct Timeline {
     resize: Option<interaction::Resizing>,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
+    /// Which way the wheel gesture going on scrolls (2026-12-04).
+    wheel_lock: interaction::WheelLock,
 }
 
 pub fn init(cx: &mut App) {
@@ -142,6 +144,7 @@ impl Timeline {
             resize: None,
             clip_drag: None,
             pin_drag_x: None,
+            wheel_lock: Default::default(),
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {

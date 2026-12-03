@@ -368,10 +368,14 @@ fn the_compact_indexs_tiles_stand_in_columns(cx: &mut TestAppContext) {
     );
 }
 
-/// The same categories and their drawn cells are used for both stored
-/// compact choices. The entry settings themselves are left alone.
+/// r1204: unfilled, a Tab opens on what its entry's `display` gives. A
+/// grid's Tab is the grid: its own entries, a level among them too, each a
+/// tile. An island Tab is the compact index: a level stays a row of the
+/// tree, what lives under it are name tiles side by side. (Both drew the
+/// category-framed islands until 2026-12-04.) The entry settings themselves
+/// are left alone.
 #[gpui::test]
-fn grid_and_island_share_the_category_framed_compact_index(cx: &mut TestAppContext) {
+fn a_grid_tab_opens_on_the_grid_and_an_island_tab_on_the_compact_index(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let parent = call(
         &lib,
@@ -406,13 +410,18 @@ fn grid_and_island_share_the_category_framed_compact_index(cx: &mut TestAppConte
         json!({"book": book, "mount": {"kind": "entry", "entry": parent}}),
     );
     let (ws, cx) = open_at(cx, &lib, &book, "standard");
+    ws.update(cx, |w, cx| {
+        w.left.width = 600.0;
+        cx.notify();
+    });
     tab(&ws, cx, Some(&parent));
-    let selectors: Vec<&'static str> = std::iter::once(format!("g2-island-{group}"))
-        .chain(members.iter().map(|id| format!("g2-tile-name-{id}")))
-        .map(|s| &*Box::leak(s.into_boxed_str()))
+    let group_tile: &'static str = Box::leak(format!("g2-tile-name-{group}").into_boxed_str());
+    let member_tiles: Vec<&'static str> = members
+        .iter()
+        .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
         .collect();
-    let mut drawn = Vec::new();
-    for display in ["grid", "island"] {
+    use dr_view_elements::panel::v3::Display;
+    for (display, drawn) in [("grid", Display::Tiles), ("island", Display::Compact)] {
         if display == "island" {
             call(
                 &lib,
@@ -425,23 +434,31 @@ fn grid_and_island_share_the_category_framed_compact_index(cx: &mut TestAppConte
                 .v3()
                 .is_some_and(|v| v.levels[&parent].settings.display == display)
         });
-        wait_until(cx, "the category frame and all its tiles", |cx| {
-            selectors.iter().all(|s| cx.debug_bounds(s).is_some())
+        wait_until(cx, "the Tab's display", |cx| {
+            tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == drawn)
         });
         for _ in 0..4 {
             pump(cx);
         }
-        let tree = tree_of(&ws, cx).unwrap();
-        assert_eq!(
-            tree.read_with(cx, |t, _| t.display),
-            dr_view_elements::panel::v3::Display::Islands
-        );
-        drawn.push(
-            selectors
-                .iter()
-                .map(|s| cx.debug_bounds(s).unwrap())
-                .collect::<Vec<_>>(),
-        );
+        if drawn == Display::Tiles {
+            // The grid: the level a tile like any other; what lives under
+            // it is not the Tab's own.
+            wait_until(cx, "the level's tile", |cx| {
+                cx.debug_bounds(group_tile).is_some()
+            });
+            assert!(member_tiles.iter().all(|s| cx.debug_bounds(s).is_none()));
+        } else {
+            // The compact index: the level a row, what lives under it name
+            // tiles filling a line.
+            wait_until(cx, "the names under the level", |cx| {
+                member_tiles.iter().all(|s| cx.debug_bounds(s).is_some())
+            });
+            assert!(cx.debug_bounds(group_tile).is_none(), "the level is a row");
+            let first = cx.debug_bounds(member_tiles[0]).unwrap();
+            let second = cx.debug_bounds(member_tiles[1]).unwrap();
+            assert_eq!(first.origin.y, second.origin.y, "side by side");
+            assert!(second.origin.x > first.origin.x);
+        }
         assert_eq!(
             dr_shell::book::Book::load(&lib, &book)
                 .unwrap()
@@ -453,8 +470,4 @@ fn grid_and_island_share_the_category_framed_compact_index(cx: &mut TestAppConte
             display
         );
     }
-    assert_eq!(
-        drawn[0], drawn[1],
-        "both choices draw the same category frame and tiles"
-    );
 }

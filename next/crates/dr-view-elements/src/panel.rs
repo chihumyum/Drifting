@@ -42,8 +42,31 @@ pub mod v3 {
     pub enum Display {
         List,
         Board,
+        /// An entry page's grid: a level stays a row, the entries under it
+        /// holding none are tiles.
         Grid,
         Islands,
+        /// The left column's compact index (`tab_fill::UnfilledLayout`):
+        /// 0.1's name tiles over the whole tree, laid out as [`Self::Grid`].
+        Compact,
+        /// The left column's grid: the Tab's own entries, every one a tile
+        /// (one that holds entries too), filling a line before the next;
+        /// what hangs on the Tab after what lives there.
+        Tiles,
+    }
+
+    impl Display {
+        /// Whether the author's order shows (and is dragged into) here.
+        fn ordered(self) -> bool {
+            matches!(self, Self::List | Self::Grid | Self::Compact | Self::Tiles)
+        }
+        /// Whether the entries holding none are drawn as tiles.
+        fn tiled(self) -> bool {
+            matches!(
+                self,
+                Self::Grid | Self::Compact | Self::Islands | Self::Tiles
+            )
+        }
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -64,6 +87,9 @@ pub mod v3 {
         Tiles {
             ids: Vec<String>,
             depth: usize,
+            /// The entry these tiles hang on (the Tab's level, in its grid),
+            /// none for tiles of entries living where they are shown.
+            host: Option<String>,
         },
         Island {
             id: String,
@@ -149,6 +175,7 @@ pub mod v3 {
                 .map(|ids| Row::Tiles {
                     ids: ids.to_vec(),
                     depth: 0,
+                    host: None,
                 })
                 .collect();
         }
@@ -156,7 +183,7 @@ pub mod v3 {
             return Vec::new();
         };
         let mut out = Vec::new();
-        let active_sort = if matches!(display, Display::List | Display::Grid) {
+        let active_sort = if display.ordered() {
             sort
         } else {
             SortOrder::Manual
@@ -168,6 +195,23 @@ pub mod v3 {
                 active_sort
             }
         };
+        if display == Display::Tiles {
+            // The Tab's own entries, each a tile, in its order: what lives
+            // here, then (from a new line) what hangs here, each once.
+            let living = ordered_ids(v, &children, active_sort, updated);
+            let hung: Vec<String> = ordered_ids(v, &members, member_sort(level), updated)
+                .into_iter()
+                .filter(|id| !children.contains(id) && id != level)
+                .collect();
+            for (ids, host) in [(living, None), (hung, Some(level.to_owned()))] {
+                out.extend(ids.chunks(columns.max(1)).map(|ids| Row::Tiles {
+                    ids: ids.to_vec(),
+                    depth: 0,
+                    host: host.clone(),
+                }));
+            }
+            return out;
+        }
         if surface == DisplaySurface::Members {
             out.extend(
                 ordered_ids(v, &members, member_sort(level), updated)
@@ -214,6 +258,7 @@ pub mod v3 {
                 } else if let Some(Row::Tiles {
                     ids,
                     depth: row_depth,
+                    host: None,
                 }) = out.last_mut()
                     && *row_depth == depth
                     && ids.len() < columns.max(1)
@@ -223,6 +268,7 @@ pub mod v3 {
                     out.push(Row::Tiles {
                         ids: vec![id],
                         depth,
+                        host: None,
                     });
                 }
                 continue;
@@ -285,27 +331,124 @@ pub mod v3 {
     }
 
     /// The entries a board shows: what lives under the level on an entry
-    /// page's first block, what is attached to it on its second, both on a
-    /// Tab's one canvas.
+    /// page's first block, what is attached to it on its second, all of the
+    /// Tab's on its one canvas ([`board_cards`]).
     pub fn board_ids(book: &Book, level: &str, surface: DisplaySurface) -> Vec<String> {
-        if surface == DisplaySurface::BookTab {
-            return book.v3().map_or_else(Vec::new, |v| v.book_entries());
+        board_cards(book, level, surface)
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect()
+    }
+
+    /// Where a board keeps the places its cards were moved to (the
+    /// `layout.put` scope): the level's own id, shared by its entry page's
+    /// blocks and its Tab; the outermost Tab's board `root`, the book Tab's
+    /// `book` (a scope is never empty).
+    pub fn board_scope(level: &str, surface: DisplaySurface) -> String {
+        match surface {
+            DisplaySurface::BookTab => "book".to_owned(),
+            _ if level == ROOT_LEVEL => "root".to_owned(),
+            _ => level.to_owned(),
         }
-        let Some((children, members)) = book.v3().and_then(|v| below(v, level)) else {
-            return vec![];
+    }
+
+    /// One step between two cards of a board, across and down.
+    const BOARD_STEP: (f64, f64) = (192.0, 76.0);
+
+    /// A board's cards, each once, and where each stands until it is moved.
+    /// An entry page's blocks and the book Tab: three to a line, in order.
+    /// A Tab's one canvas shows everything in the Tab (the author,
+    /// 2026-12-03: 「board现在是坏的。只显示层级，底下条目都没有。」): a
+    /// column for what lives directly in the Tab and hangs on it, then one
+    /// for each level below in the tree's order, the level's own card on top
+    /// and the entries living under it beneath, then those hung on it that
+    /// live outside the Tab. A level under it starts a column of its own.
+    pub fn board_cards(
+        book: &Book,
+        level: &str,
+        surface: DisplaySurface,
+    ) -> Vec<(String, (f64, f64))> {
+        let Some(v) = book.v3() else {
+            return Vec::new();
+        };
+        let in_lines = |ids: Vec<String>| {
+            ids.into_iter()
+                .enumerate()
+                .map(|(index, id)| {
+                    let at = (
+                        (index % 3) as f64 * BOARD_STEP.0,
+                        (index / 3) as f64 * BOARD_STEP.1,
+                    );
+                    (id, at)
+                })
+                .collect()
+        };
+        if surface == DisplaySurface::BookTab {
+            return in_lines(v.book_entries());
+        }
+        let Some((children, members)) = below(v, level) else {
+            return Vec::new();
         };
         match surface {
-            DisplaySurface::Page => children,
-            DisplaySurface::Members => members,
-            DisplaySurface::Sidebar | DisplaySurface::BookTab => {
-                let mut seen = BTreeSet::new();
-                children
-                    .into_iter()
-                    .chain(members)
-                    .filter(|id| seen.insert(id.clone()))
-                    .collect()
+            DisplaySurface::Page => return in_lines(children),
+            DisplaySurface::Members => return in_lines(members),
+            DisplaySurface::Sidebar | DisplaySurface::BookTab => {}
+        }
+        // Everything living in the Tab shows where it lives, even when it is
+        // also hung on a level shown before.
+        let mut living = BTreeSet::new();
+        let mut todo = children.clone();
+        while let Some(id) = todo.pop() {
+            if living.insert(id.clone())
+                && let Some(l) = v.levels.get(&id)
+            {
+                todo.extend(l.children.iter().cloned());
             }
         }
+        // The Tab's own entry is drawn above its board.
+        let mut placed = BTreeSet::from([level.to_owned()]);
+        let mut columns: Vec<Vec<String>> = Vec::new();
+        // (the level, its card on top of its column), last first.
+        let mut pending = vec![(level.to_owned(), false)];
+        while let Some((at, headed)) = pending.pop() {
+            let Some((children, members)) = below(v, &at) else {
+                continue;
+            };
+            let mut column = Vec::new();
+            if headed {
+                column.push(at.clone());
+            }
+            let mut sub = Vec::new();
+            for id in children {
+                if !placed.insert(id.clone()) {
+                    continue;
+                }
+                if v.levels.contains_key(&id) {
+                    sub.push(id);
+                } else {
+                    column.push(id);
+                }
+            }
+            for id in members {
+                if !living.contains(&id) && placed.insert(id.clone()) {
+                    column.push(id);
+                }
+            }
+            if !column.is_empty() {
+                columns.push(column);
+            }
+            pending.extend(sub.into_iter().rev().map(|id| (id, true)));
+        }
+        columns
+            .into_iter()
+            .enumerate()
+            .flat_map(|(x, column)| {
+                column
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(y, id)| (id, (x as f64 * BOARD_STEP.0, y as f64 * BOARD_STEP.1)))
+            })
+            .collect()
     }
 
     #[derive(Clone)]
@@ -439,6 +582,7 @@ pub mod v3 {
     fn drop_on_board(
         page: &dr_shell::pages::PageViewHost,
         level: &str,
+        scope: &str,
         sidebar: bool,
         drag: &EntryDrag,
         window: &Window,
@@ -452,7 +596,7 @@ pub mod v3 {
         }
         if let Some(source) = drag.source::<EntryDragSource>()
             && let Some((origin, position)) = &source.board
-            && origin == level
+            && origin == scope
         {
             let Some(start) = *source.start.read(cx) else {
                 return;
@@ -463,7 +607,7 @@ pub mod v3 {
                 position.1 + f64::from(f32::from(delta.y)),
             );
             if let Ok(edit) =
-                crate::data::v3::prepare_board(&drag.page().book, level, &drag.entry, position)
+                crate::data::v3::prepare_board(&drag.page().book, scope, &drag.entry, position)
             {
                 admit_drag(drag.page(), move |lib| edit.commit(&lib), cx);
             }
@@ -519,6 +663,9 @@ pub mod v3 {
         }
     }
 
+    /// What each level row's 「＋」 runs, by row (`LevelDisplay::quick_add`).
+    type QuickAdds = HashMap<String, Option<dr_shell::pages::RunRow>>;
+
     pub struct LevelDisplay {
         pub host: LevelHost,
         pub display: Display,
@@ -551,6 +698,13 @@ pub mod v3 {
         /// redraw with the same book does neither (T9 review).
         rebuilds: usize,
         timestamp_reads: usize,
+        /// Each level row's 「＋」 in the left column, by row: what it runs
+        /// when an entry can be made there, for the workspace's book it was
+        /// asked of. Asking reads the whole book over, and the list draws its
+        /// rows on every frame it scrolls, so a row is asked once per book
+        /// (r1204: 「傲慢与偏见这种书左栏列表滚动感觉卡卡的」).
+        quick_adds: RefCell<Option<(Rc<Book>, QuickAdds)>>,
+        quick_add_asks: std::cell::Cell<usize>,
         /// The widest tile name of the display's grid lines, in
         /// `name_units`: one least width for every line, so the lines'
         /// tiles share columns (UP, P4).
@@ -633,6 +787,8 @@ pub mod v3 {
             ("list", Display::List),
             ("grid", Display::Grid),
             ("island", Display::Islands),
+            (dr_shell::v3::tab_fill::COMPACT_DISPLAY, Display::Compact),
+            (dr_shell::v3::tab_fill::GRID_DISPLAY, Display::Tiles),
         ] {
             dr_shell::v3::add_level_display(cx, name, move |host, _, cx| make(host, kind, cx));
         }
@@ -677,13 +833,29 @@ pub mod v3 {
         };
         let refresh = weak.clone();
         let collapse_all = weak.clone();
-        let part = Rendered::new(view)
-            .on_refresh(move |book, cx| {
-                let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
-            })
-            .on_toggle_collapse_all(move |cx| {
+        let (read_folds, write_folds) = (weak.clone(), weak.clone());
+        let part = Rendered::new(view).on_refresh(move |book, cx| {
+            let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
+        });
+        // The grid shows no level open or folded: nothing to fold.
+        let part = if display == Display::Tiles {
+            part
+        } else {
+            part.on_toggle_collapse_all(move |cx| {
                 let _ = collapse_all.update(cx, |this, cx| this.collapse_or_expand_all(cx));
-            });
+            })
+            .with_folds(
+                move |cx| {
+                    read_folds
+                        .upgrade()
+                        .map(|this| this.read(cx).folded.clone())
+                        .unwrap_or_default()
+                },
+                move |folded, cx| {
+                    let _ = write_folds.update(cx, |this, cx| this.set_folded(folded, cx));
+                },
+            )
+        };
         match focus.filter(|_| walks) {
             // A left-column Tab's list or grid: the keyboard walks it (KB).
             Some(focus) => {
@@ -767,6 +939,8 @@ pub mod v3 {
                 scroll: ScrollHandle::new(),
                 rebuilds: 0,
                 timestamp_reads,
+                quick_adds: RefCell::default(),
+                quick_add_asks: Default::default(),
                 tile_units: 0.0,
                 tile_space: None,
                 trash_open: true,
@@ -845,6 +1019,36 @@ pub mod v3 {
         pub fn work_done(&self) -> (usize, usize) {
             (self.rebuilds, self.timestamp_reads)
         }
+        /// How many times a level row's 「＋」 asked whether an entry can be
+        /// made there since the list was made.
+        pub fn quick_add_asks(&self) -> usize {
+            self.quick_add_asks.get()
+        }
+        /// What the 「＋」 of the level row `id` runs, when an entry can be
+        /// made there: asked once per row and workspace book.
+        fn quick_add(&self, id: &str, cx: &App) -> Option<dr_shell::pages::RunRow> {
+            let ws = self.host.page.workspace.upgrade()?;
+            let book = ws.read(cx).book.clone();
+            if let Some((asked, runs)) = &*self.quick_adds.borrow()
+                && Rc::ptr_eq(asked, &book)
+                && let Some(run) = runs.get(id)
+            {
+                return run.clone();
+            }
+            self.quick_add_asks.set(self.quick_add_asks.get() + 1);
+            let run = entry_target(id).and_then(|target| {
+                let menu_host = dr_shell::pages::PageMenuHost::of(&ws, cx);
+                entry_action(EntryAction::New, &target, &menu_host, cx)
+            });
+            let mut cache = self.quick_adds.borrow_mut();
+            match &mut *cache {
+                Some((asked, runs)) if Rc::ptr_eq(asked, &book) => {
+                    runs.insert(id.to_owned(), run.clone());
+                }
+                _ => *cache = Some((book, HashMap::from([(id.to_owned(), run.clone())]))),
+            }
+            run
+        }
         fn read_timestamps(&mut self) {
             self.timestamp_reads += 1;
             self.updated = updated_timestamps(&self.host.page.library, &self.host.page.book);
@@ -857,7 +1061,7 @@ pub mod v3 {
                 .is_some_and(|v| v.is_lane(&self.host.level))
         }
         pub fn can_reorder(&self) -> bool {
-            matches!(self.display, Display::List | Display::Grid)
+            self.display.ordered()
                 && self.sort == SortOrder::Manual
                 && self.host.surface != DisplaySurface::Members
         }
@@ -867,7 +1071,7 @@ pub mod v3 {
         /// them). Under another sort the drop would write an order nobody
         /// sees, just as for the rows living here (T9 review).
         pub fn hung_can_reorder(&self, host: &str) -> bool {
-            !matches!(self.display, Display::List | Display::Grid)
+            !self.display.ordered()
                 || self.sort == SortOrder::Manual
                 || self.host.page.book.v3().is_some_and(|v| v.is_lane(host))
         }
@@ -972,11 +1176,12 @@ pub mod v3 {
             let mut rows: Vec<Row> = rows
                 .into_iter()
                 .flat_map(|row| match row {
-                    Row::Tiles { ids, depth } => ids
+                    Row::Tiles { ids, depth, host } => ids
                         .chunks(self.tiles_per_row(depth))
                         .map(|ids| Row::Tiles {
                             ids: ids.to_vec(),
                             depth,
+                            host: host.clone(),
                         })
                         .collect(),
                     row => vec![row],
@@ -1000,12 +1205,19 @@ pub mod v3 {
                 if let Some(row) = self.rows.get(offset.item_ix)
                     && let Some(index) = rows.iter().position(|next| match (row, next) {
                         (
-                            Row::Tiles { ids, depth },
+                            Row::Tiles {
+                                ids, depth, host, ..
+                            },
                             Row::Tiles {
                                 ids: next,
                                 depth: next_depth,
+                                host: next_host,
                             },
-                        ) => depth == next_depth && ids.first().is_some_and(|id| next.contains(id)),
+                        ) => {
+                            depth == next_depth
+                                && host == next_host
+                                && ids.first().is_some_and(|id| next.contains(id))
+                        }
                         _ => next == row,
                     })
                 {
@@ -1056,6 +1268,15 @@ pub mod v3 {
             self.rebuild();
             cx.notify();
         }
+        /// Folds what another layout of the same Tab had folded
+        /// ([`dr_shell::v3::Folds`]).
+        pub fn set_folded(&mut self, folded: BTreeSet<String>, cx: &mut Context<Self>) {
+            if self.folded != folded {
+                self.folded = folded;
+                self.rebuild();
+                cx.notify();
+            }
+        }
 
         /// Collapses every foldable level inside this tab if any is currently
         /// expanded; otherwise expands them all.
@@ -1105,19 +1326,11 @@ pub mod v3 {
         // goes there; Space opens the row's card. A grid's tiles go by where
         // they were drawn. Typing does nothing.
 
-        /// Whether the keyboard walks this list: a left-column Tab's list
-        /// or grid (not a board, islands, the book, an entry page's lists).
+        /// Whether the keyboard walks this list: a left-column Tab's list,
+        /// compact index or grid, the tiles by where they were drawn (not a
+        /// board, islands, the book, an entry page's lists).
         pub fn walks(&self) -> bool {
-            self.host.surface == DisplaySurface::Sidebar
-                && (matches!(self.display, Display::List | Display::Grid)
-                    // P10 changes the compact presentation, not KB's
-                    // existing choice to walk a grid by its drawn cells.
-                    || (self.display == Display::Islands
-                        && self.host.page.book.v3().is_some_and(|v| {
-                            v.levels.get(&self.host.level).is_some_and(|level| {
-                                level.settings.display == "grid"
-                            })
-                        })))
+            self.host.surface == DisplaySurface::Sidebar && self.display.ordered()
         }
 
         /// Whether the keyboard walks it now: not while the left column
@@ -1245,17 +1458,17 @@ pub mod v3 {
                             tile: false,
                         });
                     }
-                    Row::Tiles { ids, depth } => {
+                    Row::Tiles { ids, depth, host } => {
                         let parent = parent_at(&above, *depth);
                         above.truncate(*depth);
                         for id in ids {
                             out.push(KeyStop {
-                                key: stop_key(parent.as_deref(), id, false),
+                                key: stop_key(parent.as_deref(), id, host.is_some()),
                                 id: id.clone(),
                                 parent: parent.clone(),
                                 holds: false,
                                 folded: false,
-                                hung: false,
+                                hung: host.is_some(),
                                 list_row: Some(i),
                                 tile: true,
                             });
@@ -2499,10 +2712,7 @@ pub mod v3 {
                     // but closes the row's card, as a press on the row does.
                     let quick_add = (self.host.surface.is_sidebar() && is_level_row)
                         .then(|| {
-                            let target = entry_target(id)?;
-                            let ws = self.host.page.workspace.upgrade()?;
-                            let menu_host = dr_shell::pages::PageMenuHost::of(&ws, cx);
-                            let run = entry_action(EntryAction::New, &target, &menu_host, cx)?;
+                            let run = self.quick_add(id, cx)?;
                             let cards = self.sidebar_cards.clone();
                             let add_selector = format!("g2-add-{scope}-{id}");
                             Some(
@@ -2547,7 +2757,7 @@ pub mod v3 {
                     )))
                     .into_any_element()
                 }
-                Row::Tiles { ids, depth } => {
+                Row::Tiles { ids, depth, host } => {
                     let inset = *depth as f32 * 14.0;
                     let width = self
                         .tile_space
@@ -2564,7 +2774,18 @@ pub mod v3 {
                             let key = list_row.and_then(|i| self.stop_of(i, id));
                             super::in_column(
                                 width,
-                                self.entry_scoped(id, true, scope, key.as_deref(), window, cx),
+                                self.entry_at(
+                                    id,
+                                    0,
+                                    true,
+                                    scope,
+                                    host.as_deref(),
+                                    None,
+                                    key.as_deref(),
+                                    None,
+                                    window,
+                                    cx,
+                                ),
                             )
                         }))
                         .into_any_element()
@@ -2702,9 +2923,9 @@ pub mod v3 {
                 .into_any_element()
         }
         fn board(&self, window: &mut Window, cx: &mut App) -> AnyElement {
-            let ids = board_ids(&self.host.page.book, &self.host.level, self.host.surface);
+            let cards = board_cards(&self.host.page.book, &self.host.level, self.host.surface);
             let content = div().flex().flex_col().gap_3().child(self.board_canvas(
-                &ids,
+                &cards,
                 &format!("board-{:?}", self.host.surface),
                 window,
                 cx,
@@ -2714,6 +2935,8 @@ pub mod v3 {
             let can_page = page.clone();
             let level = self.host.level.clone();
             let can_level = level.clone();
+            let place = board_scope(&self.host.level, self.host.surface);
+            let can_place = place.clone();
             let sidebar = self.host.surface.is_sidebar();
             div()
                 .id("g2-board-scroll")
@@ -2726,7 +2949,7 @@ pub mod v3 {
                                 || drag
                                     .source::<EntryDragSource>()
                                     .and_then(|source| source.board.as_ref())
-                                    .is_some_and(|(level, _)| level == &can_level)
+                                    .is_some_and(|(scope, _)| scope == &can_place)
                                 || crate::data::v3::drop_target(
                                     &drag.page().book,
                                     &drag.entry,
@@ -2737,7 +2960,7 @@ pub mod v3 {
                     })
                 })
                 .on_drop(move |drag: &EntryDrag, window, cx| {
-                    drop_on_board(&page, &level, sidebar, drag, window, cx)
+                    drop_on_board(&page, &level, &place, sidebar, drag, window, cx)
                 })
                 .overflow_scroll()
                 .track_scroll(&self.scroll)
@@ -2758,7 +2981,7 @@ pub mod v3 {
         }
         fn board_canvas(
             &self,
-            ids: &[String],
+            cards: &[(String, (f64, f64))],
             scope: &str,
             window: &mut Window,
             cx: &mut App,
@@ -2766,14 +2989,14 @@ pub mod v3 {
             let Some(v) = self.host.page.book.v3() else {
                 return div().into_any_element();
             };
-            let positions: Vec<_> = ids
+            let place = board_scope(&self.host.level, self.host.surface);
+            let ids = cards.iter().map(|(id, _)| id);
+            let positions: Vec<_> = cards
                 .iter()
-                .enumerate()
-                .map(|(index, id)| {
+                .map(|(id, at)| {
                     // Where a drop wrote it (`prepare_board`): the level's
                     // own scope, whichever block or Tab shows the board.
-                    v.layout_position(&self.host.level, "board", id)
-                        .unwrap_or(((index % 3) as f64 * 192.0, (index / 3) as f64 * 76.0))
+                    v.layout_position(&place, "board", id).unwrap_or(*at)
                 })
                 .collect();
             // A negative saved coordinate is still on the canvas: translate
@@ -2784,7 +3007,7 @@ pub mod v3 {
             let mut board = div().relative().min_w(px(600.0)).min_h(px(480.0));
             let mut width: f32 = 600.0;
             let mut height: f32 = 480.0;
-            for (id, position) in ids.iter().zip(&positions) {
+            for (id, position) in ids.zip(&positions) {
                 let (x, y) = (
                     (position.0 - origin.0) as f32 + 8.0,
                     (position.1 - origin.1) as f32 + 8.0,
@@ -2804,7 +3027,7 @@ pub mod v3 {
                             false,
                             scope,
                             None,
-                            Some((self.host.level.clone(), *position)),
+                            Some((place.clone(), *position)),
                             None,
                             None,
                             window,
@@ -2965,57 +3188,52 @@ pub mod v3 {
                     .h_full()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(
-                        matches!(self.display, Display::Grid | Display::Islands),
-                        |el| {
-                            let weak = cx.weak_entity();
-                            let previous = self.tile_space;
-                            let body = Theme::of(window, cx).scale.body;
-                            el.child(
-                                canvas(
-                                    move |bounds, _, cx| {
-                                        let space = (f32::from(bounds.size.width), body);
-                                        if space.0 > 0.0 && previous != Some(space) {
-                                            cx.defer(move |cx| {
-                                                let _ = weak.update(cx, |this, cx| {
-                                                    if this.tile_space != Some(space) {
-                                                        let regroup = this.rows.iter().any(|row| {
-                                                            let Row::Tiles { depth, .. } = row
-                                                            else {
-                                                                return false;
-                                                            };
-                                                            this.tiles_per_row(*depth)
-                                                                != super::tile_columns(
-                                                                    space.0 - *depth as f32 * 14.0,
-                                                                    this.tile_units,
-                                                                    space.1,
-                                                                )
-                                                                .0
-                                                        });
-                                                        this.tile_space = Some(space);
-                                                        if regroup {
-                                                            this.rebuild();
-                                                        } else {
-                                                            // Resizing within a column count only
-                                                            // remeasures, without sorting the book.
-                                                            this.list.remeasure_items(
-                                                                0..this.rows.len(),
-                                                            );
-                                                        }
-                                                        cx.notify();
+                    .when(self.display.tiled(), |el| {
+                        let weak = cx.weak_entity();
+                        let previous = self.tile_space;
+                        let body = Theme::of(window, cx).scale.body;
+                        el.child(
+                            canvas(
+                                move |bounds, _, cx| {
+                                    let space = (f32::from(bounds.size.width), body);
+                                    if space.0 > 0.0 && previous != Some(space) {
+                                        cx.defer(move |cx| {
+                                            let _ = weak.update(cx, |this, cx| {
+                                                if this.tile_space != Some(space) {
+                                                    let regroup = this.rows.iter().any(|row| {
+                                                        let Row::Tiles { depth, .. } = row else {
+                                                            return false;
+                                                        };
+                                                        this.tiles_per_row(*depth)
+                                                            != super::tile_columns(
+                                                                space.0 - *depth as f32 * 14.0,
+                                                                this.tile_units,
+                                                                space.1,
+                                                            )
+                                                            .0
+                                                    });
+                                                    this.tile_space = Some(space);
+                                                    if regroup {
+                                                        this.rebuild();
+                                                    } else {
+                                                        // Resizing within a column count only
+                                                        // remeasures, without sorting the book.
+                                                        this.list
+                                                            .remeasure_items(0..this.rows.len());
                                                     }
-                                                });
+                                                    cx.notify();
+                                                }
                                             });
-                                        }
-                                    },
-                                    |_, _, _, _| {},
-                                )
-                                .absolute()
-                                .inset_0()
-                                .size_full(),
+                                        });
+                                    }
+                                },
+                                |_, _, _, _| {},
                             )
-                        },
-                    )
+                            .absolute()
+                            .inset_0()
+                            .size_full(),
+                        )
+                    })
                     .child(body),
             )
             .into_any_element()

@@ -20,9 +20,9 @@ use dr_ui::{
     transitions::PageTurn,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, BoxShadow, Context, DragMoveEvent, ElementId, Entity,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity,
     InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, point, prelude::FluentBuilder as _, px,
+    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
     relative,
 };
 
@@ -151,9 +151,12 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     let module_t = ws.fill.module_progress();
     anim::keep_going(ws.fill.animating(), window);
     let look = if module_t > 0.0 {
-        let widest = look
-            .page_width
-            .max(column_w - 2.0 * super::fill::MODULE_FILL_INSET);
+        // Only an entry's page fills a module, and it lies on the desk in a
+        // column wider than the page by the sheet's shadow at each side
+        // (`paper`): the widest page leaves that room too, so the column
+        // still stands the inset in from the edges and never clamps.
+        let room = super::fill::MODULE_FILL_INSET + dr_ui::components::paper::SHEET_REACH;
+        let widest = look.page_width.max(column_w - 2.0 * room);
         EditorLook {
             page_width: if module_t >= 1.0 {
                 widest
@@ -204,6 +207,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                             PageSide::Right => "page-right",
                         },
                         Some(&leaf.target),
+                        false,
                         &entity,
                         look,
                     ))
@@ -367,6 +371,8 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
         }
         tab => {
             let target = tab.map(|t| t.focused().target.clone());
+            // No tab: the home page, or the 「新建」 page (r1204).
+            let creating = target.is_none() && ws.nav.creating();
             // A module filling the column leaves no margin for the rail,
             // until the paper is back at its width.
             let rail = if module_t > 0.0 {
@@ -377,7 +383,13 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             div()
                 .relative()
                 .size_full()
-                .child(page_turn("page-main", target.as_ref(), &entity, look))
+                .child(page_turn(
+                    "page-main",
+                    target.as_ref(),
+                    creating,
+                    &entity,
+                    look,
+                ))
                 .children(rail)
                 .child(crate::sync::paper_corner(ws, "main", false, window, cx))
                 .child(corner::corner(
@@ -477,15 +489,27 @@ fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElem
         .child(zone("drop-right", PageSide::Right, cx))
 }
 
+/// The key the 「新建」 page is turned by (no target has it).
+const NEW_PAGE_KEY: &str = "new";
+
 fn page_turn(
     id: &'static str,
     target: Option<&Target>,
+    creating: bool,
     ws: &Entity<Workspace>,
     look: EditorLook,
 ) -> PageTurn {
     let ws = ws.clone();
     let shown = target.cloned();
-    PageTurn::new(id, turn_key(target), move |key, window, cx| {
+    let key = if creating {
+        NEW_PAGE_KEY.into()
+    } else {
+        turn_key(target)
+    };
+    PageTurn::new(id, key, move |key, window, cx| {
+        if key.as_ref() == NEW_PAGE_KEY {
+            return create_page(&ws, window, cx);
+        }
         // The page in front is drawn for its target, module and all; one
         // being turned away from, by its page.
         let target = shown
@@ -506,28 +530,33 @@ fn paper(
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
-    let (edge, fall) = p.page_shadow;
-    let shadow = vec![
-        BoxShadow {
-            color: p.shadow_ink.alpha(edge),
-            offset: point(px(0.0), px(0.0)),
-            blur_radius: px(0.0),
-            spread_radius: px(1.0),
-            inset: false,
-        },
-        BoxShadow {
-            color: p.shadow_ink.alpha(fall),
-            offset: point(px(0.0), px(2.0)),
-            blur_radius: px(14.0),
-            spread_radius: px(0.0),
-            inset: false,
-        },
-    ];
     let key = page_key(target);
     // A page a module draws whole lies on the desk at full width, with no
     // sheet: M19's picture is itself the raised paper (the 0.1 client's
     // shell mode).
+    //
+    // An entry's page lies on the desk in the column (r1204, 「纸片一摞」):
+    // its prose is written on a raised sheet of its own and its other
+    // modules lie on slips (`v3/page.rs`), so the stage draws no sheet
+    // under it.
+    let on_desk = matches!(target, Some(Target::Entry { .. }))
+        && target.is_some_and(|t| ws.read(cx).module_page(t).is_some());
+    // GPUI clips a scrolling column at its sides too, so on the desk the
+    // column is wider than the sheet by the sheet's shadow at each side and
+    // the page keeps that much room (`v3/page.rs`).
+    let reach = if on_desk {
+        dr_ui::components::paper::SHEET_REACH
+    } else {
+        0.0
+    };
 
+    // Project Home has no prose, so no white sheet: it lies on the desk in
+    // the paper's place and draws its own slips (r1204 H, the author's
+    // 2026-12-03 「桌面分区」).
+    let desk_page = target.is_none() && {
+        let w = ws.read(cx);
+        w.book.v3().is_some() && w.v3_home.is_some()
+    };
     let content = match target {
         None => home(ws, window, cx),
         Some(target) => document(ws, target, window, cx),
@@ -543,30 +572,58 @@ fn paper(
     )
     .absolute()
     .top_0()
-    .left_0()
-    .size_full();
-    let sheet = div()
+    .bottom_0()
+    .left(px(reach))
+    .right(px(reach));
+    let column = div()
         .id(ElementId::Name(format!("paper-{key}").into()))
         .h_full()
-        .w(px(look.page_width))
+        .w(px(look.page_width + 2.0 * reach))
         .max_w(relative(1.0))
-        .overflow_hidden()
-        .bg(p.page.solid())
-        .rounded(px(surface::PAGE_RADIUS))
-        .shadow(shadow)
         .relative()
         .child(probe)
         .child(content);
+    let column = if on_desk {
+        column.overflow_y_hidden()
+    } else if desk_page {
+        column.overflow_hidden()
+    } else {
+        column
+            .overflow_hidden()
+            .bg(p.page.solid())
+            .rounded(px(surface::PAGE_RADIUS))
+            .shadow(dr_ui::components::paper::sheet_shadow(p))
+    };
     // While the sea ebbs (M24) the desk leaves its colour to it.
     let ebbing = ws.read(cx).ebbing();
+    let ground = if on_desk || desk_page { p.desk } else { p.page };
     div()
         .size_full()
         .when(!ebbing, |el| el.bg(p.desk.solid()))
         .flex()
         .justify_center()
-        .child(glass::surface(Ground::flat(p.page), sheet))
+        .child(glass::surface(Ground::flat(ground), column))
         .into_any_element()
 }
+
+/// The 「新建」 page (r1204, the author's prototype 甲): on the desk, no
+/// raised paper (that is for text alone), what the registered view draws
+/// ([`crate::pages::set_v3_create`]).
+fn create_page(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> AnyElement {
+    let desk = Theme::of(window, cx).palette.desk.solid();
+    let ebbing = ws.read(cx).ebbing();
+    let view = ws.read(cx).v3_create.clone();
+    div()
+        .id("page-new")
+        .debug_selector(|| NEW_PAGE.into())
+        .size_full()
+        .when(!ebbing, |el| el.bg(desk))
+        .children(view)
+        .into_any_element()
+}
+
+/// The 「新建」 page's debug selector (tests).
+pub const NEW_PAGE: &str = "page-new";
 
 fn home(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> AnyElement {
     if ws.read(cx).book.v3().is_some()

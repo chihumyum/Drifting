@@ -1,5 +1,5 @@
 {
-  "about": "v5-lite 快照随书搬运：验证格式5作品主页「项目模板」块、按模板动作新建、DOCX导出、单本书导出导入，增加两正文检查点、修改、格式5导回、预览/有守卫恢复、新书正文显示及原书隔离。隔离窗口放副屏，不做截图或heavy。",
+  "about": "v5-lite 快照随书搬运：验证格式5作品主页「项目模板」块、经数据层新建一章（主页已无新建一排）、DOCX导出、单本书导出导入，增加两正文检查点、修改、格式5导回、预览/有守卫恢复、新书正文显示及原书隔离。隔离窗口放副屏，不做截图或heavy。",
   "steps": [
     {
       "seed": "lite"
@@ -94,34 +94,14 @@
       }
     },
     {
-      "app": "ui.press",
-      "params": {
-        "role": "Button",
-        "label": "新建章节 · 书稿",
-        "nth": 0
-      }
-    },
-    {
-      "app": "input.type",
-      "params": {
-        "text": "G4 synthetic chapter"
-      }
-    },
-    {
-      "app": "input.key",
-      "params": {
-        "keys": "enter"
-      }
-    },
-    {
-      "app": "ui.wait",
-      "params": {
-        "until": "ready",
-        "state": {
-          "/dialog": false
-        },
-        "timeout_ms": 30000
-      }
+      "call": "entry.create",
+      "input": {
+        "book": "${books.0.id}",
+        "template": "tpl-chapter",
+        "parent": "${entries.[template=tpl-manuscript].id}",
+        "title": "G4 synthetic chapter"
+      },
+      "note": "作品主页那一排「新建……」去掉了（r1204 H，新建改由药丸行「＋」的新建页）；这里经数据层建一章，后面照旧核对。"
     },
     {
       "call": "entry.list",
