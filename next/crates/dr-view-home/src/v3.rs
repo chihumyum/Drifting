@@ -419,7 +419,7 @@ fn lives_in(book: &Book, target: &Target) -> Option<SharedString> {
         return None;
     };
     let v = book.v3()?;
-    let parent = v.entry(&id.to_string())?.parent.clone()?;
+    let parent = v.entry(id.as_ref())?.parent.clone()?;
     let title = v.entry(&parent)?.title.trim().to_owned();
     (!title.is_empty()).then(|| title.into())
 }
