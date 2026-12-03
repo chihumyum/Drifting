@@ -151,9 +151,12 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     let module_t = ws.fill.module_progress();
     anim::keep_going(ws.fill.animating(), window);
     let look = if module_t > 0.0 {
-        let widest = look
-            .page_width
-            .max(column_w - 2.0 * super::fill::MODULE_FILL_INSET);
+        // Only an entry's page fills a module, and it lies on the desk in a
+        // column wider than the page by the sheet's shadow at each side
+        // (`paper`): the widest page leaves that room too, so the column
+        // still stands the inset in from the edges and never clamps.
+        let room = super::fill::MODULE_FILL_INSET + dr_ui::components::paper::SHEET_REACH;
+        let widest = look.page_width.max(column_w - 2.0 * room);
         EditorLook {
             page_width: if module_t >= 1.0 {
                 widest
