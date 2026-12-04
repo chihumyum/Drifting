@@ -308,3 +308,33 @@ fn comment_writes_reuse_the_books_cached_matcher() {
     assert!(std::sync::Arc::ptr_eq(&before, &after));
     assert_eq!(f.body(&id)["links"], json!([link(0, 2, &lin)]));
 }
+
+/// A Latin name is linked only between word boundaries in comments and
+/// relation descriptions too (the author, 2026-12-04, r1204b A): the
+/// sample's plate note read 「Elizabeth Bennetbeth」, the alias 「Eliza」
+/// linked inside 「Elizabeth」 and shown under the entry's title.
+#[test]
+fn comments_and_descriptions_link_latin_names_only_between_word_boundaries() {
+    let f = Book::new();
+    let liz = f.entry("tpl-character", "Elizabeth Bennet");
+    f.env.call(
+        "module.set_field",
+        json!({"book":f.book,"entry":liz,"module":"mod-fields","field":"aliases","value":["Eliza"]}),
+    );
+    let darcy = f.entry("tpl-character", "Darcy");
+    let q = f.entry("tpl-character", "阿Q");
+    let text = "Darcy declines to dance with Elizabeth; Eliza laughs. 阿Q正传";
+    // Read as readers show it: each link under its entry's title, so
+    // 「Eliza」 reads 「Elizabeth Bennet」 and 「Elizabeth」 stays as written.
+    let want = json!({
+        "text": "Darcy declines to dance with Elizabeth; Elizabeth Bennet laughs. 阿Q正传",
+        "links": [link(0, 5, &darcy), link(40, 56, &liz), link(65, 67, &q)],
+    });
+    let c = f.comment(json!(text));
+    assert_eq!(f.body(&c), want);
+    let r = f.relation(json!(text));
+    assert_eq!(f.description(&r), want);
+    // Editing keeps to the rule.
+    f.edit(&c, json!("Elizabeth and Darcys"));
+    assert_eq!(f.body(&c)["links"], json!([]));
+}

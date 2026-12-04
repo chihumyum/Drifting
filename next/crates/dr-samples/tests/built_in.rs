@@ -181,8 +181,8 @@ fn pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1()
     };
 
     // The two portraits, in the 「立绘」 field, with their bytes stored. As
-    // importing 0.1 leaves a portrait: a file of the book with no name, at
-    // the top of the asset library.
+    // importing 0.1 leaves a portrait: a file of the book at the top of the
+    // asset library, named after its element (the author, 2026-12-04).
     for (name, image) in [
         ("Elizabeth Bennet", "portrait-elizabeth"),
         ("Fitzwilliam Darcy", "portrait-darcy"),
@@ -199,7 +199,7 @@ fn pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1()
             (file.width, file.height),
             (Some(bundled.width.into()), Some(bundled.height.into()))
         );
-        assert_eq!(file.name, "");
+        assert_eq!(file.name, name);
         assert_eq!(file.folder, None);
         let stored = lib.asset(&id, Variant::Source).unwrap().expect("stored");
         assert_eq!(stored.sha256, file.sha256);
@@ -317,6 +317,117 @@ fn pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1()
             "{chapter}: the signature is not a paragraph of its own"
         );
     }
+}
+
+/// A letter or digit that is not Chinese: where a link must not cut in.
+fn latin(c: Option<char>) -> bool {
+    c.is_some_and(|c| c.is_alphanumeric() && !('\u{4E00}'..='\u{9FFF}').contains(&c))
+}
+
+/// Whether a link on `range` of `text` starts or ends inside a Latin word.
+fn cuts_a_word(text: &str, range: std::ops::Range<usize>) -> bool {
+    let chars: Vec<char> = text.chars().collect();
+    let at = |i: Option<usize>| i.and_then(|i| chars.get(i).copied());
+    (latin(at(Some(range.start))) && latin(at(range.start.checked_sub(1))))
+        || (latin(at(range.end.checked_sub(1))) && latin(at(Some(range.end))))
+}
+
+/// The links of both samples stop at Latin word boundaries (the author,
+/// 2026-12-04, r1204b A): in the prose, the notes and the relation
+/// descriptions. Before, 「Eliza」 (an alias of Elizabeth Bennet) was linked
+/// inside 「Elizabeth」 in three notes, which read 「Elizabeth Bennetbeth」.
+#[test]
+fn sample_links_stop_at_latin_word_boundaries() {
+    use dr_doc::peer::random_device_peer;
+    use dr_model::id::BookId;
+
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    let Outcome::Created { books } = ensure_built_in(&ws) else {
+        panic!("a new library gets the samples");
+    };
+    let lib = ws.library();
+    let load = |doc: &str| {
+        lib.load_copy(doc)
+            .unwrap()
+            .export(loro::ExportMode::Snapshot)
+            .unwrap()
+    };
+    let mut cut = Vec::new();
+    let mut prose_links = 0;
+    let mut text_links = 0;
+    for book in &books {
+        let book_id = BookId::parse(book).unwrap();
+        let doc = dr_doc::v3::BookDocV3::load(
+            book_id.clone(),
+            random_device_peer(),
+            &[load(&dr_model::DocId::Book(book_id).to_string())],
+        )
+        .unwrap();
+        let v = doc.view();
+        let texts = v
+            .comments()
+            .iter()
+            .map(|c| v.comment_body_raw(&c.id).unwrap())
+            .chain(v.relation_types_raw().into_iter().map(|r| r.description))
+            .collect::<Vec<_>>();
+        for t in &texts {
+            text_links += t.links.len();
+            for l in t.links.iter().filter(|l| cuts_a_word(&t.text, l.range())) {
+                cut.push(format!("{:?} at {:?}", t.text, l.range()));
+            }
+        }
+        for info in lib.docs(Some(book), None).unwrap() {
+            let id = dr_model::DocId::parse(&info.doc_id).unwrap();
+            if !matches!(id, dr_model::DocId::Body(_)) {
+                continue;
+            }
+            let prose =
+                dr_doc::prose::ProseDoc::load(id, random_device_peer(), &[load(&info.doc_id)])
+                    .unwrap();
+            for p in prose.view().paragraphs() {
+                let text = para_text(&p);
+                for run in dr_workspace::autolink::link_runs(&p) {
+                    prose_links += 1;
+                    if cuts_a_word(&text, run.range.clone()) {
+                        cut.push(format!("{} {:?} at {:?}", info.doc_id, text, run.range));
+                    }
+                }
+            }
+        }
+    }
+    assert!(prose_links > 1000, "the prose is linked ({prose_links})");
+    assert!(text_links > 0, "the notes are linked");
+    assert_eq!(cut, Vec::<String>::new(), "links cutting into a word");
+
+    // The plate note that read 「Elizabeth Bennetbeth」: its other names are
+    // still linked, 「Elizabeth」 is not (no name of the book is that word).
+    let book_id = BookId::parse(&books[0]).unwrap();
+    let doc = dr_doc::v3::BookDocV3::load(
+        book_id.clone(),
+        random_device_peer(),
+        &[load(&dr_model::DocId::Book(book_id).to_string())],
+    )
+    .unwrap();
+    let v = doc.view();
+    let note = v
+        .comments()
+        .iter()
+        .map(|c| v.comment_body_raw(&c.id).unwrap())
+        .find(|t| t.text.starts_with("Hugh Thomson, 1894. Chapter III"))
+        .expect("the note of “She is tolerable”");
+    let linked: Vec<String> = note
+        .links
+        .iter()
+        .map(|l| {
+            note.text
+                .chars()
+                .skip(l.start)
+                .take(l.end - l.start)
+                .collect()
+        })
+        .collect();
+    assert_eq!(linked, ["Chapter III", "Darcy", "Meryton"]);
 }
 
 #[test]

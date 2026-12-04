@@ -258,3 +258,46 @@ fn the_plan_leaves_a_name_someone_else_links_exactly() {
     );
     assert!(plan("安娜", &[], &names, 0..1).is_empty());
 }
+
+/// A Latin name is linked only between word boundaries (the author,
+/// 2026-12-04, r1204b A): 「Eliza」 is not linked inside 「Elizabeth」 in an
+/// Agent's text; 「阿Q」 before 「正传」 still is.
+#[test]
+fn an_agents_latin_names_are_linked_only_between_word_boundaries() {
+    let e = env();
+    let b = e.book();
+    let liz = element(&e, &b, "Elizabeth Bennet");
+    e.call(
+        "module.set_field",
+        json!({"book": b, "entry": liz, "module": "mod-fields", "field": "aliases", "value": ["Eliza"]}),
+    );
+    let q = element(&e, &b, "阿Q");
+    let doc = chapter(
+        &e,
+        &b,
+        "一",
+        "Elizabeth smiled; Eliza's sister did not. Elizabeth Bennet left. 阿Q正传。",
+    );
+    assert_eq!(
+        links(&e, &doc),
+        [
+            ("Eliza".to_string(), liz.clone()),
+            ("Elizabeth Bennet".to_string(), liz.clone()),
+            ("阿Q".to_string(), q),
+        ]
+    );
+    // An Agent writing 「Eliza」 right before the author's 「beth」.
+    let doc2 = e.out(
+        "entry.create", json!({"book": b, "parent": common::acceptance::novel_root(e.ws(), &b, "tpl-manuscript"), "template": "tpl-chapter", "title": "二", "bodies": {"mod-prose": "Xbeth came."}}),
+    )["id"]
+        .as_str()
+        .map(|id| format!("body:{id}/mod-prose"))
+        .unwrap();
+    let out = by_agent(
+        &e,
+        "prose.replace",
+        json!({"doc": doc2, "find": "X", "replace": "Eliza"}),
+    );
+    assert_eq!(out["linked"], 0);
+    assert!(links(&e, &doc2).is_empty());
+}
