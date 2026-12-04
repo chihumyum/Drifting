@@ -2312,7 +2312,7 @@
       "closedBody": "Agent befindet sich in der rechten Seitenleiste und kann das ganze Projekt lesen, durchsuchen und bearbeiten. Hier öffnen."
     },
     "create": {
-      "body": "Was dieses Projekt neu anlegen kann, wie seine Projektvorlage es vorsieht."
+      "body": "„+“ öffnet die Seite „Neu“: zuerst einen Eintrag anlegen, dann unter seinem Titel eine Vorlage auswählen."
     },
     "home": {
       "body": "Das Tor bringt dich auf diese Seite zurück; links davon liegen alle Projekte, das Windspiel rechts enthält Benachrichtigungen."

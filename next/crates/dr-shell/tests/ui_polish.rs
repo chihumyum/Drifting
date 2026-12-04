@@ -391,6 +391,79 @@ fn the_buttons_by_the_traffic_lights_are_clear_glass(cx: &mut TestAppContext) {
     });
 }
 
+/// 2026-12-04, the author (r1204b): the upright pill on a split's seam
+/// (swap, unsplit) is clear glass as the buttons by the traffic lights: a
+/// resting line and no paper fill of its own, and the seam's line does not
+/// run through it while it shows. It had the paper's fill.
+#[gpui::test]
+fn the_split_seams_pill_is_clear_glass(cx: &mut TestAppContext) {
+    use dr_shell::{
+        nav::{Open, Side, Target},
+        workspace::{SPLIT_SEAM, SPLIT_SEAM_CONTROLS},
+    };
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.simulate_resize(gpui::size(gpui::px(1600.0), gpui::px(900.0)));
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let targets: Vec<Target> = view.read_with(cx, |ws, _| {
+        ws.book.v3().unwrap().manuscript[..2]
+            .iter()
+            .map(|m| Target::Entry {
+                id: m.entry.parse().unwrap(),
+                module: Some("mod-prose".parse().unwrap()),
+            })
+            .collect()
+    });
+    view.update(cx, |ws, cx| {
+        ws.open(targets[0].clone(), Open::KEEP, cx);
+        ws.open(targets[1].clone(), Open::KEEP, cx);
+        ws.nav.activate(0);
+        assert!(
+            ws.nav.split_with(1, Side::Right),
+            "the two pages side by side"
+        );
+        cx.notify();
+    });
+    pump(cx);
+    let seam = cx.debug_bounds(SPLIT_SEAM).expect("the seam");
+    cx.simulate_mouse_move(seam.center(), None, gpui::Modifiers::none());
+    pump(cx);
+    let pill = cx
+        .debug_bounds(SPLIT_SEAM_CONTROLS)
+        .expect("the pill under the hand");
+    cx.update(|window, cx| {
+        let p = dr_ui::Theme::of(window, cx).palette;
+        let (filled, line) = painted_over(window, pill, p.page.solid().into());
+        assert!(!filled, "no paper fill of its own over the seam");
+        assert!(line, "a resting line");
+        // Inside the pill (clear of its top and bottom edges, where the
+        // line above and below it ends), no stretch of the seam's line.
+        let scale = window.scale_factor();
+        let pill = pill.scale(scale);
+        let inside = gpui::Bounds {
+            origin: gpui::point(
+                pill.origin.x,
+                gpui::ScaledPixels(pill.origin.y.0 + 2.0 * scale),
+            ),
+            size: gpui::size(
+                pill.size.width,
+                gpui::ScaledPixels(pill.size.height.0 - 4.0 * scale),
+            ),
+        };
+        let hairline: gpui::Background = p.local_hairline().into();
+        let through: Vec<_> = window
+            .painted_quads()
+            .into_iter()
+            .filter(|q| q.background == hairline && q.bounds.intersects(&inside))
+            .map(|q| q.bounds)
+            .collect();
+        assert!(
+            through.is_empty(),
+            "the seam's line stops at the pill: {through:?}"
+        );
+    });
+}
+
 /// A level display that says which kind it is, where it was drawn.
 struct KindPart(&'static str);
 impl Render for KindPart {

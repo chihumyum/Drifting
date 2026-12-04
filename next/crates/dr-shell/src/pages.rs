@@ -307,6 +307,10 @@ pub struct FirstRunPage {
 pub type FirstRunDone = InWindow;
 type MakeFirstRun = Rc<dyn Fn(FirstRunDone, &mut Window, &mut App) -> FirstRunPage>;
 
+/// Whether the tour in a window is on a step that points at an id
+/// ([`Guide::points_at`]).
+pub type PointsAt = Rc<dyn Fn(&'static str, &Window, &App) -> bool>;
+
 /// The workspace tour (M24).
 #[derive(Clone)]
 pub struct Guide {
@@ -322,6 +326,10 @@ pub struct Guide {
     /// Whether this device has already seen at least one guide (used to disable
     /// 「重新显示」 when nothing has been dismissed yet).
     pub has_seen: Rc<dyn Fn(&App) -> bool>,
+    /// Whether the tour in this window is on a step that points at `id`
+    /// ([`anchors`]): a control drawn only on demand is drawn while it is
+    /// (the pill row's 「＋」, which shows only while the dock is open).
+    pub points_at: PointsAt,
 }
 
 /// The ids of the controls the workspace tour points at (`dr-view-sea`'s
@@ -335,8 +343,9 @@ pub mod anchors {
     /// The left moon pair: the crescent opens the column, the full moon
     /// fills the middle with it.
     pub const LEFT_MOONS: &str = "left-moons";
-    /// Project Home's 新建 row (dr-view-home marks it).
-    pub const HOME_CREATE: &str = "home-create";
+    /// The pill row's 「＋」, which opens the 「新建」 page (it pointed at
+    /// Project Home's row of 「新建……」 until that went, r1204).
+    pub const DOCK_CREATE: &str = "dock-create";
     /// The timeline's toggle at the paper's bottom right (the bamboo).
     pub const TIMELINE_TOGGLE: &str = "timeline-toggle";
     /// The Agent's tab in the right sidebar.
@@ -927,6 +936,14 @@ pub fn set_guide(cx: &mut App, guide: Guide) {
 
 pub(crate) fn guide(cx: &App) -> Option<Guide> {
     cx.try_global::<Pages>()?.guide.clone()
+}
+
+/// Whether the tour in `window` is on a step that points at `id`
+/// ([`Guide::points_at`]); never without a tour.
+pub fn tour_points_at(id: &'static str, window: &Window, cx: &App) -> bool {
+    cx.try_global::<Pages>()
+        .and_then(|p| p.guide.as_ref())
+        .is_some_and(|guide| (guide.points_at)(id, window, cx))
 }
 
 /// `el` marked for the tour as `id` ([`anchors`]); itself without a tour.

@@ -118,7 +118,8 @@ fn pick(
 }
 
 /// The first time a book opens on this device: the left column's Tabs,
-/// its moons (open and fill), making things, the bottom panel, the Agent and
+/// its moons (open and fill), making things (the pill row's 「＋」), the
+/// bottom panel, the Agent and
 /// the way back to Project Home (UP, kernel-v5 §15 item 50: six steps,
 /// the prototype's cards). Each step points at the control itself; a
 /// closed column's step points at its crescent until it opens.
@@ -145,8 +146,10 @@ pub static WORKSPACE_TOUR: [Step; 6] = [
         shortcuts: &[],
     },
     Step {
+        // The pill row's 「＋」, which opens the 「新建」 page (2026-12-04;
+        // Project Home's row of 「新建……」 until r1204 took it away).
         id: "create",
-        targets: &[ids::HOME_CREATE],
+        targets: &[ids::DOCK_CREATE],
         pick: Pick::First,
         title: w::create::TITLE,
         body: t::create::BODY,

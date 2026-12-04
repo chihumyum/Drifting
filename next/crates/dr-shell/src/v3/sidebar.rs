@@ -1145,8 +1145,10 @@ impl Sidebar {
                     .items_center()
                     .overflow_x_scroll()
                     .child(
+                        // Pushed over as the right column's Tabs are
+                        // (2026-12-04), not on the 520 ms spring.
                         Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
-                            .font(Role::Structure)
+                            .panel_tabs()
                             .faint(faint)
                             .keyboard(on_row.then_some(selected))
                             .on_change(move |index, window, cx| {

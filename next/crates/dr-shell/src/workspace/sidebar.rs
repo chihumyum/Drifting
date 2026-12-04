@@ -3,8 +3,9 @@
 //!
 //! - Left: 章节 / 要素 / 构想; right: 审阅 / 关系 / 素材库 / 统计 / 帮手.
 //! - Opening and closing is the structural motion (420 ms); switching a
-//!   half's tab pushes its panel like a block of ice (265 ms), and the glass
-//!   block under the tab rides the same push.
+//!   half's tab changes its panel in place (2026-12-03), and only the glass
+//!   block under the tab moves, pushed over like a block of ice (265 ms),
+//!   the left column's Tabs alike (`Segmented::panel_tabs`, 2026-12-04).
 //! - A half's minimum width is its tab row's; two halves fit when the
 //!   sidebar is twice that plus the hairline between them.
 //! - The left panels and the material library list the book from F3's
@@ -34,7 +35,7 @@ use dr_ui::{
     glass::{self, Ground},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Rgb, menu as m, motion, radius},
+    tokens::{Rgb, menu as m, radius},
 };
 use dr_workspace::dto::GroupInfo;
 use gpui::{
@@ -497,9 +498,8 @@ fn page_panes(
     let entity = cx.entity();
     let change = slugs.clone();
     let tabs = Segmented::new("right-page-tabs", labels, selected)
-        .motion(motion::PUSH)
+        .panel_tabs()
         .report_selected()
-        .font(Role::Structure)
         .text_size(theme.scale.label)
         .on_change(move |i, _, cx| {
             if let Some(slug) = change.get(i) {
@@ -916,13 +916,13 @@ where
     let order = T::ORDER;
     let entity = cx.entity();
     // Panel Tabs: the glass block glides to the chosen word on the push's
-    // curve; the panel under it changes in place (the author, 2026-12-03:
-    // 「只保留Tab的玻璃块移动效果」). The only half's chosen word closes the
-    // column ([`RightTab::click`]).
+    // curve, as the left column's does (`Segmented::panel_tabs`); the panel
+    // under it changes in place (the author, 2026-12-03: 「只保留Tab的玻璃块
+    // 移动效果」). The only half's chosen word closes the column
+    // ([`RightTab::click`]).
     let tabs = Segmented::new(ElementId::Name(id("tabs")), labels, selected)
-        .motion(motion::PUSH)
+        .panel_tabs()
         .report_selected()
-        .font(Role::Structure)
         .text_size(theme.scale.label)
         .on_change(move |i, window, cx| {
             let tab = order[i];

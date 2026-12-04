@@ -348,12 +348,22 @@ impl Segmented {
         self
     }
 
-    /// The block travels on `motion` instead of the weighted spring: a
-    /// sidebar's Panel Tabs ride the panel's push (`motion::PUSH`, 265ms) and
-    /// land with it. Reduced motion still lands at once.
+    /// The block travels on `motion` instead of the weighted spring (a
+    /// column's Panel Tabs: [`Self::panel_tabs`]). Reduced motion still lands
+    /// at once.
     pub fn motion(mut self, motion: Motion) -> Self {
         self.glide = Some(motion);
         self
+    }
+
+    /// A side column's Panel Tabs, the left column's and the right's alike:
+    /// the block is pushed to the chosen word on the push's curve
+    /// (`motion::PUSH`, 265ms, slow to start, no spring back), and the words
+    /// are in the structure face. The left column's block went on the
+    /// weighted spring, twice as long and springing back, until the author
+    /// had both columns slide alike (2026-12-04).
+    pub fn panel_tabs(self) -> Self {
+        self.motion(motion::PUSH).font(Role::Structure)
     }
 
     /// A click on the chosen word calls `on_change` too, with its own
@@ -1264,6 +1274,17 @@ mod tests {
             assert!(t >= last, "{ms}ms went back");
             last = t;
         }
+    }
+
+    /// Both columns' Panel Tabs go on the push (2026-12-04): one switch for
+    /// either column, never the spring a choice of a mode goes on.
+    #[test]
+    fn panel_tabs_are_on_the_push_in_the_structure_face() {
+        let tabs = Segmented::new("tabs", ["a", "b"], 0).panel_tabs();
+        assert_eq!(tabs.glide, Some(motion::PUSH));
+        assert_eq!(tabs.font, Role::Structure);
+        let choice = Segmented::new("choice", ["a", "b"], 0);
+        assert_eq!(choice.glide, None, "a choice of a mode stays on the spring");
     }
 
     #[test]

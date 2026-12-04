@@ -953,7 +953,7 @@
       "closedBody": "Agent se trouve dans la barre latérale droite et peut lire, rechercher et modifier tout le projet. Ouvrez-le ici."
     },
     "create": {
-      "body": "Ce que ce projet peut créer, tel que son modèle de projet le prévoit."
+      "body": "« + » ouvre la page « Nouveau » : créez d’abord une entrée, puis choisissez un modèle sous son titre."
     },
     "home": {
       "body": "La porte vous ramène à cette page ; à sa gauche, tous les projets, et le carillon à sa droite rassemble les notifications."

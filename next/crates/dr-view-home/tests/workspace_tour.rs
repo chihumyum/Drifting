@@ -7,7 +7,7 @@ use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace,
     nav::{Open, Target},
     settings::registry,
-    workspace::FillPlace,
+    workspace::{DOCK_NEW, FillPlace},
 };
 use dr_view_sea::tour::{self, TourState};
 use dr_workspace::{Workspace as Library, WorkspaceOptions};
@@ -211,9 +211,10 @@ fn opening_sidebars_keeps_the_step_through_the_real_reveal_motion(cx: &mut TestA
         assert!(current(cx).unwrap().fallback);
 
         if id == "tabs" {
-            // No 新建 step: Home has no row of 「新建……」 any more (r1204 H)
-            // and the tour skips a step without a target.
-            for next in ["moons", "timeline", "agent"] {
+            // The 新建 step points at the pill row's 「＋」 (2026-12-04): it
+            // is not passed over any more, as it was once Home lost its row
+            // of 「新建……」 (r1204 H).
+            for next in ["moons", "create", "timeline", "agent"] {
                 click(cx, "tour-next");
                 step(cx, next);
             }
@@ -266,15 +267,39 @@ fn six_steps_follow_real_controls_fallbacks_and_keyboard_focus(cx: &mut TestAppC
     step(cx, "tabs");
     click(cx, "tour-next");
     step(cx, "moons");
-    // Home has no row of 「新建……」 buttons any more (r1204 H), and nothing
-    // else in this tree is the 新建 step's target: Next walks past it.
+    // Home has no row of 「新建……」 buttons any more (r1204 H): the 新建
+    // step points at the pill row's 「＋」, which opens the 「新建」 page
+    // (2026-12-04). The dock shows it only while it is open, so it is held
+    // open for this step; Next no longer walks past it.
     assert!(cx.debug_bounds("v3-home-create-row").is_none());
+    assert!(
+        !ws.read_with(cx, |ws, _| ws.dock_locked),
+        "an unlocked dock"
+    );
+    click(cx, "tour-next");
+    let create = step(cx, "create");
+    assert!(!create.fallback);
+    assert_eq!(
+        create.target,
+        cx.debug_bounds(DOCK_NEW).unwrap(),
+        "the 「＋」"
+    );
     click(cx, "tour-next");
     let timeline = step(cx, "timeline");
     assert_eq!(
         timeline.target,
         cx.debug_bounds("corner-timeline-home").unwrap()
     );
+    assert!(
+        cx.debug_bounds(DOCK_NEW).is_none(),
+        "the dock is at rest again past the 新建 step"
+    );
+    // Back lands on it again rather than passing over it.
+    click(cx, "tour-back");
+    let back = step(cx, "create");
+    assert_eq!(back.target, cx.debug_bounds(DOCK_NEW).unwrap());
+    click(cx, "tour-next");
+    step(cx, "timeline");
     click(cx, "tour-next");
     let agent = step(cx, "agent");
     if !agent.fallback {
@@ -385,6 +410,15 @@ fn seen_survives_books_and_settings_restart_and_reset_reopens_the_same_book(
     ws2.update_in(vcx2, |ws, window, cx| assert!(ws.show_shelf(window, cx)));
     ws2.update_in(vcx2, |ws, window, cx| ws.open_book(&b, window, cx));
     step(vcx2, "tabs");
+    // Shown again, it still comes to the 新建 step at the pill row's 「＋」.
+    for next in ["moons", "create"] {
+        click(vcx2, "tour-next");
+        step(vcx2, next);
+    }
+    assert_eq!(
+        current(vcx2).unwrap().target,
+        vcx2.debug_bounds(DOCK_NEW).unwrap()
+    );
     vcx2.simulate_keystrokes("escape");
     frames(vcx2);
     assert!(vcx2.update(|_, cx| tour::is_seen(cx)));

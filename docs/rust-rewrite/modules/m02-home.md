@@ -13,7 +13,7 @@
   - **作品设定**：左边 72 宽的字段名（等宽 13），右边内容（结构字 15/24），行尾照旧有删除的 ×（原型没画，功能保留）；下面一行两个框加「添加字段」文字按钮。
   - **项目模板**：块里各行照旧（来源、成书、两个目标、结构、写给 Agent），只是头那一行挪到纸片上面。
 - **窗口变窄时**（原型没画，按最保守的做）：主页比版心窄时（窗口窄、两边栏占了地方）两边各留 16；能放纸片的宽度不到 660 时（窄窗口，或设置里版心调窄）两列叠成一列，次序是继续写、建议卡、全书、作品设定、项目模板。主页每一帧记下自己的宽度（`Home` 的 `width`，一个探针 canvas），跨过这两条线时马上重画一次。
-- **新建那一排去掉了**：`v3::{CreateAction, actions, action_label, create}`、`Home::ask_create`、`CreateDialog` 都删了；新建改由药丸行「＋」开的新建页（N 路）。导览的「新建」一步原来指着这一排（`pages::anchors::HOME_CREATE`），现在主页上没有它的目标，按导览的规矩跳过这一步，等新建页把锚点标上。`scenarios/book-v3.json`、`book-history-v3.json` 里按「新建章节 · 书稿」那几步换成经数据层 `entry.create` 建同一章，后面的核对不变。
+- **新建那一排去掉了**：`v3::{CreateAction, actions, action_label, create}`、`Home::ask_create`、`CreateDialog` 都删了；新建改由药丸行「＋」开的新建页（N 路）。导览的「新建」一步原来指着这一排（`pages::anchors::HOME_CREATE`）；2026-12-04 作者定（r1204b L 路）改指药丸行的「＋」（外壳标的 `anchors::DOCK_CREATE`，这一步出来时药丸行撑开），`HOME_CREATE` 删了，主页不再标导览的锚点。`scenarios/book-v3.json`、`book-history-v3.json` 里按「新建章节 · 书稿」那几步换成经数据层 `entry.create` 建同一章，后面的核对不变。
 - **文字**：「今日」用 0.1 的 `workspaceWordTally.today`（加进 `keys.txt`），「连续」「天」借书架热力图的 `projectPicker.heat.streak`、`daysUnit`，「字」是 `common.words`；没有新写的键。
 - **测试**：`tests/desk.rs`（头上什么都没有、三个大数字一排的次序和间距、进度在字数下面、没有新建一排；两列的次序、宽度和间距、项目模板两列宽在最下面；版心调到 600 叠成一列；600 宽的窗口两边留 16、一列）；`tests/home_agent_cards.rs`、`tests/ui_polish.rs`、`tests/workspace_tour.rs` 照新样子改（见 r1204 H 的交回报告）；`tests/v3.rs` 删了新建一排的三条测试。
 
