@@ -1127,7 +1127,7 @@ fn a_lane_lists_what_is_hung_on_it_along_its_scale() {
     let tv = &v.timeline_views[0];
     assert!(!tv.lanes.is_empty());
     for lane in &tv.lanes {
-        let order = v.lane_entries(tv, &lane.entry);
+        let order = v.lane_entries(tv, lane);
         let at: Vec<Option<f64>> = order
             .iter()
             .map(|e| tv.placements.iter().find(|p| p.entry == *e).map(|p| p.at))
@@ -1138,7 +1138,7 @@ fn a_lane_lists_what_is_hung_on_it_along_its_scale() {
         let first_unplaced = at.iter().position(Option::is_none).unwrap_or(at.len());
         assert!(at[first_unplaced..].iter().all(Option::is_none));
         // What is hung on it, each once; what only lives under it is not.
-        let level = &v.levels[&lane.entry];
+        let level = &v.levels[lane];
         let mut expect: Vec<&String> = level.members.iter().collect();
         expect.sort();
         expect.dedup();

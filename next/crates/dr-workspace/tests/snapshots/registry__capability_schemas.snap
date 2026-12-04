@@ -4642,7 +4642,7 @@ expression: json
         },
         "host": {
           "default": null,
-          "description": "Membership host (`挂到`): a live entry with `accept == true`.\nMutually exclusive with `parent`.",
+          "description": "Membership host (`挂到`): a live entry with `accept == true`, or a lane\nof a live view (an entry living in the level the view binds), whose\n`accept` this turns on. Mutually exclusive with `parent`.",
           "type": [
             "string",
             "null"
@@ -5143,7 +5143,7 @@ expression: json
       "title": "Entry",
       "type": "object"
     },
-    "summary": "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root)."
+    "summary": "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root). A `host` that is a lane of a live view and takes nothing from elsewhere yet has its 「收别处的条目」 turned on."
   },
   {
     "access": "read",
@@ -6337,7 +6337,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale."
+    "summary": "Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale. The entries living in the level a view binds are its lanes, in this order: moving one in makes it a lane there, and what is hung on it goes to the end of that view's scale; moving one out of the last level a view binds saves the scale order of what is hung on it back to the memberships' manual order."
   },
   {
     "access": "write",
@@ -10502,6 +10502,13 @@ expression: json
     "concurrency": "book",
     "input": {
       "properties": {
+        "accept": {
+          "description": "Lanes whose own 「收别处的条目」 the same write turned on (hanging the\nfirst card on a lane, 2026-12-04): only that override, each alone.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
         "at": {
           "type": "string"
         },
@@ -14765,32 +14772,8 @@ expression: json
           ],
           "type": "object"
         },
-        "TimelineLane": {
-          "properties": {
-            "act_track": {
-              "default": null,
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "entry": {
-              "type": "string"
-            },
-            "pos": {
-              "default": null,
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "entry"
-          ],
-          "type": "object"
-        },
         "TimelinePin": {
+          "description": "A scale pin (标尺钉): one point of the scale at `at`, or with a `span` a\nstretch of it from `at` (an act, say).",
           "properties": {
             "at": {
               "format": "double",
@@ -14816,6 +14799,14 @@ expression: json
             },
             "label": {
               "type": "string"
+            },
+            "span": {
+              "description": "The stretch's length on the scale; omitted, the pin marks one point.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -14864,10 +14855,19 @@ expression: json
             },
             "lanes": {
               "default": [],
+              "description": "Read only, ignored when written: the view's lanes, the entries living\nin `level`, in the left column's order.",
               "items": {
-                "$ref": "#/$defs/TimelineLane"
+                "type": "string"
               },
               "type": "array"
+            },
+            "level": {
+              "default": null,
+              "description": "The level the view binds (「泳道来自」): a live entry with its level\nswitch on. Its lanes are the entries living there.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "name": {
               "type": "string"
@@ -18625,109 +18625,6 @@ expression: json
     "book_version": 5,
     "concurrency": "book",
     "input": {
-      "$defs": {
-        "Place": {
-          "description": "Where to put something in an ordered list.",
-          "oneOf": [
-            {
-              "const": "first",
-              "description": "At the start.",
-              "type": "string"
-            },
-            {
-              "const": "last",
-              "description": "At the end.",
-              "type": "string"
-            },
-            {
-              "additionalProperties": false,
-              "description": "Right after the item with this id.",
-              "properties": {
-                "after": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "Right before the item with this id.",
-              "properties": {
-                "before": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "before"
-              ],
-              "type": "object"
-            }
-          ]
-        }
-      },
-      "properties": {
-        "act_track": {
-          "default": null,
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "book": {
-          "type": "string"
-        },
-        "lane": {
-          "type": "string"
-        },
-        "place": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Place"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null,
-          "description": "Omit to append after all stored lanes, including hidden lanes."
-        },
-        "view": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "book",
-        "view",
-        "lane"
-      ],
-      "title": "LaneAddIn",
-      "type": "object"
-    },
-    "kind": "command",
-    "name": "timeline_view.add_lane",
-    "output": {
-      "description": "The entity a command changed.",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "title": "Done",
-      "type": "object"
-    },
-    "summary": "Add one live lane to a view without replacing existing lane records or changing memberships. A lane is an entry that takes entries from elsewhere (「收别处的条目」 on); an entry with only its level switch on is refused. The lane holds what is hung on it, not what lives under it."
-  },
-  {
-    "access": "write",
-    "book_version": 5,
-    "concurrency": "book",
-    "input": {
       "description": "One entity of a book.",
       "properties": {
         "book": {
@@ -18782,34 +18679,8 @@ expression: json
     "name": "timeline_view.list",
     "output": {
       "$defs": {
-        "TimelineLane": {
-          "properties": {
-            "act_track": {
-              "default": null,
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "entry": {
-              "type": "string"
-            },
-            "pos": {
-              "default": null,
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "entry",
-            "pos",
-            "act_track"
-          ],
-          "type": "object"
-        },
         "TimelinePin": {
+          "description": "A scale pin (标尺钉): one point of the scale at `at`, or with a `span` a\nstretch of it from `at` (an act, say).",
           "properties": {
             "at": {
               "format": "double",
@@ -18835,6 +18706,14 @@ expression: json
             },
             "label": {
               "type": "string"
+            },
+            "span": {
+              "description": "The stretch's length on the scale; omitted, the pin marks one point.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -18886,10 +18765,19 @@ expression: json
             },
             "lanes": {
               "default": [],
+              "description": "Read only, ignored when written: the view's lanes, the entries living\nin `level`, in the left column's order.",
               "items": {
-                "$ref": "#/$defs/TimelineLane"
+                "type": "string"
               },
               "type": "array"
+            },
+            "level": {
+              "default": null,
+              "description": "The level the view binds (「泳道来自」): a live entry with its level\nswitch on. Its lanes are the entries living there.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "name": {
               "type": "string"
@@ -18920,6 +18808,7 @@ expression: json
             "id",
             "name",
             "pos",
+            "level",
             "lanes",
             "placements",
             "pins",
@@ -18934,96 +18823,7 @@ expression: json
       "title": "Array_of_TimelineView",
       "type": "array"
     },
-    "summary": "List timeline views with their effective lanes, placements and time pins."
-  },
-  {
-    "access": "write",
-    "book_version": 5,
-    "concurrency": "book",
-    "input": {
-      "$defs": {
-        "Place": {
-          "description": "Where to put something in an ordered list.",
-          "oneOf": [
-            {
-              "const": "first",
-              "description": "At the start.",
-              "type": "string"
-            },
-            {
-              "const": "last",
-              "description": "At the end.",
-              "type": "string"
-            },
-            {
-              "additionalProperties": false,
-              "description": "Right after the item with this id.",
-              "properties": {
-                "after": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "after"
-              ],
-              "type": "object"
-            },
-            {
-              "additionalProperties": false,
-              "description": "Right before the item with this id.",
-              "properties": {
-                "before": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "before"
-              ],
-              "type": "object"
-            }
-          ]
-        }
-      },
-      "properties": {
-        "book": {
-          "type": "string"
-        },
-        "lane": {
-          "type": "string"
-        },
-        "place": {
-          "$ref": "#/$defs/Place",
-          "description": "Only this lane's position changes. Neighbours may be hidden lanes."
-        },
-        "view": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "book",
-        "view",
-        "lane",
-        "place"
-      ],
-      "title": "LaneMoveIn",
-      "type": "object"
-    },
-    "kind": "command",
-    "name": "timeline_view.move_lane",
-    "output": {
-      "description": "The entity a command changed.",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "title": "Done",
-      "type": "object"
-    },
-    "summary": "Change only one stored lane's order in a view, preserving hidden data and other lane positions."
+    "summary": "List timeline views with the level each binds, its lanes (the entries living in that level, in the left column's order), placements and scale pins."
   },
   {
     "access": "write",
@@ -19085,7 +18885,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Place or move an entry in a timeline, optionally joining a lane in the same commit."
+    "summary": "Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it."
   },
   {
     "access": "write",
@@ -19093,32 +18893,8 @@ expression: json
     "concurrency": "book",
     "input": {
       "$defs": {
-        "TimelineLane": {
-          "properties": {
-            "act_track": {
-              "default": null,
-              "type": [
-                "boolean",
-                "null"
-              ]
-            },
-            "entry": {
-              "type": "string"
-            },
-            "pos": {
-              "default": null,
-              "type": [
-                "string",
-                "null"
-              ]
-            }
-          },
-          "required": [
-            "entry"
-          ],
-          "type": "object"
-        },
         "TimelinePin": {
+          "description": "A scale pin (标尺钉): one point of the scale at `at`, or with a `span` a\nstretch of it from `at` (an act, say).",
           "properties": {
             "at": {
               "format": "double",
@@ -19144,6 +18920,14 @@ expression: json
             },
             "label": {
               "type": "string"
+            },
+            "span": {
+              "description": "The stretch's length on the scale; omitted, the pin marks one point.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -19192,10 +18976,19 @@ expression: json
             },
             "lanes": {
               "default": [],
+              "description": "Read only, ignored when written: the view's lanes, the entries living\nin `level`, in the left column's order.",
               "items": {
-                "$ref": "#/$defs/TimelineLane"
+                "type": "string"
               },
               "type": "array"
+            },
+            "level": {
+              "default": null,
+              "description": "The level the view binds (「泳道来自」): a live entry with its level\nswitch on. Its lanes are the entries living there.",
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "name": {
               "type": "string"
@@ -19259,7 +19052,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Create or edit a timeline view, including its independent lane order."
+    "summary": "Create or edit a timeline view: its name, the level it binds (its lanes are the entries living in that level, in the left column's order; `lanes` is read only), placements and scale pins."
   },
   {
     "access": "write",
@@ -19268,6 +19061,7 @@ expression: json
     "input": {
       "$defs": {
         "TimelinePin": {
+          "description": "A scale pin (标尺钉): one point of the scale at `at`, or with a `span` a\nstretch of it from `at` (an act, say).",
           "properties": {
             "at": {
               "format": "double",
@@ -19293,6 +19087,14 @@ expression: json
             },
             "label": {
               "type": "string"
+            },
+            "span": {
+              "description": "The stretch's length on the scale; omitted, the pin marks one point.",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
             }
           },
           "required": [
@@ -19337,7 +19139,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Add or edit a time pin, optionally bound to any live entry."
+    "summary": "Add or edit a scale pin (标尺钉), optionally bound to any live entry. With a `span` it marks a stretch of the scale from `at` (an act, say) instead of one point."
   },
   {
     "access": "write",
@@ -19393,47 +19195,6 @@ expression: json
         "book": {
           "type": "string"
         },
-        "lane": {
-          "type": "string"
-        },
-        "view": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "book",
-        "view",
-        "lane"
-      ],
-      "title": "LaneIn",
-      "type": "object"
-    },
-    "kind": "command",
-    "name": "timeline_view.remove_lane",
-    "output": {
-      "description": "The entity a command changed.",
-      "properties": {
-        "id": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "id"
-      ],
-      "title": "Done",
-      "type": "object"
-    },
-    "summary": "Remove one view lane and newly orphaned visible positions, saving the scale order of what is hung on it back to the memberships' manual order when leaving its last live view."
-  },
-  {
-    "access": "write",
-    "book_version": 5,
-    "concurrency": "book",
-    "input": {
-      "properties": {
-        "book": {
-          "type": "string"
-        },
         "pin": {
           "type": "string"
         },
@@ -19464,7 +19225,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Remove a time pin from a timeline view."
+    "summary": "Remove a scale pin (标尺钉) from a timeline view."
   },
   {
     "access": "write",
@@ -19505,7 +19266,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Rename a timeline view without changing its lanes, positions or pins."
+    "summary": "Rename a timeline view without changing the level it binds, its positions or pins."
   },
   {
     "access": "write",
@@ -19528,50 +19289,15 @@ expression: json
               "type": "object"
             },
             {
+              "description": "The level the view binds (「泳道来自」).",
               "properties": {
                 "field": {
-                  "const": "lane",
-                  "type": "string"
-                },
-                "lane": {
+                  "const": "level",
                   "type": "string"
                 }
               },
               "required": [
-                "field",
-                "lane"
-              ],
-              "type": "object"
-            },
-            {
-              "properties": {
-                "field": {
-                  "const": "lane_position",
-                  "type": "string"
-                },
-                "lane": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "field",
-                "lane"
-              ],
-              "type": "object"
-            },
-            {
-              "properties": {
-                "field": {
-                  "const": "lane_act_track",
-                  "type": "string"
-                },
-                "lane": {
-                  "type": "string"
-                }
-              },
-              "required": [
-                "field",
-                "lane"
+                "field"
               ],
               "type": "object"
             },
@@ -19666,13 +19392,11 @@ expression: json
     "concurrency": "book",
     "input": {
       "properties": {
-        "act_track": {
-          "type": "boolean"
-        },
         "book": {
           "type": "string"
         },
-        "lane": {
+        "level": {
+          "description": "The level whose entries become the view's lanes (「泳道来自」): a live\nentry with its level switch on.",
           "type": "string"
         },
         "view": {
@@ -19682,14 +19406,13 @@ expression: json
       "required": [
         "book",
         "view",
-        "lane",
-        "act_track"
+        "level"
       ],
-      "title": "LaneActTrackIn",
+      "title": "LevelIn",
       "type": "object"
     },
     "kind": "command",
-    "name": "timeline_view.set_lane_act_track",
+    "name": "timeline_view.set_level",
     "output": {
       "description": "The entity a command changed.",
       "properties": {
@@ -19703,7 +19426,7 @@ expression: json
       "title": "Done",
       "type": "object"
     },
-    "summary": "Switch whether a stored lane in a view is displayed as a top act track."
+    "summary": "Bind a view to a level (「泳道来自」): its lanes become the entries living in that level, in the left column's order, whether or not they take entries from elsewhere. What is hung on the new lanes and not yet on this view's scale is placed at its end; places only the old lanes gave are taken off; a lane leaving its last live view saves the scale order of what is hung on it back to the memberships' manual order. One undo takes it all back."
   },
   {
     "access": "write",

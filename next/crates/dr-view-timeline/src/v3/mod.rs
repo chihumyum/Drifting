@@ -27,12 +27,9 @@ use std::{
 enum MenuOf {
     Views,
     ViewActions,
-    /// The plus under the last lane: a new lane, or an entry added as one.
-    AddLane,
-    /// The plus under the last act track (at the top while there is none).
-    AddActTrack,
-    LaneTemplates,
-    ActTrackTemplates,
+    /// 「泳道来自」: which level the view binds, so its lanes are what lives
+    /// there (2026-12-04 作者定：视图绑一个层级).
+    LaneLevel,
     Entries(String),
     Clip {
         entry: String,
@@ -98,6 +95,10 @@ pub struct Timeline {
     resize: Option<interaction::Resizing>,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
+    /// A stretch being drawn on the ruler with the hand (2026-12-04).
+    pin_draw: Option<interaction::PinDraw>,
+    /// A stretch pin whose end is being dragged (2026-12-04).
+    pin_resize: Option<interaction::PinResizing>,
     /// Which way the wheel gesture going on scrolls (2026-12-04).
     wheel_lock: interaction::WheelLock,
 }
@@ -144,6 +145,8 @@ impl Timeline {
             resize: None,
             clip_drag: None,
             pin_drag_x: None,
+            pin_draw: None,
+            pin_resize: None,
             wheel_lock: Default::default(),
         }
     }
@@ -157,6 +160,8 @@ impl Timeline {
             self.popup = None;
             self.clip_drag = None;
             self.pin_drag_x = None;
+            self.pin_draw = None;
+            self.pin_resize = None;
         }
         self.book = host.book.clone();
         self.reconcile_pending();
@@ -183,9 +188,10 @@ impl Timeline {
             else {
                 return false;
             };
-            if p.lane.as_ref().is_some_and(|lane| {
-                !book.accepts_members(lane) || !view.lanes.iter().any(|l| &l.entry == lane)
-            }) {
+            if p.lane
+                .as_ref()
+                .is_some_and(|lane| !view.lanes.iter().any(|l| l == lane))
+            {
                 return false;
             }
             let still_detached = p.detach_from.as_ref().is_none_or(|old_host| {
@@ -249,10 +255,10 @@ impl Timeline {
                         if p.detach_from.as_deref() == Some(&lane.id) {
                             continue;
                         }
-                        let is_member = b.accepts_members(&lane.id)
-                            && b.memberships
-                                .iter()
-                                .any(|m| m.host == lane.id && &m.member == entry);
+                        let is_member = b
+                            .memberships
+                            .iter()
+                            .any(|m| m.host == lane.id && &m.member == entry);
                         if p.lane.as_deref() == Some(&lane.id) || is_member {
                             lane.clips.push(p.place.clone());
                             lane.clips.sort_by(|a, b| {
@@ -443,11 +449,7 @@ impl Timeline {
                     .get(&clip.entry)
                     .map(|(at, _)| *at)
                     .unwrap_or(clip.at);
-                let span = clip.span.unwrap_or(if lane.act_track {
-                    model::SHORT_ACT_SPAN
-                } else {
-                    model::DEFAULT_SPAN
-                });
+                let span = clip.span.unwrap_or(model::DEFAULT_SPAN);
                 let next_at = match cursor {
                     Some(end) if effective_at < end + GAP => end + GAP,
                     _ => effective_at,

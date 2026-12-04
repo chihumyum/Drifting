@@ -754,29 +754,30 @@ pub const INVARIANTS: &[Invariant] = &[
         ["membership_is_governed_by_the_hosts_switch_and_accept"]
     ),
     inv!(
-        "V3-TIMELINE-LANE-ENABLED",
-        "视图里的泳道是活着、开着「收别处的条目」的条目；只开着「层级」的条目不是泳道（2026-11-16 DV）。书里已经存着的只开层级的泳道读作不在视图里，数据留着；DV 以前的书打开时一次性清掉这种泳道（2026-11-16 DV2）",
-        [Command, Read, Repair],
-        "命令层用 dr_model::v3::check_timeline_lane 校验条目活着且 Entry::accepts_members，只查这次写入新加的泳道（timeline_view.put 不重查视图里原有的泳道）；读取时 effective_timeline_lanes 忽略不满足的条目，存着的泳道和位置不删。打开书时的确定性修复（dr-doc 的 repair_plan，来源 repair）：书里存着泳道、没有 meta.level_lanes_cleared 时，把 is_level_only_lane 的泳道连同住在它下面、没挂在这个视图别的泳道上的条目的位置从视图里拿掉，并记上 meta.level_lanes_cleared；写泳道（put_lane、set_lane_act_track、恢复泳道）时一起记上，所以只清一次",
+        "V3-TIMELINE-LANES-FROM-LEVEL",
+        "视图绑一个层级（「泳道来自」）：它的泳道是住在这一层里、活着的条目，按左栏里的先后排，上移下移泳道就是改左栏里的先后；开不开「收别处的条目」都是泳道，往上挂卡片（底栏的放卡、换泳道、在泳道上新建）时一起打开（2026-12-04 作者定：视图绑一个层级）。只能绑活着、开着层级的条目；绑着的条目不在了、进了最近删除或关了层级，视图没有泳道，绑定留着；书里旧的泳道清单和幕轨道标记读取时不看，数据留着",
+        [Command, Read],
+        "TimelineView::level 存绑着的层级；命令层 timeline_view.set_level / timeline_view.put 用 dr_model::v3::check_view_level 校验这次新绑的层级（put 不重查原来就绑着的）；读取时 view_level 不满足就当没绑，is_view_lane / view_lane_ids 按 effective_parent_id 算出泳道，BookViewV3::timeline_view_lanes 与 BookStructureV3::view_lanes 按树里的先后排；timeline_view.place 与 entry.create（带 host）在泳道没开「收别处的条目」时用 membership::turn_accept_on 在同一次提交里打开它，撤销一步收回（换泳道的撤销单 membership.restore 带 accept）；membership.add（左栏）照旧拒绝",
         [
             "v3_timeline_lanes_and_placements_require_lane_membership",
-            "an_entry_with_only_its_level_on_cannot_become_a_lane",
-            "an_old_lane_that_is_only_a_level_reads_as_not_in_the_view_and_nothing_is_lost",
-            "a_level_only_lane_is_a_live_level_that_takes_nothing_from_elsewhere",
-            "a_book_without_the_mark_is_cleared_of_its_level_only_lanes_once_on_every_device",
-            "opening_a_book_clears_its_old_level_only_lane_once_and_leaves_the_rest",
-            "a_lane_turned_off_after_the_clearing_comes_back_when_turned_on_after_a_reopen"
+            "a_view_binds_a_level_and_its_lanes_are_what_lives_there_in_left_column_order",
+            "an_old_list_of_lanes_and_act_track_mark_are_not_read_and_nothing_is_lost",
+            "hanging_the_first_card_on_a_lane_turns_its_switch_on_in_the_same_step",
+            "invalid_paths_and_bindings_refuse_without_partial_writes",
+            "a_tab_on_a_view_or_a_view_bound_to_something_not_a_level_is_refused"
         ]
     ),
     inv!(
         "V3-TIMELINE-PLACEMENT-IN-LANE",
-        "视图里的条目挂在这个视图的某条泳道上（泳道上只有挂着的，住在泳道下面不算，2026-11-16 DV）：拿出最后一条泳道时一起去掉位置；读取时不在任何泳道里的位置不显示",
+        "视图里的条目挂在这个视图的某条泳道上（泳道上只有挂着的，住在泳道下面不算，2026-11-16 DV）：摘名、改绑别的层级时，只有拿走的泳道给的位置一起去掉；进了最近删除的泳道给的位置留着，泳道回来时卡片还在原处；读取时不在任何泳道里的位置不显示",
         [Command, Read],
-        "命令层用 check_timeline_placement_in_lane / is_entry_in_view_lanes 校验条目在至少一条有效泳道上有有效挂名，摘名时用 prune_placement_if_not_in_view_lanes 清理孤立位置；entry.create 带 parent、entry.move 不写位置；读取时 effective_timeline_placements 过滤不在该视图任何泳道里的位置",
+        "命令层用 check_timeline_placement_in_lane / is_entry_in_view_lanes 校验条目在至少一条有效泳道上有有效挂名；membership.remove 与 timeline_view.set_level 按 is_on_stored_view_lane（绑着的层级里存着的泳道，含最近删除里的）决定去掉哪些位置；entry.create 带 parent、entry.move 不给住着的条目写位置；读取时 effective_timeline_placements 过滤不在该视图任何泳道里的位置",
         [
             "v3_timeline_lanes_and_placements_require_lane_membership",
             "a_lane_with_both_switches_holds_only_what_is_hung_on_it",
-            "a_lane_deleted_for_good_takes_the_places_only_it_gave"
+            "a_lane_deleted_for_good_takes_the_places_only_it_gave",
+            "cancellation_keeps_the_place_a_lane_in_recently_deleted_still_gives",
+            "fields_and_their_undo_preserve_hidden_data_peer_edits_and_other_books"
         ]
     ),
     inv!(
@@ -792,9 +793,9 @@ pub const INVARIANTS: &[Invariant] = &[
     ),
     inv!(
         "V3-TIMELINE-TARGETS-LIVE",
-        "视图里的泳道、时间钉挂的条目都要在；读取时不在就不显示",
+        "视图绑的层级、刻度位置、标尺钉挂的条目都要在；读取时不在就不显示（绑定读作没绑）",
         [Command, Read],
-        "命令层用 dr_model::v3::check_timeline_target_live 拒绝指向已删条目；读取时 effective_timeline_lanes / effective_timeline_placements 过滤已删条目，effective_timeline_pins 清掉指向已删条目的绑定",
+        "命令层用 dr_model::v3::check_view_level 与 check_timeline_target_live 拒绝指向已删条目；读取时 view_level / effective_timeline_placements 过滤已删条目，effective_timeline_pins 清掉指向已删条目的绑定；彻底删除绑着的层级时 entry.purge 把绑定去掉",
         [
             "v3_timeline_targets_filter_deleted_entries",
             "the_rest_of_the_book_reads_what_the_rules_say"
@@ -861,16 +862,16 @@ pub const INVARIANTS: &[Invariant] = &[
     ),
     inv!(
         "LEVEL-OFF-KEEPS-BELOW",
-        "关层级开关不删「下面」的东西：覆盖、归属、主归属、视图里的泳道与刻度位置都留着；挂在它上面的记录和它在视图里的泳道不看层级开关、只看「收别处的条目」",
+        "关层级开关不删「下面」的东西：覆盖、归属、主归属、视图的绑定与刻度位置都留着；挂在它上面的记录不看层级开关、只看「收别处的条目」；它住在视图绑着的那一层里时照样是泳道",
         [Structure, Read],
-        "开关存在条目上（Entry::level）；挂在上面的记录和泳道按 Entry::accepts_members 照常生效，覆盖和刻度位置原样留着",
+        "开关存在条目上（Entry::level）；挂在上面的记录按 Entry::accepts_members 照常生效，泳道按 is_view_lane 只看住处，覆盖和刻度位置原样留着",
         ["switching_off_keeps_overrides_memberships_lanes_and_placements_for_when_it_is_back"]
     ),
     inv!(
         "ACCEPT-OFF-HIDES-MEMBERS",
         "「收别处的条目」关着时，挂在它上面的记录读作不在，数据留着；再打开就回来",
         [Structure, Read],
-        "accept 只读条目自己的覆盖和它的模板，不继承、不看层级开关；filter_valid_memberships、effective_timeline_lanes（对非层级条目）按 accept 过滤，原记录不动",
+        "accept 只读条目自己的覆盖和它的模板，不继承、不看层级开关；filter_valid_memberships 按 accept 过滤，原记录不动；泳道还在，上面没有卡片（2026-12-04）",
         ["accept_off_hides_memberships_without_deleting_them"]
     ),
     inv!(
@@ -893,9 +894,9 @@ pub const INVARIANTS: &[Invariant] = &[
     ),
     inv!(
         "ENTRY-PURGE",
-        "从最近删除里清除一个条目：只清最近删除里的，连同和它一起进去的；它们的正文文档删掉并记成已清除，同步把清除带到别的设备，旧副本送来不收；快照点、挂名（挂在别处的和别处挂在它上面的）、视图里的泳道和位置、只因它的泳道才有的位置、画布坐标、它的摘录和情节规划都去掉，时间钉不再绑它；关系的行拿掉它，有一边空了的行跟着删，关系本身留着；清单项投出来的批注跟着那一行没了，别的批注留着、读作找不到原处；别处正文里指向它的链接留着、读作目标不在了；不能撤销，会把它带回来的撤销步骤和历史恢复都作废",
+        "从最近删除里清除一个条目：只清最近删除里的，连同和它一起进去的；它们的正文文档删掉并记成已清除，同步把清除带到别的设备，旧副本送来不收；快照点、挂名（挂在别处的和别处挂在它上面的）、视图里的泳道和位置、只因它的泳道才有的位置、画布坐标、它的摘录和情节规划都去掉，标尺钉不再绑它；关系的行拿掉它，有一边空了的行跟着删，关系本身留着；清单项投出来的批注跟着那一行没了，别的批注留着、读作找不到原处；别处正文里指向它的链接留着、读作目标不在了；不能撤销，会把它带回来的撤销步骤和历史恢复都作废",
         [Command, Read, Structure],
-        "dr-workspace 的 entry.purge：先放掉这些正文文档的槽位（编辑器开着就整次拒绝），一次书目提交里写 Tab 的 gone_title、把单独进去的子条目挪到它原来的住处、删挂名和主归属、视图的泳道位置和时间钉绑定、摘录和情节规划、投影批注，再 EntriesTreeWriterV3::purge_entries 删树节点并修剪关系行；提交后 Library::purge_doc 删正文（purged_doc 记录随同步走），Cx::release_purged_entries 清 layout:<书>（LayoutTxn::forget_entries，只在这一步回收）和 checkpoints:<书> 里它的清单，journal.forget_record 让会把它带回来的步骤作废，cx.irreversible；entry_history.restore 遇到书里已经没有的条目报找不到",
+        "dr-workspace 的 entry.purge：先放掉这些正文文档的槽位（编辑器开着就整次拒绝），一次书目提交里写 Tab 的 gone_title、把单独进去的子条目挪到它原来的住处、删挂名和主归属、视图的泳道位置和标尺钉绑定、摘录和情节规划、投影批注，再 EntriesTreeWriterV3::purge_entries 删树节点并修剪关系行；提交后 Library::purge_doc 删正文（purged_doc 记录随同步走），Cx::release_purged_entries 清 layout:<书>（LayoutTxn::forget_entries，只在这一步回收）和 checkpoints:<书> 里它的清单，journal.forget_record 让会把它带回来的步骤作废，cx.irreversible；entry_history.restore 遇到书里已经没有的条目报找不到",
         [
             "only_an_entry_in_recently_deleted_is_purged",
             "an_entry_goes_with_what_went_in_with_it_and_nothing_else",
@@ -948,7 +949,7 @@ pub const INVARIANTS: &[Invariant] = &[
             "project_tabs_mount_three_targets_and_keep_invalid_mounts",
             "a_tab_cannot_mount_a_view_and_an_old_one_reads_gone",
             "saving_a_project_with_a_tab_on_a_view_leaves_that_tab_out",
-            "a_tab_on_a_view_or_a_lane_that_is_only_a_level_is_refused"
+            "a_tab_on_a_view_or_a_view_bound_to_something_not_a_level_is_refused"
         ]
     ),
     inv!(
@@ -975,22 +976,24 @@ pub const INVARIANTS: &[Invariant] = &[
     ),
     inv!(
         "VIEW-LANE-MEMBERS-PLACED",
-        "视图里每条泳道上的每个条目（挂着的；2026-11-16 起住着的不算）都有刻度位置：命令层在条目挂上来或泳道加进视图时自动落到刻度末尾，且泳道在视图里时不读不写归属上的 pos；读取时没有刻度位置的排在最后，泳道页按参考视图刻度排",
+        "视图里每条泳道上的每个条目（挂着的；2026-11-16 起住着的不算）都有刻度位置：命令层在条目挂上来、泳道进视图（搬进绑着的层级、视图改绑这一层、新建绑这一层的视图）或泳道打开「收别处的条目」时自动落到刻度末尾，且泳道在视图里时不读不写归属上的 pos；读取时没有刻度位置的排在最后，泳道页按参考视图刻度排",
         [Command, Read],
-        "membership.add、entry.create（带 host）、timeline_view.place、timeline_view.add_lane、timeline_view.put 用 timeline_scale_end 给未落位的挂名成员补在刻度末尾，对在视图里的宿主不写 pos；BookStructureV3::lane_members_order 按它所在的第一个视图的刻度排，无位置的排在最后",
+        "membership.add、entry.create（带 host）、entry.move、entry.update、timeline_view.place、timeline_view.set_level、timeline_view.put 用 timeline_scale_end 给未落位的挂名成员补在刻度末尾（membership::place_unplaced_lane_entries），对在视图里的宿主不写 pos；BookStructureV3::lane_members_order 按它所在的第一个视图的刻度排，无位置的排在最后",
         [
             "lane_members_order_follows_reference_view_scale_and_places_unpositioned_last",
-            "joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without_pos"
+            "joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without_pos",
+            "binding_a_level_on_an_empty_view_undo_redo_and_reopen_agree"
         ]
     ),
     inv!(
         "VIEW-LANE-EXIT-RESTORES-ORDER",
-        "泳道进出视图不打乱挂在它上面的条目的先后：放进第一个视图时按归属的手动先后落位；离开最后一个没删的视图（拿出泳道、删视图）时把刻度上的先后写回归属的 pos，和拿出泳道同一次提交、一步撤销；还在别的视图里时不写。住在泳道下面的条目不上刻度，文件夹里的手动先后一直是它自己的（2026-11-16 DV 删了「住着的写回文件夹里的先后」和契约 VIEW-FOLDER-ORDER-FROM-SCALE）",
+        "泳道进出视图不打乱挂在它上面的条目的先后：进第一个视图时按归属的手动先后落位；离开最后一个没删的视图（搬出绑着的层级、视图改绑别的层级、删视图）时把刻度上的先后写回归属的 pos，同一次提交、一步撤销；还在别的视图里时不写。住在泳道下面的条目不上刻度，文件夹里的手动先后一直是它自己的（2026-11-16 DV 删了「住着的写回文件夹里的先后」和契约 VIEW-FOLDER-ORDER-FROM-SCALE）",
         [Command],
-        "timeline_view.add_lane 与 timeline_view.put 按归属的手动先后给挂着的条目落位；timeline_view.remove_lane、timeline_view.put、timeline_view.delete 在泳道离开最后一个视图时写回归属的 pos，登记恢复键一步撤销",
+        "timeline_view.set_level、timeline_view.put 与 entry.move 按归属的手动先后给挂着的条目落位；timeline_view.set_level、timeline_view.put、timeline_view.delete 与 entry.move 在泳道离开最后一个视图时写回归属的 pos（timeline::exit_writebacks），登记恢复键一步撤销",
         [
             "lane_entering_and_leaving_views_preserves_order_and_undoes_in_one_step",
-            "a_lane_with_both_switches_holds_only_what_is_hung_on_it"
+            "a_lane_with_both_switches_holds_only_what_is_hung_on_it",
+            "a_lane_leaving_its_last_view_by_a_new_binding_writes_its_order_back_in_one_undo"
         ]
     ),
     inv!(

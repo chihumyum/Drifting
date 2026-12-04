@@ -494,7 +494,7 @@
           "membership_target_trashed": "Os vínculos com linhas narrativas excluídas foram mantidos; ao restaurar a linha, os capítulos voltam com ela",
           "multiple_primary_memberships": "Onde havia várias linhas narrativas principais, ficou a última, como na versão 0.1; as outras continuam sendo linhas narrativas",
           "orphan_history_source": "O histórico de instantâneos do que foi excluído de vez foi ignorado",
-          "pin_binding_missing_idea": "Pinos de tempo cuja ideia não existe mais ou está em excluídos recentemente foram mantidos, sem vínculo",
+          "pin_binding_missing_idea": "Marcadores de escala cuja ideia não existe mais ou está em excluídos recentemente foram mantidos, sem vínculo",
           "plot_grid_position_key_regenerated": "As chaves de posição quebradas do planejador de enredo foram recriadas na ordem da versão 0.1",
           "source_tree_cycle": "Grupos e pastas de materiais que eram superiores um do outro foram separados no de menor id e foram para o nível mais externo",
           "source_tree_missing_parent": "Grupos e pastas de materiais cujo nível superior não existe mais foram para o nível mais externo, como na versão 0.1",
@@ -509,8 +509,6 @@
           "writing_day_invalid": "Dias de escrita cuja data ou dispositivo não pôde ser lido não tinham onde ficar e não foram trazidos"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "As ideias ligadas a um ato já tinham posição na visualização padrão da linha do tempo; ela foi mantida e não substituída pelo intervalo do ato",
-          "act_binding_shared_idea_split": "Uma ideia estava ligada a vários atos: o primeiro ato mantém a ideia, e cada um dos outros ganhou uma nova entrada com o mesmo nome em “幕”",
           "align_unsupported": "O texto justificado foi importado alinhado à esquerda",
           "built_in_relation_type_dropped": "O tipo integrado “Associação” não foi importado",
           "comment_action_dropped": "As ações do {{product}} descontinuado em comentários (aceitar / recusar) não são mais importadas",
@@ -1200,7 +1198,7 @@
     "readProjectFailed": "Não foi possível ler este projeto.",
     "saveFailed": "Não foi possível salvar como modelo. Tente novamente.",
     "structure": "Estrutura",
-    "timePins": "Pinos de tempo"
+    "timePins": "Marcadores de escala"
   },
   "referencesPanel": {
     "filters": {
@@ -2155,9 +2153,6 @@
     "views": "Visualizações"
   },
   "v3Timeline": {
-    "actLevelName": "Atos",
-    "addActTrack": "Adicionar faixa de atos",
-    "addLane": "Adicionar faixa",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor da cor",
     "deleteView": "Excluir visualização",
@@ -2165,11 +2160,11 @@
     "empty_book_view": "Coloque ao menos uma entrada nesta visualização primeiro",
     "laneNames": "Nomes das faixas",
     "laneTrack": "Faixa {{name}}",
+    "lanesFrom": "Faixas de",
     "locate_current": "Localizar entrada atual",
     "members": "{{count}} membros",
     "moveDown": "Mover para baixo",
     "moveUp": "Mover para cima",
-    "newActTrack": "Nova faixa de atos",
     "newEntryInLane": "Nova entrada",
     "newLane": "Nova faixa",
     "newView": "Nova visualização",
@@ -2177,15 +2172,10 @@
     "placeEntry": "Posicionar entrada",
     "placementActions": "Ações de posicionamento",
     "removeEntry": "Remover da faixa",
-    "removeLane": "Remover da visualização",
     "renamePin": "Renomear marcador de escala",
     "renameView": "Renomear visualização",
     "resize": "Ajustar comprimento",
     "ruler": "Régua de escala",
-    "section_create": "Criar",
-    "section_existing": "Adicionar entradas existentes",
-    "setActTrack": "Usar como faixa de atos · {{name}}",
-    "unsetActTrack": "Voltar para faixa normal · {{name}}",
     "view_actions": "Ações da visualização",
     "views": "Visualizações"
   },

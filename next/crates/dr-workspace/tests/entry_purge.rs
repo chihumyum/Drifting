@@ -25,6 +25,7 @@ struct Book {
     c2: String,
     c3: String,
     line: String,
+    lines: String,
     person: String,
 }
 
@@ -92,6 +93,7 @@ impl Book {
             c2,
             c3,
             line,
+            lines,
             person,
         }
     }
@@ -111,6 +113,20 @@ impl Book {
     }
     fn listed(&self, id: &str) -> Option<Value> {
         self.all().into_iter().find(|x| x["id"] == id)
+    }
+    /// The lanes of `view` as `timeline_view.list` shows them.
+    fn shown_lanes(&self, view: &str) -> Vec<String> {
+        self.call("timeline_view.list", json!({}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == view)
+            .unwrap()["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_owned())
+            .collect()
     }
     fn raw(&self) -> Value {
         self.e
@@ -260,7 +276,7 @@ fn the_rest_of_the_book_reads_what_the_rules_say() {
     f.call("membership.add", json!({"host":f.line,"member":f.c3}));
     f.call(
         "timeline_view.put",
-        json!({"view":{"id":"view-main","name":"叙事","lanes":[{"entry":f.line,"pos":"a0"}],
+        json!({"view":{"id":"view-main","name":"叙事","level":f.lines,
             "placements":[{"entry":f.c1,"at":0},{"entry":f.c3,"at":6}]}}),
     );
     f.call(
@@ -391,7 +407,7 @@ fn the_rest_of_the_book_reads_what_the_rules_say() {
     let view = f.raw()["timeline_views"]["view-main"].clone();
     assert!(view["placements"].get(&f.c1).is_none());
     assert!(view["placements"].get(&f.c3).is_some());
-    assert!(view["lanes"].get(&f.line).is_some());
+    assert_eq!(f.shown_lanes("view-main"), vec![f.line.clone()]);
     assert_eq!(view["pins"]["pin-rain"]["label"], "雨夜");
     assert!(view["pins"]["pin-rain"].get("entry").is_none());
     // Canvas coordinates: its own on every canvas and its own canvases go.
@@ -492,21 +508,13 @@ fn its_patches_and_plot_grids_go_with_it() {
 #[test]
 fn a_lane_deleted_for_good_takes_the_places_only_it_gave() {
     let f = Book::new();
-    let other = create(
-        &f.e,
-        &f.b,
-        &acceptance::novel_root(f.e.ws(), &f.b, "tpl-storylines"),
-        "tpl-storyline",
-        "钟楼",
-        None,
-    );
+    let other = create(&f.e, &f.b, &f.lines, "tpl-storyline", "钟楼", None);
     f.call("membership.add", json!({"host":f.line,"member":f.c1}));
     f.call("membership.add", json!({"host":f.line,"member":f.c3}));
     f.call("membership.add", json!({"host":other,"member":f.c3}));
     f.call(
         "timeline_view.put",
-        json!({"view":{"id":"view-main","name":"叙事",
-            "lanes":[{"entry":f.line,"pos":"a0"},{"entry":other,"pos":"a1"}],
+        json!({"view":{"id":"view-main","name":"叙事","level":f.lines,
             "placements":[{"entry":f.c1,"at":0},{"entry":f.c3,"at":6}]}}),
     );
     let tab = f.call(
@@ -517,8 +525,7 @@ fn a_lane_deleted_for_good_takes_the_places_only_it_gave() {
     f.call("entry.trash", json!({"id":f.line}));
     f.call("entry.purge", json!({"id":f.line}));
     let view = f.raw()["timeline_views"]["view-main"].clone();
-    assert!(view["lanes"].get(&f.line).is_none());
-    assert!(view["lanes"].get(&other).is_some());
+    assert_eq!(f.shown_lanes("view-main"), vec![other.clone()]);
     assert!(
         view["placements"].get(&f.c1).is_none(),
         "only the lane placed it"

@@ -1,5 +1,5 @@
 //! K4 G3 uses the shared v3 seed and real workspace commands. No second corpus.
-use dr_doc::v3::novel::{TPL_ACT_TRACK, TPL_CHAPTER, TPL_IDEA};
+use dr_doc::v3::novel::{TPL_CHAPTER, TPL_IDEA};
 use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace,
     book::Book,
@@ -45,9 +45,8 @@ fn lanes_use_membership_and_each_views_shared_position_only() {
     let other = view
         .lanes
         .iter()
-        .find(|l| l.entry != view.lanes[0].entry)
+        .find(|l| **l != view.lanes[0])
         .unwrap()
-        .entry
         .clone();
     call(
         &lib,
@@ -64,21 +63,12 @@ fn lanes_use_membership_and_each_views_shared_position_only() {
         .collect();
     assert!(copies.len() >= 2);
     assert!(copies.iter().all(|p| **p == original));
-    let mut pruned = view.clone();
-    let pin_count = pruned.pins.len();
-    let lane = pruned.lanes[0].entry.clone();
-    model::remove_lane(&mut pruned, &lane, &b.memberships);
-    assert!(pruned.placements.iter().any(|p| p.entry == member));
-    let last_lane = pruned.lanes[0].entry.clone();
-    model::remove_lane(&mut pruned, &last_lane, &b.memberships);
-    assert!(pruned.placements.is_empty());
-    assert_eq!(pruned.pins.len(), pin_count);
     view.placements.clear();
     assert!(model::lanes(b, &view).iter().all(|l| l.clips.is_empty()));
     // Storylines have `level == false` by default (`V3-LEAF-NO-CHILDREN`); with `level` on an
     // entry can live under one, but a lane holds only what is hung on it (DV, 2026-11-16):
     // the resident gets no clip and no place on the scale.
-    let lane = &view.lanes[0].entry;
+    let lane = &view.lanes[0];
     assert!(
         lib.call(
             &Actor::User,
@@ -252,7 +242,7 @@ fn shared_entry_drop_preserves_residence_and_rejects_other_libraries_owners_and_
         .unwrap()
         .clone();
     let view = b.timeline_views[0].clone();
-    let lane = view.lanes[0].entry.clone();
+    let lane = view.lanes[0].clone();
     let (host, cx) = visual(cx, &lib, &id);
     let ws = host.read_with(cx, |h, _| h._workspace.clone());
     wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
@@ -316,7 +306,7 @@ fn shared_entry_drop_preserves_residence_and_rejects_other_libraries_owners_and_
     drag_to_lane(
         &host,
         EntryDrag::new(page, &source.id, &source.title),
-        &view.lanes[1].entry,
+        &view.lanes[1],
         cx,
     );
     assert_eq!(
@@ -357,7 +347,7 @@ fn placement_uses_the_displayed_frontier_before_the_backend_write(cx: &mut TestA
         t.update(cx, |t, cx| {
             t.place(
                 entry.clone(),
-                Some(view.lanes[0].entry.clone()),
+                Some(view.lanes[0].clone()),
                 23.,
                 Some(5.),
                 cx,
@@ -368,7 +358,7 @@ fn placement_uses_the_displayed_frontier_before_the_backend_write(cx: &mut TestA
     t.update(cx, |t, cx| {
         t.place(
             entry.clone(),
-            Some(view.lanes[0].entry.clone()),
+            Some(view.lanes[0].clone()),
             23.,
             Some(5.),
             cx,
@@ -418,8 +408,8 @@ fn placement_is_one_undo_preserves_residence_and_removes_only_orphaned_view_posi
         .unwrap()
         .clone();
     let view = b.timeline_views[0].clone();
-    let first = view.lanes[0].entry.clone();
-    let second = view.lanes[1].entry.clone();
+    let first = view.lanes[0].clone();
+    let second = view.lanes[1].clone();
     let (host, cx) = visual(cx, &lib, &id);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
     t.update(cx, |t, cx| {
@@ -473,21 +463,43 @@ fn placement_is_one_undo_preserves_residence_and_removes_only_orphaned_view_posi
     });
     assert_eq!(copies.len(), 2);
     assert!(copies.iter().all(|p| p.at == 33. && p.span == Some(12.)));
+    // A second view of its own: it binds a level of its own, so its one lane
+    // is a storyline living there and nothing the first view shows
+    // (2026-12-04 作者定：视图绑一个层级). The idea is hung on that lane too,
+    // with a place of its own in that view.
+    let indep_home = call(
+        &lib,
+        "entry.create",
+        json!({"book":id,"parent":b.roots[0],"template":"tpl-group","title":"Synthetic independent lanes"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let indep_lane = call(
+        &lib,
+        "entry.create",
+        json!({"book":id,"parent":indep_home,"template":"tpl-storyline","title":"Synthetic independent lane"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "membership.add",
+        json!({"book":id,"host":indep_lane,"member":entry.id}),
+    );
     call(
         &lib,
         "timeline_view.put",
-        json!({"book":id,"view":{"id":"independent-view","name":"Synthetic independent view","lanes":[{"entry":first,"pos":"a0"}],"placements":[{"entry":entry.id,"at":99.,"span":4.}]}}),
+        json!({"book":id,"view":{"id":"independent-view","name":"Synthetic independent view","level":indep_home,"placements":[{"entry":entry.id,"at":99.,"span":4.}]}}),
     );
-    t.update(cx, |t, cx| {
-        t.remove_entry(entry.id.clone(), first.clone(), cx)
-    });
-    wait(cx, |_| {
-        !call(&lib, "membership.list", json!({"book":id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["member"] == entry.id && m["host"] == first)
-    });
+    // Taking it off that lane orphans its place in that view alone: the
+    // first view's place stays, because it is still hung on two lanes there.
+    call(
+        &lib,
+        "membership.remove",
+        json!({"book":id,"host":indep_lane,"member":entry.id}),
+    );
     let views = call(&lib, "timeline_view.list", json!({"book":id}));
     let views = views.as_array().unwrap();
     assert!(
@@ -506,6 +518,31 @@ fn placement_is_one_undo_preserves_residence_and_removes_only_orphaned_view_posi
             .unwrap()
             .iter()
             .any(|p| p["entry"] == entry.id)
+    );
+    // The same from the panel: off the first lane, and the place stays
+    // while the second lane still holds it.
+    t.update(cx, |t, cx| {
+        t.remove_entry(entry.id.clone(), first.clone(), cx)
+    });
+    wait(cx, |_| {
+        !call(&lib, "membership.list", json!({"book":id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["member"] == entry.id && m["host"] == first)
+    });
+    assert!(
+        call(&lib, "timeline_view.list", json!({"book":id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == view.id)
+            .unwrap()["placements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["entry"] == entry.id),
+        "the place stays while the second lane still holds it"
     );
     t.update(cx, |t, cx| {
         t.remove_entry(entry.id.clone(), second.clone(), cx)
@@ -551,6 +588,7 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
                 TimelinePin {
                     id: pin.to_owned(),
                     at,
+                    span: None,
                     label: label.into(),
                     color: None,
                     entry: None,
@@ -604,6 +642,7 @@ fn time_pin_fields_merge_in_order_without_losing_label_colour_or_binding(cx: &mu
             TimelinePin {
                 id: pin.clone(),
                 at: 1.,
+                span: None,
                 label: "Synthetic pin".into(),
                 color: None,
                 entry: None,
@@ -682,6 +721,29 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
             cx,
         )
     });
+    // A level of the book's own with two lanes living in it, for the view
+    // to bind instead (2026-12-04 作者定：视图绑一个层级).
+    let home2 = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "title": "另一层", "template": "tpl-group"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let alt: Vec<String> = ["甲线", "乙线"]
+        .iter()
+        .map(|title| {
+            call(
+                &lib,
+                "entry.create",
+                json!({"book": id, "parent": home2, "title": title, "template": "tpl-storyline"}),
+            )["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect();
     let book = Rc::new(Book::load(&lib, &id).unwrap());
     let original = book.v3().unwrap().timeline_views[0].clone();
     let memberships = book.v3().unwrap().memberships.clone();
@@ -724,65 +786,28 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
         };
         t.update(cx, |t, cx| t.refresh(&host, cx));
     };
-    refresh(cx);
-    t.update(cx, |t, cx| {
-        t.add_lane(original.lanes[0].entry.clone(), cx);
-    });
-    wait(cx, |_| {
+    let lanes_of = |view: &str| -> Vec<String> {
         call(&lib, "timeline_view.list", json!({"book":id}))
             .as_array()
             .unwrap()
             .iter()
-            .find(|v| v["id"] == "synthetic-view")
+            .find(|v| v["id"] == view)
             .unwrap()["lanes"]
             .as_array()
             .unwrap()
-            .len()
-            == 1
-    });
-    refresh(cx);
-    t.update(cx, |t, cx| t.add_lane(original.lanes[1].entry.clone(), cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))
-            .as_array()
-            .unwrap()
             .iter()
-            .find(|v| v["id"] == "synthetic-view")
-            .unwrap()["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 2
-    });
+            .map(|l| l.as_str().unwrap().to_owned())
+            .collect()
+    };
+    // A new view binds the level the one on screen binds, so it starts with
+    // the same lanes (2026-12-04 作者定：视图绑一个层级).
+    assert_eq!(lanes_of("synthetic-view"), original.lanes);
     refresh(cx);
-    t.update(cx, |t, cx| {
-        t.reorder_lane(original.lanes[1].entry.clone(), -1, cx)
-    });
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|v| v["id"] == "synthetic-view")
-            .unwrap()["lanes"][0]["entry"]
-            == original.lanes[1].entry
-    });
+    t.update(cx, |t, cx| t.set_lane_level(home2.clone(), cx));
+    wait(cx, |_| lanes_of("synthetic-view") == alt);
     refresh(cx);
-    t.update(cx, |t, cx| {
-        t.remove_lane(original.lanes[0].entry.clone(), cx)
-    });
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|v| v["id"] == "synthetic-view")
-            .unwrap()["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 1
-    });
+    t.update(cx, |t, cx| t.reorder_lane(alt[1].clone(), -1, cx));
+    wait(cx, |_| lanes_of("synthetic-view")[0] == alt[1]);
     let book = Book::load(&lib, &id).unwrap();
     assert_eq!(book.v3().unwrap().memberships, memberships);
     assert_eq!(
@@ -815,14 +840,14 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
     refresh(cx);
     t.update(cx, |t, cx| {
         t.select(original.id.clone(), cx);
-        t.remove_lane(original.lanes[0].entry.clone(), cx);
+        t.set_lane_level(home2.clone(), cx);
     });
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 1
+        let mut lanes = lanes_of(&original.id);
+        lanes.sort();
+        let mut want = alt.clone();
+        want.sort();
+        lanes == want
     });
     let after =
         lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&original.id].clone();
@@ -921,12 +946,19 @@ fn local_view_edits_keep_equal_count_hidden_pin_binding(cx: &mut TestAppContext)
     call(&lib, "entry.trash", json!({"book":id,"id":target}));
     let raw = lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id].clone();
     let listed = call(&lib, "timeline_view.list", json!({"book":id}));
-    for field in ["lanes", "placements", "pins"] {
+    for field in ["placements", "pins"] {
         assert_eq!(
             raw[field].as_object().unwrap().len(),
             listed[0][field].as_array().unwrap().len()
         );
     }
+    // The lanes are not the view's own data: they are the entries living in
+    // the level it binds (2026-12-04 作者定：视图绑一个层级).
+    let level = view.level.clone().expect("the seeded view binds a level");
+    assert_eq!(
+        listed[0]["lanes"],
+        json!(Book::load(&lib, &id).unwrap().v3().unwrap().levels[&level].children)
+    );
     assert!(
         listed[0]["pins"]
             .as_array()
@@ -938,30 +970,31 @@ fn local_view_edits_keep_equal_count_hidden_pin_binding(cx: &mut TestAppContext)
     );
     let (host, cx) = visual(cx, &lib, &id);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    t.update(cx, |t, cx| {
-        t.reorder_lane(view.lanes[0].entry.clone(), 1, cx)
-    });
+    t.update(cx, |t, cx| t.reorder_lane(view.lanes[0].clone(), 1, cx));
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0]["entry"]
-            == view.lanes[1].entry
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0] == view.lanes[1]
     });
     refresh(&host, &lib, &id, cx);
-    t.update(cx, |t, cx| t.remove_lane(view.lanes[0].entry.clone(), cx));
+    // Binding another level and back again: 「泳道来自」 takes the lanes
+    // from there and returns them.
+    let manuscript = Book::load(&lib, &id)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-manuscript") && e.parent.is_none())
+        .unwrap()
+        .id
+        .clone();
+    t.update(cx, |t, cx| t.set_lane_level(manuscript.clone(), cx));
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 1
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["level"] == json!(manuscript)
     });
     refresh(&host, &lib, &id, cx);
-    t.update(cx, |t, cx| t.add_lane(view.lanes[0].entry.clone(), cx));
+    t.update(cx, |t, cx| t.set_lane_level(level.clone(), cx));
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 2
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["level"] == json!(level)
     });
     refresh(&host, &lib, &id, cx);
     cx.update(|w, cx| t.update(cx, |t, cx| t.rename(false, w, cx)));
@@ -1088,7 +1121,7 @@ fn hidden_lanes_and_placements_survive_local_rename_and_unrelated_pin_edits(
     let (view, _target, pin) = pin_only_target(&lib, &id);
     let (host, cx) = visual(cx, &lib, &id);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    for (i, hidden) in [&view.lanes[0].entry, &view.placements[0].entry]
+    for (i, hidden) in [&view.lanes[0], &view.placements[0].entry]
         .into_iter()
         .enumerate()
     {
@@ -1184,18 +1217,16 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
         "timeline_view.place",
         json!({"book":id,"view":view.id,"entry":view.placements[0].entry,"at":42.,"span":9.}),
     );
-    rejected_without_book_write(&host, &lib, &id, cx, |t, cx| {
-        t.update(cx, |t, cx| {
-            t.reorder_lane(view.lanes[0].entry.clone(), 1, cx)
-        })
-    });
-    refresh(&host, &lib, &id, cx);
-    first.update(cx, |t, cx| {
-        t.reorder_lane(view.lanes[0].entry.clone(), 1, cx)
-    });
+    // Moving a lane up or down writes where the entry lives in the level the
+    // view binds, not the view itself (2026-12-04 作者定：视图绑一个层级), so a
+    // control whose view snapshot is behind the outside placement moves it all
+    // the same: the stale view data is not what this write replaces. Before
+    // 12-04 this was `timeline_view.move_lane`, whose record the outside
+    // placement had changed, so it was refused and only went through after a
+    // refresh.
+    first.update(cx, |t, cx| t.reorder_lane(view.lanes[0].clone(), 1, cx));
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0]["entry"]
-            == view.lanes[1].entry
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0] == view.lanes[1]
     });
     let raw = lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id].clone();
     assert_eq!(raw["pins"][&pin]["label"], "Synthetic independent rename");
@@ -1205,24 +1236,40 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
 }
 
 #[gpui::test]
-fn local_lane_removal_keeps_hidden_backup_membership_positions_and_other_views(
+fn local_rebinding_keeps_memberships_pins_and_other_views_and_takes_off_the_old_places(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, id) = seed();
     let b = Book::load(&lib, &id).unwrap();
     let view = b.v3().unwrap().timeline_views[0].clone();
+    let level = view.level.clone().expect("the seeded view binds a level");
     let member = view.placements[0].entry.clone();
-    let first = view.lanes[0].entry.clone();
-    let backup = view.lanes[1].entry.clone();
+    let first = view.lanes[0].clone();
+    let backup = view.lanes[1].clone();
     call(
         &lib,
         "membership.add",
         json!({"book":id,"host":backup,"member":member}),
     );
+    // Another view binding the same level, with its own place for `member`.
     call(
         &lib,
         "timeline_view.put",
-        json!({"book":id,"view":{"id":"synthetic-other-view","name":"Synthetic independent view","lanes":[{"entry":first,"pos":"a0"}],"placements":[{"entry":member,"at":99.,"span":8.}]}}),
+        json!({"book":id,"view":{"id":"synthetic-other-view","name":"Synthetic independent view","level":level,"placements":[{"entry":member,"at":99.,"span":8.}]}}),
+    );
+    // A level of its own to bind instead (2026-12-04 作者定：视图绑一个层级).
+    let home2 = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "title": "另一层", "template": "tpl-group"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": home2, "title": "甲线", "template": "tpl-storyline"}),
     );
     call(&lib, "entry.trash", json!({"book":id,"id":backup}));
     let before = lib.observe(&format!("book:{id}")).unwrap().value;
@@ -1230,12 +1277,11 @@ fn local_lane_removal_keeps_hidden_backup_membership_positions_and_other_views(
     let t = host.read_with(cx, |h, _| h.timeline.clone());
     t.update(cx, |t, cx| {
         t.select(view.id.clone(), cx);
-        t.remove_lane(first.clone(), cx);
+        t.set_lane_level(home2.clone(), cx);
     });
     wait(cx, |_| {
-        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["lanes"]
-            .get(&first)
-            .is_none()
+        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["level"]
+            == json!(home2)
     });
     let after = lib.observe(&format!("book:{id}")).unwrap().value;
     assert_eq!(after["memberships"], before["memberships"]);
@@ -1244,17 +1290,29 @@ fn local_lane_removal_keeps_hidden_backup_membership_positions_and_other_views(
         before["timeline_views"]["synthetic-other-view"]
     );
     assert_eq!(
-        after["timeline_views"][&view.id]["placements"][&member],
-        before["timeline_views"][&view.id]["placements"][&member]
-    );
-    assert_eq!(
         after["timeline_views"][&view.id]["pins"],
         before["timeline_views"][&view.id]["pins"]
     );
-    assert_eq!(
-        after["timeline_views"][&view.id]["lanes"][&backup],
-        before["timeline_views"][&view.id]["lanes"][&backup]
+    // The place only the old lanes gave is off; `first` and `backup` keep
+    // living where they did.
+    assert!(
+        after["timeline_views"][&view.id]["placements"]
+            .get(&member)
+            .is_none()
     );
+    for lane in [&first, &backup] {
+        assert_eq!(after["entries"][lane], before["entries"][lane]);
+    }
+
+    // Bound back: what is hung on those lanes is placed again, at the end
+    // of the scale.
+    refresh(&host, &lib, &id, cx);
+    t.update(cx, |t, cx| t.set_lane_level(level.clone(), cx));
+    wait(cx, |_| {
+        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["placements"]
+            .get(&member)
+            .is_some()
+    });
     call(&lib, "entry.restore", json!({"book":id,"id":backup}));
     let shown = call(&lib, "timeline_view.list", json!({"book":id}));
     assert!(
@@ -1271,8 +1329,14 @@ fn local_lane_removal_keeps_hidden_backup_membership_positions_and_other_views(
     );
 }
 
+/// 2026-12-04 作者定：幕变成标尺钉 — an act is no longer a lane of its own:
+/// the ruler takes a 标尺钉 with a length. Pressing the ruler and pulling
+/// sideways draws one; pins over one another stack into rows and the ruler
+/// grows a row taller for each; either end of a stretch resizes it; a pull
+/// too short to see makes none. A card on a lane keeps its own length, from
+/// the default width to one pulled by its handle.
 #[gpui::test]
-fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_and_short_segments(
+fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_length(
     cx: &mut TestAppContext,
 ) {
     use gpui::{Modifiers, MouseButton, point, px};
@@ -1280,7 +1344,7 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     let initial = Book::load(&lib, &id).unwrap();
     let b0 = initial.v3().unwrap();
     let view0 = b0.timeline_views[0].clone();
-    let storyline0 = view0.lanes[0].entry.clone();
+    let storyline0 = view0.lanes[0].clone();
     let source = b0
         .entries
         .iter()
@@ -1302,106 +1366,112 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
     refresh(&host, &lib, &id, cx);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    assert!(t.read_with(cx, |t, _| t.lanes().iter().all(|l| !l.act_track)));
-    // The bar starts at 100 px between two ruler ticks (2026-12-04; it was
-    // `W9Bottom`'s 24 and this test pinched it out to 100), so an interval
-    // and a short segment are told apart by their widths below.
+    // The bar starts at 100 px between two ruler ticks (2026-12-04), so a
+    // pulled length is told from the default one by its width below.
     assert_eq!(t.read_with(cx, |t, _| t.scale().step), 100.);
 
-    // 1. Create first act track -> top-level "Acts" (`TPL_ACT_TRACK`), placed first with `act_track = true`.
-    t.update(cx, |t, cx| t.create_act_track(TPL_ACT_TRACK.into(), cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0]["act_track"]
-            == json!(true)
-    });
-    refresh(&host, &lib, &id, cx);
-    let act1 = t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert!(lanes[0].act_track);
-        assert_eq!(lanes[0].title, "Acts");
-        assert!(!lanes[1].act_track);
-        lanes[0].id.clone()
-    });
-    let act1_entry = call(&lib, "entry.get", json!({"book":id,"id":act1}));
-    assert!(act1_entry["parent"].is_null());
-    assert_eq!(act1_entry["template"], TPL_ACT_TRACK);
-    let tpl = lib.observe(&format!("book:{id}")).unwrap().value["templates"][TPL_ACT_TRACK].clone();
-    assert_eq!(tpl["level"], true);
-    assert_eq!(tpl["settings"]["accept"], true);
-    assert!(tpl["settings"].get("lane").is_none());
-    assert_eq!(tpl["settings"]["default_template"], TPL_IDEA);
-    assert!(tpl["settings"].get("allow").is_none());
-    assert!(tpl["settings"]["home"].is_null());
-
-    // 2. Create second act track -> auto-numbered "Acts 2", placed right after "Acts" and above normal lanes.
-    t.update(cx, |t, cx| t.create_act_track(TPL_ACT_TRACK.into(), cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
+    let pins = |lib: &Library| -> Vec<Value> {
+        call(lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
             .as_array()
             .unwrap()
-            .iter()
-            .filter(|l| l["act_track"] == json!(true))
-            .count()
-            == 2
-    });
-    refresh(&host, &lib, &id, cx);
-    let act2 = t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert_eq!(lanes[0].id, act1);
-        assert!(lanes[1].act_track);
-        assert_eq!(lanes[1].title, "Acts 2");
-        assert!(!lanes[2].act_track);
-        lanes[1].id.clone()
-    });
+            .clone()
+    };
+    let stretched = |lib: &Library| -> Vec<Value> {
+        pins(lib)
+            .into_iter()
+            .filter(|p| p["span"].as_f64().is_some_and(|s| s > 0.0))
+            .collect()
+    };
+    assert!(stretched(&lib).is_empty(), "the seed has only point pins");
 
-    // 3. Reordering within act-track group stays above normal lanes.
-    t.update(cx, |t, cx| t.reorder_lane(act1.clone(), 1, cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0]["entry"] == act2
-    });
+    // 1. Press the ruler and pull sideways: a 标尺钉 over that stretch.
+    let pull = |cx: &mut VisualTestContext, from_x: f32, by: f32| {
+        let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
+        let from = point(ruler.left() + px(from_x), ruler.center().y);
+        cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+        cx.simulate_mouse_move(
+            from + point(px(by / 2.0), px(0.)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        frame(cx);
+        let to = from + point(px(by), px(0.));
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+        frame(cx);
+        cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+        frame(cx);
+    };
+    let ruler_h =
+        |cx: &mut VisualTestContext| cx.debug_bounds("v3-time-ruler").unwrap().size.height;
+    let one_row = ruler_h(cx);
+    pull(cx, 120.0, 150.0);
+    wait(cx, |_| stretched(&lib).len() == 1);
+    cx.simulate_keystrokes("escape");
     refresh(&host, &lib, &id, cx);
-    t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert_eq!(lanes[0].id, act2);
-        assert_eq!(lanes[1].id, act1);
-        assert!(!lanes[2].act_track);
-    });
-
-    // 4. Create entry directly inside `act1` -> Idea leaf under `act1`, membership + interval `span = 4.0`.
-    t.update(cx, |t, cx| t.create_entry_in_lane(act1.clone(), cx));
-    wait(cx, |_| {
-        call(&lib, "membership.list", json!({"book":id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["host"] == act1)
-    });
-    refresh(&host, &lib, &id, cx);
-    frame(cx);
-    let created_id = call(&lib, "membership.list", json!({"book":id}))
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|m| m["host"] == act1)
-        .unwrap()["member"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    let created_entry = call(&lib, "entry.get", json!({"book":id,"id":created_id}));
-    assert_eq!(created_entry["parent"], act1);
-    assert_eq!(created_entry["template"], TPL_IDEA);
-    let created_clip = cx
-        .debug_bounds(Box::leak(
-            format!("v3-clip-{act1}-{created_id}").into_boxed_str(),
-        ))
-        .unwrap();
+    let first = stretched(&lib)[0].clone();
+    let first_id = first["id"].as_str().unwrap().to_owned();
+    let first_span = first["span"].as_f64().unwrap();
+    // A tick is 100 px and 5 units wide, so 150 px is 7.5 units.
     assert!(
-        f32::from(created_clip.size.width) > 60.,
-        "interval clip width = {:?}",
-        created_clip.size.width
+        (first_span - 7.5).abs() < 0.2,
+        "150 px at 100 px (5 units) a tick: {first_span}"
+    );
+    let line = Box::leak(format!("v3-pin-line-{first_id}").into_boxed_str());
+    let line_bounds = cx.debug_bounds(line).unwrap();
+    assert!(
+        (f32::from(line_bounds.size.width) - 150.0).abs() < 2.0,
+        "the line is as long as the stretch: {line_bounds:?}"
+    );
+    assert_eq!(ruler_h(cx), one_row, "one row of pins, one row of ruler");
+
+    // 2. A pull too short to see makes no pin.
+    let before = pins(&lib).len();
+    pull(cx, 600.0, 2.0);
+    frame(cx);
+    assert_eq!(pins(&lib).len(), before, "a press is not a stretch");
+
+    // 3. One over another: they stack, and the ruler grows a row.
+    pull(cx, 180.0, 120.0);
+    wait(cx, |_| stretched(&lib).len() == 2);
+    cx.simulate_keystrokes("escape");
+    refresh(&host, &lib, &id, cx);
+    let second_id = stretched(&lib)
+        .into_iter()
+        .map(|p| p["id"].as_str().unwrap().to_owned())
+        .find(|p| *p != first_id)
+        .unwrap();
+    assert!(ruler_h(cx) > one_row, "the ruler grew a row");
+    let second_line = Box::leak(format!("v3-pin-line-{second_id}").into_boxed_str());
+    assert!(
+        cx.debug_bounds(second_line).unwrap().top() > line_bounds.top(),
+        "the one over the other is drawn a row below"
     );
 
-    // 5. Drag external unplaced entry onto `act1` -> `span: None` short segment (14..=24 px), then resize into interval.
+    // 4. Either end resizes it: the end handle, pulled right.
+    let handle = cx
+        .debug_bounds(Box::leak(
+            format!("v3-pin-end-end-{first_id}").into_boxed_str(),
+        ))
+        .unwrap()
+        .center();
+    let to = handle + point(px(100.), px(0.));
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    wait(cx, |_| {
+        pins(&lib).iter().any(|p| {
+            p["id"] == first_id && p["span"].as_f64().is_some_and(|s| s > first_span + 0.5)
+        })
+    });
+    refresh(&host, &lib, &id, cx);
+    assert!(
+        cx.debug_bounds(line).unwrap().size.width > line_bounds.size.width,
+        "the line followed the end"
+    );
+
+    // 5. A card dragged onto a lane keeps its residence and is drawn at the
+    //    default length; its handle pulls it longer.
     let page = PageViewHost {
         workspace: ws.downgrade(),
         library: lib.clone(),
@@ -1411,7 +1481,7 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     drag_to_lane(
         &host,
         EntryDrag::new(page, &source.id, &source.title),
-        &act1,
+        &storyline0,
         cx,
     );
     wait(cx, |_| {
@@ -1419,33 +1489,30 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
             .as_array()
             .unwrap()
             .iter()
-            .any(|m| m["host"] == act1 && m["member"] == source.id)
+            .any(|m| m["host"] == storyline0 && m["member"] == source.id)
     });
     refresh(&host, &lib, &id, cx);
     frame(cx);
     let source_after = call(&lib, "entry.get", json!({"book":id,"id":source.id}));
     assert_eq!(source_after["parent"], json!(source.parent));
-    let short_clip = cx
-        .debug_bounds(Box::leak(
-            format!("v3-clip-{act1}-{}", source.id).into_boxed_str(),
-        ))
-        .unwrap();
-    let short_w = f32::from(short_clip.size.width);
+    let clip_sel = Box::leak(format!("v3-clip-{storyline0}-{}", source.id).into_boxed_str());
+    let clip = cx.debug_bounds(clip_sel).unwrap();
+    let unit = t.read_with(cx, |t, _| t.scale().unit());
     assert!(
-        (14.0..=24.0).contains(&short_w),
-        "short segment width expected in 14..=24, got {short_w}"
+        (f32::from(clip.size.width) - model::DEFAULT_SPAN as f32 * unit).abs() < 2.0,
+        "a card with no length of its own is drawn at the default: {clip:?}"
     );
     let handle = cx
         .debug_bounds(Box::leak(
-            format!("v3-resize-{act1}-{}", source.id).into_boxed_str(),
+            format!("v3-resize-{storyline0}-{}", source.id).into_boxed_str(),
         ))
         .unwrap()
         .center();
-    let stretched = handle + point(px(120.), px(0.));
+    let pulled = handle + point(px(120.), px(0.));
     cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(stretched, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(pulled, MouseButton::Left, Modifiers::none());
     frame(cx);
-    cx.simulate_mouse_up(stretched, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(pulled, MouseButton::Left, Modifiers::none());
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["placements"]
             .as_array()
@@ -1455,58 +1522,25 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     });
     refresh(&host, &lib, &id, cx);
     frame(cx);
-    let long_clip = cx
-        .debug_bounds(Box::leak(
-            format!("v3-clip-{act1}-{}", source.id).into_boxed_str(),
-        ))
-        .unwrap();
-    assert!(f32::from(long_clip.size.width) > 60.);
-
-    // 6. Toggle existing storyline lane into act track and back.
-    t.update(cx, |t, cx| {
-        t.set_lane_act_track(storyline0.clone(), true, cx)
-    });
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|l| l["entry"] == storyline0 && l["act_track"] == json!(true))
-    });
-    refresh(&host, &lib, &id, cx);
-    assert!(t.read_with(cx, |t, _| {
-        t.lanes()
-            .iter()
-            .take(3)
-            .any(|l| l.id == storyline0 && l.act_track)
-    }));
-    t.update(cx, |t, cx| {
-        t.set_lane_act_track(storyline0.clone(), false, cx)
-    });
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|l| l["entry"] == storyline0 && l["act_track"].is_null())
-    });
-    refresh(&host, &lib, &id, cx);
-    t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        let pos = lanes.iter().position(|l| l.id == storyline0).unwrap();
-        assert!(pos >= 2 && !lanes[pos].act_track);
-    });
+    assert!(cx.debug_bounds(clip_sel).unwrap().size.width > clip.size.width);
 }
 
+/// 2026-12-04 作者定：视图绑一个层级 — a lane is an entry living in the
+/// level the view binds, whatever its template says about taking entries
+/// from elsewhere (it used to be 「收别处的条目」 that made one). Those
+/// settings still do not inherit into a child level.
 #[test]
-fn lanes_follow_resolved_lane_setting_without_inheriting_to_child_levels() {
+fn a_lane_is_an_entry_living_in_the_bound_level_and_accept_does_not_inherit() {
     let (_dir, lib, id) = seed();
     let initial = Book::load(&lib, &id).unwrap();
     let b0 = initial.v3().unwrap();
     let view_id = b0.timeline_views[0].id.clone();
-    let existing_lane = b0.timeline_views[0].lanes[0].entry.clone();
+    let level = b0.timeline_views[0]
+        .level
+        .clone()
+        .expect("the seeded view binds a level");
+    let existing_lane = b0.timeline_views[0].lanes[0].clone();
 
-    // 1. A `level == false` entry whose own `overrides.accept` is set to `true` becomes a valid lane.
     call(
         &lib,
         "entry_template.put",
@@ -1521,44 +1555,34 @@ fn lanes_follow_resolved_lane_setting_without_inheriting_to_child_levels() {
             }
         }),
     );
-    let overridden = call(
+    // 1. An entry living in the bound level is a lane even though it takes
+    //    nothing from elsewhere; one living outside it is not.
+    let plain = call(
         &lib,
         "entry.create",
         json!({
             "book": id,
-            "parent": null,
-            "title": "Synthetic overridden lane",
+            "parent": level,
+            "title": "Synthetic plain lane",
             "template": "custom-plain-card"
         }),
     )["id"]
         .as_str()
         .unwrap()
         .to_owned();
-    assert!(
-        !Book::load(&lib, &id)
-            .unwrap()
-            .v3()
-            .unwrap()
-            .is_lane(&overridden)
-    );
-    call(
+    let elsewhere = call(
         &lib,
-        "entry.update",
+        "entry.create",
         json!({
             "book": id,
-            "id": overridden,
-            "overrides": { "accept": true }
+            "parent": null,
+            "title": "Synthetic card at the outermost level",
+            "template": "custom-plain-card"
         }),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({
-            "book": id,
-            "view": view_id,
-            "lane": overridden
-        }),
-    );
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     // 2. A child created under an `accept == true` level does NOT inherit `accept`.
     let host_folder = call(
@@ -1600,16 +1624,19 @@ fn lanes_follow_resolved_lane_setting_without_inheriting_to_child_levels() {
 
     let loaded = Book::load(&lib, &id).unwrap();
     let b1 = loaded.v3().unwrap();
-    assert!(b1.is_lane(&overridden));
-    assert!(!b1.accepts_members(&child_card));
-    assert!(!b1.is_lane(&child_card));
+    assert!(!b1.accepts_members(&plain));
+    assert!(b1.is_lane(&plain), "it lives in the level the view binds");
     assert!(
         model::lanes(b1, &b1.timeline_views[0])
             .iter()
-            .any(|l| l.id == overridden)
+            .any(|l| l.id == plain)
     );
+    assert!(!b1.is_lane(&elsewhere));
+    assert!(!b1.accepts_members(&child_card));
+    assert!(!b1.is_lane(&child_card));
 
-    // 3. Turning `overrides.accept = false` on a `level == false` storyline lane hides it from rendered lanes.
+    // 3. Turning `overrides.accept = false` on a lane keeps it a lane and
+    //    only hides what is hung on it (`ACCEPT-OFF-HIDES-MEMBERS`).
     call(
         &lib,
         "entry.update",
@@ -1621,30 +1648,32 @@ fn lanes_follow_resolved_lane_setting_without_inheriting_to_child_levels() {
     );
     let after_off = Book::load(&lib, &id).unwrap();
     let b2 = after_off.v3().unwrap();
-    assert!(!b2.is_lane(&existing_lane));
+    assert!(b2.is_lane(&existing_lane));
+    let shown = model::lanes(b2, &b2.timeline_views[0]);
+    let off = shown
+        .iter()
+        .find(|l| l.id == existing_lane)
+        .expect("a lane that takes nothing from elsewhere is still a lane");
+    assert_eq!(off.members, 0);
+    assert!(off.clips.is_empty());
     assert!(
-        !model::lanes(b2, &b2.timeline_views[0])
-            .iter()
-            .any(|l| l.id == existing_lane)
-    );
-    assert!(
-        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view_id]["lanes"]
-            .get(&existing_lane)
-            .is_some()
+        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view_id]["level"]
+            == json!(level)
     );
     lib.shutdown().unwrap();
 }
 
 #[gpui::test]
-fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_back_on_or_undone(
+fn switching_off_accept_on_a_lane_hides_what_is_hung_on_it_until_switched_back_on_or_undone(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, id) = seed();
     let before_book = Book::load(&lib, &id).unwrap();
     let b0 = before_book.v3().unwrap();
     let view0 = b0.timeline_views[0].clone();
-    let lane0 = view0.lanes[0].entry.clone();
-    let lane1 = view0.lanes[1].entry.clone();
+    let level = view0.level.clone().expect("the seeded view binds a level");
+    let lane0 = view0.lanes[0].clone();
+    let lane1 = view0.lanes[1].clone();
     let shared_member = view0.placements[0].entry.clone();
 
     // Ensure `shared_member` belongs to both `lane0` and `lane1`, while `solo_member` belongs only to `lane0`.
@@ -1680,6 +1709,8 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
             "span": 6.0
         }),
     );
+    // A second view binding the same level, with its own place for
+    // `solo_member` (2026-12-04 作者定：视图绑一个层级).
     call(
         &lib,
         "timeline_view.put",
@@ -1688,7 +1719,7 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
             "view": {
                 "id": "second-view-with-lane0",
                 "name": "Synthetic second view",
-                "lanes": [{ "entry": lane0, "pos": "a0" }],
+                "level": level,
                 "placements": [{ "entry": solo_member, "at": 7.0, "span": 3.0 }]
             }
         }),
@@ -1697,20 +1728,22 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
     let (host, cx) = visual(cx, &lib, &id);
     refresh(&host, &lib, &id, cx);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    let expected_lanes: Vec<(String, bool, usize, Vec<_>)> = t.read_with(cx, |t, _| {
+    let expected_lanes: Vec<(String, usize, Vec<_>)> = t.read_with(cx, |t, _| {
         t.lanes()
             .into_iter()
-            .map(|l| (l.id, l.act_track, l.members, l.clips))
+            .map(|l| (l.id, l.members, l.clips))
             .collect()
     });
     assert!(
-        expected_lanes.iter().any(|(l, _, _, clips)| {
-            l == &lane0 && clips.iter().any(|c| c.entry == solo_member)
-        })
+        expected_lanes
+            .iter()
+            .any(|(l, _, clips)| { l == &lane0 && clips.iter().any(|c| c.entry == solo_member) })
     );
     let raw_before = lib.observe(&format!("book:{id}")).unwrap().value;
 
-    // Turn off `lane0`'s `accept` (`level == false`): hidden in every view, orphan placement hidden, shared placement stays in `lane1`.
+    // Turn off `lane0`'s `accept` (`level == false`): it stays a lane in
+    // every view, what is hung on it is hidden, and the shared placement
+    // stays on `lane1`.
     call(
         &lib,
         "entry.update",
@@ -1719,7 +1752,8 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
     refresh(&host, &lib, &id, cx);
     t.read_with(cx, |t, _| {
         let lanes = t.lanes();
-        assert!(!lanes.iter().any(|l| l.id == lane0));
+        let off = lanes.iter().find(|l| l.id == lane0).expect("still a lane");
+        assert!(off.clips.is_empty());
         assert!(
             !lanes
                 .iter()
@@ -1729,7 +1763,17 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
         assert!(remaining.clips.iter().any(|c| c.entry == shared_member));
     });
     t.update(cx, |t, cx| t.select("second-view-with-lane0".into(), cx));
-    assert!(t.read_with(cx, |t, _| t.lanes().is_empty()));
+    t.read_with(cx, |t, _| {
+        let lanes = t.lanes();
+        assert!(
+            lanes
+                .iter()
+                .find(|l| l.id == lane0)
+                .expect("still a lane in the other view too")
+                .clips
+                .is_empty()
+        );
+    });
     t.update(cx, |t, cx| t.select(view0.id.clone(), cx));
 
     let raw_while_off = lib.observe(&format!("book:{id}")).unwrap().value;
@@ -1742,10 +1786,10 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
     // Undo `accept = false` -> view restores identically.
     lib.undo(&Actor::User).unwrap().unwrap();
     refresh(&host, &lib, &id, cx);
-    let after_undo: Vec<(String, bool, usize, Vec<_>)> = t.read_with(cx, |t, _| {
+    let after_undo: Vec<(String, usize, Vec<_>)> = t.read_with(cx, |t, _| {
         t.lanes()
             .into_iter()
-            .map(|l| (l.id, l.act_track, l.members, l.clips))
+            .map(|l| (l.id, l.members, l.clips))
             .collect()
     });
     assert_eq!(after_undo, expected_lanes);
@@ -1774,57 +1818,39 @@ fn switching_off_a_lane_entry_hides_lane_and_orphan_placements_until_switched_ba
         json!({ "book": id, "id": lane0, "overrides": { "accept": null } }),
     );
     refresh(&host, &lib, &id, cx);
-    let after_reopen: Vec<(String, bool, usize, Vec<_>)> = t.read_with(cx, |t, _| {
+    let after_reopen: Vec<(String, usize, Vec<_>)> = t.read_with(cx, |t, _| {
         t.lanes()
             .into_iter()
-            .map(|l| (l.id, l.act_track, l.members, l.clips))
+            .map(|l| (l.id, l.members, l.clips))
             .collect()
     });
     assert_eq!(after_reopen, expected_lanes);
     t.update(cx, |t, cx| t.select("second-view-with-lane0".into(), cx));
     t.read_with(cx, |t, _| {
         let lanes = t.lanes();
-        assert_eq!(lanes.len(), 1);
-        assert_eq!(lanes[0].id, lane0);
-        assert_eq!(lanes[0].clips.len(), lanes[0].members);
+        let lane = lanes.iter().find(|l| l.id == lane0).unwrap();
+        assert_eq!(lane.clips.len(), lane.members);
         assert!(
-            lanes[0]
-                .clips
+            lane.clips
                 .iter()
                 .any(|c| c.entry == solo_member && c.at == 7.0 && c.span == Some(3.0))
         );
     });
 }
 
+/// 2026-12-04 作者定：视图绑一个层级 — new lanes are no longer picked from
+/// the templates that take entries from elsewhere (there was a picker for
+/// new lanes and act tracks): an entry living in the bound level is a lane
+/// whatever its template, and an entry made on a lane takes that lane's own
+/// default template.
 #[gpui::test]
-fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
-    cx: &mut TestAppContext,
-) {
-    use gpui::Modifiers;
+fn a_lane_gives_its_own_default_template_to_what_is_made_on_it(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-
-    // Clear `level` and `accept` on existing templates so only the custom templates below are eligible.
-    for mut tpl in call(&lib, "entry_template.list", json!({ "book": id }))
-        .as_array()
-        .unwrap()
-        .iter()
-        .cloned()
-    {
-        if tpl["level"] == json!(true) || tpl["settings"]["accept"] == json!(true) {
-            tpl["level"] = json!(false);
-            tpl["settings"]["accept"] = json!(null);
-            call(
-                &lib,
-                "entry_template.put",
-                json!({ "book": id, "template": tpl }),
-            );
-        }
-    }
-
-    // Register custom non-`tpl-*` templates:
-    // - `custom-card` & `custom-off-switch`: both `level: false` and `accept` unset/false -> NOT eligible
-    // - `custom-folder` (`level: true`, `accept` unset): only a level -> NOT eligible (DV, 2026-11-16)
-    // - `custom-arc-alpha` (`level: true, accept: true`) & `custom-arc-beta` (`accept: true`) -> eligible!
+    let b0 = Book::load(&lib, &id).unwrap();
+    let level = b0.v3().unwrap().timeline_views[0]
+        .level
+        .clone()
+        .expect("the seeded view binds a level");
     for tpl in [
         json!({
             "id": "custom-card",
@@ -1834,32 +1860,11 @@ fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
             "settings": {}
         }),
         json!({
-            "id": "custom-off-switch",
-            "name": "Synthetic switch-off template",
-            "level": false,
-            "linkable": false,
-            "settings": { "accept": false }
-        }),
-        json!({
             "id": "custom-arc-alpha",
             "name": "Synthetic Arc Alpha",
             "level": true,
             "linkable": false,
             "settings": { "accept": true, "default_template": "custom-card" }
-        }),
-        json!({
-            "id": "custom-folder",
-            "name": "Synthetic folder",
-            "level": true,
-            "linkable": false,
-            "settings": {}
-        }),
-        json!({
-            "id": "custom-arc-beta",
-            "name": "Synthetic Arc Beta",
-            "level": false,
-            "linkable": false,
-            "settings": { "accept": true }
         }),
     ] {
         call(
@@ -1868,73 +1873,41 @@ fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
             json!({ "book": id, "template": tpl }),
         );
     }
-
-    let check_book = Book::load(&lib, &id).unwrap();
-    let candidate_ids: Vec<_> = model::lane_templates(check_book.v3().unwrap())
-        .into_iter()
-        .map(|t| t.id.clone())
-        .collect();
-    assert_eq!(
-        candidate_ids,
-        vec!["custom-arc-alpha".to_owned(), "custom-arc-beta".to_owned()]
-    );
+    let arc = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": id,
+            "parent": level,
+            "title": "Synthetic arc lane",
+            "template": "custom-arc-alpha"
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
 
     let (host, cx) = visual(cx, &lib, &id);
     refresh(&host, &lib, &id, cx);
     frame(cx);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-
-    // 1. Multiple eligible templates -> clicking `New act track` opens template picker submenu.
-    let act_plus = cx.debug_bounds("v3-add-act-track").unwrap().center();
-    cx.simulate_click(act_plus, Modifiers::none());
-    frame(cx);
-    let new_act_btn = cx.debug_bounds("v3-lane-new-act-track").unwrap().center();
-    cx.simulate_click(new_act_btn, Modifiers::none());
-    frame(cx);
-    assert!(
-        cx.debug_bounds("v3-act-template-custom-off-switch")
-            .is_none()
-    );
-    assert!(cx.debug_bounds("v3-act-template-custom-folder").is_none());
-    assert!(cx.debug_bounds("v3-act-template-custom-arc-beta").is_some());
-    let alpha_item = cx
-        .debug_bounds("v3-act-template-custom-arc-alpha")
-        .unwrap()
-        .center();
-    cx.simulate_click(alpha_item, Modifiers::none());
-    wait(cx, |_| {
-        !call(&lib, "timeline_view.list", json!({ "book": id }))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .is_empty()
+    t.read_with(cx, |t, _| {
+        assert!(t.lanes().iter().any(|l| l.id == arc));
     });
-    refresh(&host, &lib, &id, cx);
-    let first_act = t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert_eq!(lanes.len(), 1);
-        assert!(lanes[0].act_track);
-        assert_eq!(lanes[0].title, "Acts");
-        lanes[0].id.clone()
-    });
-    let first_entry = call(&lib, "entry.get", json!({ "book": id, "id": first_act }));
-    assert!(first_entry["parent"].is_null());
-    assert_eq!(first_entry["level"], true);
-    assert_eq!(first_entry["template"], "custom-arc-alpha");
 
-    // Creating an entry inside `first_act` uses `custom-arc-alpha`'s `default_template` (`custom-card`).
-    t.update(cx, |t, cx| t.create_entry_in_lane(first_act.clone(), cx));
+    t.update(cx, |t, cx| t.create_entry_in_lane(arc.clone(), cx));
     wait(cx, |_| {
         call(&lib, "membership.list", json!({ "book": id }))
             .as_array()
             .unwrap()
             .iter()
-            .any(|m| m["host"] == first_act)
+            .any(|m| m["host"] == arc)
     });
     let member_id = call(&lib, "membership.list", json!({ "book": id }))
         .as_array()
         .unwrap()
         .iter()
-        .find(|m| m["host"] == first_act)
+        .find(|m| m["host"] == arc)
         .unwrap()["member"]
         .as_str()
         .unwrap()
@@ -1943,33 +1916,4 @@ fn act_track_creation_picks_lane_templates_by_data_without_fixed_template_ids(
         call(&lib, "entry.get", json!({ "book": id, "id": member_id }))["template"],
         "custom-card"
     );
-
-    // 2. Delete `custom-arc-beta` so only ONE eligible lane template remains -> 1-click creation.
-    call(
-        &lib,
-        "entry_template.delete",
-        json!({ "book": id, "id": "custom-arc-beta" }),
-    );
-    refresh(&host, &lib, &id, cx);
-    frame(cx);
-    let act_plus = cx.debug_bounds("v3-add-act-track").unwrap().center();
-    cx.simulate_click(act_plus, Modifiers::none());
-    frame(cx);
-    let new_act_btn = cx.debug_bounds("v3-lane-new-act-track").unwrap().center();
-    cx.simulate_click(new_act_btn, Modifiers::none());
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({ "book": id }))[0]["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-            == 2
-    });
-    refresh(&host, &lib, &id, cx);
-    t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert_eq!(lanes.len(), 2);
-        assert_eq!(lanes[0].title, "Acts");
-        assert_eq!(lanes[1].title, "Acts 2");
-        assert!(lanes[1].act_track);
-    });
 }

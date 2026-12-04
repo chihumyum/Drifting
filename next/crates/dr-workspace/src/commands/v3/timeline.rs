@@ -1,8 +1,7 @@
 use super::*;
 mod edit;
 pub use edit::{
-    Field, LaneActTrackIn, LaneAdd, LaneAddIn, LaneIn, LaneMove, LaneMoveIn, LaneRemove,
-    LaneSetActTrack, RenameIn, RestoreFields, RestoreFieldsIn, ViewRename,
+    Field, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn, ViewRename, ViewSetLevel,
 };
 
 pub(crate) fn register(r: &mut Registry) {
@@ -43,6 +42,42 @@ impl LaneExitWriteback {
     }
 }
 
+/// The lanes of every live view but `except` (`V3-TIMELINE-LANES-FROM-LEVEL`).
+pub(super) fn lanes_elsewhere(
+    v: &BookViewV3<'_>,
+    except: &TimelineViewId,
+    entries: &BTreeMap<EntryId, m::Entry>,
+) -> BTreeSet<EntryId> {
+    let others: Vec<m::TimelineView> = v
+        .timeline_views_raw()
+        .into_iter()
+        .filter(|t| &t.id != except)
+        .collect();
+    m::active_lane_ids(&others, entries)
+}
+
+/// What the lanes in `leaving` write back as they leave `tv`
+/// (`VIEW-LANE-EXIT-RESTORES-ORDER`): only those in no other live view
+/// (`elsewhere`), only those with something hung on them.
+pub(super) fn exit_writebacks(
+    snapshot: &dr_doc::v3::BookStructureV3,
+    tv: &m::TimelineView,
+    leaving: impl IntoIterator<Item = EntryId>,
+    elsewhere: &BTreeSet<EntryId>,
+) -> Result<Vec<(EntryId, LaneExitWriteback)>> {
+    let mut out = Vec::new();
+    for lane in leaving {
+        if elsewhere.contains(&lane) {
+            continue;
+        }
+        let wb = plan_lane_exit_writeback(snapshot, tv, &lane)?;
+        if !wb.is_empty() {
+            out.push((lane, wb));
+        }
+    }
+    Ok(out)
+}
+
 pub(super) fn plan_lane_exit_writeback(
     snapshot: &dr_doc::v3::BookStructureV3,
     tv: &m::TimelineView,
@@ -72,9 +107,19 @@ fn view(v: &BookViewV3<'_>, id: &str) -> Result<m::TimelineView> {
         .ok_or_else(|| WsError::not_found("timeline view", id))
 }
 op! {
-    ViewList="timeline_view.list",Read,Shared,"List timeline views with their effective lanes, placements and time pins.",fn(cx,input:BookIn)->Vec<types::TimelineView> {
+    ViewList="timeline_view.list",Read,Shared,"List timeline views with the level each binds, its lanes (the entries living in that level, in the left column's order), placements and scale pins.",fn(cx,input:BookIn)->Vec<types::TimelineView> {
         let s = cx.book_v3(&input.book)?;
-        convert(s.reader_v3.view().timeline_views())
+        let v = s.reader_v3.view();
+        let views = v.timeline_views();
+        let lanes: Vec<Vec<String>> = views
+            .iter()
+            .map(|tv| v.timeline_view_lanes(tv).iter().map(ToString::to_string).collect())
+            .collect();
+        let mut out: Vec<types::TimelineView> = convert(views)?;
+        for (view, lanes) in out.iter_mut().zip(lanes) {
+            view.lanes = lanes;
+        }
+        Ok(out)
     }
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -83,7 +128,7 @@ pub struct PutIn {
     pub view: types::TimelineView,
 }
 op! {
-    ViewPut="timeline_view.put",Write,Book,"Create or edit a timeline view, including its independent lane order.",fn(cx,input:PutIn)->Done {
+    ViewPut="timeline_view.put",Write,Book,"Create or edit a timeline view: its name, the level it binds (its lanes are the entries living in that level, in the left column's order; `lanes` is read only), placements and scale pins.",fn(cx,input:PutIn)->Done {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
         let mut tv: m::TimelineView = convert(input.view)?;
@@ -96,23 +141,15 @@ op! {
         let ms = v.memberships_raw();
         let all_raw_views = v.timeline_views_raw();
         let old = all_raw_views.iter().find(|t| t.id == tv.id).cloned();
-        // Only a lane this write adds is checked (`kernel-v5.md` §11: the
-        // command layer refuses only what this write newly breaks): a lane
-        // the view already stores and no longer satisfies the rule (an old
-        // folder that is only a level, DV 2026-11-16) stays as it is.
-        let stored_lanes: BTreeSet<EntryId> = old
-            .iter()
+        // Only a binding this write makes is checked (`kernel-v5.md` §11: the
+        // command layer refuses only what this write newly breaks): a view
+        // that keeps binding a level gone since stays as it is, without lanes.
+        let stored_level = old
+            .as_ref()
             .filter(|o| !o.is_trashed())
-            .flat_map(|o| o.lanes.iter().map(|l| l.entry.clone()))
-            .collect();
-        let mut lanes = BTreeSet::new();
-        for lane in &tv.lanes {
-            if !stored_lanes.contains(&lane.entry) {
-                m::check_timeline_lane(&lane.entry, &entries, &templates)?;
-            }
-            if !lanes.insert(&lane.entry) {
-                return Err(WsError::invalid("duplicate lane"));
-            }
+            .and_then(|o| o.level.clone());
+        if let Some(level) = tv.level.as_ref().filter(|l| stored_level.as_ref() != Some(*l)) {
+            m::check_view_level(level, &entries)?;
         }
         let mut placements = BTreeSet::new();
         for p in &tv.placements {
@@ -130,12 +167,12 @@ op! {
             }
         }
         let snapshot = v.structure_snapshot();
-        let effective_lanes = m::effective_timeline_lanes(&tv.lanes, &entries, &templates);
+        let lanes = v.timeline_view_lanes(&tv);
         let mut placed_ids: BTreeSet<EntryId> =
             tv.placements.iter().map(|p| p.entry.clone()).collect();
         let mut next_at = m::timeline_scale_end(&tv.placements);
-        for lane in &effective_lanes {
-            for item in snapshot.lane_members_order(&lane.entry) {
+        for lane in &lanes {
+            for item in snapshot.lane_members_order(lane) {
                 if placed_ids.insert(item.id.clone()) {
                     tv.placements.push(m::TimelinePlacement {
                         entry: item.id.clone(),
@@ -146,30 +183,18 @@ op! {
                 }
             }
         }
-        let other_active_lanes: BTreeSet<EntryId> = all_raw_views
-            .iter()
-            .filter(|t| t.id != tv.id && !t.is_trashed())
-            .flat_map(|t| {
-                m::effective_timeline_lanes(&t.lanes, &entries, &templates)
+        let new_lanes: BTreeSet<EntryId> = lanes.into_iter().collect();
+        let exit_writebacks = match old.as_ref().filter(|o| !o.is_trashed()) {
+            Some(old_tv) => exit_writebacks(
+                &snapshot,
+                old_tv,
+                m::view_lane_ids(old_tv, &entries)
                     .into_iter()
-                    .map(|l| l.entry)
-            })
-            .collect();
-        let new_effective_ids: BTreeSet<EntryId> =
-            effective_lanes.iter().map(|l| l.entry.clone()).collect();
-        let mut exit_writebacks = Vec::new();
-        if let Some(old_tv) = old.as_ref().filter(|o| !o.is_trashed()) {
-            for old_lane in m::effective_timeline_lanes(&old_tv.lanes, &entries, &templates) {
-                if !new_effective_ids.contains(&old_lane.entry)
-                    && !other_active_lanes.contains(&old_lane.entry)
-                {
-                    let wb = plan_lane_exit_writeback(&snapshot, old_tv, &old_lane.entry)?;
-                    if !wb.is_empty() {
-                        exit_writebacks.push((old_lane.entry, wb));
-                    }
-                }
-            }
-        }
+                    .filter(|l| !new_lanes.contains(l)),
+                &lanes_elsewhere(&v, &tv.id, &entries),
+            )?,
+            None => Vec::new(),
+        };
         let id = tv.id.clone();
         let mut keys = vec![key("timeline_views", &id)];
         for (lane_id, wb) in &exit_writebacks {
@@ -180,13 +205,11 @@ op! {
         let replaced = Replaces::record(CollectionV3::TimelineViews, &id);
         let (_, at) = cx.write_book_v3(&s, replaced, move |tx| {
             let w = tx.timeline_view(&tv.id)?;
-            w.name(&tv.name)?.pos(tv.pos.as_ref())?.deleted_at(None)?;
+            w.name(&tv.name)?
+                .pos(tv.pos.as_ref())?
+                .level(tv.level.as_ref())?
+                .deleted_at(None)?;
             if let Some(old) = old {
-                for l in old.lanes {
-                    if !tv.lanes.iter().any(|x| x.entry == l.entry) {
-                        w.remove_lane(&l.entry)?;
-                    }
-                }
                 for p in old.placements {
                     if !tv.placements.iter().any(|x| x.entry == p.entry) {
                         w.remove_placement(&p.entry)?;
@@ -197,10 +220,6 @@ op! {
                         w.remove_pin(&p.id)?;
                     }
                 }
-            }
-            for l in tv.lanes {
-                w.put_lane(&l.entry, l.pos.as_ref())?
-                    .set_lane_act_track(&l.entry, l.act_track)?;
             }
             for p in tv.placements {
                 w.put_placement(&p.entry, p.at, p.span)?;
@@ -230,27 +249,13 @@ op! {
         let v = s.reader_v3.view();
         let tv = view(&v, &input.id)?;
         let entries = v.entries_map();
-        let templates = v.templates_map();
         let snapshot = v.structure_snapshot();
-        let other_active_lanes: BTreeSet<EntryId> = v
-            .timeline_views_raw()
-            .into_iter()
-            .filter(|t| t.id != tv.id && !t.is_trashed())
-            .flat_map(|t| {
-                m::effective_timeline_lanes(&t.lanes, &entries, &templates)
-                    .into_iter()
-                    .map(|l| l.entry)
-            })
-            .collect();
-        let mut exit_writebacks = Vec::new();
-        for lane in m::effective_timeline_lanes(&tv.lanes, &entries, &templates) {
-            if !other_active_lanes.contains(&lane.entry) {
-                let wb = plan_lane_exit_writeback(&snapshot, &tv, &lane.entry)?;
-                if !wb.is_empty() {
-                    exit_writebacks.push((lane.entry, wb));
-                }
-            }
-        }
+        let exit_writebacks = exit_writebacks(
+            &snapshot,
+            &tv,
+            m::view_lane_ids(&tv, &entries),
+            &lanes_elsewhere(&v, &tv.id, &entries),
+        )?;
         let id = tv.id.clone();
         let mut keys = vec![key("timeline_views", &id)];
         for (lane_id, wb) in &exit_writebacks {
@@ -277,7 +282,7 @@ op! {
         Ok(Done { id: input.id })
     }
 }
-fn finite(at: f64, span: Option<f64>) -> Result<()> {
+pub(super) fn finite(at: f64, span: Option<f64>) -> Result<()> {
     if !at.is_finite() || span.is_some_and(|n| !n.is_finite() || n < 0.) {
         Err(WsError::invalid(
             "timeline coordinates must be finite and span nonnegative",
@@ -303,7 +308,7 @@ pub struct PlaceIn {
     pub span: Option<f64>,
 }
 op! {
-    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit.",fn(cx,input:PlaceIn)->Done {
+    Place="timeline_view.place",Write,Book,"Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.",fn(cx,input:PlaceIn)->Done {
         // `from_host` is the workspace UI's drag (T9), hidden from the
         // Agent's and MCP's schema and refused for any other caller.
         if input.from_host.is_some() && !matches!(cx.actor(), crate::Actor::User) {
@@ -314,16 +319,26 @@ op! {
         let tv = view(&v, &input.view)?;
         let e = live(&v, &input.entry)?;
         let before = v.graph();
-        let (entries, templates) = (&before.entries, &before.templates);
-        let mut ms = before.memberships.clone();
+        let mut graph = before.clone();
         finite(input.at, input.span)?;
         let lane: Option<EntryId> = input.lane.as_deref().map(|s| pid("lane", s)).transpose()?;
         let mut join = false;
+        // A lane is drawn whether or not it takes entries from elsewhere;
+        // hanging the first card on one turns its 「收别处的条目」 on, in the
+        // same commit (2026-12-04 作者定：视图绑一个层级).
+        let mut accept_on = false;
         if let Some(lane) = &lane {
-            if !tv.lanes.iter().any(|l| &l.entry == lane) {
+            if !m::is_view_lane(&tv, lane, &graph.entries) {
                 return Err(WsError::invalid("lane is not in this view"));
             }
-            m::check_timeline_lane(lane, entries, templates)?;
+            if membership::lane_takes_nothing_yet(&v, lane, &graph.entries, &graph.templates) {
+                membership::turn_accept_on(&mut graph.entries, lane);
+                accept_on = true;
+            }
+        }
+        let (entries, templates) = (&graph.entries, &graph.templates);
+        let mut ms = graph.memberships.clone();
+        if let Some(lane) = &lane {
             // A lane holds what is hung on it: placing an entry on a lane
             // hangs it there, wherever it lives (DV, 2026-11-16).
             m::check_membership(lane, &e.id, entries, templates)?;
@@ -348,7 +363,7 @@ op! {
         m::check_timeline_placement_in_lane(&tv, &e.id, &ms, entries, templates)?;
         let after = BookGraphV3 {
             memberships: ms,
-            ..before.clone()
+            ..graph.clone()
         };
         changes_ok(&before, &after)?;
         let mut other_views = Vec::new();
@@ -371,6 +386,9 @@ op! {
         if let Some(lane) = lane.as_ref().filter(|_| join) {
             keys.push(key("memberships", m::Membership::key(lane, &e.id)));
         }
+        if let Some(lane) = lane.as_ref().filter(|_| accept_on) {
+            keys.push(key("entries", lane));
+        }
         for (vid, _) in &other_views {
             keys.push(key("timeline_views", vid));
         }
@@ -380,7 +398,14 @@ op! {
         let replaced = std::iter::once(placed).chain(transfer.iter().flat_map(|plan| plan.replaced()));
         let from_host = input.from_host.clone();
         let book = s.book.clone();
-        let (receipt, at) = cx.write_book_v3(&s, Replaces::records(replaced), move |t| {
+        let replaced: Vec<_> = replaced
+            .chain(
+                lane.iter()
+                    .filter(|_| accept_on)
+                    .map(|l| rec(CollectionV3::Entries, l).at(["overrides", "accept"])),
+            )
+            .collect();
+        let ((receipt, placed_back), at) = cx.write_book_v3(&s, Replaces::records(replaced), move |t| {
             // A re-hang is planned again against the live document (a
             // source membership gone since the read refuses the whole
             // write), and undoes as narrowly as `membership.add`/`remove`:
@@ -409,8 +434,11 @@ op! {
                 )),
                 _ => None,
             };
-            if let Some(lane) = lane.filter(|_| join) {
-                t.put_membership(&lane, &e.id, None, Some(now()))?;
+            if let Some(lane) = lane.as_ref().filter(|_| accept_on) {
+                t.entries().entry(lane)?.accept(Some(true))?;
+            }
+            if let Some(lane) = lane.as_ref().filter(|_| join) {
+                t.put_membership(lane, &e.id, None, Some(now()))?;
             }
             t.timeline_view(&tv.id)?
                 .put_placement(&e.id, input.at, input.span)?;
@@ -420,11 +448,34 @@ op! {
             if let Some(transfer) = transfer {
                 transfer.apply(t)?;
             }
-            Ok(receipt.map(|receipt| membership::RestoreIn {
-                expected: frontiers_hex(&t.view().state_frontiers()),
-                ..receipt
-            }))
+            // What was hung on the lane before its switch was off comes back
+            // onto it, each at the scale's end (`VIEW-LANE-MEMBERS-PLACED`).
+            let placed_back = match lane.as_ref().filter(|_| accept_on) {
+                Some(lane) => membership::place_unplaced_lane_members(t, lane)?,
+                None => Vec::new(),
+            };
+            let receipt = receipt.map(|mut receipt| {
+                receipt.placements.extend(
+                    placed_back
+                        .iter()
+                        .map(|(view, entry)| (view.to_string(), entry.to_string())),
+                );
+                if let Some(lane) = lane.as_ref().filter(|_| accept_on) {
+                    receipt.accept.push(lane.to_string());
+                }
+                membership::RestoreIn {
+                    expected: frontiers_hex(&t.view().state_frontiers()),
+                    ..receipt
+                }
+            });
+            Ok((receipt, placed_back))
         })?;
+        for (vid, _) in &placed_back {
+            let k = key("timeline_views", vid);
+            if !keys.iter().any(|x| x.collection == k.collection && x.id == k.id) {
+                keys.push(k);
+            }
+        }
         match receipt {
             Some(mut receipt) => {
                 receipt.at = frontiers_hex(&at);
@@ -448,7 +499,8 @@ op! {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
         let tv = view(&v, &input.view)?;
-        if !tv.lanes.iter().any(|l| l.entry.as_str() == input.lane) {
+        let lane: EntryId = pid("lane", &input.lane)?;
+        if !m::is_view_lane(&tv, &lane, &v.entries_map()) {
             return Err(WsError::invalid("lane is not in this view"));
         }
         live(&v, &input.entry)?;
@@ -463,7 +515,7 @@ op! {
     }
 }
 fn pin_ok(v: &BookViewV3<'_>, pin: &m::TimelinePin) -> Result<()> {
-    finite(pin.at, None)?;
+    finite(pin.at, pin.span)?;
     if let Some(e) = &pin.entry {
         live(v, e.as_str())?;
     }
@@ -476,7 +528,7 @@ pub struct PinIn {
     pub pin: types::TimelinePin,
 }
 op! {
-    PinPut="timeline_view.put_pin",Write,Book,"Add or edit a time pin, optionally bound to any live entry.",fn(cx,input:PinIn)->Done {
+    PinPut="timeline_view.put_pin",Write,Book,"Add or edit a scale pin (标尺钉), optionally bound to any live entry. With a `span` it marks a stretch of the scale from `at` (an act, say) instead of one point.",fn(cx,input:PinIn)->Done {
         let s = cx.book_v3(&input.book)?;
         let v = s.reader_v3.view();
         let tv = view(&v, &input.view)?;
@@ -501,7 +553,7 @@ pub struct PinRemoveIn {
     pub pin: String,
 }
 op! {
-    PinRemove="timeline_view.remove_pin",Write,Book,"Remove a time pin from a timeline view.",fn(cx,input:PinRemoveIn)->Done {
+    PinRemove="timeline_view.remove_pin",Write,Book,"Remove a scale pin (标尺钉) from a timeline view.",fn(cx,input:PinRemoveIn)->Done {
         let s = cx.book_v3(&input.book)?;
         let tv = view(&s.reader_v3.view(), &input.view)?;
         let pin: TimePinId = pid("pin", &input.pin)?;

@@ -612,7 +612,7 @@ fn an_interrupted_attempt_is_cleaned_up_and_attempts_run_out() {
 }
 
 #[test]
-fn created_markers_never_resurrect_books_and_act_drift_imports_into_act_track_by_default() {
+fn created_markers_never_resurrect_books_and_an_act_imports_as_a_ruler_pin_with_its_idea() {
     let dir = tempfile::tempdir().unwrap();
     let ws = open(dir.path());
     set_marker(
@@ -623,8 +623,9 @@ fn created_markers_never_resurrect_books_and_act_drift_imports_into_act_track_by
     assert!(ws.library().docs(None, None).unwrap().is_empty());
     ws.shutdown().unwrap();
 
-    // Author settled 11-11 (#22): acts import into a top-level act track ("幕")
-    // by default without needing MappingChoices or creating an outline relation.
+    // 2026-12-04 作者定：幕变成标尺钉 — an act imports as one 标尺钉 of the
+    // narrative view, with its idea bound to the pin; no 幕 entry and no act
+    // track are made (it overturns the 11-11 #22 act track).
     let mut source = dr_samples::a_q().unwrap();
     let drift_node = source
         .book
@@ -652,20 +653,39 @@ fn created_markers_never_resurrect_books_and_act_drift_imports_into_act_track_by
         dr_samples::v3::convert(&source, &dr_samples::v3::MappingChoices::default()).unwrap();
     let view = converted.book.view();
     dr_samples::v3::validate(&view).unwrap();
-    let act_track = view
-        .root_entry_by_template(
+    assert!(
+        view.root_entry_by_template(
             &dr_model::id::EntryTemplateId::parse(dr_doc::v3::novel::TPL_ACT_TRACK).unwrap(),
         )
-        .expect("top-level act track level");
-    assert_eq!(act_track.title, "幕");
-    assert_eq!(act_track.parent, None);
+        .is_none(),
+        "no act track is made any more"
+    );
+    assert!(
+        view.entries().iter().all(|e| e.title != "幕"),
+        "no 幕 entry is made any more"
+    );
     let timeline = &view.timeline_views_raw()[0];
-    assert_eq!(timeline.lanes[0].entry, act_track.id);
-    assert_eq!(timeline.lanes[0].act_track, Some(true));
+    let storylines = view
+        .root_entry_by_template(
+            &dr_model::id::EntryTemplateId::parse(dr_doc::v3::novel::TPL_STORYLINES).unwrap(),
+        )
+        .expect("the storylines level");
+    assert_eq!(timeline.level.as_ref(), Some(&storylines.id));
+    let pin = timeline
+        .pins
+        .iter()
+        .find(|p| p.id.as_str() == act_id.as_str())
+        .expect("the act as a 标尺钉");
+    assert_eq!(pin.label, "第一幕");
+    assert_eq!(
+        pin.entry.as_ref().map(dr_model::id::EntryId::as_str),
+        Some(drift_node.as_str())
+    );
     assert!(
         view.memberships_raw()
             .iter()
-            .any(|m| { m.host == act_track.id && m.member.as_str() == drift_node.as_str() })
+            .all(|m| m.member.as_str() != drift_node.as_str() || m.host != storylines.id),
+        "the idea is bound to the pin, not hung on a lane"
     );
 }
 

@@ -248,7 +248,7 @@ fn the_narrowest_drawn_card_still_shows_a_whole_first_character(cx: &mut TestApp
         let lane = t
             .lanes()
             .into_iter()
-            .find(|l| !l.act_track && !l.clips.is_empty())
+            .find(|l| !l.clips.is_empty())
             .expect("a lane with a card");
         let clip = lane
             .clips

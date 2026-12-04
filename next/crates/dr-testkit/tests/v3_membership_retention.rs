@@ -68,7 +68,20 @@ fn guarded_membership_remove_keeps_placement_hidden_by_an_unrelated_trashed_lane
 
     let entries = call(&ws, "entry.list", json!({"book":book,"all":true}));
     let manuscript = root(&entries, "tpl-manuscript");
+    // The view binds a level of its own, holding the hidden lane B alone:
+    // binding the seed's 「故事线」 would make the visible host A a lane in
+    // this view as well, and would place every chapter already hung on the
+    // seed's storylines (2026-12-04 作者定：视图绑一个层级,
+    // `VIEW-LANE-MEMBERS-PLACED`).
     let storylines = root(&entries, "tpl-storylines");
+    let lane_home = call(
+        &ws,
+        "entry.create",
+        json!({"book":book,"parent":manuscript,"template":"tpl-group","title":"Synthetic lanes home","level":true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let a = create(
         &ws,
         &book,
@@ -79,7 +92,7 @@ fn guarded_membership_remove_keeps_placement_hidden_by_an_unrelated_trashed_lane
     let b = create(
         &ws,
         &book,
-        &storylines,
+        &lane_home,
         "tpl-storyline",
         "Synthetic hidden B",
     );
@@ -99,7 +112,7 @@ fn guarded_membership_remove_keeps_placement_hidden_by_an_unrelated_trashed_lane
     call(
         &ws,
         "timeline_view.put",
-        json!({"book":book,"view":{"id":view,"name":"Synthetic retained timeline","lanes":[{"entry":b}]}}),
+        json!({"book":book,"view":{"id":view,"name":"Synthetic retained timeline","level":lane_home}}),
     );
     call(
         &ws,

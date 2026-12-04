@@ -1223,27 +1223,6 @@ pub fn sort_memberships_by_host(list: &mut [Membership]) {
     list.sort_by(|a, b| cmp_pos((a.pos.as_ref(), &a.host), (b.pos.as_ref(), &b.host)));
 }
 
-/// One swimlane in a [`TimelineView`] (`lanes` sub-map).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub struct TimelineLane {
-    pub entry: EntryId,
-    #[serde(default)]
-    pub pos: Option<PosKey>,
-    #[serde(default)]
-    pub act_track: Option<bool>,
-}
-
-impl TimelineLane {
-    pub fn is_act_track(&self) -> bool {
-        self.act_track == Some(true)
-    }
-}
-
-/// Sort timeline lanes by position key, ties by entry id.
-pub fn sort_timeline_lanes(lanes: &mut [TimelineLane]) {
-    lanes.sort_by(|a, b| cmp_pos((a.pos.as_ref(), &a.entry), (b.pos.as_ref(), &b.entry)));
-}
-
 /// Placement of an entry on a [`TimelineView`]'s axis (`placements` sub-map).
 /// Valid only when `entry` belongs to at least one swimlane in the view
 /// (`V3-TIMELINE-PLACEMENT-IN-LANE`).
@@ -1282,11 +1261,18 @@ pub fn timeline_scale_end(placements: &[TimelinePlacement]) -> f64 {
         .map_or(0.0, |m| m + PLACEMENT_GAP)
 }
 
-/// A time pin on a [`TimelineView`]'s axis (`pins` sub-map).
+/// A pin on a [`TimelineView`]'s scale (`pins` sub-map; 「标尺钉」): a
+/// point at `at`, or, with a `span`, a stretch of the scale from `at` to
+/// `at + span` whose two ends cross every lane (`kernel-v5.md` §16
+/// 「泳道」; 2026-12-04 作者定：幕回到刻度尺上，变成带长度的标尺钉).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TimelinePin {
     pub id: TimePinId,
     pub at: f64,
+    /// How long the pin is along the scale; `None`, or a span that is not
+    /// finite and positive, is a point ([`TimelinePin::length`]).
+    #[serde(default)]
+    pub span: Option<f64>,
     pub label: String,
     #[serde(default)]
     pub color: Option<String>,
@@ -1295,20 +1281,34 @@ pub struct TimelinePin {
     pub entry: Option<EntryId>,
 }
 
+impl TimelinePin {
+    /// The pin's length when it has one: finite and positive.
+    pub fn length(&self) -> Option<f64> {
+        self.span.filter(|s| s.is_finite() && *s > 0.0)
+    }
+}
+
 /// Sort timeline pins by axis coordinate `at`, ties by pin id.
 pub fn sort_timeline_pins(pins: &mut [TimelinePin]) {
     pins.sort_by(|a, b| cmp_order((Some(a.at), &a.id), (Some(b.at), &b.id)));
 }
 
 /// A timeline view (`timeline_views` map in the v3 book document).
+///
+/// A view binds one level of the left column (`level`): the entries living
+/// directly in that level are its lanes, in the level's manual order
+/// ([`view_lane_ids`], `kernel-v5.md` §16 「泳道」; 2026-12-04 作者定：视图绑
+/// 一个层级). A book may still store an older list of lanes or act-track
+/// marks in a view: they are not read.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TimelineView {
     pub id: TimelineViewId,
     pub name: String,
     #[serde(default)]
     pub pos: Option<PosKey>,
+    /// The level whose dwellers are this view's lanes; `None`: no lanes.
     #[serde(default)]
-    pub lanes: Vec<TimelineLane>,
+    pub level: Option<EntryId>,
     #[serde(default)]
     pub placements: Vec<TimelinePlacement>,
     #[serde(default)]
@@ -1761,7 +1761,7 @@ impl ProjectTemplate {
     /// The same template with a fresh id for every seed entry, view, tab
     /// (but 「全部」, which takes [`ALL_TAB_ID`]) and time pin, and every
     /// reference to one of them rewritten: residence,
-    /// `home`, entity-reference fields, lanes, placements, pins and tab
+    /// `home`, entity-reference fields, a view's level, placements, pins and tab
     /// mounts. A project is created from this copy, so two
     /// projects made from one template never share a `body:<entry>/<module>`
     /// document (`V3-DOCID-LIBRARY-UNIQUE`). Template ids stay: they are keys
@@ -1847,9 +1847,7 @@ impl ProjectTemplate {
         }
         for v in &mut out.views {
             v.id = view(&v.id);
-            for lane in &mut v.lanes {
-                lane.entry = entry(&lane.entry);
-            }
+            v.level = v.level.as_ref().map(&entry);
             for placement in &mut v.placements {
                 placement.entry = entry(&placement.entry);
             }
@@ -2355,96 +2353,131 @@ pub fn filter_valid_memberships(
         .collect()
 }
 
-/// Invariant 8 (`V3-TIMELINE-LANE-ENABLED`, `kernel-v5.md` §16 「泳道」): a
-/// timeline swimlane must point to a live entry that takes entries from
-/// elsewhere (`accept`, [`Entry::accepts_members`]); its level switch does not
-/// count (DV, 2026-11-16: an entry with only its level on is no lane). The
-/// command layer refuses a new such lane; readers
-/// ([`effective_timeline_lanes`]) leave out a stored one, data kept.
-pub fn check_timeline_lane(
-    entry_id: &EntryId,
+/// The level `view` binds while it can give lanes: a live entry with its
+/// level switch on (`V3-TIMELINE-LANES-FROM-LEVEL`). `None` when the view
+/// binds nothing, or what it binds is gone, in Recently Deleted or has its
+/// switch off: the view has no lanes then, and the binding is kept.
+pub fn view_level<'a>(
+    view: &'a TimelineView,
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
+) -> Option<&'a EntryId> {
+    view.level
+        .as_ref()
+        .filter(|l| is_entry_live(l, entries) && entries[*l].is_level())
+}
+
+/// Invariant `V3-TIMELINE-LANES-FROM-LEVEL` (`kernel-v5.md` §16 「泳道」,
+/// 2026-12-04 作者定：视图绑一个层级): a view can bind only a live entry with
+/// its level switch on, whatever its other switch (「人物」 as well as
+/// 「故事线」). The command layer refuses binding anything else.
+pub fn check_view_level(
+    level: &EntryId,
+    entries: &BTreeMap<EntryId, Entry>,
 ) -> Result<(), Violation> {
-    let Some(entry) = entries.get(entry_id).filter(|e| !e.is_trashed()) else {
+    if !is_entry_live(level, entries) {
         return fail(
-            "V3-TIMELINE-LANE-ENABLED",
-            format!("lane entry {entry_id} is not live"),
+            "V3-TIMELINE-LANES-FROM-LEVEL",
+            format!("view level {level} is not live"),
         );
-    };
-    if !entry.accepts_members(templates) {
+    }
+    if !entries[level].is_level() {
         return fail(
-            "V3-TIMELINE-LANE-ENABLED",
-            format!("entry {entry_id} does not take entries from elsewhere (accept is off)"),
+            "V3-TIMELINE-LANES-FROM-LEVEL",
+            format!("entry {level} is not a level (its level switch is off)"),
         );
     }
     Ok(())
 }
 
-/// DV2 (`kernel-v5.md` §15 item 31): whether a stored lane is one of the old
-/// lanes that are only a level, which a book clears once when it opens: its
-/// entry is live (and so is every entry above it), has its level switch on
-/// and takes no entries from elsewhere. Every such lane fails
-/// [`check_timeline_lane`], so readers ([`effective_timeline_lanes`]) leave
-/// it out already. The other lanes they leave out are not these and stay: a
-/// lane whose entry is gone or in Recently Deleted (or under an entry that
-/// is), and one with both switches off (a storyline whose 「收别处的条目」
-/// the author turned off comes back when it is turned on again).
-pub fn is_level_only_lane(
+/// Whether `entry_id` is a lane of `view` (`V3-TIMELINE-LANES-FROM-LEVEL`):
+/// it lives directly in the level the view binds ([`view_level`]), and is
+/// live. Its own switches do not count: an entry that does not take entries
+/// from elsewhere is a lane all the same, with nothing hung on it yet.
+pub fn is_view_lane(
+    view: &TimelineView,
     entry_id: &EntryId,
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
 ) -> bool {
-    is_entry_live(entry_id, entries)
-        && entries[entry_id].is_level()
-        && !entries[entry_id].accepts_members(templates)
+    let Some(level) = view_level(view, entries) else {
+        return false;
+    };
+    entries
+        .get(entry_id)
+        .is_some_and(|e| !e.is_trashed() && effective_parent_id(e, entries).as_ref() == Some(level))
 }
 
-/// Read-side filter for Invariant 8 (`V3-TIMELINE-LANE-ENABLED`): ignores lanes
-/// whose target entry is missing, trashed, or does not take entries from
-/// elsewhere (`accept` off, whatever its level switch). The stored lane stays.
-pub fn effective_timeline_lanes(
-    lanes: &[TimelineLane],
+/// Command-layer form of [`is_view_lane`] (`V3-TIMELINE-LANES-FROM-LEVEL`).
+pub fn check_timeline_lane(
+    view: &TimelineView,
+    entry_id: &EntryId,
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
-) -> Vec<TimelineLane> {
-    let mut out: Vec<TimelineLane> = lanes
-        .iter()
-        .filter(|l| check_timeline_lane(&l.entry, entries, templates).is_ok())
-        .cloned()
-        .collect();
-    sort_timeline_lanes(&mut out);
-    out
+) -> Result<(), Violation> {
+    if is_view_lane(view, entry_id, entries) {
+        Ok(())
+    } else {
+        fail(
+            "V3-TIMELINE-LANES-FROM-LEVEL",
+            format!(
+                "entry {entry_id} does not live in the level timeline view {} binds",
+                view.id
+            ),
+        )
+    }
 }
 
-/// All entry IDs that are effective swimlanes in at least one non-deleted view
+/// The lanes of `view`, in no particular order (`V3-TIMELINE-LANES-FROM-LEVEL`):
+/// every live entry living directly in the level it binds. Their order is
+/// the level's manual order, which only a reader of the tree knows
+/// (`dr_doc`'s `timeline_view_lanes`).
+pub fn view_lane_ids(view: &TimelineView, entries: &BTreeMap<EntryId, Entry>) -> BTreeSet<EntryId> {
+    let Some(level) = view_level(view, entries) else {
+        return BTreeSet::new();
+    };
+    entries
+        .values()
+        .filter(|e| !e.is_trashed() && effective_parent_id(e, entries).as_ref() == Some(level))
+        .map(|e| e.id.clone())
+        .collect()
+}
+
+/// [`view_lane_ids`] in the level's manual order: `ordered` is the book's
+/// entries in tree order (parents first, siblings in their manual order).
+pub fn view_lanes_in_order<'a>(
+    view: &TimelineView,
+    ordered: impl IntoIterator<Item = &'a EntryId>,
+    entries: &BTreeMap<EntryId, Entry>,
+) -> Vec<EntryId> {
+    let lanes = view_lane_ids(view, entries);
+    ordered
+        .into_iter()
+        .filter(|id| lanes.contains(*id))
+        .cloned()
+        .collect()
+}
+
+/// All entry IDs that are lanes in at least one non-deleted view
 /// (`kernel-v5.md` §16: "原来问「是不是泳道」的地方，改成问「它在不在某个视图里」").
 pub fn active_lane_ids(
     views: &[TimelineView],
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
 ) -> BTreeSet<EntryId> {
     let mut out = BTreeSet::new();
     for v in views.iter().filter(|v| !v.is_trashed()) {
-        for l in effective_timeline_lanes(&v.lanes, entries, templates) {
-            out.insert(l.entry);
-        }
+        out.extend(view_lane_ids(v, entries));
     }
     out
 }
 
-/// Whether `entry_id` is an effective swimlane in at least one non-deleted view.
+/// Whether `entry_id` is a lane in at least one non-deleted view.
 pub fn is_in_any_view(
     entry_id: &EntryId,
     views: &[TimelineView],
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
 ) -> bool {
-    views.iter().filter(|v| !v.is_trashed()).any(|v| {
-        effective_timeline_lanes(&v.lanes, entries, templates)
-            .iter()
-            .any(|l| &l.entry == entry_id)
-    })
+    views
+        .iter()
+        .filter(|v| !v.is_trashed())
+        .any(|v| is_view_lane(v, entry_id, entries))
 }
 
 /// Whether `entry_id` belongs to swimlane `lane_id` (`kernel-v5.md` §16
@@ -2471,8 +2504,39 @@ pub fn is_entry_in_lane(
             .any(|m| &m.host == lane_id && &m.member == entry_id)
 }
 
-/// Whether `entry_id` belongs to at least one effective swimlane of `view`
-/// (`V3-TIMELINE-PLACEMENT-IN-LANE`).
+/// Whether `entry_id` lives directly in the level `view` stores as bound,
+/// in Recently Deleted or not, whether or not that level is live: a lane
+/// the view would show again once it comes back. A place such a lane gives
+/// is kept when its other lanes let it go, so the card is on the lane again
+/// where it was (the raw backup `V3-TIMELINE-PLACEMENT-IN-LANE` keeps).
+pub fn is_stored_view_lane(
+    view: &TimelineView,
+    entry_id: &EntryId,
+    entries: &BTreeMap<EntryId, Entry>,
+) -> bool {
+    view.level.as_ref().is_some_and(|level| {
+        entries
+            .get(entry_id)
+            .is_some_and(|e| effective_parent_id(e, entries).as_ref() == Some(level))
+    })
+}
+
+/// Whether `entry_id` is hung on a lane `view` stores ([`is_stored_view_lane`]),
+/// whatever that lane's or this membership's state: what keeps a stored place.
+pub fn is_on_stored_view_lane(
+    view: &TimelineView,
+    entry_id: &EntryId,
+    memberships: &[Membership],
+    entries: &BTreeMap<EntryId, Entry>,
+) -> bool {
+    memberships
+        .iter()
+        .any(|m| &m.member == entry_id && is_stored_view_lane(view, &m.host, entries))
+}
+
+/// Whether `entry_id` belongs to at least one lane of `view`
+/// (`V3-TIMELINE-PLACEMENT-IN-LANE`): it is validly hung on an entry living
+/// in the level the view binds.
 pub fn is_entry_in_view_lanes(
     view: &TimelineView,
     entry_id: &EntryId,
@@ -2480,9 +2544,11 @@ pub fn is_entry_in_view_lanes(
     entries: &BTreeMap<EntryId, Entry>,
     templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
 ) -> bool {
-    effective_timeline_lanes(&view.lanes, entries, templates)
-        .iter()
-        .any(|l| is_entry_in_lane(&l.entry, entry_id, memberships, entries, templates))
+    memberships.iter().any(|m| {
+        &m.member == entry_id
+            && is_view_lane(view, &m.host, entries)
+            && is_entry_in_lane(&m.host, entry_id, memberships, entries, templates)
+    })
 }
 
 /// Invariant 9 (`V3-TIMELINE-PLACEMENT-IN-LANE`) & Invariant 11 (`V3-TIMELINE-TARGETS-LIVE`):
@@ -2533,11 +2599,10 @@ pub fn prune_placement_if_not_in_view_lanes(
 pub fn primary_lane<'a>(
     entry: &Entry,
     entries: &BTreeMap<EntryId, Entry>,
-    templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
     memberships: &'a [Membership],
     views: &[TimelineView],
 ) -> Option<&'a EntryId> {
-    let lanes = active_lane_ids(views, entries, templates);
+    let lanes = active_lane_ids(views, entries);
     let is_lane = |host: &EntryId| lanes.contains(host);
     let mut hosts = memberships
         .iter()
@@ -2604,7 +2669,7 @@ pub fn entry_color(
 ) -> Option<String> {
     own_color(entry, templates)
         .or_else(|| {
-            primary_lane(entry, entries, templates, memberships, views)
+            primary_lane(entry, entries, memberships, views)
                 .and_then(|lane| entries.get(lane))
                 .and_then(|lane| lane_color(lane, templates))
         })
@@ -2925,6 +2990,7 @@ pub fn effective_timeline_pins(
         .map(|p| TimelinePin {
             id: p.id.clone(),
             at: p.at,
+            span: p.length(),
             label: p.label.clone(),
             color: p.color.clone(),
             entry: p
@@ -2968,12 +3034,9 @@ pub fn is_valid_flatten_from(
             is_entry_live(entry, entries) && entries[entry].has_below(templates)
         }
         FlattenFrom::View { view } => live_view(view).is_some(),
-        FlattenFrom::Lane { view, entry } => live_view(view).is_some_and(|v| {
-            is_entry_live(entry, entries)
-                && effective_timeline_lanes(&v.lanes, entries, templates)
-                    .iter()
-                    .any(|l| &l.entry == entry)
-        }),
+        FlattenFrom::Lane { view, entry } => {
+            live_view(view).is_some_and(|v| is_view_lane(v, entry, entries))
+        }
     }
 }
 
@@ -3353,13 +3416,14 @@ mod tests {
                 BTreeMap::from([("color".to_owned(), FieldValue::Text(colour.into()))]),
             );
         };
-        let mut red = entry_with("lane-red", None, "红线", Some("tpl-lane"));
+        let lines = level_with("lines", None, "故事线", None);
+        let mut red = entry_with("lane-red", Some("lines"), "红线", Some("tpl-lane"));
         paint(&mut red, "#red");
-        let blue = entry_with("lane-blue", None, "蓝线", Some("tpl-lane"));
+        let blue = entry_with("lane-blue", Some("lines"), "蓝线", Some("tpl-lane"));
         let cat = level_with("cat", None, "分类（不在视图里）", Some("tpl-cat"));
         let mut chapter = entry_with("chapter", None, "一", Some("tpl-chapter"));
         chapter.primary = Some(eid("lane-red"));
-        let entries: BTreeMap<_, _> = [red, blue, cat, chapter.clone()]
+        let entries: BTreeMap<_, _> = [lines, red, blue, cat, chapter.clone()]
             .into_iter()
             .map(|e| (e.id.clone(), e))
             .collect();
@@ -3367,18 +3431,7 @@ mod tests {
             id: TimelineViewId::parse("v1").unwrap(),
             name: "主视图".into(),
             pos: None,
-            lanes: vec![
-                TimelineLane {
-                    entry: eid("lane-blue"),
-                    pos: None,
-                    act_track: None,
-                },
-                TimelineLane {
-                    entry: eid("lane-red"),
-                    pos: None,
-                    act_track: None,
-                },
-            ],
+            level: Some(eid("lines")),
             placements: Vec::new(),
             pins: Vec::new(),
             deleted_at: None,
@@ -3394,7 +3447,7 @@ mod tests {
         // The primary lane's own colour comes before the entry's template's;
         // `cat` is not in any view so it is not treated as a lane.
         assert_eq!(
-            primary_lane(&chapter, &entries, &templates, &memberships, &views),
+            primary_lane(&chapter, &entries, &memberships, &views),
             Some(&eid("lane-red"))
         );
         assert_eq!(
@@ -3901,7 +3954,8 @@ mod tests {
             (tid("tpl-storyline"), line_tpl),
             (tid("tpl-chapter"), template("tpl-chapter", "章")),
         ]);
-        let mut line = level_with("line", None, "主线", Some("tpl-storyline"));
+        let lines = level_with("lines", None, "故事线", None);
+        let mut line = level_with("line", Some("lines"), "主线", Some("tpl-storyline"));
         line.overrides = Some(LevelSettingsOverride {
             display: Some(ChildDisplayMode::Board),
             auto_link: Some(true),
@@ -3909,17 +3963,17 @@ mod tests {
         });
         let mut chapter = entry_with("ch", None, "第一章", Some("tpl-chapter"));
         chapter.primary = Some(eid("line"));
-        let mut entries = BTreeMap::from([(eid("line"), line), (eid("ch"), chapter)]);
+        let mut entries = BTreeMap::from([
+            (eid("lines"), lines),
+            (eid("line"), line),
+            (eid("ch"), chapter),
+        ]);
         let memberships = vec![membership("line", "ch")];
         let view = TimelineView {
             id: TimelineViewId::parse("view").unwrap(),
             name: "时间线".into(),
             pos: None,
-            lanes: vec![TimelineLane {
-                entry: eid("line"),
-                pos: None,
-                act_track: None,
-            }],
+            level: Some(eid("lines")),
             placements: vec![TimelinePlacement {
                 entry: eid("ch"),
                 at: 1.0,
@@ -3935,7 +3989,7 @@ mod tests {
                 resolve_level_settings(Some(&eid("line")), entries, &templates).display,
                 valid.len(),
                 entries[&eid("ch")].effective_primary(&hosts).cloned(),
-                effective_timeline_lanes(&view.lanes, entries, &templates).len(),
+                view_lane_ids(&view, entries).len(),
                 effective_timeline_placements(&view, &memberships, entries, &templates).len(),
                 // Belonging to `line` never links `ch`: only its own switch does.
                 is_autolinked(&entries[&eid("ch")]),
@@ -3956,7 +4010,6 @@ mod tests {
             &eid("line"),
             std::slice::from_ref(&view),
             &entries,
-            &templates
         ));
         assert_eq!(
             entries[&eid("line")].overrides,
@@ -3964,8 +4017,10 @@ mod tests {
         );
         assert_eq!(entries[&eid("ch")], stored[&eid("ch")]);
 
-        // Turning both `level` and `accept` off hides below settings, memberships,
-        // and lane status while keeping stored overrides and memberships intact.
+        // Turning both `level` and `accept` off hides below settings and
+        // memberships while keeping stored overrides and memberships intact.
+        // It still lives in the level the view binds, so it is still a lane,
+        // with nothing on it (2026-12-04: a lane is what lives in the level).
         entries
             .get_mut(&eid("line"))
             .unwrap()
@@ -3975,7 +4030,7 @@ mod tests {
             .accept = Some(false);
         assert_eq!(
             read(&entries),
-            (ChildDisplayMode::List, 0, None, 0, 0, false)
+            (ChildDisplayMode::List, 0, None, 1, 0, false)
         );
 
         // Turning `accept` and `level` back on restores everything.
@@ -3999,20 +4054,18 @@ mod tests {
             (tid("tpl-line"), tpl_line),
             (tid("tpl-chapter"), template("tpl-chapter", "章")),
         ]);
-        let line = entry_with("line", None, "主线", Some("tpl-line"));
+        let lines = level_with("lines", None, "故事线", None);
+        let line = entry_with("line", Some("lines"), "主线", Some("tpl-line"));
         let mut ch = entry_with("ch", None, "第一章", Some("tpl-chapter"));
         ch.primary = Some(eid("line"));
-        let mut entries = BTreeMap::from([(eid("line"), line), (eid("ch"), ch)]);
+        let mut entries =
+            BTreeMap::from([(eid("lines"), lines), (eid("line"), line), (eid("ch"), ch)]);
         let memberships = vec![membership("line", "ch")];
         let view = TimelineView {
             id: TimelineViewId::parse("v1").unwrap(),
             name: "主视图".into(),
             pos: None,
-            lanes: vec![TimelineLane {
-                entry: eid("line"),
-                pos: None,
-                act_track: None,
-            }],
+            level: Some(eid("lines")),
             placements: vec![TimelinePlacement {
                 entry: eid("ch"),
                 at: 2.0,
@@ -4038,7 +4091,11 @@ mod tests {
             ..Default::default()
         });
         assert!(filter_valid_memberships(&memberships, &entries, &templates).is_empty());
-        assert!(effective_timeline_lanes(&view.lanes, &entries, &templates).is_empty());
+        // Still a lane (it lives in the level the view binds), with nothing on it.
+        assert_eq!(
+            view_lane_ids(&view, &entries),
+            BTreeSet::from([eid("line")])
+        );
         assert!(
             effective_timeline_placements(&view, &memberships, &entries, &templates).is_empty()
         );
@@ -4307,6 +4364,9 @@ mod tests {
         );
     }
 
+    /// 2026-12-04 作者定（视图绑一个层级）: a view binds a level, and the
+    /// entries living directly in it are its lanes, whatever their own
+    /// switches; what is on a lane is what is hung on it.
     #[test]
     fn v3_timeline_lanes_and_placements_require_lane_membership() {
         let mut tpl_storyline = template("tpl-storyline", "故事线");
@@ -4321,18 +4381,38 @@ mod tests {
             ),
             (tid("tpl-chapter"), template("tpl-chapter", "章")),
         ]);
+        let mut trashed_line = entry_with(
+            "line-gone",
+            Some("lines"),
+            "删掉的线",
+            Some("tpl-storyline"),
+        );
+        trashed_line.deleted_at = Some(Timestamp(2000));
         let mut entries = BTreeMap::from([
             (
+                eid("lines"),
+                level_with("lines", None, "故事线", Some("tpl-folder")),
+            ),
+            (
                 eid("line-1"),
-                entry_with("line-1", None, "主线", Some("tpl-storyline")),
+                entry_with("line-1", Some("lines"), "主线", Some("tpl-storyline")),
             ),
             (
                 eid("line-2"),
-                entry_with("line-2", None, "支线", Some("tpl-storyline")),
+                entry_with("line-2", Some("lines"), "支线", Some("tpl-storyline")),
             ),
+            (eid("line-gone"), trashed_line),
             (
                 eid("folder"),
-                level_with("folder", None, "书稿", Some("tpl-folder")),
+                level_with("folder", Some("lines"), "一个文件夹", Some("tpl-folder")),
+            ),
+            (
+                eid("deeper"),
+                entry_with("deeper", Some("folder"), "更深的线", Some("tpl-storyline")),
+            ),
+            (
+                eid("outer"),
+                entry_with("outer", None, "外面的线", Some("tpl-storyline")),
             ),
             (
                 eid("ch-1"),
@@ -4353,57 +4433,23 @@ mod tests {
             ),
         ]);
 
-        // A non-level `accept` entry (`line-1`) is a swimlane; a level folder
-        // that takes no entries from elsewhere (`folder`) is not (DV,
-        // 2026-11-16), nor is a leaf with neither switch (`ch-1`). The folder
-        // with 「收别处的条目」 turned on is one.
-        assert!(check_timeline_lane(&eid("line-1"), &entries, &templates).is_ok());
-        assert_eq!(
-            check_timeline_lane(&eid("folder"), &entries, &templates)
-                .unwrap_err()
-                .invariant,
-            "V3-TIMELINE-LANE-ENABLED"
-        );
-        let mut both = entries.clone();
-        both.get_mut(&eid("folder")).unwrap().overrides = Some(LevelSettingsOverride {
-            accept: Some(true),
-            ..Default::default()
-        });
-        assert!(check_timeline_lane(&eid("folder"), &both, &templates).is_ok());
-        assert_eq!(
-            check_timeline_lane(&eid("ch-1"), &entries, &templates)
-                .unwrap_err()
-                .invariant,
-            "V3-TIMELINE-LANE-ENABLED"
-        );
-        // Turning `accept = false` on a non-level entry makes it ineligible as a swimlane.
-        entries.get_mut(&eid("line-2")).unwrap().overrides = Some(LevelSettingsOverride {
-            accept: Some(false),
-            ..Default::default()
-        });
-        assert!(check_timeline_lane(&eid("line-2"), &entries, &templates).is_err());
+        // Only a live level can be bound.
+        assert!(check_view_level(&eid("lines"), &entries).is_ok());
+        for not_a_level in ["line-1", "line-gone", "missing"] {
+            assert_eq!(
+                check_view_level(&eid(not_a_level), &entries)
+                    .unwrap_err()
+                    .invariant,
+                "V3-TIMELINE-LANES-FROM-LEVEL",
+                "{not_a_level}"
+            );
+        }
 
         let mut view = TimelineView {
             id: TimelineViewId::parse("view-1").unwrap(),
             name: "叙事时间线".into(),
             pos: None,
-            lanes: vec![
-                TimelineLane {
-                    entry: eid("line-1"),
-                    pos: None,
-                    act_track: None,
-                },
-                TimelineLane {
-                    entry: eid("folder"), // only a level: ignored on read, kept
-                    pos: None,
-                    act_track: None,
-                },
-                TimelineLane {
-                    entry: eid("ch-1"), // invalid lane, ignored on read
-                    pos: None,
-                    act_track: None,
-                },
-            ],
+            level: Some(eid("lines")),
             placements: vec![
                 TimelinePlacement {
                     entry: eid("ch-1"),
@@ -4424,12 +4470,26 @@ mod tests {
             pins: Vec::new(),
             deleted_at: None,
         };
+        // Its lanes: what lives directly in `lines`, live, whatever its
+        // switches (the folder too); not what lives deeper or elsewhere.
+        assert_eq!(
+            view_lane_ids(&view, &entries),
+            BTreeSet::from([eid("line-1"), eid("line-2"), eid("folder")])
+        );
+        assert!(check_timeline_lane(&view, &eid("folder"), &entries).is_ok());
+        for not_a_lane in ["deeper", "outer", "line-gone", "lines", "ch-1"] {
+            assert_eq!(
+                check_timeline_lane(&view, &eid(not_a_lane), &entries)
+                    .unwrap_err()
+                    .invariant,
+                "V3-TIMELINE-LANES-FROM-LEVEL",
+                "{not_a_lane}"
+            );
+        }
 
-        // `ch-1` belongs to `line-1` via membership; `ch-res` resides directly
-        // under `folder`, which is no lane, so it is on no lane; `ch-2` is in
-        // neither.
-        let memberships = vec![membership("line-1", "ch-1")];
-
+        // `ch-1` is hung on `line-1`; `ch-res` lives under the `folder` lane,
+        // which is not being on it; `ch-2` is on none.
+        let memberships = vec![membership("line-1", "ch-1"), membership("folder", "ch-res")];
         assert!(
             check_timeline_placement_in_lane(
                 &view,
@@ -4440,6 +4500,8 @@ mod tests {
             )
             .is_ok()
         );
+        // The folder takes nothing from elsewhere: what is hung on it reads
+        // as not there, so `ch-res` is on no lane until it takes entries.
         assert_eq!(
             check_timeline_placement_in_lane(
                 &view,
@@ -4452,25 +4514,21 @@ mod tests {
             .invariant,
             "V3-TIMELINE-PLACEMENT-IN-LANE"
         );
-        // Living under a lane is not being on it: with `folder` taking entries
-        // from elsewhere, `ch-res` (only living under it) is still on no lane.
+        let mut accepting = entries.clone();
+        accepting.get_mut(&eid("folder")).unwrap().overrides = Some(LevelSettingsOverride {
+            accept: Some(true),
+            ..Default::default()
+        });
         assert!(
             check_timeline_placement_in_lane(
                 &view,
                 &eid("ch-res"),
                 &memberships,
-                &both,
+                &accepting,
                 &templates
             )
-            .is_err()
+            .is_ok()
         );
-        assert!(is_entry_in_lane(
-            &eid("folder"),
-            &eid("ch-res"),
-            &[membership("folder", "ch-res")],
-            &both,
-            &templates
-        ));
         assert_eq!(
             check_timeline_placement_in_lane(
                 &view,
@@ -4483,23 +4541,45 @@ mod tests {
             .invariant,
             "V3-TIMELINE-PLACEMENT-IN-LANE"
         );
+        // Hung on a lane of another level: not on this view.
+        assert!(
+            check_timeline_placement_in_lane(
+                &view,
+                &eid("ch-2"),
+                &[membership("outer", "ch-2")],
+                &entries,
+                &templates
+            )
+            .is_err()
+        );
 
-        // Read-side `effective_timeline_placements` returns `ch-1` only; the
-        // stored lane and placement of `folder` and `ch-res` stay in `view`.
+        // Read-side placements show `ch-1` only; the stored ones stay.
         let eff = effective_timeline_placements(&view, &memberships, &entries, &templates);
         assert_eq!(
             eff.iter().map(|p| p.entry.clone()).collect::<Vec<_>>(),
             vec![eid("ch-1")]
         );
-        assert_eq!(
-            effective_timeline_lanes(&view.lanes, &entries, &templates)
-                .iter()
-                .map(|l| l.entry.clone())
-                .collect::<Vec<_>>(),
-            vec![eid("line-1")]
+        assert_eq!(view.placements.len(), 3);
+
+        // The level switched off, in Recently Deleted or bound to nothing:
+        // no lanes, the binding kept.
+        let mut off = entries.clone();
+        off.get_mut(&eid("lines")).unwrap().level = false;
+        assert!(view_lane_ids(&view, &off).is_empty());
+        assert!(view_level(&view, &off).is_none());
+        let mut gone = entries.clone();
+        gone.get_mut(&eid("lines")).unwrap().deleted_at = Some(Timestamp(3000));
+        assert!(view_lane_ids(&view, &gone).is_empty());
+        assert!(
+            view_lane_ids(
+                &TimelineView {
+                    level: None,
+                    ..view.clone()
+                },
+                &entries
+            )
+            .is_empty()
         );
-        assert!(view.lanes.iter().any(|l| l.entry == eid("folder")));
-        assert!(view.placements.iter().any(|p| p.entry == eid("ch-res")));
 
         // When `ch-1` is removed from its last lane in `view`, its placement is pruned too.
         assert!(prune_placement_if_not_in_view_lanes(
@@ -4511,6 +4591,7 @@ mod tests {
         ));
         assert!(view.placements.iter().all(|p| p.entry != eid("ch-1")));
         // `ch-2` is still hung on `line-1` here, so it is NOT pruned.
+        entries.remove(&eid("deeper"));
         assert!(!prune_placement_if_not_in_view_lanes(
             &mut view,
             &eid("ch-2"),
@@ -4518,83 +4599,6 @@ mod tests {
             &entries,
             &templates
         ));
-    }
-
-    /// DV2: the lanes a book clears once when it opens are the old lanes
-    /// that are only a level: a live entry with its level on and
-    /// 「收别处的条目」 off. Each of them is a lane the readers leave out
-    /// (`V3-TIMELINE-LANE-ENABLED`); the other lanes the readers leave out
-    /// (both switches off, in Recently Deleted or under an entry that is,
-    /// gone) are not cleared, nor is any lane they show.
-    #[test]
-    fn a_level_only_lane_is_a_live_level_that_takes_nothing_from_elsewhere() {
-        let mut tpl_storyline = template("tpl-storyline", "故事线");
-        tpl_storyline.level = false;
-        tpl_storyline.settings.accept = Some(true);
-        let templates = BTreeMap::from([
-            (tid("tpl-storyline"), tpl_storyline),
-            (
-                tid("tpl-folder"),
-                level_template("tpl-folder", "文件夹", false),
-            ),
-        ]);
-        let mut trashed = level_with("trashed", None, "旧卷", Some("tpl-folder"));
-        trashed.deleted_at = Some(Timestamp(2000));
-        let mut gone_above = level_with("gone-above", None, "上一层", Some("tpl-folder"));
-        gone_above.deleted_at = Some(Timestamp(2000));
-        let mut both = level_with("both", None, "幕", Some("tpl-folder"));
-        both.overrides = Some(LevelSettingsOverride {
-            accept: Some(true),
-            ..Default::default()
-        });
-        let mut line_off = entry_with("line-off", None, "关掉的线", Some("tpl-storyline"));
-        line_off.overrides = Some(LevelSettingsOverride {
-            accept: Some(false),
-            ..Default::default()
-        });
-        let mut line_level = level_with("line-level", None, "开了层级的线", Some("tpl-storyline"));
-        line_level.overrides = Some(LevelSettingsOverride {
-            accept: Some(false),
-            ..Default::default()
-        });
-        let entries = BTreeMap::from([
-            (
-                eid("folder"),
-                level_with("folder", None, "书稿", Some("tpl-folder")),
-            ),
-            (eid("trashed"), trashed),
-            (eid("gone-above"), gone_above),
-            (
-                eid("under-gone"),
-                level_with(
-                    "under-gone",
-                    Some("gone-above"),
-                    "下一层",
-                    Some("tpl-folder"),
-                ),
-            ),
-            (eid("both"), both),
-            (
-                eid("line"),
-                entry_with("line", None, "主线", Some("tpl-storyline")),
-            ),
-            (eid("line-off"), line_off),
-            (eid("line-level"), line_level),
-        ]);
-        let level_only = |id: &str| is_level_only_lane(&eid(id), &entries, &templates);
-        let hidden = |id: &str| check_timeline_lane(&eid(id), &entries, &templates).is_err();
-        for id in ["folder", "line-level"] {
-            assert!(level_only(id), "{id}");
-            assert!(hidden(id), "{id}");
-        }
-        for id in ["trashed", "under-gone", "line-off", "missing"] {
-            assert!(!level_only(id), "{id}");
-            assert!(hidden(id), "{id}");
-        }
-        for id in ["both", "line"] {
-            assert!(!level_only(id), "{id}");
-            assert!(!hidden(id), "{id}");
-        }
     }
 
     #[test]
@@ -4755,6 +4759,7 @@ mod tests {
         let pins = vec![TimelinePin {
             id: TimePinId::parse("pin-1").unwrap(),
             at: 15.0,
+            span: None,
             label: "伏笔".into(),
             color: None,
             entry: Some(eid("ch-2")),
@@ -4833,10 +4838,14 @@ mod tests {
                 level_with("ms", None, "书稿", Some("tpl-folder")),
             ),
             (eid("leaf"), entry_with("leaf", Some("ms"), "甲", None)),
+            (
+                eid("lines"),
+                level_with("lines", None, "故事线", Some("tpl-folder")),
+            ),
             // `lane-a` has `level == false` and `accept == true`!
             (
                 eid("lane-a"),
-                entry_with("lane-a", None, "主线", Some("tpl-lane")),
+                entry_with("lane-a", Some("lines"), "主线", Some("tpl-lane")),
             ),
             (
                 eid("lane-out"),
@@ -4861,11 +4870,7 @@ mod tests {
                 id: view_id.clone(),
                 name: "主刻度".into(),
                 pos: None,
-                lanes: vec![TimelineLane {
-                    entry: eid("lane-a"),
-                    pos: None,
-                    act_track: None,
-                }],
+                level: Some(eid("lines")),
                 placements: Vec::new(),
                 pins: Vec::new(),
                 deleted_at: None,

@@ -460,7 +460,7 @@ impl Catalog {
                 )
             } else if version == BookKernelVersion::V3 && spec.name == "timeline_view.put" {
                 format!(
-                    "{} Whole-view replacement requires a complete timeline_view.list at the guarded version. Hidden lanes, placements or pin data prevent replacement; use supported item commands instead.",
+                    "{} Whole-view replacement requires a complete timeline_view.list at the guarded version. Hidden placements or pin data prevent replacement; use supported item commands instead.",
                     spec.summary
                 )
             } else if version == BookKernelVersion::V3
@@ -1301,15 +1301,14 @@ fn exclusion_v3(spec: &Spec) -> Option<&'static str> {
     if spec.name.starts_with("entry_snapshot.") {
         return Some("entry snapshots need facade coverage and guarded whole-entry restore wiring");
     }
+    // Binding a view to a level (「泳道来自」) is the one lane edit left
+    // (2026-12-04 作者定：视图绑一个层级); like the old lane commands it
+    // stays out until the facade covers it.
     if matches!(
         spec.name,
-        "timeline_view.rename"
-            | "timeline_view.add_lane"
-            | "timeline_view.move_lane"
-            | "timeline_view.set_lane_act_track"
-            | "timeline_view.remove_lane"
+        "timeline_view.rename" | "timeline_view.set_level"
     ) {
-        return Some("local timeline edits need exact lane, placement, and pin read coverage");
+        return Some("local timeline edits need exact level, placement, and pin read coverage");
     }
     if spec.name == "timeline_view.restore_fields" {
         return Some("scoped timeline undo is internal until K6 provides a guarded facade");
@@ -1725,22 +1724,7 @@ mod tests {
             None
         );
         pending!(Rename, "timeline_view.rename", Write, Book, Some(3));
-        pending!(AddLane, "timeline_view.add_lane", Write, Book, Some(3));
-        pending!(MoveLane, "timeline_view.move_lane", Write, Book, Some(3));
-        pending!(
-            SetLaneActTrack,
-            "timeline_view.set_lane_act_track",
-            Write,
-            Book,
-            Some(3)
-        );
-        pending!(
-            RemoveLane,
-            "timeline_view.remove_lane",
-            Write,
-            Book,
-            Some(3)
-        );
+        pending!(SetLevel, "timeline_view.set_level", Write, Book, Some(3));
 
         for spec in registry.iter() {
             assert_eq!(

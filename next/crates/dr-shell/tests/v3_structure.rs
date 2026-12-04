@@ -463,7 +463,32 @@ fn snapshots_published_during_writes_match_their_entire_historical_revision() {
             assert_eq!(row.members, expected_members);
         }
         assert_eq!(json!(shell.memberships), json!(structure.memberships()));
-        assert_eq!(json!(shell.timeline_views), json!(view.timeline_views()));
+        // The shell's rows are the command DTO: they also carry the lanes
+        // the bound level gives (read only, 2026-12-04 作者定：视图绑一个层级)
+        // and leave out a pin without a stretch, so the comparison is field
+        // by field.
+        let model_views = view.timeline_views();
+        assert_eq!(shell.timeline_views.len(), model_views.len());
+        for (row, want) in shell.timeline_views.iter().zip(&model_views) {
+            let mut shown = json!(row);
+            let lanes = shown.as_object_mut().unwrap().remove("lanes").unwrap();
+            let mut wanted = json!(want);
+            for pin in wanted["pins"].as_array_mut().unwrap() {
+                if pin["span"].is_null() {
+                    pin.as_object_mut().unwrap().remove("span");
+                }
+            }
+            assert_eq!(shown, wanted);
+            assert_eq!(
+                lanes,
+                json!(
+                    view.timeline_view_lanes(want)
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect::<Vec<_>>()
+                )
+            );
+        }
         let mut expected_assets = view.assets();
         expected_assets.sort_by(|a, b| {
             dr_model::pos::cmp_pos((a.pos.as_ref(), &a.id), (b.pos.as_ref(), &b.id))

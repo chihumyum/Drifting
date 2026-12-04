@@ -138,7 +138,7 @@
           "membership_target_trashed": "Se conservaron las pertenencias a tramas eliminadas; al restaurar la trama, los capítulos vuelven con ella",
           "multiple_primary_memberships": "Donde había varias tramas principales, se dejó la última como en la versión 0.1; las demás siguen siendo tramas",
           "orphan_history_source": "Se omitió el historial de instantáneas de lo que se eliminó definitivamente",
-          "pin_binding_missing_idea": "Las marcas de tiempo cuya idea ya no está o está en eliminados recientemente se conservaron, sin vincular",
+          "pin_binding_missing_idea": "Los marcadores de escala cuya idea ya no está o está en eliminados recientemente se conservaron, sin vincular",
           "plot_grid_position_key_regenerated": "Las claves de posición dañadas del planificador de trama se regeneraron en el orden de la versión 0.1",
           "source_tree_cycle": "Los grupos y carpetas de materiales que eran superiores entre sí se separaron en el de id más pequeño y pasaron al nivel superior",
           "source_tree_missing_parent": "Los grupos y carpetas de materiales cuyo superior ya no existe pasaron al nivel superior, como en la versión 0.1",
@@ -153,8 +153,6 @@
           "writing_day_invalid": "Los días de escritura cuya fecha o dispositivo no se pudo leer no tenían dónde ir y no se trajeron"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "Las ideas vinculadas a un acto ya tenían posición en la vista de cronología predeterminada; se conservó y no se reemplazó por el tramo del acto",
-          "act_binding_shared_idea_split": "Una idea estaba vinculada a varios actos: el primero conserva la idea y cada uno de los demás recibió una entrada nueva con el mismo nombre en «幕»",
           "align_unsupported": "El texto justificado se importó alineado a la izquierda",
           "built_in_relation_type_dropped": "No se importó el tipo integrado «Asociación»",
           "comment_action_dropped": "Las acciones del {{product}} retirado sobre comentarios (aceptar / rechazar) ya no se importan",
@@ -478,7 +476,7 @@
     "readProjectFailed": "No se pudo leer este proyecto.",
     "saveFailed": "No se pudo guardar como plantilla. Inténtalo de nuevo.",
     "structure": "Estructura",
-    "timePins": "Marcas de tiempo"
+    "timePins": "Marcadores de escala"
   },
   "relationGraph": {
     "create": "Crear",
@@ -786,9 +784,6 @@
     "views": "Vistas"
   },
   "v3Timeline": {
-    "actLevelName": "Actos",
-    "addActTrack": "Añadir pista de actos",
-    "addLane": "Añadir carril",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor del color",
     "deleteView": "Eliminar vista",
@@ -796,11 +791,11 @@
     "empty_book_view": "Coloca al menos una entrada en esta vista primero",
     "laneNames": "Nombres de carriles",
     "laneTrack": "Carril {{name}}",
+    "lanesFrom": "Carriles de",
     "locate_current": "Ubicar entrada actual",
     "members": "{{count}} miembros",
     "moveDown": "Bajar",
     "moveUp": "Subir",
-    "newActTrack": "Nueva pista de actos",
     "newEntryInLane": "Nueva entrada",
     "newLane": "Nuevo carril",
     "newView": "Nueva vista",
@@ -808,15 +803,10 @@
     "placeEntry": "Colocar entrada",
     "placementActions": "Acciones de colocación",
     "removeEntry": "Quitar del carril",
-    "removeLane": "Quitar de la vista",
     "renamePin": "Renombrar marcador de escala",
     "renameView": "Renombrar vista",
     "resize": "Ajustar longitud",
     "ruler": "Regla de escala",
-    "section_create": "Crear",
-    "section_existing": "Añadir entradas existentes",
-    "setActTrack": "Usar como pista de actos · {{name}}",
-    "unsetActTrack": "Volver a carril normal · {{name}}",
     "view_actions": "Acciones de vista",
     "views": "Vistas"
   },

@@ -27,6 +27,16 @@ pub struct RestoreIn {
     /// beside a tie on the scale moves what is tied after it): each alone.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub placements: Vec<(String, String)>,
+    /// Lanes whose own 「收别处的条目」 the same write turned on (hanging the
+    /// first card on a lane, 2026-12-04): only that override, each alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub accept: Vec<String>,
+}
+
+/// The entry's own 「收别处的条目」 override as stored (`None`: not set).
+fn own_accept(v: &dr_doc::v3::BookViewV3<'_>, id: &EntryId) -> Option<bool> {
+    v.entry_raw(id)
+        .and_then(|e| e.overrides.and_then(|o| o.accept))
 }
 
 op! {
@@ -66,7 +76,11 @@ op! {
         if spots.iter().collect::<BTreeSet<_>>().len() != spots.len() {
             return Err(WsError::invalid("duplicate placement"));
         }
-        if pairs.is_empty() && !input.primary && spots.is_empty() {
+        let accepts: Vec<EntryId> = input.accept.iter().map(|e| pid("entry", e)).collect::<Result<_>>()?;
+        if accepts.iter().collect::<BTreeSet<_>>().len() != accepts.len() {
+            return Err(WsError::invalid("duplicate lane"));
+        }
+        if pairs.is_empty() && !input.primary && spots.is_empty() && accepts.is_empty() {
             cx.undo_nothing();
             return Ok(Done {id:key});
         }
@@ -92,6 +106,8 @@ op! {
                 .field("primary").cloned())
         } else { None };
         let placements = spots.iter().map(|(v, e)| old.timeline_placement_snapshot(v, e)).collect::<std::result::Result<Vec<_>,_>>()?;
+        let expected_accepts: Vec<Option<bool>> = accepts.iter().map(|e| own_accept(&expected, e)).collect();
+        let old_accepts: Vec<Option<bool>> = accepts.iter().map(|e| own_accept(&old, e)).collect();
         let restored_memberships: Vec<_> = old.memberships_raw().into_iter()
             .filter(|m| pairs.iter().any(|(h, e)| &m.host == h && &m.member == e)).collect();
         let inverse = input.clone();
@@ -108,17 +124,30 @@ op! {
             for (view, e) in &spots { v.check_timeline_placement_restore(view, e)?; }
             let current_memberships = pairs.iter().map(|(h, e)| v.membership_restore_state(h, e)).collect::<std::result::Result<Vec<_>, _>>()?;
             let current_placements = spots.iter().map(|(view, e)| v.timeline_placement_restore_state(view, e)).collect::<std::result::Result<Vec<_>, _>>()?;
+            for e in &accepts {
+                if v.entry_raw(e).is_none() {
+                    return Err(WsError::not_found("entry", e.as_str()));
+                }
+            }
+            let current_accepts: Vec<Option<bool>> = accepts.iter().map(|e| own_accept(&v, e)).collect();
             if current_memberships != expected_memberships
                 || expected_primary.as_ref().is_some_and(|want| v.entry_snapshot(&member).and_then(|e| e.field("primary").cloned()) != *want)
-                || current_placements != expected_placements {
+                || current_placements != expected_placements
+                || current_accepts != expected_accepts {
                 return Err(WsError::Conflict("membership cancellation fields changed after the recorded write".into()));
             }
-            if !pairs.is_empty() {
+            if !pairs.is_empty() || !accepts.is_empty() {
                 let before = v.graph();
                 let mut memberships = before.memberships.clone();
                 memberships.retain(|m| !pairs.iter().any(|(h, e)| &m.host == h && &m.member == e));
                 memberships.extend(restored_memberships);
-                changes_ok(&before, &BookGraphV3 { memberships, ..before.clone() })?;
+                let mut entries = before.entries.clone();
+                for (e, old) in accepts.iter().zip(&old_accepts) {
+                    if let Some(x) = entries.get_mut(e) {
+                        x.overrides.get_or_insert_with(Default::default).accept = *old;
+                    }
+                }
+                changes_ok(&before, &BookGraphV3 { entries, memberships, ..before.clone() })?;
             }
             for ((h, e), old) in pairs.iter().zip(&old_memberships) {
                 tx.restore_membership_snapshot(h, e, old.as_ref())?;
@@ -128,6 +157,9 @@ op! {
             }
             for ((view, e), value) in spots.iter().zip(&placements) {
                 tx.timeline_view(view)?.restore_placement(e, value.as_ref())?;
+            }
+            for (e, old) in accepts.iter().zip(&old_accepts) {
+                tx.entries().entry(e)?.accept(*old)?;
             }
             Ok(frontiers_hex(&tx.view().state_frontiers()))
         })?;

@@ -326,15 +326,6 @@ pub struct Membership {
     pub created_at: Option<i64>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct TimelineLane {
-    pub entry: String,
-    #[serde(default)]
-    pub pos: Option<String>,
-    #[serde(default)]
-    pub act_track: Option<bool>,
-}
-
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TimelinePlacement {
     pub entry: String,
@@ -343,10 +334,15 @@ pub struct TimelinePlacement {
     pub span: Option<f64>,
 }
 
+/// A scale pin (标尺钉): one point of the scale at `at`, or with a `span` a
+/// stretch of it from `at` (an act, say).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct TimelinePin {
     pub id: String,
     pub at: f64,
+    /// The stretch's length on the scale; omitted, the pin marks one point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<f64>,
     pub label: String,
     #[serde(default)]
     pub color: Option<String>,
@@ -361,8 +357,14 @@ pub struct TimelineView {
     pub name: String,
     #[serde(default)]
     pub pos: Option<String>,
+    /// The level the view binds (「泳道来自」): a live entry with its level
+    /// switch on. Its lanes are the entries living there.
     #[serde(default)]
-    pub lanes: Vec<TimelineLane>,
+    pub level: Option<String>,
+    /// Read only, ignored when written: the view's lanes, the entries living
+    /// in `level`, in the left column's order.
+    #[serde(default)]
+    pub lanes: Vec<String>,
     #[serde(default)]
     pub placements: Vec<TimelinePlacement>,
     #[serde(default)]
@@ -679,16 +681,6 @@ impl From<&dr_model::v3::Membership> for Membership {
     }
 }
 
-impl From<&dr_model::v3::TimelineLane> for TimelineLane {
-    fn from(v: &dr_model::v3::TimelineLane) -> Self {
-        Self {
-            entry: v.entry.to_string(),
-            pos: v.pos.as_ref().map(|p| p.as_str().to_owned()),
-            act_track: v.act_track,
-        }
-    }
-}
-
 impl From<&dr_model::v3::TimelinePlacement> for TimelinePlacement {
     fn from(v: &dr_model::v3::TimelinePlacement) -> Self {
         Self {
@@ -704,6 +696,7 @@ impl From<&dr_model::v3::TimelinePin> for TimelinePin {
         Self {
             id: v.id.to_string(),
             at: v.at,
+            span: v.length(),
             label: v.label.clone(),
             color: v.color.clone(),
             entry: v.entry.as_ref().map(ToString::to_string),
@@ -717,7 +710,8 @@ impl From<&dr_model::v3::TimelineView> for TimelineView {
             id: v.id.to_string(),
             name: v.name.clone(),
             pos: v.pos.as_ref().map(|p| p.as_str().to_owned()),
-            lanes: v.lanes.iter().map(Into::into).collect(),
+            level: v.level.as_ref().map(ToString::to_string),
+            lanes: Vec::new(),
             placements: v.placements.iter().map(Into::into).collect(),
             pins: v.pins.iter().map(Into::into).collect(),
             deleted_at: v.deleted_at.map(|t| t.0),

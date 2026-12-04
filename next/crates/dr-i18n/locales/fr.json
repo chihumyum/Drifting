@@ -494,7 +494,7 @@
           "membership_target_trashed": "Les appartenances aux intrigues supprimées ont été gardées ; à la restauration de l’intrigue, les chapitres reviennent avec elle",
           "multiple_primary_memberships": "Quand il y avait plusieurs intrigues principales, la dernière a été gardée comme dans la version 0.1 ; les autres restent des intrigues",
           "orphan_history_source": "Les instantanés d’éléments supprimés définitivement ont été ignorés",
-          "pin_binding_missing_idea": "Les repères temporels dont l’idée a disparu ou est dans les suppressions récentes ont été gardés, sans lien",
+          "pin_binding_missing_idea": "Les repères d’échelle dont l’idée a disparu ou est dans les suppressions récentes ont été gardés, sans lien",
           "plot_grid_position_key_regenerated": "Les clés de position abîmées du planificateur d’intrigue ont été recréées dans l’ordre de la version 0.1",
           "source_tree_cycle": "Les groupes et dossiers de ressources parents l’un de l’autre ont été séparés à celui de plus petit id et placés au premier niveau",
           "source_tree_missing_parent": "Les groupes et dossiers de ressources dont le parent n’existe plus sont au premier niveau, comme dans la version 0.1",
@@ -509,8 +509,6 @@
           "writing_day_invalid": "Les jours d’écriture dont la date ou l’appareil était illisible n’avaient nulle part où aller et n’ont pas été repris"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "Les idées liées à un acte avaient déjà une place dans la vue chronologique par défaut ; elle a été conservée, sans être remplacée par l’étendue de l’acte",
-          "act_binding_shared_idea_split": "Une idée était liée à plusieurs actes : le premier acte garde l’idée, les autres ont chacun reçu une nouvelle entrée du même nom sous « 幕 »",
           "align_unsupported": "Le texte justifié a été importé aligné à gauche",
           "built_in_relation_type_dropped": "Le type intégré « Association » n’a pas été importé",
           "comment_action_dropped": "Les actions du {{product}} retiré sur les commentaires (accepter / refuser) ne sont plus importées",
@@ -1200,7 +1198,7 @@
     "readProjectFailed": "Impossible de lire ce projet.",
     "saveFailed": "Impossible d’enregistrer comme modèle. Réessayez.",
     "structure": "Structure",
-    "timePins": "Repères temporels"
+    "timePins": "Repères d’échelle"
   },
   "referencesPanel": {
     "filters": {
@@ -2155,9 +2153,6 @@
     "views": "Vues"
   },
   "v3Timeline": {
-    "actLevelName": "Actes",
-    "addActTrack": "Ajouter une piste d’actes",
-    "addLane": "Ajouter une piste",
     "bindEntry": "Associer une entrée",
     "colorValue": "Valeur de couleur",
     "deleteView": "Supprimer la vue",
@@ -2165,11 +2160,11 @@
     "empty_book_view": "Placez d’abord au moins une entrée dans cette vue",
     "laneNames": "Noms des pistes",
     "laneTrack": "Piste {{name}}",
+    "lanesFrom": "Pistes depuis",
     "locate_current": "Localiser l’entrée actuelle",
     "members": "{{count}} membres",
     "moveDown": "Descendre",
     "moveUp": "Monter",
-    "newActTrack": "Nouvelle piste d’actes",
     "newEntryInLane": "Nouvelle entrée",
     "newLane": "Nouvelle piste",
     "newView": "Nouvelle vue",
@@ -2177,15 +2172,10 @@
     "placeEntry": "Placer une entrée",
     "placementActions": "Actions de placement",
     "removeEntry": "Retirer de la piste",
-    "removeLane": "Retirer de la vue",
     "renamePin": "Renommer le repère d’échelle",
     "renameView": "Renommer la vue",
     "resize": "Ajuster la longueur",
     "ruler": "Règle d’échelle",
-    "section_create": "Créer",
-    "section_existing": "Ajouter des entrées existantes",
-    "setActTrack": "Utiliser comme piste d’actes · {{name}}",
-    "unsetActTrack": "Revenir à une piste normale · {{name}}",
     "view_actions": "Actions de vue",
     "views": "Vues"
   },

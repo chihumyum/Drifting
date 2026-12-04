@@ -13,7 +13,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use dr_doc::v3::novel::{TPL_ACT_TRACK, TPL_CATEGORY, TPL_CHAPTER, TPL_GROUP, TPL_STORYLINE};
+use dr_doc::v3::novel::{TPL_CHAPTER, TPL_GROUP, TPL_STORYLINE};
 use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace,
     book::Book,
@@ -309,10 +309,21 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
         .id
         .clone();
 
+    // The view's lanes are the entries living in the level it binds
+    // (2026-12-04 作者定：视图绑一个层级), so the two lanes live in a level
+    // of their own and the view binds it.
+    let lanes_home = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "title": "Lanes Home", "template": TPL_GROUP}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let lane_top = call(
         &lib,
         "entry.create",
-        json!({"book": id, "parent": null, "title": "Top Lane", "template": TPL_STORYLINE}),
+        json!({"book": id, "parent": lanes_home, "title": "Top Lane", "template": TPL_STORYLINE}),
     )["id"]
         .as_str()
         .unwrap()
@@ -320,7 +331,7 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
     let lane_bottom = call(
         &lib,
         "entry.create",
-        json!({"book": id, "parent": null, "title": "Bottom Lane", "template": TPL_STORYLINE}),
+        json!({"book": id, "parent": lanes_home, "title": "Bottom Lane", "template": TPL_STORYLINE}),
     )["id"]
         .as_str()
         .unwrap()
@@ -354,17 +365,7 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
     call(
         &lib,
         "timeline_view.put",
-        json!({"book": id, "view": {"id": "t4-auth-view", "name": "Authoritative View"}}),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": "t4-auth-view", "lane": lane_top}),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": "t4-auth-view", "lane": lane_bottom}),
+        json!({"book": id, "view": {"id": "t4-auth-view", "name": "Authoritative View", "level": lanes_home}}),
     );
 
     // Attach entries to lanes: each immediately appears at the end of the view's scale!
@@ -477,7 +478,7 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
             .unwrap()
             .iter()
             .find(|v| v["id"] == "t4-auth-view")
-            .unwrap()["lanes"][0]["entry"]
+            .unwrap()["lanes"][0]
             == lane_bottom
     });
     assert_eq!(view_seq(), vec![ch_b.clone(), ch_c.clone(), ch_a.clone()]);
@@ -522,31 +523,44 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
     );
 }
 
-/// The chapter folder (level on, 「收别处的条目」 off) does not go into a
-/// view, dragged or picked from the lanes menu, and the new-lane menu offers
-/// only templates that take entries from elsewhere (DV, `kernel-v5.md` §16
-/// 「泳道」). A storyline dragged the same way goes in.
+/// The view's lanes are the entries living in the level it binds
+/// (2026-12-04 作者定：视图绑一个层级): the one plus of the lane-name column
+/// makes one there, an entry that takes nothing from elsewhere is a lane
+/// just the same, and nothing becomes a lane by being dropped under the
+/// lanes any more.
 #[gpui::test]
-fn the_chapter_folder_does_not_go_into_a_view_and_the_lane_menus_offer_only_what_takes_entries(
+fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_becomes_one(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, id) = seed();
     let book = Book::load(&lib, &id).unwrap();
     let v = book.v3().unwrap();
-    let root_of = |template: &str| {
-        v.entries
-            .iter()
-            .find(|e| e.template.as_deref() == Some(template) && e.parent.is_none())
-            .unwrap()
-            .id
-            .clone()
-    };
-    let manuscript = root_of("tpl-manuscript");
-    let storylines = root_of("tpl-storylines");
+    let manuscript = v
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-manuscript") && e.parent.is_none())
+        .unwrap()
+        .id
+        .clone();
+    // A level of the book's own for the lanes, a storyline its default
+    // template, as the left column's 「＋」 on a level row reads it.
+    let lanes_home = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "title": "泳道来自", "template": TPL_GROUP}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": id, "id": lanes_home, "overrides": {"default_template": TPL_STORYLINE}}),
+    );
     let storyline = call(
         &lib,
         "entry.create",
-        json!({"book": id, "parent": storylines, "title": "新故事线", "template": TPL_STORYLINE}),
+        json!({"book": id, "parent": lanes_home, "title": "新故事线", "template": TPL_STORYLINE}),
     )["id"]
         .as_str()
         .unwrap()
@@ -566,7 +580,7 @@ fn the_chapter_folder_does_not_go_into_a_view_and_the_lane_menus_offer_only_what
             .as_array()
             .unwrap()
             .iter()
-            .map(|l| l["entry"].as_str().unwrap().to_owned())
+            .map(|l| l.as_str().unwrap().to_owned())
             .collect()
     };
 
@@ -577,70 +591,97 @@ fn the_chapter_folder_does_not_go_into_a_view_and_the_lane_menus_offer_only_what
     t.update(cx, |t, cx| t.select("t4-folder-view".into(), cx));
     sync_all(&host, &ws, &lib, &id, cx);
 
-    let page = page_host(&ws, &lib, &id, cx);
-    drag_entry_to(
-        &host,
-        EntryDrag::new(page, &manuscript, "书稿"),
-        "v3-empty-lanes-drop",
-        120.0,
-        cx,
-    );
+    // 1. A view that binds nothing has no lanes, and its plus makes nothing.
+    assert!(lanes_of(&lib).is_empty());
+    let plus = cx.debug_bounds("v3-add-lane").unwrap().center();
+    cx.simulate_click(plus, Modifiers::none());
     sync_all(&host, &ws, &lib, &id, cx);
-    assert!(lanes_of(&lib).is_empty(), "the folder is not a lane");
-
-    let page = page_host(&ws, &lib, &id, cx);
-    drag_entry_to(
-        &host,
-        EntryDrag::new(page, &storyline, "新故事线"),
-        "v3-empty-lanes-drop",
-        120.0,
-        cx,
+    assert!(
+        lanes_of(&lib).is_empty(),
+        "with no level bound the plus makes nothing"
     );
-    wait(cx, |_| !lanes_of(&lib).is_empty());
-    assert_eq!(lanes_of(&lib), vec![storyline.clone()]);
+
+    // 2. 「泳道来自」 binds the level: what already lives there is a lane.
+    t.update(cx, |t, cx| t.set_lane_level(lanes_home.clone(), cx));
+    wait(cx, |_| lanes_of(&lib) == vec![storyline.clone()]);
     sync_all(&host, &ws, &lib, &id, cx);
 
-    // The lanes menu lists what can be a lane, and the new-lane menu the
-    // templates whose entries take entries from elsewhere.
-    let lanes_btn = cx.debug_bounds("v3-add-lane").unwrap().center();
-    cx.simulate_click(lanes_btn, Modifiers::none());
-    frame(cx);
-    let add = |id: &str| format!("v3-lane-add-{id}");
-    assert!(
-        cx.debug_bounds(Box::leak(add(&manuscript).into_boxed_str()))
-            .is_none()
+    // 3. The plus makes an entry in that level, with its default template,
+    //    and it is the last lane.
+    let plus = cx.debug_bounds("v3-add-lane").unwrap().center();
+    cx.simulate_click(plus, Modifiers::none());
+    wait(cx, |_| lanes_of(&lib).len() == 2);
+    sync_all(&host, &ws, &lib, &id, cx);
+    let made = lanes_of(&lib)[1].clone();
+    let made_entry = call(&lib, "entry.get", json!({"book": id, "id": made}));
+    assert_eq!(made_entry["template"], TPL_STORYLINE);
+    assert_eq!(made_entry["parent"], json!(lanes_home));
+
+    // 4. An entry that takes nothing from elsewhere (a 分组, both switches
+    //    as the template leaves them) living there is a lane just the same.
+    let plain = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": lanes_home, "title": "不收别处的", "template": TPL_GROUP}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        call(&lib, "entry.get", json!({"book": id, "id": plain}))["below"]["settings"]["accept"],
+        false
     );
-    assert!(
-        cx.debug_bounds(Box::leak(add(&storyline).into_boxed_str()))
-            .is_some()
-    );
-    let new_lane_btn = cx.debug_bounds("v3-lane-new-lane").unwrap().center();
-    cx.simulate_click(new_lane_btn, Modifiers::none());
-    frame(cx);
-    let template = |id: &str| format!("v3-lane-template-{id}");
-    assert!(
-        cx.debug_bounds(Box::leak(template(TPL_STORYLINE).into_boxed_str()))
-            .is_some()
-    );
-    assert!(
-        cx.debug_bounds(Box::leak(template(TPL_GROUP).into_boxed_str()))
-            .is_none()
-    );
-    assert!(
-        cx.debug_bounds(Box::leak(template("tpl-manuscript").into_boxed_str()))
-            .is_none()
-    );
+    wait(cx, |_| lanes_of(&lib).len() == 3);
+    sync_all(&host, &ws, &lib, &id, cx);
+    assert!(lanes_of(&lib).contains(&plain));
+    t.read_with(cx, |t, _| {
+        assert!(
+            t.lanes().iter().any(|l| l.id == plain),
+            "a lane that takes nothing from elsewhere is drawn as a lane"
+        );
+    });
+
+    // 5. The room under the last lane takes nothing: neither the manuscript
+    //    folder nor a storyline becomes a lane by being dropped there.
+    let before = lanes_of(&lib);
+    for (entry, title) in [(&manuscript, "书稿"), (&storyline, "新故事线")] {
+        let page = page_host(&ws, &lib, &id, cx);
+        drag_entry_to(
+            &host,
+            EntryDrag::new(page, entry, title),
+            "v3-empty-lanes-drop",
+            120.0,
+            cx,
+        );
+        sync_all(&host, &ws, &lib, &id, cx);
+        assert_eq!(lanes_of(&lib), before, "nothing is dropped in as a lane");
+    }
 }
 
 #[gpui::test]
-fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hanging(
+fn a_lane_takes_the_first_card_hung_on_it_and_accept_off_only_hides_what_is_hung(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, id) = seed();
+    // A level of the book's own for the lanes, a storyline its default
+    // template (2026-12-04 作者定：视图绑一个层级).
+    let home = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "title": "泳道来自", "template": TPL_GROUP}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": id, "id": home, "overrides": {"default_template": TPL_STORYLINE}}),
+    );
     call(
         &lib,
         "timeline_view.put",
-        json!({"book": id, "view": {"id": "t4-create-view", "name": "Creation View"}}),
+        json!({"book": id, "view": {"id": "t4-create-view", "name": "Creation View", "level": home}}),
     );
 
     let (host, cx) = visual(cx, &lib, &id);
@@ -650,17 +691,10 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
     t.update(cx, |t, cx| t.select("t4-create-view".into(), cx));
     refresh(&host, &lib, &id, cx);
 
-    // 1. Create a normal storyline lane (`level == false, accept == true`) via `v3-lane-new-lane`.
+    // 1. The plus makes a storyline lane there (`level == false`,
+    //    `accept == true` from its template).
     let lanes_btn = cx.debug_bounds("v3-add-lane").unwrap().center();
     cx.simulate_click(lanes_btn, Modifiers::none());
-    frame(cx);
-    let new_lane_btn = cx.debug_bounds("v3-lane-new-lane").unwrap().center();
-    cx.simulate_click(new_lane_btn, Modifiers::none());
-    frame(cx);
-    let storyline_tpl_sel: &'static str =
-        Box::leak(format!("v3-lane-template-{TPL_STORYLINE}").into_boxed_str());
-    let storyline_tpl_pt = cx.debug_bounds(storyline_tpl_sel).unwrap().center();
-    cx.simulate_click(storyline_tpl_pt, Modifiers::none());
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book": id}))
             .as_array()
@@ -672,7 +706,6 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
     let storyline_lane = t.read_with(cx, |t, _| {
         let lanes = t.lanes();
         assert_eq!(lanes.len(), 1);
-        assert!(!lanes[0].act_track);
         lanes[0].id.clone()
     });
     let sl_entry = call(&lib, "entry.get", json!({"book": id, "id": storyline_lane}));
@@ -699,40 +732,36 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
         assert_eq!(lanes[0].clips[0].span, None);
     });
 
-    // 2. A template that only has its level on (`TPL_GROUP`) makes no lane:
-    // a lane takes entries from elsewhere (DV, `kernel-v5.md` §16 「泳道」).
-    let groups = |lib: &Library| {
-        call(lib, "entry.list", json!({"book": id, "all": true}))
+    // 2. An entry living there that takes nothing from elsewhere yet
+    //    (`TPL_GROUP`: level on, accept off) is a lane just the same, and
+    //    the first card hung on it turns its switch on in the same step
+    //    (2026-12-04 作者定).
+    let group_lane = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": home, "title": "分组泳道", "template": TPL_GROUP}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(
+        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]["accept"],
+        false
+    );
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book": id}))
             .as_array()
             .unwrap()
             .iter()
-            .filter(|e| e["template"] == TPL_GROUP)
-            .count()
-    };
-    let groups_before = groups(&lib);
-    t.update(cx, |t, cx| t.create_lane(TPL_GROUP.into(), false, cx));
+            .any(|v| v["id"] == "t4-create-view" && v["lanes"].as_array().unwrap().len() == 2)
+    });
     refresh(&host, &lib, &id, cx);
-    let lanes_now = |lib: &Library| {
-        call(lib, "timeline_view.list", json!({"book": id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|v| v["id"] == "t4-create-view")
-            .unwrap()["lanes"]
-            .as_array()
-            .unwrap()
-            .len()
-    };
-    assert_eq!(lanes_now(&lib), 1);
-    assert_eq!(groups(&lib), groups_before, "no group was made for a lane");
-
-    // A lane with both switches (`TPL_CATEGORY`) holds only what is hung on
-    // it: an entry created on it lives under it and is hung on it, counted
-    // once; one that only lives under it is not on the lane.
-    t.update(cx, |t, cx| t.create_lane(TPL_CATEGORY.into(), false, cx));
-    wait(cx, |_| lanes_now(&lib) == 2);
-    refresh(&host, &lib, &id, cx);
-    let group_lane = t.read_with(cx, |t, _| t.lanes()[1].id.clone());
+    t.read_with(cx, |t, _| {
+        assert!(
+            t.lanes().iter().any(|l| l.id == group_lane),
+            "a lane that takes nothing from elsewhere is drawn as a lane"
+        );
+    });
     t.update(cx, |t, cx| t.create_entry_in_lane(group_lane.clone(), cx));
     wait(cx, |_| {
         call(&lib, "membership.list", json!({"book": id}))
@@ -741,8 +770,12 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
             .iter()
             .any(|m| m["host"] == group_lane)
     });
-    // It lives under the lane and is hung on it: the entry page lists it
-    // once, under what lives there; the membership says it is hung.
+    assert_eq!(
+        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]["accept"],
+        true,
+        "the first card hung on it turned the switch on"
+    );
+    // It lives under the lane and is hung on it: counted once.
     let hung = call(&lib, "membership.list", json!({"book": id}))
         .as_array()
         .unwrap()
@@ -781,39 +814,10 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
     assert_eq!(group_rendered.members, 1);
     assert_eq!(group_rendered.clips.len(), 1);
 
-    // 3. Create an act track (`TPL_ACT_TRACK`) and create an entry on it: placed on the track with interval span!
-    t.update(cx, |t, cx| t.create_act_track(TPL_ACT_TRACK.into(), cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book": id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|v| v["id"] == "t4-create-view" && v["lanes"].as_array().unwrap().len() == 3)
-    });
-    refresh(&host, &lib, &id, cx);
-    let act_lane = t.read_with(cx, |t, _| {
-        let lanes = t.lanes();
-        assert!(lanes[0].act_track);
-        lanes[0].id.clone()
-    });
-    t.update(cx, |t, cx| t.create_entry_in_lane(act_lane.clone(), cx));
-    wait(cx, |_| {
-        call(&lib, "membership.list", json!({"book": id}))
-            .as_array()
-            .unwrap()
-            .iter()
-            .any(|m| m["host"] == act_lane)
-    });
-    refresh(&host, &lib, &id, cx);
-    t.read_with(cx, |t, _| {
-        let lane = t.lanes().into_iter().find(|l| l.id == act_lane).unwrap();
-        assert_eq!(lane.members, 1);
-        assert_eq!(lane.clips.len(), 1);
-        assert_eq!(lane.clips[0].span, Some(model::DEFAULT_SPAN));
-    });
-
-    // 4. Turning off `accept` on the `level == false` storyline lane hides it and its orphan
-    // placement in the view without deleting data; turning `accept` back on restores both!
+    // 3. Turning `accept` off on the storyline lane keeps it a lane and
+    //    only hides what is hung on it, its place kept; turning it back on
+    //    brings both back (2026-12-04 作者定：视图绑一个层级 — it used to
+    //    leave the view altogether).
     let placed_sl_before = t.read_with(cx, |t, _| {
         let sl = t
             .lanes()
@@ -834,10 +838,13 @@ fn lane_creation_offers_only_lanes_that_take_entries_and_creates_on_them_by_hang
     );
     sync_all(&host, &ws, &lib, &id, cx);
     t.read_with(cx, |t, _| {
-        assert!(
-            t.lanes().iter().all(|l| l.id != storyline_lane),
-            "storyline lane with accept=false and level=false must not render in view"
-        );
+        let sl = t
+            .lanes()
+            .into_iter()
+            .find(|l| l.id == storyline_lane)
+            .expect("a lane that takes nothing from elsewhere is still a lane");
+        assert!(sl.clips.is_empty(), "what is hung on it is hidden");
+        assert_eq!(sl.members, 0);
     });
     call(
         &lib,
@@ -905,17 +912,7 @@ fn cross_lane_drag_moves_hang_option_multi_hangs_sidebar_drop_detaches_and_narro
     call(
         &lib,
         "timeline_view.put",
-        json!({"book": id, "view": {"id": "t9-drag-view", "name": "Drag View"}}),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": "t9-drag-view", "lane": lane_a}),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": "t9-drag-view", "lane": lane_b}),
+        json!({"book": id, "view": {"id": "t9-drag-view", "name": "Drag View", "level": storylines}}),
     );
     // A Tab on lane_a: the left column lists what is hung on it.
     let lane_a_tab = call(

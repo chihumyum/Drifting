@@ -645,7 +645,7 @@ impl StructureContext {
 
         // 5. Build LevelSummary list + bounded summaries for large books.
         let raw_views = view.timeline_views_raw();
-        let active_lanes = dr_model::v3::active_lane_ids(&raw_views, &entries_map, &templates_map);
+        let active_lanes = dr_model::v3::active_lane_ids(&raw_views, &entries_map);
 
         let mut priority_entries: BTreeSet<EntryId> = BTreeSet::new();
         let mut mark_priority = |id: &EntryId| {
