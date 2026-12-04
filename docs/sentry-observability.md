@@ -8,8 +8,12 @@ This milestone changes no service deployment, subscription or paused
 Alpha release gate. See generated [acceptance](acceptance/sentry-observability.json).
 
 The Sentry build-plugin dependency uses the patched `brace-expansion` 5.0.12
-floor. Dependency auditing still reports pre-existing high/critical findings in
-other dependencies; this milestone does not establish release security readiness.
+floor. On 2026-12-04 `@sentry/vite-plugin` and `@sentry/browser` moved from
+11.9.0 to 11.23.0, which takes the plugin's file matching to `glob` 14 and
+`minimatch` 11 and clears the two `glob` advisories that version floor had
+reported. Dependency auditing reports no high or critical findings; the
+remaining moderate ones are reached through other build and lint tooling. This
+milestone does not establish release security readiness.
 
 ## Scope and ownership
 
@@ -84,9 +88,17 @@ diagnostic delivery nor failure blocks local writing or installation safety.
    to `production`; `VITE_SENTRY_RELEASE` defaults to package version plus the
    full Git SHA (`DRIFTING_BUILD_REVISION` supplies provenance outside Git).
 4. The final Vite plugin injects matching release/debug IDs, uploads hidden
-   source maps and removes `dist/**/*.map` after upload. Upload errors fail the
-   build. Token values are never injected into renderer code. CI should build
-   from a clean checkout; a source SHA alone cannot describe uncommitted edits.
+   source maps and removes `dist/**/*.map` after upload; no `.map` reaches the
+   output directory. Measured against 11.23.0 on 2026-12-04, and the same in
+   11.9.0's own source: the plugin treats a failed release creation or
+   source-map upload as recoverable, logging `[sentry-vite-plugin] Error:` and
+   leaving the build successful, so an operator build whose maps must reach
+   Sentry has to be checked for `Successfully uploaded source maps to Sentry`
+   (an `errorHandler` that rethrows would make such a failure fail the build;
+   the client does not set one). Without `SENTRY_AUTH_TOKEN` the plugin warns
+   twice, creates no release, uploads nothing and still deletes the maps.
+   Token values are never injected into renderer code. CI should build from a
+   clean checkout; a source SHA alone cannot describe uncommitted edits.
    Existing paused local-only release workflows remain paused and unchanged.
 5. In Sentry configure production email alerts for new fatal/integrity issues
    and regressions, with throttling. Decide retention, quotas and optional paid

@@ -1,5 +1,5 @@
 {
-  "sourceSha256": "sha256:8a43f266a63ef7abb0e1a8a9e8bb1766b9f9cfbfe447d89ec47e431271356f84",
+  "sourceSha256": "sha256:3796f3e6b38d578d7fb31f504e8fc0e508d39a287cf290fc246ac8df62596c58",
   "status": "passed",
   "browser": "Chromium",
   "build": "minified-production-fixture",
