@@ -127,6 +127,11 @@ fn payload_safe(metadata: &tracing::Metadata<'_>) -> bool {
 pub fn init(config: &LogConfig) -> Logging {
     let stderr_filter = config.stderr.as_deref().map(parse);
     let file = config.file.as_ref().and_then(|(dir, filter)| {
+        // The appender clears old days before it makes the folder, and says
+        // so on stderr when the folder is not there yet (a new profile's
+        // first launch). A folder that cannot be made means no file logs,
+        // as a failed build always did.
+        std::fs::create_dir_all(dir).ok()?;
         let appender = tracing_appender::rolling::Builder::new()
             .rotation(tracing_appender::rolling::Rotation::DAILY)
             .filename_prefix(FILE_PREFIX)
@@ -307,5 +312,57 @@ mod tests {
     #[test]
     fn the_test_runner_is_not_an_installed_copy() {
         assert!(!installed());
+    }
+
+    /// Set in the child run of the test below: the log folder it is given.
+    const CHILD_DIR_ENV: &str = "DR_LOGGING_TEST_LOG_DIR";
+
+    /// A new profile's first launch: its log folder is not there yet.
+    /// tracing-appender clears old days before it makes the folder, and
+    /// printed 「Error reading the log directory/files: No such file or
+    /// directory」 on stderr. Now `init` makes the folder first: nothing on
+    /// stderr, today's file in it. `init` installs the global subscriber, so
+    /// it runs in a child process of this test binary.
+    #[test]
+    fn a_log_folder_not_there_yet_is_made_without_a_word_on_stderr() {
+        if let Some(dir) = std::env::var_os(CHILD_DIR_ENV) {
+            let logging = init(&LogConfig {
+                stderr: None,
+                file: Some((PathBuf::from(dir), FILE_DEFAULT.into())),
+            });
+            assert!(logging.log_dir.is_some(), "the file logs are on");
+            return;
+        }
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("new-profile").join("logs");
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "logging::tests::a_log_folder_not_there_yet_is_made_without_a_word_on_stderr",
+                "--nocapture",
+                "--test-threads=1",
+            ])
+            .env(CHILD_DIR_ENV, &dir)
+            .output()
+            .unwrap();
+        let stderr = String::from_utf8_lossy(&out.stderr);
+        let stdout = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "{stdout}\n{stderr}");
+        assert!(stdout.contains("1 passed"), "the child ran: {stdout}");
+        assert!(
+            !stderr.contains("Error reading the log directory"),
+            "{stderr}"
+        );
+        assert!(dir.is_dir(), "the folder is made");
+        let files: Vec<String> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+            .collect();
+        assert!(
+            files
+                .iter()
+                .any(|f| f.starts_with("drifting.") && f.ends_with(".log")),
+            "today's file: {files:?}"
+        );
     }
 }

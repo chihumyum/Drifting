@@ -26,6 +26,7 @@ use dr_ui::{
     components::{
         Button, Switch,
         menu::RowIcon,
+        paper,
         select::{Choice, Select},
     },
     fonts::Role as FontRole,
@@ -99,6 +100,27 @@ impl Block {
         }
     }
 }
+
+/// What a module lies on, on the desk (r1204, 「纸片一摞」).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Surface {
+    /// The raised sheet: a prose module.
+    Sheet,
+    /// A slip: any other module.
+    Slip,
+    /// Its own paper: a custom module whose look sets an edge, a ground or
+    /// a corner.
+    Own,
+}
+
+/// The least height of an empty body's sheet: when it is the entry's only
+/// module, and when it is one of several (the prototype's 320 and 140).
+pub const SHEET_MIN_ALONE: f32 = 320.0;
+pub const SHEET_MIN: f32 = 140.0;
+
+/// The desk's room above the page's head and under its last row.
+pub const DESK_TOP: f32 = 64.0;
+pub const DESK_BOTTOM: f32 = 120.0;
 
 pub struct EntryPage {
     full_editor: Option<crate::pages::RunRow>,
@@ -469,8 +491,8 @@ impl EntryPage {
                 })
                 .child(dr_ui::sand::icon(
                     Icon::CommentPlus,
-                    14.0,
-                    theme.palette.ink(3).solid(),
+                    15.0,
+                    theme.palette.ink(4).solid(),
                 ))
         });
         let head_action = self
@@ -478,55 +500,93 @@ impl EntryPage {
             .get(&key)
             .and_then(|(_, part)| part.head_action.clone())
             .map(|action| action(window, cx));
-        let is_card = module.kind != "prose";
+        let part = self.parts.get(&key).map(|(_, p)| p);
+        let view = part.map(|p| p.view.clone());
+        // r1204 「纸片一摞」: the prose is written on the one raised sheet;
+        // every other module lies on a slip on the desk, unless its look
+        // draws its own paper (a custom module's edge, ground or corner).
+        let surface = if module.kind == "prose" {
+            Surface::Sheet
+        } else if part
+            .and_then(|p| p.own_surface.as_ref())
+            .is_some_and(|own| own(cx))
+        {
+            Surface::Own
+        } else {
+            Surface::Slip
+        };
+        // The module's name on the desk above its paper; its comment and its
+        // own action at the right, shown while the pointer is on the module.
+        let label = div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap_2()
+            .min_h(px(22.0))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .child(paper::label(module.name.clone(), &theme))
+                    .children(mod_ul),
+            )
+            .children(comment_btn)
+            .children(head_action);
+        let paper_id = |what: &str| SharedString::from(format!("v3-{what}-{}", module.id));
+        let (what, body): (&str, AnyElement) = match surface {
+            Surface::Sheet => {
+                // An empty body still gives the sheet some height: a page
+                // that is the body alone more of it.
+                let alone = self
+                    .sections
+                    .iter()
+                    .filter(|s| Block::of(&s.kind).is_none() && s.kind != "settings")
+                    .count()
+                    == 1;
+                let min = if alone { SHEET_MIN_ALONE } else { SHEET_MIN };
+                (
+                    "sheet",
+                    paper::sheet(
+                        paper_id("sheet"),
+                        &theme,
+                        div().min_h(px(min)).children(view),
+                    )
+                    .into_any_element(),
+                )
+            }
+            Surface::Slip => (
+                "slip",
+                paper::slip(paper_id("slip"), &theme, div().min_w_0().children(view))
+                    .into_any_element(),
+            ),
+            Surface::Own => (
+                "own",
+                div()
+                    .id(paper_id("own"))
+                    .w_full()
+                    .min_w_0()
+                    .children(view)
+                    .into_any_element(),
+            ),
+        };
+        let paper_selector = paper_id(what);
         div()
             .id(SharedString::from(key.clone()))
             .debug_selector(move || selector.clone())
-            .when(is_card, |el| {
-                // Smoke #17: give non-prose structured modules lightweight card styling
-                // distinct from bare prose modules.
-                el.rounded(px(dr_ui::tokens::radius::MD))
-                    .bg(theme.palette.desk.alpha(0.35))
-                    .border(px(0.5))
-                    .border_color(theme.palette.subtle_hairline())
-                    .px_4()
-                    .py_3()
-            })
-            .when(!is_card, |el| el.py_3())
+            .group(head_group)
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(paper::LABEL_GAP))
+            .child(label)
             .child(
                 div()
-                    .group(head_group)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap_2()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .child(
-                                div()
-                                    .font_role(FontRole::Structure)
-                                    .text_color(theme.palette.ink(2).solid())
-                                    .child(module.name.clone()),
-                            )
-                            .children(mod_ul),
-                    )
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap_2()
-                            .children(comment_btn)
-                            .children(head_action),
-                    ),
+                    .debug_selector(move || paper_selector.to_string())
+                    .w_full()
+                    .min_w_0()
+                    .child(body),
             )
-            .children(self.parts.get(&key).map(|(_, p)| p.view.clone()))
             .into_any_element()
     }
     /// Mounts `block`'s list while its switch is on, and notes its section
@@ -863,8 +923,8 @@ impl EntryPage {
             .flex_row()
             .items_center()
             .gap_2()
-            .pb_1()
-            .border_b_1()
+            .py(px(9.0))
+            .border_b(px(dr_ui::tokens::surface::HAIRLINE))
             .border_color(p.hairline())
             .child(switch)
             .child(
@@ -1181,8 +1241,8 @@ impl EntryPage {
             .flex_row()
             .items_center()
             .gap_2()
-            .pb_1()
-            .border_b_1()
+            .py(px(9.0))
+            .border_b(px(dr_ui::tokens::surface::HAIRLINE))
             .border_color(p.hairline())
             .child(switch)
             .child(
@@ -1264,7 +1324,14 @@ impl Render for EntryPage {
             return self.render_settings(full.clone(), window, cx);
         }
         let book = self.host.book.clone();
-        let mut content = div().flex().flex_col().gap_4();
+        let on_desk = matches!(self.target, Target::Entry { .. });
+        let mut content = div().flex().flex_col().map(|el| {
+            if on_desk {
+                el.gap(px(paper::STACK_GAP))
+            } else {
+                el.gap_4()
+            }
+        });
         let Some(v3) = book.v3() else {
             return content.into_any_element();
         };
@@ -1299,21 +1366,29 @@ impl Render for EntryPage {
                         Some((_, p)) => p.view.clone().into_any_element(),
                         None => self.plain_head(id.as_str(), window, cx),
                     };
+                    // r1204 「纸片一摞」: the head, the slips and the
+                    // switches under them take the slip's share of the
+                    // column, centred; the prose sheet takes all of it.
                     let mut children: Vec<AnyElement> = vec![
-                        div()
-                            .debug_selector(|| "v3-entry-head".into())
-                            .flex()
-                            .flex_row()
-                            .items_start()
-                            .justify_between()
-                            .gap_4()
-                            .child(div().flex_1().min_w_0().child(head))
-                            .child(div().flex_none().children(open_book))
-                            .into_any_element(),
+                        paper::narrow(
+                            div()
+                                .debug_selector(|| "v3-entry-head".into())
+                                .flex()
+                                .flex_row()
+                                .items_start()
+                                .justify_between()
+                                .gap_4()
+                                .mb(px(6.0))
+                                .child(div().flex_1().min_w_0().child(head))
+                                .child(div().flex_none().children(open_book)),
+                        )
+                        .into_any_element(),
                     ];
                     for (key, (_, part)) in &self.parts {
                         if key.starts_with("head-part:") {
-                            children.push(part.view.clone().into_any_element());
+                            children.push(
+                                paper::narrow(div().child(part.view.clone())).into_any_element(),
+                            );
                         }
                     }
                     let first_section = children.len();
@@ -1370,7 +1445,14 @@ impl Render for EntryPage {
                             }
                             None => self.render_module(&section, window, cx),
                         };
-                        children.push(element);
+                        // The sheet, and a module filling the column, are
+                        // the column's width; the rest the slip's share.
+                        let whole = section.kind == "prose" || filled.is_some();
+                        children.push(if whole {
+                            element
+                        } else {
+                            paper::narrow(div().child(element)).into_any_element()
+                        });
                     }
                     content = content.children(children);
                     if self.pending_reveal {
@@ -1424,6 +1506,7 @@ impl Render for EntryPage {
         }
         let page = content
             .id("v3-entry-page")
+            .debug_selector(|| "v3-entry-page".into())
             .track_focus(&self.focus)
             .size_full()
             .overflow_y_scroll()
@@ -1437,9 +1520,19 @@ impl Render for EntryPage {
                     .on_scroll(cx.listener(|this, _, _, cx| this.release_pin(cx)))
                     .capture_key_down(cx.listener(|this, _, _, cx| this.release_pin(cx)))
             })
-            .px_8()
-            .pt_16()
-            .pb(px(96.0))
+            .pt(px(DESK_TOP))
+            .pb(px(if on_desk { DESK_BOTTOM } else { 96.0 }))
+            // An entry's page lies on the desk (the stage draws no sheet
+            // under it), with room at the sides for its sheet's shadow,
+            // which the scrolling page would otherwise cut off; anything
+            // else is written on the stage's sheet.
+            .map(|page| {
+                if on_desk {
+                    page.px(px(paper::SHEET_REACH))
+                } else {
+                    page.px_8()
+                }
+            })
             .font_role(FontRole::Structure)
             .text_color(theme.palette.ink(1).solid())
             .into_any_element();

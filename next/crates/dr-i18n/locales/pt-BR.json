@@ -368,6 +368,17 @@
       "aliasConflict": "Não é possível adicionar o apelido: “{{name}}” já é usado pelo elemento “{{conflicting}}”."
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "sexta-feira",
+      "monday": "segunda-feira",
+      "saturday": "sábado",
+      "sunday": "domingo",
+      "thursday": "quinta-feira",
+      "tuesday": "terça-feira",
+      "wednesday": "quarta-feira"
+    }
+  },
   "entrySnapshot": {
     "empty": "Ainda não há instantâneos",
     "save": "Salvar instantâneo",
@@ -1658,8 +1669,10 @@
           "label": "Avançar"
         },
         "newEntity": {
-          "desc": "Abre o início do projeto com a linha de criação acessível",
           "label": "Novo"
+        },
+        "newPage": {
+          "desc": "Abre a página Novo"
         },
         "nextTab": {
           "desc": "Percorre as abas abertas à direita",
@@ -2094,6 +2107,7 @@
     "changeTemplate": "Trocar modelo",
     "childrenEntries": "Entradas abaixo",
     "collapseTimeline": "Recolher painel inferior",
+    "compactIndex": "Índice compacto",
     "editTemplate": "Editar modelo",
     "entries": "Entradas",
     "entryUntemplated": "Entrada",
@@ -2336,6 +2350,7 @@
   "workspaceWordTally": {
     "book": "Livro",
     "counting": "contando",
-    "selection": "Seleção"
+    "selection": "Seleção",
+    "today": "Hoje"
   }
 }

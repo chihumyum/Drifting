@@ -319,11 +319,12 @@ fn shortcuts_go_back_and_forward_through_the_keymap(cx: &mut TestAppContext) {
     );
     keys(cx, "cmd-w");
     assert_eq!(view.read_with(cx, |ws, _| ws.nav.tabs().len()), 1);
-    // ⌘N goes home; retired ⌘⌥2 no longer opens a singleton whole-book page.
+    // ⌘N opens the 「新建」 page (r1204; it used to go home); retired ⌘⌥2
+    // no longer opens a singleton whole-book page.
     keys(cx, "cmd-n");
-    assert_eq!(view.read_with(cx, |ws, _| ws.nav.page()), Page::Home);
+    assert_eq!(view.read_with(cx, |ws, _| ws.nav.page()), Page::New);
     keys(cx, "cmd-alt-2");
-    assert_eq!(view.read_with(cx, |ws, _| ws.nav.page()), Page::Home);
+    assert_eq!(view.read_with(cx, |ws, _| ws.nav.page()), Page::New);
 }
 
 #[gpui::test]

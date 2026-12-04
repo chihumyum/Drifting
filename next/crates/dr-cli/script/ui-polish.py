@@ -197,7 +197,9 @@ def inspect(w):
     w.shot("13-compact-narrow.png")
 
     saved_display = w.state()["v3Sidebar"]["display"]
-    for label, slug in [("List", "list"), ("Grid", "grid"), ("Board", "board"), ("Islands", "island"), ("Relations", "relation")]:
+    # The filled column's three (r1204: the list and the grid are the
+    # unfilled column's).
+    for label, slug in [("Board", "board"), ("Islands", "island"), ("Relations", "relation")]:
         w.press("Fill left sidebar")
         w.ready(**{"/fill": "left"})
         w.press(label, role="RadioButton")
@@ -216,7 +218,7 @@ def inspect(w):
     (w.args.out / "result.json").write_text(json.dumps({
         "window": window, "book": book["id"], "character": character["id"],
         "new_patch_id": next(p["id"] for p in new if p["id"] not in {p["id"] for p in before}),
-        "saved_display": saved_display, "fill_roundtrips": 5,
+        "saved_display": saved_display, "fill_roundtrips": 3,
     }, ensure_ascii=False, indent=2) + "\n")
     print("UP native actions passed; screenshots await visual review.", flush=True)
 

@@ -982,6 +982,7 @@ impl Home {
                             "v3-home-save-project-template",
                             t(cx, keys::project_home::project_template::SAVE_AS),
                         )
+                        .text()
                         .small()
                         .icon(Icon::MovableType)
                         .on_click(move |_, window, cx| {
@@ -1007,30 +1008,9 @@ impl Home {
                     )
             });
 
-        let header = div()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .pb(px(8.0))
-            .border_b_1()
-            .border_color(p.subtle_hairline())
-            .child(
-                div()
-                    .font_role(Role::Prose)
-                    .type_px(17.0, 24.0)
-                    .text_color(p.ink(1).solid())
-                    .child(t(cx, keys::project_home::project_template::TITLE)),
-            )
-            .child(div().flex_1())
-            .children(save_button);
-
-        let mut block = div()
-            .id("v3-home-project-template")
-            .debug_selector(|| "v3-home-project-template".into())
-            .mt(px(18.0))
-            .flex()
-            .flex_col()
-            .child(header);
+        // On the desk (r1204 H): 「项目模板」 and 「另存为项目模板」 above its
+        // slip, the slip as wide as Home's two columns.
+        let mut block = div().w_full().flex().flex_col();
 
         if let Some((from_text, author, aria_summary)) = format_source_parts(book, cx)
             && !self.inline.template_copy
@@ -1212,7 +1192,15 @@ impl Home {
             p,
         ));
 
-        block.into_any_element()
+        crate::desk::module(
+            "v3-home-project-template",
+            t(cx, keys::project_home::project_template::TITLE),
+            save_button.map(IntoElement::into_any_element),
+            block,
+            p,
+        )
+        .id("v3-home-project-template")
+        .into_any_element()
     }
 }
 

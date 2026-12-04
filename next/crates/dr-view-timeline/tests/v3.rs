@@ -539,8 +539,10 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
     let t = host.read_with(cx, |h, _| h.timeline.clone());
     let label = "有一年的春天，他醉醺醺的在街上走";
     let pins = [
+        // 1.5 units apart: 30 px at the bar's first scale (100 px a tick
+        // since 2026-12-04; these were 6 units apart, 28.8 px at 24).
         ("pin-near-a", 30.0),
-        ("pin-near-b", 36.0),
+        ("pin-near-b", 31.5),
         ("pin-far", 400.0),
     ];
     for (pin, at) in pins {
@@ -578,7 +580,7 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
         "there is still something to press: {a:?}"
     );
     // The same label where nothing follows it closely takes the room it
-    // needs: more than the 6 units between the two near pins give.
+    // needs: more than the 1.5 units between the two near pins give.
     assert!(
         b.size.width > a.size.width * 2.,
         "the label with room is whole: {a:?} {b:?}"
@@ -1301,23 +1303,10 @@ fn act_track_creation_auto_numbers_places_at_top_toggles_and_renders_intervals_a
     refresh(&host, &lib, &id, cx);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
     assert!(t.read_with(cx, |t, _| t.lanes().iter().all(|l| !l.act_track)));
-    // The bar starts as dense as `W9Bottom` draws it (24 px between two
-    // ruler ticks); pinched out to 100 px a tick, an interval and a short
-    // segment are told apart by their widths below. Pinched at the start of
-    // the scale: the paper reaches past the panel (2026-12-03), so the scale
-    // keeps the pinched point under the hand, and the cards made at the
-    // start of the scale below stay in sight.
-    let track = cx
-        .debug_bounds(Box::leak(format!("v3-track-{storyline0}").into_boxed_str()))
-        .unwrap();
-    cx.simulate_event(gpui::PinchEvent {
-        position: point(track.left() + px(1.), track.center().y),
-        delta: 100. / 24. - 1.,
-        modifiers: Modifiers::none(),
-        phase: gpui::TouchPhase::Moved,
-    });
-    frame(cx);
-    assert!((t.read_with(cx, |t, _| t.scale().step) - 100.).abs() < 0.01);
+    // The bar starts at 100 px between two ruler ticks (2026-12-04; it was
+    // `W9Bottom`'s 24 and this test pinched it out to 100), so an interval
+    // and a short segment are told apart by their widths below.
+    assert_eq!(t.read_with(cx, |t, _| t.scale().step), 100.);
 
     // 1. Create first act track -> top-level "Acts" (`TPL_ACT_TRACK`), placed first with `act_track = true`.
     t.update(cx, |t, cx| t.create_act_track(TPL_ACT_TRACK.into(), cx));

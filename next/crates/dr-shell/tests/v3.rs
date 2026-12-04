@@ -612,7 +612,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
             SettingsFile::in_memory(),
             cx,
         );
-        for kind in ["list", "grid", "board", "island"] {
+        for kind in ["list", "grid", "board", "island", "compact", "tiles"] {
             let made = made.clone();
             let refreshed = refreshed.clone();
             v3::add_level_display(cx, kind, move |host, _, cx| {

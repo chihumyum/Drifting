@@ -10,8 +10,12 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Select, select::Choice},
+    components::{
+        AddMark, Button, Choices, Leaf, LeafDay, Menu, MenuItem, Mount, Seal, Ticks, Traced,
+        overlay,
+    },
     fonts::Role,
+    glass::{self, Kind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, SandFrame},
     style::DrStyled,
@@ -33,6 +37,7 @@ use dr_workspace::{
 use gpui::{prelude::*, *};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    path::PathBuf,
     rc::Rc,
 };
 
@@ -113,6 +118,14 @@ struct Input {
     _event: Subscription,
 }
 
+/// The picking menu open under a field (an entity reference's entries,
+/// an image field's pictures).
+#[derive(Clone, Debug)]
+struct FieldMenu {
+    field: String,
+    at: Point<Pixels>,
+}
+
 #[derive(Clone, Debug)]
 struct TrashedImageMeta {
     name: String,
@@ -135,6 +148,13 @@ pub struct TypedFields {
     images_loaded: bool,
     images_reading: bool,
     images_stale: bool,
+    /// The files of the pictures the image fields show, by asset id.
+    pictures: BTreeMap<String, PathBuf>,
+    /// The date field typed into instead of shown as a leaf.
+    editing_date: Option<String>,
+    /// The aliases field whose 「添加」 field is open.
+    alias_adding: Option<String>,
+    menu: Option<FieldMenu>,
     _bus: Option<dr_workspace::events::Subscription>,
     _bus_task: Option<Task<()>>,
     _review_focus: Subscription,
@@ -177,6 +197,10 @@ impl TypedFields {
             images_loaded: false,
             images_reading: false,
             images_stale: false,
+            pictures: BTreeMap::new(),
+            editing_date: None,
+            alias_adding: None,
+            menu: None,
             _bus: Some(bus),
             _bus_task: Some(bus_task),
             _review_focus: review_focus,
@@ -198,7 +222,25 @@ impl TypedFields {
             self.host.page.library.clone(),
             self.host.page.book_id.clone(),
         );
+        let wanted: Vec<String> = self
+            .host
+            .module
+            .config
+            .defs
+            .iter()
+            .filter(|d| d.field_type == "image")
+            .map(|d| text(&self.current_field_value(&d.id)))
+            .filter(|id| !id.is_empty())
+            .collect();
+        let files = lib.clone();
         let read = cx.background_spawn(async move {
+            let pictures: BTreeMap<String, PathBuf> = wanted
+                .into_iter()
+                .filter_map(|id| {
+                    let path = dr_view_page::custom::picture_path(&files, &id)?;
+                    Some((id, path))
+                })
+                .collect();
             dr_editor::v3::read(&lib, &book, |v| {
                 let mut live = v.assets();
                 live.sort_by(|a, b| {
@@ -248,16 +290,17 @@ impl TypedFields {
                         },
                     );
                 }
-                (images, raw_images)
+                (images, raw_images, pictures)
             })
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |v, cx| {
                 v.images_reading = false;
-                if let Ok((images, raw_images)) = result {
+                if let Ok((images, raw_images, pictures)) = result {
                     v.images = images;
                     v.raw_images = raw_images;
+                    v.pictures = pictures;
                     v.images_loaded = true;
                 }
                 if std::mem::take(&mut v.images_stale) {
@@ -421,8 +464,16 @@ impl TypedFields {
                                 }
                                 FieldEvent::Cancelled => {
                                     field.update(cx, |f, cx| f.set_text("", cx));
+                                    v.alias_adding = None;
+                                    cx.notify();
                                 }
-                                FieldEvent::Changed(_) | FieldEvent::Blurred => {}
+                                FieldEvent::Blurred => {
+                                    if field.read(cx).text().trim().is_empty() {
+                                        v.alias_adding = None;
+                                        cx.notify();
+                                    }
+                                }
+                                FieldEvent::Changed(_) => {}
                             },
                         );
                     self.alias_inputs.insert(def.id, (field, sub));
@@ -470,7 +521,13 @@ impl TypedFields {
                                 }
                             }
                         }
-                        FieldEvent::Blurred | FieldEvent::Submitted(_) => v.flush(&id, cx),
+                        FieldEvent::Blurred | FieldEvent::Submitted(_) => {
+                            v.flush(&id, cx);
+                            if v.editing_date.as_deref() == Some(id.as_str()) {
+                                v.editing_date = None;
+                                cx.notify();
+                            }
+                        }
                         FieldEvent::Cancelled => {
                             if v.writing.contains(&id)
                                 || v.desired.contains_key(&id)
@@ -754,11 +811,331 @@ impl TypedFields {
         choices
     }
 }
+/// The key column's width, and the gap between it and the value, px
+/// (r1204, the entry page's 「砂笔」 field rows).
+pub const KEY_WIDTH: f32 = 84.0;
+pub const KEY_GAP: f32 = 14.0;
+/// Between one field row and the next.
+pub const ROW_GAP: f32 = 14.0;
+/// A written value's line: words, a paragraph, a number.
+const WORDS: (f32, f32) = (16.0, 26.0);
+const PARAGRAPH: (f32, f32) = (16.0, 28.0);
+const NUMBER: (f32, f32) = (28.0, 34.0);
+/// How wide an empty one-line value's rule is, and how tall an empty
+/// paragraph's room.
+const BLANK_WIDTH: f32 = 140.0;
+const BLANK_PARAGRAPH: f32 = 56.0;
+
+/// `YYYY-MM-DD` as a calendar leaf, the weekday in the interface's
+/// language; `None` for anything else.
+pub fn leaf_day(text: &str, cx: &App) -> Option<LeafDay> {
+    use chrono::Datelike as _;
+    let date = chrono::NaiveDate::parse_from_str(text.trim(), "%Y-%m-%d").ok()?;
+    let names = [
+        keys::entry_page::weekday::SUNDAY,
+        keys::entry_page::weekday::MONDAY,
+        keys::entry_page::weekday::TUESDAY,
+        keys::entry_page::weekday::WEDNESDAY,
+        keys::entry_page::weekday::THURSDAY,
+        keys::entry_page::weekday::FRIDAY,
+        keys::entry_page::weekday::SATURDAY,
+    ];
+    let weekday = names[date.weekday().num_days_from_sunday() as usize];
+    Some(LeafDay {
+        year: date.year(),
+        month: date.month(),
+        day: date.day(),
+        weekday: t(cx, weekday),
+    })
+}
+
+impl TypedFields {
+    /// A typed value (words, a paragraph, a number, a date being typed): the
+    /// field itself, in the value's type, with the glass ring under the
+    /// pointer. Empty and not being typed into, a faint rule shows where it
+    /// goes.
+    fn written(
+        &self,
+        def: &FieldDef,
+        input: &Input,
+        focused: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let kind = def.field_type.as_str();
+        let blank = !focused && input.area.read(cx).text().is_empty();
+        let ((size, line), role) = match kind {
+            "number" => (NUMBER, Role::Structure),
+            "long_text" => (PARAGRAPH, Role::Prose),
+            _ => (WORDS, Role::Prose),
+        };
+        let id = SharedString::from(format!("v3-written-{}-{}", self.host.module.id, def.id));
+        let selector = format!("{id}{}", if blank { "-blank" } else { "" });
+        glass::glass_box(
+            id,
+            Kind::Hidden,
+            Mode::default(),
+            false,
+            Spec::new(Tone::Clear, radius::SM),
+            window,
+            cx,
+        )
+        .debug_selector(move || selector)
+        .px(px(4.0))
+        .mx(px(-4.0))
+        .font_role(role)
+        .type_px(size, line)
+        .text_color(p.ink(1).solid())
+        .when(blank, |el| {
+            let el = el.border_b_1().border_color(p.ink(6).solid());
+            if kind == "long_text" {
+                el.min_h(px(BLANK_PARAGRAPH))
+            } else {
+                el.self_start().w(px(BLANK_WIDTH + 8.0))
+            }
+        })
+        .child(input.area.clone())
+        .into_any_element()
+    }
+
+    /// The entries an entity reference can pick, or the pictures an image
+    /// field can, with 「未设置」 first: the menu a press on the value opens.
+    fn render_menu(&self, menu: &FieldMenu, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let def = self
+            .host
+            .module
+            .config
+            .defs
+            .iter()
+            .find(|d| d.id == menu.field)?
+            .clone();
+        let value = self.current_field_value(&def.id);
+        let current = text(&value);
+        let base = format!("v3-field-menu-{}-{}", self.host.module.id, def.id);
+        let weak = cx.weak_entity();
+        let items: Vec<AnyElement> = self
+            .choices(&def, cx)
+            .into_iter()
+            .enumerate()
+            .map(|(i, (choice, label))| {
+                let (weak, field, before) = (weak.clone(), def.id.clone(), value.clone());
+                let checked = choice == current;
+                MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
+                    .checked(checked)
+                    .on_click(move |_, _, cx| {
+                        let next = if choice.is_empty() {
+                            FieldValue::Null
+                        } else {
+                            FieldValue::Text(choice.clone())
+                        };
+                        weak.update(cx, |v, cx| {
+                            v.menu = None;
+                            v.set_from(&field, next, before.clone(), false, cx);
+                        })
+                        .ok();
+                    })
+                    .into_any_element()
+            })
+            .collect();
+        let close = weak.clone();
+        let list = Menu::new(SharedString::from(base.clone())).child(
+            div()
+                .id(SharedString::from(format!("{base}-scroll")))
+                .max_h(px(280.0))
+                .overflow_y_scroll()
+                .children(items),
+        );
+        let selector = base.clone();
+        Some(
+            overlay::float(
+                overlay::Place::Point(menu.at),
+                overlay::Layer::Popover,
+                div()
+                    .debug_selector(move || selector.clone())
+                    .on_mouse_down_out(move |_, _, cx| {
+                        close
+                            .update(cx, |v, cx| {
+                                v.menu = None;
+                                cx.notify();
+                            })
+                            .ok();
+                    })
+                    .child(list),
+            )
+            .into_any_element(),
+        )
+    }
+
+    /// Opens the picking menu of `field` under the pointer.
+    fn open_menu(&mut self, field: &str, at: Point<Pixels>, cx: &mut Context<Self>) {
+        if !settlement::accepts(cx) {
+            return;
+        }
+        self.menu = Some(FieldMenu {
+            field: field.to_owned(),
+            at: at + point(px(0.0), px(6.0)),
+        });
+        cx.notify();
+    }
+
+    /// An entity reference: the entry picked, traced, or a plus while none
+    /// is; a press opens the entries to pick from.
+    fn entry_ref(&self, def: &FieldDef, value: &FieldValue, cx: &mut Context<Self>) -> AnyElement {
+        let id = SharedString::from(format!("v3-ref-{}-{}", self.host.module.id, def.id));
+        let field = def.id.clone();
+        let weak = cx.weak_entity();
+        let open = move |window: &mut Window, cx: &mut App| {
+            let at = window.mouse_position();
+            weak.update(cx, |v, cx| v.open_menu(&field, at, cx)).ok();
+        };
+        let picked = text(value);
+        if picked.is_empty() {
+            return AddMark::new(id, def.name.clone())
+                .on_press(open)
+                .into_any_element();
+        }
+        let book = &self.host.page.book;
+        let entry = book
+            .v3()
+            .and_then(|b| b.entry(&picked))
+            .filter(|e| e.deleted_at.is_none());
+        let traced = match entry {
+            Some(e) => {
+                let (mark, color) = dr_shell::v3::entry_target(&e.id)
+                    .map(|t| book.mark(&t))
+                    .unwrap_or((sand::Kind::Element, None));
+                Traced::new(id, e.title.clone()).mark(mark, color)
+            }
+            // An entry since deleted: what was kept, said so.
+            None => Traced::new(id, t(cx, dr_i18n::keys::k4_pages::RETAINED)),
+        };
+        div().flex().child(traced.on_press(open)).into_any_element()
+    }
+
+    /// An image field: the picture in its mount, or the empty mount; a
+    /// press opens the book's pictures to pick from.
+    fn image(&self, def: &FieldDef, value: &FieldValue, cx: &mut Context<Self>) -> AnyElement {
+        let id = SharedString::from(format!("v3-mount-{}-{}", self.host.module.id, def.id));
+        let field = def.id.clone();
+        let weak = cx.weak_entity();
+        let picked = text(value);
+        let mut mount = Mount::new(id)
+            .name(def.name.clone())
+            .on_press(move |window, cx| {
+                let at = window.mouse_position();
+                weak.update(cx, |v, cx| v.open_menu(&field, at, cx)).ok();
+            });
+        if let Some(path) = self.pictures.get(&picked) {
+            mount = mount.picture(img(path.clone()).size_full().object_fit(ObjectFit::Contain));
+        }
+        div().flex().child(mount).into_any_element()
+    }
+
+    /// The aliases: the names joined by 「、」, each with a × under the
+    /// pointer; a plus opens the field that adds more.
+    fn aliases(
+        &self,
+        def: &FieldDef,
+        value: &FieldValue,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let id = def.id.clone();
+        let aliases: Vec<String> = match value {
+            FieldValue::List(xs) => xs.clone(),
+            FieldValue::Text(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
+            _ => Vec::new(),
+        };
+        let weak = cx.weak_entity();
+        let mut names = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap_x(px(4.0))
+            .font_role(Role::Prose)
+            .type_px(WORDS.0, WORDS.1)
+            .text_color(p.ink(1).solid());
+        let count = aliases.len();
+        for (ix, alias) in aliases.into_iter().enumerate() {
+            let group = SharedString::from(format!("v3-alias-{}-{}-{ix}", self.host.module.id, id));
+            let (remove_id, remove_alias, weak_rm) = (id.clone(), alias.clone(), weak.clone());
+            let rm_label = t(cx, keys::v3_shell::ALIASES_REMOVE);
+            names = names.child(
+                div()
+                    .id(SharedString::from(format!(
+                        "v3-alias-pill-{}-{}-{ix}",
+                        self.host.module.id, id
+                    )))
+                    .group(group.clone())
+                    .flex()
+                    .items_center()
+                    .gap(px(2.0))
+                    .child(alias)
+                    .child(
+                        div()
+                            .id(SharedString::from(format!(
+                                "v3-alias-rm-{}-{}-{ix}",
+                                self.host.module.id, id
+                            )))
+                            .role(gpui::Role::Button)
+                            .aria_label(rm_label)
+                            .cursor_pointer()
+                            .font_role(Role::Ui)
+                            .type_px(13.0, 20.0)
+                            .text_color(p.ink(4).solid())
+                            .invisible()
+                            .group_hover(group, |st| st.visible())
+                            .hover(|st| st.text_color(p.ink(2).solid()))
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                let _ = weak_rm.update(cx, |v, cx| {
+                                    v.remove_alias(&remove_id, &remove_alias, cx);
+                                });
+                            })
+                            .child("×"),
+                    ),
+            );
+            if ix + 1 < count {
+                names = names.child(div().text_color(p.ink(4).solid()).child("、"));
+            }
+        }
+        let adding = self.alias_adding.as_deref() == Some(id.as_str());
+        match self.alias_inputs.get(&id) {
+            Some((input, _)) if adding || !input.read(cx).text().is_empty() => {
+                names = names.child(div().min_w(px(120.0)).max_w(px(200.0)).child(input.clone()));
+            }
+            Some((input, _)) => {
+                let handle = input.focus_handle(cx);
+                let (weak, field) = (weak.clone(), id.clone());
+                names = names.child(
+                    AddMark::new(
+                        SharedString::from(format!("v3-alias-add-{}-{}", self.host.module.id, id)),
+                        t(cx, keys::v3_shell::ALIASES_ADD),
+                    )
+                    .on_press(move |window, cx| {
+                        weak.update(cx, |v, cx| {
+                            v.alias_adding = Some(field.clone());
+                            cx.notify();
+                        })
+                        .ok();
+                        window.focus(&handle, cx);
+                    }),
+                );
+            }
+            None => {}
+        }
+        names.into_any_element()
+    }
+}
+
 impl Render for TypedFields {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
         let p = Theme::of(window, cx).palette;
-        let mut list = div().flex().flex_col().gap_3();
+        let mut list = div().flex().flex_col().gap(px(ROW_GAP));
         for def in self.host.module.config.defs.clone() {
             let value = self
                 .desired
@@ -767,302 +1144,155 @@ impl Render for TypedFields {
                 .unwrap_or_else(|| self.stored(&def.id));
             let weak = cx.weak_entity();
             let id = def.id.clone();
-            let field = if def.field_type == "aliases" {
-                let aliases: Vec<String> = match &value {
-                    FieldValue::List(xs) => xs.clone(),
-                    FieldValue::Text(s) if !s.trim().is_empty() => vec![s.trim().to_owned()],
-                    _ => Vec::new(),
-                };
-                let mut pills = div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(6.0));
-                for (ix, alias) in aliases.into_iter().enumerate() {
-                    let remove_id = id.clone();
-                    let remove_alias = alias.clone();
-                    let weak_rm = weak.clone();
-                    let rm_label = t(cx, keys::v3_shell::ALIASES_REMOVE);
-                    pills = pills.child(
-                        div()
-                            .id(SharedString::from(format!(
-                                "v3-alias-pill-{}-{}-{ix}",
-                                self.host.module.id, id
-                            )))
-                            .px(px(8.0))
-                            .py(px(2.0))
-                            .rounded_full()
-                            .bg(p.accent.alpha(0.10))
-                            .border_1()
-                            .border_color(p.accent.alpha(0.24))
-                            .flex()
-                            .items_center()
-                            .gap(px(4.0))
-                            .font_role(Role::Ui)
-                            .type_px(12.0, 16.0)
-                            .text_color(p.ink(1).solid())
-                            .child(alias)
-                            .child(
-                                div()
-                                    .id(SharedString::from(format!(
-                                        "v3-alias-rm-{}-{}-{ix}",
-                                        self.host.module.id, id
-                                    )))
-                                    .role(gpui::Role::Button)
-                                    .aria_label(rm_label)
-                                    .cursor_pointer()
-                                    .text_color(p.ink(3).solid())
-                                    .hover(|st| st.text_color(p.danger.solid()))
-                                    .on_click(move |_, _, cx| {
-                                        cx.stop_propagation();
-                                        let _ = weak_rm.update(cx, |v, cx| {
-                                            v.remove_alias(&remove_id, &remove_alias, cx);
-                                        });
-                                    })
-                                    .child("×"),
-                            ),
-                    );
+            let focused = self
+                .inputs
+                .get(&id)
+                .is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
+            let field = match def.field_type.as_str() {
+                "aliases" => self.aliases(&def, &value, window, cx),
+                "date" if self.inputs.contains_key(&id) => {
+                    let input = &self.inputs[&id];
+                    let typing = focused
+                        || input.dirty
+                        || self.editing_date.as_deref() == Some(id.as_str())
+                        || self.errors.contains_key(&id);
+                    match leaf_day(&text(&value), cx) {
+                        Some(day) if !typing => {
+                            let handle = input.area.focus_handle(cx);
+                            let (weak, field) = (weak.clone(), id.clone());
+                            div()
+                                .flex()
+                                .child(
+                                    Leaf::new(
+                                        SharedString::from(format!(
+                                            "v3-leaf-{}-{}",
+                                            self.host.module.id, id
+                                        )),
+                                        Some(day),
+                                    )
+                                    .name(def.name.clone())
+                                    .on_press(
+                                        move |window, cx| {
+                                            weak.update(cx, |v, cx| {
+                                                v.editing_date = Some(field.clone());
+                                                cx.notify();
+                                            })
+                                            .ok();
+                                            window.focus(&handle, cx);
+                                        },
+                                    ),
+                                )
+                                .into_any_element()
+                        }
+                        _ => self.written(&def, input, focused, window, cx),
+                    }
                 }
-                if let Some((input, _)) = self.alias_inputs.get(&id) {
-                    pills =
-                        pills.child(div().min_w(px(120.0)).max_w(px(200.0)).child(input.clone()));
+                "text" | "long_text" | "number" | "date" if self.inputs.contains_key(&id) => {
+                    self.written(&def, &self.inputs[&id], focused, window, cx)
                 }
-                pills.into_any_element()
-            } else if let Some(input) = self.inputs.get(&id) {
-                input.area.clone().into_any_element()
-            } else if matches!(def.field_type.as_str(), "multi_select" | "toggle") {
-                let options = if def.field_type == "toggle" {
-                    vec![def.name.clone()]
-                } else {
-                    def.options.clone()
-                };
-                let mut row = div().flex().flex_row().flex_wrap().gap_2();
-                for option in options {
-                    let selected = match &value {
-                        FieldValue::Bool(b) => *b,
-                        FieldValue::List(xs) => xs.contains(&option),
-                        _ => false,
-                    };
-                    let label = if def.field_type == "multi_select" {
-                        option_label(&option, cx)
-                    } else {
-                        option.clone().into()
-                    };
-                    let (id, weak, old, kind) = (
-                        id.clone(),
-                        weak.clone(),
-                        value.clone(),
-                        def.field_type.clone(),
-                    );
-                    row = row.child(
-                        div()
-                            .id(SharedString::from(format!("{}-{option}", id)))
-                            .role(gpui::Role::CheckBox)
-                            .aria_label(label.clone())
-                            .cursor_pointer()
-                            .px_2()
-                            .py_1()
-                            .when(selected, |d| d.bg(p.accent.alpha(0.15)))
-                            .child(format!("{} {}", if selected { "✓" } else { "□" }, label))
-                            .on_click(move |_, _, cx| {
-                                let next = if kind == "toggle" {
-                                    FieldValue::Bool(!selected)
-                                } else {
-                                    let mut xs = match &old {
-                                        FieldValue::List(xs) => xs.clone(),
-                                        _ => Vec::new(),
-                                    };
-                                    if selected {
-                                        xs.retain(|x| x != &option);
-                                    } else {
-                                        xs.push(option.clone());
-                                    }
-                                    FieldValue::List(xs)
-                                };
+                "toggle" => {
+                    let on = matches!(value, FieldValue::Bool(true));
+                    let (weak, old) = (weak.clone(), value.clone());
+                    div()
+                        .h(px(WORDS.1))
+                        .flex()
+                        .items_center()
+                        .child(
+                            Seal::new(
+                                SharedString::from(format!(
+                                    "v3-seal-{}-{}",
+                                    self.host.module.id, id
+                                )),
+                                on,
+                                def.name.clone(),
+                            )
+                            .on_change(move |next, _, cx| {
                                 weak.update(cx, |v, cx| {
-                                    v.set_from(&id, next, old.clone(), false, cx)
+                                    v.set_from(&id, FieldValue::Bool(next), old.clone(), false, cx)
                                 })
                                 .ok();
                             }),
-                    );
-                }
-                row.into_any_element()
-            } else if def.field_type == "image" {
-                let retained = text(&value);
-                let is_gone = self.images_loaded
-                    && !retained.is_empty()
-                    && !self.images.iter().any(|(aid, _)| aid == &retained);
-                if is_gone {
-                    let meta = self.raw_images.get(&retained).cloned();
-                    let label = meta
-                        .as_ref()
-                        .map(|m| m.name.clone())
-                        .unwrap_or_else(|| retained.clone());
-                    let can_restore = meta.is_some();
-                    let restore_id = id.clone();
-                    let clear_id = id.clone();
-                    div()
-                        .id(SharedString::from(format!(
-                            "v3-image-gone-{}-{id}",
-                            self.host.module.id
-                        )))
-                        .px(px(12.0))
-                        .py(px(8.0))
-                        .rounded(px(radius::SM))
-                        .border_1()
-                        .border_dashed()
-                        .border_color(p.ink(3).alpha(0.30))
-                        .bg(p.ink(1).alpha(0.02))
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(10.0))
-                        .child(sand::icon(Icon::Image, 14.0, p.ink(3).solid()))
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .font_role(Role::Ui)
-                                .text_color(p.ink(3).solid())
-                                .line_through()
-                                .truncate()
-                                .child(label),
-                        )
-                        .children(can_restore.then(|| {
-                            Button::new(
-                                SharedString::from(format!(
-                                    "v3-restore-image-{}-{}",
-                                    self.host.module.id, restore_id
-                                )),
-                                t(cx, keys::v5_files::RESTORE),
-                            )
-                            .small()
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    v.restore_image_field(&restore_id, cx);
-                                },
-                            ))
-                        }))
-                        .child(
-                            Button::new(
-                                SharedString::from(format!(
-                                    "v3-clear-image-{}-{}",
-                                    self.host.module.id, clear_id
-                                )),
-                                t(cx, keys::v5_files::CLEAR_FIELD),
-                            )
-                            .small()
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    v.clear_image_field(&clear_id, cx);
-                                },
-                            )),
                         )
                         .into_any_element()
-                } else {
-                    let mut choices = self.choices(&def, cx);
-                    if !retained.is_empty() && !choices.iter().any(|(aid, _)| aid == &retained) {
-                        choices.push((retained.clone(), retained.clone().into()));
-                    }
-                    let selected = choices
-                        .iter()
-                        .position(|(aid, _)| *aid == retained)
-                        .unwrap_or(0);
-                    let value_before = value.clone();
-                    let select_id = id.clone();
-                    let clear_id = id.clone();
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(8.0))
-                        .child(
-                            Select::new(
-                                SharedString::from(format!(
-                                    "v3-select-{}-{select_id}",
-                                    self.host.module.id
-                                )),
-                                choices
-                                    .iter()
-                                    .map(|(_, title)| Choice::plain(title.clone()))
-                                    .collect(),
-                                selected,
-                            )
-                            .max_menu_height(280.0)
-                            .on_change(move |index, _, cx| {
-                                if let Some((choice, _)) = choices.get(index) {
-                                    let value = if choice.is_empty() {
-                                        FieldValue::Null
-                                    } else {
-                                        FieldValue::Text(choice.clone())
-                                    };
-                                    weak.update(cx, |v, cx| {
-                                        v.set_from(
-                                            &select_id,
-                                            value,
-                                            value_before.clone(),
-                                            false,
-                                            cx,
-                                        )
-                                    })
-                                    .ok();
-                                }
-                            }),
-                        )
-                        .children((!retained.is_empty()).then(|| {
-                            Button::new(
-                                SharedString::from(format!(
-                                    "v3-clear-image-{}-{}",
-                                    self.host.module.id, clear_id
-                                )),
-                                t(cx, keys::v5_files::CLEAR_FIELD),
-                            )
-                            .small()
-                            .on_click(cx.listener(
-                                move |v, _, _, cx| {
-                                    v.clear_image_field(&clear_id, cx);
-                                },
-                            ))
-                        }))
-                        .into_any_element()
                 }
-            } else {
-                let mut choices = self.choices(&def, cx);
-                let retained = text(&value);
-                if !retained.is_empty() && !choices.iter().any(|(id, _)| id == &retained) {
-                    choices.push((retained, t(cx, dr_i18n::keys::k4_pages::RETAINED)));
-                }
-                let selected = choices
-                    .iter()
-                    .position(|(id, _)| *id == text(&value))
-                    .unwrap_or(0);
-                let value_before = value.clone();
-                Select::new(
-                    SharedString::from(format!("v3-select-{}-{id}", self.host.module.id)),
-                    choices
+                "multi_select" => {
+                    let picked = match &value {
+                        FieldValue::List(xs) => xs.clone(),
+                        _ => Vec::new(),
+                    };
+                    let options = def.options.clone();
+                    let words = options
                         .iter()
-                        .map(|(_, title)| Choice::plain(title.clone()))
-                        .collect(),
-                    selected,
-                )
-                .max_menu_height(280.0)
-                .on_change(move |index, _, cx| {
-                    if let Some((choice, _)) = choices.get(index) {
-                        let value = if choice.is_empty() {
-                            FieldValue::Null
-                        } else {
-                            FieldValue::Text(choice.clone())
+                        .map(|o| (option_label(o, cx), picked.contains(o)))
+                        .collect();
+                    let (weak, old) = (weak.clone(), value.clone());
+                    Ticks::new(
+                        SharedString::from(format!("v3-ticks-{}-{}", self.host.module.id, id)),
+                        words,
+                    )
+                    .on_toggle(move |ix, on, _, cx| {
+                        let Some(option) = options.get(ix) else {
+                            return;
                         };
+                        let mut xs = picked.clone();
+                        if on {
+                            if !xs.contains(option) {
+                                xs.push(option.clone());
+                            }
+                        } else {
+                            xs.retain(|x| x != option);
+                        }
                         weak.update(cx, |v, cx| {
-                            v.set_from(&id, value, value_before.clone(), false, cx)
+                            v.set_from(&id, FieldValue::List(xs), old.clone(), false, cx)
                         })
                         .ok();
+                    })
+                    .into_any_element()
+                }
+                "image" => {
+                    let retained = text(&value);
+                    let is_gone = self.images_loaded
+                        && !retained.is_empty()
+                        && !self.images.iter().any(|(aid, _)| aid == &retained);
+                    if is_gone {
+                        self.gone_image(&def, &retained, window, cx)
+                    } else {
+                        self.image(&def, &value, cx)
                     }
-                })
-                .into_any_element()
+                }
+                "entity_ref" => self.entry_ref(&def, &value, cx),
+                _ => {
+                    // One of a few: every option written out, the chosen one
+                    // circled. A value no option has any more stays chosen,
+                    // as 「原来的内容」.
+                    let mut options: Vec<(String, SharedString)> = def
+                        .options
+                        .iter()
+                        .map(|o| (o.clone(), option_label(o, cx)))
+                        .collect();
+                    let retained = text(&value);
+                    if !retained.is_empty() && !options.iter().any(|(o, _)| *o == retained) {
+                        options.push((retained.clone(), t(cx, dr_i18n::keys::k4_pages::RETAINED)));
+                    }
+                    let chosen = options.iter().position(|(o, _)| *o == retained);
+                    let labels = options.iter().map(|(_, l)| l.clone()).collect();
+                    let (weak, old) = (weak.clone(), value.clone());
+                    Choices::new(
+                        SharedString::from(format!("v3-choices-{}-{}", self.host.module.id, id)),
+                        labels,
+                        chosen.filter(|_| !retained.is_empty()),
+                    )
+                    .name(def.name.clone())
+                    .on_pick(move |pick, _, cx| {
+                        let next = match pick.and_then(|ix| options.get(ix)) {
+                            Some((option, _)) => FieldValue::Text(option.clone()),
+                            None => FieldValue::Null,
+                        };
+                        weak.update(cx, |v, cx| v.set_from(&id, next, old.clone(), false, cx))
+                            .ok();
+                    })
+                    .into_any_element()
+                }
             };
             let fkey = format!(
                 "field:{}:{}:{}",
@@ -1071,10 +1301,7 @@ impl Render for TypedFields {
             let lit = UsageFlash::strength_for(&[fkey.as_str(), def.id.as_str()], window, cx) > 0.0;
             let row_group =
                 SharedString::from(format!("v3-field-row-{}-{}", self.host.module.id, def.id));
-            let row_focused = self
-                .inputs
-                .get(&def.id)
-                .is_some_and(|i| i.area.focus_handle(cx).is_focused(window));
+            let row_focused = focused;
             let return_focus = self.inputs.get(&def.id).map(|i| i.area.focus_handle(cx));
             let field_comments = self
                 .host
@@ -1106,6 +1333,7 @@ impl Render for TypedFields {
                     self.host.module.id, def.id
                 )))
                 .size(px(20.0))
+                .mt(px(3.0))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -1174,19 +1402,23 @@ impl Render for TypedFields {
                     })
                     .flex()
                     .flex_row()
-                    .gap_4()
+                    .gap(px(KEY_GAP))
                     .items_start()
                     .child(
                         div()
-                            .w(px(140.))
+                            .w(px(KEY_WIDTH))
+                            .flex_none()
                             .font_role(Role::Index)
-                            .text_color(p.ink(3).solid())
+                            .type_px(13.0, 26.0)
+                            .text_color(p.ink(4).solid())
                             .child(def.name),
                     )
                     .child(
                         div()
                             .flex_1()
                             .min_w_0()
+                            .flex()
+                            .flex_col()
                             .child(field)
                             .children(field_ul)
                             .children(self.error_messages.get(&def.id).map(|msg| {
@@ -1223,7 +1455,92 @@ impl Render for TypedFields {
                     ),
             );
         }
-        list.font_role(Role::Prose).text_color(p.ink(1).solid())
+        let menu = self
+            .menu
+            .clone()
+            .and_then(|menu| self.render_menu(&menu, cx));
+        list.font_role(Role::Prose)
+            .text_color(p.ink(1).solid())
+            .children(menu)
+    }
+}
+
+impl TypedFields {
+    /// An image field whose picture is in Recently Deleted or no longer in
+    /// the book: its name struck through, with 「恢复」 when it can come back
+    /// and 「清除」.
+    fn gone_image(
+        &self,
+        def: &FieldDef,
+        retained: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let id = def.id.clone();
+        let meta = self.raw_images.get(retained).cloned();
+        let label = meta
+            .as_ref()
+            .map(|m| m.name.clone())
+            .unwrap_or_else(|| retained.to_owned());
+        let can_restore = meta.is_some();
+        let restore_id = id.clone();
+        let clear_id = id.clone();
+        div()
+            .id(SharedString::from(format!(
+                "v3-image-gone-{}-{id}",
+                self.host.module.id
+            )))
+            .px(px(12.0))
+            .py(px(8.0))
+            .rounded(px(radius::SM))
+            .border_1()
+            .border_dashed()
+            .border_color(p.ink(3).alpha(0.30))
+            .bg(p.ink(1).alpha(0.02))
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .items_center()
+            .gap(px(10.0))
+            .child(sand::icon(Icon::Image, 14.0, p.ink(3).solid()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_role(Role::Ui)
+                    .text_color(p.ink(3).solid())
+                    .line_through()
+                    .truncate()
+                    .child(label),
+            )
+            .children(can_restore.then(|| {
+                Button::new(
+                    SharedString::from(format!(
+                        "v3-restore-image-{}-{}",
+                        self.host.module.id, restore_id
+                    )),
+                    t(cx, keys::v5_files::RESTORE),
+                )
+                .small()
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.restore_image_field(&restore_id, cx);
+                }))
+            }))
+            .child(
+                Button::new(
+                    SharedString::from(format!(
+                        "v3-clear-image-{}-{}",
+                        self.host.module.id, clear_id
+                    )),
+                    t(cx, keys::v5_files::CLEAR_FIELD),
+                )
+                .small()
+                .on_click(cx.listener(move |v, _, _, cx| {
+                    v.clear_image_field(&clear_id, cx);
+                })),
+            )
+            .into_any_element()
     }
 }
 

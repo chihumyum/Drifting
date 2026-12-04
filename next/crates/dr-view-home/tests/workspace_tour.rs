@@ -10,7 +10,7 @@ use dr_shell::{
     workspace::FillPlace,
 };
 use dr_view_sea::tour::{self, TourState};
-use dr_workspace::{Actor, Workspace as Library, WorkspaceOptions};
+use dr_workspace::{Workspace as Library, WorkspaceOptions};
 use gpui::{
     Bounds, Entity, Focusable as _, Modifiers, Pixels, TestAppContext, VisualTestContext, px, size,
 };
@@ -211,7 +211,9 @@ fn opening_sidebars_keeps_the_step_through_the_real_reveal_motion(cx: &mut TestA
         assert!(current(cx).unwrap().fallback);
 
         if id == "tabs" {
-            for next in ["moons", "create", "timeline", "agent"] {
+            // No 新建 step: Home has no row of 「新建……」 any more (r1204 H)
+            // and the tour skips a step without a target.
+            for next in ["moons", "timeline", "agent"] {
                 click(cx, "tour-next");
                 step(cx, next);
             }
@@ -264,13 +266,9 @@ fn six_steps_follow_real_controls_fallbacks_and_keyboard_focus(cx: &mut TestAppC
     step(cx, "tabs");
     click(cx, "tour-next");
     step(cx, "moons");
-    click(cx, "tour-next");
-    let create = step(cx, "create");
-    assert_eq!(
-        create.target,
-        cx.debug_bounds("v3-home-create-row").unwrap()
-    );
-    assert!(create.target.size.height > px(0.0));
+    // Home has no row of 「新建……」 buttons any more (r1204 H), and nothing
+    // else in this tree is the 新建 step's target: Next walks past it.
+    assert!(cx.debug_bounds("v3-home-create-row").is_none());
     click(cx, "tour-next");
     let timeline = step(cx, "timeline");
     assert_eq!(
@@ -328,39 +326,6 @@ fn six_steps_follow_real_controls_fallbacks_and_keyboard_focus(cx: &mut TestAppC
     click(cx, "tour-next");
     assert!(cx.update(|_, cx| tour::is_seen(cx)));
     assert!(!cx.update(|window, cx| tour::is_running(window, cx)));
-}
-
-#[gpui::test]
-fn a_project_without_create_actions_skips_the_empty_home_row(cx: &mut TestAppContext) {
-    let (_dir, lib, [book, _]) = fixture();
-    let templates = lib
-        .call(&Actor::User, "entry_template.list", json!({"book":book}))
-        .unwrap()["output"]
-        .as_array()
-        .unwrap()
-        .clone();
-    for mut template in templates {
-        template["verbs"] = json!([]);
-        lib.call(
-            &Actor::User,
-            "entry_template.put",
-            json!({"book":book,"template":template}),
-        )
-        .unwrap();
-    }
-    let (ws, cx) = setup(cx, &lib, &book, SettingsFile::in_memory());
-    step(cx, "tabs");
-    assert!(ws.read_with(cx, |ws, _| dr_view_home::v3::actions(&ws.book).is_empty()));
-    click(cx, "tour-next");
-    step(cx, "moons");
-    click(cx, "tour-next");
-    assert_eq!(
-        current(cx).unwrap().id,
-        "timeline",
-        "an empty creation row is not a target"
-    );
-    click(cx, "tour-back");
-    assert_eq!(current(cx).unwrap().id, "moons");
 }
 
 #[gpui::test]

@@ -484,7 +484,7 @@ pub fn land_sample(centre: gpui::Point<gpui::Pixels>, window: &mut Window, cx: &
         .detach();
 }
 
-// The Markdown folder step (M40 fills it in).
+// The Markdown folder step (M40's device settings fill it in).
 
 /// What the Markdown folder step needs from M40 (the 0.1 client's
 /// `platform.markdownProjection`).
@@ -496,6 +496,42 @@ pub trait FolderSource: 'static {
     /// Turns the Markdown folders off, after asking (the 0.1 client's
     /// danger confirmation); calls `done` once it is off.
     fn turn_off(&self, done: Done, window: &mut Window, cx: &mut App);
+}
+
+/// This device's Markdown folder (dr-shell's `mirror`, M40): what the app
+/// gives the folder step.
+pub struct DeviceFolder;
+
+impl FolderSource for DeviceFolder {
+    fn chosen(&self, cx: &App) -> Option<SharedString> {
+        dr_shell::mirror::folder(cx).map(|path| path.display().to_string().into())
+    }
+
+    fn choose(&self, _: &mut Window, cx: &mut App) {
+        dr_shell::mirror::choose(cx);
+    }
+
+    fn turn_off(&self, done: Done, window: &mut Window, cx: &mut App) {
+        let handle = window.window_handle();
+        dr_shell::mirror::ask_turn_off_then(cx, move |cx| {
+            // The question's 关闭 answers inside its own click, while this
+            // window is still in use and cannot be updated: go on once the
+            // click is over.
+            let done = done.clone();
+            cx.defer(move |cx| {
+                let _ = handle.update(cx, |_, window, cx| done(window, cx));
+            });
+        });
+    }
+}
+
+/// Adds the Markdown folder step: asked while this device has neither
+/// chosen a folder nor turned the folders off.
+pub fn add_folder_step(cx: &mut App) {
+    add_step(cx, |_, cx| {
+        (dr_shell::mirror::folder(cx).is_none() && dr_shell::mirror::is_on(cx))
+            .then(|| Rc::new(FolderStep::new(Rc::new(DeviceFolder))) as Rc<dyn Step>)
+    });
 }
 
 /// Where every book's Markdown folder goes. There is no default: the author

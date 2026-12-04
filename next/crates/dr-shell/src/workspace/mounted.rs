@@ -272,7 +272,8 @@ impl Workspace {
                     },
                 ));
                 events.push(
-                    cx.subscribe(editor, |ws, _, _: &dr_editor::WritingTyped, cx| {
+                    cx.subscribe(editor, |ws, _, typed: &dr_editor::WritingTyped, cx| {
+                        crate::v3::fresh::wrote(&typed.doc, cx);
                         ws.author_wrote(cx)
                     }),
                 );
@@ -351,7 +352,8 @@ impl Workspace {
                     },
                 ));
                 events.push(
-                    cx.subscribe(editor, |ws, _, _: &dr_editor::WritingTyped, cx| {
+                    cx.subscribe(editor, |ws, _, typed: &dr_editor::WritingTyped, cx| {
+                        crate::v3::fresh::wrote(&typed.doc, cx);
                         ws.author_wrote(cx)
                     }),
                 );

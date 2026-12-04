@@ -70,6 +70,17 @@
     "table_delete_col": "刪除欄",
     "table_delete_row": "刪除列"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "星期日",
+      "monday": "星期一",
+      "tuesday": "星期二",
+      "wednesday": "星期三",
+      "thursday": "星期四",
+      "friday": "星期五",
+      "saturday": "星期六"
+    }
+  },
   "entrySnapshot": {
     "empty": "尚無快照",
     "save": "儲存快照",
@@ -479,6 +490,9 @@
         "focusLeftSidebar": {
           "desc": "鍵盤到左欄裡用方向鍵走；再按一次或按 Esc 回到頁面",
           "label": "進出左欄"
+        },
+        "newPage": {
+          "desc": "開啟「新增」頁"
         }
       }
     },
@@ -713,6 +727,7 @@
     "changeTemplate": "更換範本",
     "childrenEntries": "下面的條目",
     "collapseTimeline": "收合底欄",
+    "compactIndex": "精簡索引",
     "editTemplate": "編輯範本",
     "entries": "條目",
     "entryUntemplated": "條目",

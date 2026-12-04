@@ -364,6 +364,17 @@
       "aliasConflict": "无法添加别名：“{{name}}” 已被要素「{{conflicting}}」使用。"
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "星期五",
+      "monday": "星期一",
+      "saturday": "星期六",
+      "sunday": "星期日",
+      "thursday": "星期四",
+      "tuesday": "星期二",
+      "wednesday": "星期三"
+    }
+  },
   "entrySnapshot": {
     "empty": "暂无快照",
     "save": "保存快照",
@@ -1633,8 +1644,10 @@
           "label": "前进下一个页面"
         },
         "newEntity": {
-          "desc": "回到作品主页，新建那一排就在手边",
           "label": "新建"
+        },
+        "newPage": {
+          "desc": "打开「新建」页"
         },
         "nextTab": {
           "desc": "在已打开的标签页间向右切换",
@@ -2069,6 +2082,7 @@
     "changeTemplate": "换模板",
     "childrenEntries": "下面的条目",
     "collapseTimeline": "收起底栏",
+    "compactIndex": "紧凑索引",
     "editTemplate": "编辑模板",
     "entries": "条目",
     "entryUntemplated": "条目",
@@ -2300,6 +2314,7 @@
   "workspaceWordTally": {
     "book": "全书",
     "counting": "统计中",
-    "selection": "选中"
+    "selection": "选中",
+    "today": "今日"
   }
 }

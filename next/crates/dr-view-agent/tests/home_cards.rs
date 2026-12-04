@@ -496,11 +496,11 @@ fn click_dismiss(cx: &mut VisualTestContext, selector: &'static str) {
     );
 }
 
-/// Home coming to the front looks once; the cards sit two to a row; a card
+/// Home coming to the front looks once; the cards sit one to a row; a card
 /// opens its conversation in the right sidebar's Agent while Home stays,
 /// and then reads 查看对话 and opens the same conversation again.
 #[gpui::test]
-fn home_looks_once_shows_two_columns_and_a_card_opens_its_conversation(cx: &mut TestAppContext) {
+fn home_looks_once_shows_one_card_a_row_and_a_card_opens_its_conversation(cx: &mut TestAppContext) {
     let f = Fixture::new();
     let driver = Arc::new(ScriptedDriver::new(vec![
         look(json!([
@@ -526,16 +526,18 @@ fn home_looks_once_shows_two_columns_and_a_card_opens_its_conversation(cx: &mut 
         "the first card is about the revised chapter"
     );
 
-    // Two to a row, in the cards' order.
+    // One to a row, in the cards' order (Home's left column of slips,
+    // r1204 H).
     let (c0, c1, c2) = (
         cx.debug_bounds("home-agent-card-0").unwrap(),
         cx.debug_bounds("home-agent-card-1").unwrap(),
         cx.debug_bounds("home-agent-card-2").unwrap(),
     );
-    assert_eq!(c0.top(), c1.top());
-    assert!(c1.left() >= c0.right());
-    assert_eq!(c2.left(), c0.left());
-    assert!(c2.top() >= c0.bottom().min(c1.bottom()));
+    assert_eq!(c0.left(), c1.left());
+    assert_eq!(c1.left(), c2.left());
+    assert_eq!(c0.size.width, c1.size.width);
+    assert!(c1.top() >= c0.bottom());
+    assert!(c2.top() >= c1.bottom());
     let slot = cx.debug_bounds("v3-home-agent-cards").unwrap();
     assert!(slot.top() <= c0.top() && c2.bottom() <= slot.bottom());
     assert!(cx.debug_bounds("home-agent-checking").is_none());

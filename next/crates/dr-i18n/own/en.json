@@ -70,6 +70,17 @@
     "table_delete_col": "Delete column",
     "table_delete_row": "Delete row"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "Sunday",
+      "monday": "Monday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday",
+      "thursday": "Thursday",
+      "friday": "Friday",
+      "saturday": "Saturday"
+    }
+  },
   "entrySnapshot": {
     "empty": "No snapshots yet",
     "save": "Save snapshot",
@@ -487,6 +498,9 @@
         "focusLeftSidebar": {
           "desc": "Walk the left sidebar with the arrow keys; press again or Esc to return to the page",
           "label": "Move into the left sidebar"
+        },
+        "newPage": {
+          "desc": "Open the New page"
         }
       }
     },
@@ -721,6 +735,7 @@
     "changeTemplate": "Change template",
     "childrenEntries": "Entries below",
     "collapseTimeline": "Collapse Bottom Panel",
+    "compactIndex": "Compact index",
     "editTemplate": "Edit template",
     "entries": "Entries",
     "entryUntemplated": "Entry",

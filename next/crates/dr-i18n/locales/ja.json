@@ -366,6 +366,17 @@
       "aliasConflict": "別名を追加できません。「{{name}}」は要素「{{conflicting}}」で使用されています。"
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "金曜日",
+      "monday": "月曜日",
+      "saturday": "土曜日",
+      "sunday": "日曜日",
+      "thursday": "木曜日",
+      "tuesday": "火曜日",
+      "wednesday": "水曜日"
+    }
+  },
   "entrySnapshot": {
     "empty": "スナップショットはまだありません",
     "save": "スナップショットを保存",
@@ -1640,8 +1651,10 @@
           "label": "進む"
         },
         "newEntity": {
-          "desc": "作品ホームを開き、新規作成行を表示します",
           "label": "新規"
+        },
+        "newPage": {
+          "desc": "「新規」ページを開きます"
         },
         "nextTab": {
           "desc": "開いているタブを右へ移動します",
@@ -2076,6 +2089,7 @@
     "changeTemplate": "テンプレートを変更",
     "childrenEntries": "下の項目",
     "collapseTimeline": "下部パネルを折りたたむ",
+    "compactIndex": "簡易索引",
     "editTemplate": "テンプレートを編集",
     "entries": "項目",
     "entryUntemplated": "項目",
@@ -2307,6 +2321,7 @@
   "workspaceWordTally": {
     "book": "全編",
     "counting": "集計中",
-    "selection": "選択範囲"
+    "selection": "選択範囲",
+    "today": "今日"
   }
 }

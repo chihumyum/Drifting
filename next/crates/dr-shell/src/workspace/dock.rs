@@ -6,8 +6,9 @@
 //! hand (or locked) each mark grows into a glass pill with its title, and
 //! 260 ms after the hand leaves they fall back. A preview's title is italic
 //! and its mark hollow. A split tab's pill is two halves joined by a short
-//! line. The lock is at the start, the `+` (the Project Home with its create
-//! row) at the end. The shell gives the tabs, the lock, the `+` and what a
+//! line. The lock is at the start, the `+` at the end: it opens the 「新建」
+//! page, and is lit while that page shows (r1204; that page takes no pill,
+//! and the `+` no longer goes home). The shell gives the tabs, the lock, the `+` and what a
 //! click, a drag and a drop do; the dock keeps its own hover.
 //!
 //! While a panel fills (`W11Right`) the row stays above it and looks and
@@ -140,7 +141,7 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
         },
     );
     let new_label = t(cx, keys::top_timeline::NEW_ENTITY);
-    let home = ws.nav.current().is_none() && ws.filled().is_none();
+    let creating = ws.nav.creating() && ws.filled().is_none();
     let on_change = cx.entity();
     let on_drop = cx.entity();
     let on_each = cx.entity();
@@ -176,7 +177,7 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .child(
                     IconButton::new("dock-new", Icon::Plus)
                         .label(new_label.clone())
-                        .selected(home)
+                        .selected(creating)
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(NewEntity), cx)),
                 )
                 .into_any_element()
@@ -277,7 +278,7 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
 /// The dock row's debug selector (tests).
 pub const DOCK_ROW: &str = "dock-row";
 /// The `+` at the end of the open dock (tests): there only while the dots
-/// have grown into pills.
+/// have grown into pills. It opens the 「新建」 page.
 pub const DOCK_NEW: &str = "dock-new";
 
 /// Where the pill row lies: from `from` to `to` (from the window's left

@@ -761,9 +761,9 @@ impl Timeline {
             .aria_label(t(cx, keys::v3_timeline::LANE_NAMES))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            // Scrolled with the lanes by the panel's wheel (`Timeline::wheel`).
+            .overflow_y_hidden()
             .track_scroll(&self.rail_scroll)
-            .on_scroll(cx.listener(|this, _, _, cx| this.sync_vertical_scroll(true, cx)))
             .flex()
             .flex_col();
         let acts = lanes.iter().filter(|l| l.act_track).count();
@@ -1122,7 +1122,7 @@ impl Timeline {
             .id("v3-timeline-vscroll")
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
+            .overflow_y_hidden()
             .track_scroll(&self.v_scroll)
             .flex()
             .flex_col();
@@ -1654,10 +1654,9 @@ impl Timeline {
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_x_scroll()
+            .overflow_x_hidden()
             .track_scroll(&self.scroll)
             .child(content.child(tracks_col))
-            .on_scroll(cx.listener(|this, e, w, cx| this.wheel(e, w, cx)))
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
             .into_any_element()
     }
@@ -1744,6 +1743,10 @@ impl Render for Timeline {
                     .flex_1()
                     .min_h_0()
                     .flex()
+                    // One wheel for the whole body, one way a gesture
+                    // (`Timeline::wheel`): the three scroll boxes in it
+                    // clip but do not take the wheel themselves.
+                    .on_scroll(cx.listener(|this, e, w, cx| this.wheel(e, w, cx)))
                     .on_drag_move::<EntryDrag>(cx.listener(Self::clip_drag_moved))
                     .on_drag_move::<PinDrag>(cx.listener(|this, e, _, cx| {
                         this.pin_drag_moved(e, cx);

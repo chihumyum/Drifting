@@ -27,7 +27,7 @@
 
 ### 首次运行
 
-`first_run::FirstRun` 是一个盖满窗口的视图：名字阶段、卡阶段、离场、结束。步骤由模块登记（`first_run::add_step`），每个登记的只在这台设备还没回答时出一步；Markdown 文件夹那一步的界面照旧版做好了（`FolderStep`，文案是旧版的），M40 给它一个 `FolderSource`（读当前文件夹、选文件夹、关掉）就能用。两步之间原地叠化 180 ms（翻页那一种），卡晚 120 ms 用 0.24 s 淡入，离场 0.24 s 淡出、线一起淡掉。减少动效时不托名字，直接是卡。
+`first_run::FirstRun` 是一个盖满窗口的视图：名字阶段、卡阶段、离场、结束。步骤由模块登记（`first_run::add_step`），每个登记的只在这台设备还没回答时出一步；Markdown 文件夹那一步的界面照旧版做好了（`FolderStep`，文案是旧版的），来源是 `FolderSource`（读当前文件夹、选文件夹、关掉）。这台设备的来源 `first_run::DeviceFolder` 接 dr-shell 的 `mirror`（M40 的设备设置），`first_run::add_folder_step` 在这台设备既没选文件夹、也没关掉时把这一步加进来，应用启动时调它。关掉要先问一句（M40 的危险确认框）；确认框的「关闭」在自己那次点击里回话，那时窗口还占着，所以「往下走」推到这次点击结束以后再进窗口（2026-12-04 修：原来直接进窗口失败了，设置关上了但卡片停在这一步，作者冒烟「没法推进」）。两步之间原地叠化 180 ms（翻页那一种），卡晚 120 ms 用 0.24 s 淡入，离场 0.24 s 淡出、线一起淡掉。减少动效时不托名字，直接是卡。
 
 ### 内置样书
 
@@ -43,7 +43,7 @@
 | --- | --- | --- | --- |
 | 左栏 | 左栏的 Tab 行（连行末的筝柱） | 左边月牙 | — |
 | 开栏与铺满 | 左边一对月亮 | — | — |
-| 新建 | 作品主页「新建」那一排 | — | ⌘N |
+| 新建 | 作品主页「新建」那一排（2026-12-04 r1204 H 起主页没有这一排，这一步在主页上找不到目标、被跳过，等药丸行「＋」的新建页标上锚点） | — | ⌘N |
 | 底栏 | 稿纸右下角的竹子 | — | ⌘J |
 | Agent | 右栏的 Agent 标签 | 右边月牙 | — |
 | 作品主页 | 全部项目、鸟居和风铃，一圈 | — | — |
@@ -104,14 +104,14 @@ cargo run -p dr-view-sea --features capture --example tour-capture -- ../docs/ru
 **应用（`app/drifting`）**
 
 - 打开库以后、在后台线程里调 `dr_samples::ensure_built_in(&workspace)`，得到的书 id 交给 `first_run::note_samples_created`。只在本机库做（以后的账户库从云端来，不写样书）。
-- M40 做好以后用 `first_run::add_step(cx, |w, cx| 没选过文件夹时 Some(Rc::new(FolderStep::new(来源))))` 把 Markdown 文件夹那一步加进首次运行；M35 同样加欢迎和登录。
+- `dr_shell::mirror::init` 之后调 `first_run::add_folder_step(cx)` 把 Markdown 文件夹那一步加进首次运行（`app/drifting/src/markdown_folder.rs`）；M35 用 `first_run::add_step` 加欢迎和登录，排在它前面。
 
 ## 测试
 
 `cargo test -p dr-view-sea`、`cargo test -p dr-samples`：
 
 - **水面、雨、换字、排格子**（`model/`，29 个单元测试，旧版 `char-sea-model.test.ts` 全部搬过来）：一圈每秒走约 310 px、圆的；一秒半后还看得见、六秒内静止；托住的单词被冲散后自己回来，松开时散成一圈；炸开（4 倍）只出一圈、中间不再回弹（关掉吸收时中间会回弹到三倍多高）；雨大约下在三分之一的列上，被水冲断的列会重新落，停了半秒内淡完；雨和单词里的字换成同一段文字里的字母、离开后换回；每格自己的字约每秒换一次但不会让字海一直醒着；随机数和旧版 JS 逐位一样。
-- **GPUI 测试平台上**（`tests/sea.rs`）：书架按住时字海开着、书卡被读到；按一下字就浮起来；放开后退潮、退潮时不再起圈、水静后关掉；书架交给等待时 80 ms 内接上，字海不退潮；等待 240 ms 内什么都不出、过了才浮起「Loading」，首次运行的名字立刻顶替它；首次运行先托名字、再出卡（卡的玻璃躺在字海上）；没有步骤时直接离场、`arriving` 在离场时为真、0.24 s 后结束并回调；样书只落一次、打开后不再等；新库写进两本样书，书架上它们等着落位。
+- **GPUI 测试平台上**（`tests/sea.rs`）：书架按住时字海开着、书卡被读到；按一下字就浮起来；放开后退潮、退潮时不再起圈、水静后关掉；书架交给等待时 80 ms 内接上，字海不退潮；等待 240 ms 内什么都不出、过了才浮起「Loading」，首次运行的名字立刻顶替它；首次运行先托名字、再出卡（卡的玻璃躺在字海上）；没有步骤时直接离场、`arriving` 在离场时为真、0.24 s 后结束并回调；样书只落一次、打开后不再等；新库写进两本样书，书架上它们等着落位；真实工作区里首次运行的 Markdown 文件夹一步按「关闭」、在确认框里再按「关闭」：设置关上、卡片往下走并离场，下一次启动不再出首次运行，这一步也不会再问（`turning_the_markdown_folders_off_on_the_first_run_goes_on_and_stays_off`，修之前停在这一步）。
 - **内置样书**（`dr-samples`）：新库里的《傲慢与偏见》有两张立绘、五张插画各一条文字照 0.1 的已解决批注、素材夹名照 0.1、两封信尾是同段换行（`pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1`）；新库只写一次；删掉（永久删除）不会回来；库里有书（含最近删除、以前永久删除过的）就不写；中途失败会把已写的那本清掉，下次重试成功；被打断的一次下次会先清掉再写；失败三次以后不再试。2026-11-19 收口固定样书 id 的归属保护：每次 `creating` 尝试生成独立 `token` 并在写文档前绑定到 `local_state`（`OWNER_SCOPE = "samples-owner"`，随 `book_id` 清除而在同一 SQLite 事务内原子失效），清理完成后立即释放 `creating` 标记且 `failed` 状态不再盲删固定样书 id；即使清理成功后释放全局标记落盘失败，或旧无 `token` 标记下存在作者改写／导入的同 id 用户书，后续启动也绝不删除或覆盖用户书（永久回归见 `dr-samples/tests/built_in.rs` 的 `same_id_user_book_is_never_deleted_after_failed_attempt_or_unflushed_creating_cleanup`）。`dr-testkit` 的种子摘要和全部测试没变。
 - **导览引擎的 GPUI 测试平台**（`dr-view-sea/tests/tour.rs`）：固定坐标的 mock 控件检验延迟、跳过未画控件、收栏 fallback、圈跟着控件移动、覆盖后从头开始、完成/跳过/重放和快捷键。它不证明真实外壳的控件位置。
 - **真实宿主的 GPUI 测试平台**（`dr-view-home/tests/workspace_tour.rs`，视觉打磨接管中新增的六条回归，定向已通过）：装入真实 Workspace、Home、左右栏与导览，检查六步实际 bounds、左右栏 fallback、单独 Agent 标签、KB 焦点、设备 SettingsFile 持久化、同书重新显示及导览中换书；没有新建动作的真实项目跳过空行，窗口变窄后按新一帧坐标追踪原步骤。此文件是测试平台集成测试，不是真窗口。
@@ -148,6 +148,6 @@ cargo run --release -p dr-view-sea --features capture --example sea-capture -- -
 1. ~~**F6：登记口。**~~ **F6 第九轮做了**：`dr_shell::pages::{set_backdrop, set_first_run, set_guide, anchor, anchors}`，`dr_view_sea::shell::init` 登记，应用调用；`tour::ids` 改成转用外壳的 `anchors`。右栏「帮手」标签原来只能整行标，视觉打磨第一轮加了 `Segmented::wrap_option`，现在单独标 Agent 那一段。原来的说明：外壳要开「底下铺什么」和「按住字海」的登记口，在书架、打开书、换库这几处按住，退潮时工作区让开桌面色、两栏和底栏躺在字海上；首次运行和导览要设备本地的两个设置键。见上面「怎么接」。
 2. **M01：书架躺在字海上。** 根和书卡在字海开着时不铺底色、不画自己的线，书卡包 `on_sea`；空桌面和点开书时 `Sea::press`；样书落位和「打开后不再等」。见上面「怎么接」。
 3. **应用：** 打开本机库后调 `first_run::write_samples`（以后的账户库不调）。样书写进去在调试构建、机器很忙时约 30 秒（版面 19 s、存 158 篇 1.8 s、补索引 7 s），发布构建没量过；首次运行托名字的 1.3 秒里它在后台跑，写完书架自己会刷出来。
-4. **M35、M40：** 欢迎和登录、Markdown 文件夹两步用 `first_run::add_step` 加进首次运行；文件夹那一步的界面已经有了（`FolderStep`），M40 给一个 `FolderSource`，「关闭」要先问一句（旧版的危险确认），这一句由 M40 的 `turn_off` 去问。
+4. **M35、M40：** 欢迎和登录、Markdown 文件夹两步加进首次运行；文件夹那一步的界面和这台设备的来源都在这里（`FolderStep`、`DeviceFolder`、`add_folder_step`），「关闭」先问一句（旧版的危险确认），这一句由 dr-shell 的 `mirror::ask_turn_off_then` 去问。
 5. **样书的 id 是固定的**（同一本样书在哪个库里都是同一本），所以书的创建时间是种子里的固定时间（2025-11-01）。书架上「最近改动」读的是存储的时钟，看起来正常。
 6. **测量要在空闲时重测**（见「测量」）。

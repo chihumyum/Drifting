@@ -169,12 +169,14 @@ pub static REGISTRY: &[Shortcut] = &[
         a::focus_left_sidebar::LABEL,
         a::focus_left_sidebar::DESC,
     ),
+    // r1204: ⌘N is the dock's `+`, the 「新建」 page (the 0.1 client's went
+    // home to its create row; that sentence is not used any more).
     listed(
         "newEntity",
         "workspace::NewEntity",
         &["secondary-n"],
         a::new_entity::LABEL,
-        a::new_entity::DESC,
+        a::new_page::DESC,
     ),
     // Fixed in the 0.1 client (⌘⌥1). ⌘⌥3–5 retired in v5 T9 (`kernel-v5.md` §17).
     fixed(

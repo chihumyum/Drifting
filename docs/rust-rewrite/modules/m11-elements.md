@@ -543,10 +543,10 @@ G3 待公共载荷进 main 后消费接收端；性能／heavy／截图目检和
 - **拖到条目上是住还是挂**（`data.rs` 的 `drop_attaches`、`resolve_drop_with`、`drop_target_with`、`prepare_drop_with`）：只开着层级的搬进去住，按着 ⌥ 也是搬家；两样都开着的（写书模板里的「分类」）搬进去住，按住 ⌥ 拖是挂上去；只收别处条目、不开层级的（故事线）放不下，不接（2026-11-16 T9 改，任务书 T9 第 1 条：左栏里拖只有一个意思，搬家；挂在底栏的泳道上或条目页「挂在这里的条目」里做。原来这里是「挂上去」）。左栏、条目页、看板都照这一条。旧的 `resolve_drop`／`drop_target`／`prepare_drop` 留着，等于不按 ⌥。
 - **挂到这个条目上新建**（`data.rs` 的 `creation_attached`、`menu.rs` 登记的 `EntryAction::NewAttached`）：条目页第二块的「＋ 新建」直接建一个「未命名」并打开，建好的条目挂在这个条目上，住处照它的「新条目住在」。
 - **设置那一块**（`category.rs`）只剩「默认模板」「显示」「格式快捷输入」；「自动链接」「收别处的条目」「新条目住在」挪到条目页两块的块头和设置行。「泳道」的标签去掉了。
-- **看板的位置**：拖动写在这个层级的范围（`layout.put` 的 `scope` 是层级 id），读的时候以前用的是另一个字符串，拖完重开就回到默认位置；现在读写同一个范围。
+- **看板的位置**：拖动写在这个层级的范围（`layout.put` 的 `scope` 是层级 id），读的时候以前用的是另一个字符串，拖完重开就回到默认位置；现在读写同一个范围。2026-12-04 起「全部」的看板记在 `root`、成书 Tab 的记在 `book`（`panel::v3::board_scope`）；之前这两处的范围是空的，书目拒收，拖了不留。见文末「r1204 左栏的两组摆法」。
 
 - **T9 拖挂着的那一行**（2026-11-16 定，任务书第 56、60 条；`data.rs` 的 `resolve_hung_drop`、`Drop::{MoveMembership, DetachMembership, ReorderMembership}`）：左栏树里挂着的行画点线（`v3-hung-guide-<宿主>-<条目>`），排在宿主下面住着的之后。拖它住处都不动：放到同一组（同一个宿主下）另一行的上半或下半是调先后（`membership.add { order }`；宿主在视图里改它所在的第一个视图的刻度，不在视图里改归属自己的 `pos`）；放到另一个收别处条目的条目上是换一处挂（`membership.add { from_host }`），按住 ⌥ 是多挂一处、原来那一处留着；放到底栏另一条泳道上是换一处挂（`timeline_view.place { from_host }`），按住 ⌥ 多挂一处；放回它自己住的那个条目上是摘名（`membership.remove`）；放到不收别处条目的条目上不接。调先后只在列表照这个先后显示时接：宿主在视图里（刻度）或看法是「手动」；宿主不在视图里、按修改时间、创建时间或名字看时，挂着的行和住着的行一样不接调先后（`LevelDisplay::hung_can_reorder`，2026-11-17 审 T9 时补：原来照接，写进一个看不见的先后、多一步撤销）。这几个参数只给作者的界面用，数据层的规则和撤销见 kernel-v5 第 18 节「T9 交回」。测试：`tests/v5_t1_lists.rs` 的 `hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there`、`a_hung_row_takes_no_order_drop_under_another_sort`，`dr-view-timeline/tests/v5_t4_views.rs` 里从左栏真拖挂着的行到泳道、把泳道上的卡片真拖回左栏摘名。
-- **同一本书再给一次不重排**（2026-11-17 审 T9 时补）：左栏每一帧都重画，铺满的 Tab 原来每帧都 `refresh`，整列重排、重量行高，按修改时间看时还在主线程读一遍正文文档的时间。现在 `LevelDisplay::refresh` 收到同一个书的快照（`Rc::ptr_eq`）什么都不做，`dr-shell` 的左栏只在书换了时刷新铺满和不铺满的显示（`v3/sidebar.rs` 的 `sync`）。`LevelDisplay::work_done` 给出排过几次、读过几次时间；测试 `a_list_given_the_same_book_again_does_no_work` 和 `dr-shell/tests/v5_t1_tabs.rs` 的 `a_filled_tab_refreshes_its_list_only_when_the_book_changes`。
+- **同一本书再给一次不重排**（2026-11-17 审 T9 时补）：左栏每一帧都重画，铺满的 Tab 原来每帧都 `refresh`，整列重排、重量行高，按修改时间看时还在主线程读一遍正文文档的时间。现在 `LevelDisplay::refresh` 收到同一个书的快照（`Rc::ptr_eq`）什么都不做，`dr-shell` 的左栏只在书换了时刷新铺满和不铺满的显示（`v3/sidebar.rs` 的 `sync`）。`LevelDisplay::work_done` 给出排过几次、读过几次时间；测试 `a_list_given_the_same_book_again_does_no_work` 和 `dr-shell/tests/v5_t1_tabs.rs` 的 `a_filled_tab_refreshes_its_board_only_when_the_book_changes`（r1204 起铺满的 Tab 是看板，列表只在不铺满时）。
 
 **删掉和改了期望的测试**（`tests/v3_levels.rs`）：`grouped_list_uses_primary_lane_once_and_keeps_unassigned_leaves`、`grouped_list_keeps_numbered_entries_whose_switch_is_on_under_their_lane` 删了（按故事线分组和「未归属」整段去掉），换成 `the_manuscript_list_is_only_its_tree`、`a_storyline_opens_to_its_chapters_and_a_chapter_on_two_shows_under_both`；`residence_tree_is_ordered_foldable_and_separate_from_membership` 改写成 `a_level_lists_its_tree_and_what_is_attached_after_what_lives_under_it`；`board_page_separates_members_without_changing_the_navigation_canvas` 改写成 `board_blocks_list_residents_and_attached_apart_and_a_tab_shows_both`。新增 `tests/v5_t1_lists.rs`（⌥ 拖动、既住又挂只列一次）。
 
@@ -556,6 +556,8 @@ G3 待公共载荷进 main 后消费接收端；性能／heavy／截图目检和
 
 - 字段值为活文件时显示缩略图、文件名，并提供挑文件更换与「清除」；
 - 文件（或其所在素材夹）进入最近删除，或因「撤销把条目放进最近删除」带回了已永久清除的文件 id 时，字段渲染为虚线占位：还在最近删除里的文件显示删除线原文件名、「恢复」（含被删祖夹恢复）与「清除」；已永久清除的文件仍保留「清除」按钮（把字段值写回 `null`），避免残留清不掉的断引用。回归见 `dr-view-elements/tests/v5_image_field.rs`。
+
+> 2026-12-04（r1204，条目编辑页「砂笔」）：活文件那一种改了样子：图放在一个 112×140 的砂笔框（`dr_ui::components::Mount`）里，不再写文件名；按一下框在指针下出单子挑图，单子第一行「未设置」就是清掉（原来的「清除」按钮只留在虚线占位那一种）。虚线占位、恢复、清除照旧。见 [k4-g1-pages.md](k4-g1-pages.md) 的「条目编辑页：纸片一摞、砂笔小控件」。
 
 ## 内核 v5 · 故事线悬停卡上的「新建」（2026-11-16）
 
@@ -577,3 +579,13 @@ G3 待公共载荷进 main 后消费接收端；性能／heavy／截图目检和
 - 左栏条目卡（`menu.rs` 的 `add_entry_card_rows`）在「层级」下面一行「自动链接」：借「钩」图标，开着时带一圈，和「层级」那一行一样（`checked`），按下去是 `entry.set_auto_link`，出错走 `dr_shell::v3::page::set_auto_link`：重名时说清哪个名字、和哪个条目撞了，别的「未能保存」（2026-11-24 AB）。
 - 「设置」那一块照旧只有「默认模板」「显示」「格式快捷输入」；按层的「自动链接」在条目页「下面的条目」块里，条目自己的在页最下面（[m03-page.md](m03-page.md)）。
 - 规则在 [kernel-v5.md 第 16 节「自动链接」](../kernel-v5.md#自动链接)。
+
+## r1204 左栏的两组摆法（2026-12-04）
+
+**大白话。** 左栏平时多了一个三选一：列表、紧凑索引、网格，在 Tab 行下面那一行、条目数后面（成书 Tab 只有列表和网格）。紧凑索引照 0.1 的名字小格，铺到整棵树：层级还是一行，照列表缩进、折叠，住在下面、自己不带下层的条目是一块块等宽的名字小格，一行排满再换行；挂着的仍是带点线的一行。网格是这个 Tab 自己的条目，层级也画成一格，一行排满再换行，挂着的从新的一行开始（作者：「grid模式不能横向平铺」）。铺满只剩看板、岛屿、关系；看板上 Tab 里的条目都在，每个层级一列，层级的卡在顶上、住在它下面的条目往下排（作者：「board现在是坏的。只显示层级，底下条目都没有。」）。规则见 [栏的铺满](k4-panel-fill.md)。
+
+- **两种新显示**（`panel.rs`）：`Display::Compact`（登记名 `compact`，`tab_fill::COMPACT_DISPLAY`）和 `Display::Tiles`（`tiles`，`GRID_DISPLAY`）只给左栏用，不是条目「显示」的值。紧凑索引排行和条目页的网格一样（`rows_sorted` 里层级是 `Row::Entry`、叶子并进 `Row::Tiles`），网格是 Tab 自己的条目全进 `Row::Tiles`，挂着的那几行带 `host`（画的时候照挂着的行处理，拖它是换挂）。两种都照作者拖的先后、都能拖着调先后，键盘照画出来的格子走（`Display::ordered`、`LevelDisplay::walks`）；网格没有折叠，Tab 下面那一行不出「全部展开／收起」。
+- **切换与记忆**（`dr-shell` 的 `v3/tab_fill.rs`、`v3/sidebar.rs`）：`UnfilledLayout`（列表、紧凑索引、网格）记在本机 `BookLayout.tab_unfilled_layouts`，`FillLayout` 只剩看板、岛屿、关系；两边都用 `lenient_choices` 读，以前存的铺满列表、网格读作没选过，书的其余布局照读。没切过的 Tab 照条目的「显示」：`UnfilledLayout::default_for`、`FillLayout::default_for`。左栏的显示按「挂在哪 + 摆法」做键（`display_key`），换摆法时重做；重做前把收起了哪些层级读出来（`Rendered::folds`，`LevelDisplay::set_folded`），新的列表或紧凑索引照样收起，网格不折叠、照样传过去（`Sidebar::kept_folds`）。
+- **看板**（`board_cards`、`board_scope`）：条目页的两块和成书 Tab 照旧三张一行；左栏 Tab 的看板第一列是直接住在 Tab 下面、不是层级的条目和挂在 Tab 上、住在 Tab 外面的，之后每个层级一列（树的先后、深度优先），层级的卡在顶上，住在它下面的叶子、挂在它上面而住在 Tab 外面的接着往下；一张卡只出现一次。拖过的位置照旧压过默认位置。「全部」的看板记在 `root`、成书 Tab 的记在 `book`（之前是空范围，`layout.put` 拒收，拖了不留）。
+- **列表滚动**（作者：「傲慢与偏见这种书左栏列表滚动感觉卡卡的」）：列表滚动时每一帧都把看得见的行重画一遍，每个层级行画自己行尾的「＋」前都要问一遍「这里能不能新建」，问一次就把整本书的条目和模板转一遍格式（`data::v3::creation` → `Graph::of`）。傲慢与偏见的章都是层级，一帧要问几十遍，采样里这部分占了左栏画一帧的两成多。现在每一行对同一本书只问一次（`LevelDisplay::quick_add`，按工作区的书 `Rc` 记住答案，书换了才重问），点「＋」时照旧拿最新的书。release 构建、开着一章、每帧滚 40 像素：书稿 Tab（64 行）画一帧的 CPU 时间中位数约 10.8 → 8.1 毫秒，「全部」全展开（211 行）约 12.2 → 8.3 毫秒；机器很忙（负载 23–27）时量的，只看相对，细数见 r1204 C 路交回报告。没加进 `dr-testkit` 的测量套件：那里不起窗口、不画界面。
+- **测试**：`tests/left_layouts.rs`：没铺满时「全部」从列表点开关换到网格（开关在默认栏宽下整个露出、Tab 自己的条目一行几格并排）、紧凑索引（层级是行、章是并排的小格）、换 Tab 再回来还是紧凑索引；铺满的看板上幕的卡在顶上、章在它下面同一列，下一层另起一列；在「全部」的看板上拖一张卡，位置写进 `root` 并画在放下的地方；看板每个条目只一张、挂着的住在 Tab 里时只在住处那一列；`a_level_rows_plus_asks_once_for_each_book`：同一本书重画十几帧，层级行的「＋」不再重问，书改了（改一个幕的名字）才各问一次（去掉记住的答案即红：258 次涨到 450 次）；`switching_the_layout_keeps_what_was_opened`：列表全展开、换到紧凑索引还是全展开，收起第一幕、经过网格回到列表只有第一幕收着（不带过去即红）。`tests/ui_polish.rs` 的 `a_grid_tab_opens_on_the_grid_and_an_island_tab_on_the_compact_index` 换掉了原来「网格和岛屿共用分类框紧凑索引」那一条；`v5_kb_keyboard.rs` 里岛屿 Tab 的落点和网格走法跟着改（见交回报告）。`dr-shell/tests/ui_polish.rs` 的 `every_choice_of_both_switches_survives_round_trips_and_device_restore` 换掉原来五种铺满选择往返那一条。

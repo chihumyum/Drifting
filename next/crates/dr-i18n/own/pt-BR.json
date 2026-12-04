@@ -72,6 +72,17 @@
     "table_delete_col": "Excluir coluna",
     "table_delete_row": "Excluir linha"
   },
+  "entryPage": {
+    "weekday": {
+      "sunday": "domingo",
+      "monday": "segunda-feira",
+      "tuesday": "terça-feira",
+      "wednesday": "quarta-feira",
+      "thursday": "quinta-feira",
+      "friday": "sexta-feira",
+      "saturday": "sábado"
+    }
+  },
   "entrySnapshot": {
     "empty": "Ainda não há instantâneos",
     "save": "Salvar instantâneo",
@@ -490,6 +501,9 @@
         "focusLeftSidebar": {
           "desc": "Percorra a barra lateral esquerda com as setas; pressione de novo ou Esc para voltar à página",
           "label": "Ir para a barra lateral esquerda"
+        },
+        "newPage": {
+          "desc": "Abre a página Novo"
         }
       }
     },
@@ -724,6 +738,7 @@
     "changeTemplate": "Trocar modelo",
     "childrenEntries": "Entradas abaixo",
     "collapseTimeline": "Recolher painel inferior",
+    "compactIndex": "Índice compacto",
     "editTemplate": "Editar modelo",
     "entries": "Entradas",
     "entryUntemplated": "Entrada",

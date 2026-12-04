@@ -366,6 +366,17 @@
       "aliasConflict": "無法新增別名：「{{name}}」已被要素「{{conflicting}}」使用。"
     }
   },
+  "entryPage": {
+    "weekday": {
+      "friday": "星期五",
+      "monday": "星期一",
+      "saturday": "星期六",
+      "sunday": "星期日",
+      "thursday": "星期四",
+      "tuesday": "星期二",
+      "wednesday": "星期三"
+    }
+  },
   "entrySnapshot": {
     "empty": "尚無快照",
     "save": "儲存快照",
@@ -1640,8 +1651,10 @@
           "label": "前進"
         },
         "newEntity": {
-          "desc": "開啟作品首頁，並顯示新增操作列",
           "label": "新增"
+        },
+        "newPage": {
+          "desc": "開啟「新增」頁"
         },
         "nextTab": {
           "desc": "向右切換開啟的分頁",
@@ -2076,6 +2089,7 @@
     "changeTemplate": "更換範本",
     "childrenEntries": "下面的條目",
     "collapseTimeline": "收合底欄",
+    "compactIndex": "精簡索引",
     "editTemplate": "編輯範本",
     "entries": "條目",
     "entryUntemplated": "條目",
@@ -2307,6 +2321,7 @@
   "workspaceWordTally": {
     "book": "全書",
     "counting": "計算中",
-    "selection": "選取"
+    "selection": "選取",
+    "today": "今天"
   }
 }

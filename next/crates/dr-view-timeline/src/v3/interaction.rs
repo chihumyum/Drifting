@@ -519,26 +519,22 @@ impl Timeline {
         }
         cx.notify();
     }
-    pub(super) fn sync_vertical_scroll(&mut self, from_rail: bool, cx: &mut Context<Self>) {
-        if from_rail {
-            let y = self.rail_scroll.offset().y;
-            if (f32::from(self.v_scroll.offset().y - y)).abs() > 0.5 {
-                self.v_scroll.set_offset(point(px(0.0), y));
-                cx.notify();
-            }
-        } else {
-            let y = self.v_scroll.offset().y;
-            if (f32::from(self.rail_scroll.offset().y - y)).abs() > 0.5 {
-                self.rail_scroll.set_offset(point(px(0.0), y));
-                cx.notify();
-            }
-        }
-    }
+    /// The wheel anywhere over the panel's body. ⌘ or Ctrl over the tracks
+    /// zooms (and scrolls nothing). Otherwise one gesture scrolls one way
+    /// ([`WheelLock`], 2026-12-04, the author: 「底栏上下滚动时会触发左右滚
+    /// 动。」): sideways over the tracks (the ruler and the lanes), up and
+    /// down over the lanes and their names, which go together. The panel's
+    /// three scroll boxes clip without taking the wheel themselves
+    /// (`overflow_*_hidden`): GPUI's own handling scrolled the sideways box
+    /// with a vertical wheel when it had nothing else to do with it, and
+    /// each box by whatever its axis of a slanting gesture said.
     pub(super) fn wheel(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let delta = e.delta.pixel_delta(window.line_height());
         if (e.modifiers.platform || e.modifiers.control)
             && let Some(bounds) = self.bounds.get()
+            && self.scroll.bounds().contains(&e.position)
         {
-            let delta = f32::from(e.delta.pixel_delta(window.line_height()).y);
+            let delta = f32::from(delta.y);
             if e.modifiers.alt || e.modifiers.shift {
                 self.zoom_lanes(1. + delta * 0.002);
             } else {
@@ -546,10 +542,48 @@ impl Timeline {
                 self.zoom_scale(1. + delta * 0.002, x);
             }
             cx.stop_propagation();
+            self.remember(cx);
+            cx.notify();
+            return;
         }
-        self.sync_vertical_scroll(false, cx);
-        self.remember(cx);
-        cx.notify();
+        let now = cx.background_executor().now();
+        let delta = self
+            .wheel_lock
+            .filter(delta, e.touch_phase, e.modifiers.shift, now);
+        if self.scroll_by(e.position, delta) {
+            self.remember(cx);
+            cx.notify();
+        }
+    }
+    /// Scrolls by a wheel's `delta` (already kept to one way) at `at`:
+    /// sideways over the tracks, up and down over the lanes or their
+    /// names, never past either end. Whether anything moved.
+    fn scroll_by(&mut self, at: Point<Pixels>, delta: Point<Pixels>) -> bool {
+        let tracks = self.scroll.bounds();
+        let lanes = self.v_scroll.bounds();
+        let names = self.rail_scroll.bounds();
+        let mut moved = false;
+        if !delta.x.is_zero() && tracks.contains(&at) {
+            let end = self.scroll.max_offset().x.max(px(0.0));
+            let old = self.scroll.offset();
+            let x = (old.x + delta.x).clamp(-end, px(0.0));
+            if x != old.x {
+                self.scroll.set_offset(point(x, old.y));
+                moved = true;
+            }
+        }
+        let over_lanes = tracks.contains(&at) && at.y >= lanes.top();
+        if !delta.y.is_zero() && (over_lanes || names.contains(&at)) {
+            let end = self.v_scroll.max_offset().y.max(px(0.0));
+            let old = self.v_scroll.offset();
+            let y = (old.y + delta.y).clamp(-end, px(0.0));
+            if y != old.y {
+                self.v_scroll.set_offset(point(old.x, y));
+                self.rail_scroll.set_offset(point(px(0.0), y));
+                moved = true;
+            }
+        }
+        moved
     }
     pub(super) fn pinch(&mut self, e: &PinchEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(bounds) = self.bounds.get() else {
@@ -592,6 +626,64 @@ impl Timeline {
     }
 }
 
+/// Which way the wheel gesture going on scrolls the bottom panel: the way
+/// its first movement mostly went, until the gesture ends (2026-12-04).
+/// A trackpad's vertical swipe drifts sideways a little, and a mouse's
+/// vertical wheel was turned sideways where only the sideways box took it;
+/// now neither scrolls the tracks while the lanes are being scrolled, nor
+/// the other way round. The momentum after the fingers lift is the same
+/// gesture. A mouse without a sideways wheel scrolls sideways with Shift:
+/// macOS and GPUI's Windows backend turn the wheel's turn sideways
+/// themselves, and pressing or letting go of Shift starts a new gesture.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct WheelLock {
+    axis: Option<Axis>,
+    last: Option<std::time::Instant>,
+    shift: bool,
+}
+
+/// A wheel event this long after the one before starts a new gesture:
+/// platforms without touch phases (Windows) end one only by pausing, and
+/// on macOS the momentum after the fingers lift goes on from where they
+/// left off, a frame or two later.
+const WHEEL_GAP: std::time::Duration = std::time::Duration::from_millis(100);
+
+impl WheelLock {
+    /// `delta` kept to the gesture's way, the other way zeroed. A gesture
+    /// starts when the fingers touch (`TouchPhase::Started`), after a
+    /// pause of [`WHEEL_GAP`], or when Shift goes down or up; its way is
+    /// that of its first movement (up and down when even). The lift
+    /// (`Ended`) does not end it: the momentum that follows keeps its way.
+    pub(super) fn filter(
+        &mut self,
+        delta: Point<Pixels>,
+        phase: TouchPhase,
+        shift: bool,
+        now: std::time::Instant,
+    ) -> Point<Pixels> {
+        let paused = self
+            .last
+            .is_none_or(|last| now.saturating_duration_since(last) >= WHEEL_GAP);
+        if phase == TouchPhase::Started || paused || shift != self.shift {
+            self.axis = None;
+        }
+        self.last = Some(now);
+        self.shift = shift;
+        if self.axis.is_none() && !(delta.x.is_zero() && delta.y.is_zero()) {
+            self.axis = Some(if delta.x.abs() > delta.y.abs() {
+                Axis::Horizontal
+            } else {
+                Axis::Vertical
+            });
+        }
+        match self.axis {
+            Some(Axis::Horizontal) => point(delta.x, px(0.0)),
+            Some(Axis::Vertical) => point(px(0.0), delta.y),
+            None => point(px(0.0), px(0.0)),
+        }
+    }
+}
+
 /// How near an end a drag starts scrolling that way, inside it.
 const EDGE: f32 = 36.0;
 /// How far past an end the drag still scrolls (outside the tracks).
@@ -617,7 +709,110 @@ fn edge_push(at: f32, start: f32, end: f32) -> f32 {
 
 #[cfg(test)]
 mod tests {
-    use super::edge_push;
+    use super::{WHEEL_GAP, WheelLock, edge_push};
+    use gpui::{Pixels, Point, TouchPhase, point, px};
+    use std::time::{Duration, Instant};
+
+    fn d(x: f32, y: f32) -> Point<Pixels> {
+        point(px(x), px(y))
+    }
+
+    /// 「底栏上下滚动时会触发左右滚动。」(2026-12-04): a gesture goes the
+    /// way its first movement mostly went, whatever it drifts into, until
+    /// it ends; the momentum after the lift is part of it.
+    #[test]
+    fn a_wheel_gesture_keeps_the_way_it_started() {
+        let t0 = Instant::now();
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut lock = WheelLock::default();
+        // A trackpad's vertical swipe, drifting sideways, even mostly so.
+        assert_eq!(
+            lock.filter(d(2.0, -10.0), TouchPhase::Started, false, at(0)),
+            d(0.0, -10.0)
+        );
+        assert_eq!(
+            lock.filter(d(-30.0, -4.0), TouchPhase::Moved, false, at(8)),
+            d(0.0, -4.0)
+        );
+        assert_eq!(
+            lock.filter(d(0.0, 0.0), TouchPhase::Ended, false, at(16)),
+            d(0.0, 0.0)
+        );
+        // The momentum after the lift.
+        assert_eq!(
+            lock.filter(d(-9.0, -3.0), TouchPhase::Moved, false, at(30)),
+            d(0.0, -3.0)
+        );
+        // The fingers touch again, going sideways: a new gesture.
+        assert_eq!(
+            lock.filter(d(0.0, 0.0), TouchPhase::Started, false, at(40)),
+            d(0.0, 0.0),
+            "a touch with no movement decides nothing"
+        );
+        assert_eq!(
+            lock.filter(d(-12.0, 5.0), TouchPhase::Started, false, at(48)),
+            d(-12.0, 0.0)
+        );
+        assert_eq!(
+            lock.filter(d(3.0, 20.0), TouchPhase::Moved, false, at(56)),
+            d(3.0, 0.0)
+        );
+        // As even as can be: up and down.
+        assert_eq!(
+            lock.filter(d(5.0, -5.0), TouchPhase::Started, false, at(64)),
+            d(0.0, -5.0)
+        );
+    }
+
+    /// Without touch phases (Windows, a mouse's wheel) a pause ends the
+    /// gesture; Shift going down or up ends it at once, so Shift and the
+    /// wheel scroll sideways straight after scrolling up and down.
+    #[test]
+    fn a_pause_or_shift_starts_another_wheel_gesture() {
+        let t0 = Instant::now();
+        let gap = WHEEL_GAP.as_millis() as u64;
+        let at = |ms: u64| t0 + Duration::from_millis(ms);
+        let mut lock = WheelLock::default();
+        assert_eq!(
+            lock.filter(d(0.0, -40.0), TouchPhase::Moved, false, at(0)),
+            d(0.0, -40.0)
+        );
+        // A sideways turn soon after: still up and down.
+        assert_eq!(
+            lock.filter(d(-40.0, 0.0), TouchPhase::Moved, false, at(gap - 1)),
+            d(0.0, 0.0)
+        );
+        // Each event keeps the gesture going from where it is.
+        assert_eq!(
+            lock.filter(d(-40.0, 0.0), TouchPhase::Moved, false, at(2 * gap - 2)),
+            d(0.0, 0.0)
+        );
+        // After a pause: a new one.
+        assert_eq!(
+            lock.filter(d(-40.0, 0.0), TouchPhase::Moved, false, at(3 * gap - 2)),
+            d(-40.0, 0.0)
+        );
+        assert_eq!(
+            lock.filter(d(0.0, -40.0), TouchPhase::Moved, false, at(3 * gap)),
+            d(0.0, 0.0)
+        );
+        // Shift down, at once: sideways (macOS and Windows turn the wheel
+        // sideways themselves).
+        let mut lock = WheelLock::default();
+        assert_eq!(
+            lock.filter(d(0.0, -40.0), TouchPhase::Moved, false, at(0)),
+            d(0.0, -40.0)
+        );
+        assert_eq!(
+            lock.filter(d(-40.0, 0.0), TouchPhase::Moved, true, at(10)),
+            d(-40.0, 0.0)
+        );
+        // Shift up, at once: up and down again.
+        assert_eq!(
+            lock.filter(d(0.0, -40.0), TouchPhase::Moved, false, at(20)),
+            d(0.0, -40.0)
+        );
+    }
 
     /// A run from 100 to 400 (the tracks sideways, the lanes up and down).
     #[test]

@@ -442,3 +442,52 @@ fn a_value_node_for_a_block_the_module_does_not_have_draws_nothing() {
     assert!(matches!(&p.root, PNode::Text(t) if t.text.is_empty()));
     let _ = BlockKind::Text;
 }
+
+/// r1204 「纸片一摞」: on an entry page a custom module lies on a slip
+/// unless its look draws its own paper, an edge, a ground or a corner on the
+/// outer box of the tree drawn at that size (铺满 not laid out follows 一块;
+/// 一行 is never on the page).
+#[test]
+fn a_look_draws_its_own_paper_only_with_an_edge_a_ground_or_a_corner() {
+    use dr_model::custom_module::{BoxNode, Node};
+    use dr_view_module_look::own_surface;
+    // The magic rule card: a sand edge, a paper ground and a corner of 4 at
+    // 一块; its 铺满 is laid out on its own without them.
+    let magic = sample("魔法规则卡");
+    assert!(own_surface(&magic, LookSize::Block));
+    assert!(!own_surface(&magic, LookSize::Full));
+    assert!(!own_surface(&magic, LookSize::Line));
+    for name in ["人物弧光", "伏笔追踪", "世界观年表"] {
+        let module = sample(name);
+        for size in [LookSize::Block, LookSize::Full, LookSize::Line] {
+            assert!(!own_surface(&module, size), "{name} at {size:?}");
+        }
+    }
+    // Any one of the three is enough, and a 铺满 not laid out follows it.
+    let plain = sample("人物弧光");
+    assert!(plain.look.full.is_none());
+    let with = |set: &dyn Fn(&mut BoxNode)| {
+        let mut module = plain.clone();
+        match &mut module.look.block {
+            Node::Box(b) => set(b),
+            other => panic!("一块 is a box, not {other:?}"),
+        }
+        module
+    };
+    for module in [
+        with(&|b| b.border = Some(Border::Hair)),
+        with(&|b| b.bg = Some(Background::Wash)),
+        with(&|b| b.radius = Some(2)),
+    ] {
+        assert!(own_surface(&module, LookSize::Block));
+        assert!(own_surface(&module, LookSize::Full));
+        assert!(!own_surface(&module, LookSize::Line));
+    }
+    // Saying 「无」 outright is no paper of its own.
+    let none = with(&|b| {
+        b.border = Some(Border::None);
+        b.bg = Some(Background::None);
+        b.radius = Some(0);
+    });
+    assert!(!own_surface(&none, LookSize::Block));
+}
