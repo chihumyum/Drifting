@@ -6,7 +6,7 @@
 mod catalog;
 mod samples;
 pub use catalog::{
-    FileFolders, ProjectedLines, TEXT_MATERIALS_TAB, act_import_notes, file_folders,
+    FileFolders, ProjectedLines, TEXT_MATERIALS_TAB, file_folders,
     note_material_folder_ids, side_documents, sync_catalog, sync_catalog_with_relation_times,
     validate,
 };

@@ -133,7 +133,7 @@
           "membership_target_trashed": "已刪除的故事線上的歸屬照留，故事線還原時章節一起回來",
           "multiple_primary_memberships": "有幾條主故事線時，照舊版留最後一條，其餘仍是故事線",
           "orphan_history_source": "所屬對象已徹底刪除的快照歷史跳過",
-          "pin_binding_missing_idea": "時間釘綁的構想已不在或在最近刪除裡，時間釘留著、不再綁",
+          "pin_binding_missing_idea": "標尺釘綁的構想已不在或在最近刪除裡，標尺釘留著、不再綁",
           "plot_grid_position_key_regenerated": "情節規劃裡壞掉的位置鍵照舊版的順序重新產生",
           "source_tree_cycle": "互為上層的分組、素材夾在 id 最小的那一個斷開，放到最外層",
           "source_tree_missing_parent": "上層已不存在的分組、素材夾放到最外層，和舊版一樣",
@@ -148,8 +148,6 @@
           "writing_day_invalid": "日期或裝置讀不出來的寫作日沒有地方放，沒有帶過來"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "幕綁定的構想在預設時間線檢視裡原本就有位置，保留了原位置而未用幕跨度覆蓋",
-          "act_binding_shared_idea_split": "同一個構想綁了多個幕：最早的一幕沿用該構想，其餘各幕在「幕」下新建了同名條目",
           "align_unsupported": "兩端對齊以靠左對齊匯入",
           "built_in_relation_type_dropped": "內建的「關聯」類型沒有匯入",
           "comment_action_dropped": "已退役的 {{product}} 註解動作（採納／拒絕）不再匯入",
@@ -467,7 +465,7 @@
     "readProjectFailed": "沒能讀取這個專案。",
     "saveFailed": "沒能另存為範本，請重試。",
     "structure": "結構",
-    "timePins": "時間釘"
+    "timePins": "標尺釘"
   },
   "relationGraph": {
     "create": "建立",
@@ -774,9 +772,6 @@
     "views": "視圖"
   },
   "v3Timeline": {
-    "actLevelName": "幕",
-    "addActTrack": "加入幕軌道",
-    "addLane": "加入泳道",
     "bindEntry": "掛條目",
     "colorValue": "顏色值",
     "deleteView": "刪除視圖",
@@ -784,11 +779,11 @@
     "empty_book_view": "請先在目前檢視中放置條目",
     "laneNames": "泳道名",
     "laneTrack": "泳道 {{name}}",
+    "lanesFrom": "泳道來自",
     "locate_current": "定位到目前條目",
     "members": "{{count}} 個成員",
     "moveDown": "下移",
     "moveUp": "上移",
-    "newActTrack": "新增幕軌道",
     "newEntryInLane": "新增條目",
     "newLane": "新增泳道",
     "newView": "新增視圖",
@@ -796,15 +791,10 @@
     "placeEntry": "放入條目",
     "placementActions": "擺放操作",
     "removeEntry": "移出泳道",
-    "removeLane": "移出視圖",
     "renamePin": "重新命名標尺釘",
     "renameView": "重新命名視圖",
     "resize": "調整長度",
     "ruler": "刻度標尺",
-    "section_create": "新建",
-    "section_existing": "加入已有條目",
-    "setActTrack": "設為幕軌道 · {{name}}",
-    "unsetActTrack": "取消幕軌道 · {{name}}",
     "view_actions": "檢視操作",
     "views": "視圖"
   },

@@ -166,11 +166,21 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
     let initial = Book::load(&ws, &book).unwrap();
     let manuscript = root_by_template(&initial, "tpl-manuscript");
 
+    // Both views bind this level, and `lane` lives in it, which is what makes
+    // it their lane (2026-12-04 作者定：视图绑一个层级).
+    let lane_home = create_entry(
+        &ws,
+        &book,
+        None,
+        "tpl-group",
+        "Synthetic Lane Home",
+        Some(true),
+    );
     // Hybrid lane: both `level == true` (residents) and `accept == true` (members).
     let lane = create_entry(
         &ws,
         &book,
-        None,
+        Some(&lane_home),
         "tpl-group",
         "Synthetic Hybrid Lane",
         Some(true),
@@ -216,28 +226,18 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
         );
     }
 
-    // Put `lane` into two independent views (`view_a`, `view_b`).
+    // Two independent views bind `lane_home`, so `lane` is a lane in both.
     let p0 = dr_model::pos::PosKey::first();
     let p1 = p0.after();
     call(
         &ws,
         "timeline_view.put",
-        json!({"book": book, "view": {"id": "view-a", "name": "View A", "pos": p0.to_string()}}),
+        json!({"book": book, "view": {"id": "view-a", "name": "View A", "level": lane_home, "pos": p0.to_string()}}),
     );
     call(
         &ws,
         "timeline_view.put",
-        json!({"book": book, "view": {"id": "view-b", "name": "View B", "pos": p1.to_string()}}),
-    );
-    call(
-        &ws,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "view-a", "lane": lane}),
-    );
-    call(
-        &ws,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "view-b", "lane": lane}),
+        json!({"book": book, "view": {"id": "view-b", "name": "View B", "level": lane_home, "pos": p1.to_string()}}),
     );
 
     // Residents are on no lane: no place on either scale, and none can be
@@ -361,18 +361,14 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
         vec![m_x.clone(), m_z.clone(), m_y.clone()]
     );
 
-    // Remove `lane` from `view-a`, then from `view-b` (its last live view):
-    // the lane's own page preserves `view-b`'s prior scale order, and re-adding
-    // `lane` to `view-b` keeps that exact order.
+    // Moving `lane` out of the level both views bind takes it out of both at
+    // once (2026-12-04 作者定：视图绑一个层级 — no view can drop a lane on its
+    // own any more): the lane's own page preserves the scale order of the
+    // first view it was in (`view-b`), and moving it back keeps that order.
     call(
         &ws,
-        "timeline_view.remove_lane",
-        json!({"book": book, "view": "view-a", "lane": lane}),
-    );
-    call(
-        &ws,
-        "timeline_view.remove_lane",
-        json!({"book": book, "view": "view-b", "lane": lane}),
+        "entry.move",
+        json!({"book": book, "id": lane, "parent": null}),
     );
     let snap_removed = Book::load(&ws, &book).unwrap();
     assert!(!snap_removed.v3().unwrap().is_lane(&lane));
@@ -393,8 +389,8 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
 
     call(
         &ws,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "view-b", "lane": lane}),
+        "entry.move",
+        json!({"book": book, "id": lane, "parent": lane_home}),
     );
     let snap_readded = Book::load(&ws, &book).unwrap();
     let rows_readded = both_blocks(
@@ -411,20 +407,30 @@ fn lane_page_orders_members_by_the_scale_and_keeps_residents_in_manual_order() {
     ws.shutdown().unwrap();
 }
 
-/// A folder that is only a level does not go into a view; one with both
-/// switches does, and dragging inside it in the left column or on its page
-/// changes its manual order (counting a trashed sibling stored first), writes
-/// nothing on the scale, and a stale drop still conflicts (DV, 2026-11-16).
+/// A folder that is only a level is a lane all the same, with nothing hung on
+/// it (2026-12-04 作者定：视图绑一个层级), and dragging inside it in the left
+/// column or on its page changes its manual order (counting a trashed sibling
+/// stored first), writes nothing on the scale, and a stale drop still
+/// conflicts (DV, 2026-11-16).
 #[test]
 fn a_folder_in_a_view_reorders_by_hand_and_writes_nothing_on_the_scale() {
     let (_dir, ws, book) = seed();
     let initial = Book::load(&ws, &book).unwrap();
     let manuscript = root_by_template(&initial, "tpl-manuscript");
 
-    let folder = create_entry(
+    // The view binds `home`, so `folder`, living in it, is its lane.
+    let home = create_entry(
         &ws,
         &book,
         Some(&manuscript),
+        "tpl-group",
+        "Folder Home",
+        Some(true),
+    );
+    let folder = create_entry(
+        &ws,
+        &book,
+        Some(&home),
         "tpl-group",
         "Chapter Folder",
         Some(true),
@@ -448,25 +454,26 @@ fn a_folder_in_a_view_reorders_by_hand_and_writes_nothing_on_the_scale() {
     call(
         &ws,
         "timeline_view.put",
-        json!({"book": book, "view": {"id": "folder-view", "name": "Folder View"}}),
+        json!({"book": book, "view": {"id": "folder-view", "name": "Folder View", "level": home}}),
     );
-    match ws.call(
-        &Actor::User,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "folder-view", "lane": folder}),
-    ) {
-        Err(WsError::Violation(v)) => assert_eq!(v.invariant, "V3-TIMELINE-LANE-ENABLED"),
-        other => panic!("a folder that is only a level is no lane: {other:?}"),
-    }
+    // With 「收别处的条目」 still off it is a lane with nothing hung on it
+    // (2026-12-04 作者定：视图绑一个层级), and nothing can be hung on it.
+    assert!(
+        Book::load(&ws, &book).unwrap().v3().unwrap().is_lane(&folder),
+        "a folder that is only a level is a lane all the same"
+    );
+    assert!(matches!(
+        ws.call(
+            &Actor::User,
+            "membership.add",
+            json!({"book": book, "host": folder, "member": ch_1}),
+        ),
+        Err(WsError::Violation(_))
+    ));
     call(
         &ws,
         "entry.update",
         json!({"book": book, "id": folder, "overrides": {"accept": true}}),
-    );
-    call(
-        &ws,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "folder-view", "lane": folder}),
     );
     let placements = |ws: &Workspace| {
         call(ws, "timeline_view.list", json!({"book": book}))
@@ -523,15 +530,17 @@ fn a_folder_in_a_view_reorders_by_hand_and_writes_nothing_on_the_scale() {
         "expected a conflict when the folder changed concurrently, got {err:?}"
     );
 
-    // Taking the folder out of the view changes no order.
+    // Moving the folder out of the level the view binds takes it out of the
+    // view (2026-12-04 作者定：视图绑一个层级) and changes no order.
     let before_out = Book::load(&ws, &book).unwrap().v3().unwrap().levels[&folder]
         .children
         .clone();
     call(
         &ws,
-        "timeline_view.remove_lane",
-        json!({"book": book, "view": "folder-view", "lane": folder}),
+        "entry.move",
+        json!({"book": book, "id": folder, "parent": manuscript}),
     );
+    assert!(!Book::load(&ws, &book).unwrap().v3().unwrap().is_lane(&folder));
     let s3 = Book::load(&ws, &book).unwrap();
     assert_eq!(s3.v3().unwrap().levels[&folder].children, before_out);
     ws.shutdown().unwrap();
@@ -634,8 +643,9 @@ fn lane_level_display_hides_sort_controls_and_keeps_reorder_enabled(cx: &mut Tes
     assert!(!display.read_with(vcx, |d, _| d.is_lane()));
     assert!(!display.read_with(vcx, |d, _| d.can_reorder()));
 
-    // Adding `folder` to a live view keeps the sort switcher visible on
-    // `DisplaySurface::Page` ("下面的条目") and keeps `Name` sort active
+    // A live view binding the level `folder` lives in makes it a lane
+    // (2026-12-04 作者定：视图绑一个层级). That keeps the sort switcher visible
+    // on `DisplaySurface::Page` ("下面的条目") and keeps `Name` sort active
     // (`can_reorder() == false`), because only `Members` ("挂在这里的条目")
     // is governed by the view's scale (`DV 交回`, `T9.1`).
     call(
@@ -645,8 +655,8 @@ fn lane_level_display_hides_sort_controls_and_keeps_reorder_enabled(cx: &mut Tes
     );
     call(
         &lib,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": "ui-view", "lane": folder}),
+        "timeline_view.set_level",
+        json!({"book": book, "view": "ui-view", "level": manuscript}),
     );
     let snap_in_view = Rc::new(Book::load(&lib, &book).unwrap());
     display.update(vcx, |d, cx| d.refresh(snap_in_view, cx));
@@ -654,11 +664,12 @@ fn lane_level_display_hides_sort_controls_and_keeps_reorder_enabled(cx: &mut Tes
     assert!(display.read_with(vcx, |d, _| d.is_lane()));
     assert!(!display.read_with(vcx, |d, _| d.can_reorder()));
 
-    // Remove `folder` from its last view: sort switcher returns cleanly.
+    // Binding the view to another level takes `folder` out of its last view:
+    // the sort switcher returns cleanly.
     call(
         &lib,
-        "timeline_view.remove_lane",
-        json!({"book": book, "view": "ui-view", "lane": folder}),
+        "timeline_view.set_level",
+        json!({"book": book, "view": "ui-view", "level": root_by_template(&initial, "tpl-storylines")}),
     );
     let snap_out = Rc::new(Book::load(&lib, &book).unwrap());
     display.update(vcx, |d, cx| d.refresh(snap_out, cx));

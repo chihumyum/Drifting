@@ -647,6 +647,9 @@ impl Rewriter<'_> {
             [root, _] if root == "memory" => {
                 matches!(key, "target" | "target_block" | "supersedes")
             }
+            // The level a view binds follows its entry (2026-12-04 作者定：
+            // 视图绑一个层级).
+            [root, _] if root == "timeline_views" => key == "level",
             [root, _, field, _] if root == "timeline_views" && field == "pins" => key == "entry",
             [root, _, field] if root == "entries" && field == "overrides" => key == "home",
             [root, _, media_mod, _] if root == "entries" && media_mod.starts_with("media:") => {

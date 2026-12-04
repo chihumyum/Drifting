@@ -79,10 +79,22 @@ fn removing_visible_membership_preserves_position_and_span_under_a_trashed_lane(
         "tpl-storyline",
         "Synthetic visible A",
     );
+    // The view binds a level of its own, holding the hidden lane B alone:
+    // binding the seed's 「故事线」 would make the visible host A a lane in
+    // this view as well, and would place every chapter already hung on the
+    // seed's storylines (2026-12-04 作者定：视图绑一个层级,
+    // `VIEW-LANE-MEMBERS-PLACED`).
+    let lane_home = entry(
+        &ws,
+        &book,
+        &manuscript,
+        "tpl-group",
+        "Synthetic lanes home",
+    );
     let b = entry(
         &ws,
         &book,
-        &storylines,
+        &lane_home,
         "tpl-storyline",
         "Synthetic hidden B",
     );
@@ -102,7 +114,7 @@ fn removing_visible_membership_preserves_position_and_span_under_a_trashed_lane(
     call(
         &ws,
         "timeline_view.put",
-        json!({"book":book,"view":{"id":view,"name":"Synthetic retained timeline","lanes":[{"entry":b}]}}),
+        json!({"book":book,"view":{"id":view,"name":"Synthetic retained timeline","level":lane_home}}),
     );
     call(
         &ws,

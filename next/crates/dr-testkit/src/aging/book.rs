@@ -688,6 +688,7 @@ impl World {
                 let pin = TimelinePin {
                     id: TimePinId::parse(&self.new_id("pin", ts)).expect("valid id"),
                     at: self.rng.unit() * 1_000.0,
+                    span: None,
                     label: self.sentence(6),
                     color: None,
                     entry: None,

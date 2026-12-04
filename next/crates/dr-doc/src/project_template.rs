@@ -19,7 +19,7 @@ use dr_model::project_template::{
     TemplateLevelSettings, TemplateMediaArrangement, TemplateMembership, TemplateModuleConfig,
     TemplateModuleKind, TemplateModuleSpec, TemplateParagraph, TemplateProject,
     TemplateProjectBook, TemplateRelationType, TemplateRun, TemplateTab, TemplateTabMount,
-    TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewLane, TemplateViewPin,
+    TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewPin,
     TemplateViewPlacement, parse_project_template_json, rewrite_entity_ref_value,
     to_canonical_json, validate_project_template_value,
 };
@@ -28,9 +28,9 @@ use dr_model::shared::KvEntry;
 use dr_model::v3::{
     EntityLinkV3, Entry, EntryTemplate, FieldType, FieldValue, LevelSettingsOverride, LinkedText,
     MediaArrangement, Membership, ModuleKind, ProjectBook, ProjectDefinition, ProjectTab,
-    ProjectTemplate, ProjectTemplateRef, RelationDirection, TabMount, TimelineLane, TimelinePin,
-    TimelinePlacement, TimelineView, check_timeline_placement_in_lane, effective_timeline_lanes,
-    effective_timeline_placements, is_entry_live, sort_timeline_pins,
+    ProjectTemplate, ProjectTemplateRef, RelationDirection, TabMount, TimelinePin, TimelinePlacement,
+    TimelineView, check_timeline_placement_in_lane, effective_timeline_placements, is_entry_live,
+    sort_timeline_pins, view_level,
 };
 use dr_model::{DocId, Origin, Timestamp};
 use loro::{
@@ -1351,26 +1351,22 @@ where
         });
     }
 
-    // 6. Extract `views` (`lanes`, `placements`, `pins`).
+    // 6. Extract `views` (`level`, `placements`, `pins`). A view keeps the
+    // level it binds when that level is carried and still a level; its
+    // lanes are what lives there (2026-12-04).
     let mut extracted_views = Vec::with_capacity(live_views.len());
     for v in &live_views {
         let sym_ref = view_refs[&v.id].clone();
-        let eff_lanes = effective_timeline_lanes(&v.lanes, &included_entries_map, &live_templates);
-        let lanes: Vec<TemplateViewLane> = eff_lanes
-            .iter()
-            .filter_map(|l| {
-                entry_refs.get(&l.entry).map(|esym| TemplateViewLane {
-                    entry: esym.clone(),
-                    act_track: l.act_track,
-                })
-            })
-            .collect();
+        let level = view_level(v, &included_entries_map)
+            .filter(|l| entry_refs.contains_key(*l))
+            .cloned();
+        let level_sym = level.as_ref().map(|l| entry_refs[l].clone());
 
         let filtered_view_for_check = TimelineView {
             id: v.id.clone(),
             name: v.name.clone(),
             pos: v.pos.clone(),
-            lanes: eff_lanes,
+            level,
             placements: Vec::new(),
             pins: Vec::new(),
             deleted_at: None,
@@ -1420,6 +1416,7 @@ where
                 };
                 pins.push(TemplateViewPin {
                     at: pin.at,
+                    span: pin.length(),
                     label: pin.label,
                     color: pin.color,
                     entry: entry_sym,
@@ -1430,7 +1427,7 @@ where
         extracted_views.push(TemplateView {
             sym_ref,
             name: v.name.clone(),
-            lanes,
+            level: level_sym,
             placements,
             pins,
         });
@@ -1950,19 +1947,20 @@ pub fn from_seed_template(
 
     let mut views = Vec::with_capacity(live_views.len());
     for v in live_views {
-        let mut lanes = Vec::with_capacity(v.lanes.len());
-        for lane in &v.lanes {
-            let sym = entry_refs.get(&lane.entry).ok_or_else(|| {
-                ProjectTemplateError::Invalid(format!(
-                    "view {} lane {} missing from seed entries",
-                    v.id, lane.entry
-                ))
-            })?;
-            lanes.push(TemplateViewLane {
-                entry: sym.clone(),
-                act_track: lane.act_track,
-            });
-        }
+        let level = match &v.level {
+            None => None,
+            Some(level) => Some(
+                entry_refs
+                    .get(level)
+                    .ok_or_else(|| {
+                        ProjectTemplateError::Invalid(format!(
+                            "view {} level {level} missing from seed entries",
+                            v.id
+                        ))
+                    })?
+                    .clone(),
+            ),
+        };
         let mut placements = Vec::with_capacity(v.placements.len());
         for p in &v.placements {
             let sym = entry_refs.get(&p.entry).ok_or_else(|| {
@@ -1995,6 +1993,7 @@ pub fn from_seed_template(
             };
             pins.push(TemplateViewPin {
                 at: pin.at,
+                span: pin.length(),
                 label: pin.label.clone(),
                 color: pin.color.clone(),
                 entry,
@@ -2003,7 +2002,7 @@ pub fn from_seed_template(
         views.push(TemplateView {
             sym_ref: view_refs[&v.id].clone(),
             name: v.name.clone(),
-            lanes,
+            level,
             placements,
             pins,
         });
@@ -2310,18 +2309,6 @@ pub fn materialize_project_template(
         if v_idx > 0 {
             v_pos = v_pos.after();
         }
-        let mut l_pos = PosKey::first();
-        let mut lanes = Vec::with_capacity(v.lanes.len());
-        for (l_idx, l) in v.lanes.iter().enumerate() {
-            if l_idx > 0 {
-                l_pos = l_pos.after();
-            }
-            lanes.push(TimelineLane {
-                entry: entry_map[&l.entry].clone(),
-                pos: Some(l_pos.clone()),
-                act_track: l.act_track,
-            });
-        }
         let placements = v
             .placements
             .iter()
@@ -2337,6 +2324,7 @@ pub fn materialize_project_template(
             .map(|pin| TimelinePin {
                 id: TimePinId::new_v7(),
                 at: pin.at,
+                span: pin.span,
                 label: pin.label.trim().to_owned(),
                 color: pin.color.clone(),
                 entry: pin.entry.as_ref().map(|sym| entry_map[sym].clone()),
@@ -2346,7 +2334,7 @@ pub fn materialize_project_template(
             id: view_map[&v.sym_ref].clone(),
             name: v.name.trim().to_owned(),
             pos: Some(v_pos.clone()),
-            lanes,
+            level: v.level.as_ref().map(|sym| entry_map[sym].clone()),
             placements,
             pins,
             deleted_at: None,
@@ -2451,11 +2439,9 @@ pub fn apply_materialized_project_template(
     }
     for view in &mat.views {
         let w = txn.timeline_view(&view.id)?;
-        w.name(&view.name)?.pos(view.pos.as_ref())?;
-        for lane in &view.lanes {
-            w.put_lane(&lane.entry, lane.pos.as_ref())?
-                .set_lane_act_track(&lane.entry, lane.act_track)?;
-        }
+        w.name(&view.name)?
+            .pos(view.pos.as_ref())?
+            .level(view.level.as_ref())?;
         for p in &view.placements {
             w.put_placement(&p.entry, p.at, p.span)?;
         }

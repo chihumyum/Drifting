@@ -8,7 +8,7 @@ use dr_doc::v3::novel::*;
 use dr_doc::v3::{BookTxnV3, BookViewV3};
 use dr_doc::{Anchor, DocError, Result};
 use dr_model::id::*;
-use dr_model::import_v1::{EntityRef, MaterialKind, NodeId};
+use dr_model::import_v1::{ActId, EntityRef, MaterialKind, NodeId};
 use dr_model::kind::*;
 use dr_model::pos::PosKey;
 use dr_model::v3::*;
@@ -376,34 +376,26 @@ fn roots(txn: &mut BookTxnV3<'_>) -> Result<Roots> {
     })
 }
 
-enum PlannedActTarget {
-    ReusedIdea {
-        idea_id: NodeId,
-        keep_existing_placement: bool,
-    },
-    SyntheticEntry {
-        name: String,
-        color: Option<String>,
-        shared_idea_split: bool,
-    },
-}
-
+/// One 0.1 act as a span pin of the narrative view (2026-12-04 作者定：
+/// 幕变成标尺钉): no 幕 entry and no act track.
 struct PlannedAct {
-    target: PlannedActTarget,
+    /// The pin's id: the act's own id.
+    id: ActId,
+    name: String,
+    color: Option<String>,
+    /// The idea bound to the pin, when the act had one.
+    idea: Option<NodeId>,
     /// `[min_at, max_end]` computed from live placed chapters in this act.
     interval: Option<(f64, f64)>,
 }
 
-fn plan_act_track(source: &BookView<'_>) -> Option<Vec<PlannedAct>> {
+/// The acts of `source` as span pins, in source order.
+fn plan_acts(source: &BookView<'_>) -> Vec<PlannedAct> {
     let acts = source.acts();
     if acts.is_empty() {
-        return None;
+        return Vec::new();
     }
-    let live_drifts: BTreeMap<NodeId, _> = source
-        .drifts()
-        .into_iter()
-        .map(|n| (n.id.clone(), n))
-        .collect();
+    let live_drifts: BTreeSet<NodeId> = source.drifts().into_iter().map(|n| n.id).collect();
     let mut intervals: Vec<Option<(f64, f64)>> = vec![None; acts.len()];
     for ch in source.chapters() {
         let Some(idx) = acts.iter().rposition(|a| {
@@ -422,86 +414,16 @@ fn plan_act_track(source: &BookView<'_>) -> Option<Vec<PlannedAct>> {
             });
         }
     }
-    let mut used_ideas = BTreeSet::new();
-    let mut planned = Vec::with_capacity(acts.len());
-    for (act, interval) in acts.into_iter().zip(intervals) {
-        let target = if let Some(drift_id) = &act.drift
-            && let Some(idea) = live_drifts.get(drift_id)
-        {
-            if used_ideas.insert(drift_id.clone()) {
-                PlannedActTarget::ReusedIdea {
-                    idea_id: drift_id.clone(),
-                    keep_existing_placement: idea.narrative_order.is_some(),
-                }
-            } else {
-                PlannedActTarget::SyntheticEntry {
-                    name: act.name,
-                    color: act.color,
-                    shared_idea_split: true,
-                }
-            }
-        } else {
-            PlannedActTarget::SyntheticEntry {
-                name: act.name,
-                color: act.color,
-                shared_idea_split: false,
-            }
-        };
-        planned.push(PlannedAct { target, interval });
-    }
-    Some(planned)
-}
-
-/// Book-level import report notes produced by the act-track mapping (#22).
-pub fn act_import_notes(source: &BookView<'_>) -> BTreeMap<&'static str, usize> {
-    let mut out = BTreeMap::new();
-    let Some(planned) = plan_act_track(source) else {
-        return out;
-    };
-    let mut shared_split = 0usize;
-    let mut kept_placement = 0usize;
-    for act in planned {
-        match act.target {
-            PlannedActTarget::SyntheticEntry {
-                shared_idea_split: true,
-                ..
-            } => shared_split += 1,
-            PlannedActTarget::ReusedIdea {
-                keep_existing_placement: true,
-                ..
-            } => kept_placement += 1,
-            _ => {}
-        }
-    }
-    if shared_split > 0 {
-        out.insert("act-binding-shared-idea-split", shared_split);
-    }
-    if kept_placement > 0 {
-        out.insert("act-binding-kept-existing-placement", kept_placement);
-    }
-    out
-}
-
-fn apply_act_color_if_supported(
-    w: &dr_doc::v3::write::EntryWriterV3,
-    template: Option<&EntryTemplate>,
-    color: Option<&str>,
-) -> Result<()> {
-    let Some(color) = color.filter(|s| !s.is_empty()) else {
-        return Ok(());
-    };
-    let Some(tpl) = template else {
-        return Ok(());
-    };
-    for module in &tpl.modules {
-        if module.kind == ModuleKind::Fields
-            && let Some(field) = module.config.color_field.as_deref()
-        {
-            w.set_field(&module.id, field, Some(&FieldValue::Text(color.into())))?;
-            break;
-        }
-    }
-    Ok(())
+    acts.into_iter()
+        .zip(intervals)
+        .map(|(act, interval)| PlannedAct {
+            id: act.id,
+            name: act.name,
+            color: act.color,
+            idea: act.drift.filter(|d| live_drifts.contains(d)),
+            interval,
+        })
+        .collect()
 }
 
 /// The prose lines the projected comments of a converted book follow
@@ -630,7 +552,7 @@ pub fn sync_catalog_with_relation_times(
         }
         txn.template(&template.id)?.set_full(&template)?;
     }
-    let planned_acts = plan_act_track(source);
+    let planned_acts = plan_acts(source);
 
     let categories = source.categories();
     let nodes = source.nodes();
@@ -651,22 +573,6 @@ pub fn sync_catalog_with_relation_times(
                     && e.title == "未归属"
                     && !storylines.iter().any(|s| s.id.as_str() == e.id.as_str())
                     && !categories.iter().any(|c| c.id.as_str() == e.id.as_str())
-                    && ![
-                        &roots.manuscript,
-                        &roots.ideas,
-                        &roots.elements,
-                        &roots.storylines,
-                    ]
-                    .contains(&&e.id)
-            })
-            .map_or_else(EntryId::new_v7, |e| e.id.clone())
-    });
-    let act_track_id = planned_acts.as_ref().map(|_| {
-        existing
-            .iter()
-            .find(|e| {
-                e.parent.is_none()
-                    && e.template.as_ref() == Some(&tid(TPL_ACT_TRACK))
                     && ![
                         &roots.manuscript,
                         &roots.ideas,
@@ -703,22 +609,6 @@ pub fn sync_catalog_with_relation_times(
             })
             .map_or_else(EntryId::new_v7, |e| e.id.clone())
     });
-    let existing_acts: Vec<EntryId> = act_track_id
-        .as_ref()
-        .map(|track_id| {
-            existing
-                .iter()
-                .filter(|e| e.parent.as_ref() == Some(track_id))
-                .map(|e| e.id.clone())
-                .collect()
-        })
-        .unwrap_or_default();
-    let act_tpl = txn
-        .view()
-        .template(&tid(TPL_ACT_TRACK))
-        .and_then(|t| t.settings.default_template.flatten())
-        .unwrap_or_else(|| tid(TPL_IDEA));
-    let act_tpl_def = txn.view().template(&act_tpl);
     let mut entries = Entries {
         txn,
         wanted: BTreeSet::new(),
@@ -728,45 +618,6 @@ pub fn sync_catalog_with_relation_times(
     entries.put(&roots.ideas, None, "构想", &tid(TPL_IDEAS))?;
     entries.put(&roots.elements, None, "要素", &tid(TPL_ELEMENTS))?;
     entries.put(&roots.storylines, None, "故事线", &tid(TPL_STORYLINES))?;
-    struct ResolvedActEntry {
-        entry_id: EntryId,
-        interval: Option<(f64, f64)>,
-        keep_existing_placement: bool,
-    }
-    let mut resolved_act_entries: Vec<ResolvedActEntry> = Vec::new();
-    if let (Some(track_id), Some(planned)) = (&act_track_id, &planned_acts) {
-        entries.put(track_id, None, "幕", &tid(TPL_ACT_TRACK))?;
-        let mut synth_idx = 0usize;
-        for act in planned {
-            match &act.target {
-                PlannedActTarget::ReusedIdea {
-                    idea_id,
-                    keep_existing_placement,
-                } => {
-                    resolved_act_entries.push(ResolvedActEntry {
-                        entry_id: eid(idea_id.as_str()),
-                        interval: act.interval,
-                        keep_existing_placement: *keep_existing_placement,
-                    });
-                }
-                PlannedActTarget::SyntheticEntry { name, color, .. } => {
-                    let act_id = existing_acts
-                        .get(synth_idx)
-                        .cloned()
-                        .unwrap_or_else(EntryId::new_v7);
-                    synth_idx += 1;
-                    let w = entries.put(&act_id, Some(track_id), name, &act_tpl)?;
-                    apply_act_color_if_supported(&w, act_tpl_def.as_ref(), color.as_deref())?;
-                    resolved_act_entries.push(ResolvedActEntry {
-                        entry_id: act_id,
-                        interval: act.interval,
-                        keep_existing_placement: false,
-                    });
-                }
-            }
-        }
-    }
-
     // Merge act boundaries and root chapters in reading order. Chapters
     // before the first act remain before that act on the manuscript tree.
     let mut manuscript: Vec<(Option<f64>, bool, String)> = acts
@@ -1039,9 +890,6 @@ pub fn sync_catalog_with_relation_times(
         .into_iter()
         .find(|v| v.id == roots.narrative_view)
     {
-        for lane in old.lanes {
-            view.remove_lane(&lane.entry)?;
-        }
         for p in old.placements {
             view.remove_placement(&p.entry)?;
         }
@@ -1049,21 +897,9 @@ pub fn sync_catalog_with_relation_times(
             view.remove_pin(&pin.id)?;
         }
     }
-    let act_offset = usize::from(act_track_id.is_some());
-    let positions =
-        crate::build::positions(act_offset + storylines.len() + usize::from(needs_unaffiliated));
-    if let Some(track_id) = &act_track_id {
-        view.put_lane(track_id, Some(&positions[0]))?
-            .set_lane_act_track(track_id, Some(true))?;
-    }
-    for (i, s) in storylines.iter().enumerate() {
-        if s.deleted_at.is_none() {
-            view.put_lane(&eid(s.id.as_str()), Some(&positions[act_offset + i]))?;
-        }
-    }
-    if needs_unaffiliated {
-        view.put_lane(unaffiliated.as_ref().unwrap(), positions.last())?;
-    }
+    // The view binds 故事线: its lanes are the storylines living there, in
+    // the left column's order (2026-12-04 作者定：视图绑一个层级).
+    view.level(Some(&roots.storylines))?;
     for n in &nodes {
         let id = eid(n.id.as_str());
         // A chapter or idea in Recently Deleted keeps its storylines, as in
@@ -1120,20 +956,11 @@ pub fn sync_catalog_with_relation_times(
             }
         }
     }
-    if let Some(track_id) = &act_track_id {
-        for act_entry in &resolved_act_entries {
-            txn.put_membership(track_id, &act_entry.entry_id, None, None)?;
-            if !act_entry.keep_existing_placement
-                && let Some((min_at, max_end)) = act_entry.interval
-            {
-                view.put_placement(&act_entry.entry_id, min_at, Some(max_end - min_at))?;
-            }
-        }
-    }
     for pin in source.time_pins() {
         view.put_pin(&TimelinePin {
             id: pin.id,
             at: pin.narrative_order,
+            span: None,
             label: pin.label,
             color: None,
             entry: pin.drift.as_ref().map(|d| eid(d.as_str())),
@@ -1141,12 +968,9 @@ pub fn sync_catalog_with_relation_times(
     }
     // Every live member of every effective lane in the view gets a finite
     // placement (`VIEW-LANE-MEMBERS-PLACED`), ordered deterministically by
-    // 0.1 act order and then 0.1 node order.
+    // 0.1 node order.
     {
         let mut live_lanes = BTreeSet::new();
-        if let Some(track_id) = &act_track_id {
-            live_lanes.insert(track_id.clone());
-        }
         for s in &storylines {
             if s.deleted_at.is_none() {
                 live_lanes.insert(eid(s.id.as_str()));
@@ -1168,14 +992,6 @@ pub fn sync_catalog_with_relation_times(
             .collect();
         let mut next_at = dr_model::v3::timeline_scale_end(&existing_placements);
         let w = txn.timeline_view(&roots.narrative_view)?;
-        if act_track_id.is_some() {
-            for act_entry in &resolved_act_entries {
-                if placed.insert(act_entry.entry_id.clone()) {
-                    w.put_placement(&act_entry.entry_id, next_at, None)?;
-                    next_at += dr_model::v3::PLACEMENT_STEP;
-                }
-            }
-        }
         for n in &nodes {
             if n.is_trashed() {
                 continue;
@@ -1190,6 +1006,28 @@ pub fn sync_catalog_with_relation_times(
                 w.put_placement(&id, next_at, None)?;
                 next_at += dr_model::v3::PLACEMENT_STEP;
             }
+        }
+        // Every act is a span pin from the first to the last of the
+        // chapters in it (2026-12-04 作者定：幕变成标尺钉); an act with no
+        // placed chapter has no stretch of its own, so it is one point at
+        // the end of the scale, where the chapters without a place go.
+        for act in &planned_acts {
+            let (at, span) = match act.interval {
+                Some((min_at, max_end)) => (min_at, Some(max_end - min_at)),
+                None => {
+                    let at = next_at;
+                    next_at += dr_model::v3::PLACEMENT_STEP;
+                    (at, None)
+                }
+            };
+            w.put_pin(&TimelinePin {
+                id: TimePinId::parse(act.id.as_str()).map_err(|e| invalid(e.to_string()))?,
+                at,
+                span,
+                label: act.name.clone(),
+                color: act.color.clone(),
+                entry: act.idea.as_ref().map(|d| eid(d.as_str())),
+            })?;
         }
     }
     copy_rest(txn, source, choices, lines, relation_times)?;
@@ -1841,8 +1679,8 @@ pub fn validate(view: &BookViewV3<'_>) -> std::result::Result<(), String> {
         ))?;
     }
     for timeline in view.timeline_views_raw() {
-        for lane in &timeline.lanes {
-            check(check_timeline_lane(&lane.entry, &entries, &templates))?;
+        if let Some(level) = &timeline.level {
+            check(check_view_level(level, &entries))?;
         }
         for placement in &timeline.placements {
             check(check_timeline_placement_in_lane(

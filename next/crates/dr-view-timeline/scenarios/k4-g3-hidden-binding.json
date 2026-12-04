@@ -1,5 +1,5 @@
 {
-  "about": "K4 G3 局部命令与公共树拖动：隐藏绑定保留，视图改名、泳道增删排序，显示版本拒写、失败草稿显式重试，树拖入只添归属与摆放。副屏隔离主流程，不做截图或性能验收。",
+  "about": "K4 G3 局部命令与公共树拖动：隐藏绑定保留，视图改名、泳道排序与进出绑着的层级（2026-12-04 作者定：视图绑一个层级），显示版本拒写、失败草稿显式重试，树拖入只添归属与摆放。副屏隔离主流程，不做截图或性能验收。",
   "steps": [
     {
       "seed": "lite"
@@ -93,7 +93,7 @@
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "id": "${views.0.lanes.0.entry}"
+        "id": "${views.0.lanes.0}"
       },
       "save": "first"
     },
@@ -101,7 +101,7 @@
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "id": "${views.0.lanes.1.entry}"
+        "id": "${views.0.lanes.1}"
       },
       "save": "second"
     },
@@ -111,6 +111,21 @@
         "book": "${books.0.id}"
       },
       "save": "memberships"
+    },
+    {
+      "call": "project.get",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "project"
+    },
+    {
+      "call": "tab.select",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${project.tabs.1.id}"
+      },
+      "note": "左栏在项目没记住 Tab 时停在「全部」（它什么都不挂），所以先点名要书稿那一个：种子书的 Tab 依次是「全部」、书稿、构想、要素、故事线、文本素材。"
     },
     {
       "launch": {
@@ -217,14 +232,15 @@
       "params": {
         "label": "Move down",
         "role": "MenuItem"
-      }
+      },
+      "note": "下移改的是绑着那一层自己的顺序，泳道的先后照左栏（2026-12-04 作者定：视图绑一个层级）。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views/0/lanes/0/entry": "${second.id}"
+          "/v3/timeline_views/0/lanes/0": "${second.id}"
         }
       }
     },
@@ -236,37 +252,20 @@
       }
     },
     {
-      "app": "ui.hover",
-      "params": {
-        "label": "${second.title}",
-        "role": "Group",
-        "within": {
-          "label": "Lane names",
-          "role": "Group"
-        }
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "Remove from view",
-        "role": "MenuItem",
-        "timeout_ms": 6000
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "Remove from view",
-        "role": "MenuItem"
-      }
+      "call": "entry.move",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${second.id}",
+        "parent": null
+      },
+      "note": "界面上没有「移出视图」了：泳道就是住在视图绑着那一层里的条目，所以把它搬出那一层就是拿出去（2026-12-04 作者定：视图绑一个层级）。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views/0/lanes/0/entry": "${first.id}"
+          "/v3/timeline_views/0/lanes/0": "${first.id}"
         }
       }
     },
@@ -297,43 +296,31 @@
       "note": "内核 v5：从最后一个视图拿出泳道时，将该泳道在视图中的先后写回挂名 pos。"
     },
     {
-      "app": "ui.press",
-      "params": {
-        "label": "Add lane",
-        "role": "Button"
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "New lane",
-        "role": "MenuItem"
+      "call": "entry.move",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${second.id}",
+        "parent": "${first.parent}",
+        "index": 1
       },
-      "save": "lane_menu"
-    },
-    {
-      "app": "input.scroll",
-      "params": {
-        "x": "${lane_menu.nodes.0.center.0}",
-        "y": "${lane_menu.nodes.0.center.1}",
-        "dy": 380
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "${second.title}",
-        "role": "MenuItem"
-      }
+      "note": "搬回那一层：它又是一条泳道，挂在它上面的条目逐值保持先后。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views/0/lanes/1/entry": "${second.id}"
+          "/v3/timeline_views/0/lanes/1": "${second.id}"
         }
       }
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
     },
     {
       "app": "ui.press",
@@ -379,6 +366,14 @@
         "/0/name": "Synthetic local view",
         "/0/pins/[id=synthetic-hidden-binding]/entry": null
       }
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
     },
     {
       "app": "ui.press",

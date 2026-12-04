@@ -179,7 +179,8 @@ fn pending_is_prewrite_then_explicit_choices_import_into_a_new_preferred_v3_libr
     assert_eq!(bad_before, source_files(&bad.root));
 
     // 2. Clean 0.1 library with act drift binding now imports directly into a
-    //    new preferred v3 library with default MappingChoices and creates "幕".
+    //    new preferred v3 library with default MappingChoices; every act is one
+    //    标尺钉 of the view (2026-12-04 作者定：幕变成标尺钉), with no 幕 entry.
     let old = common::build_v3(true);
     let before = source_files(&old.root);
     configure(cx, &old.root);
@@ -196,13 +197,24 @@ fn pending_is_prewrite_then_explicit_choices_import_into_a_new_preferred_v3_libr
     assert_eq!(current.library().paths().root, target);
     let snapshot = dr_shell::book::Book::load(&current, common::BOOK).unwrap();
     let v3_doc = snapshot.v3().expect("canonical v3 book");
-    let act_track = v3_doc
-        .entries
-        .iter()
-        .find(|e| e.parent.is_none() && e.template.as_deref() == Some("tpl-act-track"))
-        .expect("imported act track");
-    assert_eq!(act_track.title, "幕");
-    assert_eq!(v3_doc.timeline_views[0].lanes[0].act_track, Some(true));
+    assert!(
+        v3_doc
+            .entries
+            .iter()
+            .all(|e| e.template.as_deref() != Some("tpl-act-track")),
+        "no act track is made any more"
+    );
+    assert!(
+        !v3_doc.timeline_views[0].pins.is_empty(),
+        "the acts are the view's 标尺钉"
+    );
+    assert!(
+        v3_doc.timeline_views[0]
+            .pins
+            .iter()
+            .any(|p| p.entry.is_some()),
+        "the act's idea is bound to its pin"
+    );
     assert!(current.library().stale_index_docs().unwrap().is_empty());
     let open_comments = current
         .call(
@@ -1081,7 +1093,10 @@ fn the_done_dialog_says_how_much_differs_from_0_1_and_lists_it_by_book(cx: &mut 
         total += differing;
     }
     assert_eq!(done.differences(), total);
-    assert_eq!(total, 24, "{:#?}", done.books);
+    // 2026-12-04 作者定：幕变成标尺钉 — one difference fewer: the two lossy
+    // notes about an act's idea (shared by several acts, or already placed)
+    // cannot happen any more, a pin binds an entry without moving it.
+    assert_eq!(total, 23, "{:#?}", done.books);
 
     for (lang, line) in [
         (dr_i18n::Locale::ZhCn, "有 24 处和旧版不完全一样"),

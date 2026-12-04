@@ -248,26 +248,30 @@ impl BookStructureV3 {
         &self.memberships
     }
 
-    /// Whether `entry` is an effective swimlane in at least one live view.
+    /// Whether `entry` is a lane in at least one live view.
     pub fn is_in_any_view(&self, entry: &EntryId) -> bool {
         self.lane_reference_view(entry).is_some()
     }
 
+    /// The lanes of `view`, in order (`V3-TIMELINE-LANES-FROM-LEVEL`): the
+    /// live entries living directly in the level it binds, in that level's
+    /// manual order.
+    pub fn view_lanes(&self, view: &TimelineView) -> Vec<&Entry> {
+        match view_level(view, &self.entries) {
+            Some(level) => self.children_of(Some(level)),
+            None => Vec::new(),
+        }
+    }
+
     /// Reference [`TimelineView`] whose scale orders what is hung on `host`
     /// (`kernel-v5.md` §4 「视图：刻度」): the first live view in `(pos, id)`
-    /// order whose effective lanes contain `host`. Returns `None` when `host`
-    /// is not in any live view (an entry that does not take entries from
-    /// elsewhere never is: it is no lane).
+    /// order that has `host` as a lane. Returns `None` when `host` is not a
+    /// lane of any live view.
     pub fn lane_reference_view(&self, host: &EntryId) -> Option<&TimelineView> {
-        let in_view = |tv: &TimelineView| {
-            effective_timeline_lanes(&tv.lanes, &self.entries, &self.templates)
-                .iter()
-                .any(|l| &l.entry == host)
-        };
         self.ordered_views
             .iter()
             .map(|id| &self.timeline_views[id])
-            .find(|tv| in_view(tv))
+            .find(|tv| is_view_lane(tv, host, &self.entries))
     }
 
     /// Valid live members of `host` ordered along `view`'s scale
@@ -393,8 +397,7 @@ impl BookStructureV3 {
     }
 
     fn view_sequence<'a>(&'a self, view: &TimelineView, in_book_only: bool) -> Vec<FlatEntry<'a>> {
-        let mut lanes = effective_timeline_lanes(&view.lanes, &self.entries, &self.templates);
-        lanes.sort_by_key(|l| !l.is_act_track());
+        let lanes: Vec<EntryId> = self.view_lanes(view).into_iter().map(|e| e.id.clone()).collect();
         let placement_at: HashMap<&EntryId, f64> = view
             .placements
             .iter()
@@ -404,7 +407,7 @@ impl BookStructureV3 {
         let mut min_lane_idx: HashMap<EntryId, usize> = HashMap::new();
         let mut unique: Vec<EntryId> = Vec::new();
         for (lane_idx, lane) in lanes.iter().enumerate() {
-            for member in self.members_along_view(view, &lane.entry) {
+            for member in self.members_along_view(view, lane) {
                 min_lane_idx.entry(member.id.clone()).or_insert_with(|| {
                     unique.push(member.id.clone());
                     lane_idx

@@ -15,6 +15,35 @@ fn root(e: &Env, b: &str, t: &str) -> Value {
         .unwrap()["id"]
         .clone()
 }
+/// A writing project without its own view, so only the views a test puts
+/// have lanes (its view binds 故事线, where the storylines here live).
+fn book(e: &Env, name: &str) -> String {
+    let b = item(e.out("project.create", json!({"name":name})));
+    let view = item(e.out("timeline_view.list", json!({"book":b}))[0].clone());
+    e.call("timeline_view.delete", json!({"book":b,"id":view}));
+    b
+}
+/// 故事线, where [`create`] puts storylines: the level the tests' views bind.
+fn lines(e: &Env, b: &str) -> Value {
+    root(e, b, "tpl-storylines")
+}
+/// A new level at the top, with `lanes` storylines living in it.
+fn level_with(e: &Env, b: &str, title: &str, lanes: &[&str]) -> (String, Vec<String>) {
+    let level = item(e.out(
+        "entry.create",
+        json!({"book":b,"parent":null,"template":"tpl-storylines","title":title,"level":true}),
+    ));
+    let ids = lanes
+        .iter()
+        .map(|t| {
+            item(e.out(
+                "entry.create",
+                json!({"book":b,"parent":level,"template":"tpl-storyline","title":t}),
+            ))
+        })
+        .collect();
+    (level, ids)
+}
 fn create(e: &Env, b: &str, t: &str, title: &str) -> String {
     let parent = root(
         e,
@@ -61,13 +90,13 @@ fn imported(e: &Env, book: &str, f: impl FnOnce(&loro::LoroDoc) + Send + 'static
 #[test]
 fn removing_and_undoing_membership_preserves_peer_entry_and_timeline_fields() {
     let mut e = env();
-    let b = item(e.out("project.create", json!({"name":"Scoped membership undo"})));
+    let b = book(&e, "Scoped membership undo");
     let lane = create(&e, &b, "tpl-storyline", "Lane");
     let member = create(&e, &b, "tpl-chapter", "Member");
     let other = create(&e, &b, "tpl-chapter", "Other member");
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"scoped-view","name":"Original","lanes":[{"entry":lane}]}}),
+        json!({"book":b,"view":{"id":"scoped-view","name":"Original","level":lines(&e,&b)}}),
     );
     for (entry, at) in [(&member, 41), (&other, 2)] {
         e.call(
@@ -156,11 +185,13 @@ fn removing_and_undoing_membership_preserves_peer_entry_and_timeline_fields() {
 fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_raw_backups() {
     use dr_workspace::WritePreconditions;
     let mut e = env();
-    let b = item(e.out("project.create", json!({"name":"Retained timeline data"})));
-    let other_book = item(e.out("project.create", json!({"name":"Other retained book"})));
+    let b = book(&e, "Retained timeline data");
+    let other_book = book(&e, "Other retained book");
     let other_before = e.ws().observe(&format!("book:{other_book}")).unwrap();
     let a = create(&e, &b, "tpl-storyline", "Visible A");
-    let hidden = create(&e, &b, "tpl-storyline", "Hidden B");
+    // `hidden` lives in a level of its own: a view binding it has no `a`.
+    let (hidden_level, hidden) = level_with(&e, &b, "Hidden level", &["Hidden B"]);
+    let hidden = hidden[0].clone();
     let absent = create(&e, &b, "tpl-storyline", "Absent membership");
     let entry = create(&e, &b, "tpl-chapter", "Member");
     for host in [&a, &hidden] {
@@ -169,17 +200,16 @@ fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_ra
             json!({"book":b,"host":host,"member":entry}),
         );
     }
-    for (view, lanes) in [
-        ("orphan", vec![&a]),
-        ("unrelated-hidden", vec![&hidden]),
-        ("hidden-backup", vec![&a, &hidden]),
-        ("trashed-view", vec![&a]),
-        ("unknown-position", vec![&a]),
+    for (view, level) in [
+        ("orphan", lines(&e, &b)),
+        ("unrelated-hidden", json!(hidden_level)),
+        ("trashed-view", lines(&e, &b)),
+        ("unknown-position", lines(&e, &b)),
     ] {
         e.call(
             "timeline_view.put",
             json!({"book":b,"view":{"id":view,"name":view,
-            "lanes":lanes.iter().map(|id|json!({"entry":id})).collect::<Vec<_>>(),
+            "level":level,
             "placements":[{"entry":entry,"at":41,"span":7}],
             "pins":[{"id":"bound-pin","at":9,"label":"Retain binding","entry":hidden}]}}),
         );
@@ -195,7 +225,6 @@ fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_ra
         for view in [
             "orphan",
             "unrelated-hidden",
-            "hidden-backup",
             "trashed-view",
             "unknown-position",
         ] {
@@ -251,7 +280,7 @@ fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_ra
     assert_eq!(expected, raw(&e, &b));
     e.call("entry.restore", json!({"book":b,"id":hidden}));
     let visible = e.out("timeline_view.list", json!({"book":b}));
-    for id in ["unrelated-hidden", "hidden-backup"] {
+    for id in ["unrelated-hidden"] {
         let v = visible
             .as_array()
             .unwrap()
@@ -267,10 +296,55 @@ fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_ra
     assert_eq!(other_before.value, after_other.value);
 }
 
+/// A lane in Recently Deleted still keeps the place it gives: the card hung
+/// on it and on a live lane stays stored when it is taken off the live one,
+/// and is on the deleted lane again where it was once that lane comes back
+/// (`V3-TIMELINE-PLACEMENT-IN-LANE`).
+#[test]
+fn cancellation_keeps_the_place_a_lane_in_recently_deleted_still_gives() {
+    let e = env();
+    let b = book(&e, "Hidden backup");
+    let a = create(&e, &b, "tpl-storyline", "Visible A");
+    let hidden = create(&e, &b, "tpl-storyline", "Hidden B");
+    let entry = create(&e, &b, "tpl-chapter", "Member");
+    for host in [&a, &hidden] {
+        e.call(
+            "membership.add",
+            json!({"book":b,"host":host,"member":entry}),
+        );
+    }
+    e.call(
+        "timeline_view.put",
+        json!({"book":b,"view":{"id":"hidden-backup","name":"Backup","level":lines(&e,&b),
+            "placements":[{"entry":entry,"at":41,"span":7}]}}),
+    );
+    e.call("entry.trash", json!({"book":b,"id":hidden}));
+    e.call(
+        "membership.remove",
+        json!({"book":b,"host":a,"member":entry}),
+    );
+    assert_eq!(
+        raw(&e, &b)["timeline_views"]["hidden-backup"]["placements"][&entry]["at"],
+        41.0
+    );
+    e.call("entry.restore", json!({"book":b,"id":hidden}));
+    let shown = e.out("timeline_view.list", json!({"book":b}));
+    let v = shown
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "hidden-backup")
+        .unwrap();
+    assert_eq!(v["lanes"], json!([a, hidden]));
+    assert_eq!(v["placements"][0]["entry"], json!(entry));
+    assert_eq!(v["placements"][0]["at"], 41.0);
+    assert_eq!(v["placements"][0]["span"], 7.0);
+}
+
 #[test]
 fn restoration_and_cancellation_preflight_all_paths_before_any_write() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"Preflight cancellation"})));
+    let b = book(&e, "Preflight cancellation");
     let lane = create(&e, &b, "tpl-storyline", "Lane");
     let entry = create(&e, &b, "tpl-chapter", "Member");
     e.call(
@@ -282,7 +356,7 @@ fn restoration_and_cancellation_preflight_all_paths_before_any_write() {
         json!({"book":b,"member":entry,"host":lane}),
     );
     for view in ["first", "last"] {
-        e.call("timeline_view.put",json!({"book":b,"view":{"id":view,"name":view,"lanes":[{"entry":lane}],"placements":[{"entry":entry,"at":4}]}}));
+        e.call("timeline_view.put",json!({"book":b,"view":{"id":view,"name":view,"level":lines(&e,&b),"placements":[{"entry":entry,"at":4}]}}));
     }
     let at = e.ws().observe(&format!("book:{b}")).unwrap().version;
     let raw_positions = raw(&e, &b)["timeline_views"]["last"]["placements"].clone();
@@ -317,7 +391,7 @@ fn restoration_and_cancellation_preflight_all_paths_before_any_write() {
 fn stale_cancellation_and_restore_refuse_before_validating_the_newer_member_state() {
     use dr_workspace::WritePreconditions;
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"Guarded cancellation"})));
+    let b = book(&e, "Guarded cancellation");
     let lane = create(&e, &b, "tpl-storyline", "Lane");
     let member = create(&e, &b, "tpl-chapter", "Member");
     e.call(
@@ -362,10 +436,10 @@ fn cancellation_preserves_selected_container_types_or_refuses_before_removing_an
     for in_placement in [false, true] {
         for text_container in [false, true] {
             let e = env();
-            let b = item(e.out("project.create", json!({"name":"Typed unknown containers"})));
+            let b = book(&e, "Typed unknown containers");
             let lane = create(&e, &b, "tpl-storyline", "Lane");
             let member = create(&e, &b, "tpl-chapter", "Member");
-            e.call("timeline_view.put", json!({"book":b,"view":{"id":"typed-view","name":"Typed","lanes":[{"entry":lane}]}}));
+            e.call("timeline_view.put", json!({"book":b,"view":{"id":"typed-view","name":"Typed","level":lines(&e,&b)}}));
             e.call(
                 "timeline_view.place",
                 json!({"book":b,"view":"typed-view","entry":member,"lane":lane,"at":41,"span":7}),
@@ -469,12 +543,12 @@ fn cancellation_preserves_selected_container_types_or_refuses_before_removing_an
 #[test]
 fn redo_refuses_a_rich_container_takeover_even_when_deep_json_is_identical() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"Typed takeover"})));
+    let b = book(&e, "Typed takeover");
     let lane = create(&e, &b, "tpl-storyline", "Lane");
     let member = create(&e, &b, "tpl-chapter", "Member");
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"typed-takeover","name":"Typed","lanes":[{"entry":lane}]}}),
+        json!({"book":b,"view":{"id":"typed-takeover","name":"Typed","level":lines(&e,&b)}}),
     );
     e.call(
         "timeline_view.place",
@@ -530,7 +604,7 @@ fn unsupported_membership_root_is_refused_before_primary_or_journal_changes() {
     for representation in ["text", "atomic-map", "string", "null", "list"] {
         for primary in [false, true] {
             let e = env();
-            let b = item(e.out("project.create", json!({"name":"Raw membership root"})));
+            let b = book(&e, "Raw membership root");
             let lane = create(&e, &b, "tpl-storyline", "Lane");
             let member = create(&e, &b, "tpl-chapter", "Member");
             e.call(
@@ -596,13 +670,10 @@ fn undo_keeps_concurrent_peer_edits_to_the_cancelled_record() {
     for placement in [false, true] {
         for rich in [false, true] {
             let e = env();
-            let b = item(e.out(
-                "project.create",
-                json!({"name":"Concurrent record takeover"}),
-            ));
+            let b = book(&e, "Concurrent record takeover");
             let lane = create(&e, &b, "tpl-storyline", "Lane");
             let member = create(&e, &b, "tpl-chapter", "Member");
-            e.call("timeline_view.put", json!({"book":b,"view":{"id":"detached-view","name":"Detached","lanes":[{"entry":lane}]}}));
+            e.call("timeline_view.put", json!({"book":b,"view":{"id":"detached-view","name":"Detached","level":lines(&e,&b)}}));
             e.call(
             "timeline_view.place",
             json!({"book":b,"view":"detached-view","entry":member,"lane":lane,"at":41,"span":7}),
@@ -668,15 +739,12 @@ fn undo_keeps_concurrent_peer_edits_to_the_cancelled_record() {
 #[test]
 fn redo_refuses_replaced_placement_parent_identity_without_touching_other_positions() {
     let e = env();
-    let b = item(e.out(
-        "project.create",
-        json!({"name":"Placement parent identity"}),
-    ));
+    let b = book(&e, "Placement parent identity");
     let lane = create(&e, &b, "tpl-storyline", "Lane");
     let member = create(&e, &b, "tpl-chapter", "Member");
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"parent-view","name":"Parent","lanes":[{"entry":lane}]}}),
+        json!({"book":b,"view":{"id":"parent-view","name":"Parent","level":lines(&e,&b)}}),
     );
     e.call(
         "timeline_view.place",
@@ -722,9 +790,11 @@ fn redo_refuses_replaced_placement_parent_identity_without_touching_other_positi
 #[test]
 fn joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without_pos() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"View scale end"})));
+    let b = book(&e, "View scale end");
     let lane = create(&e, &b, "tpl-storyline", "Lane in two views");
-    let plain_lane = create(&e, &b, "tpl-storyline", "Lane added later");
+    // Not in any view yet: it lives in a level no view binds.
+    let (_, plain) = level_with(&e, &b, "Elsewhere", &["Lane added later"]);
+    let plain_lane = plain[0].clone();
     let seed = create(&e, &b, "tpl-chapter", "Seed");
     let joined = create(&e, &b, "tpl-chapter", "Joined");
     let m1 = create(&e, &b, "tpl-chapter", "Existing 1");
@@ -742,11 +812,11 @@ fn joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without
 
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0","lanes":[{"entry":lane,"pos":"a0"}]}}),
+        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0","level":lines(&e,&b)}}),
     );
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","lanes":[{"entry":lane,"pos":"a0"}]}}),
+        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","level":lines(&e,&b)}}),
     );
     // `timeline_view.place` joining `lane` in `v1` at (10, span 4) also auto-places `seed` in `v2` at 0.0.
     e.call(
@@ -846,22 +916,24 @@ fn joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without
         10.0
     );
 
-    // 3. `timeline_view.add_lane` places existing members (`m2`, `m1`) sequentially at scale end,
-    //    a card's width plus one apart, and field-scoped undo/redo removes
-    //    and restores both the lane and those placements.
+    // 3. Moving `plain_lane` into 故事线 makes it a lane of `v1` and `v2`:
+    //    its existing members (`m2`, `m1`) go sequentially at each scale's
+    //    end, a card's width plus one apart, and one undo/redo removes and
+    //    restores the move and those placements.
     e.call(
-        "timeline_view.add_lane",
-        json!({"book":b,"view":"v1","lane":plain_lane}),
+        "entry.move",
+        json!({"book":b,"id":plain_lane,"parent":lines(&e,&b)}),
     );
     let state = raw(&e, &b);
     assert_eq!(state["timeline_views"]["v1"]["placements"][&m2]["at"], 25.0);
     assert_eq!(state["timeline_views"]["v1"]["placements"][&m1]["at"], 30.0);
-    e.ws().undo(&Actor::User).unwrap().expect("undo add_lane");
+    assert_eq!(state["timeline_views"]["v2"]["placements"][&m2]["at"], 15.0);
+    assert_eq!(state["timeline_views"]["v2"]["placements"][&m1]["at"], 20.0);
+    e.ws().undo(&Actor::User).unwrap().expect("undo the move");
     let undone = raw(&e, &b);
-    assert!(
-        undone["timeline_views"]["v1"]["lanes"]
-            .get(&plain_lane)
-            .is_none()
+    assert_ne!(
+        e.out("entry.get", json!({"book":b,"id":plain_lane}))["parent"],
+        lines(&e, &b)
     );
     assert!(
         undone["timeline_views"]["v1"]["placements"]
@@ -873,7 +945,7 @@ fn joining_a_lane_or_adding_a_lane_to_a_view_places_members_at_scale_end_without
             .get(&m1)
             .is_none()
     );
-    e.ws().redo(&Actor::User).unwrap().expect("redo add_lane");
+    e.ws().redo(&Actor::User).unwrap().expect("redo the move");
     assert_eq!(
         raw(&e, &b)["timeline_views"]["v1"]["placements"][&m2]["at"],
         25.0
@@ -936,8 +1008,9 @@ fn cards_apart(e: &Env, b: &str, view: &str) -> Vec<(String, f64, Option<f64>)> 
 #[test]
 fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"No pile-up"})));
-    let lane = create(&e, &b, "tpl-storyline", "Many hung here");
+    let b = book(&e, "No pile-up");
+    let (_, elsewhere) = level_with(&e, &b, "Elsewhere", &["Many hung here"]);
+    let lane = elsewhere[0].clone();
     let other = create(&e, &b, "tpl-storyline", "Already in the view");
     let first = create(&e, &b, "tpl-chapter", "Already placed");
     // Six entries hung on `lane` before it is in any view, in manual order.
@@ -957,19 +1030,20 @@ fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
         card.1
     };
 
-    // `timeline_view.add_lane`: the view already has one card without a span
-    // at 0 (drawn 0–4); the six follow from 5, five apart.
+    // `lane` moving into 故事线, the level `v1` binds: the view already has
+    // one card without a span at 0 (drawn 0–4); the six follow from 5, five
+    // apart.
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0","lanes":[{"entry":other,"pos":"a0"}]}}),
+        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0","level":lines(&e,&b)}}),
     );
     e.call(
         "timeline_view.place",
         json!({"book":b,"view":"v1","entry":first,"lane":other,"at":0}),
     );
     e.call(
-        "timeline_view.add_lane",
-        json!({"book":b,"view":"v1","lane":lane}),
+        "entry.move",
+        json!({"book":b,"id":lane,"parent":lines(&e,&b)}),
     );
     let cards = cards_apart(&e, &b, "v1");
     assert_eq!(cards.len(), 7);
@@ -978,16 +1052,17 @@ fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
         [5.0, 10.0, 15.0, 20.0, 25.0, 30.0]
     );
 
-    // `timeline_view.put` of a new view with the lane: an empty scale
-    // starts at 0.
+    // `timeline_view.put` of a new view binding 故事线: an empty scale
+    // starts at 0, lane by lane (`other`'s card first).
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","lanes":[{"entry":lane,"pos":"a0"}]}}),
+        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","level":lines(&e,&b)}}),
     );
     let cards = cards_apart(&e, &b, "v2");
+    assert_eq!(at_of(&cards, &first), 0.0);
     assert_eq!(
         hung.iter().map(|id| at_of(&cards, id)).collect::<Vec<_>>(),
-        [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]
+        [5.0, 10.0, 15.0, 20.0, 25.0, 30.0]
     );
 
     // `entry.restore` of several hung entries at once, onto a lane that
@@ -1015,12 +1090,12 @@ fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
             .iter()
             .map(|id| at_of(&cards, id))
             .collect::<Vec<_>>(),
-        [30.0, 35.0, 40.0]
+        [35.0, 40.0, 45.0]
     );
     e.call("entry.trash", json!({"book":b,"id":group}));
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v3","name":"V3","pos":"a2","lanes":[{"entry":lane,"pos":"a0"}]}}),
+        json!({"book":b,"view":{"id":"v3","name":"V3","pos":"a2","level":lines(&e,&b)}}),
     );
     let stored = raw(&e, &b)["timeline_views"]["v3"]["placements"].clone();
     for id in &inside {
@@ -1030,12 +1105,12 @@ fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
     let cards = cards_apart(&e, &b, "v3");
     assert_eq!(
         hung.iter().map(|id| at_of(&cards, id)).collect::<Vec<_>>(),
-        [0.0, 5.0, 10.0, 15.0, 20.0, 25.0]
+        [5.0, 10.0, 15.0, 20.0, 25.0, 30.0]
     );
     // They come back in tree order; which one is first is not the point.
     let mut restored: Vec<f64> = inside.iter().map(|id| at_of(&cards, id)).collect();
     restored.sort_by(f64::total_cmp);
-    assert_eq!(restored, [30.0, 35.0, 40.0]);
+    assert_eq!(restored, [35.0, 40.0, 45.0]);
     cards_apart(&e, &b, "v1");
     cards_apart(&e, &b, "v2");
 }
@@ -1043,17 +1118,18 @@ fn entries_placed_at_the_end_in_one_go_never_pile_up_as_drawn() {
 #[test]
 fn lane_entering_and_leaving_views_preserves_order_and_undoes_in_one_step() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"Lane enter/exit order"})));
-    let cat = e
+    let b = book(&e, "Lane enter/exit order");
+    let cat_row = e
         .out("entry.list", json!({"book":b,"all":true}))
         .as_array()
         .unwrap()
         .iter()
         .find(|row| row["template"] == "tpl-category")
-        .unwrap()["id"]
-        .as_str()
         .unwrap()
-        .to_owned();
+        .clone();
+    let cat = cat_row["id"].as_str().unwrap().to_owned();
+    // The level `cat` lives in (要素): a view binding it has `cat` as a lane.
+    let elements = cat_row["parent"].clone();
     let m1 = create(&e, &b, "tpl-chapter", "First");
     let m2 = create(&e, &b, "tpl-chapter", "Second");
     let m3 = create(&e, &b, "tpl-chapter", "Third");
@@ -1088,11 +1164,11 @@ fn lane_entering_and_leaving_views_preserves_order_and_undoes_in_one_step() {
     // Entering `v1` places existing members on the scale in that exact manual order.
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0","lanes":[]}}),
+        json!({"book":b,"view":{"id":"v1","name":"V1","pos":"a0"}}),
     );
     e.call(
-        "timeline_view.add_lane",
-        json!({"book":b,"view":"v1","lane":cat}),
+        "timeline_view.set_level",
+        json!({"book":b,"view":"v1","level":elements}),
     );
     let state = raw(&e, &b);
     let at_m2 = state["timeline_views"]["v1"]["placements"][&m2]["at"]
@@ -1125,25 +1201,26 @@ fn lane_entering_and_leaving_views_preserves_order_and_undoes_in_one_step() {
         vec![m4.clone(), m1.clone(), m2.clone(), m3.clone()]
     );
 
-    // When `cat` is ALSO in `v2`, removing it from `v2` does NOT write `membership.pos`.
+    // When `cat` is ALSO in `v2`, `v2` binding another level does NOT write `membership.pos`.
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","lanes":[{"entry":cat}]}}),
+        json!({"book":b,"view":{"id":"v2","name":"V2","pos":"a1","level":elements}}),
     );
     let pos_before_partial_exit = raw(&e, &b)["memberships"].clone();
     e.call(
-        "timeline_view.remove_lane",
-        json!({"book":b,"view":"v2","lane":cat}),
+        "timeline_view.set_level",
+        json!({"book":b,"view":"v2","level":lines(&e,&b)}),
     );
     assert_eq!(raw(&e, &b)["memberships"], pos_before_partial_exit);
 
-    // Removing `cat` from `v1` (its last live view) writes the scale order `[m4, m1, m2, m3]`
-    // back to `membership.pos` in the same commit; 1-step undo puts `cat` and its placements
-    // back in `v1` and restores previous `memberships`.
+    // `v1` binding another level takes `cat` out of its last live view: the
+    // scale order `[m4, m1, m2, m3]` is written back to `membership.pos` in
+    // the same commit; 1-step undo binds `v1` to 要素 again with `cat`'s
+    // placements and restores previous `memberships`.
     let before_exit = raw(&e, &b);
     e.call(
-        "timeline_view.remove_lane",
-        json!({"book":b,"view":"v1","lane":cat}),
+        "timeline_view.set_level",
+        json!({"book":b,"view":"v1","level":lines(&e,&b)}),
     );
     assert_eq!(
         below_members(&cat),
@@ -1156,7 +1233,7 @@ fn lane_entering_and_leaving_views_preserves_order_and_undoes_in_one_step() {
     e.ws()
         .undo(&Actor::User)
         .unwrap()
-        .expect("undo remove_lane");
+        .expect("undo the binding");
     assert_eq!(raw(&e, &b), before_exit);
     assert_eq!(
         below_members(&cat),
@@ -1193,7 +1270,7 @@ struct Hung {
     n: String,
 }
 fn hung(e: &Env) -> Hung {
-    let b = item(e.out("project.create", json!({"name":"T9 re-hang"})));
+    let b = book(&e, "T9 re-hang");
     let a = create(e, &b, "tpl-storyline", "Lane A");
     let lb = create(e, &b, "tpl-storyline", "Lane B");
     let lc = create(e, &b, "tpl-storyline", "Lane C");
@@ -1201,7 +1278,7 @@ fn hung(e: &Env) -> Hung {
     let n = create(e, &b, "tpl-chapter", "Neighbour");
     e.call(
         "timeline_view.put",
-        json!({"book":b,"view":{"id":"t9","name":"T9","lanes":[{"entry":a},{"entry":lb},{"entry":lc}]}}),
+        json!({"book":b,"view":{"id":"t9","name":"T9","level":lines(e,&b)}}),
     );
     for (entry, at) in [(&m, 10), (&n, 20)] {
         e.call(
@@ -1591,7 +1668,7 @@ fn an_order_past_the_first_or_last_card_stands_clear_of_it_as_drawn() {
 #[test]
 fn an_order_renumbers_a_list_with_tied_or_missing_positions() {
     let e = env();
-    let b = item(e.out("project.create", json!({"name":"T9 renumber"})));
+    let b = book(&e, "T9 renumber");
     let host = create(&e, &b, "tpl-storyline", "Plain host");
     let ms: Vec<String> = (1..=3)
         .map(|i| create(&e, &b, "tpl-chapter", &format!("Member {i}")))

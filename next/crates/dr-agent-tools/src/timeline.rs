@@ -40,8 +40,12 @@ impl Coverage {
         let incomplete = raw
             .iter()
             .filter(|(id, stored)| {
+                // The lanes are not the view's own data any more: they are
+                // the entries living in the level it binds, so there is
+                // nothing hidden in them to cover (2026-12-04 作者定：视图
+                // 绑一个层级).
                 !shown.get(id.as_str()).is_some_and(|row| {
-                    [("lanes", "entry"), ("placements", "entry"), ("pins", "id")]
+                    [("placements", "entry"), ("pins", "id")]
                         .iter()
                         .all(|(field, key)| complete_collection(&stored[field], &row[field], key))
                 })
@@ -71,7 +75,7 @@ impl Coverage {
     pub(super) fn require_complete(&self, id: &str) -> Result<()> {
         if self.incomplete.contains(id) {
             return Err(Error::ReadRequired(format!(
-                "timeline view {id} contains hidden lanes, placements or pin data; whole-view replacement is unavailable; use supported item commands"
+                "timeline view {id} contains hidden placements or pin data; whole-view replacement is unavailable; use supported item commands"
             )));
         }
         // An absent id is new in this observed collection. The same book CAS
@@ -86,7 +90,7 @@ impl Coverage {
     pub(super) fn require_membership_removal(&self) -> Result<()> {
         if !self.incomplete.is_empty() {
             return Err(Error::ReadRequired(
-                "membership removal is unavailable while timeline views contain hidden lanes, placements or pin data".into(),
+                "membership removal is unavailable while timeline views contain hidden placements or pin data".into(),
             ));
         }
         Ok(())

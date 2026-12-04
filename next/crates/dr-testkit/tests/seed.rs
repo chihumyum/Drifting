@@ -198,17 +198,17 @@ fn check_v3_invariants(book: &seed::SeededBookV3) {
     for m in &memberships {
         assert!(dr_model::v3::check_membership(&m.host, &m.member, &entries, &templates).is_ok());
     }
-    // The book reads from the root: no start to check. No Tab mounts a view,
-    // and every lane takes entries from elsewhere (DV, 2026-11-16).
+    // The book reads from the root: no start to check. No Tab mounts a view
+    // (DV, 2026-11-16), and every view binds a level (2026-12-04 作者定：
+    // 视图绑一个层级).
     let proj = view.project();
     assert!(proj.book.is_some());
     for tab in &proj.tabs {
         assert!(dr_model::v3::check_tab_mount(&tab.mount, true, &entries, &templates).is_ok());
     }
     for tv in view.timeline_views_raw() {
-        for l in &tv.lanes {
-            assert!(dr_model::v3::check_timeline_lane(&l.entry, &entries, &templates).is_ok());
-        }
+        let level = tv.level.clone().expect("a view binds a level");
+        assert!(dr_model::v3::check_view_level(&level, &entries).is_ok());
         for p in &tv.placements {
             assert!(
                 dr_model::v3::check_timeline_placement_in_lane(

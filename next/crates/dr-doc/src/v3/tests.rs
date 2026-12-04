@@ -405,8 +405,9 @@ fn timeline_view_requires_lane_membership_and_prose_ownership_works() {
             Some(&tid(TPL_CHAPTER)),
             false,
         )?;
-        // Add sl-main to narrative view and place both ch-1 and ch-2,
-        // but only give ch-1 membership in sl-main.
+        // sl-main lives in 故事线, the level the narrative view binds, so it
+        // is its lane; place both ch-1 and ch-2, but only give ch-1
+        // membership in sl-main.
         t.put_membership(
             &eid("sl-main"),
             &eid("ch-1"),
@@ -414,12 +415,12 @@ fn timeline_view_requires_lane_membership_and_prose_ownership_works() {
             Some(Timestamp(10)),
         )?;
         let tv = t.timeline_view(&roots.narrative_view)?;
-        tv.put_lane(&eid("sl-main"), Some(&PosKey::first()))?
-            .put_placement(&eid("ch-1"), 100.0, Some(20.0))?
+        tv.put_placement(&eid("ch-1"), 100.0, Some(20.0))?
             .put_placement(&eid("ch-2"), 200.0, None)?
             .put_pin(&TimelinePin {
                 id: TimePinId::parse("pin-1").unwrap(),
                 at: 100.0,
+                span: None,
                 label: "开幕".into(),
                 color: None,
                 entry: Some(eid("ch-1")),
@@ -430,7 +431,7 @@ fn timeline_view_requires_lane_membership_and_prose_ownership_works() {
 
     let v = doc.view();
     let tv = v.timeline_view(&roots.narrative_view).unwrap();
-    assert_eq!(tv.lanes.len(), 1);
+    assert_eq!(v.timeline_view_lanes(&tv), vec![eid("sl-main")]);
     // ch-2 has no membership in sl-main, so V3-TIMELINE-PLACEMENT-IN-LANE hides its placement!
     assert_eq!(tv.placements.len(), 1);
     assert_eq!(tv.placements[0].entry, eid("ch-1"));
@@ -1925,8 +1926,8 @@ fn project_book_reads_from_the_root_and_never_an_old_start() {
         t.put_membership(&eid("sl-bot"), &eid("ch-1"), Some(&p("a1")), None)?;
 
         let tv = t.timeline_view(&roots.narrative_view)?;
-        tv.put_lane(&eid("sl-top"), Some(&p("a0")))?
-            .put_lane(&eid("sl-bot"), Some(&p("a1")))?
+        // Its lanes are what lives in 故事线, in order: sl-top, sl-bot.
+        tv
             // Scale: ch-3 and ch-2 tie at 10.0 (`sl-top` is above `sl-bot`, so ch-2 wins);
             // ch-1 is unplaced and sorts last!
             .put_placement(&eid("ch-3"), 10.0, None)?
@@ -2078,10 +2079,13 @@ fn lane_members_order_follows_reference_view_scale_and_places_unpositioned_last(
         t.put_membership(&eid("lane"), &eid("c2"), Some(&pk("a2")), None)?;
         t.put_membership(&eid("lane"), &eid("c3"), Some(&pk("a0")), None)?;
 
+        // Both views bind 故事线, where `lane` lives; the narrative view
+        // binds nothing here, so only these two have `lane` as a lane.
+        t.timeline_view(&roots.narrative_view)?.level(None)?;
         let w1 = t.timeline_view(&v_first)?;
         w1.name("视图一")?
             .pos(Some(&pk("a0")))?
-            .put_lane(&eid("lane"), Some(&pk("a0")))?
+            .level(Some(&roots.storylines))?
             .put_placement(&eid("c1"), 1.0, None)?
             .put_placement(&eid("c2"), 5.0, None)?;
         // `c3` intentionally unplaced in `view-first` (e.g. from concurrent merge):
@@ -2090,7 +2094,7 @@ fn lane_members_order_follows_reference_view_scale_and_places_unpositioned_last(
         let w2 = t.timeline_view(&v_second)?;
         w2.name("视图二")?
             .pos(Some(&pk("a1")))?
-            .put_lane(&eid("lane"), Some(&pk("a0")))?
+            .level(Some(&roots.storylines))?
             .put_placement(&eid("c2"), -2.0, None)?
             .put_placement(&eid("c3"), 0.0, None)?
             .put_placement(&eid("c1"), 9.0, None)?;
@@ -2530,113 +2534,6 @@ fn a_whole_module_comment_is_not_located_once_its_module_is_gone() {
     .0
     .unwrap();
     assert_eq!(missing(&doc, &cid), (false, false));
-}
-
-/// DV2 (`kernel-v5.md` §15 item 31): writing a lane marks the book. A book a
-/// build before DV2 left without the mark, with 书稿 as a lane, is cleared
-/// once by the repair: the lane goes with the place of the chapter that
-/// only lived in it, the place of the chapter also hung on a storyline
-/// stays, and the book is marked. Two devices clearing it before they meet
-/// read the same book, and there is nothing left to repair.
-#[test]
-fn a_book_without_the_mark_is_cleared_of_its_level_only_lanes_once_on_every_device() {
-    let (mut one, roots) = novel_book(71, |t, roots| {
-        t.entries().create(
-            &eid("sl"),
-            Some(&roots.storylines),
-            "主线",
-            Some(&tid(TPL_STORYLINE)),
-            false,
-        )?;
-        for (id, title) in [("ch-hung", "挂着的章"), ("ch-lives", "只住着的章")] {
-            t.entries().create(
-                &eid(id),
-                Some(&roots.manuscript),
-                title,
-                Some(&tid(TPL_CHAPTER)),
-                false,
-            )?;
-        }
-        t.put_membership(&eid("sl"), &eid("ch-hung"), None, None)?;
-        Ok(())
-    });
-    let view = roots.narrative_view.clone();
-    // The writing project's view has no lane: no mark, nothing to repair.
-    assert!(!one.view().level_lanes_cleared());
-    assert!(!one.view().needs_repair());
-    one.edit(Origin::User, |t| {
-        t.timeline_view(&view)?
-            .put_lane(&eid("sl"), Some(&PosKey::first()))?
-            .put_placement(&eid("ch-hung"), 1.0, None)?;
-        Ok(())
-    })
-    .0
-    .unwrap();
-    assert!(one.view().level_lanes_cleared(), "a lane write marks");
-    assert!(one.view().repair_plan().is_empty());
-
-    one.edit(Origin::User, |t| {
-        t.timeline_view(&view)?
-            .put_lane(&roots.manuscript, Some(&PosKey::first().after()))?
-            .put_placement(&eid("ch-lives"), 2.0, None)?;
-        t.meta().level_lanes_cleared(false)?;
-        Ok(())
-    })
-    .0
-    .unwrap();
-    let v = one.view();
-    assert!(v.needs_repair());
-    let plan = v.repair_plan();
-    assert_eq!(
-        plan,
-        RepairPlanV3 {
-            level_only_lanes: vec![(view.clone(), roots.manuscript.clone())],
-            level_only_placements: vec![(view.clone(), eid("ch-lives"))],
-            mark_level_lanes_cleared: true,
-        }
-    );
-
-    let mut two = BookDocV3::load(bid(), 72, &[one.export_snapshot().unwrap()]).unwrap();
-    for doc in [&mut one, &mut two] {
-        let (done, committed) = doc.repair().unwrap();
-        assert_eq!(done, plan);
-        assert!(committed.is_some());
-    }
-    let from_two = two.export_updates_since(&one.version()).unwrap();
-    let from_one = one.export_updates_since(&two.version()).unwrap();
-    one.import(&from_two, Origin::Sync).unwrap();
-    two.import(&from_one, Origin::Sync).unwrap();
-    for doc in [&mut one, &mut two] {
-        let v = doc.view();
-        assert!(v.level_lanes_cleared());
-        assert!(!v.needs_repair());
-        let tv = v
-            .timeline_views_raw()
-            .into_iter()
-            .find(|tv| tv.id == view)
-            .unwrap();
-        assert_eq!(
-            tv.lanes.iter().map(|l| &l.entry).collect::<Vec<_>>(),
-            vec![&eid("sl")]
-        );
-        assert_eq!(
-            tv.placements.iter().map(|p| &p.entry).collect::<Vec<_>>(),
-            vec![&eid("ch-hung")]
-        );
-        assert_eq!(
-            v.children_of(Some(&roots.manuscript))
-                .iter()
-                .map(|e| e.id.as_str())
-                .collect::<Vec<_>>(),
-            vec!["ch-hung", "ch-lives"]
-        );
-        assert_eq!(v.memberships_raw().len(), 1);
-        assert!(doc.repair().unwrap().1.is_none(), "cleared once");
-    }
-    assert_eq!(
-        one.view().timeline_views_raw(),
-        two.view().timeline_views_raw()
-    );
 }
 
 fn relation_fixture() -> (BookDocV3, RelationTypeId, RelationId) {

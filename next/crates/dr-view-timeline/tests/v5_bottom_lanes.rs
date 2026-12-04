@@ -1,12 +1,11 @@
 //! The bottom panel's lanes after the author's 2026-12-03 smoke test, over
 //! dr-testkit's tiny seed:
 //!
-//! - a second and a third lane drop into a view, not only the first (the
-//!   room under the lanes took a drop only while the view was empty);
-//! - a plus heads the room under the last lane, and another the room under
-//!   the last act track (at the top while there is none): each adds an
-//!   entry already in the book or makes a new one, and the header has no
-//!   lanes menu any more;
+//! - the lanes are the entries living in the level the view binds, in the
+//!   left column's order, and the room stays under the last of them
+//!   (2026-12-04 作者定：视图绑一个层级);
+//! - one plus heads that room: it makes an entry in the bound level, with
+//!   no menu, and there is no second plus for act tracks any more;
 //! - a lane's buttons are on its hover card, beside its name, not over it;
 //! - the lanes' paper reaches past the panel's right edge however wide it
 //!   is, and a screen past the last card;
@@ -24,7 +23,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use dr_doc::v3::novel::{TPL_ACT_TRACK, TPL_CHAPTER, TPL_STORYLINE};
+use dr_doc::v3::novel::{TPL_CHAPTER, TPL_GROUP, TPL_STORYLINE};
 use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace,
     book::Book,
@@ -87,17 +86,38 @@ fn create(lib: &Library, id: &str, parent: Option<&str>, template: &str, title: 
         .to_owned()
 }
 
-/// A new, empty view the timeline shows.
-fn empty_view(lib: &Library, id: &str) {
+/// A level of the book's own for the lanes to live in, with a storyline as
+/// its default template, as the left column's 「＋」 on a level row reads it.
+fn lanes_home(lib: &Library, id: &str) -> String {
+    let home = create(lib, id, None, TPL_GROUP, "泳道来自");
+    call(
+        lib,
+        "entry.update",
+        json!({"book": id, "id": home, "overrides": {"default_template": TPL_STORYLINE}}),
+    );
+    home
+}
+
+/// The view the timeline shows, bound to `level`: its lanes are the entries
+/// living there.
+fn view_on(lib: &Library, id: &str, level: &str) {
     call(
         lib,
         "timeline_view.put",
-        json!({"book": id, "view": {"id": VIEW, "name": "Smoke view"}}),
+        json!({"book": id, "view": {"id": VIEW, "name": "Smoke view", "level": level}}),
     );
 }
 
-/// The view's lanes as stored: `(entry, act track)`, in order.
-fn lanes_of(lib: &Library, id: &str) -> Vec<(String, bool)> {
+/// `n` storylines living in `level`, in order.
+fn lines_in(lib: &Library, id: &str, level: &str, titles: &[&str]) -> Vec<String> {
+    titles
+        .iter()
+        .map(|t| create(lib, id, Some(level), TPL_STORYLINE, t))
+        .collect()
+}
+
+/// The view's lanes, in order: the entries living in the level it binds.
+fn lanes_of(lib: &Library, id: &str) -> Vec<String> {
     call(lib, "timeline_view.list", json!({"book": id}))
         .as_array()
         .unwrap()
@@ -107,12 +127,7 @@ fn lanes_of(lib: &Library, id: &str) -> Vec<(String, bool)> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|l| {
-            (
-                l["entry"].as_str().unwrap().to_owned(),
-                l["act_track"] == json!(true),
-            )
-        })
+        .map(|l| l.as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -315,144 +330,114 @@ fn hover(cx: &mut VisualTestContext, selector: &'static str) {
     frame(cx);
 }
 
-/// The root cause of 「拖进去一个 lane 后，不能再拖」: the room under the
-/// lanes took a lane only while the view had none, so once one was in there
-/// was nowhere under it to let go of the next. Now the room stays under the
-/// last lane; the name column takes a drop as well. An entry already in the
-/// view is not taken twice.
+/// 2026-12-04 作者定：视图绑一个层级 — what the lanes are is no longer
+/// dragged in one by one (that is what 「拖进去一个 lane 后，不能再拖」 was
+/// about): they are the entries living in the level the view binds, in the
+/// left column's order. The room stays under the last lane, so a lane that
+/// scrolls into sight is reachable; nothing is dropped into it.
 #[gpui::test]
-fn a_second_and_a_third_lane_drop_into_the_view(cx: &mut TestAppContext) {
+fn the_lanes_are_what_lives_in_the_bound_level_and_the_room_stays_under_the_last(
+    cx: &mut TestAppContext,
+) {
     let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
     let storylines = root_of(&lib, &id, "tpl-storylines");
-    let lines: Vec<String> = ["甲线", "乙线", "丙线"]
-        .iter()
-        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
-        .collect();
-    empty_view(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
+    view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
-    let ids =
-        |lib: &Library| -> Vec<String> { lanes_of(lib, &id).into_iter().map(|(e, _)| e).collect() };
+    assert_eq!(lanes_of(&lib, &id), lines);
 
-    for (n, line) in lines.iter().take(2).enumerate() {
-        let drag = EntryDrag::new(page(&host, &lib, &id, cx), line, line.as_str());
-        drop_on(&host, drag, "v3-empty-lanes-drop", 160.0, cx);
-        wait(cx, |_| ids(&lib).len() == n + 1);
-        sync(&host, &lib, &id, cx);
-        // The room is under the last lane.
-        let last = bounds(cx, leak(format!("v3-track-{line}")));
+    let room_under_the_last = |cx: &mut VisualTestContext, last: &str| {
+        let last = bounds(cx, leak(format!("v3-track-{last}")));
         let room = bounds(cx, "v3-empty-lanes-drop");
         assert!(
             room.origin.y + px(0.5) >= last.bottom(),
             "{room:?} under {last:?}"
         );
         assert!(room.size.height + px(0.5) >= px(model::ROW));
-    }
-    assert_eq!(ids(&lib), lines[..2].to_vec());
+    };
+    room_under_the_last(cx, &lines[1]);
 
-    // The name column takes the third.
-    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[2], "丙线");
-    drop_on(&host, drag, "v3-lane-rail", 40.0, cx);
-    wait(cx, |_| ids(&lib).len() == 3);
-    assert_eq!(ids(&lib), lines);
+    // A third entry moves into that level: a third lane, last.
+    let third = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "丙线");
+    call(
+        &lib,
+        "entry.move",
+        json!({"book": id, "id": third, "parent": home}),
+    );
+    wait(cx, |_| lanes_of(&lib, &id).len() == 3);
     sync(&host, &lib, &id, cx);
+    assert_eq!(lanes_of(&lib, &id)[2], third);
+    room_under_the_last(cx, &third);
 
-    // One already in the view is not added again.
-    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[0], "甲线");
+    // Moved out of it again: no longer a lane.
+    call(
+        &lib,
+        "entry.move",
+        json!({"book": id, "id": third, "parent": storylines}),
+    );
+    wait(cx, |_| lanes_of(&lib, &id).len() == 2);
+    sync(&host, &lib, &id, cx);
+    assert_eq!(lanes_of(&lib, &id), lines);
+
+    // Dropping one into the room adds no lane any more.
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &third, "丙线");
     drop_on(&host, drag, "v3-empty-lanes-drop", 160.0, cx);
     sync(&host, &lib, &id, cx);
-    assert_eq!(ids(&lib), lines);
+    assert_eq!(lanes_of(&lib, &id), lines);
 }
 
-/// The pluses (2026-12-03): with no lane, one at the top left for the act
-/// tracks and one under it for the lanes; each under the last of its kind
-/// once there are some. Each adds an entry already in the book that takes
-/// entries from elsewhere, or makes a new one from a template; what only
-/// has its level on (the manuscript) is not offered. The header's lanes
-/// menu is gone.
+/// One plus heads the room under the last lane (2026-12-04 作者定：视图绑
+/// 一个层级): it makes an entry in the level the view binds, with that
+/// level's default template, straight away — no menu, nothing to pick from,
+/// and no second plus for act tracks.
 #[gpui::test]
-fn the_pluses_add_lanes_and_act_tracks_under_the_last_of_their_kind(cx: &mut TestAppContext) {
+fn the_one_plus_heads_the_room_and_makes_an_entry_in_the_bound_level(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
-    let manuscript = root_of(&lib, &id, "tpl-manuscript");
-    let line = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
-    let act = create(&lib, &id, None, TPL_ACT_TRACK, "第一幕");
-    empty_view(&lib, &id);
+    let home = lanes_home(&lib, &id);
+    view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
     assert!(cx.debug_bounds("v3-timeline-lanes").is_none());
+    assert!(
+        cx.debug_bounds("v3-add-act-track").is_none(),
+        "no act tracks any more"
+    );
 
-    // Empty: the act tracks' plus at the top left, the lanes' under it.
+    // Empty: the one plus at the top left, under the ruler.
     let rail = bounds(cx, "v3-lane-rail");
-    let act_plus = bounds(cx, "v3-add-act-track");
-    let lane_plus = bounds(cx, "v3-add-lane");
-    for plus in [act_plus, lane_plus] {
-        assert!(plus.origin.x >= rail.origin.x && plus.right() <= rail.right());
-        assert!(
-            plus.origin.x - rail.origin.x < px(12.0),
-            "at the start of the row"
-        );
-    }
-    assert!(act_plus.origin.y > rail.origin.y + px(model::RULER - 1.0));
-    assert!(act_plus.bottom() <= lane_plus.origin.y + px(0.5));
-    assert!(lane_plus.origin.y - act_plus.bottom() < px(model::PLUS_ROW));
+    let plus = bounds(cx, "v3-add-lane");
+    assert!(plus.origin.x >= rail.origin.x && plus.right() <= rail.right());
+    assert!(
+        plus.origin.x - rail.origin.x < px(12.0),
+        "at the start of the row"
+    );
+    assert!(plus.origin.y > rail.origin.y + px(model::RULER - 1.0));
 
-    // The lanes' plus: an existing entry that takes entries from elsewhere.
+    // It makes the entry at once: no menu opens.
     click(cx, "v3-add-lane");
-    assert!(cx.debug_bounds("v3-lane-new-lane").is_some());
-    assert!(
-        cx.debug_bounds(leak(format!("v3-lane-add-{manuscript}")))
-            .is_none()
-    );
-    click(cx, leak(format!("v3-lane-add-{line}")));
-    wait(cx, |_| lanes_of(&lib, &id) == vec![(line.clone(), false)]);
+    wait(cx, |_| lanes_of(&lib, &id).len() == 1);
+    assert!(cx.debug_bounds("v3-lane-new-lane").is_none());
     sync(&host, &lib, &id, cx);
-    let row = bounds(cx, leak(format!("v3-track-{line}")));
-    let act_plus = bounds(cx, "v3-add-act-track");
-    let lane_plus = bounds(cx, "v3-add-lane");
-    assert!(
-        act_plus.bottom() <= row.origin.y + px(0.5),
-        "act plus above"
-    );
-    assert!(
-        lane_plus.origin.y + px(0.5) >= row.bottom(),
-        "lane plus under"
-    );
+    let first = lanes_of(&lib, &id)[0].clone();
+    let made = call(&lib, "entry.get", json!({"book": id, "id": first}));
+    assert_eq!(made["template"], TPL_STORYLINE);
+    assert_eq!(made["parent"], json!(home));
 
-    // The act tracks' plus: an existing act, as an act track, at the top.
-    click(cx, "v3-add-act-track");
-    assert!(cx.debug_bounds("v3-lane-new-act-track").is_some());
-    click(cx, leak(format!("v3-act-add-{act}")));
-    wait(cx, |_| {
-        lanes_of(&lib, &id) == vec![(act.clone(), true), (line.clone(), false)]
-    });
-    sync(&host, &lib, &id, cx);
-    let act_row = bounds(cx, leak(format!("v3-track-{act}")));
-    let line_row = bounds(cx, leak(format!("v3-track-{line}")));
-    let act_plus = bounds(cx, "v3-add-act-track");
-    assert!(act_plus.origin.y + px(0.5) >= act_row.bottom());
-    assert!(act_plus.bottom() <= line_row.origin.y + px(0.5));
+    // With a lane in the view the plus is under it.
+    let row = bounds(cx, leak(format!("v3-track-{first}")));
+    let plus = bounds(cx, "v3-add-lane");
+    assert!(plus.origin.y + px(0.5) >= row.bottom(), "the plus under");
 
-    // A new act track goes under the last one; a new lane under the last.
-    click(cx, "v3-add-act-track");
-    click(cx, "v3-lane-new-act-track");
-    click(cx, leak(format!("v3-act-template-{TPL_ACT_TRACK}")));
-    wait(cx, |_| lanes_of(&lib, &id).len() == 3);
-    let lanes = lanes_of(&lib, &id);
-    assert_eq!(&lanes[0], &(act.clone(), true));
-    assert!(lanes[1].1, "the new act track is under the first");
-    assert_eq!(&lanes[2], &(line.clone(), false));
-    sync(&host, &lib, &id, cx);
+    // A second one goes under the first.
     click(cx, "v3-add-lane");
-    click(cx, "v3-lane-new-lane");
-    click(cx, leak(format!("v3-lane-template-{TPL_STORYLINE}")));
-    wait(cx, |_| lanes_of(&lib, &id).len() == 4);
+    wait(cx, |_| lanes_of(&lib, &id).len() == 2);
+    sync(&host, &lib, &id, cx);
     let lanes = lanes_of(&lib, &id);
-    assert!(!lanes[3].1);
-    assert_eq!(
-        call(&lib, "entry.get", json!({"book": id, "id": lanes[3].0}))["template"],
-        TPL_STORYLINE
-    );
+    assert_eq!(lanes[0], first);
+    let row = bounds(cx, leak(format!("v3-track-{}", lanes[1])));
+    assert!(bounds(cx, "v3-add-lane").origin.y + px(0.5) >= row.bottom());
 }
 
 /// 「hover 时层级开头的区域变成按钮」: nothing comes over a lane's name any
@@ -461,17 +446,10 @@ fn the_pluses_add_lanes_and_act_tracks_under_the_last_of_their_kind(cx: &mut Tes
 #[gpui::test]
 fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
-    let first = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
-    let second = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "乙线");
-    empty_view(&lib, &id);
-    for lane in [&first, &second] {
-        call(
-            &lib,
-            "timeline_view.add_lane",
-            json!({"book": id, "view": VIEW, "lane": lane}),
-        );
-    }
+    let home = lanes_home(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
+    let (first, second) = (lines[0].clone(), lines[1].clone());
+    view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
     let row = |what: &str, lane: &str| leak(format!("v3-lane-hc-{what}-{lane}"));
@@ -488,13 +466,18 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     );
 
     hover(cx, name);
-    for what in ["open", "book", "entries", "down", "act", "remove"] {
+    for what in ["open", "book", "entries", "down"] {
         assert!(cx.debug_bounds(row(what, &first)).is_some(), "{what}");
     }
     assert!(
         cx.debug_bounds(row("up", &first)).is_none(),
         "the first lane"
     );
+    // 2026-12-04 作者定：视图绑一个层级 — a lane is not made an act track
+    // and not taken out of the view from its card any more.
+    for gone in ["act", "remove"] {
+        assert!(cx.debug_bounds(row(gone, &first)).is_none(), "{gone}");
+    }
     let rail = bounds(cx, "v3-lane-rail");
     assert!(
         bounds(cx, row("entries", &first)).origin.x >= rail.right(),
@@ -508,36 +491,18 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(900.), px(700.)), Modifiers::none());
     frame(cx);
 
-    // Down: the two lanes change places.
+    // Down: the two lanes change places, and so do they in the left column
+    // (the lanes' order is the level's, 2026-12-04 作者定：视图绑一个层级).
     hover(cx, name);
     click(cx, row("down", &first));
     wait(cx, |_| {
-        lanes_of(&lib, &id) == vec![(second.clone(), false), (first.clone(), false)]
+        lanes_of(&lib, &id) == vec![second.clone(), first.clone()]
     });
     sync(&host, &lib, &id, cx);
-
-    // Act track: it goes to the top.
-    cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
-    frame(cx);
-    cx.executor().advance_clock(Duration::from_millis(300));
-    frame(cx);
-    hover(cx, leak(format!("v3-lane-row-{first}")));
-    click(cx, row("act", &first));
-    wait(cx, |_| {
-        lanes_of(&lib, &id)
-            .iter()
-            .any(|(e, act)| e == &first && *act)
-    });
-    sync(&host, &lib, &id, cx);
-
-    // Remove from view.
-    cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
-    frame(cx);
-    cx.executor().advance_clock(Duration::from_millis(300));
-    frame(cx);
-    hover(cx, leak(format!("v3-lane-row-{first}")));
-    click(cx, row("remove", &first));
-    wait(cx, |_| lanes_of(&lib, &id) == vec![(second.clone(), false)]);
+    assert_eq!(
+        Book::load(&lib, &id).unwrap().v3().unwrap().levels[&home].children,
+        vec![second.clone(), first.clone()]
+    );
 }
 
 /// 「lane 的白底宽度还是很窄」: the paper was as wide as the scale out to
@@ -547,16 +512,11 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_lanes_paper_reaches_past_the_panel_and_a_screen_past_the_last_card(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let home = lanes_home(&lib, &id);
     let manuscript = root_of(&lib, &id, "tpl-manuscript");
-    let line = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
+    let line = create(&lib, &id, Some(&home), TPL_STORYLINE, "甲线");
     let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
-    empty_view(&lib, &id);
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": VIEW, "lane": line}),
-    );
+    view_on(&lib, &id, &home);
     call(
         &lib,
         "membership.add",
@@ -609,19 +569,12 @@ fn the_lanes_paper_reaches_past_the_panel_and_a_screen_past_the_last_card(cx: &m
 #[gpui::test]
 fn a_card_dragged_in_the_lanes_shows_only_its_slab(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let home = lanes_home(&lib, &id);
     let manuscript = root_of(&lib, &id, "tpl-manuscript");
-    let first = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "甲线");
-    let second = create(&lib, &id, Some(&storylines), TPL_STORYLINE, "乙线");
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
+    let (first, second) = (lines[0].clone(), lines[1].clone());
     let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
-    empty_view(&lib, &id);
-    for lane in [&first, &second] {
-        call(
-            &lib,
-            "timeline_view.add_lane",
-            json!({"book": id, "view": VIEW, "lane": lane}),
-        );
-    }
+    view_on(&lib, &id, &home);
     call(
         &lib,
         "membership.add",
@@ -705,17 +658,6 @@ fn the_bottom_panel_is_not_called_the_storyline_timeline() {
     assert_eq!(zh["v3Shell"]["expandTimeline"], "展开底栏");
 }
 
-/// Adds `lanes` to [`VIEW`], in order.
-fn add_lanes(lib: &Library, id: &str, lanes: &[String]) {
-    for lane in lanes {
-        call(
-            lib,
-            "timeline_view.add_lane",
-            json!({"book": id, "view": VIEW, "lane": lane}),
-        );
-    }
-}
-
 /// The lanes' window on screen: under the ruler, down to the panel's
 /// bottom (the name column is as tall as the panel's body).
 fn lanes_window(cx: &mut VisualTestContext) -> (Pixels, Pixels) {
@@ -773,17 +715,15 @@ fn a_drag_near_the_lanes_bottom_scrolls_them_down_to_the_room_under_the_last(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
-    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线", "戊线"]
-        .iter()
-        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
-        .collect();
-    empty_view(&lib, &id);
-    add_lanes(&lib, &id, &lines[..4]);
+    let home = lanes_home(&lib, &id);
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线", "丙线", "丁线"]);
+    let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
+    view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
     // The bar at its first height (180), under the host's drag source.
-    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &lines[4], "戊线");
+    let drag = EntryDrag::new(page(&host, &lib, &id, cx), &chapter, "第一章");
     host.update(cx, |h, cx| {
         h.drag = Some(drag);
         cx.notify();
@@ -824,12 +764,22 @@ fn a_drag_near_the_lanes_bottom_scrolls_them_down_to_the_room_under_the_last(
     assert_eq!(lane_tops(cx, first), end, "stops at the end");
     went_together(start, end);
 
-    // The room that came into sight takes the drop.
-    let at = point(x, bottom - px(6.));
+    // The last lane, now in sight, takes the drop; the room itself takes
+    // nothing (2026-12-04 作者定：视图绑一个层级).
+    let last = bounds(cx, leak(format!("v3-track-{}", lines[3])));
+    let at = point(x, last.center().y);
+    assert!(at.y > top && at.y < bottom);
+    drag_over(cx, at, 1);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     frame(cx);
-    wait(cx, |_| lanes_of(&lib, &id).len() == 5);
-    assert_eq!(lanes_of(&lib, &id)[4].0, lines[4]);
+    wait(cx, |_| {
+        call(&lib, "membership.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["member"] == chapter && m["host"] == json!(lines[3]))
+    });
+    assert_eq!(lanes_of(&lib, &id), lines);
     sync(&host, &lib, &id, cx);
 
     // Near the top: back up, to where it started and no further.
@@ -855,7 +805,7 @@ fn a_drag_near_the_lanes_bottom_scrolls_them_down_to_the_room_under_the_last(
     // Let go over the drag source, outside the panel: nothing changes.
     cx.simulate_mouse_up(source, MouseButton::Left, Modifiers::none());
     frame(cx);
-    assert_eq!(lanes_of(&lib, &id).len(), 5);
+    assert_eq!(lanes_of(&lib, &id), lines);
 }
 
 /// Filled (lanes 76 high), a card dragged in its lanes near their bottom
@@ -863,15 +813,11 @@ fn a_drag_near_the_lanes_bottom_scrolls_them_down_to_the_room_under_the_last(
 #[gpui::test]
 fn filled_a_card_dragged_near_the_lanes_bottom_scrolls_them_too(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
+    let home = lanes_home(&lib, &id);
     let manuscript = root_of(&lib, &id, "tpl-manuscript");
-    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线"]
-        .iter()
-        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
-        .collect();
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线", "丙线", "丁线"]);
     let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
-    empty_view(&lib, &id);
-    add_lanes(&lib, &id, &lines);
+    view_on(&lib, &id, &home);
     call(
         &lib,
         "membership.add",
@@ -996,13 +942,9 @@ fn four_lanes_in_the_bar(
     &mut VisualTestContext,
 ) {
     let (dir, lib, id) = seed();
-    let storylines = root_of(&lib, &id, "tpl-storylines");
-    let lines: Vec<String> = ["甲线", "乙线", "丙线", "丁线"]
-        .iter()
-        .map(|t| create(&lib, &id, Some(&storylines), TPL_STORYLINE, t))
-        .collect();
-    empty_view(&lib, &id);
-    add_lanes(&lib, &id, &lines);
+    let home = lanes_home(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线", "丙线", "丁线"]);
+    view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
     cx.simulate_resize(size(px(1280.0), px(180.0)));
@@ -1088,28 +1030,46 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     assert!(t.read_with(cx, |t, _| t.zoom()) < 1.0);
     assert_eq!(lanes_at(cx, first).1, again.1);
 
-    // Over the names: sideways does nothing (it scrolled them up and down
-    // before); up and down scrolls them with the lanes.
+    // Over the names: sideways scrolls the tracks (2026-12-04 作者定：另加
+    // 一处滚动; between the lock and today it did nothing, and before the
+    // lock it was turned into scrolling them up and down); up and down
+    // scrolls them with the lanes.
     let names = bounds(cx, "v3-lane-rail");
     let over_names = point(names.center().x, (top + bottom) / 2.0);
     let before = lanes_at(cx, first);
     wheel(cx, over_names, (-40., 0.), TouchPhase::Started, none);
-    assert_eq!(lanes_at(cx, first), before, "sideways over the names");
+    let sideways = lanes_at(cx, first);
+    assert_eq!(sideways.1, before.1, "the lanes stayed put");
+    assert!(
+        ((before.0 - sideways.0) - px(40.)).abs() < px(0.5),
+        "the tracks went 40 px sideways: {sideways:?} from {before:?}"
+    );
     wheel(cx, over_names, (0., 10.), TouchPhase::Started, none);
     let up = lanes_at(cx, first);
-    assert_eq!(up.0, before.0);
-    assert!(((up.1.0 - before.1.0) - px(10.)).abs() < px(0.5), "{up:?}");
-    went_together(before.1, up.1);
+    assert_eq!(up.0, sideways.0);
+    assert!(((up.1.0 - sideways.1.0) - px(10.)).abs() < px(0.5), "{up:?}");
+    went_together(sideways.1, up.1);
 
-    // Over the ruler: up and down does nothing (it scrolled the tracks
-    // sideways before); sideways scrolls them.
+    // Over the ruler: up and down scrolls the lanes (2026-12-04 作者定：另加
+    // 一处滚动; between the lock and today it did nothing, and before the
+    // lock it was turned into scrolling the tracks sideways); sideways
+    // scrolls the tracks.
     let over_ruler = point(x, top - px(model::RULER / 2.0));
     wheel(cx, over_ruler, (0., -20.), TouchPhase::Started, none);
-    assert_eq!(lanes_at(cx, first), up, "up and down over the ruler");
+    let ruler_down = lanes_at(cx, first);
+    assert_eq!(ruler_down.0, up.0, "the tracks stayed put");
+    assert!(
+        ((up.1.0 - ruler_down.1.0) - px(20.)).abs() < px(0.5),
+        "the lanes went 20 px down: {ruler_down:?} from {up:?}"
+    );
+    went_together(up.1, ruler_down.1);
     wheel(cx, over_ruler, (-20., 0.), TouchPhase::Started, none);
     let ruled = lanes_at(cx, first);
-    assert_eq!(ruled.1, up.1);
-    assert!(((up.0 - ruled.0) - px(20.)).abs() < px(0.5), "{ruled:?}");
+    assert_eq!(ruled.1, ruler_down.1);
+    assert!(
+        ((ruler_down.0 - ruled.0) - px(20.)).abs() < px(0.5),
+        "{ruled:?}"
+    );
 }
 
 /// Filled (lanes 76 high) the wheel goes one way a gesture as well.

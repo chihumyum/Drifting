@@ -3,7 +3,9 @@
 //! also when it comes back from Recently Deleted or when its lane takes
 //! entries from elsewhere again; what only lives under a lane gets none (DV,
 //! 2026-11-16: a lane holds only what is hung on it, and a folder's order is
-//! always its manual order).
+//! always its manual order). A view's lanes are what lives in the level it
+//! binds (2026-12-04): an entry becomes a lane by moving there, or by the
+//! view being bound to the level it lives in.
 mod common;
 use common::*;
 use dr_workspace::Actor;
@@ -72,27 +74,12 @@ impl<'a> Book<'a> {
             .flat_map(|v| v["placements"].as_array().unwrap().clone())
             .any(|p| p["entry"] == entry)
     }
-    /// Stores `lane` in `view` directly, as a book written before a lane had
-    /// to take entries from elsewhere could (the command refuses it now).
-    fn store_lane(&self, view: &str, lane: &str) {
-        let book = dr_model::id::BookId::parse(&self.b).unwrap();
-        let view = dr_model::id::TimelineViewId::parse(view).unwrap();
-        let lane = dr_model::id::EntryId::parse(lane).unwrap();
-        self.e
-            .ws()
-            .library()
-            .open_doc(&format!("book:{}", self.b), dr_store::OpenDoc::Existing)
-            .unwrap()
-            .write(dr_store::Origin::Import, move |doc| {
-                dr_doc::v3::BorrowedBookV3::new(doc, &book)
-                    .unwrap()
-                    .txn()
-                    .timeline_view(&view)
-                    .unwrap()
-                    .put_lane(&lane, None)
-                    .unwrap();
-            })
-            .unwrap();
+    /// Binds `view` to `level`: what lives there are its lanes.
+    fn bind(&self, view: &str, level: &str) {
+        self.call(
+            "timeline_view.set_level",
+            json!({"view": view, "level": level}),
+        );
     }
 }
 
@@ -103,19 +90,19 @@ fn an_entry_restored_onto_a_lane_that_entered_a_view_meanwhile_is_placed() {
     let e = env();
     let k = Book::new(&e);
     let ms = k.root("tpl-manuscript");
+    let ideas = k.root("tpl-ideas");
     let storylines = k.root("tpl-storylines");
     let view = k.view();
-    let line = k.create(&storylines, "tpl-storyline", "主线");
+    let line = k.create(&ideas, "tpl-storyline", "主线");
     let one = k.create(&ms, "tpl-chapter", "一");
     let two = k.create(&ms, "tpl-chapter", "二");
     for c in [&one, &two] {
         k.call("membership.add", json!({"host": line, "member": c}));
     }
     k.call("entry.trash", json!({"id": two}));
-    k.call(
-        "timeline_view.add_lane",
-        json!({"view": view, "lane": line}),
-    );
+    // Moving into 故事线, the level the view binds, makes it a lane there.
+    k.call("entry.move", json!({"id": line, "parent": storylines}));
+    assert!(k.at(&view, &one).is_some());
     assert!(k.at(&view, &two).is_none());
     k.call("entry.restore", json!({"id": two}));
     let (a1, a2) = (k.at(&view, &one).unwrap(), k.at(&view, &two).unwrap());
@@ -145,10 +132,7 @@ fn an_entry_restored_elsewhere_keeps_its_place_on_the_lane_it_hangs_on() {
         .unwrap()
         .to_owned();
     assert_eq!(k.parent(&inside), group, "it lives under the lane");
-    k.call(
-        "timeline_view.add_lane",
-        json!({"view": view, "lane": group}),
-    );
+    k.bind(&view, &ms);
     let at = k
         .at(&view, &inside)
         .expect("hung on the lane: on the scale");
@@ -169,7 +153,7 @@ fn entries_restored_together_land_on_distinct_positions() {
     let ideas = k.root("tpl-ideas");
     let storylines = k.root("tpl-storylines");
     let view = k.view();
-    let line = k.create(&storylines, "tpl-storyline", "主线");
+    let line = k.create(&ideas, "tpl-storyline", "主线");
     let group = k.create(&ideas, "tpl-idea-group", "一组");
     let x = k.create(&group, "tpl-idea", "甲");
     let y = k.create(&group, "tpl-idea", "乙");
@@ -177,18 +161,15 @@ fn entries_restored_together_land_on_distinct_positions() {
         k.call("membership.add", json!({"host": line, "member": m}));
     }
     k.call("entry.trash", json!({"id": group}));
-    k.call(
-        "timeline_view.add_lane",
-        json!({"view": view, "lane": line}),
-    );
+    k.call("entry.move", json!({"id": line, "parent": storylines}));
     k.call("entry.restore", json!({"id": group}));
     let (ax, ay) = (k.at(&view, &x).unwrap(), k.at(&view, &y).unwrap());
     assert_ne!(ax, ay);
 }
 
-/// DX 12, after DV: a lane stored in a view while it took no entries from
-/// elsewhere (a book from before DV) reads as not in the view; turning
-/// 「收别处的条目」 on places what is hung on it, not what lives under it.
+/// DX 12: a lane that takes nothing from elsewhere has nothing on the scale
+/// (what was hung on it reads as not there); turning 「收别处的条目」 on
+/// places what is hung on it, not what lives under it.
 #[test]
 fn members_coming_back_to_a_lane_in_a_view_are_placed() {
     let e = env();
@@ -207,7 +188,7 @@ fn members_coming_back_to_a_lane_in_a_view_are_placed() {
         "entry.update",
         json!({"id": folder, "overrides": {"accept": false}}),
     );
-    k.store_lane(&view, &folder);
+    k.bind(&view, &ms);
     assert!(k.at(&view, &resident).is_none());
     assert!(k.at(&view, &member).is_none());
     k.call(
@@ -260,9 +241,7 @@ fn members_coming_back_when_the_template_takes_entries_again_are_placed() {
         "entry.update",
         json!({"id": own, "overrides": {"accept": false}}),
     );
-    for lane in [&folder, &own] {
-        k.store_lane(&view, lane);
-    }
+    k.bind(&view, &ms);
     assert!(k.at(&view, &resident).is_none());
     assert!(k.at(&view, &member).is_none());
     assert!(k.at(&view, &other).is_none());

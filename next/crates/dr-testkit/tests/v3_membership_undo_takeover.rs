@@ -51,11 +51,12 @@ impl Fixture {
                 .unwrap()
                 .to_owned()
         };
-        let lane = create(
-            &root("tpl-storylines"),
-            "tpl-storyline",
-            "Synthetic undo lane A",
+        let lane_home = create(
+            &root("tpl-manuscript"),
+            "tpl-group",
+            "Synthetic undo lanes home",
         );
+        let lane = create(&lane_home, "tpl-storyline", "Synthetic undo lane A");
         let backup = create(
             &root("tpl-storylines"),
             "tpl-storyline",
@@ -77,7 +78,7 @@ impl Fixture {
         };
         f.user(
             "timeline_view.put",
-            json!({"view":{"id":f.view,"name":"Synthetic takeover view","lanes":[{"entry":f.lane}]}}),
+            json!({"view":{"id":f.view,"name":"Synthetic takeover view","level":lane_home}}),
         );
         f.user(
             "timeline_view.place",

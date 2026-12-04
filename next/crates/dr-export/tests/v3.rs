@@ -578,10 +578,9 @@ fn export_reads_the_book_from_the_root_and_is_empty_when_the_book_is_off() {
             "view": {
                 "id": view_id,
                 "name": "全书时间线",
-                "lanes": [
-                    {"entry": lane_a, "pos": "a0"},
-                    {"entry": lane_b, "pos": "a1"}
-                ],
+                // The view binds 「故事线」, so the two storylines living
+                // there are its lanes (2026-12-04 作者定：视图绑一个层级).
+                "level": storylines_root,
                 "placements": [
                     {"entry": ch_b_early, "at": 10.0},
                     {"entry": ch_a_mid, "at": 20.0},

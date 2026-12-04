@@ -1074,19 +1074,15 @@ pub(crate) fn resolve_v3(
                         {
                             *id_val = vid.to_string().into();
                         }
-                        if let Some(lanes) = v_obj.get_mut("lanes").and_then(Value::as_array_mut) {
-                            for lane in lanes {
-                                if let Some(e_val) = lane.get_mut("entry") {
-                                    let eid = resolve_entry_id(
-                                        &cx,
-                                        e_val,
-                                        None,
-                                        false,
-                                        EntryRole::Below,
-                                    )?;
-                                    *e_val = eid.to_string().into();
-                                }
-                            }
+                        // 「泳道来自」 names the level the view binds; the
+                        // lanes themselves are read only (2026-12-04 作者
+                        // 定：视图绑一个层级).
+                        if let Some(l_val) = v_obj.get_mut("level")
+                            && !l_val.is_null()
+                        {
+                            let eid =
+                                resolve_entry_id(&cx, l_val, None, false, EntryRole::Level)?;
+                            *l_val = eid.to_string().into();
                         }
                         if let Some(placements) =
                             v_obj.get_mut("placements").and_then(Value::as_array_mut)

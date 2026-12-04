@@ -1272,12 +1272,24 @@ fn v4_level_switch_toggle_confirmation_conflict_and_undo(cx: &mut gpui::TestAppC
         assert!(!below.registered && below.display.is_none());
     });
 
-    // 2. Root organizing entry with N > 0 children (one itself a level with a grandchild),
-    //    overrides, swimlane identity, and an affiliated member.
+    // 2. An organizing entry with N > 0 children (one itself a level with a
+    //    grandchild), overrides, an affiliated member, and lane identity: it
+    //    lives in the level the first view binds (2026-12-04 作者定：视图绑一个
+    //    层级), which is what makes it a lane.
+    let storylines_root = Book::load(&lib, &id)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-storylines"))
+        .expect("the seed's storylines root")
+        .id
+        .clone();
     let group = call(
         &lib,
         "entry.create",
-        json!({"book": id, "parent": null, "template": "tpl-group", "title": "卷一", "level": true}),
+        json!({"book": id, "parent": storylines_root, "template": "tpl-group", "title": "卷一", "level": true}),
     )["id"]
         .as_str()
         .unwrap()
@@ -1286,14 +1298,6 @@ fn v4_level_switch_toggle_confirmation_conflict_and_undo(cx: &mut gpui::TestAppC
         &lib,
         "entry.update",
         json!({"book": id, "id": group, "overrides": {"accept": true, "display": "board"}}),
-    );
-    let view0_id = Book::load(&lib, &id).unwrap().v3().unwrap().timeline_views[0]
-        .id
-        .clone();
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": id, "view": view0_id, "lane": group}),
     );
     call(
         &lib,
@@ -1988,16 +1992,11 @@ fn v5_turning_off_a_level_asks_only_about_what_lives_below(cx: &mut gpui::TestAp
             json!({"book": id, "host": host, "member": member}),
         );
     };
-    let add_lane = |lane: &str| {
-        call(
-            &lib,
-            "timeline_view.add_lane",
-            json!({"book": id, "view": view_id, "lane": lane}),
-        );
-    };
     // A folder lane with nothing under it; a group taking two assigned
     // entries with nothing under it; a group with entries living under it
-    // at two depths; a group that holds nothing.
+    // at two depths; a group that holds nothing. All four live in 「故事线」,
+    // the level the first view binds, which is what makes them its lanes
+    // (2026-12-04 作者定：视图绑一个层级).
     let bare_line = create(&storylines, "tpl-idea-group", "空目录轨");
     // A lane takes entries from elsewhere (DV, 2026-11-16).
     call(
@@ -2005,7 +2004,6 @@ fn v5_turning_off_a_level_asks_only_about_what_lives_below(cx: &mut gpui::TestAp
         "entry.update",
         json!({"book": id, "id": bare_line, "overrides": {"accept": true}}),
     );
-    add_lane(&bare_line);
     let hosts = create(&storylines, "tpl-idea-group", "挂名组");
     call(
         &lib,
@@ -2091,9 +2089,7 @@ fn v5_turning_off_a_level_asks_only_about_what_lives_below(cx: &mut gpui::TestAp
             .find(|tv| tv.id == view_id)
             .unwrap()
             .lanes
-            .iter()
-            .map(|l| l.entry.clone())
-            .collect()
+            .clone()
     };
     let members = |ws: &Shell, host: &str| -> Vec<String> {
         let mut m: Vec<String> = ws
@@ -2129,10 +2125,13 @@ fn v5_turning_off_a_level_asks_only_about_what_lives_below(cx: &mut gpui::TestAp
     });
     let raw = lib.observe(&format!("book:{id}")).unwrap().value;
     assert!(
-        raw["timeline_views"][&view_id]["lanes"]
-            .get(&bare_line)
-            .is_some(),
-        "the lane record is kept"
+        raw["timeline_views"][&view_id]["lanes"].is_null(),
+        "2026-12-04 作者定：视图绑一个层级 — a view keeps no list of lanes"
+    );
+    assert_eq!(
+        raw["timeline_views"][&view_id]["level"],
+        serde_json::json!(storylines),
+        "the lane comes from the level the view binds"
     );
     toggle(cx, &bare_line);
     wait(cx, "the folder lane's level on", &|ws, _| {

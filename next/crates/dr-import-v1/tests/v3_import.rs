@@ -15,7 +15,6 @@ use dr_doc::v3::{BookDocV3, BookViewV3};
 use dr_import_v1::run::{self, Options, Outcome};
 use dr_import_v1::v3::*;
 use dr_model::id::*;
-use dr_model::import_v1::ActId;
 use dr_model::kind::*;
 use dr_model::v3::*;
 use dr_model::{DocId, ProseProfile};
@@ -58,11 +57,6 @@ fn entry_id(view: &BookViewV3<'_>, entry: &manifest::Entry) -> EntryId {
                 .unwrap()
                 .id
         }
-        ActTrack => root(TPL_ACT_TRACK),
-        ActLeaf { synthetic_rank, .. } => view.children_of(Some(&root(TPL_ACT_TRACK)))
-            [*synthetic_rank]
-            .id
-            .clone(),
         Act(id) | Node(id) | IdeaGroup(id) | Category(id) | Element(id) | Storyline(id)
         | MaterialFolder(id) | Material(id) => eid(id),
         ElementGroup { category, name } => {
@@ -287,17 +281,19 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
         "{:?}",
         proj.tabs
     );
-    for tv in view.timeline_views_raw() {
-        for l in &tv.lanes {
+    for tv in &view.timeline_views_raw() {
+        // 2026-12-04 作者定：视图绑一个层级 — the lanes are the entries living
+        // in the level the view binds, so the level is what must hold up.
+        if let Some(level) = tv.level.as_ref() {
             assert!(
-                dr_model::v3::check_timeline_lane(
-                    &l.entry,
-                    snapshot.entries_map(),
-                    snapshot.templates_map()
-                )
-                .is_ok(),
-                "lane {}",
-                l.entry
+                dr_model::v3::check_view_level(level, snapshot.entries_map()).is_ok(),
+                "level {level}"
+            );
+        }
+        for lane in view.timeline_view_lanes(tv) {
+            assert!(
+                dr_model::v3::check_timeline_lane(tv, &lane, snapshot.entries_map()).is_ok(),
+                "lane {lane}"
             );
         }
     }
@@ -382,14 +378,6 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
             assert_eq!(got, x.zip(*y).map(|(gx, gy)| (gx as f64, gy as f64)));
         }
     }
-    if !expected.default_view.act_tracks.is_empty() {
-        let act_track_id = entry_id(view, &manifest::Entry::ActTrack);
-        assert!(!act_track_id.as_str().starts_with("root-"));
-        let act_settings = view.level_settings(Some(&act_track_id));
-        assert_eq!(act_settings.default_template, Some(tid(TPL_IDEA)));
-        assert_eq!(act_settings.home, None);
-        assert!(act_settings.accept);
-    }
     let storylines_root = entry_id(view, &manifest::Entry::Storylines);
     let manuscript_root = entry_id(view, &manifest::Entry::Manuscript);
     let unaffiliated_id = entry_id(view, &manifest::Entry::Unaffiliated);
@@ -446,10 +434,7 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
         assert_eq!(actual.title, leaf.title);
         assert_eq!(actual.parent, leaf.home.as_ref().map(|e| entry_id(view, e)));
         assert_eq!(actual.template, leaf.template.as_ref().map(template_id));
-        if matches!(
-            leaf.entry,
-            manifest::Entry::ActLeaf { .. } | manifest::Entry::Material(_)
-        ) {
+        if matches!(leaf.entry, manifest::Entry::Material(_)) {
             assert_eq!(text(&actual, "summary"), None);
         } else {
             assert_eq!(
@@ -563,12 +548,14 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
     let timelines = view.timeline_views_raw();
     assert_eq!(timelines.len(), 1);
     let timeline = &timelines[0];
+    // The view binds a level and its lanes are the entries living there, in
+    // the left column's order (2026-12-04 作者定：视图绑一个层级).
     assert_eq!(
-        timeline
-            .lanes
-            .iter()
-            .map(|l| l.entry.clone())
-            .collect::<Vec<_>>(),
+        timeline.level.as_ref(),
+        Some(&entry_id(view, &expected.default_view.level))
+    );
+    assert_eq!(
+        view.timeline_view_lanes(timeline),
         expected
             .default_view
             .lanes
@@ -576,19 +563,6 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
             .map(|e| entry_id(view, e))
             .collect::<Vec<_>>()
     );
-    let want_act_tracks: BTreeSet<_> = expected
-        .default_view
-        .act_tracks
-        .iter()
-        .map(|e| entry_id(view, e))
-        .collect();
-    for lane in &timeline.lanes {
-        if want_act_tracks.contains(&lane.entry) {
-            assert_eq!(lane.act_track, Some(true));
-        } else {
-            assert_eq!(lane.act_track, None);
-        }
-    }
     let mut positions: Vec<_> = timeline
         .placements
         .iter()
@@ -610,9 +584,16 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
             .find(|p| p.id.as_str() == pin.old_id)
             .unwrap();
         assert_eq!(
-            (actual.at, &actual.label, &actual.color, &actual.entry),
+            (
+                actual.at,
+                actual.span,
+                &actual.label,
+                &actual.color,
+                &actual.entry
+            ),
             (
                 pin.at,
+                pin.span,
                 &pin.label,
                 &pin.color,
                 &pin.entry.as_ref().map(|e| entry_id(view, e))
@@ -1246,9 +1227,10 @@ fn an_imported_book_names_the_built_in_template_as_its_source() {
     ws.close();
 }
 
-/// DV2 (`kernel-v5.md` §15 item 31): the imported book's lanes (storylines,
-/// 「未归属」, the act track) are written marked, so the book has no old lane
-/// to clear and opening the imported library writes nothing.
+/// The imported book's view binds the storylines level (2026-12-04 作者定：
+/// 视图绑一个层级), so its lanes are the storylines living there and there is
+/// no lane list of its own to repair: opening the imported library writes
+/// nothing.
 #[test]
 fn an_imported_book_is_marked_and_writes_nothing_when_it_opens() {
     let old = fixture::build();
@@ -1261,12 +1243,12 @@ fn an_imported_book_is_marked_and_writes_nothing_when_it_opens() {
     let id = BookId::parse(BOOK).unwrap();
     let book = dr_doc::v3::BorrowedBookV3::new(&doc, &id).unwrap();
     let view = book.view();
-    assert!(
-        view.timeline_views_raw()
-            .iter()
-            .any(|tv| !tv.lanes.is_empty())
-    );
-    assert!(view.level_lanes_cleared());
+    let views = view.timeline_views_raw();
+    assert!(!views.is_empty());
+    for tv in &views {
+        assert!(tv.level.is_some(), "the view binds a level");
+        assert!(!view.timeline_view_lanes(tv).is_empty());
+    }
     assert!(!view.needs_repair());
     lib.close().unwrap();
     assert_eq!(dr_testkit::seed::writes_on_open(&root), Ok(0));
@@ -2790,16 +2772,13 @@ fn default_unaffiliated_lane_created_only_when_needed_and_placed_last_under_stor
     assert_eq!(initial_kv.len(), 1);
     assert_eq!(initial_kv[0].key, "目标");
 
-    let act_track_id = view.root_entry_by_template(&tid(TPL_ACT_TRACK)).unwrap().id;
+    // 2026-12-04 作者定：视图绑一个层级 — the imported view binds the level of
+    // the 0.1 storylines, so its lanes are the storylines living there.
     let timeline = &view.timeline_views_raw()[0];
+    assert_eq!(timeline.level.as_ref(), Some(&storylines_root));
     assert_eq!(
-        timeline
-            .lanes
-            .iter()
-            .map(|l| l.entry.clone())
-            .collect::<Vec<_>>(),
+        view.timeline_view_lanes(timeline),
         [
-            act_track_id,
             eid(fixture::STORYLINE_OTHER),
             eid(STORYLINE),
             unaffiliated.id.clone(),
@@ -2905,21 +2884,15 @@ fn default_unaffiliated_lane_created_only_when_needed_and_placed_last_under_stor
             .collect::<Vec<_>>(),
         [fixture::STORYLINE_OTHER, STORYLINE]
     );
-    let act_track_no_unaff = view_no_unaff
-        .root_entry_by_template(&tid(TPL_ACT_TRACK))
-        .unwrap()
-        .id;
+    let tv_no_unaff = &view_no_unaff.timeline_views_raw()[0];
+    assert_eq!(tv_no_unaff.level.as_ref(), Some(&sl_root));
     assert_eq!(
-        view_no_unaff.timeline_views_raw()[0]
-            .lanes
+        view_no_unaff
+            .timeline_view_lanes(tv_no_unaff)
             .iter()
-            .map(|l| l.entry.as_str())
+            .map(|l| l.as_str())
             .collect::<Vec<_>>(),
-        [
-            act_track_no_unaff.as_str(),
-            fixture::STORYLINE_OTHER,
-            STORYLINE
-        ]
+        [fixture::STORYLINE_OTHER, STORYLINE]
     );
     lib_no_unaff.close().unwrap();
 }
@@ -3112,10 +3085,10 @@ fn relation_import_preserves_author_fields_and_archives_old_metadata() {
 }
 
 #[test]
-fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched() {
+fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
     use dr_import_v1::gate::Accept;
 
-    // Part A: when a legacy book has NO acts, no act track or TPL_ACT_TRACK is created.
+    // Part A: when a legacy book has NO acts, there is no 幕 entry and no pin.
     let old_no_acts = fixture::build();
     {
         let c = rusqlite::Connection::open(&old_no_acts.db).unwrap();
@@ -3164,11 +3137,23 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
             .iter()
             .any(|e| e.parent.is_none() && e.title == "幕")
     );
+    let tv_no_acts = &view_no_acts.timeline_views_raw()[0];
+    assert_eq!(
+        tv_no_acts.level.as_ref(),
+        Some(
+            &view_no_acts
+                .root_entry_by_template(&tid(TPL_STORYLINES))
+                .unwrap()
+                .id
+        )
+    );
+    assert!(!view_no_acts.timeline_view_lanes(tv_no_acts).is_empty());
+    // Only the 0.1 time pins are on the scale; no act made one.
     assert!(
         view_no_acts.timeline_views_raw()[0]
-            .lanes
+            .pins
             .iter()
-            .all(|l| l.act_track.is_none())
+            .all(|p| !p.id.as_str().starts_with("act-"))
     );
     lib_no_acts.close().unwrap();
 
@@ -3381,27 +3366,19 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
         "source bytes, sizes and mtimes must never change"
     );
 
-    // Report notes recorded in both structured Receipt and import-v1/summary.md.
+    // 2026-12-04 作者定：幕变成标尺钉 — nothing is lost when two acts share one
+    // idea or when an act's idea already has a place: a pin binds an entry
+    // without moving it, and two pins may bind the same one. Neither note is
+    // in the structured Receipt or in import-v1/summary.md any more.
     let book_rec = receipt.books.iter().find(|b| b.book_id == BOOK).unwrap();
-    assert_eq!(
-        book_rec
-            .notes
-            .0
-            .get("act-binding-shared-idea-split")
-            .copied(),
-        Some(1)
-    );
-    assert_eq!(
-        book_rec
-            .notes
-            .0
-            .get("act-binding-kept-existing-placement")
-            .copied(),
-        Some(1)
-    );
     let summary_md = std::fs::read_to_string(root.join("import-v1").join("summary.md")).unwrap();
-    assert!(summary_md.contains("act-binding-shared-idea-split"));
-    assert!(summary_md.contains("act-binding-kept-existing-placement"));
+    for gone in [
+        "act-binding-shared-idea-split",
+        "act-binding-kept-existing-placement",
+    ] {
+        assert!(!book_rec.notes.0.contains_key(gone), "{gone}");
+        assert!(!summary_md.contains(gone), "{gone}");
+    }
 
     let lib = open(&root);
     let bytes = lib
@@ -3428,28 +3405,31 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
             .any(|r| r.id.as_str().starts_with("import-act-binding-"))
     );
 
-    // Top-level "幕" act track level & default view lane[0].
-    let act_track = view
-        .root_entry_by_template(&tid(TPL_ACT_TRACK))
-        .expect("root act track");
-    assert_eq!(act_track.title, "幕");
-    assert_eq!(act_track.parent, None);
-    assert!(!act_track.id.as_str().starts_with("root-"));
-    assert!(dr_model::v3::is_in_any_view(
-        &act_track.id,
-        &view.timeline_views_raw(),
-        &view.entries_map(),
-        &view.templates_map(),
-    ));
-    let act_settings = view.level_settings(Some(&act_track.id));
-    assert_eq!(act_settings.default_template, Some(tid(TPL_IDEA)));
-    assert_eq!(act_settings.home, None);
-    assert!(act_settings.accept);
-
+    // 2026-12-04 作者定：幕变成标尺钉 — no 幕 entry and no act track are made;
+    // the 幕 template still comes with the book.
+    assert!(view.template(&tid(TPL_ACT_TRACK)).is_some());
+    assert!(view.root_entry_by_template(&tid(TPL_ACT_TRACK)).is_none());
+    assert!(
+        !view
+            .entries_raw()
+            .iter()
+            .any(|e| e.parent.is_none() && e.title == "幕")
+    );
+    // 2026-12-04 作者定：视图绑一个层级 — the view binds the level of the 0.1
+    // storylines, so its lanes are the storylines living there.
     let timeline = &view.timeline_views_raw()[0];
-    assert_eq!(timeline.lanes[0].entry, act_track.id);
-    assert_eq!(timeline.lanes[0].act_track, Some(true));
-    assert!(timeline.lanes[1..].iter().all(|l| l.act_track.is_none()));
+    let storylines_root = view
+        .root_entry_by_template(&tid(TPL_STORYLINES))
+        .unwrap()
+        .id;
+    assert_eq!(timeline.level.as_ref(), Some(&storylines_root));
+    assert_eq!(
+        view.timeline_view_lanes(timeline),
+        view.children_of(Some(&storylines_root))
+            .iter()
+            .map(|e| e.id.clone())
+            .collect::<Vec<_>>()
+    );
 
     // Manuscript act groups under 书稿 remain intact, with CHAPTER_BEFORE first.
     let manuscript_root = view
@@ -3475,30 +3455,26 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
         ]
     );
 
-    // Synthetic entries residing directly under "幕" (6 acts: unbound, missing,
-    // trashed, shared-2, empty, unplaced). Pre-first-act CHAPTER_BEFORE creates none.
-    let synth_children = view.children_of(Some(&act_track.id));
-    assert_eq!(
-        synth_children
-            .iter()
-            .map(|e| e.title.as_str())
-            .collect::<Vec<_>>(),
-        [
-            "第二幕·未绑",
-            "第三幕·硬删构想",
-            "第四幕·回收站构想",
-            "第六幕·共用乙",
-            "第七幕·空幕",
-            "第八幕·无位置章节",
-        ]
-    );
-    for child in &synth_children {
-        assert_eq!(child.parent, Some(act_track.id.clone()));
-        assert_eq!(child.template, Some(tid(TPL_IDEA)));
-        assert_eq!(child.deleted_at, None);
+    // No synthetic act entry is made anywhere: each act's name is on exactly one
+    // entry, the level under 书稿 that holds its chapters. The ideas an act
+    // binds keep their own homes.
+    for name in [
+        "第一幕·绑定",
+        "第二幕·未绑",
+        "第三幕·硬删构想",
+        "第四幕·回收站构想",
+        "第五幕·共用甲",
+        "第六幕·共用乙",
+        "第七幕·空幕",
+        "第八幕·无位置章节",
+        "第九幕·已有位置构想",
+    ] {
+        assert_eq!(
+            view.entries_raw().iter().filter(|e| e.title == name).count(),
+            1,
+            "{name}"
+        );
     }
-
-    // Reused live ideas keep their original homes unchanged!
     assert_eq!(
         view.entry(&eid(IDEA_BOUND)).unwrap().parent,
         Some(eid(SUBGROUP))
@@ -3508,42 +3484,34 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
         Some(eid(GROUP))
     );
     assert_eq!(view.entry(&eid(IDEA)).unwrap().parent, Some(eid(SUBGROUP)));
-    // Soft-trashed idea was NOT bound into the act track.
+    // A pin binds an idea without hanging it anywhere: nothing is hung on an
+    // act, and the trashed idea is bound to nothing.
+    let acts = [
+        "act-bound",
+        "act-unbound",
+        "act-missing",
+        "act-trashed",
+        "act-shared-1",
+        "act-shared-2",
+        "act-empty",
+        "act-unplaced",
+        "act-placed-idea",
+    ];
     assert!(
         !view
             .memberships_raw()
             .iter()
-            .any(|m| m.host == act_track.id && m.member == eid(IDEA_TRASHED))
+            .any(|m| acts.contains(&m.host.as_str()))
     );
-
-    // Memberships on "幕" omit `pos` (`VIEW-LANE-MEMBERS-PLACED`) and `members_of`
-    // reads all 9 acts in narrative-view scale order.
-    let track_members: Vec<_> = view
-        .memberships_raw()
-        .into_iter()
-        .filter(|m| m.host == act_track.id)
-        .collect();
-    assert_eq!(track_members.len(), 9);
-    assert!(track_members.iter().all(|m| m.pos.is_none()));
-    let expected_scale_order = [
-        eid(IDEA_BOUND),
-        eid(IDEA),
-        synth_children[0].id.clone(),
-        synth_children[1].id.clone(),
-        synth_children[2].id.clone(),
-        eid(IDEA_SHARED),
-        synth_children[3].id.clone(),
-        synth_children[4].id.clone(),
-        synth_children[5].id.clone(),
-    ];
-    assert_eq!(
-        view.structure_snapshot()
-            .members_of(&act_track.id)
-            .into_iter()
-            .map(|e| e.id.clone())
-            .collect::<Vec<_>>(),
-        expected_scale_order
-    );
+    for id in [IDEA_BOUND, IDEA_SHARED, IDEA_TRASHED] {
+        assert!(
+            !view
+                .memberships_raw()
+                .iter()
+                .any(|m| m.member == eid(id)),
+            "{id} must stay where it was"
+        );
+    }
 
     let placement_of = |id: &EntryId| -> Option<(f64, Option<f64>)> {
         timeline
@@ -3552,91 +3520,110 @@ fn act_track_imports_all_eight_cases_preserves_color_and_leaves_source_untouched
             .find(|p| &p.entry == id)
             .map(|p| (p.at, p.span))
     };
-
-    // Case 1 (`绑定`) + Case 8 (`重叠` with Case 2): chapters at 10.0 and 18.0 -> [10.0, 22.0] => (10.0, Some(12.0))
-    assert_eq!(placement_of(&eid(IDEA_BOUND)), Some((10.0, Some(12.0))));
-    // Case 2 (`未绑定`) + Case 8 (`重叠`): chapters at 14.0 and 20.0 -> [14.0, Some(10.0)]
+    // 2026-12-04 作者定：幕变成标尺钉 — every act is one 标尺钉 of the default
+    // view, keeping its name and colour, over the stretch from the first to
+    // the last of the live chapters in it (each four wide).
+    let shape = |id: &str| {
+        let pin = timeline
+            .pins
+            .iter()
+            .find(|p| p.id.as_str() == id)
+            .unwrap_or_else(|| panic!("act {id} is one pin"));
+        (
+            pin.at,
+            pin.span,
+            pin.label.as_str(),
+            pin.color.as_deref(),
+            pin.entry.as_ref().map(|e| e.to_string()),
+        )
+    };
+    for id in acts {
+        assert_eq!(
+            timeline.pins.iter().filter(|p| p.id.as_str() == id).count(),
+            1
+        );
+    }
+    // Case 1 (`绑定`) + Case 8 (`重叠` with Case 2): chapters at 10.0 and 18.0
+    // -> [10.0, 22.0], bound to the live idea.
     assert_eq!(
-        placement_of(&synth_children[0].id),
-        Some((14.0, Some(10.0)))
+        shape("act-bound"),
+        (
+            10.0,
+            Some(12.0),
+            "第一幕·绑定",
+            Some("#aa0000"),
+            Some(IDEA_BOUND.to_string())
+        )
     );
-    // Case 3a (`构想已删除` hard-missing): chapter at 30.0 -> (30.0, Some(4.0))
-    assert_eq!(placement_of(&synth_children[1].id), Some((30.0, Some(4.0))));
-    // Case 3b (`构想已删除` soft-trashed): chapter at 36.0 -> (36.0, Some(4.0))
-    assert_eq!(placement_of(&synth_children[2].id), Some((36.0, Some(4.0))));
-    // Case 4 (`一个构想绑多个幕`): earliest act reuses IDEA_SHARED at (42.0, Some(4.0));
-    // second act creates synth_children[3] at (50.0, Some(4.0)).
-    assert_eq!(placement_of(&eid(IDEA_SHARED)), Some((42.0, Some(4.0))));
-    assert_eq!(placement_of(&synth_children[3].id), Some((50.0, Some(4.0))));
-    // Case 5 (`空幕`) & Case 6 (`章节没有位置`): auto-placed at scale end (`VIEW-LANE-MEMBERS-PLACED`):
-    // after the last card as drawn (the chapter at 60.0, no span, 4 wide), five apart.
-    assert_eq!(placement_of(&synth_children[4].id), Some((65.0, None)));
-    assert_eq!(placement_of(&synth_children[5].id), Some((70.0, None)));
-    // Case 7 (`构想原来就有位置`): keeps original (12.0, None) without overwriting with (60.0, Some(4.0))!
+    // Case 2 (`未绑定`) + Case 8 (`重叠`): chapters at 14.0 and 20.0 -> [14.0, 24.0].
+    assert_eq!(
+        shape("act-unbound"),
+        (14.0, Some(10.0), "第二幕·未绑", Some("#bb1100"), None)
+    );
+    // Case 3a (`构想已删除` hard-missing) and 3b (soft-trashed): the pin stays,
+    // bound to nothing.
+    assert_eq!(
+        shape("act-missing"),
+        (30.0, Some(4.0), "第三幕·硬删构想", Some("#cc2200"), None)
+    );
+    assert_eq!(
+        shape("act-trashed"),
+        (36.0, Some(4.0), "第四幕·回收站构想", Some("#dd3300"), None)
+    );
+    // Case 4 (`一个构想绑多个幕`): both pins bind the one idea, so nothing is
+    // split and no synthetic entry is made.
+    assert_eq!(
+        shape("act-shared-1"),
+        (
+            42.0,
+            Some(4.0),
+            "第五幕·共用甲",
+            Some("#ee4400"),
+            Some(IDEA_SHARED.to_string())
+        )
+    );
+    assert_eq!(
+        shape("act-shared-2"),
+        (
+            50.0,
+            Some(4.0),
+            "第六幕·共用乙",
+            Some("#ff5500"),
+            Some(IDEA_SHARED.to_string())
+        )
+    );
+    // Case 5 (`空幕`) & Case 6 (`章节没有位置`): no chapter with a place, so one
+    // point at the end of the scale, after the cards that went there (the two
+    // chapters without a place, at 65.0 and 70.0).
+    let mut tail: Vec<f64> = [fixture::CHAPTER_UNPLACED, "01900000-0000-7000-8000-0000000000cb"]
+        .iter()
+        .map(|id| placement_of(&eid(id)).expect("placed at the end").0)
+        .collect();
+    tail.sort_by(f64::total_cmp);
+    assert_eq!(tail, [65.0, 70.0]);
+    assert_eq!(
+        shape("act-empty"),
+        (75.0, None, "第七幕·空幕", None, None)
+    );
+    assert_eq!(
+        shape("act-unplaced"),
+        (80.0, None, "第八幕·无位置章节", None, None)
+    );
+    // Case 7 (`构想原来就有位置`): the pin binds the idea and leaves its own
+    // place alone.
+    assert_eq!(
+        shape("act-placed-idea"),
+        (
+            60.0,
+            Some(4.0),
+            "第九幕·已有位置构想",
+            Some("#1166aa"),
+            Some(IDEA.to_string())
+        )
+    );
     assert_eq!(placement_of(&eid(IDEA)), Some((12.0, None)));
 
     lib.close().unwrap();
-
-    // Part C: when the act-track leaf template declares `color_field`, synthetic
-    // act entries carry over `act.color` via that `color_field` interface.
-    let mut seeded = dr_samples::a_q().unwrap();
-    let act_colored = ActId::parse("sample-act-colored").unwrap();
-    seeded
-        .book
-        .edit(dr_model::Origin::Import, |t| {
-            t.act(&act_colored)?
-                .name("彩幕")?
-                .color(Some("#336699"))?
-                .start_order(Some(0.0))?;
-            Ok(())
-        })
-        .0
-        .unwrap();
-    let mut colored_doc =
-        BookDocV3::create(seeded.book.book_id().clone(), random_device_peer()).unwrap();
-    colored_doc
-        .edit(dr_model::Origin::Import, |t| {
-            apply_novel_project_template(t)?;
-            let mut colored_leaf = t.view().template(&tid(TPL_IDEA)).unwrap();
-            colored_leaf.id = tid("tpl-colored-act-leaf");
-            let fields_mod = colored_leaf
-                .modules
-                .iter_mut()
-                .find(|m| m.id == mid(MOD_FIELDS))
-                .unwrap();
-            fields_mod.config.defs.push(FieldDef {
-                id: "act_color".into(),
-                name: "幕色".into(),
-                field_type: FieldType::Text,
-                options: Vec::new(),
-                target_template: None,
-                default_value: None,
-                pos: None,
-            });
-            fields_mod.config.color_field = Some("act_color".into());
-            t.template(&colored_leaf.id)?.set_full(&colored_leaf)?;
-
-            let mut custom_track = dr_doc::v3::act_track_template();
-            custom_track.settings.default_template = Some(Some(colored_leaf.id.clone()));
-            t.template(&custom_track.id)?.set_full(&custom_track)?;
-
-            adapter::sync_catalog(
-                t,
-                &seeded.book.view(),
-                &MappingChoices::default(),
-                &adapter::ProjectedLines::default(),
-            )
-        })
-        .0
-        .unwrap();
-    let cview = colored_doc.view();
-    let ctrack = cview.root_entry_by_template(&tid(TPL_ACT_TRACK)).unwrap();
-    let cleaf = cview
-        .children_of(Some(&ctrack.id))
-        .into_iter()
-        .find(|e| e.title == "彩幕")
-        .expect("synthetic colored act leaf");
-    assert_eq!(text(&cleaf, "act_color").as_deref(), Some("#336699"));
 }
 
 /// 0.1 chapters on a storyline with no narrative position
@@ -3692,24 +3679,26 @@ fn chapters_without_a_narrative_position_are_placed_a_card_apart_after_the_last_
     for (chapter, expected) in chapters[..3].iter().zip([10.0, 20.0, 30.0]) {
         assert_eq!(at(&eid(chapter.id.as_str())), (expected, None));
     }
-    // The first act spans its placed chapters as drawn (10 to 34); the
-    // second has none, so it too goes to the end, before the chapters.
-    let track = view.root_entry_by_template(&tid(TPL_ACT_TRACK)).unwrap();
-    let act = |name: &str| {
-        view.children_of(Some(&track.id))
-            .into_iter()
-            .find(|e| e.title == name)
-            .unwrap_or_else(|| panic!("act {name}"))
-            .id
-    };
-    assert_eq!(at(&act("上 未庄")), (10.0, Some(24.0)));
-    assert_eq!(at(&act("下 革命")), (35.0, None));
     let mut made_up: Vec<(f64, Option<f64>)> = unplaced.iter().map(at).collect();
     made_up.sort_by(|a, b| a.0.total_cmp(&b.0));
     assert_eq!(
         made_up,
-        [40.0, 45.0, 50.0, 55.0, 60.0, 65.0].map(|a| (a, None))
+        [35.0, 40.0, 45.0, 50.0, 55.0, 60.0].map(|a| (a, None))
     );
+    // 2026-12-04 作者定：幕变成标尺钉 — the first act is one pin over its placed
+    // chapters as drawn (10 to 34); the second has none, so it is one point at
+    // the end of the scale, after the cards that went there.
+    let pin = |label: &str| {
+        let p = timeline
+            .pins
+            .iter()
+            .find(|p| p.label == label)
+            .unwrap_or_else(|| panic!("pin {label}"));
+        (p.at, p.span)
+    };
+    assert_eq!(pin("上 未庄"), (10.0, Some(24.0)));
+    assert_eq!(pin("下 革命"), (65.0, None));
+    assert!(view.root_entry_by_template(&tid(TPL_ACT_TRACK)).is_none());
     // No two cards without a span are closer than the width they are drawn.
     let mut spanless: Vec<f64> = timeline
         .placements
@@ -3718,7 +3707,7 @@ fn chapters_without_a_narrative_position_are_placed_a_card_apart_after_the_last_
         .map(|p| p.at)
         .collect();
     spanless.sort_by(f64::total_cmp);
-    assert_eq!(spanless.len(), 3 + 1 + 6);
+    assert_eq!(spanless.len(), 3 + 6);
     for pair in spanless.windows(2) {
         assert!(
             pair[1] - pair[0] >= DEFAULT_PLACEMENT_SPAN,

@@ -136,7 +136,7 @@
           "membership_target_trashed": "Chapters' places in deleted storylines were kept; they come back when the storyline is restored",
           "multiple_primary_memberships": "Where a chapter had several main storylines, the last one was kept as main, as in 0.1; the others remain storylines",
           "orphan_history_source": "Snapshot history of things deleted for good was skipped",
-          "pin_binding_missing_idea": "Time pins whose idea is gone or in Recently Deleted were kept, no longer bound",
+          "pin_binding_missing_idea": "Scale pins whose idea is gone or in Recently Deleted were kept, no longer bound",
           "plot_grid_position_key_regenerated": "Broken position keys in the plot planner were made again in 0.1's order",
           "source_tree_cycle": "Groups and material folders that were each other's parent were cut at the one with the smallest id and put at the top level",
           "source_tree_missing_parent": "Groups and material folders whose parent no longer exists went to the top level, as in 0.1",
@@ -151,8 +151,6 @@
           "writing_day_invalid": "Writing days whose date or device could not be read had nowhere to go and were not brought over"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "Ideas bound to an act already had a place in the default timeline view; it was kept and not replaced by the act's span",
-          "act_binding_shared_idea_split": "One idea was bound to several acts: the earliest act keeps the idea, and each of the others got a new entry of the same name under “幕”",
           "align_unsupported": "Justified text was imported as left-aligned",
           "built_in_relation_type_dropped": "The built-in “Association” relation type was not imported",
           "comment_action_dropped": "Actions of the retired {{product}} on comments (accept / reject) are no longer imported",
@@ -475,7 +473,7 @@
     "readProjectFailed": "Couldn’t read this project.",
     "saveFailed": "Couldn’t save as a template. Please try again.",
     "structure": "Structure",
-    "timePins": "Time pins"
+    "timePins": "Scale pins"
   },
   "relationGraph": {
     "create": "Create",
@@ -783,9 +781,6 @@
     "views": "Views"
   },
   "v3Timeline": {
-    "actLevelName": "Acts",
-    "addActTrack": "Add act track",
-    "addLane": "Add lane",
     "bindEntry": "Attach entry",
     "colorValue": "Color value",
     "deleteView": "Delete view",
@@ -793,11 +788,11 @@
     "empty_book_view": "Place at least one entry in this view first",
     "laneNames": "Lane names",
     "laneTrack": "Lane {{name}}",
+    "lanesFrom": "Lanes from",
     "locate_current": "Locate current entry",
     "members": "{{count}} members",
     "moveDown": "Move down",
     "moveUp": "Move up",
-    "newActTrack": "New act track",
     "newEntryInLane": "New entry",
     "newLane": "New lane",
     "newView": "New view",
@@ -805,15 +800,10 @@
     "placeEntry": "Place entry",
     "placementActions": "Placement actions",
     "removeEntry": "Remove from lane",
-    "removeLane": "Remove from view",
     "renamePin": "Rename scale pin",
     "renameView": "Rename view",
     "resize": "Adjust length",
     "ruler": "Scale ruler",
-    "section_create": "Create",
-    "section_existing": "Add existing entries",
-    "setActTrack": "Use as act track · {{name}}",
-    "unsetActTrack": "Use as regular lane · {{name}}",
     "view_actions": "View actions",
     "views": "Views"
   },

@@ -679,15 +679,6 @@ pub struct TemplateMembership {
     pub primary: bool,
 }
 
-/// Swimlane in a [`TemplateView`] (array order defines lane order).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct TemplateViewLane {
-    pub entry: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub act_track: Option<bool>,
-}
-
 /// Scale placement in a [`TemplateView`].
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -698,11 +689,14 @@ pub struct TemplateViewPlacement {
     pub span: Option<f64>,
 }
 
-/// Time pin in a [`TemplateView`].
+/// Pin on the scale of a [`TemplateView`] (「标尺钉」): a point, or a stretch
+/// of the scale with a `span`.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateViewPin {
     pub at: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span: Option<f64>,
     pub label: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
@@ -710,15 +704,17 @@ pub struct TemplateViewPin {
     pub entry: Option<String>,
 }
 
-/// Initial view in `views` (array order defines view order).
+/// Initial view in `views` (array order defines view order). It binds one
+/// included level (`level`, an entry ref): the entries living directly in
+/// it are the view's lanes (2026-12-04 作者定：视图绑一个层级).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct TemplateView {
     #[serde(rename = "ref")]
     pub sym_ref: String,
     pub name: String,
-    #[serde(default)]
-    pub lanes: Vec<TemplateViewLane>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub level: Option<String>,
     #[serde(default)]
     pub placements: Vec<TemplateViewPlacement>,
     #[serde(default)]

@@ -204,15 +204,13 @@ fn put(
             .is_none_or(|old| old.settings.accept != Some(true));
     let mut lanes: Vec<EntryId> = Vec::new();
     if accept_on {
-        for tv in v.timeline_views_raw().iter().filter(|tv| !tv.is_trashed()) {
-            for lane in &tv.lanes {
-                let follows = before.entries.get(&lane.entry).is_some_and(|e| {
-                    e.template.as_ref() == Some(&t.id)
-                        && e.overrides.as_ref().is_none_or(|o| o.accept.is_none())
-                });
-                if follows && !lanes.contains(&lane.entry) {
-                    lanes.push(lane.entry.clone());
-                }
+        for lane in m::active_lane_ids(&v.timeline_views_raw(), &before.entries) {
+            let follows = before.entries.get(&lane).is_some_and(|e| {
+                e.template.as_ref() == Some(&t.id)
+                    && e.overrides.as_ref().is_none_or(|o| o.accept.is_none())
+            });
+            if follows {
+                lanes.push(lane);
             }
         }
     }

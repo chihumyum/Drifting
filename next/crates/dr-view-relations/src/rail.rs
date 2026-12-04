@@ -791,7 +791,7 @@ impl RelationsRail {
                     v.lanes
                         .iter()
                         .flat_map(|l| {
-                            std::iter::once(l.entry.clone()).chain(v3.lane_entries(v, &l.entry))
+                            std::iter::once(l.clone()).chain(v3.lane_entries(v, l))
                         })
                         .collect()
                 })

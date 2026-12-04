@@ -222,8 +222,9 @@ pub struct CreateIn {
     /// Mutually exclusive with `host`.
     #[serde(default)]
     pub parent: Option<String>,
-    /// Membership host (`挂到`): a live entry with `accept == true`.
-    /// Mutually exclusive with `parent`.
+    /// Membership host (`挂到`): a live entry with `accept == true`, or a lane
+    /// of a live view (an entry living in the level the view binds), whose
+    /// `accept` this turns on. Mutually exclusive with `parent`.
     #[serde(default)]
     pub host: Option<String>,
     #[serde(default)]
@@ -243,19 +244,28 @@ pub struct CreateIn {
     pub bodies: BTreeMap<String, String>,
 }
 op! {
-    EntryCreate = "entry.create", Write, Book, "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root).",
+    EntryCreate = "entry.create", Write, Book, "Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root). A `host` that is a lane of a live view and takes nothing from elsewhere yet has its 「收别处的条目」 turned on.",
     fn(cx,input:CreateIn)->types::Entry {
         let slot = cx.book_v3(&input.book)?;
         let v = slot.reader_v3.view();
-        let before = v.graph();
+        let mut before = v.graph();
+        let graph_before = before.clone();
         if input.parent.is_some() && input.host.is_some() {
             return Err(WsError::invalid("parent and host cannot both be set"));
         }
+        // A lane is drawn whether or not it takes entries from elsewhere;
+        // the first card made on it turns its 「收别处的条目」 on, in the
+        // same commit (2026-12-04 作者定：视图绑一个层级).
+        let mut accept_on = false;
         let (parent, host, default_source): (Option<EntryId>, Option<EntryId>, Option<EntryId>) =
             if let Some(host_str) = &input.host {
                 let host_id = live(&v, host_str)?.id;
                 if !before.entries[&host_id].accepts_members(&before.templates) {
-                    return Err(WsError::invalid("host does not accept memberships"));
+                    if !membership::lane_takes_nothing_yet(&v, &host_id, &before.entries, &before.templates) {
+                        return Err(WsError::invalid("host does not accept memberships"));
+                    }
+                    membership::turn_accept_on(&mut before.entries, &host_id);
+                    accept_on = true;
                 }
                 let res =
                     m::resolve_host_residence(&host_id, &before.entries, &before.templates);
@@ -352,7 +362,7 @@ op! {
             });
             e.primary = Some(h.clone());
         }
-        changes_ok(&before, &after)?;
+        changes_ok(&graph_before, &after)?;
         // An entry goes on a lane by being hung on it (`host`); living under
         // a lane (`parent`) puts nothing on the scale (DV, 2026-11-16).
         let mut auto_views: Vec<(TimelineViewId, f64)> = Vec::new();
@@ -371,7 +381,12 @@ op! {
         let saved = e.clone();
         let h = host.clone();
         let placed_views = auto_views.clone();
-        let (_, at) = cx.write_book_v3(&slot, Replaces::nothing(), move |t| {
+        let replaced: Vec<_> = host
+            .iter()
+            .filter(|_| accept_on)
+            .map(|h| rec(CollectionV3::Entries, h).at(["overrides", "accept"]))
+            .collect();
+        let (placed_back, at) = cx.write_book_v3(&slot, Replaces::records(replaced), move |t| {
             let w = t.entries().create(
                 &saved.id,
                 saved.parent.as_ref(),
@@ -393,19 +408,36 @@ op! {
                     w.put_kv(module, row)?;
                 }
             }
+            if let Some(h) = h.as_ref().filter(|_| accept_on) {
+                t.entries().entry(h)?.accept(Some(true))?;
+            }
             if let Some(h) = &h {
                 t.put_membership(h, &saved.id, None, Some(now()))?;
             }
             for (vid, end) in &placed_views {
                 t.timeline_view(vid)?.put_placement(&saved.id, *end, None)?;
             }
-            Ok(())
+            // What was hung on the lane while its switch was off comes back
+            // onto it (`VIEW-LANE-MEMBERS-PLACED`).
+            match h.as_ref().filter(|_| accept_on) {
+                Some(h) => membership::place_unplaced_lane_entries(t, h),
+                None => Ok(Vec::new()),
+            }
         })?;
         let mut keys = vec![key("entries", &id)];
-        if let Some(h) = host {
-            keys.push(key("memberships", m::Membership::key(&h, &id)));
+        if let Some(h) = &host {
+            keys.push(key("memberships", m::Membership::key(h, &id)));
+            if accept_on {
+                keys.push(key("entries", h));
+            }
         }
-        for (vid, _) in &auto_views {
+        let mut views: Vec<TimelineViewId> = auto_views.iter().map(|(vid, _)| vid.clone()).collect();
+        for vid in placed_back {
+            if !views.contains(&vid) {
+                views.push(vid);
+            }
+        }
+        for vid in &views {
             keys.push(key("timeline_views", vid));
         }
         undo(cx, &slot, &at, keys);
@@ -558,7 +590,7 @@ pub struct MoveIn {
     pub index: Option<usize>,
 }
 op! {
-    EntryMove = "entry.move", Write, Book, "Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale.",
+    EntryMove = "entry.move", Write, Book, "Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale. The entries living in the level a view binds are its lanes, in this order: moving one in makes it a lane there, and what is hung on it goes to the end of that view's scale; moving one out of the last level a view binds saves the scale order of what is hung on it back to the memberships' manual order.",
     fn(cx,input:MoveIn)->Done {
         let slot = cx.book_v3(&input.book)?;
         let v = slot.reader_v3.view();
@@ -579,10 +611,29 @@ op! {
 
         // A folder's order is its manual order, also while the folder is a
         // lane in a view: a lane holds what is hung on it, so moving where an
-        // entry lives touches no place on a scale (DV, 2026-11-16).
+        // entry lives puts nothing that lives under it on a scale (DV,
+        // 2026-11-16). Where it lives decides which views it is a lane of
+        // (2026-12-04 作者定：视图绑一个层级): leaving the last one writes
+        // the scale order of what is hung on it back to the memberships
+        // (`VIEW-LANE-EXIT-RESTORES-ORDER`, along the view its page read).
+        let views = v.timeline_views_raw();
+        let writeback = if m::is_in_any_view(&e.id, &views, &before.entries)
+            && !m::is_in_any_view(&e.id, &views, &after.entries)
+        {
+            let snapshot = v.structure_snapshot();
+            match snapshot.lane_reference_view(&e.id) {
+                Some(tv) => super::timeline::plan_lane_exit_writeback(&snapshot, tv, &e.id)?.member_pos,
+                None => Vec::new(),
+            }
+        } else {
+            Vec::new()
+        };
         let id = e.id.clone();
         let moved = Replaces::record(CollectionV3::Entries, &e.id);
-        let keys = vec![key("entries", &id)];
+        let mut keys = vec![key("entries", &id)];
+        for (member, _) in &writeback {
+            keys.push(key("memberships", m::Membership::key(&id, member)));
+        }
         let count = before
             .entries
             .values()
@@ -592,10 +643,21 @@ op! {
         if index > count {
             return Err(WsError::invalid("index exceeds sibling count"));
         }
-        let (_, at) = cx.write_book_v3(&slot, moved, move |t| {
+        let (placed, at) = cx.write_book_v3(&slot, moved, move |t| {
             t.entries().move_to_at(&e.id, parent.as_ref(), index)?;
-            Ok(())
+            for (member, pos) in &writeback {
+                t.restore_membership_pos(
+                    &e.id,
+                    member,
+                    Some(&loro::LoroValue::from(pos.as_str())),
+                )?;
+            }
+            // A lane now in a view it was not in: what is hung on it and has
+            // no place there yet goes to the scale's end
+            // (`VIEW-LANE-MEMBERS-PLACED`).
+            membership::place_unplaced_lane_entries(t, &e.id)
         })?;
+        keys.extend(placed.iter().map(|vid| key("timeline_views", vid)));
         undo(cx, &slot, &at, keys);
         cx.effect(EffectAction::Moved, "entry", id.as_str(), None);
         Ok(Done { id: input.id })

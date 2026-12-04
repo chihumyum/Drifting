@@ -275,8 +275,7 @@ fn shelf_book(cx: &Cx<'_>, id: &BookId, now: i64) -> Result<ShelfBook> {
             .filter(|v| !v.is_empty()),
         chapters: with_prose.len() as u32,
         storylines: {
-            let lane_ids =
-                dr_model::v3::active_lane_ids(&v.timeline_views_raw(), entries, templates);
+            let lane_ids = dr_model::v3::active_lane_ids(&v.timeline_views_raw(), entries);
             entries
                 .values()
                 .filter(live)

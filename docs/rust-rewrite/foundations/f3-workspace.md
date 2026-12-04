@@ -1173,6 +1173,8 @@ K6 的回合屏障消费这个宿主接口，模型目录继续排除整个 `ent
 | `timeline_view.add_lane` | lane、可选 place（默认 last） | 新增一个存活泳道，不改归属 |
 | `timeline_view.move_lane` | lane、place | 仅该泳道的 pos；可相对隐藏泳道排序 |
 | `timeline_view.remove_lane` | lane | 该泳道及此次移除真正孤立的有效位置 |
+
+**2026-12-04 作者定：视图绑一个层级** — 上面三条连同 `timeline_view.set_lane_act_track` 都去掉了，换成一条 `timeline_view.set_level`（输入 book、view、level；改 `timeline_views/<视图>/level`，并在同一个写任务里给新泳道上挂着的东西落位、把只有旧泳道给的位置拿掉、把离开最后一个视图的泳道上挂着的先后写回挂名的 `pos`，一步撤销）。泳道的先后现在就是左栏里那一层的先后，由 `entry.move` 改。见 [kernel-v5.md 第 16 节「泳道」](../kernel-v5.md#泳道)。
 | `timeline_view.restore_fields` | at、expected、fields | 内部撤销／重做所选字段，按所选原值检查冲突 |
 
 place 沿用 first／last／before／after。若缺失或相同排序键让单字段写入不能表达请求顺序，

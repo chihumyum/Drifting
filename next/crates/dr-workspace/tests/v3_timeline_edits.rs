@@ -1,3 +1,7 @@
+//! Field-scoped timeline edits: renaming a view and binding it to a level
+//! (「泳道来自」, 2026-12-04 作者定：视图绑一个层级) write only their own
+//! fields, and their undo and redo restore only those, refusing rather than
+//! erasing what someone else wrote meanwhile.
 mod common;
 use common::*;
 use dr_workspace::{Actor, WritePreconditions, WsError};
@@ -7,6 +11,10 @@ struct Fixture {
     e: Env,
     book: String,
     other: String,
+    /// 故事线, the level both views bind.
+    lines: String,
+    /// Another level, with one lane, `Elsewhere`.
+    second: String,
     lanes: Vec<String>,
     leaves: Vec<String>,
 }
@@ -29,9 +37,11 @@ impl Fixture {
                 .iter()
                 .find(|x| x["template"] == template)
                 .unwrap()["id"]
-                .clone()
+                .as_str()
+                .unwrap()
+                .to_string()
         };
-        let create = |parent: Value, template, title| {
+        let create = |parent: &str, template, title| {
             e.out(
                 "entry.create",
                 json!({"book":book,"parent":parent,"template":template,"title":title}),
@@ -40,15 +50,31 @@ impl Fixture {
                 .unwrap()
                 .to_string()
         };
+        let lines = root("tpl-storylines");
+        let second = e.out(
+            "entry.create",
+            json!({"book":book,"parent":null,"template":"tpl-storylines","title":"Second level","level":true}),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
         let lanes = ["A", "B", "Hidden", "Added"]
             .into_iter()
-            .map(|title| create(root("tpl-storylines"), "tpl-storyline", title))
+            .map(|title| create(&lines, "tpl-storyline", title))
+            .chain(std::iter::once(create(&second, "tpl-storyline", "Elsewhere")))
             .collect::<Vec<_>>();
-        let leaves = ["Orphan", "Shared", "Hidden backup", "Hidden entry"]
-            .into_iter()
-            .map(|title| create(root("tpl-manuscript"), "tpl-chapter", title))
-            .collect::<Vec<_>>();
-        for (i, hosts) in [vec![0], vec![0, 1], vec![0, 2], vec![0]]
+        let ms = root("tpl-manuscript");
+        let leaves = [
+            "Orphan",
+            "Shared",
+            "Hidden backup",
+            "Hidden entry",
+            "Elsewhere only",
+        ]
+        .into_iter()
+        .map(|title| create(&ms, "tpl-chapter", title))
+        .collect::<Vec<_>>();
+        for (i, hosts) in [vec![0], vec![0, 1, 4], vec![0, 2], vec![0], vec![4]]
             .into_iter()
             .enumerate()
         {
@@ -61,8 +87,8 @@ impl Fixture {
         }
         for id in ["edit-view", "other-view"] {
             e.call("timeline_view.put",json!({"book":book,"view":{"id":id,"name":"Original",
-                "lanes":[{"entry":lanes[0],"pos":"a0"},{"entry":lanes[1],"pos":"a1"},{"entry":lanes[2],"pos":"a2"}],
-                "placements":leaves.iter().enumerate().map(|(i,id)|json!({"entry":id,"at":i,"span":2})).collect::<Vec<_>>(),
+                "level":lines,
+                "placements":leaves.iter().take(4).enumerate().map(|(i,id)|json!({"entry":id,"at":i,"span":2})).collect::<Vec<_>>(),
                 "pins":[{"id":"bound-pin","at":2,"label":"Keep binding","entry":leaves[3]}]}}));
         }
         e.call("entry.trash", json!({"book":book,"id":lanes[2]}));
@@ -71,6 +97,8 @@ impl Fixture {
             e,
             book,
             other,
+            lines,
+            second,
             lanes,
             leaves,
         };
@@ -78,6 +106,7 @@ impl Fixture {
         f.edit_raw(move |v| {
             v.insert("future", json!({"unknown":[1,2,3]}).to_string())
                 .unwrap();
+            // A list of lanes an older build stored: not read, kept.
             v.ensure_mergeable_map("lanes")
                 .unwrap()
                 .ensure_mergeable_map(&lane)
@@ -126,6 +155,26 @@ impl Fixture {
     fn undo(&self) {
         self.e.ws().undo(&Actor::User).unwrap().expect("undoable");
     }
+    /// `expected` after `edit-view` binds the second level: the places only
+    /// 故事线's lanes gave (`Orphan`, `Hidden backup`) go, `Shared` (also on
+    /// `Elsewhere`) stays, `Hidden entry` (in Recently Deleted) is kept as
+    /// stored, and `Elsewhere only` comes in at the scale's end.
+    fn bound_to_second(&self, expected: &mut Value, after: &Value) {
+        let view = &mut expected["timeline_views"]["edit-view"];
+        view["level"] = json!(self.second);
+        let placements = view["placements"].as_object_mut().unwrap();
+        placements.remove(&self.leaves[0]);
+        placements.remove(&self.leaves[2]);
+        placements.insert(
+            self.leaves[4].clone(),
+            after["timeline_views"]["edit-view"]["placements"][&self.leaves[4]].clone(),
+        );
+        // `Shared` is at 1 and 2 long: one unit after it.
+        assert_eq!(
+            after["timeline_views"]["edit-view"]["placements"][&self.leaves[4]]["at"],
+            4.0
+        );
+    }
 }
 
 #[test]
@@ -143,60 +192,23 @@ fn fields_and_their_undo_preserve_hidden_data_peer_edits_and_other_books() {
     expected["timeline_views"]["edit-view"]["name"] = json!("Original");
     assert_eq!(expected, f.raw());
 
-    f.call(
-        "timeline_view.add_lane",
-        json!({"lane":f.lanes[3],"place":{"before":f.lanes[1]}}),
-    );
-    expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]] =
-        f.raw()["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]].clone();
-    assert_eq!(expected, f.raw());
-    f.undo();
-    expected["timeline_views"]["edit-view"]["lanes"]
-        .as_object_mut()
+    let before_binding = expected.clone();
+    f.call("timeline_view.set_level", json!({"level":f.second}));
+    let after = f.raw();
+    f.bound_to_second(&mut expected, &after);
+    // The old list of lanes, the unknown placement, both pins, memberships
+    // and the other view all survive unchanged.
+    assert_eq!(expected, after);
+    let listed = f.e.out("timeline_view.list", json!({"book":f.book}));
+    let shown = listed
+        .as_array()
         .unwrap()
-        .remove(&f.lanes[3]);
-    assert_eq!(expected, f.raw());
-
-    let old_pos = expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[1]]["pos"].clone();
-    f.call(
-        "timeline_view.move_lane",
-        json!({"lane":f.lanes[1],"place":"first"}),
-    );
-    expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[1]]["pos"] =
-        f.raw()["timeline_views"]["edit-view"]["lanes"][&f.lanes[1]]["pos"].clone();
-    assert_eq!(expected, f.raw());
-    let lane = f.lanes[1].clone();
-    f.edit_raw(move |v| {
-        let r = v
-            .ensure_mergeable_map("lanes")
-            .unwrap()
-            .ensure_mergeable_map(&lane)
-            .unwrap();
-        let text = r.ensure_mergeable_text("peer").unwrap();
-        text.insert(0, "retained on undo").unwrap();
-        text.mark(0..4, "bold", true).unwrap();
-    });
-    expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[1]]["peer"] =
-        json!("retained on undo");
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown["lanes"], json!([f.lanes[4]]));
     f.undo();
-    expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[1]]["pos"] = old_pos;
-    assert_eq!(expected, f.raw());
-
-    let before_remove = expected.clone();
-    f.call("timeline_view.remove_lane", json!({"lane":f.lanes[0]}));
-    expected["timeline_views"]["edit-view"]["lanes"]
-        .as_object_mut()
-        .unwrap()
-        .remove(&f.lanes[0]);
-    expected["timeline_views"]["edit-view"]["placements"]
-        .as_object_mut()
-        .unwrap()
-        .remove(&f.leaves[0]);
-    // A raw hidden backup lane, an already hidden entry, unknown placement,
-    // both pins, memberships and the other view all survive unchanged.
-    assert_eq!(expected, f.raw());
-    f.undo();
-    assert_eq!(before_remove, f.raw());
+    assert_eq!(before_binding, f.raw());
     f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
     assert_eq!(expected, f.raw());
     f.e.reopen();
@@ -204,6 +216,53 @@ fn fields_and_their_undo_preserve_hidden_data_peer_edits_and_other_books() {
     let after_other = f.e.ws().observe(&other.doc).unwrap();
     assert_eq!(other.version, after_other.version);
     assert_eq!(other.value, after_other.value);
+}
+
+/// Binding another level writes back the order of what is hung on a lane
+/// leaving its last live view, in the same step one undo takes back
+/// (`VIEW-LANE-EXIT-RESTORES-ORDER`).
+#[test]
+fn a_lane_leaving_its_last_view_by_a_new_binding_writes_its_order_back_in_one_undo() {
+    let f = Fixture::new();
+    // Only `edit-view` keeps 故事线's lanes in a view.
+    f.e.call(
+        "timeline_view.delete",
+        json!({"book":f.book,"id":"other-view"}),
+    );
+    let narrative = f.e.out("timeline_view.list", json!({"book":f.book}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] != "edit-view")
+        .unwrap()["id"]
+        .clone();
+    f.e.call(
+        "timeline_view.delete",
+        json!({"book":f.book,"id":narrative}),
+    );
+    // Along `edit-view`'s scale `A` holds `Hidden backup` before `Orphan`.
+    f.call(
+        "timeline_view.place",
+        json!({"entry":f.leaves[2],"at":-3}),
+    );
+    let before = f.raw();
+    f.call("timeline_view.set_level", json!({"level":f.second}));
+    let members = |host: &str| -> Vec<String> {
+        f.e.out("entry.get", json!({"book":f.book,"id":host}))["below"]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert_eq!(
+        members(&f.lanes[0]),
+        vec![f.leaves[2].clone(), f.leaves[0].clone(), f.leaves[1].clone()]
+    );
+    let pos = f.raw()["memberships"][format!("{}|{}", f.lanes[0], f.leaves[2])]["pos"].clone();
+    assert!(pos.is_string(), "{pos}");
+    f.undo();
+    assert_eq!(before, f.raw());
 }
 
 #[test]
@@ -225,9 +284,9 @@ fn independent_concurrent_edits_both_survive_and_stale_cas_refuses() {
             barrier.wait();
             f.e.ws()
                 .call(
-                    &Actor::agent("peer", 1, "add"),
-                    "timeline_view.add_lane",
-                    json!({"book":f.book,"view":"edit-view","lane":f.lanes[3]}),
+                    &Actor::agent("peer", 1, "bind"),
+                    "timeline_view.set_level",
+                    json!({"book":f.book,"view":"edit-view","level":f.second}),
                 )
                 .unwrap();
         });
@@ -235,17 +294,11 @@ fn independent_concurrent_edits_both_survive_and_stale_cas_refuses() {
     let after = f.raw();
     let mut expected = before;
     expected["timeline_views"]["edit-view"]["name"] = json!("Concurrent rename");
-    expected["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]] =
-        after["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]].clone();
+    f.bound_to_second(&mut expected, &after);
     assert_eq!(expected, after);
     for (name, args) in [
         ("timeline_view.rename", json!({"name":"Old input"})),
-        ("timeline_view.add_lane", json!({"lane":f.lanes[3]})),
-        (
-            "timeline_view.move_lane",
-            json!({"lane":f.lanes[0],"place":"last"}),
-        ),
-        ("timeline_view.remove_lane", json!({"lane":f.lanes[0]})),
+        ("timeline_view.set_level", json!({"level":f.lines})),
     ] {
         let mut args = args;
         args["book"] = json!(f.book);
@@ -260,7 +313,7 @@ fn independent_concurrent_edits_both_survive_and_stale_cas_refuses() {
 }
 
 #[test]
-fn invalid_paths_and_unrepresentable_order_refuse_without_partial_writes() {
+fn invalid_paths_and_bindings_refuse_without_partial_writes() {
     let f = Fixture::new();
     let at =
         f.e.ws()
@@ -269,37 +322,22 @@ fn invalid_paths_and_unrepresentable_order_refuse_without_partial_writes() {
             .version;
     f.call("timeline_view.rename", json!({"name":"Current"}));
     let before = f.raw();
+    // A field kind that is no more (a lane's position) is refused whole.
     let result=f.e.try_call("timeline_view.restore_fields",json!({"book":f.book,"view":"edit-view","at":at,"expected":f.e.ws().observe(&format!("book:{}",f.book)).unwrap().version,"fields":[{"field":"name"},{"field":"lane_position","lane":"missing-lane"}]}));
     assert!(result.is_err());
     assert_eq!(before, f.raw());
-    let lanes = f.lanes.clone();
-    f.edit_raw(move |v| {
-        let m = v.ensure_mergeable_map("lanes").unwrap();
-        for lane in lanes.iter().take(2) {
-            m.ensure_mergeable_map(lane)
-                .unwrap()
-                .insert("pos", "a0")
-                .unwrap();
-        }
-    });
-    let before = f.raw();
-    // Equal neighbours leave no key between them; do not renumber either.
-    let ordered = f.e.out("timeline_view.list", json!({"book":f.book}));
-    let view = ordered
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|v| v["id"] == "edit-view")
-        .unwrap();
-    let second = view["lanes"][1]["entry"].clone();
-    assert!(
-        f.e.try_call(
-            "timeline_view.add_lane",
-            json!({"book":f.book,"view":"edit-view","lane":f.lanes[3],"place":{"before":second}})
-        )
-        .is_err()
-    );
-    assert_eq!(before, f.raw());
+    // Only a live level can be bound.
+    for level in [f.leaves[0].clone(), f.lanes[0].clone(), "missing-level".into()] {
+        assert!(
+            f.e.try_call(
+                "timeline_view.set_level",
+                json!({"book":f.book,"view":"edit-view","level":level})
+            )
+            .is_err(),
+            "{level}"
+        );
+        assert_eq!(before, f.raw());
+    }
     f.e.ws()
         .library()
         .open_doc(&format!("book:{}", f.book), dr_store::OpenDoc::Existing)
@@ -311,14 +349,19 @@ fn invalid_paths_and_unrepresentable_order_refuse_without_partial_writes() {
         })
         .unwrap();
     let before = f.raw();
-    assert!(
-        f.e.try_call(
+    for (name, args) in [
+        (
             "timeline_view.rename",
-            json!({"book":f.book,"view":"edit-view","name":"Do not replace unknown data"})
-        )
-        .is_err()
-    );
-    assert_eq!(before, f.raw());
+            json!({"name":"Do not replace unknown data"}),
+        ),
+        ("timeline_view.set_level", json!({"level":f.second})),
+    ] {
+        let mut args = args;
+        args["book"] = json!(f.book);
+        args["view"] = json!("edit-view");
+        assert!(f.e.try_call(name, args).is_err());
+        assert_eq!(before, f.raw());
+    }
 }
 
 fn no_change(f: &Fixture, action: impl FnOnce() -> dr_workspace::Result<serde_json::Value>) {
@@ -337,39 +380,15 @@ fn no_change(f: &Fixture, action: impl FnOnce() -> dr_workspace::Result<serde_js
 #[test]
 fn selected_field_takeovers_refuse_undo_and_redo_without_mutation() {
     for redo in [false, true] {
-        for operation in ["rename", "add_lane", "move_lane", "remove_lane"] {
+        for operation in ["rename", "set_level"] {
             let f = Fixture::new();
-            let (args, peer_op, peer_args) = match operation {
-                "rename" => (
-                    json!({"name":"Renamed"}),
-                    "rename",
-                    json!({"name":"Peer name"}),
-                ),
-                "add_lane" if redo => (
-                    json!({"lane":f.lanes[3]}),
-                    "add_lane",
-                    json!({"lane":f.lanes[3],"place":"first"}),
-                ),
-                "add_lane" => (
-                    json!({"lane":f.lanes[3]}),
-                    "move_lane",
-                    json!({"lane":f.lanes[3],"place":"first"}),
-                ),
-                "move_lane" => (
-                    json!({"lane":f.lanes[1],"place":"first"}),
-                    "move_lane",
-                    json!({"lane":f.lanes[1],"place":"last"}),
-                ),
-                "remove_lane" if redo => (
-                    json!({"lane":f.lanes[0]}),
-                    "move_lane",
-                    json!({"lane":f.lanes[0],"place":"last"}),
-                ),
-                "remove_lane" => (
-                    json!({"lane":f.lanes[0]}),
-                    "add_lane",
-                    json!({"lane":f.lanes[0],"place":"last"}),
-                ),
+            let (args, peer_args) = match operation {
+                "rename" => (json!({"name":"Renamed"}), json!({"name":"Peer name"})),
+                // Undone, the view binds 故事线 again; the peer binds the
+                // second level before the redo.
+                "set_level" if redo => (json!({"level":f.second}), json!({"level":f.second})),
+                // The peer binds 故事线 again before the undo.
+                "set_level" => (json!({"level":f.second}), json!({"level":f.lines})),
                 _ => unreachable!(),
             };
             f.call(&format!("timeline_view.{operation}"), args);
@@ -382,7 +401,7 @@ fn selected_field_takeovers_refuse_undo_and_redo_without_mutation() {
             f.e.ws()
                 .call(
                     &Actor::agent("takeover", 1, "write"),
-                    &format!("timeline_view.{peer_op}"),
+                    &format!("timeline_view.{operation}"),
                     peer_args,
                 )
                 .unwrap();
@@ -399,30 +418,35 @@ fn selected_field_takeovers_refuse_undo_and_redo_without_mutation() {
 }
 
 #[test]
-fn first_lane_on_empty_view_undo_redo_and_reopen_do_not_restore_deleted_parent_records() {
+fn binding_a_level_on_an_empty_view_undo_redo_and_reopen_agree() {
     let mut f = Fixture::new();
     f.e.call(
         "timeline_view.put",
         json!({"book":f.book,"view":{"id":"empty","name":"Empty"}}),
     );
     f.e.call(
-        "timeline_view.add_lane",
-        json!({"book":f.book,"view":"empty","lane":f.lanes[3]}),
+        "timeline_view.set_level",
+        json!({"book":f.book,"view":"empty","level":f.lines}),
     );
+    let bound = f.raw()["timeline_views"]["empty"].clone();
+    assert_eq!(bound["level"], json!(f.lines));
+    // What is hung on 故事线's live lanes is placed, `A`'s first.
+    for leaf in [&f.leaves[0], &f.leaves[1], &f.leaves[2]] {
+        assert!(bound["placements"][leaf].is_object(), "{leaf}");
+    }
+    assert!(bound["placements"].get(&f.leaves[3]).is_none());
     f.undo();
+    let undone = f.raw()["timeline_views"]["empty"].clone();
+    assert!(undone.get("level").is_none_or(Value::is_null), "{undone}");
+    assert!(
+        undone["placements"]
+            .as_object()
+            .is_none_or(|p| p.is_empty()),
+        "{undone}"
+    );
     f.e.reopen();
     f.e.ws().redo(&Actor::User).unwrap().expect("redo");
-    let stored = f.raw();
-    assert!(stored["timeline_views"]["empty"]["lanes"][&f.lanes[3]].is_object());
-    f.edit_raw(|v| {
-        v.delete("lanes").unwrap();
-    });
-    no_change(&f, || {
-        f.e.try_call(
-            "timeline_view.add_lane",
-            json!({"book":f.book,"view":"edit-view","lane":f.lanes[3]}),
-        )
-    });
+    assert_eq!(f.raw()["timeline_views"]["empty"], bound);
 }
 
 fn unsupported(parent: &loro::LoroMap, key: &str, representation: &str) {
@@ -453,150 +477,124 @@ fn unsupported(parent: &loro::LoroMap, key: &str, representation: &str) {
 }
 
 #[test]
-fn raw_lane_records_and_rich_selected_metadata_refuse_before_any_write() {
-    for representation in ["text", "list", "atomic-map", "string", "null"] {
+fn rich_binding_or_placement_records_refuse_before_any_write() {
+    for representation in ["text", "list", "atomic-map"] {
         let f = Fixture::new();
-        let lane = f.lanes[0].clone();
-        f.edit_raw(move |v| {
-            unsupported(
-                &v.ensure_mergeable_map("lanes").unwrap(),
-                &lane,
-                representation,
-            )
-        });
-        for op in ["add_lane", "move_lane", "remove_lane"] {
-            no_change(&f, || {
-                f.e.try_call(
-                    &format!("timeline_view.{op}"),
-                    json!({"book":f.book,"view":"edit-view","lane":f.lanes[0],"place":"last"}),
-                )
-            });
-        }
-    }
-    // All positions scheduled for pruning are validated before deleting a lane.
-    for placement in [false, true] {
-        let f = Fixture::new();
-        let id = if placement {
-            f.leaves[0].clone()
-        } else {
-            f.lanes[0].clone()
-        };
-        f.edit_raw(move |v| {
-            let record = v
-                .ensure_mergeable_map(if placement { "placements" } else { "lanes" })
-                .unwrap()
-                .ensure_mergeable_map(&id)
-                .unwrap();
-            unsupported(&record, "future-rich", "text");
-        });
+        f.edit_raw(move |v| unsupported(&v, "level", representation));
         no_change(&f, || {
             f.e.try_call(
-                "timeline_view.remove_lane",
-                json!({"book":f.book,"view":"edit-view","lane":f.lanes[0]}),
+                "timeline_view.set_level",
+                json!({"book":f.book,"view":"edit-view","level":f.second}),
             )
         });
     }
+    // Every position scheduled for pruning is validated before the binding
+    // changes.
+    let f = Fixture::new();
+    let id = f.leaves[0].clone();
+    f.edit_raw(move |v| {
+        let record = v
+            .ensure_mergeable_map("placements")
+            .unwrap()
+            .ensure_mergeable_map(&id)
+            .unwrap();
+        unsupported(&record, "future-rich", "text");
+    });
+    no_change(&f, || {
+        f.e.try_call(
+            "timeline_view.set_level",
+            json!({"book":f.book,"view":"edit-view","level":f.second}),
+        )
+    });
 }
 
 #[test]
-fn offline_edits_to_deleted_lane_or_placement_are_not_erased_by_undo() {
-    for placement in [false, true] {
-        for rich in [false, true] {
-            let f = Fixture::new();
-            let handle =
-                f.e.ws()
-                    .library()
-                    .open_doc(&format!("book:{}", f.book), dr_store::OpenDoc::Existing)
-                    .unwrap();
-            let peer = handle.read(|d| d.fork()).unwrap();
-            let base = peer.oplog_vv();
-            let key = if placement { &f.leaves[0] } else { &f.lanes[0] };
-            let record = peer
-                .get_map("timeline_views")
-                .ensure_mergeable_map("edit-view")
-                .unwrap()
-                .ensure_mergeable_map(if placement { "placements" } else { "lanes" })
-                .unwrap()
-                .ensure_mergeable_map(key)
+fn offline_edits_to_a_pruned_placement_are_not_erased_by_undo() {
+    for rich in [false, true] {
+        let f = Fixture::new();
+        let handle =
+            f.e.ws()
+                .library()
+                .open_doc(&format!("book:{}", f.book), dr_store::OpenDoc::Existing)
                 .unwrap();
-            if rich {
-                unsupported(&record, "peer", "text");
-            } else {
-                record.insert("peer", "offline edit").unwrap();
-            }
-            peer.commit();
-            let update = peer.export(loro::ExportMode::updates(&base)).unwrap();
-            f.call("timeline_view.remove_lane", json!({"lane":f.lanes[0]}));
-            handle
-                .write(dr_store::Origin::Import, move |d| {
-                    d.import(&update).unwrap();
-                })
-                .unwrap();
-            assert!(
-                f.raw()["timeline_views"]["edit-view"]
-                    [if placement { "placements" } else { "lanes" }][key]
-                    .is_null()
-            );
-            no_change(&f, || {
-                f.e.ws()
-                    .undo(&Actor::User)
-                    .map(|v| serde_json::to_value(v).unwrap())
-            });
+        let peer = handle.read(|d| d.fork()).unwrap();
+        let base = peer.oplog_vv();
+        let key = &f.leaves[0];
+        let record = peer
+            .get_map("timeline_views")
+            .ensure_mergeable_map("edit-view")
+            .unwrap()
+            .ensure_mergeable_map("placements")
+            .unwrap()
+            .ensure_mergeable_map(key)
+            .unwrap();
+        if rich {
+            unsupported(&record, "peer", "text");
+        } else {
+            record.insert("peer", "offline edit").unwrap();
         }
+        peer.commit();
+        let update = peer.export(loro::ExportMode::updates(&base)).unwrap();
+        f.call("timeline_view.set_level", json!({"level":f.second}));
+        handle
+            .write(dr_store::Origin::Import, move |d| {
+                d.import(&update).unwrap();
+            })
+            .unwrap();
+        assert!(f.raw()["timeline_views"]["edit-view"]["placements"][key].is_null());
+        no_change(&f, || {
+            f.e.ws()
+                .undo(&Actor::User)
+                .map(|v| serde_json::to_value(v).unwrap())
+        });
     }
 }
 
 #[test]
 fn scalar_type_and_parent_identity_takeovers_refuse_even_with_identical_deep_values() {
-    for mode in ["name", "position", "parent"] {
+    for mode in ["name", "level", "parent"] {
         let f = Fixture::new();
-        f.call("timeline_view.rename", json!({"name":"memo"}));
         if mode == "name" {
+            f.call("timeline_view.rename", json!({"name":"memo"}));
             let before = f.raw();
             f.edit_raw(|v| unsupported(&v, "name", "text"));
             assert_eq!(before, f.raw());
-        } else if mode == "position" {
-            f.call(
-                "timeline_view.move_lane",
-                json!({"lane":f.lanes[1],"place":"first"}),
-            );
+        } else if mode == "level" {
+            f.call("timeline_view.set_level", json!({"level":f.second}));
             let before = f.raw();
-            let lane = f.lanes[1].clone();
-            let pos = before["timeline_views"]["edit-view"]["lanes"][&lane]["pos"]
-                .as_str()
-                .unwrap()
-                .to_owned();
+            let level = f.second.clone();
             f.edit_raw(move |v| {
-                let r = v
-                    .ensure_mergeable_map("lanes")
-                    .unwrap()
-                    .ensure_mergeable_map(&lane)
-                    .unwrap();
-                r.delete("pos").unwrap();
-                let t = r.ensure_mergeable_text("pos").unwrap();
-                t.insert(0, &pos).unwrap();
-                t.mark(0..pos.len(), "bold", true).unwrap();
+                v.delete("level").unwrap();
+                let t = v.ensure_mergeable_text("level").unwrap();
+                t.insert(0, &level).unwrap();
+                t.mark(0..level.len(), "bold", true).unwrap();
             });
             assert_eq!(before, f.raw());
         } else {
-            f.call(
-                "timeline_view.move_lane",
-                json!({"lane":f.lanes[1],"place":"first"}),
-            );
+            f.call("timeline_view.set_level", json!({"level":f.second}));
             let before = f.raw();
             f.edit_raw(|v| {
-                let old = v.ensure_mergeable_map("lanes").unwrap().get_deep_value();
-                let m = v.insert_container("lanes", loro::LoroMap::new()).unwrap();
+                let old = v
+                    .ensure_mergeable_map("placements")
+                    .unwrap()
+                    .get_deep_value();
+                let m = v
+                    .insert_container("placements", loro::LoroMap::new())
+                    .unwrap();
                 let loro::LoroValue::Map(records) = old else {
                     panic!("map")
                 };
                 for (key, val) in records.iter() {
-                    let loro::LoroValue::Map(fields) = val else {
-                        panic!("record")
-                    };
-                    let r = m.ensure_mergeable_map(key).unwrap();
-                    for (k, v) in fields.iter() {
-                        r.insert(k, v.clone()).unwrap();
+                    match val {
+                        loro::LoroValue::Map(fields) => {
+                            let r = m.ensure_mergeable_map(key).unwrap();
+                            for (k, v) in fields.iter() {
+                                r.insert(k, v.clone()).unwrap();
+                            }
+                        }
+                        other => {
+                            m.insert(key, other.clone()).unwrap();
+                        }
                     }
                 }
             });
@@ -630,87 +628,21 @@ fn undo_name_preserves_an_independent_view_trash() {
 #[test]
 fn a_hidden_empty_parent_does_not_bypass_retained_child_preflight() {
     let f = Fixture::new();
-    let lane = f.lanes[3].clone();
+    let entry = f.leaves[4].clone();
     f.edit_raw(move |v| {
-        let lanes = v.ensure_mergeable_map("lanes").unwrap();
-        let record = lanes.ensure_mergeable_map(&lane).unwrap();
+        let placements = v.ensure_mergeable_map("placements").unwrap();
+        let record = placements.ensure_mergeable_map(&entry).unwrap();
         unsupported(&record, "future", "text");
-        let keys: Vec<_> = lanes.keys().collect();
+        let keys: Vec<_> = placements.keys().collect();
         for key in keys {
-            lanes.delete(&key).unwrap();
+            placements.delete(&key).unwrap();
         }
-        v.delete("lanes").unwrap();
+        v.delete("placements").unwrap();
     });
     no_change(&f, || {
         f.e.try_call(
-            "timeline_view.add_lane",
-            json!({"book":f.book,"view":"edit-view","lane":f.lanes[3]}),
+            "timeline_view.set_level",
+            json!({"book":f.book,"view":"edit-view","level":f.second}),
         )
     });
-}
-
-#[test]
-fn set_lane_act_track_round_trips_preserves_siblings_and_undoes() {
-    let f = Fixture::new();
-    let lane = f.lanes[0].clone();
-    let lane_clone = lane.clone();
-    f.edit_raw(move |v| {
-        v.ensure_mergeable_map("lanes")
-            .unwrap()
-            .ensure_mergeable_map(&lane_clone)
-            .unwrap()
-            .insert("future_lane_key", "retained")
-            .unwrap();
-    });
-    let mut before = f.raw();
-    f.call(
-        "timeline_view.set_lane_act_track",
-        json!({"lane": lane, "act_track": true}),
-    );
-    let mut toggled = before.clone();
-    toggled["timeline_views"]["edit-view"]["lanes"][&lane]["act_track"] = json!(true);
-    assert_eq!(toggled, f.raw());
-
-    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
-    let view = listed
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|v| v["id"] == "edit-view")
-        .unwrap();
-    let dto_lane = view["lanes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|l| l["entry"] == lane)
-        .unwrap();
-    assert_eq!(dto_lane["act_track"], json!(true));
-
-    f.undo();
-    assert_eq!(before, f.raw());
-    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
-    assert_eq!(toggled, f.raw());
-
-    f.call(
-        "timeline_view.set_lane_act_track",
-        json!({"lane": lane, "act_track": false}),
-    );
-    assert_eq!(before, f.raw());
-
-    // Adding a lane directly as an act track sets `act_track: true` in the same commit.
-    f.call(
-        "timeline_view.add_lane",
-        json!({"lane": f.lanes[3], "place": "first", "act_track": true}),
-    );
-    let after_add = f.raw();
-    assert_eq!(
-        after_add["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]]["act_track"],
-        json!(true)
-    );
-    f.undo();
-    assert_eq!(before, f.raw());
-    before["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]] =
-        after_add["timeline_views"]["edit-view"]["lanes"][&f.lanes[3]].clone();
-    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
-    assert_eq!(before, f.raw());
 }

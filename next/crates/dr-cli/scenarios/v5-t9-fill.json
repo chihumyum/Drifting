@@ -34,7 +34,7 @@
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "id": "${views.0.lanes.0.entry}"
+        "id": "${views.0.lanes.0}"
       },
       "save": "lane"
     },
@@ -144,10 +144,11 @@
         "state": {
           "/fill": "left",
           "/left/open": true,
-          "/bottom/pane": null
+          "/bottom/pane": "timeline"
         },
         "timeout_ms": 12000
-      }
+      },
+      "note": "A side fill leaves the bottom panel open under it (`fix(next): side fills leave the bottom panel under them`), so the pane stays."
     },
     {
       "app": "ui.screenshot",
@@ -186,10 +187,11 @@
           "/fill": "right",
           "/left/open": false,
           "/right/open": true,
-          "/bottom/pane": null
+          "/bottom/pane": "timeline"
         },
         "timeout_ms": 12000
-      }
+      },
+      "note": "A side fill leaves the bottom panel open under it (`fix(next): side fills leave the bottom panel under them`), so the pane stays."
     },
     {
       "app": "ui.screenshot",
@@ -358,7 +360,10 @@
       "app": "input.drag",
       "params": {
         "from": "${residenceRow.nodes.0.center}",
-        "to": [760, "${laneTrack.nodes.0.center.1}"],
+        "to": [
+          760,
+          "${laneTrack.nodes.0.center.1}"
+        ],
         "steps": 14
       },
       "note": "Drop on the visible first lane near the start of its scale."
@@ -450,10 +455,11 @@
       "params": {
         "state": {
           "/fill": "left",
-          "/bottom/pane": null
+          "/bottom/pane": "timeline"
         },
         "timeout_ms": 12000
-      }
+      },
+      "note": "A side fill leaves the bottom panel open under it (`fix(next): side fills leave the bottom panel under them`), so the pane stays."
     },
     {
       "app": "ui.press",
