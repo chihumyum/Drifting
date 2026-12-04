@@ -314,7 +314,7 @@ fn v3_membership_and_timeline_are_independent_of_residence() {
     for view in ["one", "two"] {
         e.call(
             "timeline_view.put",
-            json!({"book":b,"view":{"id":view,"name":view,"lanes":[{"entry":l},{"entry":r}]}}),
+            json!({"book":b,"view":{"id":view,"name":view,"level":ls}}),
         );
     }
     e.call(
@@ -906,7 +906,10 @@ fn v3_restore_primary_pins_and_record_deletion_have_real_inverses() {
     );
     assert_eq!(get(&e, &b, &a)["primary"], lane);
     let membership = e.out("membership.list", json!({"book":b}));
-    e.call("timeline_view.put",json!({"book":b,"view":{"id":"test-view","name":"Synthetic view","lanes":[{"entry":lane}]}}));
+    e.call(
+        "timeline_view.put",
+        json!({"book":b,"view":{"id":"test-view","name":"Synthetic view","level":ls}}),
+    );
     e.call(
         "timeline_view.place",
         json!({"book":b,"view":"test-view","entry":a,"lane":lane,"at":3.0}),

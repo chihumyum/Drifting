@@ -47,18 +47,38 @@ op! {
         add(cx, input)
     }
 }
+/// The live views `host` is a lane of: it lives in the level each binds
+/// (`V3-TIMELINE-LANES-FROM-LEVEL`).
 pub(super) fn live_views_with_lane(v: &BookViewV3<'_>, host: &EntryId) -> Vec<m::TimelineView> {
     let entries = v.entries_map();
-    let templates = v.templates_map();
     v.timeline_views_raw()
         .into_iter()
-        .filter(|tv| {
-            !tv.is_trashed()
-                && m::effective_timeline_lanes(&tv.lanes, &entries, &templates)
-                    .iter()
-                    .any(|l| &l.entry == host)
-        })
+        .filter(|tv| !tv.is_trashed() && m::is_view_lane(tv, host, &entries))
         .collect()
+}
+
+/// Whether hanging an entry on `lane` from the bottom panel turns the lane's
+/// own 「收别处的条目」 on: it is a lane of a live view and takes nothing
+/// from elsewhere yet. A lane is drawn whatever its switch; hanging the first
+/// card on it turns the switch on (2026-12-04 作者定：视图绑一个层级).
+pub(super) fn lane_takes_nothing_yet(
+    v: &BookViewV3<'_>,
+    lane: &EntryId,
+    entries: &BTreeMap<EntryId, m::Entry>,
+    templates: &BTreeMap<EntryTemplateId, m::EntryTemplate>,
+) -> bool {
+    entries
+        .get(lane)
+        .is_some_and(|e| !e.accepts_members(templates))
+        && !live_views_with_lane(v, lane).is_empty()
+}
+
+/// [`lane_takes_nothing_yet`]'s switch, turned on in a planned graph: the
+/// lane's own override, its other overrides as they are.
+pub(super) fn turn_accept_on(entries: &mut BTreeMap<EntryId, m::Entry>, lane: &EntryId) {
+    if let Some(e) = entries.get_mut(lane) {
+        e.overrides.get_or_insert_with(Default::default).accept = Some(true);
+    }
 }
 
 /// Gives every entry hung on `lane` (while it takes entries from elsewhere)
@@ -70,6 +90,21 @@ pub(super) fn place_unplaced_lane_entries(
     t: &mut dr_doc::v3::BookTxnV3<'_>,
     lane: &EntryId,
 ) -> Result<Vec<TimelineViewId>> {
+    let placed = place_unplaced_lane_members(t, lane)?;
+    let mut views: Vec<TimelineViewId> = Vec::new();
+    for (view, _) in placed {
+        if !views.contains(&view) {
+            views.push(view);
+        }
+    }
+    Ok(views)
+}
+
+/// [`place_unplaced_lane_entries`], returning each `(view, entry)` written.
+pub(super) fn place_unplaced_lane_members(
+    t: &mut dr_doc::v3::BookTxnV3<'_>,
+    lane: &EntryId,
+) -> Result<Vec<(TimelineViewId, EntryId)>> {
     let v = t.view();
     let graph = v.graph();
     let Some(entry) = graph
@@ -100,16 +135,12 @@ pub(super) fn place_unplaced_lane_entries(
             &graph.entries,
             &graph.templates,
         ));
-        let mut wrote = false;
         for item in &items {
             if v.timeline_placement_snapshot(&tv.id, item)?.is_none() {
                 t.timeline_view(&tv.id)?.put_placement(item, at, None)?;
                 at += m::PLACEMENT_STEP;
-                wrote = true;
+                written.push((tv.id.clone(), item.clone()));
             }
-        }
-        if wrote {
-            written.push(tv.id);
         }
     }
     Ok(written)
@@ -214,6 +245,7 @@ fn add(cx: &Cx<'_>, input: AddIn) -> Result<Done> {
                     .collect(),
                 memberships: Vec::new(),
                 placements: Vec::new(),
+                accept: Vec::new(),
             }))
         })?;
         if let Some(mut receipt) = receipt {
@@ -295,6 +327,7 @@ fn reorder(
         views: Vec::new(),
         memberships: Vec::new(),
         placements: Vec::new(),
+        accept: Vec::new(),
     };
     if let Some(view) = live_views_with_lane(v, host).into_iter().next() {
         let Some(writes) = scale_order(&view, &current, member, &anchor, order.after)? else {
@@ -601,6 +634,7 @@ impl Transfer {
                 Vec::new()
             },
             placements: Vec::new(),
+            accept: Vec::new(),
         }
     }
 
@@ -715,14 +749,14 @@ pub(super) fn removals(
         .into_iter()
         .filter(|tv| {
             !tv.is_trashed()
-                && tv.lanes.iter().any(|l| &l.entry == host)
+                && m::is_stored_view_lane(tv, host, &entries)
                 && m::effective_timeline_placements(tv, &ms, &entries, &templates)
                     .iter()
                     .any(|p| &p.entry == member)
                 && !ms.iter().any(|m| {
                     &m.member == member
                         && &m.host != host
-                        && tv.lanes.iter().any(|l| l.entry == m.host)
+                        && m::is_stored_view_lane(tv, &m.host, &entries)
                 })
         })
         .map(|tv| tv.id)
@@ -759,7 +793,7 @@ op! {
                 book: input.book, host: host.to_string(), member: member.id.to_string(),
                 at: String::new(), expected: frontiers_hex(&t.view().state_frontiers()), membership, primary,
                 views: views.into_iter().map(|v| v.to_string()).collect(),
-                memberships: Vec::new(), placements: Vec::new(),
+                memberships: Vec::new(), placements: Vec::new(), accept: Vec::new(),
             }))
         })?;
         if let Some(mut receipt) = receipt {

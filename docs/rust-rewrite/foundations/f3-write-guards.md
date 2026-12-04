@@ -73,8 +73,7 @@
 | `timeline_view.place` | `timeline_views/<视图>/placements/<条目>` |
 | `timeline_view.put_pin`、`timeline_view.remove_pin` | `timeline_views/<视图>/pins/<时间钉>` |
 | `timeline_view.rename` | `timeline_views/<视图>/name` |
-| `timeline_view.add_lane`、`timeline_view.remove_lane` | `timeline_views/<视图>/lanes/<泳道>` |
-| `timeline_view.move_lane`、`timeline_view.set_lane_act_track` | `timeline_views/<视图>/lanes/<泳道>/pos`、`…/act_track` |
+| `timeline_view.set_level` | `timeline_views/<视图>/level`（2026-12-04 作者定：视图绑一个层级。它连带改的位置和写回的挂名先后在同一个写任务里规划，照 `timeline_view.place`、`membership.add` 的那两行） |
 | `comment.create`、`todo.project` | 无 |
 | `comment.update`、`comment.delete` | `comments/<批注>` |
 | `comment.reanchor` | `comments/<批注>/anchor` |

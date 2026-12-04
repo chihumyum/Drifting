@@ -202,12 +202,8 @@ pub(super) fn validate_project_template(
                 "view in project template cannot be trashed",
             ));
         }
-        let mut lanes = BTreeSet::new();
-        for lane in &view.lanes {
-            m::check_timeline_lane(&lane.entry, &entries, &templates)?;
-            if !lanes.insert(&lane.entry) {
-                return Err(WsError::invalid("duplicate lane in project template view"));
-            }
+        if let Some(level) = &view.level {
+            m::check_view_level(level, &entries)?;
         }
         if views.insert(view.id.clone(), view.clone()).is_some() {
             return Err(WsError::invalid("duplicate view id in project template"));

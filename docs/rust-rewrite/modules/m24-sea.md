@@ -2,6 +2,8 @@
 
 2026-11-08，F5 这一路做（分支 `claude/f5-ui-254e54`，从 main `2eb865fa`）。计划见 [modules.md 的 M24](../modules.md)。代码在新 crate `next/crates/dr-view-sea`，内置样书在新 crate `next/crates/dr-samples`。这一轮出的是组件和流程；放进外壳（F6）和书架（M01）要各加几处登记，接法写在下面「怎么接」，没有动它们的文件。
 
+> 2026-12-04 作者定（r1204b L 路，「都按推荐」）：导览「新建」那一步改指药丸行的「＋」（它打开新建页），正文改成「「＋」打开新建页：先建一个条目，再在标题下面选模板。」，九种语言按意思写（`v5Tour.create.body`），标题不变。药丸行平时收着、「＋」只在展开时画，所以这一步出来时外壳把药丸行撑开（`pages::tour_points_at` → `TabDock::held_open`），走开就收回；导览对「按需才画」的控件（外壳问过 `points_at` 的）要等一帧为这一步画出来的画面再决定跳不跳，不会在「＋」画出来之前把这一步跳过。测试 `tests/tour.rs` 的 `the_new_step_asks_for_the_plus_and_points_at_it`，真实宿主 `dr-view-home/tests/workspace_tour.rs` 的六步、重放两条。
+
 > 2026-12-03（底栏改名的补做）：导览第 4 步指着稿纸角上底栏的开关，标题从 0.1 的「时间线」（`guide.workspace.timeline.title`）改成「底栏」，用自己的键 `v5Tour.timeline.title`，九种语言和那颗开关的名字（`v3Shell.collapseTimeline`）是同一个说法；0.1 的键从 `keys.txt` 拿掉，0.1 的文字不动。这一步的正文本来就没说「时间线」，没改。测试 `tests/tour.rs` 的 `the_bottom_panels_step_is_called_the_bottom_panel`。
 
 **当前格式的导览（UP 第三版，2026-11-17）**：六步已接回真实工作区，设备一次、同书设置重放、换书/设置焦点、resize 锚点与正常侧栏动画的六条真实宿主回归及八处负控已通过；2026-11-17 审查、补修和最终验收后合进本地 `main`（`handback/v5-ui-polish-3`），未推送。最终原生结果见下文，不沿用早期离屏图作本轮通过证据。
@@ -33,7 +35,7 @@
 
 `dr_samples::ensure_built_in(&workspace)`：见 `next/crates/dr-samples` 的说明。样书的版面原来只在测试工具里（`dr-testkit`），产品不能依赖测试工具，所以把两本样书的定义和摆法搬进了 `dr-samples`（服务层），`dr-testkit` 改成用它，原有的种子摘要和测试一个字没变。
 
-2026-12-03 起（r1203b Z 路，作者对 r1203 I 路第 2 条答「都按照推荐做」），新建书库写进的《傲慢与偏见》和导入 0.1 样书得到的一样：伊丽莎白、达西的「立绘」字段放着各自的立绘；五张插画在素材夹「Hugh Thomson’s illustrations (1894)」里，每张的说明是挂在那个文件上的一条已解决批注（kernel-v5 第 15 节第 19 条），文字照 0.1；第 47、52 章两封信的信尾和署名是同一段里换行。做法是摆样书时照 0.1 写样书的样子记下图片、素材夹和说明，交给和导入共用的转换（`dr-samples/src/v3/catalog.rs`），所以和导入走的是同一段代码。两张立绘和导入后一样：没有文件名、在素材库最上层。不分方向的关系两头的顺序照旧（作者定）。已经写过样书的库不变。
+2026-12-03 起（r1203b Z 路，作者对 r1203 I 路第 2 条答「都按照推荐做」），新建书库写进的《傲慢与偏见》和导入 0.1 样书得到的一样：伊丽莎白、达西的「立绘」字段放着各自的立绘；五张插画在素材夹「Hugh Thomson’s illustrations (1894)」里，每张的说明是挂在那个文件上的一条已解决批注（kernel-v5 第 15 节第 19 条），文字照 0.1；第 47、52 章两封信的信尾和署名是同一段里换行。做法是摆样书时照 0.1 写样书的样子记下图片、素材夹和说明，交给和导入共用的转换（`dr-samples/src/v3/catalog.rs`），所以和导入走的是同一段代码。两张立绘和导入后一样，在素材库最上层；原来没有文件名，2026-12-04 作者定（「都按推荐」，r1204b A 路）按要素名起名：「Elizabeth Bennet」「Fitzwilliam Darcy」，起名在和导入共用的转换里做，所以导入 0.1 的立绘也一样（见 [m10](m10-import.md)「立绘按要素名起名」）。同一天起批注里的「Elizabeth」不再被别名「Eliza」链上（拉丁名字按词边界，[dr-text-index.md](../foundations/dr-text-index.md#人物自动链接匹配器)），三条插画说明和「Elizabeth overhears…」那条不再读成「Elizabeth Bennetbeth」。不分方向的关系两头的顺序照旧（作者定）。已经写过样书的库不变。
 
 ### 导览
 
@@ -43,7 +45,7 @@
 | --- | --- | --- | --- |
 | 左栏 | 左栏的 Tab 行（连行末的筝柱） | 左边月牙 | — |
 | 开栏与铺满 | 左边一对月亮 | — | — |
-| 新建 | 作品主页「新建」那一排（2026-12-04 r1204 H 起主页没有这一排，这一步在主页上找不到目标、被跳过，等药丸行「＋」的新建页标上锚点） | — | ⌘N |
+| 新建 | 药丸行的「＋」（这一步出来时药丸行撑开；2026-12-04 作者定，原来指作品主页「新建」那一排，r1204 H 去掉那一排后这一步一度被跳过） | — | ⌘N |
 | 底栏 | 稿纸右下角的竹子 | — | ⌘J |
 | Agent | 右栏的 Agent 标签 | 右边月牙 | — |
 | 作品主页 | 全部项目、鸟居和风铃，一圈 | — | — |
@@ -54,7 +56,7 @@
 - 回车往下走，Esc 跳过（卡拿着键盘时；它在每步出现时拿、结束时还回去）。走完或跳过都记作「看过了」（设备本地，`SeenStore`），设置里能「再次显示」（`reset_seen`）。一个控件都没找到就结束的不算看过（旧版算），免得外壳还没接好时开发机上把导览用掉。
 - 铺满、设置和对话框盖住工作区，以及回书架/换书时，未完成导览先收起，工作区再露出后从第一步开始；等待中的延时也取消，不在设置里抢焦点。恢复时重新捕获当前焦点，不能把键盘还给旧书里已经离开的编辑器。resize 先取下一帧重排的实际锚点，保持还可见的当前步骤。
 - 完成或跳过的设备记忆写入 SettingsFile，不按 book id 分份。另一书、App 重开都不再出现；设置「重新显示」清除这个设备值，下一次打开书时重放（含同一本），不是点设置时立刻重放。
-- 控件用 `tour::anchor(ids::…, 控件)` 标出来，导览不认识它们的类型；锚点只用 GPUI，可以原样挪进 dr-ui，好让外壳自己标。外壳经 `pages::anchor` 标（`pages::anchors` 是这些 id），作品主页的「新建」那一排由 dr-view-home 标；右栏的 Agent 标签用分段控件的 `Segmented::wrap_option` 单独标一段。
+- 控件用 `tour::anchor(ids::…, 控件)` 标出来，导览不认识它们的类型；锚点只用 GPUI，可以原样挪进 dr-ui，好让外壳自己标。外壳经 `pages::anchor` 标（`pages::anchors` 是这些 id），药丸行的「＋」也是外壳标（`anchors::DOCK_CREATE`）；只在导览指着时才画的控件，外壳用 `pages::tour_points_at(id, …)` 问一声再画；右栏的 Agent 标签用分段控件的 `Segmented::wrap_option` 单独标一段。
 - 键盘和 KB 的左栏焦点各管各的：卡拿着键盘时回车往下走、Esc 跳过；⌘⇧L 把键盘交给左栏，导览照样在，这时 Esc 是左栏的（回到稿纸），不跳过导览；下一步出来时卡再拿回键盘。
 
 ## 截图
@@ -93,7 +95,7 @@ cargo run -p dr-view-sea --features capture --example tour-capture -- ../docs/ru
    - 换库（`library::replace`）、启动读库这类整窗等待同样按住「等待」。
 3. **退潮**：最后一个放开以后字海退潮几秒（`Sea::mode() == Mode::Ebb`）。旧版这段时间工作区的桌面色让开、左右栏和底栏像书卡一样躺在字海上（只透 12%、没有静止的线、贴窗口边的边不画）。新版对应的做法：退潮时工作区根不铺桌面色，两栏和底栏用 `on_sea(id, SeaGlass::bare(0.0).hover(false), …)` 包起来（没有静止的线，波峰到边上时才显出玻璃），贴窗口边的那几条边往外推 8 px。
 4. **首次运行**：这台设备第一次打开时，书架之前先盖一个 `first_run::FirstRun`（字海照样铺在底下），`shows_shelf()` 起才在它下面画书架，`on_done` 时记下「首次运行已经走过」（设备本地的一个设置键，和导览的「看过了」放在一起）。
-5. **导览**：`tour::init(cx)`；`tour::set_seen_store(cx, 设备设置)`；书的工作区第一次露出来时 `tour::maybe_start(window, cx)`；工作区根的最后一个子元素 `tour::layer(被盖住, window, cx)`（全窗视图或打开书的等待盖着时传 `true`）；把六处控件用 `tour::anchor` 标出来（左栏面板标签、侧栏关着时的开关、全窗视图入口、时间线开关、帮手标签、鸟居和风铃；作品主页的「新建」归 M02）；设置「外观 → 引导 → 再次显示」调 `tour::reset_seen`。`anchor` 只用 GPUI，外壳不能依赖 dr-view-sea，所以要么把 `tour/anchor.rs` 挪进 dr-ui，要么外壳开一个登记口。
+5. **导览**：`tour::init(cx)`；`tour::set_seen_store(cx, 设备设置)`；书的工作区第一次露出来时 `tour::maybe_start(window, cx)`；工作区根的最后一个子元素 `tour::layer(被盖住, window, cx)`（全窗视图或打开书的等待盖着时传 `true`）；把六处控件用 `tour::anchor` 标出来（左栏面板标签、侧栏关着时的开关、全窗视图入口、药丸行的「＋」、时间线开关、帮手标签、鸟居和风铃；「＋」平时收着，外壳问 `tour::points_at` 再撑开药丸行）；设置「外观 → 引导 → 再次显示」调 `tour::reset_seen`。`anchor` 只用 GPUI，外壳不能依赖 dr-view-sea，所以要么把 `tour/anchor.rs` 挪进 dr-ui，要么外壳开一个登记口。
 
 **M01（书架）**
 
@@ -112,7 +114,7 @@ cargo run -p dr-view-sea --features capture --example tour-capture -- ../docs/ru
 
 - **水面、雨、换字、排格子**（`model/`，29 个单元测试，旧版 `char-sea-model.test.ts` 全部搬过来）：一圈每秒走约 310 px、圆的；一秒半后还看得见、六秒内静止；托住的单词被冲散后自己回来，松开时散成一圈；炸开（4 倍）只出一圈、中间不再回弹（关掉吸收时中间会回弹到三倍多高）；雨大约下在三分之一的列上，被水冲断的列会重新落，停了半秒内淡完；雨和单词里的字换成同一段文字里的字母、离开后换回；每格自己的字约每秒换一次但不会让字海一直醒着；随机数和旧版 JS 逐位一样。
 - **GPUI 测试平台上**（`tests/sea.rs`）：书架按住时字海开着、书卡被读到；按一下字就浮起来；放开后退潮、退潮时不再起圈、水静后关掉；书架交给等待时 80 ms 内接上，字海不退潮；等待 240 ms 内什么都不出、过了才浮起「Loading」，首次运行的名字立刻顶替它；首次运行先托名字、再出卡（卡的玻璃躺在字海上）；没有步骤时直接离场、`arriving` 在离场时为真、0.24 s 后结束并回调；样书只落一次、打开后不再等；新库写进两本样书，书架上它们等着落位；真实工作区里首次运行的 Markdown 文件夹一步按「关闭」、在确认框里再按「关闭」：设置关上、卡片往下走并离场，下一次启动不再出首次运行，这一步也不会再问（`turning_the_markdown_folders_off_on_the_first_run_goes_on_and_stays_off`，修之前停在这一步）。
-- **内置样书**（`dr-samples`）：新库里的《傲慢与偏见》有两张立绘、五张插画各一条文字照 0.1 的已解决批注、素材夹名照 0.1、两封信尾是同段换行（`pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1`）；新库只写一次；删掉（永久删除）不会回来；库里有书（含最近删除、以前永久删除过的）就不写；中途失败会把已写的那本清掉，下次重试成功；被打断的一次下次会先清掉再写；失败三次以后不再试。2026-11-19 收口固定样书 id 的归属保护：每次 `creating` 尝试生成独立 `token` 并在写文档前绑定到 `local_state`（`OWNER_SCOPE = "samples-owner"`，随 `book_id` 清除而在同一 SQLite 事务内原子失效），清理完成后立即释放 `creating` 标记且 `failed` 状态不再盲删固定样书 id；即使清理成功后释放全局标记落盘失败，或旧无 `token` 标记下存在作者改写／导入的同 id 用户书，后续启动也绝不删除或覆盖用户书（永久回归见 `dr-samples/tests/built_in.rs` 的 `same_id_user_book_is_never_deleted_after_failed_attempt_or_unflushed_creating_cleanup`）。`dr-testkit` 的种子摘要和全部测试没变。
+- **内置样书**（`dr-samples`）：新库里的《傲慢与偏见》有两张立绘（文件按要素名起名）、五张插画各一条文字照 0.1 的已解决批注、素材夹名照 0.1、两封信尾是同段换行（`pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1`）；两本样书的正文、批注、关系描述里没有切进拉丁单词中间的链接（`sample_links_stop_at_latin_word_boundaries`，2026-12-04）；新库只写一次；删掉（永久删除）不会回来；库里有书（含最近删除、以前永久删除过的）就不写；中途失败会把已写的那本清掉，下次重试成功；被打断的一次下次会先清掉再写；失败三次以后不再试。2026-11-19 收口固定样书 id 的归属保护：每次 `creating` 尝试生成独立 `token` 并在写文档前绑定到 `local_state`（`OWNER_SCOPE = "samples-owner"`，随 `book_id` 清除而在同一 SQLite 事务内原子失效），清理完成后立即释放 `creating` 标记且 `failed` 状态不再盲删固定样书 id；即使清理成功后释放全局标记落盘失败，或旧无 `token` 标记下存在作者改写／导入的同 id 用户书，后续启动也绝不删除或覆盖用户书（永久回归见 `dr-samples/tests/built_in.rs` 的 `same_id_user_book_is_never_deleted_after_failed_attempt_or_unflushed_creating_cleanup`）。`dr-testkit` 的种子摘要和全部测试没变。
 - **导览引擎的 GPUI 测试平台**（`dr-view-sea/tests/tour.rs`）：固定坐标的 mock 控件检验延迟、跳过未画控件、收栏 fallback、圈跟着控件移动、覆盖后从头开始、完成/跳过/重放和快捷键。它不证明真实外壳的控件位置。
 - **真实宿主的 GPUI 测试平台**（`dr-view-home/tests/workspace_tour.rs`，视觉打磨接管中新增的六条回归，定向已通过）：装入真实 Workspace、Home、左右栏与导览，检查六步实际 bounds、左右栏 fallback、单独 Agent 标签、KB 焦点、设备 SettingsFile 持久化、同书重新显示及导览中换书；没有新建动作的真实项目跳过空行，窗口变窄后按新一帧坐标追踪原步骤。此文件是测试平台集成测试，不是真窗口。
 - **首轮五测的负控与恢复**：同书重新显示、换书覆盖、当前书焦点、设置内延时、resize 新锚点和 Agent 单片段六处分别去掉修补即在对应行为断言红；恢复后首轮五条真实宿主测试全部绿。导览引擎 15 测、copied-string 门禁 1 测也通过。这五条使用 reduce-motion；普通动画随后增加第六条宿主回归和两处负控，见下一条。

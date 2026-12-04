@@ -1,10 +1,9 @@
-//! DV (`handoff/v5-tracks.md`, `kernel-v5.md` §15 item 15, §16 「泳道」,
-//! §17): a lane is an entry that takes entries from elsewhere
-//! (「收别处的条目」), and it holds only what is hung on it; an entry with
-//! only its level switch on cannot go into a view. A Tab cannot mount a
-//! view. A book written before this keeps what it stored: an old lane that
-//! is only a level reads as not in the view, an old Tab on a view reads as
-//! gone, and nothing is deleted.
+//! A view binds one level, and its lanes are the entries living there, in
+//! the left column's order (2026-12-04 作者定：视图绑一个层级,
+//! `kernel-v5.md` §16 「泳道」); a lane holds only what is hung on it (DV,
+//! §15 item 15, §17). A Tab cannot mount a view. A book written before this
+//! keeps what it stored: an old list of lanes or act-track marks is not
+//! read, an old Tab on a view reads as gone, and nothing is deleted.
 mod common;
 use common::*;
 use dr_doc::v3::BorrowedBookV3;
@@ -56,7 +55,7 @@ fn shown_lanes(e: &Env, b: &str, view: &str) -> Vec<String> {
         .as_array()
         .unwrap()
         .iter()
-        .map(|l| l["entry"].as_str().unwrap().to_owned())
+        .map(|l| l.as_str().unwrap().to_owned())
         .collect()
 }
 
@@ -121,52 +120,67 @@ fn hung_on(e: &Env, b: &str, host: &str) -> Vec<String> {
         .collect()
 }
 
-/// Only an entry that takes entries from elsewhere goes into a view. 书稿
-/// (level on, 「收别处的条目」 off) is refused whichever command puts it in;
-/// a chapter (both off) is refused as before; a storyline (level off,
-/// 「收别处的条目」 on) goes in.
+/// The writing project's view binds 故事线: every storyline living there is
+/// a lane, in the left column's order, and moving one up there moves its
+/// lane up. A view binds only a level: a chapter is refused whichever
+/// command binds it. Bound to 书稿, its chapters are the lanes, though they
+/// take nothing from elsewhere; an entry in Recently Deleted is no lane.
 #[test]
-fn an_entry_with_only_its_level_on_cannot_become_a_lane() {
+fn a_view_binds_a_level_and_its_lanes_are_what_lives_there_in_left_column_order() {
     let e = env();
     let b = e.book();
     let view = the_view(&e, &b);
     let ms = root(&e, &b, "tpl-manuscript");
     let lines = root(&e, &b, "tpl-storylines");
+    assert_eq!(shown(&e, &b, &view)["level"], json!(lines));
     let chapter = create(&e, &b, Some(&ms), "tpl-chapter", "第一章");
-    let line = create(&e, &b, Some(&lines), "tpl-storyline", "主线");
+    let main = create(&e, &b, Some(&lines), "tpl-storyline", "主线");
+    let side = create(&e, &b, Some(&lines), "tpl-storyline", "支线");
+    assert_eq!(shown_lanes(&e, &b, &view), vec![main.clone(), side.clone()]);
+    e.call(
+        "entry.move",
+        json!({"book": b, "id": side, "parent": lines, "index": 0}),
+    );
+    assert_eq!(shown_lanes(&e, &b, &view), vec![side.clone(), main.clone()]);
 
     refused(
         &e,
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": ms}),
-        "V3-TIMELINE-LANE-ENABLED",
+        "timeline_view.set_level",
+        json!({"book": b, "view": view, "level": chapter}),
+        "V3-TIMELINE-LANES-FROM-LEVEL",
     );
-    refused(
-        &e,
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": chapter}),
-        "V3-TIMELINE-LANE-ENABLED",
-    );
-    let mut with_folder = shown(&e, &b, &view);
-    with_folder["lanes"] = json!([{"entry": ms}]);
+    let mut on_chapter = shown(&e, &b, &view);
+    on_chapter["level"] = json!(chapter);
     refused(
         &e,
         "timeline_view.put",
-        json!({"book": b, "view": with_folder}),
-        "V3-TIMELINE-LANE-ENABLED",
+        json!({"book": b, "view": on_chapter}),
+        "V3-TIMELINE-LANES-FROM-LEVEL",
     );
-    assert!(shown_lanes(&e, &b, &view).is_empty());
-    assert!(
-        stored(&e, &b)["timeline_views"][&view]["lanes"]
-            .get(&ms)
-            .is_none()
+    assert_eq!(
+        stored(&e, &b)["timeline_views"][&view]["level"],
+        json!(lines)
     );
 
     e.call(
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": line}),
+        "timeline_view.set_level",
+        json!({"book": b, "view": view, "level": ms}),
     );
-    assert_eq!(shown_lanes(&e, &b, &view), vec![line]);
+    assert_eq!(shown_lanes(&e, &b, &view), vec![chapter.clone()]);
+    let second = create(&e, &b, Some(&ms), "tpl-chapter", "第二章");
+    assert_eq!(
+        shown_lanes(&e, &b, &view),
+        vec![chapter.clone(), second.clone()]
+    );
+    e.call("entry.trash", json!({"book": b, "id": chapter}));
+    assert_eq!(shown_lanes(&e, &b, &view), vec![second]);
+    for _ in 0..3 {
+        e.ws()
+            .undo(&dr_workspace::Actor::User)
+            .unwrap()
+            .expect("undoable");
+    }
+    assert_eq!(shown_lanes(&e, &b, &view), vec![side, main]);
 }
 
 /// A storyline with its level off and 「收别处的条目」 on is a lane as
@@ -184,10 +198,6 @@ fn a_storyline_is_a_lane_and_its_hung_chapters_follow_the_scale() {
     let c2 = create(&e, &b, Some(&ms), "tpl-chapter", "第二章");
     let c3 = create(&e, &b, Some(&ms), "tpl-chapter", "第三章");
     let line = create(&e, &b, Some(&lines), "tpl-storyline", "主线");
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": line}),
-    );
     for c in [&c1, &c2, &c3] {
         e.call(
             "membership.add",
@@ -222,21 +232,19 @@ fn a_storyline_is_a_lane_and_its_hung_chapters_follow_the_scale() {
     assert_eq!(below(&e, &b, &ms, "children"), vec![c1, c2, c3]);
 }
 
-/// An entry with both switches on (the act track's 幕) is a lane that holds
-/// only what is hung on it: an entry that only lives under it gets no place
-/// on the scale, moving an entry in or reordering inside it changes the
-/// manual order and writes no place, and the lane leaving its last view
-/// leaves the manual order alone.
+/// An entry with both switches on (a 幕 living in 故事线) is a lane that
+/// holds only what is hung on it: an entry that only lives under it gets no
+/// place on the scale, moving an entry in or reordering inside it changes
+/// the manual order and writes no place, and the lane leaving its last view
+/// (moved out of 故事线) leaves the manual order alone.
 #[test]
 fn a_lane_with_both_switches_holds_only_what_is_hung_on_it() {
     let e = env();
     let b = e.book();
     let view = the_view(&e, &b);
-    let act = create(&e, &b, None, "tpl-act-track", "幕");
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": act}),
-    );
+    let lines = root(&e, &b, "tpl-storylines");
+    let act = create(&e, &b, Some(&lines), "tpl-act-track", "幕");
+    assert_eq!(shown_lanes(&e, &b, &view), vec![act.clone()]);
     let hung = id(&e.out(
         "entry.create",
         json!({"book": b, "host": act, "title": "挂上的构想"}),
@@ -281,10 +289,8 @@ fn a_lane_with_both_switches_holds_only_what_is_hung_on_it() {
 
     // Leaving the last view writes the members' order back, not the folder's.
     let at_hung = shown_at(&e, &b, &view, &hung);
-    e.call(
-        "timeline_view.remove_lane",
-        json!({"book": b, "view": view, "lane": act}),
-    );
+    e.call("entry.move", json!({"book": b, "id": act, "parent": null}));
+    assert!(shown_lanes(&e, &b, &view).is_empty());
     assert!(at_hung.is_some());
     assert_eq!(
         below(&e, &b, &act, "children"),
@@ -293,16 +299,13 @@ fn a_lane_with_both_switches_holds_only_what_is_hung_on_it() {
     assert_eq!(hung_on(&e, &b, &act), vec![hung]);
 }
 
-/// A lane that is only a level, stored in an open book (as 书稿 put into a
-/// view before DV; such a book is cleared of it once when it opens, DV2,
-/// `dr-testkit`'s `legacy_lanes`), keeps what it stored: the old lane and
-/// the places of its chapters stay in the book, but the view does not show
-/// the lane, 书稿 orders its chapters by hand, and the book reads in that
-/// order. Writes that do not add it again (renaming the view, adding another
-/// lane) go through and keep it; taking it out works and changes no manual
-/// order.
+/// A view a build before 2026-12-04 stored keeps what it stored: its own
+/// list of lanes (书稿, marked as an act track) and the places of its
+/// chapters stay in the book but are not read. The view shows the lanes of
+/// the level it binds, 书稿 orders its chapters by hand, and the book reads
+/// in that order. Writes to the view go through and keep the old list.
 #[test]
-fn an_old_lane_that_is_only_a_level_reads_as_not_in_the_view_and_nothing_is_lost() {
+fn an_old_list_of_lanes_and_act_track_mark_are_not_read_and_nothing_is_lost() {
     let e = env();
     let b = e.book();
     let view = the_view(&e, &b);
@@ -316,24 +319,37 @@ fn an_old_lane_that_is_only_a_level_reads_as_not_in_the_view_and_nothing_is_lost
             json!({"book": b, "owner": c, "module": "mod-prose", "paragraphs": [{"text": text}]}),
         );
     }
-    let (vid, folder) = (
-        TimelineViewId::parse(&view).unwrap(),
-        EntryId::parse(&ms).unwrap(),
-    );
+    let (vid, folder) = (view.clone(), ms.clone());
     let (p1, p2) = (EntryId::parse(&c1).unwrap(), EntryId::parse(&c2).unwrap());
+    let tvid = TimelineViewId::parse(&view).unwrap();
     write_raw(&e, &b, move |t| {
         // The scale had 第二章 before 第一章.
-        t.timeline_view(&vid)
-            .unwrap()
-            .put_lane(&folder, Some(&dr_model::pos::PosKey::first()))
+        t.timeline_view(&tvid)
             .unwrap()
             .put_placement(&p2, 1.0, None)
             .unwrap()
             .put_placement(&p1, 2.0, None)
             .unwrap();
     });
+    e.ws()
+        .library()
+        .open_doc(&format!("book:{b}"), dr_store::OpenDoc::Existing)
+        .unwrap()
+        .write(dr_store::Origin::Import, move |doc| {
+            let lane = doc
+                .get_map("timeline_views")
+                .ensure_mergeable_map(&vid)
+                .unwrap()
+                .ensure_mergeable_map("lanes")
+                .unwrap()
+                .ensure_mergeable_map(&folder)
+                .unwrap();
+            lane.insert("pos", "a0").unwrap();
+            lane.insert("act_track", true).unwrap();
+        })
+        .unwrap();
     let raw_view = |e: &Env| stored(e, &b)["timeline_views"][&view].clone();
-    assert!(raw_view(&e)["lanes"].get(&ms).is_some());
+    assert_eq!(raw_view(&e)["lanes"][&ms]["act_track"], true);
 
     assert!(shown_lanes(&e, &b, &view).is_empty());
     assert_eq!(shown_at(&e, &b, &view, &c1), None);
@@ -352,13 +368,9 @@ fn an_old_lane_that_is_only_a_level_reads_as_not_in_the_view_and_nothing_is_lost
         json!({"book": b, "view": view, "name": "另一种排法"}),
     );
     let line = create(&e, &b, Some(&lines), "tpl-storyline", "主线");
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": line}),
-    );
     assert_eq!(shown_lanes(&e, &b, &view), vec![line.clone()]);
     let kept = raw_view(&e);
-    assert!(kept["lanes"].get(&ms).is_some(), "{kept}");
+    assert_eq!(kept["lanes"][&ms]["act_track"], true, "{kept}");
     assert!(kept["placements"].get(&c1).is_some(), "{kept}");
     assert!(kept["placements"].get(&c2).is_some(), "{kept}");
     // Moving a chapter inside 书稿 is a manual move.
@@ -367,14 +379,143 @@ fn an_old_lane_that_is_only_a_level_reads_as_not_in_the_view_and_nothing_is_lost
         json!({"book": b, "id": c2, "parent": ms, "index": 0}),
     );
     assert_eq!(below(&e, &b, &ms, "children"), vec![c2.clone(), c1.clone()]);
+    assert_eq!(raw_view(&e)["lanes"][&ms]["act_track"], true);
+}
+
+/// A lane is drawn whether or not it takes entries from elsewhere (bound to
+/// 书稿, the chapters are lanes). Hanging a card on one in the bottom panel
+/// turns its 「收别处的条目」 on in the same step, and one undo takes both
+/// back; a card re-hung onto it from another lane, or made on it, does the
+/// same. Hanging from the left column keeps its rule: refused while off.
+#[test]
+fn hanging_the_first_card_on_a_lane_turns_its_switch_on_in_the_same_step() {
+    let e = env();
+    let b = e.book();
+    let view = the_view(&e, &b);
+    let ms = root(&e, &b, "tpl-manuscript");
+    let ideas = root(&e, &b, "tpl-ideas");
+    let c1 = create(&e, &b, Some(&ms), "tpl-chapter", "第一章");
+    let c2 = create(&e, &b, Some(&ms), "tpl-chapter", "第二章");
+    let idea = create(&e, &b, Some(&ideas), "tpl-idea", "构想");
+    e.call(
+        "timeline_view.set_level",
+        json!({"book": b, "view": view, "level": ms}),
+    );
+    assert_eq!(shown_lanes(&e, &b, &view), vec![c1.clone(), c2.clone()]);
+    let accepts = |x: &str| {
+        e.out("entry.get", json!({"book": b, "id": x}))["below"]["settings"]["accept"] == true
+    };
+    let undo = || {
+        e.ws()
+            .undo(&dr_workspace::Actor::User)
+            .unwrap()
+            .expect("undoable");
+    };
+    assert!(!accepts(&c1) && !accepts(&c2));
+    refused(
+        &e,
+        "membership.add",
+        json!({"book": b, "host": c1, "member": idea}),
+        "V3-MEMBERSHIP-RULES",
+    );
 
     e.call(
-        "timeline_view.remove_lane",
-        json!({"book": b, "view": view, "lane": ms}),
+        "timeline_view.place",
+        json!({"book": b, "view": view, "entry": idea, "lane": c1, "at": 3}),
     );
-    assert!(raw_view(&e)["lanes"].get(&ms).is_none());
-    assert_eq!(below(&e, &b, &ms, "children"), vec![c2, c1]);
-    assert_eq!(shown_lanes(&e, &b, &view), vec![line]);
+    assert!(accepts(&c1));
+    assert_eq!(hung_on(&e, &b, &c1), vec![idea.clone()]);
+    assert_eq!(shown_at(&e, &b, &view, &idea), Some(3.0));
+    undo();
+    assert!(!accepts(&c1));
+    assert!(hung_on(&e, &b, &c1).is_empty());
+    assert_eq!(shown_at(&e, &b, &view, &idea), None);
+    e.ws()
+        .redo(&dr_workspace::Actor::User)
+        .unwrap()
+        .expect("redoable");
+    assert!(accepts(&c1));
+    assert_eq!(hung_on(&e, &b, &c1), vec![idea.clone()]);
+
+    // Re-hung from `c1` onto `c2`: one step, one undo.
+    e.call(
+        "timeline_view.place",
+        json!({"book": b, "view": view, "entry": idea, "lane": c2, "from_host": c1, "at": 5}),
+    );
+    assert!(accepts(&c2));
+    assert_eq!(hung_on(&e, &b, &c2), vec![idea.clone()]);
+    assert!(hung_on(&e, &b, &c1).is_empty());
+    undo();
+    assert!(!accepts(&c2));
+    assert_eq!(hung_on(&e, &b, &c1), vec![idea.clone()]);
+    assert!(hung_on(&e, &b, &c2).is_empty());
+    assert_eq!(shown_at(&e, &b, &view, &idea), Some(3.0));
+
+    // A card made on `c2`.
+    let made = id(&e.out(
+        "entry.create",
+        json!({"book": b, "host": c2, "title": "新卡片"}),
+    ));
+    assert!(accepts(&c2));
+    assert_eq!(hung_on(&e, &b, &c2), vec![made.clone()]);
+    assert!(shown_at(&e, &b, &view, &made).is_some());
+    undo();
+    assert!(!accepts(&c2));
+    assert!(hung_on(&e, &b, &c2).is_empty());
+}
+
+/// A scale pin (标尺钉) marks one point of the scale, or with a length a
+/// stretch of it (an act, say); the length is kept as it is written and can
+/// be taken off again. A length below zero is refused.
+#[test]
+fn a_scale_pin_with_a_length_marks_a_stretch_of_the_scale() {
+    let e = env();
+    let b = e.book();
+    let view = the_view(&e, &b);
+    let pins = |e: &Env| shown(e, &b, &view)["pins"].clone();
+    e.call(
+        "timeline_view.put_pin",
+        json!({"book": b, "view": view, "pin": {"id": "act-1", "at": 2, "span": 6, "label": "第一幕"}}),
+    );
+    e.call(
+        "timeline_view.put_pin",
+        json!({"book": b, "view": view, "pin": {"id": "point", "at": 9, "label": "一点"}}),
+    );
+    let shown_pins = pins(&e);
+    let act = shown_pins
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "act-1")
+        .unwrap();
+    assert_eq!(act["span"], 6.0);
+    let point = shown_pins
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["id"] == "point")
+        .unwrap();
+    assert!(point.get("span").is_none(), "{point}");
+    assert_eq!(
+        stored(&e, &b)["timeline_views"][&view]["pins"]["act-1"]["span"],
+        6.0
+    );
+    assert!(
+        e.try_call(
+            "timeline_view.put_pin",
+            json!({"book": b, "view": view, "pin": {"id": "bad", "at": 1, "span": -1, "label": "坏"}}),
+        )
+        .is_err()
+    );
+    e.call(
+        "timeline_view.put_pin",
+        json!({"book": b, "view": view, "pin": {"id": "act-1", "at": 2, "label": "第一幕"}}),
+    );
+    assert!(
+        stored(&e, &b)["timeline_views"][&view]["pins"]["act-1"]
+            .get("span")
+            .is_none()
+    );
 }
 
 /// A Tab cannot mount a view. A Tab a book stored on a view before reads as
@@ -488,13 +629,11 @@ fn saving_a_project_with_a_tab_on_a_view_leaves_that_tab_out() {
     assert!(tabs.iter().all(|t| t["mount_valid"] == true));
 }
 
-/// DV2 (`kernel-v5.md` §15 item 31): a new writing project, and one made
-/// from a project template, store nothing when they open again. Their view
-/// has no lane, so the book is not marked and there is nothing to clear;
-/// the first lane put in marks it in the same write, and it still opens
-/// without a write.
+/// A new writing project, and one made from a project template, store
+/// nothing when they open again; their view binds 故事线, the storylines
+/// made there are its lanes, and it still opens without a write.
 #[test]
-fn the_writing_project_writes_nothing_when_it_opens_and_its_first_lane_marks_it() {
+fn the_writing_project_writes_nothing_when_it_opens_and_its_view_binds_storylines() {
     let mut e = env();
     let b = e.book();
     let saved = e.out(
@@ -517,21 +656,14 @@ fn the_writing_project_writes_nothing_when_it_opens_and_its_first_lane_marks_it(
     };
     opens_quietly(&mut e);
     for book in [&b, &made] {
-        assert!(
-            stored(&e, book)["meta"]
-                .get("level_lanes_cleared")
-                .is_none()
-        );
+        let lines = root(&e, book, "tpl-storylines");
+        let view = the_view(&e, book);
+        assert_eq!(shown(&e, book, &view)["level"], json!(lines));
     }
 
     let lines = root(&e, &b, "tpl-storylines");
     let line = create(&e, &b, Some(&lines), "tpl-storyline", "主线");
     let view = the_view(&e, &b);
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book": b, "view": view, "lane": line}),
-    );
-    assert_eq!(stored(&e, &b)["meta"]["level_lanes_cleared"], true);
     opens_quietly(&mut e);
     assert_eq!(shown_lanes(&e, &b, &view), vec![line]);
 }

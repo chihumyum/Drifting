@@ -207,6 +207,16 @@ fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
 ) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
+    // Short names: the seed's chapter names come near a tile's widest, and
+    // one a tile cannot hold takes a line of its own (2026-12-04; see
+    // `a_long_name_in_the_compact_index_takes_a_line_and_wraps`).
+    for (n, id) in ids.ch.iter().enumerate() {
+        call(
+            &lib,
+            "entry.update",
+            json!({"book": book, "id": id, "title": format!("第{}章", n + 1)}),
+        );
+    }
     let roots = Book::load(&lib, &book).unwrap().v3().unwrap().roots.clone();
     let (ws, cx) = open(cx, &lib, &book);
     let sb = sidebar(&ws, cx);
@@ -295,6 +305,99 @@ fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
         sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
         json!(UnfilledLayout::Compact)
     );
+}
+
+/// 2026-12-04, the author (r1204 C's question 10, 乙): in the compact
+/// index a name a tile's widest (172 px) cannot hold takes a whole line and
+/// wraps there, uncut; it was cut at 172 px with an ellipsis, as in 0.1.
+/// Short names stay side by side, their columns as wide as the short names
+/// need.
+#[gpui::test]
+fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    // The second act's two chapters.
+    let act2 = v
+        .entries
+        .iter()
+        .find(|e| e.title.starts_with("第二幕"))
+        .expect("the second act")
+        .id
+        .clone();
+    let shorts = v.levels[&act2].children.clone();
+    assert_eq!(shorts.len(), 2, "two chapters in the second act");
+    // The seed's chapter names are near a tile's widest: short names for
+    // three of them, a long one for 第2章 (long enough to wrap in the test
+    // platform's stand-in font, whose characters are 0.6 em wide).
+    let long =
+        "第2章　沿着堤岸慢慢走回去的那个漫长的下午，她在雾里等一条不会再来的船，直到灯塔亮起";
+    for (id, title) in [
+        (&ids.ch[0], "第1章"),
+        (&ids.ch[1], long),
+        (&shorts[0], "第3章"),
+        (&shorts[1], "第4章"),
+    ] {
+        call(
+            &lib,
+            "entry.update",
+            json!({"book": book, "id": id, "title": title}),
+        );
+    }
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    });
+    shown_as(&ws, cx, Display::Compact);
+    ws.update(cx, |w, cx| {
+        w.left.width = 300.0;
+        cx.notify();
+    });
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    let all = [
+        ids.ch[0].clone(),
+        ids.ch[1].clone(),
+        shorts[0].clone(),
+        shorts[1].clone(),
+    ];
+    wait_until(cx, "the chapters' tiles", |cx| {
+        all.iter().all(|id| drawn(cx, id).is_some())
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let [one, two, three, four] = all.each_ref().map(|id| drawn(cx, id).unwrap());
+    // Short names: side by side, each within a tile's widest.
+    assert_eq!(three.origin.y, four.origin.y, "short names side by side");
+    assert!(four.origin.x > three.origin.x);
+    for name in [one, three, four] {
+        assert!(name.size.width < px(172.0), "a short name's tile: {name:?}");
+    }
+    // The long one: a line of its own, as wide as the line, wrapping.
+    assert!(
+        two.origin.y > one.origin.y,
+        "not beside 第1章: {one:?} {two:?}"
+    );
+    assert!(
+        two.origin.x <= one.origin.x + px(0.5),
+        "from the line's start"
+    );
+    assert!(
+        two.size.width > px(172.0),
+        "wider than a tile's widest: {two:?}"
+    );
+    assert!(
+        two.size.height > one.size.height * 1.5,
+        "wrapped onto more lines, not cut: {two:?} vs {one:?}"
+    );
+    assert!(two.right() > four.right(), "past the short names' columns");
 }
 
 /// The filled column's board on 「全部」 shows every entry, those under a
@@ -450,6 +553,116 @@ fn a_tab_board_holds_everything_in_the_tab_once() {
     assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::Sidebar), "root");
     assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::BookTab), "book");
     assert_eq!(board_scope(&ids.ideas, DisplaySurface::Page), ids.ideas);
+}
+
+/// 2026-12-04, the author (r1204 C's question 3, 丙): a level nothing lives
+/// under is not a column of its own card alone but a card in its parent's
+/// column, where the tree has it. 《傲慢与偏见》's 书稿 Tab, every chapter
+/// a level holding nothing, was a row of 61 one-card columns; it is a
+/// column for each of its three volumes. A level that holds entries keeps
+/// its column, its card on top. A card moved keeps its place as a level
+/// fills or empties; the others go where the board puts them.
+#[test]
+fn a_level_holding_nothing_is_a_card_in_its_parents_column() {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (one, two) = (ids.ch[0].clone(), ids.ch[1].clone());
+    for id in [&one, &two] {
+        call(
+            &lib,
+            "entry.set_level",
+            json!({"book": book, "id": id, "level": true}),
+        );
+    }
+    let at = |cards: &[(String, (f64, f64))], id: &str| {
+        cards
+            .iter()
+            .find(|(card, _)| card == id)
+            .unwrap_or_else(|| panic!("no card {id}"))
+            .1
+    };
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    assert!(v.levels[&one].children.is_empty() && v.levels[&two].children.is_empty());
+
+    // The act's own Tab: its chapters, levels holding nothing, in one
+    // column in the tree's order.
+    let act = board_cards(&snapshot, &ids.act1, DisplaySurface::Sidebar);
+    let order: Vec<&String> = act.iter().map(|(id, _)| id).collect();
+    assert_eq!(
+        order,
+        v.levels[&ids.act1].children.iter().collect::<Vec<_>>()
+    );
+    for (row, (id, place)) in act.iter().enumerate() {
+        assert_eq!(*place, (0.0, row as f64 * 76.0), "{id}: one column");
+    }
+
+    // 「全部」: in the act's column, under the act's card, in order.
+    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let (a, c1, c2) = (at(&all, &ids.act1), at(&all, &one), at(&all, &two));
+    assert_eq!((c1.0, c2.0), (a.0, a.0), "no column of their own");
+    assert!(a.1 < c1.1 && c1.1 < c2.1, "{a:?} {c1:?} {c2:?}");
+    // Every level nothing lives or hangs under stands in its parent's column
+    // (the Tab's own, first, for one right in the Tab).
+    for (id, place) in &all {
+        let Some(level) = v.levels.get(id) else {
+            continue;
+        };
+        if !level.children.is_empty() || !level.members.is_empty() {
+            continue;
+        }
+        let column = if v.roots.contains(id) {
+            0.0
+        } else {
+            let parent = v.entry(id).unwrap().parent.clone().unwrap();
+            at(&all, &parent).0
+        };
+        assert_eq!(place.0, column, "{id}: in its parent's column");
+    }
+
+    // 第2章 was moved on 「全部」's board; then something comes to live
+    // under 第1章, which takes a column of its own again, its card on top.
+    call(
+        &lib,
+        "layout.put",
+        json!({"book": book, "scope": "root", "mode": "board",
+               "positions": {&two: [900.0, 700.0]}}),
+    );
+    let under = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": one, "template": "tpl-group", "title": "合成层下条目"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let (a, c1, inside) = (at(&all, &ids.act1), at(&all, &one), at(&all, &under));
+    assert!(c1.0 > a.0, "a column of its own: {c1:?} {a:?}");
+    assert_eq!(inside.0, c1.0, "what lives under it, in its column");
+    assert!(c1.1 < inside.1);
+    // The moved card keeps the place it was put; its default follows.
+    let v = snapshot.v3().unwrap();
+    assert_eq!(
+        v.layout_position("root", "board", &two),
+        Some((900.0, 700.0))
+    );
+    assert_eq!(
+        at(&all, &two).0,
+        a.0,
+        "unmoved, it would stand in the act's column"
+    );
+
+    // Emptied again, 第1章 is back in the act's column.
+    call(
+        &lib,
+        "entry.move",
+        json!({"book": book, "id": under, "parent": ids.act1}),
+    );
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    assert_eq!(at(&all, &one).0, at(&all, &ids.act1).0);
 }
 
 /// r1204: 「傲慢与偏见这种书左栏列表滚动感觉卡卡的」. Each level row's 「＋」

@@ -279,8 +279,8 @@ fn book_entities(lib: &Library, settlement: &Settlement, after: bool) -> Result<
     for tv in view.timeline_views_raw() {
         let key = format!("timeline_view:{}", tv.id);
         let mut targets = BTreeSet::from([key.clone()]);
-        for lane in &tv.lanes {
-            targets.insert(format!("entry:{}", lane.entry));
+        if let Some(level) = &tv.level {
+            targets.insert(format!("entry:{level}"));
         }
         for pl in &tv.placements {
             targets.insert(format!("entry:{}", pl.entry));

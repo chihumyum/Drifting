@@ -1086,7 +1086,6 @@ fn reading_position_remembers_title_headings_and_paragraphs(cx: &mut TestAppCont
 fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_reload(
     cx: &mut TestAppContext,
 ) {
-    use dr_doc::v3::novel::TPL_ACT_TRACK;
     use dr_model::v3::FlattenFrom;
 
     let e = env();
@@ -1100,6 +1099,17 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
         .as_str()
         .unwrap()
         .to_owned();
+    // The view binds 「故事线」, so these three live there and are its lanes in
+    // this order (2026-12-04 作者定：视图绑一个层级).
+    let lane_top = out(
+        &e.ws,
+        &Actor::User,
+        "entry.create",
+        json!({"book": e.book, "parent": storylines_root, "template": TPL_STORYLINE, "title": "头一条"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
     let lane_a = out(
         &e.ws,
         &Actor::User,
@@ -1109,12 +1119,6 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
         .as_str()
         .unwrap()
         .to_owned();
-    out(
-        &e.ws,
-        &Actor::User,
-        "timeline_view.add_lane",
-        json!({"book": e.book, "view": view_id, "lane": lane_a}),
-    );
     let lane_b = out(
         &e.ws,
         &Actor::User,
@@ -1124,29 +1128,8 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
         .as_str()
         .unwrap()
         .to_owned();
-    out(
-        &e.ws,
-        &Actor::User,
-        "timeline_view.add_lane",
-        json!({"book": e.book, "view": view_id, "lane": lane_b}),
-    );
-    let act_lane = out(
-        &e.ws,
-        &Actor::User,
-        "entry.create",
-        json!({"book": e.book, "template": TPL_ACT_TRACK, "title": "幕轨"}),
-    )["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    out(
-        &e.ws,
-        &Actor::User,
-        "timeline_view.add_lane",
-        json!({"book": e.book, "view": view_id, "lane": act_lane, "act_track": true}),
-    );
 
-    let doc_act = chapter(&e, "序幕章", "幕轨正文。");
+    let doc_act = chapter(&e, "头一条的章", "头一条的正文。");
     let doc_a = chapter(&e, "主线章", "主线正文。");
     let doc_b = chapter(&e, "副线章", "副线正文。");
     let id_act = entry_id_of(&doc_act);
@@ -1157,7 +1140,7 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
         &e.ws,
         &Actor::User,
         "membership.add",
-        json!({"book": e.book, "host": act_lane, "member": id_act}),
+        json!({"book": e.book, "host": lane_top, "member": id_act}),
     );
     out(
         &e.ws,
@@ -1179,8 +1162,9 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
         json!({"book": e.book, "host": lane_b, "member": id_a}),
     );
 
-    // Place all three at the exact same scale coordinate `10.0`:
-    // Act track precedes normal lanes, and `lane_a` precedes `lane_b`.
+    // Place all three at the exact same scale coordinate `10.0`: the lanes'
+    // order breaks the tie, and that is the left column's order under the level
+    // the view binds (`lane_top`, then `lane_a`, then `lane_b`).
     for eid in [&id_b, &id_a, &id_act] {
         out(
             &e.ws,
@@ -1242,12 +1226,14 @@ fn opens_from_timeline_view_and_lane_roots_with_scale_tie_breaking_and_live_relo
             view.read_with(vcx, |v, _| v.chapter_docs().map(str::to_owned).collect());
         assert_eq!(docs, vec![doc_b.clone(), doc_a.clone()]);
 
-        // Removing `lane_b` from `view_id` makes `FlattenFrom::Lane` no start and clears stale chapters.
+        // Moving `lane_b` out of the level `view_id` binds stops it being a
+        // lane (2026-12-04 作者定：视图绑一个层级), so `FlattenFrom::Lane` is no
+        // start any more and the stale chapters clear.
         out(
             &e.ws,
             &Actor::User,
-            "timeline_view.remove_lane",
-            json!({"book": e.book, "view": view_id, "lane": lane_b}),
+            "entry.move",
+            json!({"book": e.book, "id": lane_b, "parent": manuscript_root(&e)}),
         );
         wait_for(vcx, |vcx| {
             view.read_with(vcx, |v, _| v.sections().is_empty())

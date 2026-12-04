@@ -369,14 +369,11 @@ fn storyline_with_level_off_and_swimlane_skeleton_round_trips() {
         }),
     );
 
-    // Add `暗线` (`level == false`, `accept == true`) as a swimlane on the timeline view.
-    e.call(
-        "timeline_view.add_lane",
-        json!({
-            "book": a,
-            "view": view_a,
-            "lane": sub_line_a
-        }),
+    // `暗线` (`level == false`, `accept == true`) lives in 故事线, the level
+    // the timeline view binds: it is a swimlane there.
+    assert_eq!(
+        e.out("timeline_view.list", json!({"book": a}))[0]["lanes"],
+        json!([sub_line_a])
     );
 
     // Create a skeleton volume entry (`level == true`) under `书稿`, attach it to `暗线`,
@@ -476,9 +473,13 @@ fn storyline_with_level_off_and_swimlane_skeleton_round_trips() {
         .as_array()
         .unwrap()
         .iter()
-        .map(|l| l["entry"].as_str().unwrap())
+        .map(|l| l.as_str().unwrap())
         .collect();
     assert!(lanes_b.contains(&sub_line_b_id.as_str()));
+    assert_eq!(
+        views_b[0]["level"],
+        find_entry_by_title(&entries_b, "故事线")["id"]
+    );
     let placements_b = views_b[0]["placements"].as_array().unwrap();
     assert_eq!(placements_b.len(), 1);
     assert_eq!(placements_b[0]["entry"], vol_b_id);
@@ -522,10 +523,6 @@ fn rich_project_save_and_create_preserves_samples_rewrites_ids_and_strips_exclud
         .as_str()
         .unwrap()
         .to_owned();
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book": a, "view": view_a, "lane": main_line_a}),
-    );
 
     // Update project definition: custom agent, targets, and a Tab on the
     // book (an old caller's book start is ignored: DW; a Tab cannot mount a

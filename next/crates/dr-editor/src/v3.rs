@@ -290,7 +290,7 @@ pub(crate) fn page_infos(
                 // The lane and colour every surface shows (`kernel-v4.md` §9).
                 let memberships = structure.memberships();
                 if let Some(host_id) =
-                    dr_model::v3::primary_lane(entry, entries, templates, memberships, &views)
+                    dr_model::v3::primary_lane(entry, entries, memberships, &views)
                     && let Some(lane) = entries.get(host_id)
                 {
                     info.storyline = Some(crate::page::StorylineMark {

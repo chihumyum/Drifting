@@ -36,7 +36,7 @@
 - **条目代号（`e1`、`e2`、…）**：以小写 `e` 开头，后接 1–6 位十进制数字且首位不为 `0`（`is_symbolic_entry_ref`）。在 `entries[].ref` 中唯一；真实 UUID、书 id、文件 id 均不合法。
 - **视图代号（`v1`、`v2`、…）**：以小写 `v` 开头，后接 1–6 位十进制数字且首位不为 `0`（`is_symbolic_view_ref`）。在 `views[].ref` 中唯一。
 - **项目内标识符（原样保留）**：条目模板 `id`（如 `tpl-chapter`）、模块 `id`（如 `mod-prose`）、字段 `id`、动作 `id` 沿用项目内部名字，须满足 `check_id`（非空、不超过 256 字节、不含控制字符；条目模板 `id` 与模块 `id` 还不得含 `/` 或 `|`）。新建项目时不改写这些内部标识符。
-- **顺序由数组先后决定**：`project.tabs`、`templates[].modules`、`templates[].modules[].config.defs`、`initial_kv`、`templates[].verbs`、`entries`（先序遍历，同一 `parent` 下的先后即兄弟手动顺序）、`memberships`（同一 `host` 下的成员先后）、`views`、`views[].lanes` 均不存分数索引 `pos`；展开建书时按数组顺序重新生成 `PosKey`。
+- **顺序由数组先后决定**：`project.tabs`、`templates[].modules`、`templates[].modules[].config.defs`、`initial_kv`、`templates[].verbs`、`entries`（先序遍历，同一 `parent` 下的先后即兄弟手动顺序）、`memberships`（同一 `host` 下的成员先后）、`views` 均不存分数索引 `pos`；展开建书时按数组顺序重新生成 `PosKey`。
 
 ## 3. 顶层对象（`ProjectTemplateValue`）
 
@@ -55,7 +55,7 @@
 | `relation_types` | `relation_types` | `TemplateRelationType[]` | 默认 `[]` | 作者自建关系类型（不含系统内置通用关联），见第 6 节 |
 | `entries` | `entries` | `TemplateEntry[]` | 默认 `[]` | 骨架与示例条目，最多 2,000 项，见第 7 节 |
 | `memberships` | `memberships` | `TemplateMembership[]` | 默认 `[]` | 挂名归属与主归属，见第 8 节 |
-| `views` | `views` | `TemplateView[]` | 默认 `[]` | 视图、泳道、刻度位置与时间钉，见第 9 节 |
+| `views` | `views` | `TemplateView[]` | 默认 `[]` | 视图绑着的层级、刻度位置与标尺钉，见第 9 节 |
 | `template_prose` | `template_prose` | `Map<string, TemplateParagraph[]>` | 默认 `{}` | 键为 `"<条目模板 id>/<模块 id>"`，目标须是 `templates` 中存在的 `prose` 模块；段落规格见第 10 节 |
 | `modules` | `modules` | `Map<string, ModuleValue>` | 默认 `{}`，空时省略 | 条目模板里 `custom` 模块用到的自定义模块，整份带上（2026-11-24 加）。键是模块 id（合法 `CustomModuleId`：非空、不超过 256 字节、无控制字符、无 `/` 和 `|`）；值是一份 `drifting.module` 模块，过模块的封闭校验器（[custom-modules.md](custom-modules.md) 第 6、12 节）；每个键都必须有 `custom` 模块用着，没人用的拒收 |
 
@@ -166,12 +166,13 @@
 
 ## 9. 视图（`views[]`）
 
-每项为 `{"ref": "v…", "name": "…", "lanes": […], "placements": […], "pins": […]}`：
+每项为 `{"ref": "v…", "name": "…", "level"?: "e…", "placements": […], "pins": […]}`：
 
 - `ref`：合法代号 `"v…"`，全表唯一；`name`：非空单行文本；
-- `lanes`：`{"entry": "e…", "act_track"?: bool}`，`entry` 在同一视图内唯一，且在 `entries` 中存在并开着「收别处的条目」（`accept`；原来是 `level || accept`，2026-11-16 DV 起只开着层级的条目不能当泳道，`V3-TIMELINE-LANE-ENABLED`）；
-- `placements`：`{"entry": "e…", "at": f64, "span"?: f64}`，`entry` 在同一视图内唯一，`at` 为有限实数，`span` 存在时为 `> 0` 的有限实数，且 `entry` 须挂名于该视图的某条 `lane`（`check_timeline_placement_in_lane`；原来住在泳道下面也算，2026-11-16 DV 起泳道上只有挂着的）；
-- `pins`：`{"at": f64, "label": "…", "color"?: "…", "entry"?: "e…"}`，`at` 有限，`label` 非空，`entry` 存在时须在 `entries` 中存在。
+- `level`（2026-12-04 作者定：视图绑一个层级）：视图绑着的那个层级，`"e…"` 须在 `entries` 中存在并开着「层级」（`V3-TIMELINE-LANES-FROM-LEVEL`）；缺省就是没绑。泳道不单独存，就是住在这个层级下面的条目，先后即它们在 `entries` 里的兄弟先后。原来这里是一份 `lanes` 名单（`{"entry", "act_track"?}`），整个去掉；
+
+- `placements`：`{"entry": "e…", "at": f64, "span"?: f64}`，`entry` 在同一视图内唯一，`at` 为有限实数，`span` 存在时为 `> 0` 的有限实数，且 `entry` 须挂名于该视图的某条泳道（`check_timeline_placement_in_lane`；原来住在泳道下面也算，2026-11-16 DV 起泳道上只有挂着的）；
+- `pins`（标尺钉）：`{"at": f64, "span"?: f64, "label": "…", "color"?: "…", "entry"?: "e…"}`，`at` 有限，`span` 存在时为 `> 0` 的有限实数（有 `span` 的是刻度上的一段，缺省是一个点，2026-12-04 加），`label` 非空，`entry` 存在时须在 `entries` 中存在。
 
 ## 10. 正文段落模型（`TemplateParagraph`）
 
@@ -199,14 +200,14 @@
 2. **骨架与示例的边界**：
    - 骨架条目为 `entry.has_below(&live_templates)`（即 `level == true` 或有效 `accept == true`）的活条目，默认勾选；被活着的 `project.tabs[].mount`、`templates[].settings.home` 或已选条目 `overrides.home` 指向的有效目标强制纳入（`forced_skeleton_entries`；原来还有 `project.book.root`，2026-11-15 夜里去掉），调用方的 `exclude_skeleton` 点到它们时拒收。若源项目里这些指针的目标本已进最近删除或不再满足开关条件，则导出为缺省 `None`；Tab 例外，这样的 Tab 不导出。
    - 未勾选为示例的骨架条目只保留 `title`、`template`、`level`、`overrides`、`mark`、模块 `color_field` 指定的颜色字段，以及两端都在已选集合内的 `memberships` 与视图 `placements`（保住泳道与线上的骨架结构）。若某骨架条目被取消且它下面仍有被选中的子孙条目，子孙的 `parent` 上提到最近一个保留下来的层级祖先（没有则落顶层）。
-   - 勾选进 `sample_entries` 的条目额外带走非图片 `fields`、`kv`、`arrangements` 与当前 `prose`；勾选进 `view_pins` 的视图带走未绑定条目或绑定条目已在模板内的时间钉。
+   - 勾选进 `sample_entries` 的条目额外带走非图片 `fields`、`kv`、`arrangements` 与当前 `prose`；勾选进 `view_pins` 的视图带走未绑定条目或绑定条目已在模板内的标尺钉。
 3. **第一期去文件与引用降级**：跳过 `FieldType::Image` 的默认值与字段值、跳过 `media` 模块文件项、跳过正文里的 `EmbedView::Asset` 文件嵌入段；正文与表格里指向未选条目或指向素材库文件（`EntityKind::Asset`）的行内链接去掉链接标记、保留文字与加粗／斜体等原有样式；指向已删条目模板的引用置空。
 4. **自定义模块（2026-11-24，CM1）**：带走的条目模板里每个 `custom` 模块指的模块，从书目文档的 `modules` 根取它的抄本，整份放进 `modules`（键还是那个模块 id）。书里没有那份抄本，或者抄本过不了这个 App 的模块校验器（比如更新的 App 存的），整个另存拒绝并说明是哪个模块，不悄悄丢掉。
-5. **2026-11-15 夜里加（任务书 DW）**：另存（`project_template.save`）时调用方可以给一份写给 Agent 的话（`agent: {name, description, instructions}`），给了就用它代替项目的 `project.agent`，`null` 就不带，项目不变；替换一份（`replace`）时名字和描述可以不给，不给就留着那一份原来的。编辑模板的工作区随改随存，也走这一条（`save_working_copy`）：活着的条目全部当示例带上，时间钉都带，名字和描述取工作区的书名和简介，写给 Agent 取工作区的项目定义（所以在工作区里调 `save` 给这三样会被拒，改它们用 `project.update`，2026-11-16），`credit`、语言和来源照被替换的那一份留着；提取出来的内容（不算 `revision`、`madeWith`）和模板一样就不写。
+5. **2026-11-15 夜里加（任务书 DW）**：另存（`project_template.save`）时调用方可以给一份写给 Agent 的话（`agent: {name, description, instructions}`），给了就用它代替项目的 `project.agent`，`null` 就不带，项目不变；替换一份（`replace`）时名字和描述可以不给，不给就留着那一份原来的。编辑模板的工作区随改随存，也走这一条（`save_working_copy`）：活着的条目全部当示例带上，标尺钉都带，名字和描述取工作区的书名和简介，写给 Agent 取工作区的项目定义（所以在工作区里调 `save` 给这三样会被拒，改它们用 `project.update`，2026-11-16），`credit`、语言和来源照被替换的那一份留着；提取出来的内容（不算 `revision`、`madeWith`）和模板一样就不写。
 
 ### 展开新建（`materialize_project_template` + `project.create`）
 
 1. 所有模板来源（内置「写书」`builtin:novel`、书库 `project-template:<id>`、传入的完整模板值、测试种子）统一先转为并通过 `validate_project_template_value`，再由同一条建书路径落盘。
-2. 为每个 `e…`、`v…`、Tab、自定义关系类型、键值行、时间钉、正文块与表格嵌入生成全新 UUIDv7 和分数索引 `PosKey`；把 `source`（`id`、`version`、`origin`、`name`、`credit`）写入新项目的 `project.source`。
+2. 为每个 `e…`、`v…`、Tab、自定义关系类型、键值行、标尺钉、正文块与表格嵌入生成全新 UUIDv7 和分数索引 `PosKey`；把 `source`（`id`、`version`、`origin`、`name`、`credit`）写入新项目的 `project.source`。
 3. **自定义模块（2026-11-24）**：`modules` 里的每一份写成新书书目文档 `modules` 根里同一个 id 的抄本（`source = "template"`），和条目模板同一笔写入。模块 id 在新书所在书库的「我的模块」里有，这份抄本就跟着它走（用自己的模板新建的项目）；没有就是跟着别人来的（custom-modules.md 第 7 节）。
 4. **写入顺序与失败回滚**：先写／登记全部模板正文初值与条目正文文档，再写 `stats:<book>`、`checkpoints:<book>`、`layout:<book>` 三篇旁路文档，最后写 `book:<book>`。中途任一步失败（含注入故障）按逆序彻底清除并 `forget_purged_doc` 已写文档，不留半个项目或孤儿文档。

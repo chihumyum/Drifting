@@ -16,13 +16,13 @@ use serde_json::{Map, Value};
 pub(super) type Job = Box<dyn FnOnce() + Send>;
 pub(super) enum ViewEdit {
     Rename(String),
-    AddLane(String),
-    /// An entry already in the book added as an act track: under the view's
-    /// last act track, or first when it has none (the act tracks' plus).
-    AddActTrack(String),
-    RemoveLane(String),
+    /// The level the view binds (「泳道来自」, 2026-12-04 作者定：视图绑一个
+    /// 层级): its lanes become the entries living there.
+    SetLevel(String),
+    /// A lane one place up (-1) or down (1): the lanes are the left
+    /// column's order of the bound level, so this moves where the entry
+    /// lives in that level (`entry.move`).
     Reorder(String, isize),
-    SetActTrack(String, bool),
 }
 
 /// The guard is that of the displayed F6 snapshot the edit was made from.
@@ -32,7 +32,8 @@ pub(super) struct ViewScope {
     pub book: String,
     pub view: String,
     pub guard: WritePreconditions,
-    pub lanes: Vec<(String, bool)>,
+    /// The view's lanes, in order.
+    pub lanes: Vec<String>,
 }
 
 fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), WsError> {
@@ -41,70 +42,33 @@ fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), 
             "timeline_view.rename",
             serde_json::json!({"book":scope.book,"view":scope.view,"name":name}),
         ),
-        ViewEdit::AddLane(lane) => (
-            "timeline_view.add_lane",
-            serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane}),
-        ),
-        ViewEdit::AddActTrack(lane) => {
-            let place = scope
-                .lanes
-                .iter()
-                .rfind(|(_, act)| *act)
-                .map_or(dr_workspace::naming::Place::First, |(last, _)| {
-                    dr_workspace::naming::Place::After(last.clone())
-                });
-            (
-                "timeline_view.add_lane",
-                serde_json::json!({
-                    "book": scope.book,
-                    "view": scope.view,
-                    "lane": lane,
-                    "place": place,
-                    "act_track": true,
-                }),
-            )
-        }
-        ViewEdit::RemoveLane(lane) => (
-            "timeline_view.remove_lane",
-            serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane}),
-        ),
-        ViewEdit::SetActTrack(lane, act_track) => (
-            "timeline_view.set_lane_act_track",
-            serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane,"act_track":act_track}),
+        ViewEdit::SetLevel(level) => (
+            "timeline_view.set_level",
+            serde_json::json!({"book":scope.book,"view":scope.view,"level":level}),
         ),
         ViewEdit::Reorder(lane, delta) => {
-            let is_act = scope
+            // Moving a lane up or down is moving where it lives in the
+            // bound level (2026-12-04): it goes beside the lane it passes.
+            let i = scope
                 .lanes
                 .iter()
-                .find(|(id, _)| id == &lane)
-                .map(|(_, act)| *act)
+                .position(|id| id == &lane)
                 .ok_or_else(|| WsError::NotFound {
                     what: "timeline lane",
                     id: lane.clone(),
                 })?;
-            let group: Vec<&str> = scope
-                .lanes
-                .iter()
-                .filter(|(_, act)| *act == is_act)
-                .map(|(id, _)| id.as_str())
-                .collect();
-            let i = group
-                .iter()
-                .position(|id| *id == lane)
-                .expect("lane belongs to its own group");
-            let j = i.saturating_add_signed(delta).min(group.len() - 1);
+            let j = i.saturating_add_signed(delta).min(scope.lanes.len() - 1);
             if i == j {
                 return Ok(());
             }
-            let place = if j < i {
-                dr_workspace::naming::Place::Before(group[j].to_owned())
-            } else {
-                dr_workspace::naming::Place::After(group[j].to_owned())
-            };
-            (
-                "timeline_view.move_lane",
-                serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane,"place":place}),
-            )
+            let input = dr_shell::v3::tabs::move_beside_input(
+                lib,
+                &scope.book,
+                &lane,
+                &scope.lanes[j],
+                j > i,
+            )?;
+            ("entry.move", input)
         }
     };
     lib.call_guarded(&Actor::User, command, input, scope.guard)?;
@@ -281,6 +245,7 @@ impl Timeline {
         .detach();
     }
     pub fn create_view(&mut self, id: String, name: String, cx: &mut Context<Self>) {
+        let level = self.view().and_then(|v| v.level.clone());
         self.selected = Some(id.clone());
         self.remember(cx);
         self.write(cx, move |lib, book| {
@@ -310,6 +275,9 @@ impl Timeline {
                         id,
                         name,
                         pos: Some(pos.to_string()),
+                        // A new view binds the level the one shown binds
+                        // (2026-12-04 作者定：视图绑一个层级).
+                        level,
                         lanes: vec![],
                         placements: vec![],
                         pins: vec![],
@@ -332,125 +300,45 @@ impl Timeline {
             Ok(())
         });
     }
-    pub fn add_lane(&mut self, lane: String, cx: &mut Context<Self>) {
-        if let Some(id) = self.view().map(|v| v.id.clone()) {
-            self.edit_view(id, ViewEdit::AddLane(lane), cx);
-        }
-    }
-    pub fn remove_lane(&mut self, lane: String, cx: &mut Context<Self>) {
-        if let Some(id) = self.view().map(|v| v.id.clone()) {
-            self.edit_view(id, ViewEdit::RemoveLane(lane), cx);
-        }
-    }
     pub fn reorder_lane(&mut self, lane: String, delta: isize, cx: &mut Context<Self>) {
         if let Some(id) = self.view().map(|v| v.id.clone()) {
             self.edit_view(id, ViewEdit::Reorder(lane, delta), cx);
         }
     }
-    pub fn set_lane_act_track(&mut self, lane: String, act_track: bool, cx: &mut Context<Self>) {
+    /// 「泳道来自」: the view binds `level`, so its lanes become the entries
+    /// living there (2026-12-04 作者定：视图绑一个层级).
+    pub fn set_lane_level(&mut self, level: String, cx: &mut Context<Self>) {
         if let Some(id) = self.view().map(|v| v.id.clone()) {
-            self.edit_view(id, ViewEdit::SetActTrack(lane, act_track), cx);
+            self.edit_view(id, ViewEdit::SetLevel(level), cx);
         }
     }
-    pub fn create_act_track(&mut self, template: String, cx: &mut Context<Self>) {
-        self.create_lane(template, true, cx);
-    }
-    pub fn create_lane(&mut self, template: String, act_track: bool, cx: &mut Context<Self>) {
-        let Some(view_id) = self.view().map(|v| v.id.clone()) else {
+    /// The one plus of the lane-name column: a new entry in the level the
+    /// view binds, with that level's default template and 「未命名条目」, as
+    /// the left column's 「＋」 on a level row and the 「新建」 page make one
+    /// (2026-12-04 作者定：视图绑一个层级). It appears in the left column,
+    /// and is a lane here.
+    pub fn create_lane_entry(&mut self, cx: &mut Context<Self>) {
+        let Some(level) = self.view().and_then(|v| v.level.clone()) else {
             return;
         };
-        let Some(book_snap) = self.book.v3() else {
-            return;
-        };
-        // A lane takes entries from elsewhere (DV, 2026-11-16): a template
-        // with only its level on makes no lane.
-        let Some(tpl) = book_snap
-            .template(&template)
-            .filter(|t| t.settings.accept == Some(true))
-        else {
-            return;
-        };
-        let guard = book_snap.guard_for(&serde_json::json!({ "template": &template }));
-        let (base_name, fallback) = if act_track {
-            (
-                t(cx, keys::v3_timeline::ACT_LEVEL_NAME).to_string(),
-                "幕".to_owned(),
-            )
-        } else {
-            (tpl.name.clone(), tpl.name.clone())
-        };
+        let template = self
+            .book
+            .v3()
+            .and_then(|v| v.levels.get(level.as_str()).cloned())
+            .and_then(|lvl| lvl.settings.default_template.clone())
+            .filter(|tid| self.book.v3().is_some_and(|v| v.template(tid).is_some()));
+        let title = t(cx, keys::k4_book::UNTITLED_ENTRY).to_string();
         self.popup = None;
         self.write(cx, move |lib, book| {
-            let entries_out = lib.call(
-                &Actor::User,
-                "entry.list",
-                serde_json::json!({"book": book}),
-            )?["output"]
-                .clone();
-            let root_titles: Vec<String> = entries_out
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter(|e| e["parent"].is_null() && e["deleted_at"].is_null())
-                .filter_map(|e| e["title"].as_str().map(str::to_owned))
-                .collect();
-            let title = dr_workspace::naming::unique_name(
-                &base_name,
-                &fallback,
-                root_titles.iter().map(String::as_str),
-            );
-            let created = lib.call_guarded(
-                &Actor::User,
-                "entry.create",
-                serde_json::json!({
-                    "book": book,
-                    "parent": serde_json::Value::Null,
-                    "title": title,
-                    "template": template,
-                }),
-                guard,
-            )?;
-            let lane_id = created["output"]["id"]
-                .as_str()
-                .ok_or_else(|| WsError::Internal("entry.create returned no id".into()))?
-                .to_owned();
-            if act_track {
-                let views = lib
-                    .run::<timeline::ViewList>(&Actor::User, BookIn { book: book.clone() })?
-                    .output;
-                let place = views
-                    .iter()
-                    .find(|v| v.id == view_id && v.deleted_at.is_none())
-                    .map(|v| {
-                        if let Some(last_act) = v.lanes.iter().rfind(|l| l.act_track == Some(true))
-                        {
-                            dr_workspace::naming::Place::After(last_act.entry.clone())
-                        } else {
-                            dr_workspace::naming::Place::First
-                        }
-                    });
-                lib.call(
-                    &Actor::User,
-                    "timeline_view.add_lane",
-                    serde_json::json!({
-                        "book": book,
-                        "view": view_id,
-                        "lane": lane_id,
-                        "place": place,
-                        "act_track": true,
-                    }),
-                )?;
-            } else {
-                lib.call(
-                    &Actor::User,
-                    "timeline_view.add_lane",
-                    serde_json::json!({
-                        "book": book,
-                        "view": view_id,
-                        "lane": lane_id,
-                    }),
-                )?;
+            let mut input = serde_json::json!({
+                "book": book,
+                "parent": level,
+                "title": title,
+            });
+            if let Some(tid) = template {
+                input["template"] = serde_json::json!(tid);
             }
+            lib.call(&Actor::User, "entry.create", input)?;
             Ok(())
         });
     }
@@ -481,20 +369,10 @@ impl Timeline {
                     id: lane,
                 });
             }
-            // A lane takes entries from elsewhere and holds what is hung on
-            // it (DV, 2026-11-16): a new entry on it is hung on it.
-            let is_accept = lane_entry["below"]["settings"]["accept"].as_bool() == Some(true);
-            if !is_accept {
-                return Err(WsError::Invalid(
-                    "lane does not take entries from elsewhere".into(),
-                ));
-            }
-            let lane_members: std::collections::HashSet<String> = lane_entry["below"]["members"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|m| m["id"].as_str().map(str::to_owned))
-                .collect();
+            // A lane holds what is hung on it (DV, 2026-11-16): a new entry
+            // on it is hung on it, and the kernel turns its 「收别处的条目」
+            // on in the same step when nothing was hung on it yet
+            // (2026-12-04).
             let create_input = serde_json::json!({
                 "book": book,
                 "title": untitled,
@@ -505,62 +383,19 @@ impl Timeline {
                 .as_str()
                 .ok_or_else(|| WsError::Internal("entry.create returned no id".into()))?
                 .to_owned();
-            let views = lib
-                .run::<timeline::ViewList>(&Actor::User, BookIn { book: book.clone() })?
-                .output;
-            if let Some(v) = views
-                .iter()
-                .find(|v| v.id == view_id && v.deleted_at.is_none())
-            {
-                let is_act = v
-                    .lanes
-                    .iter()
-                    .find(|l| l.entry == lane)
-                    .is_some_and(|l| l.act_track == Some(true));
-                if let Some(at) = at_override.filter(|a| a.is_finite()) {
-                    let span = is_act.then_some(model::DEFAULT_SPAN);
-                    lib.call(
-                        &Actor::User,
-                        "timeline_view.place",
-                        serde_json::json!({
-                            "book": book,
-                            "view": view_id,
-                            "entry": entry_id,
-                            "lane": lane,
-                            "at": at,
-                            "span": span,
-                        }),
-                    )?;
-                } else if is_act {
-                    let lane_end = v
-                        .placements
-                        .iter()
-                        .filter(|p| p.entry != entry_id && lane_members.contains(&p.entry))
-                        .map(|p| p.at + p.span.unwrap_or(model::DEFAULT_SPAN))
-                        .reduce(f64::max);
-                    let at = match lane_end {
-                        Some(end) => end + 1.0,
-                        None => v
-                            .placements
-                            .iter()
-                            .filter(|p| p.entry != entry_id)
-                            .map(|p| p.at)
-                            .reduce(f64::min)
-                            .unwrap_or(0.0),
-                    };
-                    lib.call(
-                        &Actor::User,
-                        "timeline_view.place",
-                        serde_json::json!({
-                            "book": book,
-                            "view": view_id,
-                            "entry": entry_id,
-                            "lane": lane,
-                            "at": at,
-                            "span": model::DEFAULT_SPAN,
-                        }),
-                    )?;
-                }
+            if let Some(at) = at_override.filter(|a| a.is_finite()) {
+                lib.call(
+                    &Actor::User,
+                    "timeline_view.place",
+                    serde_json::json!({
+                        "book": book,
+                        "view": view_id,
+                        "entry": entry_id,
+                        "lane": lane,
+                        "at": at,
+                        "span": serde_json::Value::Null,
+                    }),
+                )?;
             }
             Ok(())
         });
@@ -578,11 +413,7 @@ impl Timeline {
             book: self.book.id.clone(),
             view: id.into(),
             guard: book.guard(),
-            lanes: view
-                .lanes
-                .iter()
-                .map(|l| (l.entry.clone(), l.act_track == Some(true)))
-                .collect(),
+            lanes: view.lanes.clone(),
         })
     }
     pub(super) fn edit_view(&mut self, id: String, edit: ViewEdit, cx: &mut Context<Self>) {
@@ -635,6 +466,7 @@ mod tests {
                 pin: TimelinePin {
                     id: "coverage-pin".into(),
                     at: 3.,
+                    span: Some(2.5),
                     label: "Synthetic coverage pin".into(),
                     color: Some("#123456".into()),
                     entry: None,
@@ -663,6 +495,7 @@ mod tests {
         complete_pin(Some(&raw), pin).unwrap();
         for (field, value) in [
             ("at", json!(99.)),
+            ("span", json!(9.)),
             ("label", json!("Synthetic hidden label")),
             ("color", json!("#654321")),
             ("entry", json!("synthetic-hidden-target")),
@@ -697,11 +530,7 @@ mod tests {
             book: book.clone(),
             view: view.id.clone(),
             guard: displayed(),
-            lanes: view
-                .lanes
-                .iter()
-                .map(|l| (l.entry.clone(), l.act_track == Some(true)))
-                .collect(),
+            lanes: view.lanes.clone(),
         };
         let mut pin = view
             .pins

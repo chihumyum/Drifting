@@ -9,8 +9,8 @@ use dr_model::project_template::{
     TemplateKvRow, TemplateLevelSettings, TemplateMediaArrangement, TemplateMembership,
     TemplateModuleAgent, TemplateModuleConfig, TemplateModuleKind, TemplateModuleSpec,
     TemplateParagraph, TemplateProject, TemplateProjectBook, TemplateRelationType, TemplateRun,
-    TemplateTab, TemplateTabMount, TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewLane,
-    TemplateViewPin, TemplateViewPlacement, parse_project_template_json, to_canonical_json,
+    TemplateTab, TemplateTabMount, TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewPin,
+    TemplateViewPlacement, parse_project_template_json, to_canonical_json,
     validate_project_template_value,
 };
 use dr_model::v3::FieldValue;
@@ -307,8 +307,22 @@ fn minimal_valid_template() -> ProjectTemplateValue {
                 prose: BTreeMap::new(),
             },
             TemplateEntry {
-                sym_ref: "e5".to_owned(),
+                sym_ref: "e6".to_owned(),
                 parent: None,
+                title: "故事线".to_owned(),
+                template: Some("utpl-folder".to_owned()),
+                level: true,
+                overrides: None,
+                auto_link: None,
+                mark: None,
+                fields: BTreeMap::new(),
+                kv: BTreeMap::new(),
+                arrangements: BTreeMap::new(),
+                prose: BTreeMap::new(),
+            },
+            TemplateEntry {
+                sym_ref: "e5".to_owned(),
+                parent: Some("e6".to_owned()),
                 title: "主线".to_owned(),
                 template: Some("utpl-storyline".to_owned()),
                 level: false,
@@ -329,10 +343,7 @@ fn minimal_valid_template() -> ProjectTemplateValue {
         views: vec![TemplateView {
             sym_ref: "v1".to_owned(),
             name: "主时间线".to_owned(),
-            lanes: vec![TemplateViewLane {
-                entry: "e5".to_owned(),
-                act_track: None,
-            }],
+            level: Some("e6".to_owned()),
             placements: vec![TemplateViewPlacement {
                 entry: "e3".to_owned(),
                 at: 10.0,
@@ -340,6 +351,7 @@ fn minimal_valid_template() -> ProjectTemplateValue {
             }],
             pins: vec![TemplateViewPin {
                 at: 10.0,
+                span: None,
                 label: "案发夜".to_owned(),
                 color: None,
                 entry: Some("e3".to_owned()),
@@ -776,11 +788,12 @@ fn a_book_start_a_homepage_or_derived_from_is_refused() {
 }
 
 /// DV (`project-template-format.md`, 2026-11-16): a Tab cannot mount a
-/// view, so a template value with a Tab on a view is refused; and a lane of
-/// a template's view must take entries from elsewhere, so a folder that is
-/// only a level is refused as a lane. Without them the same template reads.
+/// view, so a template value with a Tab on a view is refused; and a
+/// template's view binds a level (2026-12-04), so binding an entry whose
+/// level switch is off, or one the template does not include, is refused.
+/// Without them the same template reads.
 #[test]
-fn a_tab_on_a_view_or_a_lane_that_is_only_a_level_is_refused() {
+fn a_tab_on_a_view_or_a_view_bound_to_something_not_a_level_is_refused() {
     let mut base: serde_json::Value =
         serde_json::from_str(&to_canonical_json(&minimal_valid_template()).unwrap()).unwrap();
     base["project"]["tabs"]
@@ -804,15 +817,25 @@ fn a_tab_on_a_view_or_a_lane_that_is_only_a_level_is_refused() {
         "a Tab on a view is refused: {on_view}"
     );
 
-    // 「手稿」 (e1) has its level on and 「收别处的条目」 off.
-    let mut folder_lane = base.clone();
-    folder_lane["views"][0]["lanes"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"entry": "e1"}));
-    let refused = parse_project_template_json(&folder_lane.to_string()).unwrap_err();
+    // 「手稿」 (e1) is a level too: a view can bind it, and then its lanes
+    // are what lives there, so the old places go with the old lanes.
+    let mut folder = base.clone();
+    folder["views"][0]["level"] = json!("e1");
+    folder["views"][0]["placements"] = json!([]);
+    parse_project_template_json(&folder.to_string()).expect("a view binds any level");
+    // 「主线」 (e5) has its level switch off.
+    let mut not_a_level = base.clone();
+    not_a_level["views"][0]["level"] = json!("e5");
+    let refused = parse_project_template_json(&not_a_level.to_string()).unwrap_err();
     assert!(
-        refused.to_string().contains("V3-TIMELINE-LANE-ENABLED"),
-        "a lane that is only a level is refused: {refused}"
+        refused.to_string().contains("V3-TIMELINE-LANES-FROM-LEVEL"),
+        "a view bound to an entry that is not a level is refused: {refused}"
     );
+    let mut unknown = base.clone();
+    unknown["views"][0]["level"] = json!("e99");
+    assert!(parse_project_template_json(&unknown.to_string()).is_err());
+    // The older list of lanes is not part of the format.
+    let mut old = base.clone();
+    old["views"][0]["lanes"] = json!([{"entry": "e5"}]);
+    assert!(parse_project_template_json(&old.to_string()).is_err());
 }

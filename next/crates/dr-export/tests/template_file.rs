@@ -109,11 +109,6 @@ fn build_rich_book(ws: &Workspace) -> (String, Vec<String>, Vec<String>) {
     );
     out(
         ws,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": view, "lane": sub_line}),
-    );
-    out(
-        ws,
         "timeline_view.put_pin",
         json!({
             "book": book,

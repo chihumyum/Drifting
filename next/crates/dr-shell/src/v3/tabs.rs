@@ -352,7 +352,7 @@ pub fn move_beside(
     Ok(())
 }
 
-pub(super) fn move_beside_input(
+pub fn move_beside_input(
     lib: &dr_workspace::Workspace,
     book: &str,
     moving: &str,

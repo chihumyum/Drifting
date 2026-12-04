@@ -489,7 +489,7 @@
           "membership_target_trashed": "削除されたストーリーラインへの所属はそのまま残し、ストーリーラインを復元すると章も戻ります",
           "multiple_primary_memberships": "主ストーリーラインが複数あった場合は、旧版と同じく最後の一つを主にし、ほかは普通のストーリーラインのままです",
           "orphan_history_source": "対象が完全に削除されたスナップショット履歴はスキップしました",
-          "pin_binding_missing_idea": "結び付いたアイデアがないか最近削除した項目にあるタイムピンは、結び付けを外して残しました",
+          "pin_binding_missing_idea": "結び付いたアイデアがないか最近削除した項目にある目盛りピンは、結び付けを外して残しました",
           "plot_grid_position_key_regenerated": "プロットプランナーの壊れた位置キーは、旧版の順番どおりに作り直しました",
           "source_tree_cycle": "互いに親になっていたグループや資料フォルダーは、id が最も小さいもので切り離し、最上位に置きました",
           "source_tree_missing_parent": "親がもうないグループや資料フォルダーは、旧版と同じく最上位に置きました",
@@ -504,8 +504,6 @@
           "writing_day_invalid": "日付やデバイスを読み取れない執筆日は置き場所がないため、持ってきていません"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "幕に結び付いたアイデアは既定のタイムライン表示ですでに位置があったため、幕の範囲で上書きせず元の位置を残しました",
-          "act_binding_shared_idea_split": "一つのアイデアに複数の幕が結び付いていました。最初の幕がそのアイデアを使い、ほかの幕は「幕」の下に同じ名前の項目を新しく作りました",
           "align_unsupported": "両端揃えは左揃えとしてインポートしました",
           "built_in_relation_type_dropped": "組み込みの「関連」タイプはインポートしていません",
           "comment_action_dropped": "廃止された {{product}} のコメント操作（採用 / 却下）はインポートしません",
@@ -1182,7 +1180,7 @@
     "readProjectFailed": "このプロジェクトを読み取れませんでした。",
     "saveFailed": "テンプレートとして保存できませんでした。もう一度お試しください。",
     "structure": "構造",
-    "timePins": "タイムピン"
+    "timePins": "目盛りピン"
   },
   "referencesPanel": {
     "filters": {
@@ -2136,9 +2134,6 @@
     "views": "ビュー"
   },
   "v3Timeline": {
-    "actLevelName": "幕",
-    "addActTrack": "幕トラックを追加",
-    "addLane": "レーンを追加",
     "bindEntry": "項目を関連付け",
     "colorValue": "色の値",
     "deleteView": "ビューを削除",
@@ -2146,11 +2141,11 @@
     "empty_book_view": "先にこのビューへ項目を配置してください",
     "laneNames": "レーン名",
     "laneTrack": "レーン {{name}}",
+    "lanesFrom": "レーンの出どころ",
     "locate_current": "現在の項目へ移動",
     "members": "メンバー {{count}} 件",
     "moveDown": "下へ移動",
     "moveUp": "上へ移動",
-    "newActTrack": "幕トラックを作成",
     "newEntryInLane": "項目を作成",
     "newLane": "レーンを作成",
     "newView": "ビューを作成",
@@ -2158,15 +2153,10 @@
     "placeEntry": "項目を配置",
     "placementActions": "配置の操作",
     "removeEntry": "レーンから外す",
-    "removeLane": "ビューから外す",
     "renamePin": "目盛りピンの名前を変更",
     "renameView": "ビューの名前を変更",
     "resize": "長さを調整",
     "ruler": "目盛り",
-    "section_create": "新規作成",
-    "section_existing": "既存の項目を追加",
-    "setActTrack": "幕トラックにする · {{name}}",
-    "unsetActTrack": "通常のレーンに戻す · {{name}}",
     "view_actions": "ビュー操作",
     "views": "ビュー"
   },
@@ -2293,7 +2283,7 @@
       "closedBody": "Agent は右サイドバーにあり、プロジェクト全体を読んだり検索・編集したりできます。ここから開きます。"
     },
     "create": {
-      "body": "このプロジェクトで新しく作れるものが、プロジェクトテンプレートに沿って並びます。"
+      "body": "「＋」で「新規」ページが開きます。まず項目を作り、タイトルの下でテンプレートを選びます。"
     },
     "home": {
       "body": "門のボタンでこのページに戻れます。左は「すべてのプロジェクト」、右の風鈴に通知が届きます。"

@@ -19,11 +19,10 @@ use crate::prose::{MAX_INDENT, OBJECT_CHAR, PARAGRAPH_END};
 use crate::shared::normalize_relation_type_name;
 use crate::time::Day;
 use crate::v3::{
-    BookGraph, Entry, EntryTemplate, FieldValue, Membership, ModuleKind, TabMount, TimelineLane,
-    TimelinePin, TimelinePlacement, TimelineView, check_entry_move, check_entry_template,
-    check_membership, check_new_violations, check_parent_is_level, check_tab_mount,
-    check_timeline_lane, check_timeline_placement_in_lane, check_timeline_target_live,
-    is_valid_mark,
+    BookGraph, Entry, EntryTemplate, FieldValue, Membership, ModuleKind, TabMount, TimelinePin,
+    TimelinePlacement, TimelineView, check_entry_move, check_entry_template, check_membership,
+    check_new_violations, check_parent_is_level, check_tab_mount, check_timeline_placement_in_lane,
+    check_timeline_target_live, check_view_level, is_valid_mark,
 };
 
 /// Why a project template failed parsing or validation.
@@ -704,8 +703,9 @@ pub fn validate_project_template_value(
         });
     }
 
-    // 6. Validate `views` (lanes, placements, pins). A lane takes entries
-    // from elsewhere (`V3-TIMELINE-LANE-ENABLED`, DV 2026-11-16).
+    // 6. Validate `views` (level, placements, pins). A view binds an
+    // included level; its lanes are what lives in it
+    // (`V3-TIMELINE-LANES-FROM-LEVEL`, 2026-12-04).
     let mut v_pos = PosKey::first();
     for (v_idx, v) in val.views.iter().enumerate() {
         if v_idx > 0 {
@@ -721,39 +721,26 @@ pub fn validate_project_template_value(
         let vid = TimelineViewId::parse(&v.sym_ref)
             .map_err(|e| ProjectTemplateError::Invalid(e.to_string()))?;
 
-        let mut seen_lanes = BTreeSet::new();
-        let mut lanes = Vec::with_capacity(v.lanes.len());
-        let mut l_pos = PosKey::first();
-        for (l_idx, lane) in v.lanes.iter().enumerate() {
-            if l_idx > 0 {
-                l_pos = l_pos.after();
+        let level = match &v.level {
+            None => None,
+            Some(sym) => {
+                if !is_symbolic_entry_ref(sym) || !entry_sym_set.contains(sym) {
+                    return inv(format!(
+                        "view {:?} level {sym:?} does not resolve to an included entry",
+                        v.sym_ref
+                    ));
+                }
+                let level_eid = dummy_entry_map[sym].clone();
+                check_view_level(&level_eid, &entries)?;
+                Some(level_eid)
             }
-            if !is_symbolic_entry_ref(&lane.entry) || !entry_sym_set.contains(&lane.entry) {
-                return inv(format!(
-                    "view {:?} lane {:?} does not resolve to an included entry",
-                    v.sym_ref, lane.entry
-                ));
-            }
-            if !seen_lanes.insert(lane.entry.clone()) {
-                return inv(format!(
-                    "duplicate lane {:?} in view {:?}",
-                    lane.entry, v.sym_ref
-                ));
-            }
-            let lane_eid = &dummy_entry_map[&lane.entry];
-            check_timeline_lane(lane_eid, &entries, &templates)?;
-            lanes.push(TimelineLane {
-                entry: lane_eid.clone(),
-                pos: Some(l_pos.clone()),
-                act_track: lane.act_track,
-            });
-        }
+        };
 
         let mut temp_view = TimelineView {
             id: vid,
             name: v.name.trim().to_owned(),
             pos: Some(v_pos.clone()),
-            lanes,
+            level,
             placements: Vec::new(),
             pins: Vec::new(),
             deleted_at: None,
@@ -800,6 +787,11 @@ pub fn validate_project_template_value(
             if !pin.at.is_finite() {
                 return inv(format!("non-finite pin `at` in view {:?}", v.sym_ref));
             }
+            if let Some(span) = pin.span
+                && (!span.is_finite() || span < 0.0)
+            {
+                return inv(format!("invalid pin `span` in view {:?}", v.sym_ref));
+            }
             non_empty_name(&pin.label)?;
             if has_bad_inline_control(&pin.label) {
                 return inv(format!(
@@ -829,6 +821,7 @@ pub fn validate_project_template_value(
             temp_view.pins.push(TimelinePin {
                 id: TimePinId::parse(&format!("pin-{}", pin_idx + 1)).expect("valid pin id"),
                 at: pin.at,
+                span: pin.span,
                 label: pin.label.trim().to_owned(),
                 color: pin.color.clone(),
                 entry: pin_entry,

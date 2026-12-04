@@ -133,7 +133,7 @@
           "membership_target_trashed": "삭제된 스토리라인의 소속은 그대로 두었고, 스토리라인을 복원하면 장도 함께 돌아옵니다",
           "multiple_primary_memberships": "주 스토리라인이 여러 개일 때는 이전 버전처럼 마지막 하나를 남기고, 나머지는 그대로 스토리라인입니다",
           "orphan_history_source": "대상이 완전히 삭제된 스냅샷 기록은 건너뛰었습니다",
-          "pin_binding_missing_idea": "연결된 아이디어가 없거나 최근 삭제 항목에 있는 시간 핀은 연결을 풀고 남겼습니다",
+          "pin_binding_missing_idea": "연결된 아이디어가 없거나 최근 삭제 항목에 있는 눈금 핀은 연결을 풀고 남겼습니다",
           "plot_grid_position_key_regenerated": "플롯 계획기의 깨진 위치 키는 이전 버전의 순서대로 다시 만들었습니다",
           "source_tree_cycle": "서로 상위로 되어 있던 그룹과 자료 폴더는 id가 가장 작은 것에서 끊어 맨 바깥에 두었습니다",
           "source_tree_missing_parent": "상위가 더 이상 없는 그룹과 자료 폴더는 이전 버전처럼 맨 바깥에 두었습니다",
@@ -148,8 +148,6 @@
           "writing_day_invalid": "날짜나 기기를 읽을 수 없는 집필일은 둘 곳이 없어 가져오지 않았습니다"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "막에 연결된 아이디어는 기본 타임라인 보기에 이미 위치가 있어, 막의 범위로 덮어쓰지 않고 원래 위치를 남겼습니다",
-          "act_binding_shared_idea_split": "아이디어 하나에 여러 막이 연결되어 있었습니다. 가장 이른 막이 그 아이디어를 쓰고, 나머지 막은 「幕」 아래에 같은 이름의 항목을 새로 만들었습니다",
           "align_unsupported": "양쪽 맞춤은 왼쪽 맞춤으로 가져왔습니다",
           "built_in_relation_type_dropped": "기본 제공 「연관」 유형은 가져오지 않았습니다",
           "comment_action_dropped": "없어진 {{product}}의 댓글 동작(수락 / 거절)은 더 이상 가져오지 않습니다",
@@ -467,7 +465,7 @@
     "readProjectFailed": "이 프로젝트를 읽지 못했습니다.",
     "saveFailed": "템플릿으로 저장하지 못했습니다. 다시 시도해 주세요.",
     "structure": "구조",
-    "timePins": "시간 핀"
+    "timePins": "눈금 핀"
   },
   "relationGraph": {
     "create": "만들기",
@@ -774,9 +772,6 @@
     "views": "보기"
   },
   "v3Timeline": {
-    "actLevelName": "막",
-    "addActTrack": "막 트랙 추가",
-    "addLane": "레인 추가",
     "bindEntry": "항목 연결",
     "colorValue": "색상 값",
     "deleteView": "보기 삭제",
@@ -784,11 +779,11 @@
     "empty_book_view": "먼저 이 보기에 항목을 배치하세요",
     "laneNames": "레인 이름",
     "laneTrack": "레인 {{name}}",
+    "lanesFrom": "레인 출처",
     "locate_current": "현재 항목으로 이동",
     "members": "구성원 {{count}}개",
     "moveDown": "아래로 이동",
     "moveUp": "위로 이동",
-    "newActTrack": "막 트랙 만들기",
     "newEntryInLane": "새 항목",
     "newLane": "새 레인",
     "newView": "새 보기",
@@ -796,15 +791,10 @@
     "placeEntry": "항목 배치",
     "placementActions": "배치 작업",
     "removeEntry": "레인에서 제거",
-    "removeLane": "보기에서 제거",
     "renamePin": "눈금 핀 이름 변경",
     "renameView": "보기 이름 변경",
     "resize": "길이 조절",
     "ruler": "눈금자",
-    "section_create": "새로 만들기",
-    "section_existing": "기존 항목 추가",
-    "setActTrack": "막 트랙으로 사용 · {{name}}",
-    "unsetActTrack": "일반 레인으로 전환 · {{name}}",
     "view_actions": "보기 작업",
     "views": "보기"
   },
@@ -931,7 +921,7 @@
       "closedBody": "Agent는 오른쪽 사이드바에서 프로젝트 전체를 읽고 검색하고 편집할 수 있습니다. 여기서 여세요."
     },
     "create": {
-      "body": "이 프로젝트에서 새로 만들 수 있는 것들이 프로젝트 템플릿에 따라 나열됩니다."
+      "body": "'+'는 '새로 만들기' 페이지를 엽니다. 먼저 항목을 만들고, 제목 아래에서 템플릿을 고릅니다."
     },
     "home": {
       "body": "문 버튼으로 이 페이지에 돌아옵니다. 왼쪽은 모든 프로젝트, 오른쪽 풍경에는 알림이 모입니다."

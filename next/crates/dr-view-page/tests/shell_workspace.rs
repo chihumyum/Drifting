@@ -2201,6 +2201,7 @@ fn the_sea_lies_under_the_shelf_and_the_opening_wait(cx: &mut TestAppContext) {
                 layer: Rc::new(|_, _, _| None),
                 reset: Rc::new(|_| {}),
                 has_seen: Rc::new(|_| true),
+                points_at: Rc::new(|_, _, _| false),
             },
         );
     });

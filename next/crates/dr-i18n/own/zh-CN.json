@@ -131,7 +131,7 @@
           "membership_target_trashed": "已删除的故事线上的归属照留，故事线恢复时章节一起回来",
           "multiple_primary_memberships": "有几条主故事线时，按旧版留最后一条，其余仍是故事线",
           "orphan_history_source": "所属对象已彻底删除的快照历史跳过",
-          "pin_binding_missing_idea": "时间钉绑的构想已不在或在最近删除里，时间钉留着、不再绑",
+          "pin_binding_missing_idea": "标尺钉绑的构想已不在或在最近删除里，标尺钉留着、不再绑",
           "plot_grid_position_key_regenerated": "情节规划里坏掉的位置键按旧版的顺序重新生成",
           "source_tree_cycle": "互为上级的分组、素材夹在 id 最小的那一个断开，放到最外层",
           "source_tree_missing_parent": "上级已不存在的分组、素材夹放到最外层，和旧版一样",
@@ -146,8 +146,6 @@
           "writing_day_invalid": "日期或设备读不出来的写作日没有地方放，没有带过来"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "幕绑定的构想在默认时间线视图里原本就有位置，保留了原位置而未用幕跨度覆盖",
-          "act_binding_shared_idea_split": "同一个构想绑了多个幕：最早的一幕沿用该构想，其余各幕在「幕」下新建了同名条目",
           "align_unsupported": "两端对齐按左对齐导入",
           "built_in_relation_type_dropped": "内置的「关联」类型没有导入",
           "comment_action_dropped": "已退役的 {{product}} 批注动作（采纳 / 拒绝）不再导入",
@@ -464,7 +462,7 @@
     "readProjectFailed": "没能读出这个项目。",
     "saveFailed": "没能另存为模板，请重试。",
     "structure": "结构",
-    "timePins": "时间钉"
+    "timePins": "标尺钉"
   },
   "relationGraph": {
     "create": "建立",
@@ -771,9 +769,6 @@
     "views": "视图"
   },
   "v3Timeline": {
-    "actLevelName": "幕",
-    "addActTrack": "添加幕轨道",
-    "addLane": "添加泳道",
     "bindEntry": "挂条目",
     "colorValue": "颜色值",
     "deleteView": "删除视图",
@@ -781,11 +776,11 @@
     "empty_book_view": "请先在当前视图中放置条目",
     "laneNames": "泳道名",
     "laneTrack": "泳道 {{name}}",
+    "lanesFrom": "泳道来自",
     "locate_current": "定位到当前条目",
     "members": "{{count}} 个成员",
     "moveDown": "下移",
     "moveUp": "上移",
-    "newActTrack": "新建幕轨道",
     "newEntryInLane": "新建条目",
     "newLane": "新建泳道",
     "newView": "新建视图",
@@ -793,15 +788,10 @@
     "placeEntry": "放入条目",
     "placementActions": "摆放操作",
     "removeEntry": "移出泳道",
-    "removeLane": "移出视图",
     "renamePin": "重命名标尺钉",
     "renameView": "重命名视图",
     "resize": "调整长度",
     "ruler": "刻度标尺",
-    "section_create": "新建",
-    "section_existing": "加入已有条目",
-    "setActTrack": "设为幕轨道 · {{name}}",
-    "unsetActTrack": "取消幕轨道 · {{name}}",
     "view_actions": "视图操作",
     "views": "视图"
   },
@@ -928,7 +918,7 @@
       "closedBody": "右栏里有 Agent，能读、能查、能改整个项目。点这里把右栏打开。"
     },
     "create": {
-      "body": "这一排是这个项目能新建的东西，按项目模板列出来。"
+      "body": "「＋」打开新建页：先建一个条目，再在标题下面选模板。"
     },
     "home": {
       "body": "鸟居回到这一页；左边是全部项目，右边的风铃是通知。"

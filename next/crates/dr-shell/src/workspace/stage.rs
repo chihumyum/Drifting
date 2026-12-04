@@ -40,6 +40,15 @@ use crate::strings::t;
 #[derive(Clone, Copy, Debug)]
 pub struct SplitResizeDrag(pub usize);
 
+/// The seam between a split's two pages (tests).
+pub const SPLIT_SEAM: &str = "split-seam";
+/// The upright pill on the seam, under the hand: swap and unsplit (tests).
+pub const SPLIT_SEAM_CONTROLS: &str = "split-seam-controls";
+/// The pill's inset round its buttons, and between them.
+const SEAM_GRIP_INSET: f32 = 2.0;
+/// The pill's height: two round buttons, an inset round and between them.
+const SEAM_GRIP_HEIGHT: f32 = 2.0 * g::ROUND + 3.0 * SEAM_GRIP_INSET;
+
 pub fn on_split_resize(
     ws: &mut Workspace,
     e: &DragMoveEvent<SplitResizeDrag>,
@@ -290,6 +299,10 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
             let swap_entity = entity.clone();
             let close_entity = entity.clone();
             let focused_side = split.focused;
+            // Swap and unsplit, under the hand on the seam: clear glass with
+            // its resting line and no fill of its own, as the paper's corner
+            // and the buttons by the traffic lights (the author, 2026-12-04;
+            // it had the paper's fill).
             let grip = glass::glass_box(
                 "split-seam-controls",
                 GlassKind::Surface,
@@ -301,12 +314,12 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                 window,
                 cx,
             )
+            .debug_selector(|| SPLIT_SEAM_CONTROLS.into())
             .rounded_full()
-            .bg(p.page.solid())
-            .p(px(2.0))
+            .p(px(SEAM_GRIP_INSET))
             .flex()
             .flex_col()
-            .gap(px(2.0))
+            .gap(px(SEAM_GRIP_INSET))
             .child(
                 IconButton::new("split-swap", Icon::Swap)
                     .in_tray()
@@ -333,8 +346,12 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                         });
                     }),
             );
+            // The seam's line, broken under the clear buttons while they
+            // show, or it would run through the two of them.
+            let line = |el: gpui::Div| el.w(px(surface::HAIRLINE)).bg(p.local_hairline());
             let seam = div()
                 .id("split-divider")
+                .debug_selector(|| SPLIT_SEAM.into())
                 .group("split-divider")
                 .relative()
                 .flex_none()
@@ -348,9 +365,18 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
                 .on_drag(SplitResizeDrag(index), |_, _, _, cx| cx.new(|_| NoPreview))
                 .child(
                     div()
-                        .w(px(surface::HAIRLINE))
                         .h_full()
-                        .bg(p.local_hairline()),
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(line(div().flex_1()))
+                        .child(
+                            line(div().flex_none().h(px(SEAM_GRIP_HEIGHT)))
+                                .group_hover("split-divider", |st| {
+                                    st.bg(gpui::transparent_black())
+                                }),
+                        )
+                        .child(line(div().flex_1())),
                 )
                 .child(
                     div()
