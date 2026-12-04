@@ -278,9 +278,11 @@ fn inline_marks(s: &str) -> (String, Vec<(std::ops::Range<usize>, InlineStyle)>)
 }
 
 /// Link every occurrence of a form to its element: longest form first, no
-/// overlaps; Latin forms only between word boundaries. A form whose element
-/// is `None` matches (so a shorter form cannot link inside it) but links
-/// nothing.
+/// overlaps; Latin forms only between word boundaries, by the automatic
+/// links' rule (`dr_text::autolink`, 2026-12-04: a Latin letter, accented
+/// ones too, or a digit at the form's end must not run on into one in the
+/// text). A form whose element is `None` matches (so a shorter form cannot
+/// link inside it) but links nothing.
 struct Linker {
     forms: Vec<(Vec<char>, Option<usize>)>,
     word_boundaries: bool,
@@ -306,7 +308,7 @@ impl Linker {
 
     fn links(&self, text: &str) -> Vec<Link> {
         let chars: Vec<char> = text.chars().collect();
-        let word = |c: Option<&char>| c.is_some_and(|c| c.is_alphanumeric() && c.is_ascii());
+        let word = |c: Option<&char>| c.is_some_and(|c| dr_workspace::autolink::is_word_char(*c));
         let mut out = Vec::new();
         let mut i = 0;
         'outer: while i < chars.len() {
@@ -315,8 +317,8 @@ impl Linker {
                     continue;
                 }
                 if self.word_boundaries
-                    && (word(i.checked_sub(1).and_then(|j| chars.get(j)))
-                        || word(chars.get(i + form.len())))
+                    && ((word(form.first()) && word(i.checked_sub(1).and_then(|j| chars.get(j))))
+                        || (word(form.last()) && word(chars.get(i + form.len()))))
                 {
                     continue;
                 }
@@ -439,7 +441,8 @@ fn lay_out(s: &SampleBook, key: &str) -> Result<SeededBook> {
         .collect();
     let order = |n: usize| n as f64 * 10.0;
     // A file for every illustration, recorded as the 0.1 client recorded
-    // its assets: no name (a plate takes its material's title), no folder.
+    // its assets: no name (the conversion names a plate after its
+    // material's title and a portrait after its element), no folder.
     let files: Vec<Asset> = s
         .illustrations
         .iter()

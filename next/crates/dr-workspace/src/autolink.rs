@@ -65,6 +65,7 @@ use dr_doc::prose::{Paragraph, ProseTxn};
 use dr_model::DocId;
 use dr_model::kind::EntityKind;
 use dr_model::prose::EntityLink;
+pub use dr_text::autolink::is_word_char;
 use dr_text::autolink::{LinkMatcher, LinkName, LinkTarget};
 
 use crate::Actor;

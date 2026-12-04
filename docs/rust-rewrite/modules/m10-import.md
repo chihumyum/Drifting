@@ -6,6 +6,13 @@
 
 2026-11-07，第一、第二个里程碑；2026-11-08，第三个里程碑（导入界面）、第四个里程碑（认领身份、取消、自动找旧库、真窗口验收）和第五个里程碑（没导完的提醒、多窗口）；同日第六个里程碑（旧模版写成模版文档）。计划见 [modules.md 的 M10](../modules.md#阶段-2写作闭环)，依据是 [P0-E 的结论和规格草稿](../spikes/p0-e-import.md)。导入本身在 `next/crates/dr-import-v1/`（不依赖 GPUI，不依赖 yrs / Yjs），界面在 `next/crates/dr-view-import/`；旧版这一侧只改了交接（`src/renderer/services/v2-handoff/`，[docs/v2-handoff.md](../../v2-handoff.md)）。测量证据在 [acceptance/m10-m4-import.json](../acceptance/m10-m4-import.json)（F8 的新格式，第四个里程碑重测），截图在 [m10/](m10/)。
 
+## 立绘按要素名起名、批注里的拉丁名字按词边界链（2026-12-04，r1204b A）
+
+作者 12-04 对两条推荐答「都按推荐」：
+
+- **立绘按要素名起名。** 0.1 的文件没有自己的名字，素材库里一个文件的名字原来取它的素材的标题（第一个有标题的素材）；只当立绘用、没有素材的文件就没有名字，在素材库最上面显示成两张没名字的图（《傲慢与偏见》样书的伊丽莎白、达西就是这样）。现在接着往下找：还没名字、又是某个要素的立绘的，用那个要素的名字（几个要素共用一张时，先看还在的、再看先建的，和名字归属一样）。已经有名字的（素材的标题）不改；别的文件不动；位置照旧（在素材库最上层）。做在和样书共用的转换里（`dr-samples/src/v3/catalog.rs` 的 `copy_rest`），所以样书和导入一致。测试：`dr-import-v1/tests/v3_import.rs` 的 `a_portrait_without_a_name_is_named_after_its_element`（源库字节和修改时间不变、没名字的立绘叫要素名、有素材标题的立绘仍叫素材标题、其余文件名逐个等于 0.1 里素材的标题），样书那边是 `dr-samples/tests/built_in.rs` 的 `pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1`。
+- **批注里的拉丁名字按词边界链。** 导入时批注的链接是按名字重算的（`plan_book_text`），共用的匹配器 12-04 起拉丁名字只在词边界上匹配（[dr-text-index.md](../foundations/dr-text-index.md#人物自动链接匹配器)），所以新导入的书里「Elizabeth」不再被别名「Eliza」链上。正文里的链接照 0.1 存的原样搬，不重算：0.1 打字时自动链接不看词边界，作者在 0.1 里打出来的这类链接会原样带过来（见交回报告「等作者的事」）。
+
 ## 导入确认框的标题与列表省略号（2026-11-24 SM；2026-12-02 收尾）
 
 导入前那个确认框（选好旧库以后、按「导入到新库」之前那一个）原来叫「重新导入到新库」，第一次导入也这么叫。作者 2026-11-23 定去掉「重新」：标题和按钮一样叫「导入到新库」，九种语言都改了（`import.v3.title`，取 `import.v3.start` 的同一句话）。2026-12-02 顺手收尾 `dr-ui` 的 `Dialog` 正文容器加 `.min_w_0()` 与 `dr-view-import/src/view.rs` 列表行长文件夹名／长书名单行 `.truncate()` 省略号截断，右侧计数与时间列 `.flex_none().whitespace_nowrap()` 不被挤折。
@@ -143,7 +150,7 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 ### 怎么做的
 
 - 默认处理在导入自己的暂存副本上做（`dr-import-v1/src/defaults.rs`），在闸门、预检、写书目、回放历史之前，后面每一步读到的都是同一份处理过的库。原库照旧一个字节不碰。正文缓存和 Yjs 表不动（闸门的证明要对它们算哈希）；正文要做的（去掉指不到条目的链接、把表格格子摊平成字）在规划正文时做，按正文记下来。
-- 新版里要起名字的只有一处：没有分类的要素放进的层级，名字用 0.1 自己的「未分类」（`leftSidebar.uncategorized`），和「未归属」「文本素材」一样写在 `dr-samples/src/v3/catalog.rs` 里（`UNCATEGORIZED`）。没有新文案。
+- 新版里要起名字的只有一处：没有分类的要素放进的层级，名字用 0.1 自己的「未分类」（`leftSidebar.uncategorized`），和「未归属」「文本素材」一样写在 `dr-samples/src/v3/catalog.rs` 里（`UNCATEGORIZED`）。没有新文案。（2026-12-04 起又多一处，用的是作者自己的字：没名字的立绘文件叫它的要素名，见本页开头。）
 - `MappingChoices` 照旧是作者的选择、照旧优先；但下面这些情况原来就没有可选的项（`MappingChoices` 只有 `profile` 和 `auto_entity_links`），所以没有「选择盖过默认」可测。
 - 0.1 的做法逐条从 0.1 源码查过（下表「0.1 怎么显示」一列，出处是 `src/renderer` 下的文件）。
 

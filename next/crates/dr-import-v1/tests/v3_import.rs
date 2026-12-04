@@ -4991,6 +4991,105 @@ fn material_descriptions_and_provenance_become_resolved_manual_comments_hidden_f
     lib.close().unwrap();
 }
 
+/// A portrait 0.1 left without a name takes its element's name (the author,
+/// 2026-12-04, r1204b A), as the built-in sample's do; one that has a name
+/// (its material's title) keeps it; no other file changes; the source is
+/// not touched.
+#[test]
+fn a_portrait_without_a_name_is_named_after_its_element() {
+    const PORTRAIT: &str = "01900000-0000-7000-8000-0000000000b1";
+    const PORTRAIT_BYTES: &[u8] = b"\x89PNG\r\n\x1a\nsynthetic portrait of A-Q";
+
+    let old = fixture::build();
+    let dir = old.root.join("assets").join(BOOK).join(PORTRAIT);
+    std::fs::create_dir_all(&dir).unwrap();
+    std::fs::write(dir.join("source.png"), PORTRAIT_BYTES).unwrap();
+    let c = rusqlite::Connection::open(&old.db).unwrap();
+    c.execute(
+        "INSERT INTO project_asset (id, project_id, kind, source_mime, source_size_bytes, source_sha256, width, height, created_at) VALUES (?1, ?2, 'image', 'image/png', ?3, ?4, 4, 3, ?5)",
+        rusqlite::params![
+            PORTRAIT,
+            BOOK,
+            PORTRAIT_BYTES.len() as i64,
+            sha256_bytes(PORTRAIT_BYTES),
+            T0
+        ],
+    )
+    .unwrap();
+    // 阿Q's portrait is a file with no material (no name in 0.1); 未庄's is
+    // the image material 「插图」's file.
+    c.execute(
+        "UPDATE element SET portrait_asset_id = ?1 WHERE id = ?2",
+        rusqlite::params![PORTRAIT, ELEMENT],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE element SET portrait_asset_id = ?1 WHERE id = ?2",
+        rusqlite::params![ASSET, fixture::ELEMENT_OTHER],
+    )
+    .unwrap();
+    // Every file's material title in 0.1 (the first by order), which names
+    // it as before.
+    let mut titles: BTreeMap<String, String> = BTreeMap::new();
+    let mut rows = c
+        .prepare("SELECT asset_id, title FROM library_item WHERE project_id = ?1 AND asset_id IS NOT NULL AND title <> '' ORDER BY order_key, id")
+        .unwrap();
+    for row in rows
+        .query_map([BOOK], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })
+        .unwrap()
+    {
+        let (asset, title) = row.unwrap();
+        titles.entry(asset).or_insert(title);
+    }
+    drop(rows);
+    drop(c);
+    let before = source_tree_snapshot(&old.root);
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("library");
+    let (outcome, _) = run::import(&old.db, &root, &options(&old)).unwrap();
+    assert!(matches!(outcome, Outcome::Imported(_)));
+    assert_eq!(
+        source_tree_snapshot(&old.root),
+        before,
+        "the source is untouched"
+    );
+
+    let lib = open(&root);
+    let bytes = lib
+        .load_copy(&format!("book:{BOOK}"))
+        .unwrap()
+        .export(loro::ExportMode::Snapshot)
+        .unwrap();
+    let book =
+        BookDocV3::load(BookId::parse(BOOK).unwrap(), random_device_peer(), &[bytes]).unwrap();
+    let view = book.view();
+    let q = view.entry(&eid(ELEMENT)).unwrap();
+    let village = view.entry(&eid(fixture::ELEMENT_OTHER)).unwrap();
+    assert_eq!(text(&q, "portrait").as_deref(), Some(PORTRAIT));
+    assert_eq!(text(&village, "portrait").as_deref(), Some(ASSET));
+    let names: BTreeMap<String, (String, Option<AssetFolderId>)> = view
+        .assets()
+        .into_iter()
+        .map(|a| (a.id.to_string(), (a.name, a.folder)))
+        .collect();
+    assert_eq!(names[PORTRAIT], ("阿Q".to_string(), None), "at the top");
+    assert_eq!(names[ASSET].0, "插图", "a portrait with a name keeps it");
+    // Every other file: its material's title, as before.
+    assert!(names.len() > 1);
+    for (id, (name, _)) in names.iter().filter(|(id, _)| *id != PORTRAIT) {
+        assert_eq!(name, titles.get(id).map_or("", String::as_str), "{id}");
+    }
+    assert!(
+        lib.asset(PORTRAIT, dr_store::asset::Variant::Source)
+            .unwrap()
+            .is_some()
+    );
+    lib.close().unwrap();
+}
+
 /// The outermost entries of the book sequence that carry book prose (the
 /// chapters; one living under an entry with book prose of its own is part of
 /// it). The App numbers nothing.

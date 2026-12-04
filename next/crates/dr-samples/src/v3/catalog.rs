@@ -1308,6 +1308,28 @@ fn copy_rest(
                 .or_insert(m.title.as_str());
         }
     }
+    // A portrait 0.1 left without a name takes its element's (the author,
+    // 2026-12-04, r1204b A): the entry the 「立绘」 field is on. When two
+    // elements share one, a live one before one in the trash, then the
+    // earlier made (as names are kept, `BookView::elements`).
+    let mut elements = source.elements();
+    elements.sort_by_key(|e| {
+        (
+            e.deleted_at.is_some(),
+            e.created_at.map_or(i64::MAX, |t| t.0),
+            e.id.clone(),
+        )
+    });
+    let mut portrait_of: BTreeMap<AssetId, String> = BTreeMap::new();
+    for e in &elements {
+        if let Some(asset) = &e.portrait
+            && !e.name.trim().is_empty()
+        {
+            portrait_of
+                .entry(asset.clone())
+                .or_insert_with(|| e.name.clone());
+        }
+    }
     let files = file_folders(&folders, &materials);
     let wanted_folders: BTreeSet<_> = files.folders.iter().map(|f| f.id.clone()).collect();
     for old in txn.view().asset_folders_raw() {
@@ -1329,10 +1351,13 @@ fn copy_rest(
         }
     }
     for mut asset in source.assets() {
+        // A name 0.1 gave the file stays; then its material's title; then,
+        // for a portrait, its element's name.
         if asset.name.is_empty() {
             asset.name = first_title_by_asset
                 .get(&asset.id)
                 .copied()
+                .or_else(|| portrait_of.get(&asset.id).map(String::as_str))
                 .unwrap_or_default()
                 .to_string();
         }
