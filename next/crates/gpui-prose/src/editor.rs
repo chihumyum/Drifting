@@ -19,9 +19,9 @@ use gpui::{
 use crate::{
     extension::ProseExtension,
     input::{Composition, KEY_CONTEXT, Selection},
-    layout::{BlockMetrics, Book, HeightIndex, ProseLayout, column, shape_set},
+    layout::{BlockMetrics, Book, HeightIndex, ProseLayout, column},
     platform::PlatformHooks,
-    render::{CursorLayer, FlowItems, FlowState, FrameCache, PaintedLine},
+    render::{CursorLayer, FlowItems, FlowState, FrameCache, LayoutCache, PaintedLine},
     style::{EditorOptions, ProseStyle},
     text::{AnchorChange, BlockKind, MarkOverride, Marks, ProseDoc, segment},
 };
@@ -58,7 +58,7 @@ pub struct AuthorTyped {
 type PaintHook = Box<dyn FnOnce(&mut Window, &mut App)>;
 
 /// Pixels rendered above and below the viewport.
-const OVERDRAW: f32 = 1200.;
+const OVERDRAW: f32 = 280.;
 
 pub struct ProseEditor {
     pub(crate) book: Book,
@@ -72,6 +72,7 @@ pub struct ProseEditor {
     /// Marks a bare caret's toggles (⌘B before typing) put on the next text.
     pub(crate) pending_marks: Vec<MarkOverride>,
     pub(crate) frame: Rc<RefCell<FrameCache>>,
+    pub(crate) layouts: Rc<RefCell<LayoutCache>>,
     pub(crate) heights: Rc<RefCell<HeightIndex>>,
     /// A flow editor's frame-to-frame state and its page's scroll
     /// ([`EditorOptions::flow`]).
@@ -172,6 +173,7 @@ impl ProseEditor {
             playback: Default::default(),
             pending_marks: Vec::new(),
             frame: Rc::default(),
+            layouts: Rc::default(),
             heights: Rc::new(RefCell::new(heights)),
             flow: Rc::default(),
             estimate_width: None,
@@ -1202,7 +1204,10 @@ impl ProseEditor {
         let wrap =
             (self.estimate_width.unwrap_or(self.style.max_width) - set.narrowing()).max(px(40.));
         let runs = self.paragraph_runs(&line, &set.look);
-        let shaped = shape_set(
+        let shaped = self.layouts.borrow_mut().get_or_shape(
+            chapter,
+            line_ix,
+            line.rev,
             &line.text,
             px(set.metrics.font_size),
             &runs,
@@ -1210,7 +1215,7 @@ impl ProseEditor {
             set.setting,
             window,
         );
-        Some((Rc::new(shaped), px(set.metrics.line_height)))
+        Some((shaped, px(set.metrics.line_height)))
     }
 
     /// The painted paragraph nearest a window position, and the byte of its

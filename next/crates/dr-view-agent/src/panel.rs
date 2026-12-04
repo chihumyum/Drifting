@@ -2,6 +2,7 @@
 
 use std::{
     collections::{HashMap, HashSet},
+    rc::Rc,
     sync::Arc,
 };
 
@@ -32,9 +33,9 @@ use futures::{
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, PathBuilder, Render, ScrollHandle, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Task, WeakEntity, Window, canvas,
-    div, point, prelude::FluentBuilder as _, px, relative,
+    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, PathBuilder, Render,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
+    WeakEntity, Window, canvas, div, list, point, prelude::FluentBuilder as _, px, relative,
 };
 use serde_json::json;
 
@@ -76,6 +77,25 @@ pub struct ReturnToReview {
     pub title: String,
 }
 
+/// Virtualized row descriptor for an active Agent conversation transcript.
+#[derive(Clone)]
+enum TranscriptRow {
+    Header {
+        show_unavailable: bool,
+        has_load_earlier: bool,
+    },
+    Message {
+        msg_ix: usize,
+        id: String,
+    },
+    Run {
+        run_ix: usize,
+        turn: u32,
+        id: String,
+    },
+    Continuation,
+}
+
 pub struct AgentPanel {
     ws: WeakEntity<Workspace>,
     hub: Entity<AgentHub>,
@@ -102,6 +122,10 @@ pub struct AgentPanel {
     generation: u64,
     error: Option<String>,
     scroll: ScrollHandle,
+    transcript_list: ListState,
+    transcript_conv: Option<ConversationId>,
+    transcript_count: usize,
+    transcript_pin_bottom: bool,
     _run_subscription: Option<RunSubscription>,
     _signal: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -174,6 +198,10 @@ impl AgentPanel {
             generation: 0,
             error: None,
             scroll: ScrollHandle::new(),
+            transcript_list: ListState::new(0, ListAlignment::Top, px(180.0)),
+            transcript_conv: None,
+            transcript_count: 0,
+            transcript_pin_bottom: true,
             _run_subscription: None,
             _signal: None,
             _subs: vec![old_field],
@@ -423,10 +451,12 @@ impl AgentPanel {
                             onboarding::migrate_existing(cx, remembered);
                         }
                         let follow = panel.snapshot.is_none()
+                            || panel.transcript_is_near_bottom()
                             || panel.scroll.max_offset().y + panel.scroll.offset().y < px(30.);
                         panel.conversations = list;
                         panel.snapshot = snapshot;
                         if follow {
+                            panel.transcript_pin_bottom = true;
                             panel.scroll.scroll_to_bottom();
                         }
                         if let Some(starters) = starters {
@@ -2138,10 +2168,28 @@ impl AgentPanel {
         row.into_any_element()
     }
 
-    fn transcript(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut column = div().flex().flex_col().gap(px(18.)).min_w_0();
+    fn transcript_is_near_bottom(&self) -> bool {
+        if self.transcript_count == 0 {
+            return true;
+        }
+        let max_y = self.transcript_list.max_offset_for_scrollbar().y;
+        let offset_y = self.transcript_list.scroll_px_offset_for_scrollbar().y;
+        max_y + offset_y < px(30.)
+    }
+
+    fn build_transcript_rows(
+        &mut self,
+        show_unavailable: bool,
+        cx: &mut Context<Self>,
+    ) -> Vec<TranscriptRow> {
+        let mut rows = Vec::new();
         let Some(snapshot) = self.snapshot.clone() else {
-            return column.into_any_element();
+            rows.push(TranscriptRow::Header {
+                show_unavailable,
+                has_load_earlier: false,
+            });
+            rows.push(TranscriptRow::Continuation);
+            return rows;
         };
         for message in &snapshot.messages {
             if let MessageContent::User { images, .. } = &message.content {
@@ -2154,19 +2202,22 @@ impl AgentPanel {
         let all_items = snapshot.transcript();
         let total_items = all_items.len();
         let skip = total_items.saturating_sub(self.visible_limit);
-        if skip > 0 {
-            column = column.child(
-                div().flex().justify_center().child(
-                    Button::new("agent-load-earlier", t(cx, k::history::LOAD_EARLIER))
-                        .text()
-                        .small()
-                        .on_click(cx.listener(|panel, _, _, cx| {
-                            panel.visible_limit = panel.visible_limit.saturating_add(40);
-                            cx.notify();
-                        })),
-                ),
-            );
-        }
+        rows.push(TranscriptRow::Header {
+            show_unavailable,
+            has_load_earlier: skip > 0,
+        });
+        let msg_ptrs: HashMap<*const ChatMessage, usize> = snapshot
+            .messages
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m as *const ChatMessage, i))
+            .collect();
+        let run_ptrs: HashMap<*const RunSnapshot, usize> = snapshot
+            .runs
+            .iter()
+            .enumerate()
+            .map(|(i, r)| (r as *const RunSnapshot, i))
+            .collect();
         for (idx, item) in all_items.into_iter().enumerate() {
             match item {
                 TranscriptItem::Message(message) => {
@@ -2178,24 +2229,122 @@ impl AgentPanel {
                         *ordinal += 1;
                     }
                     if idx >= skip
-                        && let Some(row) = self.message(message, &id, window, cx)
+                        && let Some(&msg_ix) = msg_ptrs.get(&(message as *const ChatMessage))
                     {
-                        column = column.child(row);
+                        rows.push(TranscriptRow::Message { msg_ix, id });
                     }
                 }
                 TranscriptItem::Run { run, turn } => {
-                    if idx >= skip {
+                    if idx >= skip
+                        && let Some(&run_ix) = run_ptrs.get(&(run as *const RunSnapshot))
+                    {
                         let ordinal = assistants
                             .get(&(run.session.as_str(), turn))
                             .copied()
                             .unwrap_or(0);
                         let id = format!("assistant:{}:{turn}:{ordinal}", run.session);
-                        column = column.child(self.run(run, turn, &id, window, cx));
+                        rows.push(TranscriptRow::Run { run_ix, turn, id });
                     }
                 }
             }
         }
-        column.into_any_element()
+        rows.push(TranscriptRow::Continuation);
+        rows
+    }
+
+    fn render_transcript_row(
+        &mut self,
+        row: &TranscriptRow,
+        snapshot: Option<&ChatSnapshot>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        match row {
+            TranscriptRow::Header {
+                show_unavailable,
+                has_load_earlier,
+            } => {
+                let mut col = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(12.))
+                    .min_w_0()
+                    .pt(px(14.))
+                    .px(px(14.))
+                    .pb(px(12.));
+                col = col.child(self.continuity_header(cx));
+                if let Some(plan) = self.plan_card(window, cx) {
+                    col = col.child(plan);
+                }
+                if *show_unavailable {
+                    col = col.child(
+                        div()
+                            .flex()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(6.))
+                            .child(t(cx, k::UNAVAILABLE))
+                            .child(
+                                Button::new("agent-open-settings", t(cx, k::setup::OPEN_SETTINGS))
+                                    .text()
+                                    .small()
+                                    .on_click(|_, window, cx| {
+                                        dr_shell::settings::open_section(
+                                            dr_shell::settings::registry::Section::Models,
+                                            window,
+                                            cx,
+                                        )
+                                    }),
+                            ),
+                    );
+                }
+                if *has_load_earlier {
+                    col = col.child(
+                        div().flex().justify_center().child(
+                            Button::new("agent-load-earlier", t(cx, k::history::LOAD_EARLIER))
+                                .text()
+                                .small()
+                                .on_click(cx.listener(|panel, _, _, cx| {
+                                    panel.visible_limit = panel.visible_limit.saturating_add(40);
+                                    cx.notify();
+                                })),
+                        ),
+                    );
+                }
+                col.into_any_element()
+            }
+            TranscriptRow::Message { msg_ix, id } => {
+                let Some(message) = snapshot.and_then(|s| s.messages.get(*msg_ix)) else {
+                    return div().into_any_element();
+                };
+                match self.message(message, id, window, cx) {
+                    Some(el) => div()
+                        .w_full()
+                        .px(px(14.))
+                        .pb(px(18.))
+                        .child(el)
+                        .into_any_element(),
+                    None => div().into_any_element(),
+                }
+            }
+            TranscriptRow::Run { run_ix, turn, id } => {
+                let Some(run) = snapshot.and_then(|s| s.runs.get(*run_ix)) else {
+                    return div().into_any_element();
+                };
+                div()
+                    .w_full()
+                    .px(px(14.))
+                    .pb(px(18.))
+                    .child(self.run(run, *turn, id, window, cx))
+                    .into_any_element()
+            }
+            TranscriptRow::Continuation => div()
+                .w_full()
+                .px(px(14.))
+                .pb(px(14.))
+                .child(self.continuation_card(cx))
+                .into_any_element(),
+        }
     }
 
     fn context_modal(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
@@ -2551,109 +2700,111 @@ impl Render for AgentPanel {
             .as_ref()
             .is_none_or(|s| s.messages.is_empty() && s.runs.is_empty())
             && !self.busy;
+        let use_virtual_transcript = self.continuity.shown.is_none() && !self.show_list && !empty;
+        let mut virtual_rows: Option<Rc<Vec<TranscriptRow>>> = None;
         let mut content = div().flex().flex_col().gap(px(12.)).min_w_0();
-        content = content.child(self.continuity_header(cx));
-        if self.continuity.shown.is_none()
-            && !self.show_list
-            && let Some(plan) = self.plan_card(window, cx)
-        {
-            content = content.child(plan);
-        }
-        if let Some(working) = self.continuity.shown {
-            if working {
-                if let Some(view) = &self.continuity.working {
+        if use_virtual_transcript {
+            let show_unavailable = self.connections.read(cx).usable() == Some(false);
+            let rows = self.build_transcript_rows(show_unavailable, cx);
+            let count = rows.len();
+            let conv_changed = self.transcript_conv != self.selected;
+            if conv_changed {
+                self.transcript_conv = self.selected.clone();
+                self.transcript_list.reset(count);
+                self.transcript_count = count;
+                self.transcript_pin_bottom = true;
+            } else if count != self.transcript_count {
+                let prev = self.transcript_count;
+                if prev >= 2 && count > prev {
+                    // Insert new items right before the trailing Continuation row.
+                    self.transcript_list
+                        .splice(prev - 1..prev - 1, count - prev);
+                } else {
+                    self.transcript_list.reset(count);
+                }
+                self.transcript_count = count;
+            }
+            if std::mem::take(&mut self.transcript_pin_bottom) && count > 0 {
+                self.transcript_list.scroll_to(ListOffset {
+                    item_ix: count,
+                    offset_in_item: px(0.),
+                });
+            }
+            virtual_rows = Some(Rc::new(rows));
+        } else {
+            content = content.child(self.continuity_header(cx));
+            if let Some(working) = self.continuity.shown {
+                if working {
+                    if let Some(view) = &self.continuity.working {
+                        content = content.child(view.clone());
+                    }
+                } else if let Some(view) = &self.continuity.project {
                     content = content.child(view.clone());
                 }
-            } else if let Some(view) = &self.continuity.project {
-                content = content.child(view.clone());
-            }
-        } else if self.show_list {
-            content = content.child(self.history(window, cx));
-        } else if empty {
-            match onboarding::resolve_view(
-                onboarding::step(cx),
-                self.connections.read(cx).usable(),
-                true,
-            ) {
-                Some(onboarding::View::Connect) => content = content.child(self.connect.clone()),
-                Some(onboarding::View::Suggest) => {
-                    let prompts = self
-                        .starters
-                        .as_ref()
-                        .map(onboarding::build_starter_prompts)
-                        .unwrap_or_default();
-                    // The empty conversation's first line sits right under
-                    // the memory buttons: no cards and no switch there (HC).
-                    content =
-                        content.child(div().debug_selector(|| "agent-empty".into()).child(t(
-                            cx,
-                            if prompts.is_empty() {
-                                k::empty::START
-                            } else {
-                                k::onboarding::TRY
-                            },
-                        )));
-                    for (index, prompt) in prompts.iter().enumerate() {
-                        let args: Vec<Arg<'_>> = prompt
-                            .values
-                            .iter()
-                            .map(|(key, value)| (*key, value as &dyn std::fmt::Display))
-                            .collect();
-                        let label = tf(cx, prompt.key, &args);
-                        let send = label.to_string();
+            } else if self.show_list {
+                content = content.child(self.history(window, cx));
+            } else {
+                match onboarding::resolve_view(
+                    onboarding::step(cx),
+                    self.connections.read(cx).usable(),
+                    true,
+                ) {
+                    Some(onboarding::View::Connect) => {
+                        content = content.child(self.connect.clone())
+                    }
+                    Some(onboarding::View::Suggest) => {
+                        let prompts = self
+                            .starters
+                            .as_ref()
+                            .map(onboarding::build_starter_prompts)
+                            .unwrap_or_default();
+                        // The empty conversation's first line sits right under
+                        // the memory buttons: no cards and no switch there (HC).
+                        content =
+                            content.child(div().debug_selector(|| "agent-empty".into()).child(t(
+                                cx,
+                                if prompts.is_empty() {
+                                    k::empty::START
+                                } else {
+                                    k::onboarding::TRY
+                                },
+                            )));
+                        for (index, prompt) in prompts.iter().enumerate() {
+                            let args: Vec<Arg<'_>> = prompt
+                                .values
+                                .iter()
+                                .map(|(key, value)| (*key, value as &dyn std::fmt::Display))
+                                .collect();
+                            let label = tf(cx, prompt.key, &args);
+                            let send = label.to_string();
+                            content = content.child(
+                                div()
+                                    .id(("agent-starter", index))
+                                    .role(gpui::Role::Button)
+                                    .aria_label(label.clone())
+                                    .p(px(10.))
+                                    .rounded(px(10.))
+                                    .cursor_pointer()
+                                    .hover(move |style| style.bg(p.paper.solid()))
+                                    .child(text::wrapped(label))
+                                    .on_click(cx.listener(move |panel, _, _, cx| {
+                                        panel.composer.update(cx, |field, cx| {
+                                            field.set_text(send.clone(), cx)
+                                        });
+                                        panel.send(cx);
+                                    })),
+                            );
+                        }
+                    }
+                    None => {
                         content = content.child(
                             div()
-                                .id(("agent-starter", index))
-                                .role(gpui::Role::Button)
-                                .aria_label(label.clone())
-                                .p(px(10.))
-                                .rounded(px(10.))
-                                .cursor_pointer()
-                                .hover(move |style| style.bg(p.paper.solid()))
-                                .child(text::wrapped(label))
-                                .on_click(cx.listener(move |panel, _, _, cx| {
-                                    panel
-                                        .composer
-                                        .update(cx, |field, cx| field.set_text(send.clone(), cx));
-                                    panel.send(cx);
-                                })),
-                        );
+                                .debug_selector(|| "agent-empty".into())
+                                .child(t(cx, k::empty::START)),
+                        )
                     }
                 }
-                None => {
-                    content = content.child(
-                        div()
-                            .debug_selector(|| "agent-empty".into())
-                            .child(t(cx, k::empty::START)),
-                    )
-                }
             }
-        } else {
-            if self.connections.read(cx).usable() == Some(false) {
-                content = content.child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(6.))
-                        .child(t(cx, k::UNAVAILABLE))
-                        .child(
-                            Button::new("agent-open-settings", t(cx, k::setup::OPEN_SETTINGS))
-                                .text()
-                                .small()
-                                .on_click(|_, window, cx| {
-                                    dr_shell::settings::open_section(
-                                        dr_shell::settings::registry::Section::Models,
-                                        window,
-                                        cx,
-                                    )
-                                }),
-                        ),
-                );
-            }
-            content = content
-                .child(self.transcript(window, cx))
-                .child(self.continuation_card(cx));
         }
         let error = self
             .error
@@ -2872,29 +3023,59 @@ impl Render for AgentPanel {
                     .child(self.composer.clone()),
             )
             .child(bar);
-        let scrolled_up = !self.show_list
-            && self.continuity.shown.is_none()
-            && self.scroll.max_offset().y + self.scroll.offset().y > px(80.);
+        let scrolled_up = use_virtual_transcript
+            && self.transcript_count > 4
+            && !self.transcript_is_near_bottom();
         let context_modal = self.context_modal(window, cx);
+        let transcript_body: AnyElement = if let Some(rows_rc) = virtual_rows {
+            let panel_weak = cx.weak_entity();
+            let snapshot_rc = self.snapshot.clone().map(Rc::new);
+            div()
+                .id("agent-transcript")
+                .size_full()
+                .child(
+                    list(self.transcript_list.clone(), move |ix, window, cx| {
+                        let Some(entity) = panel_weak.upgrade() else {
+                            return div().into_any_element();
+                        };
+                        entity.update(cx, |panel, cx| {
+                            panel.render_transcript_row(
+                                &rows_rc[ix],
+                                snapshot_rc.as_deref(),
+                                window,
+                                cx,
+                            )
+                        })
+                    })
+                    .size_full(),
+                )
+                .into_any_element()
+        } else {
+            div()
+                .id("agent-transcript")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.scroll)
+                .p(px(14.))
+                .child(content)
+                .into_any_element()
+        };
         let transcript_area = div()
             .relative()
             .flex_1()
             .min_h_0()
-            .child(
-                div()
-                    .id("agent-transcript")
-                    .size_full()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .p(px(14.))
-                    .child(content),
-            )
+            .child(transcript_body)
             .when(scrolled_up, |el| {
                 el.child(
                     div().absolute().bottom(px(10.)).right(px(14.)).child(
                         Button::new("agent-jump-latest", t(cx, k::JUMP_LATEST))
                             .small()
                             .on_click(cx.listener(|panel, _, _, cx| {
+                                let end = panel.transcript_count;
+                                panel.transcript_list.scroll_to(ListOffset {
+                                    item_ix: end,
+                                    offset_in_item: px(0.),
+                                });
                                 panel.scroll.scroll_to_bottom();
                                 cx.notify();
                             })),

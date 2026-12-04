@@ -968,7 +968,7 @@ pub mod v3 {
                 tile_bounds: RefCell::default(),
                 me: WeakEntity::new_invalid(),
                 _observers: Vec::new(),
-                list: ListState::new(0, ListAlignment::Top, px(300.0)),
+                list: ListState::new(0, ListAlignment::Top, px(180.0)),
                 scroll: ScrollHandle::new(),
                 rebuilds: 0,
                 timestamp_reads,
@@ -2211,23 +2211,33 @@ pub mod v3 {
             let cell = if tile || self.display == Display::Board && id != self.host.level {
                 let theme = Theme::of(window, cx);
                 // The keyboard's still ring (KB): a tile shows no other.
-                let ring = key.is_some().then(|| {
-                    let state = glass::use_state(
-                        SharedString::from(format!("{cell_id}-keys")),
-                        glass::Kind::Hidden,
-                        glass::Mode::default(),
-                        lit,
-                        theme,
-                        window,
-                        cx,
-                    );
-                    glass::layer(
-                        state,
-                        glass::Spec::new(ring_tone(color, theme.palette.glass_clear), radius::SM)
-                            .rim(RING_RIM),
-                        theme,
-                    )
-                });
+                let ring = key
+                    .is_some()
+                    .then(|| {
+                        let state = glass::use_state(
+                            SharedString::from(format!("{cell_id}-keys")),
+                            glass::Kind::Hidden,
+                            glass::Mode::default(),
+                            lit,
+                            theme,
+                            window,
+                            cx,
+                        );
+                        let now = dr_ui::anim::now();
+                        let show = lit || state.read(cx).moving(now);
+                        show.then(|| {
+                            glass::layer(
+                                state,
+                                glass::Spec::new(
+                                    ring_tone(color, theme.palette.glass_clear),
+                                    radius::SM,
+                                )
+                                .rim(RING_RIM),
+                                theme,
+                            )
+                        })
+                    })
+                    .flatten();
                 let keyed_selector = cell_id.clone();
                 div()
                     .id(cell_id.clone())
@@ -2653,44 +2663,6 @@ pub mod v3 {
                 .child(cell)
                 .into_any_element()
         }
-        /// The compact index's columns (UP, kernel-v5 §15 item 50, P4):
-        /// tiles of one width, as many to a line as it holds (`cap`, when
-        /// the rows were cut to a count) and as fit, the last line from the
-        /// left. The widest name (`units`) sets the least width, so a name
-        /// is cut only past a tile's widest; a column is no wider than that,
-        /// so the columns stand together from the left. The line's width is last
-        /// frame's (`None` before it is drawn: the tiles then size as
-        /// before); a change draws again.
-        fn tile_columns(
-            &self,
-            key: String,
-            units: f32,
-            window: &mut Window,
-            cx: &mut App,
-        ) -> (Option<f32>, AnyElement) {
-            let body_px = Theme::of(window, cx).scale.body;
-            let cell = window.use_keyed_state(SharedString::from(key), cx, |_, _| None::<f32>);
-            let width = cell
-                .read(cx)
-                .map(|w| super::tile_columns(w, units, body_px).1);
-            let probe = canvas(
-                move |bounds, window, cx| {
-                    let w = f32::from(bounds.size.width);
-                    if *cell.read(cx) != Some(w) {
-                        cell.update(cx, |c, _| *c = Some(w));
-                        window.refresh();
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-            .into_any_element();
-            (width, probe)
-        }
-
         fn row(
             &self,
             row: &Row,
@@ -2911,19 +2883,16 @@ pub mod v3 {
                                         .fold(0.0, f32::max)
                                 })
                                 .unwrap_or(0.0);
-                            let (width, probe) = self.tile_columns(
-                                format!("g2-island-tiles-{}-{scope}-{id}", self.host.level),
-                                units,
-                                window,
-                                cx,
-                            );
+                            // `mx_2` (16px) + `p_2` (16px) horizontal inset inside the island card.
+                            let width = self.tile_space.map(|(w, body)| {
+                                super::tile_columns((w - 32.0).max(0.0), units, body).1
+                            });
                             div()
                                 .relative()
                                 .w_full()
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(super::TILE_GAP))
-                                .child(probe)
                                 .children(members.iter().map(|id| {
                                     let key = list_row.and_then(|i| self.stop_of(i, id));
                                     super::in_column(

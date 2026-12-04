@@ -113,6 +113,9 @@ libc.workspace = true
 name = "v3-heavy-bench"
 
 [[example]]
+name = "scroll-bench"
+
+[[example]]
 name = "agent-acceptance"
 required-features = ["debug-bridge"]
 

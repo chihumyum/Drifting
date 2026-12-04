@@ -1,6 +1,9 @@
 //! How the 「关系」 rail is drawn (the prototype's third version): the head
 //! row, the cards, their rows, the ＋ list.
 
+use std::collections::HashSet;
+use std::rc::Rc;
+
 use dr_i18n::keys;
 use dr_model::v3::{RelationDirection, RelationSide};
 use dr_shell::strings::{t, tf, tp};
@@ -18,12 +21,36 @@ use dr_ui::{
 };
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas, div,
+    IntoElement, ListOffset, MouseButton, ParentElement as _, Render, SharedString,
+    StatefulInteractiveElement as _, Styled as _, Subscription, Window, div, list,
     prelude::FluentBuilder as _, px, size,
 };
 
-use crate::rail::{Card, DraftRow, RelationsRail, RowKey, shown_text};
+use crate::rail::{Card, DraftRow, RelItemKey, RelationsRail, RowKey, shown_text};
+
+/// Cards with more than this many rows are flattened into row-level items in
+/// `gpui::list` so a single relation type with hundreds of rows still renders
+/// in O(visible rows).
+const FLATTEN_CARD_ROWS: usize = 12;
+
+#[derive(Clone)]
+enum RelListItem {
+    WholeCard(usize),
+    CardHead {
+        card_ix: usize,
+        has_rows: bool,
+    },
+    StoredRow {
+        card_ix: usize,
+        row_ix: usize,
+        is_last: bool,
+    },
+    DraftRow {
+        card_ix: usize,
+        draft_ix: usize,
+        is_last: bool,
+    },
+}
 
 /// The head row in the tab's header: how many, 「当前」, ＋.
 pub struct RailHead {
@@ -109,59 +136,143 @@ impl Render for RelationsRail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
-        self.row_bounds.borrow_mut().clear();
         let cards_data = self.cards();
         let graph_fill = self
             .fill_width
             .is_some_and(|w| w >= 620.0)
             .then(|| self.render_graph_fill(&cards_data, window, cx));
-        let cards: Vec<AnyElement> = cards_data
-            .into_iter()
-            .map(|card| self.card(card, window, cx))
+
+        let visible_row_ids: HashSet<&str> = cards_data
+            .iter()
+            .flat_map(|c| c.rows.iter().map(|r| r.id.as_str()))
             .collect();
+        let pending_reveal = self.check_pending_reveal(&visible_row_ids, cx);
+
+        let mut items: Vec<(RelItemKey, RelListItem)> = Vec::new();
+        let mut reveal_item_ix = None;
+        for (card_ix, card) in cards_data.iter().enumerate() {
+            let card_key = card
+                .relation
+                .as_ref()
+                .map_or_else(|| "new".into(), |r| r.id.clone());
+            let total_rows = card.rows.len() + card.drafts.len();
+            if total_rows <= FLATTEN_CARD_ROWS {
+                if let Some((ref target_row, _)) = pending_reveal
+                    && card.rows.iter().any(|r| &r.id == target_row)
+                {
+                    reveal_item_ix = Some(items.len());
+                }
+                items.push((
+                    RelItemKey::WholeCard(card_key),
+                    RelListItem::WholeCard(card_ix),
+                ));
+            } else {
+                items.push((
+                    RelItemKey::CardHead(card_key),
+                    RelListItem::CardHead {
+                        card_ix,
+                        has_rows: total_rows > 0,
+                    },
+                ));
+                for (row_ix, row) in card.rows.iter().enumerate() {
+                    if let Some((ref target_row, _)) = pending_reveal
+                        && &row.id == target_row
+                    {
+                        reveal_item_ix = Some(items.len());
+                    }
+                    let is_last = card.drafts.is_empty() && row_ix + 1 == card.rows.len();
+                    items.push((
+                        RelItemKey::StoredRow(row.id.clone()),
+                        RelListItem::StoredRow {
+                            card_ix,
+                            row_ix,
+                            is_last,
+                        },
+                    ));
+                }
+                for (draft_ix, draft) in card.drafts.iter().enumerate() {
+                    let is_last = draft_ix + 1 == card.drafts.len();
+                    items.push((
+                        RelItemKey::DraftRow(draft.key),
+                        RelListItem::DraftRow {
+                            card_ix,
+                            draft_ix,
+                            is_last,
+                        },
+                    ));
+                }
+            }
+        }
+
+        let next_keys: Vec<RelItemKey> = items.iter().map(|(k, _)| k.clone()).collect();
+        if self.list_keys != next_keys || self.list.item_count() != items.len() {
+            let mut top = self.list.logical_scroll_top();
+            if let Some(prev) = self.list_keys.get(top.item_ix)
+                && let Some(ix) = next_keys.iter().position(|k| k == prev)
+            {
+                top.item_ix = ix;
+            }
+            top.item_ix = top.item_ix.min(items.len().saturating_sub(1));
+            self.list.reset(items.len());
+            self.list.scroll_to(top);
+            self.list_keys = next_keys;
+        }
+        if let (Some(ix), Some((row_id, serial))) = (reveal_item_ix, pending_reveal) {
+            self.list.scroll_to(ListOffset {
+                item_ix: ix,
+                offset_in_item: px(0.0),
+            });
+            self.complete_reveal(row_id, serial, cx);
+        }
+
         let picker = self.picker_float(window, cx);
-        let me = cx.weak_entity();
-        // After the rows are laid out: a waiting reveal can find its row.
-        let reveal_probe = canvas(
-            move |_, window, cx| {
-                let me = me.clone();
-                window.defer(cx, move |_, cx| {
-                    me.update(cx, |rail, cx| rail.reveal_drawn(cx)).ok();
-                });
-            },
-            |_, _, _, _| {},
-        )
-        .w_full()
-        .h(px(0.0));
         let filter_bar = div()
             .flex_none()
             .px(px(12.0))
             .pt(px(6.0))
             .pb(px(4.0))
             .child(self.filter_field.clone());
-        let list = div()
+        let cards_rc = Rc::new(cards_data);
+        let items_rc = Rc::new(items);
+        let total_items = items_rc.len();
+        let rail_weak = cx.weak_entity();
+        let list_view = div()
             .id("relations-list")
             .flex_1()
             .min_h_0()
             .w_full()
-            .overflow_y_scroll()
-            .track_scroll(&self.scroll)
-            .px(px(12.0))
-            .pt(px(4.0))
-            .pb(px(16.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
             .text_color(p.ink(1).solid())
-            .children(cards)
-            .child(reveal_probe);
+            .child(
+                list(self.list.clone(), move |ix, window, cx| {
+                    let Some(entity) = rail_weak.upgrade() else {
+                        return div().into_any_element();
+                    };
+                    let pt = if ix == 0 { 4.0 } else { 0.0 };
+                    let el = entity.update(cx, |rail, cx| {
+                        rail.render_list_item(
+                            &cards_rc,
+                            &items_rc[ix].1,
+                            ix + 1 == total_items,
+                            window,
+                            cx,
+                        )
+                    });
+                    div()
+                        .w_full()
+                        .px(px(12.0))
+                        .pt(px(pt))
+                        .child(el)
+                        .into_any_element()
+                })
+                .size_full(),
+            );
         let cards_column = div()
             .h_full()
             .min_h_0()
             .flex()
             .flex_col()
             .child(filter_bar)
-            .child(list);
+            .child(list_view);
 
         let body = if let Some(graph) = graph_fill {
             div()
@@ -190,6 +301,134 @@ impl Render for RelationsRail {
 }
 
 impl RelationsRail {
+    fn render_list_item(
+        &self,
+        cards: &[Card],
+        item: &RelListItem,
+        is_last_overall: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let card_gap = if is_last_overall { 16.0 } else { 10.0 };
+        match item {
+            RelListItem::WholeCard(card_ix) => div()
+                .w_full()
+                .pb(px(card_gap))
+                .child(self.card(cards[*card_ix].clone(), window, cx))
+                .into_any_element(),
+            RelListItem::CardHead { card_ix, has_rows } => {
+                let card = &cards[*card_ix];
+                let key: SharedString = card
+                    .relation
+                    .as_ref()
+                    .map_or("new".into(), |r| r.id.clone().into());
+                let hovered = self.hover_card.as_deref() == Some(key.as_ref());
+                let hover_key = key.clone();
+                let mut body = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0))
+                    .child(self.card_head(card, hovered, window, cx));
+                if let Some(desc) = self.card_description(card, hovered, window, cx) {
+                    body = body.child(desc);
+                }
+                let mut box_el = div()
+                    .id(ElementId::Name(format!("relations-card-{key}-wrap").into()))
+                    .w_full()
+                    .px(px(10.0))
+                    .pt(px(8.0))
+                    .pb(px(if *has_rows { 4.0 } else { 10.0 }))
+                    .rounded_t(px(radius::MD))
+                    .when(!has_rows, |el| el.rounded_b(px(radius::MD)).border_b_1())
+                    .border_t_1()
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(p.hairline())
+                    .text_color(p.ink(1).solid())
+                    .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
+                        if *hovered && dr_ui::scroll_activity::is_scrolling(cx) {
+                            return;
+                        }
+                        let now = hovered.then(|| hover_key.to_string());
+                        if *hovered || rail.hover_card.as_deref() == Some(hover_key.as_ref()) {
+                            rail.hover_card = now;
+                            cx.notify();
+                        }
+                    }))
+                    .child(body);
+                if !has_rows {
+                    box_el = box_el.mb(px(card_gap));
+                }
+                box_el.into_any_element()
+            }
+            RelListItem::StoredRow {
+                card_ix,
+                row_ix,
+                is_last,
+            } => {
+                let card = &cards[*card_ix];
+                let row = &card.rows[*row_ix];
+                let direction = card
+                    .relation
+                    .as_ref()
+                    .map_or(RelationDirection::Directed, |r| r.direction);
+                let inner = self.row(
+                    card,
+                    RowKey::Stored(row.id.clone()),
+                    &row.left,
+                    &row.right,
+                    direction,
+                    window,
+                    cx,
+                );
+                div()
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(2.0))
+                    .when(*is_last, |el| {
+                        el.pb(px(10.0))
+                            .rounded_b(px(radius::MD))
+                            .border_b_1()
+                            .mb(px(card_gap))
+                    })
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(p.hairline())
+                    .child(inner)
+                    .into_any_element()
+            }
+            RelListItem::DraftRow {
+                card_ix,
+                draft_ix,
+                is_last,
+            } => {
+                let card = &cards[*card_ix];
+                let draft = &card.drafts[*draft_ix];
+                let direction = card
+                    .relation
+                    .as_ref()
+                    .map_or(RelationDirection::Directed, |r| r.direction);
+                let inner = self.draft_row(card, draft, direction, window, cx);
+                div()
+                    .w_full()
+                    .px(px(10.0))
+                    .py(px(2.0))
+                    .when(*is_last, |el| {
+                        el.pb(px(10.0))
+                            .rounded_b(px(radius::MD))
+                            .border_b_1()
+                            .mb(px(card_gap))
+                    })
+                    .border_l_1()
+                    .border_r_1()
+                    .border_color(p.hairline())
+                    .child(inner)
+                    .into_any_element()
+            }
+        }
+    }
+
     fn card(&self, card: Card, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
@@ -595,6 +834,9 @@ impl RelationsRail {
             .when_some(flash, |d, t| d.bg(p.accent.alpha(flash_alpha(t))))
             .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
                 if *hovered {
+                    if dr_ui::scroll_activity::is_scrolling(cx) {
+                        return;
+                    }
                     rail.set_hover(Some(hover_key.clone()), cx);
                 } else if rail.hover.as_ref() == Some(&hover_key) {
                     rail.set_hover(None, cx);
@@ -655,21 +897,6 @@ impl RelationsRail {
                     .on_click(cx.listener(move |rail, _, _, cx| {
                         rail.delete_row(&delete_key, cx);
                     })),
-            );
-        }
-        if let RowKey::Stored(row_id) = &key {
-            let (bounds, row_id) = (self.row_bounds.clone(), row_id.clone());
-            row = row.child(
-                canvas(
-                    move |b, _, _| {
-                        bounds.borrow_mut().insert(row_id.clone(), b);
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
             );
         }
         row.into_any_element()

@@ -29,6 +29,7 @@ pub mod glass;
 pub mod input;
 pub mod linked;
 pub mod sand;
+pub mod scroll_activity;
 pub mod style;
 pub mod text;
 pub mod theme;

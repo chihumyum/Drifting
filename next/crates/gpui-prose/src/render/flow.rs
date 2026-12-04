@@ -33,7 +33,7 @@ use gpui::{
 use crate::layout::HeightIndex;
 
 /// Pixels laid out above and below the part of the editor the page shows.
-pub const FLOW_OVERDRAW: f32 = 1200.;
+pub const FLOW_OVERDRAW: f32 = 260.;
 
 /// The page a flow editor is part of ([`crate::ProseEditor::set_page_scroll`]).
 #[derive(Clone)]

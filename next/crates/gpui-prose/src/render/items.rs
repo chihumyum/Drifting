@@ -346,6 +346,7 @@ impl ProseEditor {
             selection_color: self.style.selection,
             text_color: self.style.text,
             frame: self.frame.clone(),
+            layouts: self.layouts.clone(),
             heights: self.heights.clone(),
             block,
             block_style: self.paint.block_style.clone(),

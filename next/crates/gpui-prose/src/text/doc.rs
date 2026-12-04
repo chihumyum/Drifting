@@ -102,6 +102,12 @@ impl ProseDoc {
         ProseDoc::open_with(Box::new(LoroSource::with_undo(doc, undo)), undo)
     }
 
+    /// Monotonic edit revision of the paragraph mirror (bumped on every text
+    /// or block change).
+    pub fn rev(&self) -> u64 {
+        self.rev
+    }
+
     pub fn source(&self) -> &dyn ProseSource {
         self.source.as_ref()
     }
