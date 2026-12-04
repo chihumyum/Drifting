@@ -2292,6 +2292,7 @@ impl Render for Workspace {
                 }
             }))
             .children(Self::backdrop(window, cx))
+            .child(dr_ui::scroll_activity::tracker())
             .child(row)
             .children(left)
             .children(right)

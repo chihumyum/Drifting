@@ -51,9 +51,9 @@ use dr_workspace::dto::{CommentInfo, LinkedTextIn, Target as WsTarget};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Pixels, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Task, Window,
-    canvas, div, point, prelude::FluentBuilder, px,
+    Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment, ListOffset,
+    ListState, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    Subscription, Task, Window, canvas, div, list, point, prelude::FluentBuilder, px,
 };
 
 use crate::agent_bridge::{self, CommentAgentRequest, CompanionFocusRequest, ConversationPinwheel};
@@ -83,6 +83,49 @@ fn fill_columns(width: Option<f32>) -> usize {
         .clamp(1, 6)
 }
 
+/// Stable logical identity of one virtualized Review list row, used to keep
+/// scroll anchoring when items insert/remove above the viewport.
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum ReviewRowKey {
+    FloatingComposer,
+    Empty,
+    GroupHeader(String),
+    Item(String),
+    TaskFold(String),
+    TileRow(Vec<String>),
+}
+
+/// Lightweight data descriptor for one virtualized Review row. Elements are
+/// constructed on demand inside `gpui::list` only for visible items.
+#[derive(Clone)]
+enum ReviewRow {
+    FloatingComposer,
+    Empty,
+    GroupHeader {
+        group_key: String,
+        mark: Option<sand::Kind>,
+        mark_color: Option<Rgb>,
+        title: SharedString,
+        jump_target: Option<crate::v3::Target>,
+        count: usize,
+        collapsed: bool,
+    },
+    Item {
+        item: Box<CommentInfo>,
+        is_resolved: bool,
+        indented: bool,
+    },
+    TaskFold {
+        group_key: String,
+        count: usize,
+        open: bool,
+    },
+    TileRow {
+        columns: usize,
+        groups: Vec<Vec<ReviewRow>>,
+    },
+}
+
 /// The Review tab of one pane.
 pub struct ReviewView {
     id: SharedString,
@@ -105,7 +148,8 @@ pub struct ReviewView {
     collapsed_groups: HashSet<String>,
     reveal: Option<Reveal>,
     reveal_serial: u64,
-    scroll: ScrollHandle,
+    list: ListState,
+    list_keys: Vec<ReviewRowKey>,
     focus: FocusHandle,
     selected_id: Option<String>,
     auto_scroll_id: Option<String>,
@@ -224,7 +268,8 @@ impl ReviewView {
             collapsed_groups: HashSet::new(),
             reveal: None,
             reveal_serial: 0,
-            scroll: ScrollHandle::new(),
+            list: ListState::new(0, ListAlignment::Top, px(200.0)),
+            list_keys: Vec::new(),
             focus: cx.focus_handle(),
             selected_id: None,
             auto_scroll_id: None,
@@ -2295,6 +2340,264 @@ impl ReviewView {
             )
             .into_any_element()
     }
+    fn render_review_row(
+        &self,
+        row: &ReviewRow,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
+        match row {
+            ReviewRow::FloatingComposer => {
+                let Some((field, _)) = &self.floating_composer else {
+                    return div().into_any_element();
+                };
+                let f_save = field.clone();
+                let e_save = entity.clone();
+                let e_cancel = entity.clone();
+                let is_empty = field.read(cx).text().trim().is_empty();
+                div()
+                    .flex_none()
+                    .p(px(10.0))
+                    .rounded(px(radius::MD))
+                    .bg(p.page.solid())
+                    .border_1()
+                    .border_color(p.hairline())
+                    .flex()
+                    .flex_col()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .font_role(Role::Index)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.muted().solid())
+                            .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
+                    )
+                    .child(field.clone())
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_end()
+                            .gap(px(6.0))
+                            .child(
+                                Button::new(
+                                    ElementId::Name(format!("{}-float-cancel", self.id).into()),
+                                    self.i18n.t(keys::common::CANCEL).to_owned(),
+                                )
+                                .text()
+                                .small()
+                                .on_click(move |_, _, cx| {
+                                    e_cancel.update(cx, |this, cx| {
+                                        this.floating_composer = None;
+                                        cx.notify();
+                                    });
+                                }),
+                            )
+                            .child(
+                                Button::new(
+                                    ElementId::Name(format!("{}-float-save", self.id).into()),
+                                    self.i18n.t(keys::common::SAVE).to_owned(),
+                                )
+                                .primary()
+                                .small()
+                                .disabled(is_empty)
+                                .on_click(move |_, _, cx| {
+                                    let text = f_save.read(cx).text();
+                                    e_save.update(cx, |this, cx| {
+                                        this.submit_floating_comment(text, cx);
+                                    });
+                                }),
+                            ),
+                    )
+                    .into_any_element()
+            }
+            ReviewRow::Empty => EmptyState::new(
+                ElementId::Name(format!("{}-empty", self.id).into()),
+                self.i18n.t(keys::review_panel::EMPTY).to_owned(),
+            )
+            .into_any_element(),
+            ReviewRow::GroupHeader {
+                group_key,
+                mark,
+                mark_color,
+                title,
+                jump_target,
+                count,
+                collapsed,
+            } => {
+                let fold_entity = entity.clone();
+                let fold_gk = group_key.clone();
+                let jump_entity = entity.clone();
+                let header_row = div()
+                    .flex_none()
+                    .pt(px(4.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.0))
+                    .child(
+                        div()
+                            .id(ElementId::Name(
+                                format!("{}-gfold-{group_key}", self.id).into(),
+                            ))
+                            .size(px(16.0))
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .child(sand::icon(
+                                if *collapsed {
+                                    Icon::ChevronRight
+                                } else {
+                                    Icon::ChevronDown
+                                },
+                                11.0,
+                                p.ink(3).solid(),
+                            ))
+                            .on_click(move |_, _, cx| {
+                                fold_entity.update(cx, |this, cx| {
+                                    this.toggle_group_collapse(&fold_gk, cx)
+                                });
+                            }),
+                    );
+                let mut title_box = div()
+                    .id(ElementId::Name(
+                        format!("{}-gjump-{group_key}", self.id).into(),
+                    ))
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .when_some(*mark, |el, kind| {
+                        let km = KindMark::new(
+                            ElementId::Name(format!("{}-gmark-{group_key}", self.id).into()),
+                            kind,
+                        );
+                        el.child(match *mark_color {
+                            Some(c) => km.color(c),
+                            None => km,
+                        })
+                    })
+                    .child(
+                        div()
+                            .min_w_0()
+                            .truncate()
+                            .font_role(Role::Structure)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(2).solid())
+                            .child(title.clone()),
+                    );
+                if let Some(target) = jump_target.clone() {
+                    title_box = title_box
+                        .cursor_pointer()
+                        .hover(move |st| st.text_color(p.ink(1).solid()))
+                        .on_click(move |_, window, cx| {
+                            jump_entity.update(cx, |this, cx| {
+                                this.jump_to_group(target.clone(), window, cx)
+                            });
+                        });
+                }
+                header_row
+                    .child(title_box)
+                    .child(
+                        div()
+                            .flex_none()
+                            .px(px(5.0))
+                            .rounded(px(8.0))
+                            .bg(p.ink(1).alpha(0.06))
+                            .font_role(Role::Index)
+                            .type_px(10.0, 14.0)
+                            .text_color(p.muted().solid())
+                            .child(count.to_string()),
+                    )
+                    .into_any_element()
+            }
+            ReviewRow::Item {
+                item,
+                is_resolved,
+                indented,
+            } => {
+                let el = if item.origin == "task" {
+                    self.task_row(item, *is_resolved, window, cx)
+                } else {
+                    self.card(item, *is_resolved, window, cx)
+                };
+                div()
+                    .flex_none()
+                    .when(*indented, |d| d.pl(px(6.0)))
+                    .child(el)
+                    .into_any_element()
+            }
+            ReviewRow::TaskFold {
+                group_key,
+                count,
+                open,
+            } => {
+                let toggle = entity.clone();
+                let gk = group_key.clone();
+                let fold_label: SharedString = self
+                    .i18n
+                    .fmt(keys::v3_review::CHECKLIST_FOLD, &[("count", count)])
+                    .into();
+                div()
+                    .id(ElementId::Name(
+                        format!("{}-tasks-{group_key}", self.id).into(),
+                    ))
+                    .role(gpui::Role::Button)
+                    .aria_label(fold_label.clone())
+                    .aria_expanded(*open)
+                    .flex_none()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(6.0))
+                    .py(px(2.0))
+                    .cursor_pointer()
+                    .child(sand::icon(
+                        if *open {
+                            Icon::ChevronDown
+                        } else {
+                            Icon::ChevronRight
+                        },
+                        11.0,
+                        p.ink(3).solid(),
+                    ))
+                    .child(
+                        div()
+                            .font_role(Role::Index)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(3).solid())
+                            .child(fold_label),
+                    )
+                    .on_click(move |_, _, cx| {
+                        toggle.update(cx, |this, cx| this.toggle_task_fold(&gk, cx));
+                    })
+                    .into_any_element()
+            }
+            ReviewRow::TileRow { columns, groups } => {
+                let remaining = columns.saturating_sub(groups.len());
+                div()
+                    .flex()
+                    .items_start()
+                    .gap_3()
+                    .children(groups.iter().map(|group_rows| {
+                        div().flex_1().min_w_0().flex().flex_col().gap_2().children(
+                            group_rows
+                                .iter()
+                                .map(|r| self.render_review_row(r, window, cx)),
+                        )
+                    }))
+                    .children((0..remaining).map(|_| div().flex_1()))
+                    .into_any_element()
+            }
+        }
+    }
 }
 
 impl Render for ReviewView {
@@ -2540,74 +2843,14 @@ impl Render for ReviewView {
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
         };
 
-        let mut rows: Vec<AnyElement> = Vec::new();
+        let mut row_specs: Vec<(ReviewRowKey, ReviewRow)> = Vec::new();
         let mut visible_ids: Vec<String> = Vec::new();
         let mut reveal_index = None;
         let auto_scroll = self.auto_scroll_id.take();
         let mut auto_scroll_index = None;
 
-        if let Some((field, _)) = &self.floating_composer {
-            let f_save = field.clone();
-            let e_save = entity.clone();
-            let e_cancel = entity.clone();
-            let is_empty = field.read(cx).text().trim().is_empty();
-            rows.push(
-                div()
-                    .flex_none()
-                    .p(px(10.0))
-                    .rounded(px(radius::MD))
-                    .bg(p.page.solid())
-                    .border_1()
-                    .border_color(p.hairline())
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .font_role(Role::Index)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.muted().solid())
-                            .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
-                    )
-                    .child(field.clone())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_end()
-                            .gap(px(6.0))
-                            .child(
-                                Button::new(
-                                    ElementId::Name(format!("{}-float-cancel", self.id).into()),
-                                    self.i18n.t(keys::common::CANCEL).to_owned(),
-                                )
-                                .text()
-                                .small()
-                                .on_click(move |_, _, cx| {
-                                    e_cancel.update(cx, |this, cx| {
-                                        this.floating_composer = None;
-                                        cx.notify();
-                                    });
-                                }),
-                            )
-                            .child(
-                                Button::new(
-                                    ElementId::Name(format!("{}-float-save", self.id).into()),
-                                    self.i18n.t(keys::common::SAVE).to_owned(),
-                                )
-                                .primary()
-                                .small()
-                                .disabled(is_empty)
-                                .on_click(move |_, _, cx| {
-                                    let text = f_save.read(cx).text();
-                                    e_save.update(cx, |this, cx| {
-                                        this.submit_floating_comment(text, cx);
-                                    });
-                                }),
-                            ),
-                    )
-                    .into_any_element(),
-            );
+        if self.floating_composer.is_some() {
+            row_specs.push((ReviewRowKey::FloatingComposer, ReviewRow::FloatingComposer));
         }
         if self.v3.is_some()
             && let Some((editing, _, _)) = &self.editing
@@ -2618,26 +2861,23 @@ impl Render for ReviewView {
             && let Some(card) = self.items.iter().find(|item| &item.id == editing).cloned()
         {
             visible_ids.push(card.id.clone());
-            rows.push(
-                div()
-                    .flex_none()
-                    .child(self.card(&card, false, window, cx))
-                    .into_any_element(),
-            );
+            row_specs.push((
+                ReviewRowKey::Item(card.id.clone()),
+                ReviewRow::Item {
+                    item: Box::new(card),
+                    is_resolved: false,
+                    indented: false,
+                },
+            ));
         }
-        if self.loaded && rows.is_empty() && visible_groups.is_empty() {
-            rows.push(
-                EmptyState::new(
-                    ElementId::Name(format!("{}-empty", self.id).into()),
-                    self.i18n.t(keys::review_panel::EMPTY).to_owned(),
-                )
-                .into_any_element(),
-            );
+        if self.loaded && row_specs.is_empty() && visible_groups.is_empty() {
+            row_specs.push((ReviewRowKey::Empty, ReviewRow::Empty));
         }
 
         let fold_tasks = self.origin_filter != OriginFilter::Task;
-        let mut tiles = Vec::new();
+        let mut tiles: Vec<(String, Vec<ReviewRow>)> = Vec::new();
         let mut reveal_tile = None;
+        let mut auto_scroll_tile = None;
         if self.group_mode == GroupMode::Flat {
             let mut flat_items: Vec<&CommentInfo> =
                 visible_groups.iter().flat_map(|g| g.items.iter()).collect();
@@ -2652,119 +2892,50 @@ impl Render for ReviewView {
                     .as_ref()
                     .is_some_and(|request| request.ready && request.id == item.id)
                 {
-                    reveal_index = Some(rows.len());
+                    reveal_index = Some(row_specs.len());
                 }
                 if auto_scroll.as_deref() == Some(item.id.as_str()) {
-                    auto_scroll_index = Some(rows.len());
+                    auto_scroll_index = Some(row_specs.len());
                 }
                 visible_ids.push(item.id.clone());
                 let is_resolved = item.status == "resolved";
-                let el = if item.origin == "task" {
-                    self.task_row(item, is_resolved, window, cx)
-                } else {
-                    self.card(item, is_resolved, window, cx)
-                };
-                rows.push(div().flex_none().child(el).into_any_element());
+                row_specs.push((
+                    ReviewRowKey::Item(item.id.clone()),
+                    ReviewRow::Item {
+                        item: Box::new(item.clone()),
+                        is_resolved,
+                        indented: false,
+                    },
+                ));
             }
         } else {
             for group in &visible_groups {
-                let start = rows.len();
+                let start = row_specs.len();
                 let group_key = group.key();
                 let group_collapsed = self.collapsed_groups.contains(&group_key);
                 if !(self.current_only && visible_groups.len() == 1) {
                     let (mark, title, jump_target) = self.group_header(group);
                     let mark_color = self.group_color(group);
-                    let count = group.items.len();
-                    let fold_entity = entity.clone();
-                    let fold_gk = group_key.clone();
-                    let jump_entity = entity.clone();
-                    let mut header_row = div()
-                        .flex_none()
-                        .pt(px(4.0))
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(5.0))
-                        .child(
-                            div()
-                                .id(ElementId::Name(
-                                    format!("{}-gfold-{group_key}", self.id).into(),
-                                ))
-                                .size(px(16.0))
-                                .flex_none()
-                                .flex()
-                                .items_center()
-                                .justify_center()
-                                .cursor_pointer()
-                                .child(sand::icon(
-                                    if group_collapsed {
-                                        Icon::ChevronRight
-                                    } else {
-                                        Icon::ChevronDown
-                                    },
-                                    11.0,
-                                    p.ink(3).solid(),
-                                ))
-                                .on_click(move |_, _, cx| {
-                                    fold_entity.update(cx, |this, cx| {
-                                        this.toggle_group_collapse(&fold_gk, cx)
-                                    });
-                                }),
-                        );
-                    let mut title_box = div()
-                        .id(ElementId::Name(
-                            format!("{}-gjump-{group_key}", self.id).into(),
-                        ))
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .when_some(mark, |el, kind| {
-                            let km = KindMark::new(
-                                ElementId::Name(format!("{}-gmark-{group_key}", self.id).into()),
-                                kind,
-                            );
-                            el.child(match mark_color {
-                                Some(c) => km.color(c),
-                                None => km,
-                            })
-                        })
-                        .child(
-                            div()
-                                .min_w_0()
-                                .truncate()
-                                .font_role(Role::Structure)
-                                .type_px(s.secondary, s.line_body)
-                                .text_color(p.ink(2).solid())
-                                .child(title),
-                        );
-                    if let Some(target) = jump_target {
-                        title_box = title_box
-                            .cursor_pointer()
-                            .hover(move |st| st.text_color(p.ink(1).solid()))
-                            .on_click(move |_, window, cx| {
-                                jump_entity.update(cx, |this, cx| {
-                                    this.jump_to_group(target.clone(), window, cx)
-                                });
-                            });
-                    }
-                    header_row = header_row.child(title_box).child(
-                        div()
-                            .flex_none()
-                            .px(px(5.0))
-                            .rounded(px(8.0))
-                            .bg(p.ink(1).alpha(0.06))
-                            .font_role(Role::Index)
-                            .type_px(10.0, 14.0)
-                            .text_color(p.muted().solid())
-                            .child(count.to_string()),
-                    );
-                    rows.push(header_row.into_any_element());
+                    row_specs.push((
+                        ReviewRowKey::GroupHeader(group_key.clone()),
+                        ReviewRow::GroupHeader {
+                            group_key: group_key.clone(),
+                            mark,
+                            mark_color,
+                            title,
+                            jump_target,
+                            count: group.items.len(),
+                            collapsed: group_collapsed,
+                        },
+                    ));
                 }
 
                 if group_collapsed {
+                    if self.columns > 1 {
+                        let group_rows: Vec<ReviewRow> =
+                            row_specs.drain(start..).map(|(_, r)| r).collect();
+                        tiles.push((group_key, group_rows));
+                    }
                     continue;
                 }
 
@@ -2784,65 +2955,33 @@ impl Render for ReviewView {
                         .as_ref()
                         .is_some_and(|request| request.ready && request.id == item.id)
                     {
-                        reveal_index = Some(rows.len());
+                        reveal_index = Some(row_specs.len());
                     }
                     if auto_scroll.as_deref() == Some(item.id.as_str()) {
-                        auto_scroll_index = Some(rows.len());
+                        auto_scroll_index = Some(row_specs.len());
                     }
                     visible_ids.push(item.id.clone());
                     let is_resolved = item.status == "resolved";
-                    let el = if item.origin == "task" {
-                        self.task_row(item, is_resolved, window, cx)
-                    } else {
-                        self.card(item, is_resolved, window, cx)
-                    };
-                    rows.push(div().flex_none().child(el).into_any_element());
+                    row_specs.push((
+                        ReviewRowKey::Item(item.id.clone()),
+                        ReviewRow::Item {
+                            item: Box::new(item.clone()),
+                            is_resolved,
+                            indented: false,
+                        },
+                    ));
                 }
 
                 if !tasks.is_empty() {
                     let open = self.expanded_tasks.contains(&group_key);
-                    let toggle = entity.clone();
-                    let gk = group_key.clone();
-                    let fold_label: SharedString = self
-                        .i18n
-                        .fmt(keys::v3_review::CHECKLIST_FOLD, &[("count", &tasks.len())])
-                        .into();
-                    rows.push(
-                        div()
-                            .id(ElementId::Name(
-                                format!("{}-tasks-{group_key}", self.id).into(),
-                            ))
-                            .role(gpui::Role::Button)
-                            .aria_label(fold_label.clone())
-                            .aria_expanded(open)
-                            .flex_none()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(6.0))
-                            .py(px(2.0))
-                            .cursor_pointer()
-                            .child(sand::icon(
-                                if open {
-                                    Icon::ChevronDown
-                                } else {
-                                    Icon::ChevronRight
-                                },
-                                11.0,
-                                p.ink(3).solid(),
-                            ))
-                            .child(
-                                div()
-                                    .font_role(Role::Index)
-                                    .type_px(s.caption, s.line_caption)
-                                    .text_color(p.ink(3).solid())
-                                    .child(fold_label),
-                            )
-                            .on_click(move |_, _, cx| {
-                                toggle.update(cx, |this, cx| this.toggle_task_fold(&gk, cx));
-                            })
-                            .into_any_element(),
-                    );
+                    row_specs.push((
+                        ReviewRowKey::TaskFold(group_key.clone()),
+                        ReviewRow::TaskFold {
+                            group_key: group_key.clone(),
+                            count: tasks.len(),
+                            open,
+                        },
+                    ));
                     if open {
                         for item in tasks {
                             if self
@@ -2850,20 +2989,21 @@ impl Render for ReviewView {
                                 .as_ref()
                                 .is_some_and(|request| request.ready && request.id == item.id)
                             {
-                                reveal_index = Some(rows.len());
+                                reveal_index = Some(row_specs.len());
                             }
                             if auto_scroll.as_deref() == Some(item.id.as_str()) {
-                                auto_scroll_index = Some(rows.len());
+                                auto_scroll_index = Some(row_specs.len());
                             }
                             visible_ids.push(item.id.clone());
                             let is_resolved = item.status == "resolved";
-                            rows.push(
-                                div()
-                                    .flex_none()
-                                    .pl(px(6.0))
-                                    .child(self.task_row(item, is_resolved, window, cx))
-                                    .into_any_element(),
-                            );
+                            row_specs.push((
+                                ReviewRowKey::Item(item.id.clone()),
+                                ReviewRow::Item {
+                                    item: Box::new(item.clone()),
+                                    is_resolved,
+                                    indented: true,
+                                },
+                            ));
                         }
                     }
                 }
@@ -2871,40 +3011,55 @@ impl Render for ReviewView {
                     if reveal_index.take().is_some() {
                         reveal_tile = Some(start + tiles.len() / self.columns);
                     }
-                    let group_rows = rows.split_off(start);
-                    tiles.push(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap_2()
-                            .children(group_rows),
-                    );
+                    if auto_scroll_index.take().is_some() {
+                        auto_scroll_tile = Some(start + tiles.len() / self.columns);
+                    }
+                    let group_rows: Vec<ReviewRow> =
+                        row_specs.drain(start..).map(|(_, r)| r).collect();
+                    tiles.push((group_key, group_rows));
                 }
             }
         }
         if self.columns > 1 {
             let mut tiles = tiles.into_iter();
             loop {
-                let columns: Vec<_> = tiles.by_ref().take(self.columns).collect();
-                if columns.is_empty() {
+                let chunk: Vec<(String, Vec<ReviewRow>)> =
+                    tiles.by_ref().take(self.columns).collect();
+                if chunk.is_empty() {
                     break;
                 }
-                let remaining = self.columns - columns.len();
-                rows.push(
-                    div()
-                        .flex()
-                        .items_start()
-                        .gap_3()
-                        .children(columns)
-                        .children((0..remaining).map(|_| div().flex_1()))
-                        .into_any_element(),
-                );
+                let (tile_keys, groups): (Vec<String>, Vec<Vec<ReviewRow>>) =
+                    chunk.into_iter().unzip();
+                row_specs.push((
+                    ReviewRowKey::TileRow(tile_keys),
+                    ReviewRow::TileRow {
+                        columns: self.columns,
+                        groups,
+                    },
+                ));
             }
         }
-        if let Some(index) = reveal_index.or(reveal_tile).or(auto_scroll_index) {
-            self.scroll.scroll_to_item(index);
+
+        let next_keys: Vec<ReviewRowKey> = row_specs.iter().map(|(k, _)| k.clone()).collect();
+        if self.list_keys != next_keys || self.list.item_count() != row_specs.len() {
+            let mut top = self.list.logical_scroll_top();
+            if let Some(prev_key) = self.list_keys.get(top.item_ix)
+                && let Some(ix) = next_keys.iter().position(|k| k == prev_key)
+            {
+                top.item_ix = ix;
+            }
+            top.item_ix = top.item_ix.min(row_specs.len().saturating_sub(1));
+            self.list.reset(row_specs.len());
+            self.list.scroll_to(top);
+            self.list_keys = next_keys;
+        }
+        if let Some(index) = reveal_index.or(reveal_tile) {
+            self.list.scroll_to(ListOffset {
+                item_ix: index,
+                offset_in_item: px(0.0),
+            });
+        } else if let Some(index) = auto_scroll_index.or(auto_scroll_tile) {
+            self.list.scroll_to_reveal_item(index);
         }
 
         let retarget_dialog = self.retarget_for.clone().and_then(|cid| {
@@ -3164,20 +3319,36 @@ impl Render for ReviewView {
                 .size_full(),
             )
             .child(toolbar)
-            .child(
+            .child({
+                let row_specs = Rc::new(row_specs);
+                let total_rows = row_specs.len();
+                let list_view = cx.weak_entity();
                 div()
                     .id(ElementId::Name(format!("{}-list", self.id).into()))
                     .flex_1()
                     .min_h_0()
-                    .flex()
-                    .flex_col()
-                    .gap(px(10.0))
-                    .px(px(12.0))
-                    .pb(px(16.0))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.scroll)
-                    .children(rows),
-            )
+                    .size_full()
+                    .child(
+                        list(self.list.clone(), move |ix, window, cx| {
+                            let pb = if ix + 1 == total_rows { 16.0 } else { 10.0 };
+                            let el = list_view
+                                .upgrade()
+                                .map(|entity| {
+                                    entity.update(cx, |this, cx| {
+                                        this.render_review_row(&row_specs[ix].1, window, cx)
+                                    })
+                                })
+                                .unwrap_or_else(|| div().into_any_element());
+                            div()
+                                .w_full()
+                                .px(px(12.0))
+                                .pb(px(pb))
+                                .child(el)
+                                .into_any_element()
+                        })
+                        .size_full(),
+                    )
+            })
             .children(retarget_dialog)
             .children(snapshot_dialog)
     }
@@ -3929,13 +4100,13 @@ mod reveal_tests {
         for id in [&floating, &resolved] {
             view.update(cx, |view, cx| {
                 view.status_filter = StatusFilter::Open;
-                view.scroll.scroll_to_item(0);
+                view.list.scroll_to(ListOffset::default());
                 cx.notify();
             });
             draw(cx);
             let selector = Box::leak(format!("long-comment-{id}").into_boxed_str());
-            let viewport = view.read_with(cx, |view, _| view.scroll.bounds());
-            assert!(view.read_with(cx, |view, _| view.scroll.max_offset().y) > px(1000.0));
+            let viewport = view.read_with(cx, |view, _| view.list.viewport_bounds());
+            assert!(view.read_with(cx, |view, _| view.list.item_count()) > 20);
             assert!(
                 cx.debug_bounds(selector)
                     .is_none_or(|bounds| bounds.intersect(&viewport).is_empty()),
@@ -3952,20 +4123,20 @@ mod reveal_tests {
             painted(cx, &view);
             assert_eq!(ack.try_recv().unwrap(), Some(true));
             let bounds = cx.debug_bounds(selector).expect("target card painted");
-            let viewport = view.read_with(cx, |view, _| view.scroll.bounds());
+            let viewport = view.read_with(cx, |view, _| view.list.viewport_bounds());
             assert!(bounds.top() >= viewport.top() - px(1.0));
             assert!(bounds.bottom() <= viewport.bottom() + px(1.0));
-            assert!(view.read_with(cx, |view, _| view.scroll.offset().y) < -px(100.0));
+            assert!(view.read_with(cx, |view, _| view.list.logical_scroll_top().item_ix) > 0);
         }
         // A retained Review view is hidden while the caller drops its ACK.
         // Cancellation before load must not relax filters.
         view.update(cx, |view, cx| {
             view.status_filter = StatusFilter::Open;
-            view.scroll.scroll_to_item(0);
+            view.list.scroll_to(ListOffset::default());
             cx.notify();
         });
         draw(cx);
-        let before = view.read_with(cx, |view, _| view.scroll.offset());
+        let before = view.read_with(cx, |view, _| view.list.logical_scroll_top());
         frame.update(cx, |frame, cx| {
             frame.1 = false;
             cx.notify();
@@ -4000,7 +4171,10 @@ mod reveal_tests {
         });
         draw(cx);
         assert!(view.read_with(cx, |view, _| view.reveal.is_none()));
-        assert_eq!(view.read_with(cx, |view, _| view.scroll.offset()), before);
+        assert_eq!(
+            view.read_with(cx, |view, _| view.list.logical_scroll_top()),
+            before
+        );
 
         // Dropping an older receiver cannot clear a replacement request.
         let mut fresh = cx.update(|_, cx| {

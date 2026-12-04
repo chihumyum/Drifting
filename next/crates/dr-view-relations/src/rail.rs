@@ -29,7 +29,6 @@
 //! - [`dr_shell::actions::RevealRelationRow`]: once drawn, the row scrolls
 //!   into view and flashes ([`dr_shell::relations::pending_reveal`]).
 
-use std::cell::RefCell;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Instant;
@@ -52,12 +51,21 @@ use dr_workspace::dto::LinkedTextIn;
 use dr_workspace::events::is_text_index;
 use dr_workspace::{Actor, Workspace as Library, WritePreconditions, WsEvent};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, Pixels, ScrollHandle,
-    SharedString, Subscription, Task, WeakEntity, Window,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, ListAlignment,
+    ListOffset, ListState, Pixels, SharedString, Subscription, Task, WeakEntity, Window, px,
 };
 use serde_json::json;
 
 mod guarded;
+
+/// Logical identity of one virtualized item in the Relations rail list.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RelItemKey {
+    WholeCard(String),
+    CardHead(String),
+    StoredRow(String),
+    DraftRow(u64),
+}
 
 /// Which row: one in the book, or a draft only the rail has.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -160,9 +168,8 @@ pub struct RelationsRail {
     pub(crate) hover: Option<RowKey>,
     /// The row last revealed, and when its flash began.
     pub(crate) flash: Option<(String, Instant)>,
-    pub(crate) scroll: ScrollHandle,
-    /// Each drawn row's bounds, for a reveal to scroll to.
-    pub(crate) row_bounds: Rc<RefCell<HashMap<String, Bounds<Pixels>>>>,
+    pub(crate) list: ListState,
+    pub(crate) list_keys: Vec<RelItemKey>,
     /// A write that has not come back.
     pub(crate) writing: usize,
     pub(crate) open: OpenEntry,
@@ -340,8 +347,8 @@ impl RelationsRail {
             hover_card: None,
             hover: None,
             flash: None,
-            scroll: ScrollHandle::new(),
-            row_bounds: Rc::default(),
+            list: ListState::new(0, ListAlignment::Top, px(200.0)),
+            list_keys: Vec::new(),
             writing: 0,
             open,
             focus: cx.focus_handle(),
@@ -994,8 +1001,7 @@ impl RelationsRail {
             duplicate: None,
         });
         self.start_rename(None, window, cx);
-        self.scroll
-            .set_offset(gpui::point(gpui::px(0.0), gpui::px(0.0)));
+        self.list.scroll_to(ListOffset::default());
     }
 
     /// Starts editing a card's name (`None`: the new card's).
@@ -1774,43 +1780,40 @@ impl RelationsRail {
 
     /// Reveals the waiting row once it is drawn: scrolls it into view and
     /// flashes it. Called after a frame recorded the rows' bounds.
-    pub(crate) fn reveal_drawn(&mut self, cx: &mut Context<Self>) {
-        let Some(reveal) = shell_rel::pending_reveal(&self.book.id, cx) else {
-            return;
-        };
+    /// Checks a pending reveal request (`dr_shell::relations::pending_reveal`)
+    /// before building the virtualized list. If the row is hidden by active
+    /// filters, clears them; otherwise returns `(row_id, serial)` so the list
+    /// scrolls directly to the row's index and starts its flash.
+    pub(crate) fn check_pending_reveal(
+        &mut self,
+        visible_row_ids: &HashSet<&str>,
+        cx: &mut Context<Self>,
+    ) -> Option<(String, u64)> {
+        let reveal = shell_rel::pending_reveal(&self.book.id, cx)?;
         if !self.loaded || self.writing > 0 {
-            return;
+            return None;
         }
-        let Some(row) = self.row_bounds.borrow().get(&reveal.row).copied() else {
-            let known = self
-                .relations
-                .iter()
-                .any(|r| r.rows.iter().any(|row| row.id == reveal.row));
-            if !known {
-                // Not in the book as read: wait for the next read, which
-                // the write that made it is about to trigger.
-                return;
+        if visible_row_ids.contains(reveal.row.as_str()) {
+            return Some((reveal.row, reveal.serial));
+        }
+        let known = self
+            .relations
+            .iter()
+            .any(|r| r.rows.iter().any(|row| row.id == reveal.row));
+        if known && (self.current || !self.filter_query.is_empty()) {
+            self.current = false;
+            if !self.filter_query.is_empty() {
+                self.filter_query.clear();
+                self.filter_field.update(cx, |f, cx| f.set_text("", cx));
             }
-            if self.current || !self.filter_query.is_empty() {
-                // A row 「当前」 or search filter leaves out: show them all.
-                self.current = false;
-                if !self.filter_query.is_empty() {
-                    self.filter_query.clear();
-                    self.filter_field.update(cx, |f, cx| f.set_text("", cx));
-                }
-                cx.notify();
-            }
-            return;
-        };
-        let list = self.scroll.bounds();
-        let offset = self.scroll.offset();
-        let max = self.scroll.max_offset();
-        let want = offset.y - (row.top() - list.top() - gpui::px(80.0));
-        let y = want.max(-max.y).min(gpui::px(0.0));
-        self.scroll.set_offset(gpui::point(offset.x, y));
-        self.flash = Some((reveal.row.clone(), Instant::now()));
-        shell_rel::take_reveal(reveal.serial, cx);
-        cx.notify();
+            cx.notify();
+        }
+        None
+    }
+
+    pub(crate) fn complete_reveal(&mut self, row_id: String, serial: u64, cx: &mut Context<Self>) {
+        self.flash = Some((row_id, Instant::now()));
+        shell_rel::take_reveal(serial, cx);
     }
 
     /// The row flashing now and how far through (0 to 1).

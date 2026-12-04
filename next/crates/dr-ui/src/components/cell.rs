@@ -219,6 +219,11 @@ impl RenderOnce for SandCell {
             r.set_pressed(false);
         });
         let spec = Spec::new(ring_tone(self.color, p.glass_clear), radius::SM).rim(RING_RIM);
+        let show_ring = {
+            let now = crate::anim::now();
+            let r = ring.read(cx);
+            keyboard || over || r.moving(now) || spec.look(r, now, p).opacity > 0.003
+        };
         let mark = self.mark.map(|kind| {
             let m = KindMark::new(child_id(&self.id, "mark"), kind).hollow(self.hollow);
             match self.color {
@@ -232,6 +237,8 @@ impl RenderOnce for SandCell {
             None => frame,
         };
         let ring_hover = ring.clone();
+        let ring_move = ring.clone();
+        let pointer_move = pointer.clone();
         let dense = self.dense;
         let ink = if selected {
             p.ink(1)
@@ -291,7 +298,7 @@ impl RenderOnce for SandCell {
             .font_role(if dense { Role::Index } else { self.font })
             .type_px(s.secondary, if dense { 18.0 } else { s.line_body })
             .text_color(ink.solid())
-            .child(glass::layer(ring, spec, theme))
+            .when(show_ring, |el| el.child(glass::layer(ring, spec, theme)))
             .child(frame)
             .children(self.lead)
             .children(mark)
@@ -302,13 +309,33 @@ impl RenderOnce for SandCell {
             .aria_label(self.label)
             .aria_selected(selected)
             .on_hover(move |hovered, _, cx| {
-                pointer.update(cx, |p, _| *p = *hovered);
+                if *hovered && crate::scroll_activity::is_scrolling(cx) {
+                    return;
+                }
+                if *pointer.read(cx) != *hovered {
+                    pointer.update(cx, |p, _| *p = *hovered);
+                }
                 let show = *hovered && interactive && !selected;
-                ring_hover.update(cx, |r, cx| {
-                    if r.set_hover(show) {
-                        cx.notify();
+                if ring_hover.read(cx).hover != show {
+                    ring_hover.update(cx, |r, cx| {
+                        if r.set_hover(show) {
+                            cx.notify();
+                        }
+                    });
+                }
+            })
+            .on_mouse_move(move |_, _, cx| {
+                if !*pointer_move.read(cx) && !crate::scroll_activity::is_scrolling(cx) {
+                    pointer_move.update(cx, |p, _| *p = true);
+                    let show = interactive && !selected;
+                    if ring_move.read(cx).hover != show {
+                        ring_move.update(cx, |r, cx| {
+                            if r.set_hover(show) {
+                                cx.notify();
+                            }
+                        });
                     }
-                });
+                }
             })
             .when(interactive && self.on_click.is_some(), |el| {
                 el.cursor_pointer()

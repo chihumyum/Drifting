@@ -1,12 +1,100 @@
 //! What was painted this frame, for hit testing, vertical movement and the
 //! input method's candidate window.
 
-use std::rc::Rc;
+use std::{collections::HashMap, rc::Rc};
 
-use gpui::{Bounds, Pixels, Point, SharedString};
+use gpui::{Bounds, Font, Pixels, Point, SharedString, TextRun, Window};
 
 use super::decor::DecorationKey;
-use crate::layout::ProseLayout;
+use crate::layout::{ProseLayout, RowSetting, shape_set};
+
+/// Maximum cached paragraph layouts retained per editor across frames.
+const MAX_LAYOUT_CACHE: usize = 512;
+
+struct CachedLayout {
+    rev: u64,
+    text: SharedString,
+    runs: Vec<(usize, Font)>,
+    font_size_bits: u32,
+    wrap_width_bits: u32,
+    setting: RowSetting,
+    layout: Rc<ProseLayout>,
+    last_tick: u64,
+}
+
+/// Bounded frame-to-frame cache of shaped & broken [`ProseLayout`]s so
+/// scrolling (and editing unrelated paragraphs) reuses row breaks, punctuation
+/// squeezing and justification without redoing them every frame.
+#[derive(Default)]
+pub struct LayoutCache {
+    tick: u64,
+    entries: HashMap<(usize, usize), CachedLayout>,
+}
+
+impl LayoutCache {
+    #[allow(clippy::too_many_arguments)]
+    pub fn get_or_shape(
+        &mut self,
+        chapter: usize,
+        line: usize,
+        rev: u64,
+        text: &SharedString,
+        font_size: Pixels,
+        runs: &[TextRun],
+        wrap_width: Pixels,
+        setting: RowSetting,
+        window: &mut Window,
+    ) -> Rc<ProseLayout> {
+        self.tick = self.tick.wrapping_add(1);
+        let tick = self.tick;
+        let font_size_bits = f32::from(font_size).to_bits();
+        let wrap_width_bits = f32::from(wrap_width).to_bits();
+        if let Some(entry) = self.entries.get_mut(&(chapter, line))
+            && entry.rev == rev
+            && entry.font_size_bits == font_size_bits
+            && entry.wrap_width_bits == wrap_width_bits
+            && entry.setting == setting
+            && entry.text == *text
+            && entry.runs.len() == runs.len()
+            && entry
+                .runs
+                .iter()
+                .zip(runs)
+                .all(|((len, font), run)| *len == run.len && *font == run.font)
+        {
+            entry.last_tick = tick;
+            return entry.layout.clone();
+        }
+        let layout = Rc::new(shape_set(
+            text, font_size, runs, wrap_width, setting, window,
+        ));
+        if self.entries.len() >= MAX_LAYOUT_CACHE {
+            let cutoff = tick.saturating_sub((MAX_LAYOUT_CACHE / 2) as u64);
+            self.entries.retain(|_, v| v.last_tick > cutoff);
+            if self.entries.len() >= MAX_LAYOUT_CACHE {
+                self.entries.clear();
+            }
+        }
+        self.entries.insert(
+            (chapter, line),
+            CachedLayout {
+                rev,
+                text: text.clone(),
+                runs: runs.iter().map(|r| (r.len, r.font.clone())).collect(),
+                font_size_bits,
+                wrap_width_bits,
+                setting,
+                layout: layout.clone(),
+                last_tick: tick,
+            },
+        );
+        layout
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+    }
+}
 
 /// The composition shown inside a paragraph, in display-text bytes.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -925,6 +925,18 @@ impl RenderOnce for SandFrame {
             FrameState::new(selected, rest, fixed)
         });
         state.update(cx, |s, _| s.select(selected, rest, theme.reduce_motion));
+        let idle_invisible = {
+            let now = anim::now();
+            let s = state.read(cx);
+            !selected
+                && rest <= 0.003
+                && s.fade.value(now) <= 0.003
+                && s.fade.settled(now)
+                && s.cache.is_none()
+        };
+        if idle_invisible {
+            return div();
+        }
         let color = self.color.unwrap_or(palette.ink(3));
         let (ox, oy) = FRAME_OUT;
         div()

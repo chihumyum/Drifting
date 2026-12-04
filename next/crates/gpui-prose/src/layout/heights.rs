@@ -40,6 +40,7 @@ pub struct HeightIndex {
     entries: Vec<Entry>,
     prefix: Vec<f64>,
     dirty: bool,
+    rev: u64,
     /// Estimate error on first measurement: sum of |estimate − measured|, sum
     /// of measured, and how many items were compared.
     pub error_abs: f64,
@@ -58,8 +59,14 @@ impl HeightIndex {
                 })
                 .collect(),
             dirty: true,
+            rev: 1,
             ..HeightIndex::default()
         }
+    }
+
+    /// Monotonic revision bumped whenever any item's stored height changes.
+    pub fn rev(&self) -> u64 {
+        self.rev
     }
 
     pub fn len(&self) -> usize {
@@ -94,6 +101,7 @@ impl HeightIndex {
             }),
         );
         self.dirty = true;
+        self.rev = self.rev.wrapping_add(1);
     }
 
     /// Replaces unmeasured estimates (a background estimate pass finished).
@@ -101,12 +109,17 @@ impl HeightIndex {
         if heights.len() != self.entries.len() {
             return;
         }
+        let mut changed = false;
         for (entry, &height) in self.entries.iter_mut().zip(heights) {
-            if !entry.measured {
+            if !entry.measured && entry.height != height {
                 entry.height = height;
+                changed = true;
             }
         }
-        self.dirty = true;
+        if changed {
+            self.dirty = true;
+            self.rev = self.rev.wrapping_add(1);
+        }
     }
 
     /// Forgets measurements (the wrap width changed) and takes new estimates.
@@ -120,9 +133,13 @@ impl HeightIndex {
     /// Re-estimates one item whose text changed.
     pub fn set_estimate(&mut self, ix: usize, height: f32) {
         if let Some(entry) = self.entries.get_mut(ix) {
+            let changed = entry.height != height;
             entry.height = height;
             entry.measured = false;
-            self.dirty = true;
+            if changed {
+                self.dirty = true;
+                self.rev = self.rev.wrapping_add(1);
+            }
         }
     }
 
@@ -136,10 +153,12 @@ impl HeightIndex {
             self.error_base += f64::from(height);
             self.error_count += 1;
         }
-        if !entry.measured || entry.height != height {
+        let height_changed = entry.height != height;
+        entry.measured = true;
+        if height_changed {
             entry.height = height;
-            entry.measured = true;
             self.dirty = true;
+            self.rev = self.rev.wrapping_add(1);
         }
     }
 

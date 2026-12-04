@@ -36,6 +36,10 @@
 //! H1, H2 and H3 are three levels whose meaning the author decides; the
 //! rail treats them alike apart from their size.
 
+use std::collections::hash_map::DefaultHasher;
+use std::hash::{Hash, Hasher};
+use std::rc::Rc;
+
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
@@ -43,8 +47,9 @@ use dr_ui::{
     style::DrStyled,
 };
 use gpui::{
-    AnyElement, App, Entity, InteractiveElement, IntoElement, ParentElement, ScrollHandle,
-    StatefulInteractiveElement, Styled, Window, div, point, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement, IntoElement,
+    ParentElement, Render, ScrollHandle, StatefulInteractiveElement, Styled, WeakEntity, Window,
+    div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_prose::text::BlockKind;
 
@@ -102,21 +107,45 @@ fn tier(kind: BlockKind) -> Option<u8> {
     }
 }
 
+/// Weak handle to a [`PageView`] so cached outline jump targets never retain
+/// closed editors or pages past their tab lifetime.
+#[derive(Clone)]
+enum WeakPageView {
+    Doc(WeakEntity<dr_editor::ChapterEditor>),
+    Book(WeakEntity<dr_editor::BookEditor>),
+}
+
+impl WeakPageView {
+    fn from_view(view: &PageView) -> Self {
+        match view {
+            PageView::Doc(e) => Self::Doc(e.downgrade()),
+            PageView::Book(e) => Self::Book(e.downgrade()),
+        }
+    }
+
+    fn upgrade(&self) -> Option<PageView> {
+        match self {
+            Self::Doc(w) => w.upgrade().map(PageView::Doc),
+            Self::Book(w) => w.upgrade().map(PageView::Book),
+        }
+    }
+}
+
 /// Where a row goes when clicked.
 #[derive(Clone)]
 enum Jump {
     /// A heading, an act or a chapter of one editor ([`jump_to`]).
     Prose {
-        view: PageView,
+        view: WeakPageView,
         chapter: usize,
         line: Option<usize>,
     },
     /// A module of an entry's page: its top to the top of the page; a
     /// body's, the caret at the body's start too.
     Section {
-        page: Entity<EntryPage>,
+        page: WeakEntity<EntryPage>,
         ix: usize,
-        body: Option<PageView>,
+        body: Option<WeakPageView>,
     },
 }
 
@@ -139,6 +168,52 @@ impl Rows {
     }
 }
 
+/// Cached heading list, jump targets, parent links and planned vertical
+/// positions for one page's outline rail. Shared via `Rc` with
+/// [`OutlineRailView`] so scrolling neither rescans chapters nor clones rows.
+struct CachedOutline {
+    structure_key: u64,
+    heights_rev: u64,
+    plan_height_bits: u32,
+    entries: Vec<Entry>,
+    /// For prose-backed entries (whole-book / single doc), the item index in
+    /// `HeightIndex` so `top` refreshes without rescanning paragraph text.
+    items: Vec<Option<usize>>,
+    jumps: Vec<Jump>,
+    parents: Vec<Option<usize>>,
+    ys: Vec<f32>,
+    content: f32,
+    total: f64,
+    whole_book: bool,
+}
+
+/// Snapshot rendered by [`OutlineRailView`]. Only the rows intersecting the
+/// rail's scroll viewport are built into GPUI elements.
+struct RailState {
+    outline: Rc<CachedOutline>,
+    scroll: f64,
+    view: f64,
+    top: f32,
+    height: f32,
+    width: f32,
+    scrolls: bool,
+    v3_labels: bool,
+    page: String,
+    key: String,
+    ws: WeakEntity<Workspace>,
+    handle: ScrollHandle,
+}
+
+struct OutlineRailView {
+    state: Option<RailState>,
+}
+
+impl OutlineRailView {
+    fn new() -> Self {
+        Self { state: None }
+    }
+}
+
 /// The rail's own scroll, per page.
 #[derive(Default)]
 pub struct RailScroll {
@@ -148,6 +223,8 @@ pub struct RailScroll {
     away: bool,
     /// The page's scroll the last time the rail was drawn.
     page_scroll: Option<f64>,
+    cache: Option<Rc<CachedOutline>>,
+    view: Option<Entity<OutlineRailView>>,
 }
 
 impl RailScroll {
@@ -187,9 +264,26 @@ impl Workspace {
 }
 
 /// An entry's parent: the nearest earlier entry of a higher level.
+#[cfg(test)]
 fn parent_of(entries: &[Entry], i: usize) -> Option<usize> {
     let level = entries[i].level;
     (0..i).rev().find(|&j| entries[j].level < level)
+}
+
+/// O(N) parent index computation (equivalent to calling [`parent_of`] for every
+/// index, avoiding O(N²) worst-case scans on deep outlines).
+fn compute_parents(entries: &[Entry]) -> Vec<Option<usize>> {
+    let mut parents = Vec::with_capacity(entries.len());
+    // Stack of `(level, index)` in strictly increasing level order.
+    let mut stack: Vec<(u8, usize)> = Vec::with_capacity(8);
+    for (i, e) in entries.iter().enumerate() {
+        while stack.last().is_some_and(|&(lvl, _)| lvl >= e.level) {
+            stack.pop();
+        }
+        parents.push(stack.last().map(|&(_, idx)| idx));
+        stack.push((e.level, i));
+    }
+    parents
 }
 
 /// The entry being read: the last whose top is above the reading line.
@@ -480,10 +574,11 @@ pub fn rows(
     }
     let editor = w.page_view(target)?.clone();
     let (entries, total, scroll, view) = read(&editor, cx);
+    let weak_editor = WeakPageView::from_view(&editor);
     let jumps = entries
         .iter()
         .map(|e| Jump::Prose {
-            view: editor.clone(),
+            view: weak_editor.clone(),
             chapter: e.chapter,
             line: e.line,
         })
@@ -536,9 +631,9 @@ fn entry_rows(
             .then(|| v3_module_editor(w, owner, target, &section.id, window, cx))
             .flatten();
         jumps.push(Jump::Section {
-            page: page_entity.clone(),
+            page: page_entity.downgrade(),
             ix,
-            body: body.clone(),
+            body: body.as_ref().map(WeakPageView::from_view),
         });
         let Some(editor) = body else {
             continue;
@@ -546,10 +641,11 @@ fn entry_rows(
         let Some(editor_top) = editor.prose(cx).read(cx).flow_page_top() else {
             continue;
         };
+        let weak_editor = WeakPageView::from_view(&editor);
         let (headings, ..) = read(&editor, cx);
         for heading in headings {
             jumps.push(Jump::Prose {
-                view: editor.clone(),
+                view: weak_editor.clone(),
                 chapter: heading.chapter,
                 line: heading.line,
             });
@@ -595,9 +691,10 @@ fn book_rows(w: &Workspace, editor: PageView, cx: &App) -> Rows {
     let mut entries = Vec::new();
     let mut jumps = Vec::new();
     let mut last_entry: Option<String> = None;
+    let weak_editor = WeakPageView::from_view(&editor);
     for heading in headings {
         let jump = Jump::Prose {
-            view: editor.clone(),
+            view: weak_editor.clone(),
             chapter: heading.chapter,
             line: heading.line,
         };
@@ -647,6 +744,350 @@ fn face(level: u8, whole_book: bool) -> (f32, usize, Role) {
     }
 }
 
+/// Computes a fast O(chapters) structural key + heights revision + scroll
+/// geometry for a prose-backed page (whole book or single doc) without scanning
+/// any paragraphs.
+fn prose_fingerprint(
+    w: &Workspace,
+    editor: &PageView,
+    cx: &App,
+) -> (u64, u64, f64, f64, f64, bool) {
+    let whole_book = matches!(editor, PageView::Book(_));
+    let prose = editor.prose(cx);
+    let prose_ref = prose.read(cx);
+    let heights = prose_ref.heights();
+    let (heights_rev, total) = {
+        let mut h = heights.borrow_mut();
+        (h.rev(), h.total())
+    };
+    let mut hasher = DefaultHasher::new();
+    editor.identity().hash(&mut hasher);
+    whole_book.hash(&mut hasher);
+    (Rc::as_ptr(&w.book) as usize).hash(&mut hasher);
+    let book = prose_ref.book();
+    book.chapters.len().hash(&mut hasher);
+    for c in &book.chapters {
+        c.doc.rev().hash(&mut hasher);
+        c.doc.visible_lines().hash(&mut hasher);
+        c.title.as_ref().hash(&mut hasher);
+    }
+    let (scroll, _) = prose_ref.scroll_y();
+    let view = f64::from(f32::from(
+        prose_ref.list_state().viewport_bounds().size.height,
+    ));
+    (
+        hasher.finish(),
+        heights_rev,
+        total,
+        scroll,
+        view,
+        whole_book,
+    )
+}
+
+/// Computes a fast structural key + geometry for an entry page without scanning
+/// its paragraphs.
+fn entry_fingerprint(
+    w: &Workspace,
+    owner: gpui::EntityId,
+    target: &Target,
+    window: &Window,
+    cx: &App,
+) -> Option<(u64, u64, f64, f64, f64)> {
+    let Target::Entry { id, .. } = target else {
+        return None;
+    };
+    let template = w.book.v3()?.template_of(id.as_str())?;
+    let page_entity = w.page_of(target)?.v3.clone()?;
+    let page = page_entity.read(cx);
+    let geometry = page.outline_geometry()?;
+    let mut struct_hasher = DefaultHasher::new();
+    let mut height_hasher = DefaultHasher::new();
+    page_entity.entity_id().hash(&mut struct_hasher);
+    (Rc::as_ptr(&w.book) as usize).hash(&mut struct_hasher);
+    page.sections.len().hash(&mut struct_hasher);
+    geometry.total.to_bits().hash(&mut height_hasher);
+    for (ix, section) in page.sections.iter().enumerate() {
+        if !template.modules.iter().any(|m| m.id == section.id) {
+            continue;
+        }
+        section.id.hash(&mut struct_hasher);
+        section.name.hash(&mut struct_hasher);
+        section.kind.hash(&mut struct_hasher);
+        geometry
+            .sections
+            .get(ix)
+            .copied()
+            .flatten()
+            .map(f64::to_bits)
+            .hash(&mut height_hasher);
+        if section.kind == "prose"
+            && let Some(editor) = v3_module_editor(w, owner, target, &section.id, window, cx)
+        {
+            let prose = editor.prose(cx);
+            let prose_ref = prose.read(cx);
+            editor.identity().hash(&mut struct_hasher);
+            prose_ref
+                .flow_page_top()
+                .map(f32::to_bits)
+                .hash(&mut height_hasher);
+            prose_ref.heights().borrow().rev().hash(&mut height_hasher);
+            for c in &prose_ref.book().chapters {
+                c.doc.rev().hash(&mut struct_hasher);
+                c.doc.visible_lines().hash(&mut struct_hasher);
+            }
+        }
+    }
+    Some((
+        struct_hasher.finish(),
+        height_hasher.finish(),
+        geometry.total,
+        geometry.scroll,
+        geometry.view,
+    ))
+}
+
+/// Refreshes `top` on cached prose entries when only `HeightIndex` changed.
+fn refresh_prose_tops(editor: &PageView, cached: &mut CachedOutline, total: f64, cx: &App) {
+    let prose = editor.prose(cx);
+    let prose_ref = prose.read(cx);
+    let heights = prose_ref.heights();
+    let mut heights = heights.borrow_mut();
+    let len = heights.len();
+    for (entry, item) in cached.entries.iter_mut().zip(&cached.items) {
+        if let Some(ix) = *item
+            && ix < len
+        {
+            entry.top = heights.top(ix);
+        }
+    }
+    cached.total = total;
+}
+
+/// Builds a fresh [`CachedOutline`] for a prose-backed editor, recording each
+/// row's `HeightIndex` item so future height-only updates avoid rescanning text.
+fn build_prose_cached(
+    w: &Workspace,
+    editor: PageView,
+    structure_key: u64,
+    heights_rev: u64,
+    height: f32,
+    cx: &App,
+) -> CachedOutline {
+    let rows = if w.book.v3().is_some() && matches!(editor, PageView::Book(_)) {
+        book_rows(w, editor.clone(), cx)
+    } else {
+        let (entries, total, scroll, view) = read(&editor, cx);
+        let weak_editor = WeakPageView::from_view(&editor);
+        let jumps = entries
+            .iter()
+            .map(|e| Jump::Prose {
+                view: weak_editor.clone(),
+                chapter: e.chapter,
+                line: e.line,
+            })
+            .collect();
+        Rows {
+            entries,
+            jumps,
+            total,
+            scroll,
+            view,
+            whole_book: matches!(editor, PageView::Book(_)),
+        }
+    };
+    let prose = editor.prose(cx);
+    let prose_ref = prose.read(cx);
+    let book = prose_ref.book();
+    let items: Vec<Option<usize>> = rows
+        .entries
+        .iter()
+        .map(|e| {
+            if e.chapter >= book.chapters.len() {
+                None
+            } else if let Some(line) = e.line {
+                Some(book.line_item(e.chapter, line))
+            } else {
+                Some(book.chapter_item(e.chapter))
+            }
+        })
+        .collect();
+    let parents = compute_parents(&rows.entries);
+    let (ys, content) = plan(&rows.entries, rows.total, height);
+    CachedOutline {
+        structure_key,
+        heights_rev,
+        plan_height_bits: height.to_bits(),
+        entries: rows.entries,
+        items,
+        jumps: rows.jumps,
+        parents,
+        ys,
+        content,
+        total: rows.total,
+        whole_book: rows.whole_book,
+    }
+}
+
+impl Render for OutlineRailView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let Some(state) = &self.state else {
+            return div().into_any_element();
+        };
+        let outline = &state.outline;
+        let entries = &outline.entries;
+        if entries.is_empty() {
+            return div().into_any_element();
+        }
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let current = active(entries, state.scroll);
+
+        // Lineage of the active row (at most ~6 levels deep).
+        let mut lineage_ids: Vec<usize> = Vec::with_capacity(8);
+        let mut at = current;
+        while let Some(i) = at {
+            lineage_ids.push(i);
+            at = outline.parents[i];
+        }
+
+        // Sections intersecting the page's visible viewport (and their
+        // ancestors), found in O(log N) via `partition_point`.
+        let mut visible_ids: Vec<usize> = Vec::with_capacity(16);
+        let view_end = state.scroll + state.view;
+        let end_ix = entries.partition_point(|e| e.top < view_end);
+        let mut idx = end_ix;
+        while idx > 0 {
+            idx -= 1;
+            let start = entries[idx].top;
+            let end = entries.get(idx + 1).map_or(outline.total, |e| e.top);
+            if end > state.scroll && start < view_end {
+                let mut cur = Some(idx);
+                while let Some(j) = cur {
+                    if !visible_ids.contains(&j) {
+                        visible_ids.push(j);
+                    }
+                    cur = outline.parents[j];
+                }
+            } else if end <= state.scroll {
+                break;
+            }
+        }
+
+        // Viewport-cull rail labels using `ys` (monotonically sorted) so even a
+        // 2,600-heading whole-book outline builds only the ~40–60 visible rows.
+        let scroll_y = if state.scrolls {
+            (-f32::from(state.handle.offset().y)).max(0.0)
+        } else {
+            0.0
+        };
+        let margin = 6.0 * PITCH;
+        let vis_top = (scroll_y - margin).max(0.0);
+        let vis_bottom = scroll_y + state.height + margin;
+        let start_row = outline.ys.partition_point(|&y| y + PITCH < vis_top);
+        let end_row = outline.ys.partition_point(|&y| y - PITCH <= vis_bottom);
+
+        let page = &state.page;
+        let last_row = entries.len().checked_sub(1);
+        let tail = last_row.filter(|&last| last >= end_row);
+        let mut labels: Vec<AnyElement> =
+            Vec::with_capacity(end_row.saturating_sub(start_row) + usize::from(tail.is_some()));
+        for i in (start_row..end_row).chain(tail) {
+            let e = &entries[i];
+            let y = outline.ys[i];
+            let in_lineage = lineage_ids.contains(&i);
+            let in_visible = visible_ids.contains(&i);
+            let (size, ink, role) = face(e.level, outline.whole_book);
+            let ink = if in_lineage {
+                p.ink(1)
+            } else if in_visible {
+                p.ink(2)
+            } else {
+                p.ink(ink)
+            };
+            let jump = outline.jumps[i].clone();
+            let ws = state.ws.clone();
+            let key = state.key.clone();
+            labels.push(
+                div()
+                    .id(gpui::ElementId::Name(format!("outline-{page}-{i}").into()))
+                    .debug_selector({
+                        let page = page.clone();
+                        move || format!("outline-row-{page}-{i}")
+                    })
+                    .absolute()
+                    .left(px(LABEL_LEFT))
+                    .top(px(y - PITCH / 2.0))
+                    .max_w(px(state.width - LABEL_LEFT - 2.0))
+                    .h(px(PITCH))
+                    .flex()
+                    .items_center()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .cursor_pointer()
+                    .font_role(role)
+                    .text_size(px(size))
+                    .when(in_lineage, |el| el.weight(weight::SEMIBOLD))
+                    .text_color(ink.solid())
+                    .role(gpui::Role::Link)
+                    .when(state.v3_labels, |el| el.aria_label(e.text.clone()))
+                    .child(e.text.clone())
+                    .on_click(move |_, window, cx| {
+                        let _ = ws.update(cx, |ws, cx| {
+                            if let Some(rail) = ws.outline_rails.get_mut(&key) {
+                                rail.away = false;
+                            }
+                            cx.notify();
+                        });
+                        go(&jump, window, cx);
+                    })
+                    .into_any_element(),
+            );
+        }
+
+        let away_ws = state.ws.clone();
+        let wheel_key = state.key.clone();
+        let handle = state.handle.clone();
+        div()
+            .id(gpui::ElementId::Name(format!("outline-rail-{page}").into()))
+            .debug_selector({
+                let page = page.clone();
+                move || format!("outline-rail-{page}")
+            })
+            .absolute()
+            .left_0()
+            .top(px(state.top))
+            .bottom_0()
+            .w(px(state.width))
+            .role(gpui::Role::Navigation)
+            .aria_label(crate::t(cx, keys::editor_outline::ARIA))
+            .when(state.scrolls, |rail| {
+                rail.overflow_y_scroll()
+                    .track_scroll(&handle)
+                    .on_scroll(cx.listener(move |_, _, _, cx| {
+                        // Mark the rail as detached without forcing a full
+                        // Workspace re-render; only this OutlineRailView
+                        // redraws its ~50 visible rows.
+                        let _ = away_ws.update(cx, |ws, _| {
+                            if let Some(rail) = ws.outline_rails.get_mut(&wheel_key) {
+                                rail.away = true;
+                            }
+                        });
+                        cx.notify();
+                    }))
+            })
+            .child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(outline.content))
+                    .children(labels),
+            )
+            .into_any_element()
+    }
+}
+
 /// The rail beside the page showing `target`, in a column `column_w` wide
 /// and `column_h` tall, if it is shown and has room.
 pub fn rail(
@@ -658,6 +1099,15 @@ pub fn rail(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<AnyElement> {
+    let open: Vec<String> = w
+        .outline_rails
+        .keys()
+        .filter(|k| Target::from_key(k).is_some_and(|t| w.page_of(&t).is_some()))
+        .cloned()
+        .collect();
+    let keep = target.map(rail_key);
+    w.outline_rails
+        .retain(|k, _| keep.as_deref() == Some(k.as_str()) || open.contains(k));
     if w.outline_hidden || w.immersive || w.covered() || w.fill_covers_paper() {
         return None;
     }
@@ -668,58 +1118,116 @@ pub fn rail(
     if gutter < MIN_GUTTER {
         return None;
     }
-    let rows = rows(w, ws.entity_id(), target, window, cx)?;
-    if rows.entries.is_empty() {
-        return None;
-    }
-    let Rows {
-        entries,
-        jumps,
-        total,
-        scroll,
-        view,
-        whole_book,
-    } = &rows;
-    let theme = Theme::of(window, cx);
-    let p = theme.palette;
     let top = (super::TITLEBAR_HEIGHT + dr_ui::tokens::glass::PILL_HEIGHT) / 2.0;
     let height = (column_h - top).max(0.0);
     let width = RAIL_WIDTH.min(gutter - 8.0);
-    let current = rows.active();
-    let parent: Vec<Option<usize>> = (0..entries.len()).map(|i| parent_of(entries, i)).collect();
-    let mut lineage = vec![false; entries.len()];
-    let mut at = current;
-    while let Some(i) = at {
-        lineage[i] = true;
-        at = parent[i];
-    }
-    // Sections on screen, and their parents.
-    let mut visible = vec![false; entries.len()];
-    for i in 0..entries.len() {
-        let start = entries[i].top;
-        let end = entries.get(i + 1).map_or(*total, |e| e.top);
-        if end > *scroll && start < *scroll + *view {
-            let mut at = Some(i);
-            while let Some(j) = at {
-                visible[j] = true;
-                at = parent[j];
-            }
-        }
-    }
-    let (ys, content) = plan(entries, *total, height);
-    let scrolls = content > height;
-    // The rail's own scroll: still while the author has scrolled it and
-    // the page has not moved since; otherwise it follows the row read.
     let key = rail_key(target);
-    let open: Vec<String> = w
-        .outline_rails
-        .keys()
-        .filter(|k| Target::from_key(k).is_some_and(|t| w.page_of(&t).is_some()))
-        .cloned()
-        .collect();
-    w.outline_rails.retain(|k, _| *k == key || open.contains(k));
+
+    let is_v3_entry = w.book.v3().is_some() && matches!(target, Target::Entry { .. });
+    let prose_editor = if is_v3_entry {
+        None
+    } else if w.book.v3().is_some() && target.is_book() {
+        v3_registered(w, ws.entity_id(), target, None, window, cx)
+    } else {
+        w.page_view(target).cloned()
+    };
+
+    let (outline, scroll, view_h) = if let Some(editor) = prose_editor {
+        let (struct_key, heights_rev, total, scroll, view_h, _) = prose_fingerprint(w, &editor, cx);
+        let existing = w.outline_rails.get_mut(&key).and_then(|s| s.cache.take());
+        let cached = match existing {
+            Some(rc) if rc.structure_key == struct_key => {
+                let height_changed = rc.plan_height_bits != height.to_bits();
+                let tops_changed = rc.heights_rev != heights_rev;
+                if !height_changed && !tops_changed {
+                    rc
+                } else {
+                    let mut next = Rc::try_unwrap(rc).unwrap_or_else(|shared| CachedOutline {
+                        structure_key: shared.structure_key,
+                        heights_rev: shared.heights_rev,
+                        plan_height_bits: shared.plan_height_bits,
+                        entries: shared.entries.clone(),
+                        items: shared.items.clone(),
+                        jumps: shared.jumps.clone(),
+                        parents: shared.parents.clone(),
+                        ys: shared.ys.clone(),
+                        content: shared.content,
+                        total: shared.total,
+                        whole_book: shared.whole_book,
+                    });
+                    if tops_changed {
+                        refresh_prose_tops(&editor, &mut next, total, cx);
+                        next.heights_rev = heights_rev;
+                    }
+                    // When all rows don't fit (`content > height`), `ys` is a
+                    // uniform PITCH grid that depends only on `n` and `height`.
+                    let needs_replan = height_changed || next.content <= height;
+                    if needs_replan {
+                        let (ys, content) = plan(&next.entries, next.total, height);
+                        next.ys = ys;
+                        next.content = content;
+                        next.plan_height_bits = height.to_bits();
+                    }
+                    Rc::new(next)
+                }
+            }
+            _ => Rc::new(build_prose_cached(
+                w,
+                editor,
+                struct_key,
+                heights_rev,
+                height,
+                cx,
+            )),
+        };
+        (cached, scroll, view_h)
+    } else if is_v3_entry {
+        let (struct_key, heights_rev, _total, scroll, view_h) =
+            entry_fingerprint(w, ws.entity_id(), target, window, cx)?;
+        let existing = w.outline_rails.get_mut(&key).and_then(|s| s.cache.take());
+        let cached = match existing {
+            Some(rc)
+                if rc.structure_key == struct_key
+                    && rc.heights_rev == heights_rev
+                    && rc.plan_height_bits == height.to_bits() =>
+            {
+                rc
+            }
+            _ => {
+                let rows = entry_rows(w, ws.entity_id(), target, window, cx)?;
+                let parents = compute_parents(&rows.entries);
+                let (ys, content) = plan(&rows.entries, rows.total, height);
+                Rc::new(CachedOutline {
+                    structure_key: struct_key,
+                    heights_rev,
+                    plan_height_bits: height.to_bits(),
+                    entries: rows.entries,
+                    items: Vec::new(),
+                    jumps: rows.jumps,
+                    parents,
+                    ys,
+                    content,
+                    total: rows.total,
+                    whole_book: rows.whole_book,
+                })
+            }
+        };
+        (cached, scroll, view_h)
+    } else {
+        return None;
+    };
+
+    if outline.entries.is_empty() {
+        return None;
+    }
+    let scrolls = outline.content > height;
+    let current = active(&outline.entries, scroll);
+    let v3_labels = w.book.v3().is_some();
+    let page = target.key();
+
     let state = w.outline_rails.entry(key.clone()).or_default();
-    state.saw_page(*scroll);
+    state.cache = Some(outline.clone());
+    state.saw_page(scroll);
     let handle = state.handle.clone();
     if !scrolls {
         state.away = false;
@@ -728,96 +1236,33 @@ pub fn rail(
         && let Some(i) = current
     {
         let at = -f32::from(handle.offset().y);
-        let to = follow(ys[i], at, height, content);
-        handle.set_offset(point(px(0.0), px(-to)));
+        let to = follow(outline.ys[i], at, height, outline.content);
+        if (to - at).abs() >= 0.5 {
+            handle.set_offset(point(px(0.0), px(-to)));
+        }
     }
-    let v3_labels = w.book.v3().is_some();
-    let page = target.key();
-    let labels: Vec<AnyElement> = entries
-        .iter()
-        .zip(ys)
-        .enumerate()
-        .map(|(i, (e, y))| {
-            let (size, ink, role) = face(e.level, *whole_book);
-            let ink = if lineage[i] {
-                p.ink(1)
-            } else if visible[i] {
-                p.ink(2)
-            } else {
-                p.ink(ink)
-            };
-            let jump = jumps[i].clone();
-            let ws = ws.clone();
-            let key = key.clone();
-            div()
-                .id(gpui::ElementId::Name(format!("outline-{page}-{i}").into()))
-                .debug_selector({
-                    let page = page.clone();
-                    move || format!("outline-row-{page}-{i}")
-                })
-                .absolute()
-                .left(px(LABEL_LEFT))
-                .top(px(y - PITCH / 2.0))
-                .max_w(px(width - LABEL_LEFT - 2.0))
-                .h(px(PITCH))
-                .flex()
-                .items_center()
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
-                .cursor_pointer()
-                .font_role(role)
-                .text_size(px(size))
-                .when(lineage[i], |el| el.weight(weight::SEMIBOLD))
-                .text_color(ink.solid())
-                .role(gpui::Role::Link)
-                .when(v3_labels, |el| el.aria_label(e.text.clone()))
-                .child(e.text.clone())
-                .on_click(move |_, window, cx| {
-                    ws.update(cx, |ws, cx| {
-                        if let Some(rail) = ws.outline_rails.get_mut(&key) {
-                            rail.away = false;
-                        }
-                        cx.notify();
-                    });
-                    go(&jump, window, cx);
-                })
-                .into_any_element()
-        })
-        .collect();
-    let away = ws.clone();
-    let wheel_key = key.clone();
-    Some(
-        div()
-            .id(gpui::ElementId::Name(
-                format!("outline-rail-{}", target.key()).into(),
-            ))
-            .debug_selector({
-                let page = page.clone();
-                move || format!("outline-rail-{page}")
-            })
-            .absolute()
-            .left_0()
-            .top(px(top))
-            .bottom_0()
-            .w(px(width))
-            .role(gpui::Role::Navigation)
-            .aria_label(crate::t(cx, keys::editor_outline::ARIA))
-            .when(scrolls, |rail| {
-                rail.overflow_y_scroll()
-                    .track_scroll(&handle)
-                    .on_scroll(move |_, _, cx| {
-                        away.update(cx, |ws, cx| {
-                            if let Some(rail) = ws.outline_rails.get_mut(&wheel_key) {
-                                rail.away = true;
-                            }
-                            cx.notify();
-                        });
-                    })
-            })
-            .child(div().relative().w_full().h(px(content)).children(labels))
-            .into_any_element(),
-    )
+    let rail_view = state
+        .view
+        .get_or_insert_with(|| cx.new(|_| OutlineRailView::new()))
+        .clone();
+    let next_state = RailState {
+        outline,
+        scroll,
+        view: view_h,
+        top,
+        height,
+        width,
+        scrolls,
+        v3_labels,
+        page,
+        key,
+        ws: ws.downgrade(),
+        handle,
+    };
+    rail_view.update(cx, |v, _| {
+        v.state = Some(next_state);
+    });
+    Some(rail_view.into_any_element())
 }
 
 /// Goes where a row points.
@@ -827,13 +1272,19 @@ fn go(jump: &Jump, window: &mut Window, cx: &mut App) {
             view,
             chapter,
             line,
-        } => jump_to(view, *chapter, *line, window, cx),
+        } => {
+            if let Some(view) = view.upgrade() {
+                jump_to(&view, *chapter, *line, window, cx);
+            }
+        }
         Jump::Section { page, ix, body } => {
             let ix = *ix;
-            page.update(cx, |page, cx| page.scroll_to_section(ix, cx));
+            if let Some(page) = page.upgrade() {
+                page.update(cx, |page, cx| page.scroll_to_section(ix, cx));
+            }
             // A body's row also puts the caret at the body's start (as the
             // prototype's click does), the page left at the module's top.
-            if let Some(body) = body {
+            if let Some(body) = body.as_ref().and_then(WeakPageView::upgrade) {
                 body.prose(cx)
                     .update(cx, |p, cx| p.place_caret(0, 0, window, cx));
             }

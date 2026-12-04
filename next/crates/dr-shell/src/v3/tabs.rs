@@ -411,14 +411,18 @@ pub fn drop_in_book(host: &PageViewHost, moving: &str, onto: &str, after: bool, 
     .detach();
 }
 
-fn scroll_list(id: &str) -> Stateful<Div> {
-    div()
-        .id(SharedString::from(id.to_owned()))
-        .size_full()
-        .overflow_y_scroll()
-        .flex()
-        .flex_col()
-        .gap(px(2.0))
+/// Virtualized row descriptor for [`book_list`].
+#[derive(Clone, PartialEq, Eq)]
+enum BookRow {
+    Entry(String),
+    TrashHead { count: usize },
+    Trashed(super::trash::TrashRow),
+}
+
+struct BookListState {
+    list: ListState,
+    book_id: String,
+    rows: Vec<BookRow>,
 }
 
 /// The fold of the book Tab's 「最近删除」: whether it is open, and which of
@@ -438,22 +442,6 @@ pub fn book_list(host: &PageViewHost, window: &mut Window, cx: &mut App) -> AnyE
     let order = v.book_entries();
     let cards = window.use_keyed_state("book-sidebar-cards", cx, |_, _| SidebarCards::default());
     let cards = cards.read(cx).clone();
-    let mut list = scroll_list("v3-tab-book");
-    for id in &order {
-        let host_ = host.clone();
-        let onto = id.clone();
-        list = list.child(entry_row(
-            host,
-            "book",
-            id,
-            0,
-            None,
-            cards.clone(),
-            move |drag, after, _, cx| drop_in_book(&host_, &drag.entry, &onto, after, cx),
-            window,
-            cx,
-        ));
-    }
     let fold = window.use_keyed_state("book-sidebar-trash", cx, |_, _| BookTrash {
         open: true,
         unfolded: Default::default(),
@@ -462,51 +450,114 @@ pub fn book_list(host: &PageViewHost, window: &mut Window, cx: &mut App) -> AnyE
         let f = fold.read(cx);
         (f.open, f.unfolded.clone())
     };
+    let mut next_rows: Vec<BookRow> = Vec::with_capacity(order.len() + 8);
+    for id in order {
+        next_rows.push(BookRow::Entry(id));
+    }
     if let Some((count, rows)) = super::trash::section(v, &TabMount::Book, &unfolded) {
-        let toggle = fold.clone();
-        let empty_host = host.clone();
-        list = list.child(super::trash::head_with_empty(
-            "book",
-            count,
-            open,
-            move |_, cx| {
-                toggle.update(cx, |f, cx| {
-                    f.open = !f.open;
-                    cx.notify();
-                })
-            },
-            Some(Rc::new(move |_, cx| {
-                super::trash::purge_mount(&empty_host, &TabMount::Book, cx);
-            })),
-            window,
-            cx,
-        ));
+        next_rows.push(BookRow::TrashHead { count });
         if open {
-            let folder = fold.clone();
-            let hooks = super::trash::RowHooks {
-                fold: Rc::new(move |id: &str, cx: &mut App| {
-                    folder.update(cx, |f, cx| {
-                        if !f.unfolded.remove(id) {
-                            f.unfolded.insert(id.to_owned());
-                        }
-                        cx.notify();
-                    })
-                }),
-                restored: Rc::new(|_: &str, _: &mut App| {}),
-            };
-            for row in &rows {
-                list = list.child(super::trash::row(
-                    host,
-                    "book",
-                    row,
-                    unfolded.contains(&row.id),
-                    cards.clone(),
-                    hooks.clone(),
-                    window,
-                    cx,
-                ));
+            for row in rows {
+                next_rows.push(BookRow::Trashed(row));
             }
         }
     }
-    list.into_any_element()
+    let state = window.use_keyed_state("book-sidebar-list-state", cx, |_, _| BookListState {
+        list: ListState::new(0, ListAlignment::Top, px(180.0)),
+        book_id: String::new(),
+        rows: Vec::new(),
+    });
+    let list_state = state.update(cx, |s, _| {
+        if s.book_id != host.book_id {
+            s.book_id = host.book_id.clone();
+            s.list.reset(next_rows.len());
+            s.rows = next_rows;
+        } else if s.rows != next_rows {
+            let mut top = s.list.logical_scroll_top();
+            if let Some(prev) = s.rows.get(top.item_ix)
+                && let Some(ix) = next_rows.iter().position(|r| r == prev)
+            {
+                top.item_ix = ix;
+            }
+            top.item_ix = top.item_ix.min(next_rows.len().saturating_sub(1));
+            s.list.reset(next_rows.len());
+            s.list.scroll_to(top);
+            s.rows = next_rows;
+        }
+        s.list.clone()
+    });
+    let rows = Rc::new(state.read(cx).rows.clone());
+    let host = host.clone();
+    let unfolded = Rc::new(unfolded);
+    let folder = fold.clone();
+    let hooks = super::trash::RowHooks {
+        fold: Rc::new(move |id: &str, cx: &mut App| {
+            folder.update(cx, |f, cx| {
+                if !f.unfolded.remove(id) {
+                    f.unfolded.insert(id.to_owned());
+                }
+                cx.notify();
+            })
+        }),
+        restored: Rc::new(|_: &str, _: &mut App| {}),
+    };
+    div()
+        .id("v3-tab-book")
+        .size_full()
+        .child(
+            list(list_state, move |i, window, cx| {
+                let el = match &rows[i] {
+                    BookRow::Entry(id) => {
+                        let host_ = host.clone();
+                        let onto = id.clone();
+                        entry_row(
+                            &host,
+                            "book",
+                            id,
+                            0,
+                            None,
+                            cards.clone(),
+                            move |drag, after, _, cx| {
+                                drop_in_book(&host_, &drag.entry, &onto, after, cx)
+                            },
+                            window,
+                            cx,
+                        )
+                    }
+                    BookRow::TrashHead { count } => {
+                        let toggle = fold.clone();
+                        let empty_host = host.clone();
+                        super::trash::head_with_empty(
+                            "book",
+                            *count,
+                            open,
+                            move |_, cx| {
+                                toggle.update(cx, |f, cx| {
+                                    f.open = !f.open;
+                                    cx.notify();
+                                })
+                            },
+                            Some(Rc::new(move |_, cx| {
+                                super::trash::purge_mount(&empty_host, &TabMount::Book, cx);
+                            })),
+                            window,
+                            cx,
+                        )
+                    }
+                    BookRow::Trashed(row) => super::trash::row(
+                        &host,
+                        "book",
+                        row,
+                        unfolded.contains(&row.id),
+                        cards.clone(),
+                        hooks.clone(),
+                        window,
+                        cx,
+                    ),
+                };
+                div().pb(px(2.0)).child(el).into_any_element()
+            })
+            .size_full(),
+        )
+        .into_any_element()
 }

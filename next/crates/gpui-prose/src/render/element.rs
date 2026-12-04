@@ -22,7 +22,7 @@ use gpui::{
 use super::{
     blocks::{BlockLook, BlockStyle, ListItem, ListMark},
     decor::{Brush, DecorationKey, Touch},
-    frame::{CompSpan, FrameCache, PaintedDecoration, PaintedLine},
+    frame::{CompSpan, FrameCache, LayoutCache, PaintedDecoration, PaintedLine},
     paint::{TextPaint, paint_text},
     sand::{paint_dots, paint_stroke},
     state::{ParaDeco, ParaKind, Shared},
@@ -58,6 +58,7 @@ pub struct ParagraphElement {
     pub selection_color: Hsla,
     pub text_color: Hsla,
     pub frame: Rc<RefCell<FrameCache>>,
+    pub layouts: Rc<RefCell<LayoutCache>>,
     pub heights: Rc<RefCell<HeightIndex>>,
     /// Quote, indent, alignment, rule.
     pub block: BlockLook,
@@ -179,6 +180,8 @@ impl Element for ParagraphElement {
         let (pad_top, pad_bottom) = (self.pad_top, self.pad_bottom + tail);
         let (max_width, gutter) = (self.max_width, self.gutter);
         let (item_ix, heights) = (self.item_ix, self.heights.clone());
+        let (chapter, line_ix, rev, layouts) =
+            (self.chapter, self.line, self.rev, self.layouts.clone());
         let block = self.block;
         let setting = self.setting;
         let layout_id = window.request_measured_layout(style, {
@@ -192,13 +195,15 @@ impl Element for ParagraphElement {
                 let wrap_width = (column_width - block.inset - block.inset_right).max(px(40.));
                 // Alignment, indent, squeezing and justification are the
                 // layout's, so every position it answers is placed.
-                let layout = shape_set(&text, font_size, &runs, wrap_width, setting, window);
+                let layout = layouts.borrow_mut().get_or_shape(
+                    chapter, line_ix, rev, &text, font_size, &runs, wrap_width, setting, window,
+                );
                 let height = pad_top + line_height * layout.row_count() as f32 + pad_bottom;
                 heights
                     .borrow_mut()
                     .set_measured(item_ix, f32::from(height));
                 *shared.borrow_mut() = Some(Shaped {
-                    layout: Rc::new(layout),
+                    layout,
                     left: left + block.inset,
                 });
                 size(width, height)
@@ -314,6 +319,26 @@ impl Element for ParagraphElement {
         let mut painted = Vec::with_capacity(self.decos.len());
         // Only rows in view (and one either side) are worked out.
         let mask = window.content_mask().bounds;
+        // Overdraw paragraphs completely outside the viewport still record
+        // their geometry in `FrameCache` (for reveal/hit-testing/tests) and
+        // update the caret rect, but skip GPU paint layers and pointer hooks.
+        if layer_bounds.intersect(&mask).is_empty() {
+            if let Some(cursor) = prepaint.cursor {
+                self.cursor_out.set(Some(cursor));
+            }
+            self.frame.borrow_mut().lines.push(PaintedLine {
+                chapter: self.chapter,
+                line: self.line,
+                rev: self.rev,
+                text: self.text.clone(),
+                bounds,
+                origin,
+                layout: lay.clone(),
+                line_height: lh,
+                comp: self.comp,
+            });
+            return;
+        }
         let rows_in_view = {
             let lo = ((mask.top() - origin.y) / lh).floor() - 1.;
             let hi = ((mask.bottom() - origin.y) / lh).ceil() + 1.;

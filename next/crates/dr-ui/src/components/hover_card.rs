@@ -344,6 +344,9 @@ fn pointer_on_target(
     window: &Window,
     cx: &mut App,
 ) {
+    if crate::scroll_activity::is_scrolling(cx) {
+        return;
+    }
     state.update(cx, |s, cx| {
         s.over_target = true;
         match s.phase {
@@ -552,30 +555,41 @@ impl RenderOnce for HoverCard {
                 }
             });
         }
-        let probe_state = state.clone();
-        let probe = canvas(
-            move |bounds, _, cx| {
-                probe_state.update(cx, |s, cx| {
-                    s.target = Some(bounds);
-                    if s.anchor.is_none() && s.phase == Phase::Open {
-                        s.anchor = Some(bounds);
-                    }
-                    // The list under the thing moved it: close, don't ride along.
-                    if let Some(anchor) = s.anchor
-                        && anchor.origin != bounds.origin
-                        && matches!(s.phase, Phase::Open | Phase::Leaving)
-                    {
-                        s.dismiss();
-                        cx.notify();
-                    }
-                });
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        let need_probe = {
+            let st = state.read(cx);
+            st.phase != Phase::Idle
+                || st.over_target
+                || keyed
+                || self.open == Some(true)
+                || self.press.is_some()
+        };
+        let probe = need_probe.then(|| {
+            let probe_state = state.clone();
+            canvas(
+                move |bounds, _, cx| {
+                    probe_state.update(cx, |s, cx| {
+                        s.target = Some(bounds);
+                        if s.anchor.is_none() && s.phase == Phase::Open {
+                            s.anchor = Some(bounds);
+                            cx.notify();
+                        }
+                        // The list under the thing moved it: close, don't ride along.
+                        if let Some(anchor) = s.anchor
+                            && anchor.origin != bounds.origin
+                            && matches!(s.phase, Phase::Open | Phase::Leaving)
+                        {
+                            s.dismiss();
+                            cx.notify();
+                        }
+                    });
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        });
         let (hover, moved, scrolled, clicked) =
             (state.clone(), state.clone(), state.clone(), state.clone());
         let pressable = self.press.is_some();
@@ -585,7 +599,7 @@ impl RenderOnce for HoverCard {
         let target = div()
             .id(self.id.clone())
             .relative()
-            .child(probe)
+            .when_some(probe, |el, probe| el.child(probe))
             .child(self.target)
             .when_some(self.press, |el, label| {
                 let focus: Entity<gpui::FocusHandle> = window.use_keyed_state(
@@ -641,18 +655,36 @@ impl RenderOnce for HoverCard {
                 if *on {
                     pointer_on_target(&hover, hover_sidebar.as_ref(), window, cx);
                 } else {
-                    pointer_left(&hover, false, cx);
+                    let active = {
+                        let st = hover.read(cx);
+                        st.over_target || st.phase != Phase::Idle
+                    };
+                    if active {
+                        pointer_left(&hover, false, cx);
+                    }
                 }
             })
             .on_mouse_move(move |_, window, cx| {
-                let waiting = moved.read(cx).phase == Phase::Idle;
-                let settling = moved.read(cx).scrolled_at.is_some();
-                if waiting && settling {
-                    moved.update(cx, |s, _| s.scrolled_at = None);
+                if crate::scroll_activity::is_scrolling(cx) {
+                    return;
+                }
+                let (waiting, needs_open, had_scroll) = {
+                    let st = moved.read(cx);
+                    (
+                        st.phase == Phase::Idle,
+                        st.scrolled_at.is_some() || !st.over_target,
+                        st.scrolled_at.is_some(),
+                    )
+                };
+                if waiting && needs_open {
+                    if had_scroll {
+                        moved.update(cx, |s, _| s.scrolled_at = None);
+                    }
                     pointer_on_target(&moved, move_sidebar.as_ref(), window, cx);
                 }
             })
             .on_scroll(move |_, _, cx| {
+                crate::scroll_activity::record(cx);
                 scrolled.update(cx, |s, cx| {
                     s.scrolled_at = Some(Instant::now());
                     if s.phase != Phase::Idle {
