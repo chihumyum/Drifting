@@ -84,13 +84,7 @@ fn removing_visible_membership_preserves_position_and_span_under_a_trashed_lane(
     // this view as well, and would place every chapter already hung on the
     // seed's storylines (2026-12-04 作者定：视图绑一个层级,
     // `VIEW-LANE-MEMBERS-PLACED`).
-    let lane_home = entry(
-        &ws,
-        &book,
-        &manuscript,
-        "tpl-group",
-        "Synthetic lanes home",
-    );
+    let lane_home = entry(&ws, &book, &manuscript, "tpl-group", "Synthetic lanes home");
     let b = entry(
         &ws,
         &book,

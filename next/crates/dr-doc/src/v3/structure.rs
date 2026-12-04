@@ -397,7 +397,11 @@ impl BookStructureV3 {
     }
 
     fn view_sequence<'a>(&'a self, view: &TimelineView, in_book_only: bool) -> Vec<FlatEntry<'a>> {
-        let lanes: Vec<EntryId> = self.view_lanes(view).into_iter().map(|e| e.id.clone()).collect();
+        let lanes: Vec<EntryId> = self
+            .view_lanes(view)
+            .into_iter()
+            .map(|e| e.id.clone())
+            .collect();
         let placement_at: HashMap<&EntryId, f64> = view
             .placements
             .iter()

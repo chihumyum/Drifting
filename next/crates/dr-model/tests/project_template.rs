@@ -9,8 +9,8 @@ use dr_model::project_template::{
     TemplateKvRow, TemplateLevelSettings, TemplateMediaArrangement, TemplateMembership,
     TemplateModuleAgent, TemplateModuleConfig, TemplateModuleKind, TemplateModuleSpec,
     TemplateParagraph, TemplateProject, TemplateProjectBook, TemplateRelationType, TemplateRun,
-    TemplateTab, TemplateTabMount, TemplateTable, TemplateVerbSpec, TemplateView,
-    TemplateViewPin, TemplateViewPlacement, parse_project_template_json, to_canonical_json,
+    TemplateTab, TemplateTabMount, TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewPin,
+    TemplateViewPlacement, parse_project_template_json, to_canonical_json,
     validate_project_template_value,
 };
 use dr_model::v3::FieldValue;

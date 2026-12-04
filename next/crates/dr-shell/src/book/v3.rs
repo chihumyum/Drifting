@@ -850,8 +850,7 @@ pub(super) fn load(lib: &Workspace, id: &str) -> Result<Book, WsError> {
         // binds, in the left column's order (2026-12-04 作者定：视图绑一个层级,
         // `V3-TIMELINE-LANES-FROM-LEVEL`), exactly as `timeline_view.list`
         // reports them.
-        let ordered_ids: Vec<&dr_model::id::EntryId> =
-            structure.entries().map(|e| &e.id).collect();
+        let ordered_ids: Vec<&dr_model::id::EntryId> = structure.entries().map(|e| &e.id).collect();
         let timeline_views: Vec<types::TimelineView> = view
             .timeline_views_with(entries_map, templates_map, &raw_memberships)
             .iter()

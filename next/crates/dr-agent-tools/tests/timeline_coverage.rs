@@ -418,11 +418,7 @@ fn removing_visible_membership_cannot_delete_a_hidden_lanes_retained_placement()
         .unwrap()
         .iter()
         .find(|m| {
-            m["member"] == member
-                && f.original["lanes"]
-                    .as_array()
-                    .unwrap()
-                    .contains(&m["host"])
+            m["member"] == member && f.original["lanes"].as_array().unwrap().contains(&m["host"])
         })
         .unwrap()["host"]
         .clone();

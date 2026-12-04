@@ -159,7 +159,7 @@ fn conflict(result: dr_workspace::Result<Value>, needle: &str) -> String {
 #[test]
 fn an_unrelated_write_to_the_book_does_not_invalidate_a_record_guard() {
     let e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("unrelated");
+    let (_lane, chapter) = e.lane_and_chapter("unrelated");
     let view = "synthetic-unrelated-view";
     let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "level": e.root("tpl-storylines")}});
     e.out("timeline_view.put", put("Synthetic before"));
@@ -303,7 +303,7 @@ fn stored_data_a_filtered_read_hides_is_part_of_the_record() {
 #[test]
 fn a_replacement_needs_a_read_of_what_it_replaces() {
     let e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("required");
+    let (_lane, chapter) = e.lane_and_chapter("required");
     let view = "synthetic-required-view";
     let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "level": e.root("tpl-storylines")}});
     let rename = |name: &str| json!({"book": e.book, "view": view, "name": name});
@@ -559,7 +559,7 @@ fn a_guarded_create_checks_its_reads_before_it_registers_prose() {
 #[test]
 fn record_digests_survive_a_reopen_and_reject_malformed_guards() {
     let mut e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("reopen");
+    let (_lane, chapter) = e.lane_and_chapter("reopen");
     let view = "synthetic-reopen-view";
     e.out(
         "timeline_view.put",
@@ -819,7 +819,7 @@ fn a_field_edit_is_held_to_the_value_it_was_made_from() {
 #[test]
 fn a_view_is_held_to_the_shown_records_it_replaces_and_to_no_others() {
     let e = Env::new();
-    let (lane, a) = e.lane_and_chapter("shown a");
+    let (_lane, a) = e.lane_and_chapter("shown a");
     let (_, b) = e.lane_and_chapter("shown b");
     let view = "synthetic-shown-view";
     e.out(

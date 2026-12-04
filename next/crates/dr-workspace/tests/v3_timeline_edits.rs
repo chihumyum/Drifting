@@ -61,7 +61,11 @@ impl Fixture {
         let lanes = ["A", "B", "Hidden", "Added"]
             .into_iter()
             .map(|title| create(&lines, "tpl-storyline", title))
-            .chain(std::iter::once(create(&second, "tpl-storyline", "Elsewhere")))
+            .chain(std::iter::once(create(
+                &second,
+                "tpl-storyline",
+                "Elsewhere",
+            )))
             .collect::<Vec<_>>();
         let ms = root("tpl-manuscript");
         let leaves = [
@@ -229,22 +233,20 @@ fn a_lane_leaving_its_last_view_by_a_new_binding_writes_its_order_back_in_one_un
         "timeline_view.delete",
         json!({"book":f.book,"id":"other-view"}),
     );
-    let narrative = f.e.out("timeline_view.list", json!({"book":f.book}))
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|v| v["id"] != "edit-view")
-        .unwrap()["id"]
-        .clone();
+    let narrative =
+        f.e.out("timeline_view.list", json!({"book":f.book}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] != "edit-view")
+            .unwrap()["id"]
+            .clone();
     f.e.call(
         "timeline_view.delete",
         json!({"book":f.book,"id":narrative}),
     );
     // Along `edit-view`'s scale `A` holds `Hidden backup` before `Orphan`.
-    f.call(
-        "timeline_view.place",
-        json!({"entry":f.leaves[2],"at":-3}),
-    );
+    f.call("timeline_view.place", json!({"entry":f.leaves[2],"at":-3}));
     let before = f.raw();
     f.call("timeline_view.set_level", json!({"level":f.second}));
     let members = |host: &str| -> Vec<String> {
@@ -257,7 +259,11 @@ fn a_lane_leaving_its_last_view_by_a_new_binding_writes_its_order_back_in_one_un
     };
     assert_eq!(
         members(&f.lanes[0]),
-        vec![f.leaves[2].clone(), f.leaves[0].clone(), f.leaves[1].clone()]
+        vec![
+            f.leaves[2].clone(),
+            f.leaves[0].clone(),
+            f.leaves[1].clone()
+        ]
     );
     let pos = f.raw()["memberships"][format!("{}|{}", f.lanes[0], f.leaves[2])]["pos"].clone();
     assert!(pos.is_string(), "{pos}");
@@ -327,7 +333,11 @@ fn invalid_paths_and_bindings_refuse_without_partial_writes() {
     assert!(result.is_err());
     assert_eq!(before, f.raw());
     // Only a live level can be bound.
-    for level in [f.leaves[0].clone(), f.lanes[0].clone(), "missing-level".into()] {
+    for level in [
+        f.leaves[0].clone(),
+        f.lanes[0].clone(),
+        "missing-level".into(),
+    ] {
         assert!(
             f.e.try_call(
                 "timeline_view.set_level",

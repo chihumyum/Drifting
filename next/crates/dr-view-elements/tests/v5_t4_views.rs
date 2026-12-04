@@ -459,7 +459,11 @@ fn a_folder_in_a_view_reorders_by_hand_and_writes_nothing_on_the_scale() {
     // With 「收别处的条目」 still off it is a lane with nothing hung on it
     // (2026-12-04 作者定：视图绑一个层级), and nothing can be hung on it.
     assert!(
-        Book::load(&ws, &book).unwrap().v3().unwrap().is_lane(&folder),
+        Book::load(&ws, &book)
+            .unwrap()
+            .v3()
+            .unwrap()
+            .is_lane(&folder),
         "a folder that is only a level is a lane all the same"
     );
     assert!(matches!(
@@ -540,7 +544,13 @@ fn a_folder_in_a_view_reorders_by_hand_and_writes_nothing_on_the_scale() {
         "entry.move",
         json!({"book": book, "id": folder, "parent": manuscript}),
     );
-    assert!(!Book::load(&ws, &book).unwrap().v3().unwrap().is_lane(&folder));
+    assert!(
+        !Book::load(&ws, &book)
+            .unwrap()
+            .v3()
+            .unwrap()
+            .is_lane(&folder)
+    );
     let s3 = Book::load(&ws, &book).unwrap();
     assert_eq!(s3.v3().unwrap().levels[&folder].children, before_out);
     ws.shutdown().unwrap();

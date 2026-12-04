@@ -280,17 +280,15 @@ fn cancellation_only_prunes_newly_orphaned_visible_positions_and_keeps_hidden_ra
     assert_eq!(expected, raw(&e, &b));
     e.call("entry.restore", json!({"book":b,"id":hidden}));
     let visible = e.out("timeline_view.list", json!({"book":b}));
-    for id in ["unrelated-hidden"] {
-        let v = visible
-            .as_array()
-            .unwrap()
-            .iter()
-            .find(|v| v["id"] == id)
-            .unwrap();
-        assert_eq!(v["placements"][0]["at"], 41.0);
-        assert_eq!(v["placements"][0]["span"], 7.0);
-        assert_eq!(v["pins"][0]["entry"], hidden);
-    }
+    let v = visible
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "unrelated-hidden")
+        .unwrap();
+    assert_eq!(v["placements"][0]["at"], 41.0);
+    assert_eq!(v["placements"][0]["span"], 7.0);
+    assert_eq!(v["pins"][0]["entry"], hidden);
     let after_other = e.ws().observe(&other_before.doc).unwrap();
     assert_eq!(other_before.version, after_other.version);
     assert_eq!(other_before.value, after_other.value);
@@ -439,7 +437,10 @@ fn cancellation_preserves_selected_container_types_or_refuses_before_removing_an
             let b = book(&e, "Typed unknown containers");
             let lane = create(&e, &b, "tpl-storyline", "Lane");
             let member = create(&e, &b, "tpl-chapter", "Member");
-            e.call("timeline_view.put", json!({"book":b,"view":{"id":"typed-view","name":"Typed","level":lines(&e,&b)}}));
+            e.call(
+                "timeline_view.put",
+                json!({"book":b,"view":{"id":"typed-view","name":"Typed","level":lines(&e,&b)}}),
+            );
             e.call(
                 "timeline_view.place",
                 json!({"book":b,"view":"typed-view","entry":member,"lane":lane,"at":41,"span":7}),
@@ -1270,7 +1271,7 @@ struct Hung {
     n: String,
 }
 fn hung(e: &Env) -> Hung {
-    let b = book(&e, "T9 re-hang");
+    let b = book(e, "T9 re-hang");
     let a = create(e, &b, "tpl-storyline", "Lane A");
     let lb = create(e, &b, "tpl-storyline", "Lane B");
     let lc = create(e, &b, "tpl-storyline", "Lane C");

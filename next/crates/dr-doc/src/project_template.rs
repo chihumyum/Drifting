@@ -19,18 +19,18 @@ use dr_model::project_template::{
     TemplateLevelSettings, TemplateMediaArrangement, TemplateMembership, TemplateModuleConfig,
     TemplateModuleKind, TemplateModuleSpec, TemplateParagraph, TemplateProject,
     TemplateProjectBook, TemplateRelationType, TemplateRun, TemplateTab, TemplateTabMount,
-    TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewPin,
-    TemplateViewPlacement, parse_project_template_json, rewrite_entity_ref_value,
-    to_canonical_json, validate_project_template_value,
+    TemplateTable, TemplateVerbSpec, TemplateView, TemplateViewPin, TemplateViewPlacement,
+    parse_project_template_json, rewrite_entity_ref_value, to_canonical_json,
+    validate_project_template_value,
 };
 use dr_model::prose::{InlineMarks, InlineStyle};
 use dr_model::shared::KvEntry;
 use dr_model::v3::{
     EntityLinkV3, Entry, EntryTemplate, FieldType, FieldValue, LevelSettingsOverride, LinkedText,
     MediaArrangement, Membership, ModuleKind, ProjectBook, ProjectDefinition, ProjectTab,
-    ProjectTemplate, ProjectTemplateRef, RelationDirection, TabMount, TimelinePin, TimelinePlacement,
-    TimelineView, check_timeline_placement_in_lane, effective_timeline_placements, is_entry_live,
-    sort_timeline_pins, view_level,
+    ProjectTemplate, ProjectTemplateRef, RelationDirection, TabMount, TimelinePin,
+    TimelinePlacement, TimelineView, check_timeline_placement_in_lane,
+    effective_timeline_placements, is_entry_live, sort_timeline_pins, view_level,
 };
 use dr_model::{DocId, Origin, Timestamp};
 use loro::{

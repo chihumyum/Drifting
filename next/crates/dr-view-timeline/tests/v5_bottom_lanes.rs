@@ -1047,7 +1047,10 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     wheel(cx, over_names, (0., 10.), TouchPhase::Started, none);
     let up = lanes_at(cx, first);
     assert_eq!(up.0, sideways.0);
-    assert!(((up.1.0 - sideways.1.0) - px(10.)).abs() < px(0.5), "{up:?}");
+    assert!(
+        ((up.1.0 - sideways.1.0) - px(10.)).abs() < px(0.5),
+        "{up:?}"
+    );
     went_together(sideways.1, up.1);
 
     // Over the ruler: up and down scrolls the lanes (2026-12-04 作者定：另加

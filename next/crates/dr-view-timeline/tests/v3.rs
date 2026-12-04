@@ -970,9 +970,7 @@ fn local_view_edits_keep_equal_count_hidden_pin_binding(cx: &mut TestAppContext)
     );
     let (host, cx) = visual(cx, &lib, &id);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    t.update(cx, |t, cx| {
-        t.reorder_lane(view.lanes[0].clone(), 1, cx)
-    });
+    t.update(cx, |t, cx| t.reorder_lane(view.lanes[0].clone(), 1, cx));
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0] == view.lanes[1]
     });
@@ -1226,9 +1224,7 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
     // 12-04 this was `timeline_view.move_lane`, whose record the outside
     // placement had changed, so it was refused and only went through after a
     // refresh.
-    first.update(cx, |t, cx| {
-        t.reorder_lane(view.lanes[0].clone(), 1, cx)
-    });
+    first.update(cx, |t, cx| t.reorder_lane(view.lanes[0].clone(), 1, cx));
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0] == view.lanes[1]
     });
@@ -1313,8 +1309,7 @@ fn local_rebinding_keeps_memberships_pins_and_other_views_and_takes_off_the_old_
     refresh(&host, &lib, &id, cx);
     t.update(cx, |t, cx| t.set_lane_level(level.clone(), cx));
     wait(cx, |_| {
-        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]
-            ["placements"]
+        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["placements"]
             .get(&member)
             .is_some()
     });
@@ -1406,7 +1401,8 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
         frame(cx);
     };
-    let ruler_h = |cx: &mut VisualTestContext| cx.debug_bounds("v3-time-ruler").unwrap().size.height;
+    let ruler_h =
+        |cx: &mut VisualTestContext| cx.debug_bounds("v3-time-ruler").unwrap().size.height;
     let one_row = ruler_h(cx);
     pull(cx, 120.0, 150.0);
     wait(cx, |_| stretched(&lib).len() == 1);
@@ -1464,9 +1460,9 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
     frame(cx);
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
     wait(cx, |_| {
-        pins(&lib)
-            .iter()
-            .any(|p| p["id"] == first_id && p["span"].as_f64().is_some_and(|s| s > first_span + 0.5))
+        pins(&lib).iter().any(|p| {
+            p["id"] == first_id && p["span"].as_f64().is_some_and(|s| s > first_span + 0.5)
+        })
     });
     refresh(&host, &lib, &id, cx);
     assert!(
@@ -1739,9 +1735,9 @@ fn switching_off_accept_on_a_lane_hides_what_is_hung_on_it_until_switched_back_o
             .collect()
     });
     assert!(
-        expected_lanes.iter().any(|(l, _, clips)| {
-            l == &lane0 && clips.iter().any(|c| c.entry == solo_member)
-        })
+        expected_lanes
+            .iter()
+            .any(|(l, _, clips)| { l == &lane0 && clips.iter().any(|c| c.entry == solo_member) })
     );
     let raw_before = lib.observe(&format!("book:{id}")).unwrap().value;
 

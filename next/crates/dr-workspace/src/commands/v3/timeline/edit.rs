@@ -16,7 +16,9 @@ pub enum Field {
     Name,
     /// The level the view binds (「泳道来自」).
     Level,
-    Placement { entry: String },
+    Placement {
+        entry: String,
+    },
 }
 impl Field {
     fn key(&self) -> Result<TimelineFieldV3> {

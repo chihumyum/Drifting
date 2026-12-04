@@ -3470,7 +3470,10 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
         "第九幕·已有位置构想",
     ] {
         assert_eq!(
-            view.entries_raw().iter().filter(|e| e.title == name).count(),
+            view.entries_raw()
+                .iter()
+                .filter(|e| e.title == name)
+                .count(),
             1,
             "{name}"
         );
@@ -3505,10 +3508,7 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
     );
     for id in [IDEA_BOUND, IDEA_SHARED, IDEA_TRASHED] {
         assert!(
-            !view
-                .memberships_raw()
-                .iter()
-                .any(|m| m.member == eid(id)),
+            !view.memberships_raw().iter().any(|m| m.member == eid(id)),
             "{id} must stay where it was"
         );
     }
@@ -3595,16 +3595,16 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
     // Case 5 (`空幕`) & Case 6 (`章节没有位置`): no chapter with a place, so one
     // point at the end of the scale, after the cards that went there (the two
     // chapters without a place, at 65.0 and 70.0).
-    let mut tail: Vec<f64> = [fixture::CHAPTER_UNPLACED, "01900000-0000-7000-8000-0000000000cb"]
-        .iter()
-        .map(|id| placement_of(&eid(id)).expect("placed at the end").0)
-        .collect();
+    let mut tail: Vec<f64> = [
+        fixture::CHAPTER_UNPLACED,
+        "01900000-0000-7000-8000-0000000000cb",
+    ]
+    .iter()
+    .map(|id| placement_of(&eid(id)).expect("placed at the end").0)
+    .collect();
     tail.sort_by(f64::total_cmp);
     assert_eq!(tail, [65.0, 70.0]);
-    assert_eq!(
-        shape("act-empty"),
-        (75.0, None, "第七幕·空幕", None, None)
-    );
+    assert_eq!(shape("act-empty"), (75.0, None, "第七幕·空幕", None, None));
     assert_eq!(
         shape("act-unplaced"),
         (80.0, None, "第八幕·无位置章节", None, None)

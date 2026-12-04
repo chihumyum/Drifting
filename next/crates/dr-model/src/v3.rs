@@ -2401,9 +2401,9 @@ pub fn is_view_lane(
     let Some(level) = view_level(view, entries) else {
         return false;
     };
-    entries.get(entry_id).is_some_and(|e| {
-        !e.is_trashed() && effective_parent_id(e, entries).as_ref() == Some(level)
-    })
+    entries
+        .get(entry_id)
+        .is_some_and(|e| !e.is_trashed() && effective_parent_id(e, entries).as_ref() == Some(level))
 }
 
 /// Command-layer form of [`is_view_lane`] (`V3-TIMELINE-LANES-FROM-LEVEL`).
@@ -2429,10 +2429,7 @@ pub fn check_timeline_lane(
 /// every live entry living directly in the level it binds. Their order is
 /// the level's manual order, which only a reader of the tree knows
 /// (`dr_doc`'s `timeline_view_lanes`).
-pub fn view_lane_ids(
-    view: &TimelineView,
-    entries: &BTreeMap<EntryId, Entry>,
-) -> BTreeSet<EntryId> {
+pub fn view_lane_ids(view: &TimelineView, entries: &BTreeMap<EntryId, Entry>) -> BTreeSet<EntryId> {
     let Some(level) = view_level(view, entries) else {
         return BTreeSet::new();
     };
@@ -4061,11 +4058,8 @@ mod tests {
         let line = entry_with("line", Some("lines"), "主线", Some("tpl-line"));
         let mut ch = entry_with("ch", None, "第一章", Some("tpl-chapter"));
         ch.primary = Some(eid("line"));
-        let mut entries = BTreeMap::from([
-            (eid("lines"), lines),
-            (eid("line"), line),
-            (eid("ch"), ch),
-        ]);
+        let mut entries =
+            BTreeMap::from([(eid("lines"), lines), (eid("line"), line), (eid("ch"), ch)]);
         let memberships = vec![membership("line", "ch")];
         let view = TimelineView {
             id: TimelineViewId::parse("v1").unwrap(),
@@ -4098,7 +4092,10 @@ mod tests {
         });
         assert!(filter_valid_memberships(&memberships, &entries, &templates).is_empty());
         // Still a lane (it lives in the level the view binds), with nothing on it.
-        assert_eq!(view_lane_ids(&view, &entries), BTreeSet::from([eid("line")]));
+        assert_eq!(
+            view_lane_ids(&view, &entries),
+            BTreeSet::from([eid("line")])
+        );
         assert!(
             effective_timeline_placements(&view, &memberships, &entries, &templates).is_empty()
         );
@@ -4384,10 +4381,18 @@ mod tests {
             ),
             (tid("tpl-chapter"), template("tpl-chapter", "章")),
         ]);
-        let mut trashed_line = entry_with("line-gone", Some("lines"), "删掉的线", Some("tpl-storyline"));
+        let mut trashed_line = entry_with(
+            "line-gone",
+            Some("lines"),
+            "删掉的线",
+            Some("tpl-storyline"),
+        );
         trashed_line.deleted_at = Some(Timestamp(2000));
         let mut entries = BTreeMap::from([
-            (eid("lines"), level_with("lines", None, "故事线", Some("tpl-folder"))),
+            (
+                eid("lines"),
+                level_with("lines", None, "故事线", Some("tpl-folder")),
+            ),
             (
                 eid("line-1"),
                 entry_with("line-1", Some("lines"), "主线", Some("tpl-storyline")),
@@ -4405,7 +4410,10 @@ mod tests {
                 eid("deeper"),
                 entry_with("deeper", Some("folder"), "更深的线", Some("tpl-storyline")),
             ),
-            (eid("outer"), entry_with("outer", None, "外面的线", Some("tpl-storyline"))),
+            (
+                eid("outer"),
+                entry_with("outer", None, "外面的线", Some("tpl-storyline")),
+            ),
             (
                 eid("ch-1"),
                 entry_with("ch-1", None, "第一章", Some("tpl-chapter")),
@@ -4416,7 +4424,12 @@ mod tests {
             ),
             (
                 eid("ch-res"),
-                entry_with("ch-res", Some("folder"), "文件夹里的章", Some("tpl-chapter")),
+                entry_with(
+                    "ch-res",
+                    Some("folder"),
+                    "文件夹里的章",
+                    Some("tpl-chapter"),
+                ),
             ),
         ]);
 
@@ -4478,15 +4491,27 @@ mod tests {
         // which is not being on it; `ch-2` is on none.
         let memberships = vec![membership("line-1", "ch-1"), membership("folder", "ch-res")];
         assert!(
-            check_timeline_placement_in_lane(&view, &eid("ch-1"), &memberships, &entries, &templates)
-                .is_ok()
+            check_timeline_placement_in_lane(
+                &view,
+                &eid("ch-1"),
+                &memberships,
+                &entries,
+                &templates
+            )
+            .is_ok()
         );
         // The folder takes nothing from elsewhere: what is hung on it reads
         // as not there, so `ch-res` is on no lane until it takes entries.
         assert_eq!(
-            check_timeline_placement_in_lane(&view, &eid("ch-res"), &memberships, &entries, &templates)
-                .unwrap_err()
-                .invariant,
+            check_timeline_placement_in_lane(
+                &view,
+                &eid("ch-res"),
+                &memberships,
+                &entries,
+                &templates
+            )
+            .unwrap_err()
+            .invariant,
             "V3-TIMELINE-PLACEMENT-IN-LANE"
         );
         let mut accepting = entries.clone();
@@ -4495,13 +4520,25 @@ mod tests {
             ..Default::default()
         });
         assert!(
-            check_timeline_placement_in_lane(&view, &eid("ch-res"), &memberships, &accepting, &templates)
-                .is_ok()
+            check_timeline_placement_in_lane(
+                &view,
+                &eid("ch-res"),
+                &memberships,
+                &accepting,
+                &templates
+            )
+            .is_ok()
         );
         assert_eq!(
-            check_timeline_placement_in_lane(&view, &eid("ch-2"), &memberships, &entries, &templates)
-                .unwrap_err()
-                .invariant,
+            check_timeline_placement_in_lane(
+                &view,
+                &eid("ch-2"),
+                &memberships,
+                &entries,
+                &templates
+            )
+            .unwrap_err()
+            .invariant,
             "V3-TIMELINE-PLACEMENT-IN-LANE"
         );
         // Hung on a lane of another level: not on this view.

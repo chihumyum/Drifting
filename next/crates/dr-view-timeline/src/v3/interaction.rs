@@ -283,7 +283,12 @@ impl Timeline {
         cx.notify();
     }
     /// The hand took one end of a stretch pin.
-    pub(super) fn start_pin_resize(&mut self, pin: &TimelinePin, end: PinEnd, cx: &mut Context<Self>) {
+    pub(super) fn start_pin_resize(
+        &mut self,
+        pin: &TimelinePin,
+        end: PinEnd,
+        cx: &mut Context<Self>,
+    ) {
         let Some(view) = self.view().map(|v| v.id.clone()) else {
             return;
         };
@@ -294,7 +299,11 @@ impl Timeline {
             pin: pin.id.clone(),
             end,
             at: pin.at,
-            to: pin.at + pin.span.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(0.0),
+            to: pin.at
+                + pin
+                    .span
+                    .filter(|s| s.is_finite() && *s > 0.0)
+                    .unwrap_or(0.0),
         });
         cx.notify();
     }

@@ -566,7 +566,10 @@ fn created_markers_never_resurrect_books_and_an_act_imports_as_a_ruler_pin_with_
         .find(|p| p.id.as_str() == act_id.as_str())
         .expect("the act as a 标尺钉");
     assert_eq!(pin.label, "第一幕");
-    assert_eq!(pin.entry.as_ref().map(dr_model::id::EntryId::as_str), Some(drift_node.as_str()));
+    assert_eq!(
+        pin.entry.as_ref().map(dr_model::id::EntryId::as_str),
+        Some(drift_node.as_str())
+    );
     assert!(
         view.memberships_raw()
             .iter()

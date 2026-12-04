@@ -812,9 +812,7 @@ pub mod v3 {
                 keys.extend(
                     v.timeline_views
                         .iter()
-                        .filter(|tv| {
-                            tv.deleted_at.is_none() && tv.lanes.iter().any(|l| l == pid)
-                        })
+                        .filter(|tv| tv.deleted_at.is_none() && tv.lanes.iter().any(|l| l == pid))
                         .map(|tv| RecordKey::timeline_view(&tv.id)),
                 );
             }

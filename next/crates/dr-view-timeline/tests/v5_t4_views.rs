@@ -745,8 +745,7 @@ fn a_lane_takes_the_first_card_hung_on_it_and_accept_off_only_hides_what_is_hung
         .unwrap()
         .to_owned();
     assert_eq!(
-        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]
-            ["accept"],
+        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]["accept"],
         false
     );
     wait(cx, |_| {
@@ -772,8 +771,7 @@ fn a_lane_takes_the_first_card_hung_on_it_and_accept_off_only_hides_what_is_hung
             .any(|m| m["host"] == group_lane)
     });
     assert_eq!(
-        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]
-            ["accept"],
+        call(&lib, "entry.get", json!({"book": id, "id": group_lane}))["below"]["settings"]["accept"],
         true,
         "the first card hung on it turned the switch on"
     );

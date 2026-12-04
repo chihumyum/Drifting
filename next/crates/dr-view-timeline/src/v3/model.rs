@@ -1,8 +1,6 @@
 //! A v3 timeline has no manuscript axis or synthetic lanes.
 use dr_shell::book::v3::BookV3;
-use dr_workspace::commands::v3::types::{
-    FieldValue, TimelinePin, TimelinePlacement, TimelineView,
-};
+use dr_workspace::commands::v3::types::{FieldValue, TimelinePin, TimelinePlacement, TimelineView};
 use gpui::{Font, Hsla, Pixels, SharedString, TextRun, Window};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -157,10 +155,13 @@ pub fn pin_rows(pins: &[TimelinePin]) -> BTreeMap<String, usize> {
         let row = match span {
             None => 0,
             Some(span) => {
-                let row = ends.iter().position(|end| *end <= pin.at).unwrap_or_else(|| {
-                    ends.push(f64::NEG_INFINITY);
-                    ends.len() - 1
-                });
+                let row = ends
+                    .iter()
+                    .position(|end| *end <= pin.at)
+                    .unwrap_or_else(|| {
+                        ends.push(f64::NEG_INFINITY);
+                        ends.len() - 1
+                    });
                 ends[row] = pin.at + span;
                 row
             }

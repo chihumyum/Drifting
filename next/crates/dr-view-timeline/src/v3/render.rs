@@ -184,10 +184,12 @@ impl Timeline {
                             t(cx, keys::v3_timeline::LANES_FROM),
                         )
                         .disabled(self.view().is_none())
-                        .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
-                            this.popup = Some(Popup::new(MenuOf::LaneLevel, e.position()));
-                            cx.notify();
-                        })),
+                        .on_click(cx.listener(
+                            |this, e: &ClickEvent, _, cx| {
+                                this.popup = Some(Popup::new(MenuOf::LaneLevel, e.position()));
+                                cx.notify();
+                            },
+                        )),
                     )
                     .child(
                         MenuItem::new(
@@ -401,9 +403,9 @@ impl Timeline {
                             e.title.clone(),
                         )
                         .checked(bound.as_deref() == Some(e.id.as_str()))
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.set_lane_level(id.clone(), cx)
-                        })),
+                        .on_click(
+                            cx.listener(move |this, _, _, cx| this.set_lane_level(id.clone(), cx)),
+                        ),
                     );
                 }
             }
@@ -1617,8 +1619,13 @@ impl Render for Timeline {
             // Pins over one another stack, and the ruler grows a row
             // taller for each (2026-12-04 作者定：幕变成标尺钉).
             let pin_rows = model::pin_rows(&view.pins);
-            let ruler_h =
-                model::ruler_height(pin_rows.values().copied().max().map_or(1, |deepest| deepest + 1));
+            let ruler_h = model::ruler_height(
+                pin_rows
+                    .values()
+                    .copied()
+                    .max()
+                    .map_or(1, |deepest| deepest + 1),
+            );
             panel = panel.child(
                 div()
                     .relative()

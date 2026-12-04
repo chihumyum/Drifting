@@ -157,7 +157,10 @@ fn a_view_binds_a_level_and_its_lanes_are_what_lives_there_in_left_column_order(
         json!({"book": b, "view": on_chapter}),
         "V3-TIMELINE-LANES-FROM-LEVEL",
     );
-    assert_eq!(stored(&e, &b)["timeline_views"][&view]["level"], json!(lines));
+    assert_eq!(
+        stored(&e, &b)["timeline_views"][&view]["level"],
+        json!(lines)
+    );
 
     e.call(
         "timeline_view.set_level",
@@ -165,7 +168,10 @@ fn a_view_binds_a_level_and_its_lanes_are_what_lives_there_in_left_column_order(
     );
     assert_eq!(shown_lanes(&e, &b, &view), vec![chapter.clone()]);
     let second = create(&e, &b, Some(&ms), "tpl-chapter", "第二章");
-    assert_eq!(shown_lanes(&e, &b, &view), vec![chapter.clone(), second.clone()]);
+    assert_eq!(
+        shown_lanes(&e, &b, &view),
+        vec![chapter.clone(), second.clone()]
+    );
     e.call("entry.trash", json!({"book": b, "id": chapter}));
     assert_eq!(shown_lanes(&e, &b, &view), vec![second]);
     for _ in 0..3 {
@@ -283,10 +289,7 @@ fn a_lane_with_both_switches_holds_only_what_is_hung_on_it() {
 
     // Leaving the last view writes the members' order back, not the folder's.
     let at_hung = shown_at(&e, &b, &view, &hung);
-    e.call(
-        "entry.move",
-        json!({"book": b, "id": act, "parent": null}),
-    );
+    e.call("entry.move", json!({"book": b, "id": act, "parent": null}));
     assert!(shown_lanes(&e, &b, &view).is_empty());
     assert!(at_hung.is_some());
     assert_eq!(
