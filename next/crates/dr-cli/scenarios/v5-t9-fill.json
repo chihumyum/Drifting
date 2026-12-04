@@ -208,24 +208,31 @@
       "app": "ui.wait",
       "params": {
         "state": {
-          "/fill": null,
+          "/fill": "right",
           "/right/open": true
         },
         "timeout_ms": 12000
-      }
+      },
+      "note": "Since 2026-11-26 every right tab can fill (`k4-panel-fill.md`), so switching to Stats while filled stays filled (`dr-view-page/tests/v5_t9_fill.rs`)."
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "Fill right sidebar",
+        "label": "Exit fill",
         "role": "Button"
-      }
+      },
+      "note": "While the right panel fills, its full moon is labelled Exit fill (`workspace/chrome.rs`)."
     },
     {
-      "app": "state.get",
-      "expect": {
-        "/fill": null
-      }
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/fill": null,
+          "/right/open": true
+        },
+        "timeout_ms": 12000
+      },
+      "note": "The full moon on a filled panel leaves the fill; the panel stays open."
     },
     {
       "app": "ui.press",
@@ -513,7 +520,31 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Template structure",
+        "label": "Exit fill",
+        "role": "Button"
+      },
+      "note": "Since 2026-11-26 (`71e72dff0`) the left column's foot has no 「模板结构」 button: browsing 「模板」 and then filling the column opens the structure (`Workspace::enter_fill`), as the home's 「结构」 thumbnail does."
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/fill": null
+        },
+        "timeout_ms": 12000
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Templates",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Fill left sidebar",
         "role": "Button"
       }
     },
@@ -570,10 +601,11 @@
     {
       "app": "input.drag",
       "params": {
-        "from": "${levelFrom.nodes.0.center}",
-        "to": "${levelTo.nodes.0.center}",
+        "from": "${levelFrom.nodes.1.center}",
+        "to": "${levelTo.nodes.1.center}",
         "steps": 14
-      }
+      },
+      "note": "The first match is the template card of the same name (the templates `书稿` and `构想`); the second is the level table's row."
     },
     {
       "app": "ui.wait",
