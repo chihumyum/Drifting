@@ -590,10 +590,9 @@ fn word_count_and_export_agree_on_the_book_read_from_the_root() {
             "view": {
                 "id": view_id,
                 "name": "精选视图",
-                "lanes": [
-                    {"entry": lane_a, "pos": "a0"},
-                    {"entry": lane_b, "pos": "a1"}
-                ],
+                // The view binds 「故事线」, where both lanes live
+                // (2026-12-04 作者定：视图绑一个层级).
+                "level": storylines_root,
                 "placements": [
                     {"entry": ch2, "at": 10.0},
                     {"entry": note, "at": 20.0},

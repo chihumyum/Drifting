@@ -159,9 +159,9 @@ fn conflict(result: dr_workspace::Result<Value>, needle: &str) -> String {
 #[test]
 fn an_unrelated_write_to_the_book_does_not_invalidate_a_record_guard() {
     let e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("unrelated");
+    let (_lane, chapter) = e.lane_and_chapter("unrelated");
     let view = "synthetic-unrelated-view";
-    let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "lanes": [{"entry": lane}]}});
+    let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "level": e.root("tpl-storylines")}});
     e.out("timeline_view.put", put("Synthetic before"));
 
     let whole_book = WritePreconditions::from_observations([e.ws.observe(&e.doc).unwrap()]);
@@ -191,7 +191,7 @@ fn a_changed_record_refuses_the_write_and_nothing_is_written() {
     let view = "synthetic-changed-view";
     e.out(
         "timeline_view.put",
-        json!({"book": e.book, "view": {"id": view, "name": "Synthetic read", "lanes": [{"entry": lane}]}}),
+        json!({"book": e.book, "view": {"id": view, "name": "Synthetic read", "level": e.root("tpl-storylines")}}),
     );
     let record = e.read(&[RecordKey::timeline_view(view)]);
 
@@ -227,17 +227,38 @@ fn a_changed_record_refuses_the_write_and_nothing_is_written() {
     );
     let row = e.view_row(view);
     assert_eq!(row["name"], "Synthetic renamed elsewhere");
-    assert_eq!(row["lanes"].as_array().unwrap().len(), 1);
+    assert!(
+        row["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|l| l.as_str() == Some(lane.as_str())),
+        "the lane lives in the level the view binds"
+    );
 }
 
 #[test]
 fn stored_data_a_filtered_read_hides_is_part_of_the_record() {
     let e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("hidden");
+    // The view binds a level holding this lane alone: binding the seed's
+    // 「故事线」 would also place what is already hung on its storylines
+    // (2026-12-04 作者定：视图绑一个层级, `VIEW-LANE-MEMBERS-PLACED`), and the
+    // read this test follows must show no placement at all.
+    let chapter = e.create(
+        &e.root("tpl-manuscript"),
+        "tpl-chapter",
+        "Synthetic chapter hidden",
+    );
+    let lane_home = e.create(
+        &e.root("tpl-manuscript"),
+        "tpl-group",
+        "Synthetic hidden lanes home",
+    );
+    let lane = e.create(&lane_home, "tpl-storyline", "Synthetic lane hidden");
     let view = "synthetic-hidden-view";
     e.out(
         "timeline_view.put",
-        json!({"book": e.book, "view": {"id": view, "name": "Synthetic hidden", "lanes": [{"entry": lane}]}}),
+        json!({"book": e.book, "view": {"id": view, "name": "Synthetic hidden", "level": lane_home}}),
     );
     let place = |at: f64| {
         e.out(
@@ -282,9 +303,9 @@ fn stored_data_a_filtered_read_hides_is_part_of_the_record() {
 #[test]
 fn a_replacement_needs_a_read_of_what_it_replaces() {
     let e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("required");
+    let (_lane, chapter) = e.lane_and_chapter("required");
     let view = "synthetic-required-view";
-    let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "lanes": [{"entry": lane}]}});
+    let put = |name: &str| json!({"book": e.book, "view": {"id": view, "name": name, "level": e.root("tpl-storylines")}});
     let rename = |name: &str| json!({"book": e.book, "view": view, "name": name});
     e.out("timeline_view.put", put("Synthetic one"));
 
@@ -538,11 +559,11 @@ fn a_guarded_create_checks_its_reads_before_it_registers_prose() {
 #[test]
 fn record_digests_survive_a_reopen_and_reject_malformed_guards() {
     let mut e = Env::new();
-    let (lane, chapter) = e.lane_and_chapter("reopen");
+    let (_lane, chapter) = e.lane_and_chapter("reopen");
     let view = "synthetic-reopen-view";
     e.out(
         "timeline_view.put",
-        json!({"book": e.book, "view": {"id": view, "name": "Synthetic reopen", "lanes": [{"entry": lane}]}}),
+        json!({"book": e.book, "view": {"id": view, "name": "Synthetic reopen", "level": e.root("tpl-storylines")}}),
     );
     let keys = [
         RecordKey::timeline_view(view),
@@ -598,7 +619,7 @@ fn an_unchanged_record_keeps_its_digest_while_the_rest_of_the_book_is_read_and_w
     for id in [view, other_view] {
         e.out(
             "timeline_view.put",
-            json!({"book": e.book, "view": {"id": id, "name": "Synthetic decode", "lanes": [{"entry": lane}]}}),
+            json!({"book": e.book, "view": {"id": id, "name": "Synthetic decode", "level": e.root("tpl-storylines")}}),
         );
     }
     // A collection whose records were written in no particular order, some
@@ -798,12 +819,12 @@ fn a_field_edit_is_held_to_the_value_it_was_made_from() {
 #[test]
 fn a_view_is_held_to_the_shown_records_it_replaces_and_to_no_others() {
     let e = Env::new();
-    let (lane, a) = e.lane_and_chapter("shown a");
+    let (_lane, a) = e.lane_and_chapter("shown a");
     let (_, b) = e.lane_and_chapter("shown b");
     let view = "synthetic-shown-view";
     e.out(
         "timeline_view.put",
-        json!({"book": e.book, "view": {"id": view, "name": "Synthetic shown", "lanes": [{"entry": lane}]}}),
+        json!({"book": e.book, "view": {"id": view, "name": "Synthetic shown", "level": e.root("tpl-storylines")}}),
     );
     // Everything a snapshot shows, read once; no command is known yet.
     let shown = || {
@@ -855,7 +876,7 @@ fn a_view_is_held_to_the_shown_records_it_replaces_and_to_no_others() {
         "timeline_view.rename",
         json!({"book": e.book, "view": view, "name": "Synthetic renamed again"}),
     );
-    let put = json!({"book": e.book, "view": {"id": view, "name": "Synthetic put", "lanes": [{"entry": lane}]}});
+    let put = json!({"book": e.book, "view": {"id": view, "name": "Synthetic put", "level": e.root("tpl-storylines")}});
     conflict(
         e.guarded("timeline_view.put", put.clone(), part),
         "stale observation:",

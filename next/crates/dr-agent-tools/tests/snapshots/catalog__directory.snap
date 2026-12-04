@@ -43,11 +43,11 @@ custom_module.list [read] List my modules (custom entry modules kept in this lib
 custom_module.rename [write] Rename one of my modules; every project using it gets the new name. Read it in this turn first (custom_module.list or custom_module.get).
 custom_module.save_as [write] Save a module this project uses as a new module of mine (new id) and make this project's entry templates use it; the module it used before is not changed. For one of my modules this project uses (`module`: the id an entry template's custom module names in config.module), when this project alone should look different; the module of mine it used is not changed. Read this project's entry templates first (entry_template.list). A module that came with someone else's template or book is kept in my modules by the author, not here.
 custom_module.update [write] Replace one of my modules with a new value, whole; every project using it gets the new one (entries keep their values). It is replaced whole and held to what this turn read: read it with custom_module.get first (again after each change). Keep each block's id: entries keep values by it; a block taken out keeps its values stored, unseen, and they come back with the block. Every project whose entry templates use it gets the new one at once; read entries' modules again after it.
-entry.create [write] Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root).
+entry.create [write] Create an entry either residing under `parent` (without membership) or attached to `host` (residing in `host`'s home, `host` itself when `level`, or the root). A `host` that is a lane of a live view and takes nothing from elsewhere yet has its 「收别处的条目」 turned on.
 entry.get [read] Read an entry including retained module values; an entry whose switch is on also carries what lies below it (resolved settings and their sources, children, members).
 entry.list [read] Find entries, or list the entries living under one in manuscript order; with below, each listed entry whose switch is on carries its resolved settings, children and members.
 entry.mentions [read] List the paragraphs of the book's prose that link to an entry (its name or an alias linked automatically, counted while the entry's own automatic linking and the author's setting are on, or a link the author picked with @, always counted), in manuscript order, each with the entry and module it is in, its document, paragraph number and block ID, how many links to the entry it holds and the text around the entry's name. `total` counts the paragraphs, `links` the links. At most `limit` paragraphs (default 20, at most 50) from `from`; `next` is the `from` of the next page. Paragraphs in entries in Recently Deleted only with `trashed: true`. Text that names the entry without a link is found with entry.search.
-entry.move [write] Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale.
+entry.move [write] Move an entry's residence and its position in the folder's manual order (`index` among the folder's stored children). Moving where an entry lives never hangs it on a lane or moves it on a timeline scale. The entries living in the level a view binds are its lanes, in this order: moving one in makes it a lane there, and what is hung on it goes to the end of that view's scale; moving one out of the last level a view binds saves the scale order of what is hung on it back to the memberships' manual order.
 entry.restore [write] Restore an entry and what lives under it from trash; if its stored residence can no longer hold entries, relocate it to the nearest live level ancestor or the root.
 entry.search [read] Search the book's entries for a word or phrase, matched as written (case-insensitive, not split into words): titles, field values, key/value rows, patches, plot cells and prose, not templates or comments. Hits come in manuscript order, each with its entry, its module and the text around the match; a prose hit (one per paragraph) also gives its document, paragraph number and block ID. At most `limit` hits (default 20, at most 50) from `from`; `next` is the `from` of the next page. Entries in Recently Deleted only with `trashed: true`. A hit is not a read of the prose.
 entry.set_auto_link [write] Turn an entry's own automatic linking (「自动链接」) on or off: whether its title and aliases link by themselves in the book's text, and whether the automatic links already pointing at it show as links. Turned off, those links read as plain text and their data stays; turned on, they show again and its names already written get linked in the background. Links picked with @ show either way. Refused when, turned on, one of its names is already another linked entry's.
@@ -126,12 +126,12 @@ tab.put [write] Add a left-sidebar tab that mounts a level entry or the book seq
 tab.remove [write] Remove a left-sidebar tab (not what it mounts); 「全部」 stays.
 tab.select [write] Remember the left-sidebar tab the project is on, for every device (kept in `layout:<book>`; not undoable; leaves the book document untouched).
 timeline_view.delete [write] Delete a timeline view while retaining lane entries and memberships; lanes leaving their last live view save the scale order of what is hung on them back to the memberships' manual order in the same commit.
-timeline_view.list [read] List timeline views with their effective lanes, placements and time pins.
-timeline_view.place [write] Place or move an entry in a timeline, optionally joining a lane in the same commit.
-timeline_view.put [write] Create or edit a timeline view, including its independent lane order. Whole-view replacement requires a complete timeline_view.list at the guarded version. Hidden lanes, placements or pin data prevent replacement; use supported item commands instead.
-timeline_view.put_pin [write] Add or edit a time pin, optionally bound to any live entry.
+timeline_view.list [read] List timeline views with the level each binds, its lanes (the entries living in that level, in the left column's order), placements and scale pins.
+timeline_view.place [write] Place or move an entry in a timeline, optionally joining a lane in the same commit. A lane that takes nothing from elsewhere yet has its 「收别处的条目」 turned on by the entry joining it.
+timeline_view.put [write] Create or edit a timeline view: its name, the level it binds (its lanes are the entries living in that level, in the left column's order; `lanes` is read only), placements and scale pins. Whole-view replacement requires a complete timeline_view.list at the guarded version. Hidden placements or pin data prevent replacement; use supported item commands instead.
+timeline_view.put_pin [write] Add or edit a scale pin (标尺钉), optionally bound to any live entry. With a `span` it marks a stretch of the scale from `at` (an act, say) instead of one point.
 timeline_view.remove [write] Remove an entry from a timeline lane and prune positions where it has no remaining lane. Requires a complete timeline_view.list at the guarded version; hidden timeline data prevents removal until the kernel cascade preserves it.
-timeline_view.remove_pin [write] Remove a time pin from a timeline view.
+timeline_view.remove_pin [write] Remove a scale pin (标尺钉) from a timeline view.
 
 Schema and facade revisions:
 asset.get shared 753183dca7980c49458030e59c539b50ab548a5b1f22cc881230f41883330233
@@ -162,11 +162,11 @@ custom_module.list shared 7c23c031bc96471e9aade71a62b8187598521bcb6f1d4f609f68b3
 custom_module.rename library de0628e91cd2e410461103d08b1ea8db1c95db5b71cc25983ab09ac8bece8696
 custom_module.save_as library 69353ff3570388a2e00d9c124183e6f80cd483a9d38455bc8445bea87f19434b
 custom_module.update library 59cdf7106405a071129442cdeaabdf9ad27de8fb3e248bb71d9ec0e342572300
-entry.create book 01b312ff9396532f32bfd2a4340271cca63614cbd0584c99f0c1df2489411f39
+entry.create book e662005c7d327e8f57c3769998afe7b9e51f5d3bc7591d6879ec9c39fc3a29df
 entry.get shared 7bd56f8527340ce9bffa254d5461ac7f2c87075e8b42951f856e2b46884504f0
 entry.list shared 441eba998f739dd87e6e32751b83320b6304d88f705d63c344b93712d0b0c08d
 entry.mentions shared e609cd3d5dd8afd75086e1fa5f76540055686ab993b2799936781634ea47629a
-entry.move book cc56f7c3f7ff844cf00b25f0ada60b2863e26567395b9cf4be0cde1b5d5b1dd5
+entry.move book 8c0bb32c4077ba1ee0258e14a4a6173176a661596384f738dbd288d539af31c6
 entry.restore book f1d264ca48c651e7b29eb82bd4937e30411cf35a2b9d10f5f1cd21dc63fa38e3
 entry.search shared 26ed98c6a05d0416a30eb2eef368f1034212d8ef20cab954dca2c190aab257c7
 entry.set_auto_link book 7c5b1b9e969cc82ad21e97c947acc1ecd0ec4dd4a6a903dd6ecbe36365d47f3b
@@ -245,12 +245,12 @@ tab.put book 50580f39f9e74333eff26ecc9ee395463cb1022cc3767c34639f7b3b682c2fa0
 tab.remove book 90d9b01d82dbef8c8ad02786dfbd2c7f049cb4f32b8ee2fd44c1944ed6430fdb
 tab.select book c933d5b670c7ee7c993e72556e0e9c651943aeb204603a04d05cb906672dbd01
 timeline_view.delete book b9b820e998c15766620aab69cd316e35a73232e71898c52804f7995cf76f078c
-timeline_view.list shared d0667c9b4a558b04b32134208486cc51afe858f6af6b329eb3d0ae2f2e13ad99
-timeline_view.place book f30b36fa0c3148798c05b13eb4f0018ffc1b8fd21c2b707a0f45c5886cf7d2a2
-timeline_view.put book 5db5065da7964ad62483966207785699594931cf9f18c380c4c89cddd940a5d4
-timeline_view.put_pin book 119101034ed5c312105086e6f6f29eae7bc66848f8d0a5a32c6c9ec441e8a2cc
+timeline_view.list shared cbef00fdeb1005a64db1af929ae15d248e0feba021be288c14d3f5fb3be2ce8c
+timeline_view.place book e748a0a7ff55a4525fc2793f4f9c36a9eb3e3aa4f26a40c8cbe061b4d9d7a6b5
+timeline_view.put book dbae1ab23731a9c3f86e4e84994ca1409b092d6b2005f85c28c6cb63a85b4d2b
+timeline_view.put_pin book 3cff239b5f762303dcda66e426f4ce7e72bba766b0fced2dfe989b68feb2d8f1
 timeline_view.remove book 3f4bd9722c0357dde8b16cc87079f5b1070812d11434661261d3755cbac1f707
-timeline_view.remove_pin book 052b2d3b2b7d381df822fca46514637b9982fad3bfd76fc33bb904b6b7a4d7c2
+timeline_view.remove_pin book 66ad3888e2bede4bfc5bfe5a41ff179fb6246b90356eab47e50a1362cb1448f5
 
 
 Excluded registry operations:
@@ -295,10 +295,7 @@ prose.restore_links: scoped prose link undo is internal until K6 provides a guar
 prose.restore_span: scoped prose replace undo is internal until K6 provides a guarded facade
 recent.touch: storage, editor, or derived-state maintenance
 relation_type.restore: scoped relation undo is internal until K6 provides a guarded facade
-timeline_view.add_lane: local timeline edits need exact lane, placement, and pin read coverage
-timeline_view.move_lane: local timeline edits need exact lane, placement, and pin read coverage
-timeline_view.remove_lane: local timeline edits need exact lane, placement, and pin read coverage
-timeline_view.rename: local timeline edits need exact lane, placement, and pin read coverage
+timeline_view.rename: local timeline edits need exact level, placement, and pin read coverage
 timeline_view.restore_fields: scoped timeline undo is internal until K6 provides a guarded facade
-timeline_view.set_lane_act_track: local timeline edits need exact lane, placement, and pin read coverage
+timeline_view.set_level: local timeline edits need exact level, placement, and pin read coverage
 writing_day.record: storage, editor, or derived-state maintenance

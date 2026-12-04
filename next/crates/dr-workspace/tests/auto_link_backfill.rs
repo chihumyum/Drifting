@@ -307,6 +307,53 @@ fn the_longest_name_wins_and_only_the_entries_turned_on_are_linked() {
     let _ = town;
 }
 
+/// The backfill links a Latin name only between word boundaries (the
+/// author, 2026-12-04, r1204b A), in the prose, the comments and the
+/// relation descriptions: 「Eliza」 inside 「Elizabeth」 is left as it is.
+#[test]
+fn the_backfill_links_latin_names_only_between_word_boundaries() {
+    let e = env();
+    let b = e.book();
+    let misc = create(&e, &b, None, "tpl-group", "杂项");
+    let liz = create(&e, &b, Some(&misc), "tpl-character", "Elizabeth Bennet");
+    e.call(
+        "module.set_field",
+        json!({"book": b, "entry": liz, "module": "mod-fields", "field": "aliases", "value": ["Eliza"]}),
+    );
+    assert!(!switch(&e, &b, &liz));
+    let text = "Elizabeth smiled at Eliza.";
+    let doc = chapter(&e, &b, "一", text);
+    let comment = id_of(&e.out("comment.create", json!({"book": b, "body": text})));
+    let relation = id_of(&e.out(
+        "relation_type.create",
+        json!({"book": b, "name": "相识", "description": text}),
+    ));
+    set(&e, &b, &liz, true).unwrap();
+    settle(&e);
+    assert_eq!(links(&e, &doc), [("Eliza".into(), liz.clone(), false)]);
+    let at: Vec<_> = marks(&e, &doc).into_iter().map(|(r, _, _)| r).collect();
+    assert_eq!(at, vec![std::ops::Range { start: 20, end: 25 }]);
+    assert_eq!(
+        comment_links(&e, &b, &comment),
+        json!([{"start": 20, "end": 36, "entry": liz}])
+    );
+    let description = e
+        .out("relation_type.list", json!({"book": b}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == relation)
+        .unwrap()["description"]
+        .clone();
+    assert_eq!(
+        description,
+        json!({
+            "text": "Elizabeth smiled at Elizabeth Bennet.",
+            "links": [{"start": 20, "end": 36, "entry": liz}],
+        })
+    );
+}
+
 #[test]
 fn a_document_being_composed_in_waits_and_what_a_quit_left_is_finished_at_the_next_opening() {
     let mut e = env();

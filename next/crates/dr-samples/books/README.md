@@ -6,7 +6,8 @@ bundles its public-domain 1894 Hugh Thomson illustrations in
 `pride-and-prejudice/` (`src/illustrations.rs`): five plates, filed in the
 folder 「Hugh Thomson’s illustrations (1894)」 with their notes as resolved
 notes on the files, and Elizabeth's and Darcy's portraits in their 「立绘」
-field, as importing the 0.1 sample gives them.
+field, as importing the 0.1 sample gives them. A portrait file is named
+after its element (2026-12-04), as an import names one.
 
 | File | What | Rights |
 | --- | --- | --- |

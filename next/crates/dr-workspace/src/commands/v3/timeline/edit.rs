@@ -2,16 +2,11 @@
 //! as the guarded write, before the first mutation. Filtered DTOs are never
 //! used as replacement documents, including when an edit is undone.
 use super::*;
-use crate::naming::{Place as Order, pos_for};
 use dr_doc::v3::TimelineFieldV3;
-use dr_model::pos::{PosKey, cmp_pos};
 
 pub(super) fn register(r: &mut Registry) {
     r.add::<ViewRename>()
-        .add::<LaneAdd>()
-        .add::<LaneMove>()
-        .add::<LaneSetActTrack>()
-        .add::<LaneRemove>()
+        .add::<ViewSetLevel>()
         .add::<RestoreFields>();
 }
 
@@ -19,18 +14,17 @@ pub(super) fn register(r: &mut Registry) {
 #[serde(tag = "field", rename_all = "snake_case")]
 pub enum Field {
     Name,
-    Lane { lane: String },
-    LanePosition { lane: String },
-    LaneActTrack { lane: String },
-    Placement { entry: String },
+    /// The level the view binds (「泳道来自」).
+    Level,
+    Placement {
+        entry: String,
+    },
 }
 impl Field {
     fn key(&self) -> Result<TimelineFieldV3> {
         Ok(match self {
             Self::Name => TimelineFieldV3::Name,
-            Self::Lane { lane } => TimelineFieldV3::Lane(pid("lane", lane)?),
-            Self::LanePosition { lane } => TimelineFieldV3::LanePosition(pid("lane", lane)?),
-            Self::LaneActTrack { lane } => TimelineFieldV3::LaneActTrack(pid("lane", lane)?),
+            Self::Level => TimelineFieldV3::Level,
             Self::Placement { entry } => TimelineFieldV3::Placement(pid("entry", entry)?),
         })
     }
@@ -42,33 +36,12 @@ pub struct RenameIn {
     pub name: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct LaneIn {
+pub struct LevelIn {
     pub book: String,
     pub view: String,
-    pub lane: String,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct LaneAddIn {
-    #[serde(flatten)]
-    pub target: LaneIn,
-    /// Omit to append after all stored lanes, including hidden lanes.
-    #[serde(default)]
-    pub place: Option<Order>,
-    #[serde(default)]
-    pub act_track: Option<bool>,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct LaneActTrackIn {
-    #[serde(flatten)]
-    pub target: LaneIn,
-    pub act_track: bool,
-}
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct LaneMoveIn {
-    #[serde(flatten)]
-    pub target: LaneIn,
-    /// Only this lane's position changes. Neighbours may be hidden lanes.
-    pub place: Order,
+    /// The level whose entries become the view's lanes (「泳道来自」): a live
+    /// entry with its level switch on.
+    pub level: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct RestoreFieldsIn {
@@ -83,13 +56,6 @@ pub struct RestoreFieldsIn {
     /// last live view (`VIEW-LANE-EXIT-RESTORES-ORDER`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub membership_pos: Vec<(String, String)>,
-}
-
-/// A lane of a view, or one of its fields, as the key of a write guard.
-fn lane_key(view: &TimelineViewId, lane: &EntryId, field: Option<&str>) -> dr_doc::v3::RecordKeyV3 {
-    rec(CollectionV3::TimelineViews, view)
-        .at(["lanes", lane.as_str()])
-        .at(field)
 }
 
 #[derive(Default)]
@@ -125,46 +91,9 @@ fn finish(
     Ok(Done { id: view })
 }
 
-// Do not silently renumber other lanes when history has equal/absent keys.
-// If a one-field move cannot express the requested order, refuse unchanged.
-fn position(tv: &m::TimelineView, lane: &EntryId, place: &Order) -> Result<PosKey> {
-    let rest: Vec<_> = tv.lanes.iter().filter(|l| &l.entry != lane).collect();
-    let find = |id: &str| {
-        rest.iter()
-            .position(|l| l.entry.as_str() == id)
-            .ok_or_else(|| WsError::not_found("timeline lane", id))
-    };
-    let index = match place {
-        Order::First => 0,
-        Order::Last => rest.len(),
-        Order::Before(id) => find(id)?,
-        Order::After(id) => find(id)? + 1,
-    };
-    let items: Vec<_> = rest
-        .iter()
-        .map(|l| (l.entry.to_string(), l.pos.clone()))
-        .collect();
-    let pos = pos_for(&items, place)?;
-    let mut wanted: Vec<_> = rest.iter().map(|l| l.entry.clone()).collect();
-    wanted.insert(index, lane.clone());
-    let mut result: Vec<_> = rest.into_iter().cloned().collect();
-    result.push(m::TimelineLane {
-        entry: lane.clone(),
-        pos: Some(pos.clone()),
-        act_track: None,
-    });
-    result.sort_by(|a, b| cmp_pos((a.pos.as_ref(), &a.entry), (b.pos.as_ref(), &b.entry)));
-    if !result.iter().map(|l| &l.entry).eq(wanted.iter()) {
-        return Err(WsError::Conflict(
-            "lane order cannot be changed without rewriting other positions".into(),
-        ));
-    }
-    Ok(pos)
-}
-
 op! {
     ViewRename = "timeline_view.rename", Write, Book,
-    "Rename a timeline view without changing its lanes, positions or pins.",
+    "Rename a timeline view without changing the level it binds, its positions or pins.",
     fn(cx, input: RenameIn) -> Done {
         let slot = cx.book_v3(&input.book)?;
         name_ok(&input.name)?;
@@ -182,188 +111,95 @@ op! {
     }
 }
 op! {
-    LaneAdd = "timeline_view.add_lane", Write, Book,
-    "Add one live lane to a view without replacing existing lane records or changing memberships. A lane is an entry that takes entries from elsewhere (「收别处的条目」 on); an entry with only its level switch on is refused. The lane holds what is hung on it, not what lives under it.",
-    fn(cx, input: LaneAddIn) -> Done {
-        let slot = cx.book_v3(&input.target.book)?;
-        let id: TimelineViewId = pid("timeline view", &input.target.view)?;
-        let lane: EntryId = pid("lane", &input.target.lane)?;
-        let place = input.place.unwrap_or(Order::Last);
-        let replaced = lane_key(&id, &lane, None);
-        let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
+    ViewSetLevel = "timeline_view.set_level", Write, Book,
+    "Bind a view to a level (「泳道来自」): its lanes become the entries living in that level, in the left column's order, whether or not they take entries from elsewhere. What is hung on the new lanes and not yet on this view's scale is placed at its end; places only the old lanes gave are taken off; a lane leaving its last live view saves the scale order of what is hung on it back to the memberships' manual order. One undo takes it all back.",
+    fn(cx, input: LevelIn) -> Done {
+        let slot = cx.book_v3(&input.book)?;
+        let id: TimelineViewId = pid("timeline view", &input.view)?;
+        let level: EntryId = pid("level", &input.level)?;
+        // The binding; the places it adds or takes off and the order the
+        // old lanes write back are planned below, in the same job.
+        let replaced = rec(CollectionV3::TimelineViews, &id).at(["level"]);
+        let ((fields, extra, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
             let v = tx.view();
             let tv = view(&v, id.as_str())?;
-            // Preflight retained native data before adding or restoring a lane.
-            v.timeline_field_restore_state(&id, &TimelineFieldV3::Lane(lane.clone()))?;
-            // Presence checks use the stored value, not the tolerant DTO.
-            if v.timeline_field_snapshot(&id, &TimelineFieldV3::Lane(lane.clone()))?.is_some() {
-                return Err(WsError::Conflict("lane already exists in this view".into()));
+            v.timeline_field_restore_state(&id, &TimelineFieldV3::Level)?;
+            if tv.level.as_ref() == Some(&level) {
+                return Ok((vec![], UndoExtra::default(), frontiers_hex(&tx.view().state_frontiers())));
             }
-            m::check_timeline_lane(&lane, &v.entries_map(), &v.templates_map())?;
-            let pos = position(&tv, &lane, &place)?;
+            let entries = v.entries_map();
+            let templates = v.templates_map();
+            let ms = v.memberships_raw();
+            m::check_view_level(&level, &entries)?;
+            let mut bound = tv.clone();
+            bound.level = Some(level.clone());
+            let new_lanes = v.timeline_view_lanes(&bound);
+            let new_set: BTreeSet<EntryId> = new_lanes.iter().cloned().collect();
             let snapshot = v.structure_snapshot();
+            // What is hung on the new lanes and has no place here yet goes
+            // to the scale's end, lane by lane (`VIEW-LANE-MEMBERS-PLACED`).
             let mut unplaced = Vec::new();
-            for item in snapshot.lane_members_order(&lane) {
-                if v.timeline_field_snapshot(&id, &TimelineFieldV3::Placement(item.id.clone()))?
-                    .is_none()
-                {
-                    unplaced.push(item.id.clone());
+            let mut seen = BTreeSet::new();
+            for lane in &new_lanes {
+                for item in snapshot.lane_members_order(lane) {
+                    if seen.insert(item.id.clone())
+                        && v.timeline_field_snapshot(&id, &TimelineFieldV3::Placement(item.id.clone()))?.is_none()
+                    {
+                        unplaced.push(item.id.clone());
+                    }
                 }
             }
-            let mut fields = vec![Field::Lane {
-                lane: lane.to_string(),
-            }];
-            fields.extend(unplaced.iter().map(|m| Field::Placement {
-                entry: m.to_string(),
-            }));
+            // A place only the old lanes gave goes with them
+            // (`V3-TIMELINE-PLACEMENT-IN-LANE`); one a lane of the new level
+            // still gives, in Recently Deleted or not, stays.
+            let prune: Vec<EntryId> = m::effective_timeline_placements(&tv, &ms, &entries, &templates)
+                .into_iter()
+                .map(|p| p.entry)
+                .filter(|entry| !m::is_on_stored_view_lane(&bound, entry, &ms, &entries))
+                .collect();
+            let writebacks = super::exit_writebacks(
+                &snapshot,
+                &tv,
+                m::view_lane_ids(&tv, &entries).into_iter().filter(|l| !new_set.contains(l)),
+                &super::lanes_elsewhere(&v, &id, &entries),
+            )?;
+            let mut fields = vec![Field::Level];
+            fields.extend(unplaced.iter().chain(&prune).map(|entry| Field::Placement { entry: entry.to_string() }));
             for field in &fields {
                 v.timeline_field_restore_state(&id, &field.key()?)?;
             }
+            for (lane, wb) in &writebacks {
+                for (member, _) in &wb.member_pos {
+                    v.membership_pos_restore_state(lane, member)?;
+                }
+            }
             let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
-                &tv,
-                &v.memberships_raw(),
-                &v.entries_map(),
-                &v.templates_map(),
+                &bound, &ms, &entries, &templates,
             ));
-            let w = tx.timeline_view(&id)?;
-            w.put_lane(&lane, Some(&pos))?
-                .set_lane_act_track(&lane, input.act_track.filter(|b| *b))?;
-            for (i, member) in unplaced.iter().enumerate() {
-                w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
-            }
-            Ok((fields, frontiers_hex(&tx.view().state_frontiers())))
-        })?;
-        finish(cx, &slot, input.target.view, fields, UndoExtra::default(), before, expected)
-    }
-}
-op! {
-    LaneSetActTrack = "timeline_view.set_lane_act_track", Write, Book,
-    "Switch whether a stored lane in a view is displayed as a top act track.",
-    fn(cx, input: LaneActTrackIn) -> Done {
-        let slot = cx.book_v3(&input.target.book)?;
-        let id: TimelineViewId = pid("timeline view", &input.target.view)?;
-        let lane: EntryId = pid("lane", &input.target.lane)?;
-        let replaced = lane_key(&id, &lane, Some("act_track"));
-        let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
-            let v = tx.view();
-            let tv = view(&v, id.as_str())?;
-            let old = tv.lanes.iter().find(|l| l.entry == lane)
-                .ok_or_else(|| WsError::not_found("timeline lane", lane.as_str()))?;
-            let key = TimelineFieldV3::LaneActTrack(lane.clone());
-            v.timeline_field_restore_state(&id, &key)?;
-            if old.is_act_track() == input.act_track {
-                return Ok((vec![], frontiers_hex(&tx.view().state_frontiers())));
-            }
-            tx.timeline_view(&id)?.set_lane_act_track(&lane, input.act_track.then_some(true))?;
-            Ok((vec![Field::LaneActTrack { lane: lane.to_string() }], frontiers_hex(&tx.view().state_frontiers())))
-        })?;
-        finish(cx, &slot, input.target.view, fields, UndoExtra::default(), before, expected)
-    }
-}
-op! {
-    LaneMove = "timeline_view.move_lane", Write, Book,
-    "Change only one stored lane's order in a view, preserving hidden data and other lane positions.",
-    fn(cx, input: LaneMoveIn) -> Done {
-        let slot = cx.book_v3(&input.target.book)?;
-        let id: TimelineViewId = pid("timeline view", &input.target.view)?;
-        let lane: EntryId = pid("lane", &input.target.lane)?;
-        let replaced = lane_key(&id, &lane, Some("pos"));
-        let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
-            let v = tx.view();
-            let tv = view(&v, id.as_str())?;
-            let old = tv.lanes.iter().find(|l| l.entry == lane)
-                .ok_or_else(|| WsError::not_found("timeline lane", lane.as_str()))?;
-            let key = TimelineFieldV3::LanePosition(lane.clone());
-            v.timeline_field_restore_state(&id, &key)?;
-            let pos = position(&tv, &lane, &input.place)?;
-            if old.pos.as_ref() == Some(&pos) { return Ok((vec![], frontiers_hex(&tx.view().state_frontiers()))); }
-            tx.timeline_view(&id)?.put_lane(&lane, Some(&pos))?;
-            Ok((vec![Field::LanePosition { lane: lane.to_string() }], frontiers_hex(&tx.view().state_frontiers())))
-        })?;
-        finish(cx, &slot, input.target.view, fields, UndoExtra::default(), before, expected)
-    }
-}
-op! {
-    LaneRemove = "timeline_view.remove_lane", Write, Book,
-    "Remove one view lane and newly orphaned visible positions, saving the scale order of what is hung on it back to the memberships' manual order when leaving its last live view.",
-    fn(cx, input: LaneIn) -> Done {
-        let slot = cx.book_v3(&input.book)?;
-        let id: TimelineViewId = pid("timeline view", &input.view)?;
-        let lane: EntryId = pid("lane", &input.lane)?;
-        // The lane; positions it orphans and last-view order writeback are planned below.
-        let removed = lane_key(&id, &lane, None);
-        let ((fields, extra, expected), before) = cx.write_book_v3(&slot, Replaces::records([removed]), move |tx| {
-            let v = tx.view();
-            let tv = view(&v, id.as_str())?;
-            if v.timeline_field_snapshot(&id, &TimelineFieldV3::Lane(lane.clone()))?.is_none() {
-                return Err(WsError::not_found("timeline lane", lane.as_str()));
-            }
-            let ms = v.memberships_raw();
-            let entries_map = v.entries_map();
-            let templates_map = v.templates_map();
-            let remaining: BTreeSet<_> = tv.lanes.iter().filter(|l| l.entry != lane).map(|l| &l.entry).collect();
-            // A lane holds what is hung on it (DV, 2026-11-16): living under
-            // a lane puts nothing on it.
-            let prune: Vec<_> = m::effective_timeline_placements(&tv, &ms, &entries_map, &templates_map)
-                .into_iter()
-                .filter(|p| {
-                    let was_in_lane = ms.iter().any(|m| m.host == lane && m.member == p.entry);
-                    let in_remaining = ms
-                        .iter()
-                        .any(|m| m.member == p.entry && remaining.contains(&m.host));
-                    was_in_lane && !in_remaining
-                })
-                .map(|p| p.entry)
-                .collect();
-            let mut fields = vec![Field::Lane { lane: lane.to_string() }];
-            fields.extend(prune.iter().map(|entry| Field::Placement { entry: entry.to_string() }));
-            for field in &fields { v.timeline_field_restore_state(&id, &field.key()?)?; }
-
-            let was_effective_here = m::effective_timeline_lanes(&tv.lanes, &entries_map, &templates_map)
-                .iter()
-                .any(|l| l.entry == lane);
-            let in_other_live_view = v
-                .timeline_views_raw()
-                .into_iter()
-                .any(|other| {
-                    other.id != id
-                        && !other.is_trashed()
-                        && m::effective_timeline_lanes(&other.lanes, &entries_map, &templates_map)
-                            .iter()
-                            .any(|l| l.entry == lane)
-                });
-            let wb = if was_effective_here && !in_other_live_view {
-                let snapshot = v.structure_snapshot();
-                super::plan_lane_exit_writeback(&snapshot, &tv, &lane)?
-            } else {
-                super::LaneExitWriteback::default()
-            };
-            for (member_id, _) in &wb.member_pos {
-                v.membership_pos_restore_state(&lane, member_id)?;
-            }
-
             {
                 let w = tx.timeline_view(&id)?;
-                w.remove_lane(&lane)?;
-                for entry in prune { w.remove_placement(&entry)?; }
+                w.level(Some(&level))?;
+                for entry in &prune {
+                    w.remove_placement(entry)?;
+                }
+                for (i, member) in unplaced.iter().enumerate() {
+                    w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
+                }
             }
-            for (member_id, pos) in &wb.member_pos {
-                tx.restore_membership_pos(
-                    &lane,
-                    member_id,
-                    Some(&loro::LoroValue::from(pos.as_str())),
-                )?;
+            let mut membership_pos = Vec::new();
+            for (lane, wb) in writebacks {
+                for (member, pos) in wb.member_pos {
+                    tx.restore_membership_pos(
+                        &lane,
+                        &member,
+                        Some(&loro::LoroValue::from(pos.as_str())),
+                    )?;
+                    membership_pos.push((lane.to_string(), member.to_string()));
+                }
             }
-            let extra = UndoExtra {
-                membership_pos: wb
-                    .member_pos
-                    .into_iter()
-                    .map(|(m, _)| (lane.to_string(), m.to_string()))
-                    .collect(),
-            };
             Ok((
                 fields,
-                extra,
+                UndoExtra { membership_pos },
                 frontiers_hex(&tx.view().state_frontiers()),
             ))
         })?;
@@ -383,17 +219,8 @@ op! {
         let expected = frontiers_from_hex(&input.expected)?;
         let keys: Vec<_> = input.fields.iter().map(Field::key).collect::<Result<_>>()?;
         let unique: BTreeSet<_> = keys.iter().cloned().collect();
-        if unique.len() != keys.len()
-            || unique.iter().any(|k| {
-                matches!(
-                    k,
-                    TimelineFieldV3::Lane(id)
-                        if unique.contains(&TimelineFieldV3::LanePosition(id.clone()))
-                            || unique.contains(&TimelineFieldV3::LaneActTrack(id.clone()))
-                )
-            })
-        {
-            return Err(WsError::invalid("duplicate or overlapping timeline fields"));
+        if unique.len() != keys.len() {
+            return Err(WsError::invalid("duplicate timeline fields"));
         }
         let copy = cx.workspace().library().load_copy_at(&format!("book:{}", slot.book), &at)?;
         let old = dr_doc::v3::BorrowedBookV3::new(&copy, &slot.book)?;

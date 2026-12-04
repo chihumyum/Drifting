@@ -84,7 +84,7 @@ impl Fixture {
         let receipts = self.ws.library().settlements(None, None).unwrap().len();
         let result = self.invoke(tools, actor, "timeline_view.put", json!({"view":shown}));
         assert!(
-            matches!(result, Err(Error::ReadRequired(ref message)) if message.contains("hidden lanes, placements or pin data")),
+            matches!(result, Err(Error::ReadRequired(ref message)) if message.contains("hidden placements or pin data")),
             "{result:?}"
         );
         let after = self.ws.observe(&before.doc).unwrap();
@@ -140,22 +140,31 @@ fn trashed_lane_and_its_hidden_members_survive_rename_and_restore() {
     let f = Fixture::new();
     let tools = AgentTools::new();
     let actor = Actor::agent("timeline-trashed-lane", 1, "rename");
-    let lane = f.original["lanes"][0]["entry"].clone();
+    let lane = f.original["lanes"][0].clone();
     f.author("entry.trash", json!({"id":lane}));
     let raw = f.raw();
     let memberships = raw["memberships"].clone();
-    assert!(
-        raw["timeline_views"][&f.view]["lanes"]
-            .get(lane.as_str().unwrap())
-            .is_some()
-    );
+    // 2026-12-04 作者定：视图绑一个层级 — the view stores no lanes of its own,
+    // so a trashed lane leaves nothing of its own behind; what was hung on it
+    // keeps its places, which now read as absent.
+    assert!(raw["timeline_views"][&f.view]["lanes"].is_null());
+    let stored_placements = raw["timeline_views"][&f.view]["placements"].clone();
+    let shown = f.listed(&tools, &actor);
     assert_eq!(
-        f.listed(&tools, &actor)["lanes"].as_array().unwrap().len() + 1,
+        shown["lanes"].as_array().unwrap().len() + 1,
         f.original["lanes"].as_array().unwrap().len()
+    );
+    assert!(
+        shown["placements"].as_array().unwrap().len()
+            < f.original["placements"].as_array().unwrap().len()
     );
     f.reject_rename(&tools, &actor);
     f.author("entry.restore", json!({"id":lane}));
     assert_eq!(f.raw()["memberships"], memberships);
+    assert_eq!(
+        f.raw()["timeline_views"][&f.view]["placements"],
+        stored_placements
+    );
     f.restored_rename(&tools, &actor);
 }
 
@@ -278,12 +287,7 @@ fn switched_off_lanes_hide_their_members_without_authorizing_placement_deletion(
     let f = Fixture::new();
     let tools = AgentTools::new();
     let actor = Actor::agent("timeline-hidden-membership", 1, "rename");
-    let lanes: Vec<Value> = f.original["lanes"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|l| l["entry"].clone())
-        .collect();
+    let lanes: Vec<Value> = f.original["lanes"].as_array().unwrap().to_vec();
     assert!(!lanes.is_empty());
     assert!(!f.original["placements"].as_array().unwrap().is_empty());
     let memberships = f.raw()["memberships"].clone();
@@ -296,7 +300,9 @@ fn switched_off_lanes_hide_their_members_without_authorizing_placement_deletion(
         );
     }
     let shown = f.listed(&tools, &actor);
-    assert!(shown["lanes"].as_array().unwrap().is_empty());
+    // 2026-12-04 作者定：视图绑一个层级 — they are still lanes (they live in
+    // the level the view binds); only what is hung on them reads as absent.
+    assert_eq!(shown["lanes"], f.original["lanes"]);
     assert!(shown["placements"].as_array().unwrap().is_empty());
     assert_eq!(f.raw()["memberships"], memberships);
     f.reject_rename(&tools, &actor);
@@ -412,18 +418,13 @@ fn removing_visible_membership_cannot_delete_a_hidden_lanes_retained_placement()
         .unwrap()
         .iter()
         .find(|m| {
-            m["member"] == member
-                && f.original["lanes"]
-                    .as_array()
-                    .unwrap()
-                    .iter()
-                    .any(|l| l["entry"] == m["host"])
+            m["member"] == member && f.original["lanes"].as_array().unwrap().contains(&m["host"])
         })
         .unwrap()["host"]
         .clone();
     let visible_host = f.author(
         "entry.create",
-        json!({"title":"Synthetic visible lane","template":TPL_STORYLINE}),
+        json!({"title":"Synthetic visible lane","template":TPL_STORYLINE,"parent":f.original["level"]}),
     )["id"]
         .clone();
     f.author(
@@ -431,10 +432,6 @@ fn removing_visible_membership_cannot_delete_a_hidden_lanes_retained_placement()
         json!({"host":visible_host,"member":member}),
     );
     let mut view = f.original.clone();
-    view["lanes"]
-        .as_array_mut()
-        .unwrap()
-        .push(json!({"entry":visible_host,"pos":null}));
     view["placements"][0]["at"] = json!(7.5);
     view["placements"][0]["span"] = json!(8.25);
     let expected_placements = view["placements"].clone();
@@ -460,7 +457,7 @@ fn removing_visible_membership_cannot_delete_a_hidden_lanes_retained_placement()
         let receipts = f.ws.library().settlements(None, None).unwrap().len();
         let result = f.invoke(&tools, &actor, name, args);
         assert!(
-            matches!(result,Err(Error::ReadRequired(ref message)) if message.contains("hidden lanes, placements or pin data")),
+            matches!(result,Err(Error::ReadRequired(ref message)) if message.contains("hidden placements or pin data")),
             "{result:?}"
         );
         let after = f.ws.observe(&before.doc).unwrap();

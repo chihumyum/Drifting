@@ -212,9 +212,11 @@ fn with_description(mut modules: Vec<ModuleSpec>) -> Vec<ModuleSpec> {
     modules
 }
 
-/// The swimlane template for an act track (`幕轨道`): part of the novel
-/// project template, so every new book has it (`default_template = tpl-idea`,
-/// `home = None` so new entries reside under the track itself).
+/// The 「幕」 template: part of the novel project template, so every new
+/// book has it (`default_template = tpl-idea`, `home = None` so new entries
+/// reside under it). Its id still says `act-track`: acts are no lanes any
+/// more, they are pins with a length on a view's scale (2026-12-04 作者定),
+/// and the id is kept as books store it.
 pub fn act_track_template() -> EntryTemplate {
     EntryTemplate {
         id: tid(TPL_ACT_TRACK),
@@ -222,9 +224,9 @@ pub fn act_track_template() -> EntryTemplate {
         mark: Some("route".into()),
         color: None,
         agent: Some(TemplateAgentConfig {
-            name: "幕轨道".into(),
-            description: "作为时间线幕轨道的泳道，挂在它上面的条目在视图顶部按区间长度展示；只住在下面、没挂上来的条目不在轨道上。".into(),
-            instructions: "在幕轨道上新建条目是挂到它上面，默认使用构想模板并住在本层级下；也可把已有条目挂上来赋予区间长度。".into(),
+            name: "幕".into(),
+            description: "开着层级、也收别处的条目：住在下面的和挂上来的条目都在这一幕里。底栏刻度尺上的一段幕是带长度的标尺钉，不是这个条目。".into(),
+            instructions: "在这一层新建条目默认使用构想模板、住在本层级下；也可以把已有条目挂上来。要在底栏标出一段幕，用带长度的标尺钉。".into(),
         }),
         modules: with_description(vec![color_fields_module()]),
         level: true,
@@ -527,7 +529,7 @@ pub fn novel_project_templates() -> Vec<EntryTemplate> {
             agent: Some(TemplateAgentConfig {
                 name: "故事线列表".into(),
                 description: "收纳全书各条故事线的顶层层级。".into(),
-                instructions: "下面每条故事线开启收别处的条目，可放入视图作为泳道。".into(),
+                instructions: "下面每条故事线开启收别处的条目；绑着这一层的视图里，住在这里的每条故事线都是一条泳道。".into(),
             }),
             modules: with_description(Vec::new()),
             level: true,
@@ -557,7 +559,7 @@ pub fn novel_project_templates() -> Vec<EntryTemplate> {
             color: None,
             agent: Some(TemplateAgentConfig {
                 name: "故事线".into(),
-                description: "收纳归属章节的故事线条目，说明写在本条目的「说明」正文里，放入视图后可作为泳道。".into(),
+                description: "收纳归属章节的故事线条目，说明写在本条目的「说明」正文里；住在视图绑着的那一层里时，它就是视图里的一条泳道。".into(),
                 instructions: "在此故事线上新建章节时，新章节住在「书稿」并归属到本故事线。".into(),
             }),
             modules: with_description(vec![
@@ -768,7 +770,7 @@ pub fn novel_project_templates() -> Vec<EntryTemplate> {
         element_template(TPL_ITEM, "道具", "小说中的器物、线索物与道具要素。"),
         element_template(TPL_ORGANIZATION, "组织", "小说中的势力、家族、机构与组织要素。"),
         element_template(TPL_ELEMENT, "要素", "通用设定要素模板。"),
-        // 16. 幕 (switch on, a swimlane for act tracks)
+        // 16. 幕 (both switches on)
         act_track_template(),
         // 17. 笔记 (switch off, one non-book prose module; usable under any level)
         EntryTemplate {
@@ -1015,11 +1017,13 @@ pub fn novel_project_template_with(ids: &NovelRootEntries) -> ProjectTemplate {
         });
     }
 
+    // The default view binds 「故事线」: the storylines living there are its
+    // lanes (2026-12-04 作者定：视图绑一个层级).
     let views = vec![TimelineView {
         id: ids.narrative_view.clone(),
         name: "叙事时间线".into(),
         pos: Some(PosKey::first()),
-        lanes: Vec::new(),
+        level: Some(ids.storylines.clone()),
         placements: Vec::new(),
         pins: Vec::new(),
         deleted_at: None,
@@ -1080,11 +1084,9 @@ pub fn apply_project_template(txn: &mut BookTxnV3<'_>, pt: &ProjectTemplate) -> 
     )?;
     for view in &pt.views {
         let w = txn.timeline_view(&view.id)?;
-        w.name(&view.name)?.pos(view.pos.as_ref())?;
-        for lane in &view.lanes {
-            w.put_lane(&lane.entry, lane.pos.as_ref())?
-                .set_lane_act_track(&lane.entry, lane.act_track)?;
-        }
+        w.name(&view.name)?
+            .pos(view.pos.as_ref())?
+            .level(view.level.as_ref())?;
         for p in &view.placements {
             w.put_placement(&p.entry, p.at, p.span)?;
         }

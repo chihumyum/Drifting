@@ -20,9 +20,7 @@ pub enum Entry {
     Elements,
     Storylines,
     TextMaterials,
-    ActTrack,
     Act(String),
-    ActLeaf { act: String, synthetic_rank: usize },
     Node(String),
     IdeaGroup(String),
     Category(String),
@@ -126,6 +124,9 @@ pub struct Placement {
 pub struct Pin {
     pub old_id: String,
     pub at: f64,
+    /// A stretch of the scale, as an imported act has (2026-12-04 作者定：
+    /// 幕变成标尺钉); a time pin is one point and has none.
+    pub span: Option<f64>,
     pub label: String,
     /// timeline_marker has no color column.
     pub color: Option<String>,
@@ -134,10 +135,11 @@ pub struct Pin {
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct View {
-    /// Ordered lanes in the default view (top-level act track first when
-    /// legacy acts exist, then storylines, then Unaffiliated if needed).
+    /// The level the default view binds (2026-12-04 作者定：视图绑一个层级):
+    /// the storylines root, so its lanes are the storylines living there.
+    pub level: Entry,
+    /// Those lanes, in order (the storylines, then Unaffiliated if needed).
     pub lanes: Vec<Entry>,
-    pub act_tracks: Vec<Entry>,
     pub placements: Vec<Placement>,
     pub pins: Vec<Pin>,
     pub book_order_view: bool,
@@ -337,8 +339,8 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
         patches: Vec::new(),
         plot_grids: Vec::new(),
         default_view: View {
+            level: Entry::Storylines,
             lanes: vec![],
-            act_tracks: vec![],
             placements: vec![],
             pins: vec![],
             book_order_view: false,
@@ -639,111 +641,6 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
             });
         }
     }
-    if !acts.is_empty() {
-        // Author settled 11-11 (#22): legacy acts import into a top-level act
-        // track ("幕") placed at the top of the default timeline view.
-        out.levels.push(level(
-            Entry::ActTrack,
-            None,
-            "幕".into(),
-            None,
-            None,
-            Some(LeafTemplate::Idea),
-            true,
-            true,
-            None,
-        ));
-        out.default_view.lanes.insert(0, Entry::ActTrack);
-        out.default_view.act_tracks.push(Entry::ActTrack);
-        let unambiguous_boundaries = acts.iter().all(|a| a.start_order.is_some())
-            && !acts
-                .windows(2)
-                .any(|p| p[0].start_order == p[1].start_order);
-        let mut claimed_ideas = BTreeSet::new();
-        let mut synthetic_rank = 0usize;
-        for act in &acts {
-            let interval = if unambiguous_boundaries {
-                let mut min_at: Option<f64> = None;
-                let mut max_end: Option<f64> = None;
-                for ch in rows.nodes.iter().filter(|n| {
-                    n.kind == "chapter" && n.deleted_at.is_none() && n.narrative_order.is_some()
-                }) {
-                    let owner = ch.book_order.and_then(|at| {
-                        acts.iter()
-                            .rev()
-                            .find(|a| a.start_order.is_some_and(|start| start <= at))
-                    });
-                    if owner.is_some_and(|a| a.id == act.id)
-                        && let Some(at) = ch.narrative_order
-                    {
-                        let end = at + 4.0;
-                        min_at = Some(min_at.map_or(at, |m| m.min(at)));
-                        max_end = Some(max_end.map_or(end, |m| m.max(end)));
-                    }
-                }
-                min_at.zip(max_end).map(|(at, end)| (at, end - at))
-            } else {
-                None
-            };
-            let live_idea = act.drift.as_ref().and_then(|id| {
-                rows.nodes
-                    .iter()
-                    .find(|n| &n.id == id && n.kind == "drift" && n.deleted_at.is_none())
-            });
-            if let Some(idea) = live_idea
-                && claimed_ideas.insert(idea.id.clone())
-            {
-                let member = Entry::Node(idea.id.clone());
-                out.memberships.push(Membership {
-                    member: member.clone(),
-                    level: Entry::ActTrack,
-                    primary: false,
-                });
-                if idea.narrative_order.is_none()
-                    && let Some((at, span)) = interval
-                {
-                    out.default_view.placements.push(Placement {
-                        entry: member,
-                        at,
-                        span: Some(span),
-                    });
-                }
-            } else {
-                let act_leaf = Entry::ActLeaf {
-                    act: act.id.clone(),
-                    synthetic_rank,
-                };
-                synthetic_rank += 1;
-                out.leaves.push(Leaf {
-                    entry: act_leaf.clone(),
-                    home: Some(Entry::ActTrack),
-                    template: Some(LeafTemplate::Idea),
-                    title: act.name.clone(),
-                    order: None,
-                    summary: String::new(),
-                    status: None,
-                    aliases: vec![],
-                    portrait: None,
-                    fields: vec![],
-                    kv: vec![],
-                    layout: None,
-                    deleted_at: None,
-                });
-                out.memberships.push(Membership {
-                    member: act_leaf.clone(),
-                    level: Entry::ActTrack,
-                    primary: false,
-                });
-                if let Some((at, span)) = interval {
-                    out.default_view.placements.push(Placement {
-                        entry: act_leaf,
-                        at,
-                        span: Some(span),
-                    });
-                }
-            }
-        }
-    }
     if out
         .memberships
         .iter()
@@ -769,7 +666,7 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
     // finite placement at scale end (`VIEW-LANE-MEMBERS-PLACED`): one unit
     // after the last card as drawn (a card without a span is 4 wide), and
     // those placed in one go a card's width plus one (5) apart.
-    {
+    let mut next_at = {
         let live_lanes: BTreeSet<Entry> = out
             .default_view
             .lanes
@@ -800,19 +697,6 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
             })
             .reduce(f64::max)
             .map_or(0.0, |m| m + 1.0);
-        for m in &out.memberships {
-            if m.level == Entry::ActTrack
-                && live_lanes.contains(&Entry::ActTrack)
-                && placed.insert(m.member.clone())
-            {
-                out.default_view.placements.push(Placement {
-                    entry: m.member.clone(),
-                    at: next_at,
-                    span: None,
-                });
-                next_at += 5.0;
-            }
-        }
         for leaf in &out.leaves {
             if leaf.deleted_at.is_some() {
                 continue;
@@ -830,6 +714,57 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
                 next_at += 5.0;
             }
         }
+        next_at
+    };
+    // 2026-12-04 作者定：幕变成标尺钉 — every act is one 标尺钉 of the
+    // default view, over the stretch from the first to the last of the live
+    // chapters in it (each 4 wide); an act with no placed chapter is one
+    // point at the end of the scale, where what has no place goes, and its
+    // live idea is bound to the pin. No 幕 level and no act track are made
+    // (it overturns 11-11 #22); the acts stay levels under the manuscript,
+    // where the chapters of each live.
+    for act in &acts {
+        let mut interval: Option<(f64, f64)> = None;
+        for ch in rows.nodes.iter().filter(|n| {
+            n.kind == "chapter" && n.deleted_at.is_none() && n.narrative_order.is_some()
+        }) {
+            let owner = acts.iter().rposition(|a| {
+                a.start_order.is_none()
+                    || a.start_order
+                        .zip(ch.book_order)
+                        .is_some_and(|(start, at)| start <= at)
+            });
+            if owner.is_some_and(|i| acts[i].id == act.id)
+                && let Some(at) = ch.narrative_order
+            {
+                let end = at + 4.0;
+                interval = Some(match interval {
+                    Some((min_at, max_end)) => (min_at.min(at), max_end.max(end)),
+                    None => (at, end),
+                });
+            }
+        }
+        let (at, span) = match interval {
+            Some((min_at, max_end)) => (min_at, Some(max_end - min_at)),
+            None => {
+                let at = next_at;
+                next_at += 5.0;
+                (at, None)
+            }
+        };
+        let live_idea = act.drift.as_ref().and_then(|id| {
+            rows.nodes
+                .iter()
+                .find(|n| &n.id == id && n.kind == "drift" && n.deleted_at.is_none())
+        });
+        out.default_view.pins.push(Pin {
+            old_id: act.id.clone(),
+            at,
+            span,
+            label: act.name.clone(),
+            color: act.color.clone(),
+            entry: live_idea.map(|idea| Entry::Node(idea.id.clone())),
+        });
     }
     let mut groups = BTreeSet::new();
     for element in &rows.elements {
@@ -988,6 +923,7 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
         out.default_view.pins.push(Pin {
             old_id: pin.id.clone(),
             at: pin.narrative_order,
+            span: None,
             label: pin.label.clone(),
             color: None,
             entry: pin.drift.as_ref().map(|id| Entry::Node(id.clone())),

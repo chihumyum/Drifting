@@ -136,7 +136,7 @@
           "membership_target_trashed": "Zugehörigkeiten zu gelöschten Handlungssträngen blieben erhalten; wird der Strang wiederhergestellt, kommen die Kapitel mit",
           "multiple_primary_memberships": "Wo es mehrere Haupthandlungsstränge gab, blieb wie in Version 0.1 der letzte; die anderen bleiben Handlungsstränge",
           "orphan_history_source": "Momentaufnahmen von endgültig Gelöschtem wurden übersprungen",
-          "pin_binding_missing_idea": "Zeitmarken, deren Idee fehlt oder in „Kürzlich gelöscht“ liegt, blieben erhalten, aber ungebunden",
+          "pin_binding_missing_idea": "Skalenmarkierungen, deren Idee fehlt oder in „Kürzlich gelöscht“ liegt, blieben erhalten, aber ungebunden",
           "plot_grid_position_key_regenerated": "Defekte Positionsschlüssel im Handlungsplaner wurden in der Reihenfolge von Version 0.1 neu erzeugt",
           "source_tree_cycle": "Gruppen und Materialordner, die sich gegenseitig übergeordnet waren, wurden beim Element mit der kleinsten ID getrennt und auf die oberste Ebene gesetzt",
           "source_tree_missing_parent": "Gruppen und Materialordner, deren übergeordnetes Element fehlt, kamen auf die oberste Ebene, wie in Version 0.1",
@@ -151,8 +151,6 @@
           "writing_day_invalid": "Schreibtage, deren Datum oder Gerät nicht lesbar war, hatten keinen Platz und wurden nicht übernommen"
         },
         "lossy": {
-          "act_binding_kept_existing_placement": "An einen Akt gebundene Ideen hatten in der Standard-Zeitleiste schon eine Position; sie blieb und wurde nicht durch die Spanne des Akts ersetzt",
-          "act_binding_shared_idea_split": "Eine Idee war an mehrere Akte gebunden: Der früheste Akt behält die Idee, die übrigen bekamen je einen neuen Eintrag gleichen Namens unter „幕“",
           "align_unsupported": "Blocksatz wurde als linksbündig importiert",
           "built_in_relation_type_dropped": "Der eingebaute Typ „Verknüpfung“ wurde nicht importiert",
           "comment_action_dropped": "Aktionen des eingestellten {{product}} an Kommentaren (annehmen / ablehnen) werden nicht mehr importiert",
@@ -475,7 +473,7 @@
     "readProjectFailed": "Dieses Projekt konnte nicht gelesen werden.",
     "saveFailed": "Speichern als Vorlage fehlgeschlagen. Bitte erneut versuchen.",
     "structure": "Struktur",
-    "timePins": "Zeitmarken"
+    "timePins": "Skalenmarkierungen"
   },
   "relationGraph": {
     "create": "Erstellen",
@@ -783,9 +781,6 @@
     "views": "Ansichten"
   },
   "v3Timeline": {
-    "actLevelName": "Akte",
-    "addActTrack": "Aktspur hinzufügen",
-    "addLane": "Spur hinzufügen",
     "bindEntry": "Eintrag verknüpfen",
     "colorValue": "Farbwert",
     "deleteView": "Ansicht löschen",
@@ -793,11 +788,11 @@
     "empty_book_view": "Platziere zuerst mindestens einen Eintrag in dieser Ansicht",
     "laneNames": "Spurnamen",
     "laneTrack": "Spur {{name}}",
+    "lanesFrom": "Spuren aus",
     "locate_current": "Aktuellen Eintrag finden",
     "members": "{{count}} Mitglieder",
     "moveDown": "Nach unten",
     "moveUp": "Nach oben",
-    "newActTrack": "Neue Aktspur",
     "newEntryInLane": "Neuer Eintrag",
     "newLane": "Neue Spur",
     "newView": "Neue Ansicht",
@@ -805,15 +800,10 @@
     "placeEntry": "Eintrag platzieren",
     "placementActions": "Platzierungsaktionen",
     "removeEntry": "Aus Spur entfernen",
-    "removeLane": "Aus Ansicht entfernen",
     "renamePin": "Skalenmarkierung umbenennen",
     "renameView": "Ansicht umbenennen",
     "resize": "Länge anpassen",
     "ruler": "Skalenlineal",
-    "section_create": "Erstellen",
-    "section_existing": "Vorhandene Einträge hinzufügen",
-    "setActTrack": "Als Aktspur verwenden · {{name}}",
-    "unsetActTrack": "Als normale Spur verwenden · {{name}}",
     "view_actions": "Ansichtsaktionen",
     "views": "Ansichten"
   },
@@ -950,7 +940,7 @@
       "closedBody": "Agent befindet sich in der rechten Seitenleiste und kann das ganze Projekt lesen, durchsuchen und bearbeiten. Hier öffnen."
     },
     "create": {
-      "body": "Was dieses Projekt neu anlegen kann, wie seine Projektvorlage es vorsieht."
+      "body": "„+“ öffnet die Seite „Neu“: zuerst einen Eintrag anlegen, dann unter seinem Titel eine Vorlage auswählen."
     },
     "home": {
       "body": "Das Tor bringt dich auf diese Seite zurück; links davon liegen alle Projekte, das Windspiel rechts enthält Benachrichtigungen."

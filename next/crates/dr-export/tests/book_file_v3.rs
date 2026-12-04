@@ -168,6 +168,7 @@ fn v3_archive_keeps_retained_bodies_hidden_bindings_and_literal_ids() {
             t.timeline_view(&timeline)?.put_pin(&TimelinePin {
                 id: pin.clone(),
                 at: 7.0,
+                span: None,
                 label: target.id.to_string(),
                 color: None,
                 entry: Some(target.id.clone()),

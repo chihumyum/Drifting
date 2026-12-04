@@ -299,15 +299,12 @@ fn host_accepts_members_and_serves_as_lane_without_level_switch() {
         vec![ch_id.clone()]
     );
 
-    // A `level == false, accept == true` entry works as swimlane and Tab mount
-    // (the book has no start, DW).
-    let view = e.out("timeline_view.list", json!({"book":b}))[0]["id"]
-        .as_str()
-        .unwrap()
-        .to_owned();
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book":b,"view":view,"lane":lane}),
+    // A `level == false, accept == true` entry works as swimlane (it lives
+    // in 故事线, the level the view binds) and Tab mount (the book has no
+    // start, DW).
+    assert_eq!(
+        e.out("timeline_view.list", json!({"book":b}))[0]["lanes"],
+        json!([lane])
     );
     let tab = e.out(
         "tab.put",
@@ -449,9 +446,9 @@ fn project_tabs_mount_three_targets_and_keep_invalid_mounts() {
         .as_str()
         .unwrap()
         .to_owned();
-    e.call(
-        "timeline_view.add_lane",
-        json!({"book":b,"view":view,"lane":lane}),
+    assert_eq!(
+        e.out("timeline_view.list", json!({"book":b}))[0]["lanes"],
+        json!([lane])
     );
 
     // Default novel project: the book (no start, DW), 「全部」 and 4 default

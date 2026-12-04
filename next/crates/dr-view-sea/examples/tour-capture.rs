@@ -4,10 +4,10 @@
 //! GPUI runs headless (its test platform with the real macOS text system
 //! and Metal drawing into a texture): nothing opens on screen. The
 //! workspace is a mock built from dr-ui's parts: the left sidebar with its
-//! Panel Tabs, a chapter list and the account cell; Project Home on the
-//! paper with its 新建 section and the timeline's toggle; the right
-//! sidebar's tabs. Its words are the interface's own strings and a made-up
-//! book; every control the tour points at is an anchor.
+//! Panel Tabs, a chapter list and the account cell; the pill row's 「＋」
+//! over the paper; Project Home on the paper with the timeline's toggle;
+//! the right sidebar's tabs. Its words are the interface's own strings and
+//! a made-up book; every control the tour points at is an anchor.
 //!
 //! ```text
 //! cargo run -p dr-view-sea --features capture --example tour-capture -- ../docs/rust-rewrite/modules
@@ -24,7 +24,7 @@ use dr_i18n::keys;
 use dr_shell::{Services, SettingsFile, ShellInfo, t};
 use dr_ui::{
     Appearance, Theme, anim,
-    components::{Button, IconButton, SandCell},
+    components::{IconButton, SandCell},
     fonts::{Role, weight},
     glass::{self, Ground},
     sand::{Icon, Kind},
@@ -49,6 +49,8 @@ const VERSION: &str = "0.2.0-dev";
 /// A made-up book.
 const BOOK: &str = "雾港";
 const CHAPTERS: [&str; 6] = ["雾里的码头", "灯塔", "旧港来信", "潮汐表", "钟声", "回航"];
+/// The made-up book's manuscript level, a Tab of its own.
+const MANUSCRIPT: &str = "书稿";
 
 struct Desk;
 
@@ -84,21 +86,16 @@ impl Render for Desk {
             .flex_col()
             .child(div().h(px(TITLE_BAR)))
             .child(tab_row(vec![
+                // The project's Tabs: 「全部」, a level of the made-up book,
+                // and 「成书」.
                 anchor(
                     ids::LEFT_PANEL_TAB,
-                    tab(t(cx, keys::left_sidebar::tabs::CHAPTERS), true),
+                    tab(t(cx, keys::v3_shell::OUTERMOST), true),
                 )
                 .into_any_element(),
-                anchor(
-                    ids::LEFT_PANEL_TAB,
-                    tab(t(cx, keys::left_sidebar::tabs::ELEMENTS), false),
-                )
-                .into_any_element(),
-                anchor(
-                    ids::LEFT_PANEL_TAB,
-                    tab(t(cx, keys::left_sidebar::tabs::DRIFTS), false),
-                )
-                .into_any_element(),
+                anchor(ids::LEFT_PANEL_TAB, tab(MANUSCRIPT.into(), false)).into_any_element(),
+                anchor(ids::LEFT_PANEL_TAB, tab(t(cx, keys::v3_tabs::BOOK), false))
+                    .into_any_element(),
             ]))
             .child(
                 div()
@@ -145,37 +142,15 @@ impl Render for Desk {
                         IconButton::new("bell", Icon::Furin),
                     )),
             );
+        // The pill row's 「＋」 over the paper's top edge (the 「新建」 step).
         let create = div()
-            .flex()
-            .flex_col()
-            .gap(px(space::S4))
-            .child(
-                div()
-                    .font_role(Role::Structure)
-                    .type_px(s.heading, s.line_body)
-                    .text_color(p.ink(2).solid())
-                    .child(t(cx, keys::guide::workspace::create::TITLE)),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .gap(px(space::S3))
-                    .children(
-                        [
-                            keys::left_sidebar::tabs::CHAPTERS,
-                            keys::left_sidebar::tabs::DRIFTS,
-                            keys::left_sidebar::tabs::ELEMENTS,
-                        ]
-                        .into_iter()
-                        .enumerate()
-                        .map(|(i, key)| {
-                            Button::new(SharedString::from(format!("new-{i}")), t(cx, key))
-                                .icon(Icon::Plus)
-                        }),
-                    ),
-            );
+            .absolute()
+            .top(px((TITLE_BAR - 28.0) / 2.0))
+            .left(px((LEFT + W - RIGHT) / 2.0 - 14.0))
+            .child(anchor(
+                ids::DOCK_CREATE,
+                IconButton::new("dock-new", Icon::Plus),
+            ));
         let paper = glass::surface(
             Ground::flat(p.page),
             div()
@@ -217,8 +192,7 @@ impl Render for Desk {
                                         .text_color(p.ink(3).solid())
                                         .child("6 · 41,280"),
                                 ),
-                        )
-                        .child(anchor(ids::HOME_CREATE, create)),
+                        ),
                 )
                 .child(anchor(
                     ids::TIMELINE_TOGGLE,
@@ -259,6 +233,7 @@ impl Render for Desk {
                 .text_color(p.ink(1).solid())
                 .child(left)
                 .child(paper)
+                .child(create)
                 .child(right)
                 .children(tour::layer(false, window, cx)),
         )

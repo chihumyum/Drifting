@@ -1,0 +1,452 @@
+{
+  "about": "视图绑一个层级、幕变成标尺钉（2026-12-04 作者定）真窗口往返验收：泳道就是住在视图绑着的层级里的条目 → 泳道名那一栏唯一的加号在那一层里新建条目，它当场成了一条泳道 → 视图的 ⋯ 菜单里「泳道来自」换绑另一个层级，泳道整批换、挂名和标尺钉不动 → 在刻度尺上按住横拉出一个带长度的标尺钉并起名 → 关掉重开，绑着的层级、泳道和标尺钉原样在盘。",
+  "steps": [
+    {
+      "seed": "tiny"
+    },
+    {
+      "call": "book.list",
+      "save": "books"
+    },
+    {
+      "call": "entry.list",
+      "input": {
+        "book": "${books.0.id}",
+        "all": true
+      },
+      "save": "entries"
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "views_start",
+      "expect": {
+        "/0/level": "${entries.[template=tpl-storylines].id}"
+      },
+      "note": "1. 种子书里那个视图绑着「故事线」这一层（2026-12-04 作者定：视图绑一个层级）。"
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${entries.[template=tpl-storylines].id}"
+      },
+      "save": "storylines"
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${entries.[template=tpl-manuscript].id}"
+      },
+      "save": "manuscript"
+    },
+    {
+      "call": "membership.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "memberships_start"
+    },
+    {
+      "launch": {
+        "settings": {
+          "device": {
+            "modules": {
+              "first_run.done": true,
+              "guides.seen": [
+                "workspace-tour"
+              ]
+            }
+          },
+          "account": {
+            "language.ui_locale": "en"
+          }
+        }
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000
+      }
+    },
+    {
+      "app": "app.info",
+      "params": {},
+      "save": "env_launch_1"
+    },
+    {
+      "app": "book.open",
+      "params": {
+        "book": "${books.0.id}"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/book/version": 5,
+          "/bottom/pane": "timeline"
+        }
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane ${storylines.below.children.0.title}",
+        "role": "Group",
+        "count": 1
+      },
+      "note": "2. 泳道就是住在绑着的那一层里的条目，先后照左栏。"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "New lane",
+        "role": "Button"
+      },
+      "note": "3. 泳道名那一栏只有这一个加号：直接在绑着的那一层里新建一个条目。"
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane Untitled entry",
+        "role": "Group",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "call": "entry.list",
+      "input": {
+        "book": "${books.0.id}",
+        "all": true
+      },
+      "save": "entries_plus"
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${entries_plus.[title=Untitled entry].id}"
+      },
+      "expect": {
+        "/parent": "${entries.[template=tpl-storylines].id}",
+        "/template": "tpl-storyline"
+      },
+      "note": "新条目住在绑着的那一层里，模板是那一层解析出来的默认模板。"
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "View actions",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Lanes from",
+        "role": "MenuItem",
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "${manuscript.title}",
+        "role": "MenuItem",
+        "within": {
+          "label": "Lanes from",
+          "role": "Group"
+        },
+        "timeout_ms": 6000
+      },
+      "note": "4. 「泳道来自」换绑到「书稿」这一层：泳道整批换成住在书稿里的条目。"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/v3/timeline_views/0/level": "${manuscript.id}"
+        }
+      },
+      "note": "换绑是后台写，等它落到窗口里再读契约。"
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "expect": {
+        "/0/level": "${entries.[template=tpl-manuscript].id}",
+        "/0/lanes/0": "${manuscript.below.children.0.id}"
+      }
+    },
+    {
+      "call": "membership.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "expect": {
+        "/[member=${memberships_start.0.member}]/host": "${memberships_start.0.host}",
+        "/[member=${memberships_start.1.member}]/host": "${memberships_start.1.host}"
+      },
+      "note": "换绑不动挂名本身（挂在哪条还是哪条）；只有从最后一个视图里出去的泳道，会把挂在它上面的条目在刻度上的先后写回挂名自己的顺序。",
+      "save": "memberships_bound"
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane ${manuscript.below.children.0.title}",
+        "role": "Group",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane Untitled entry",
+        "role": "Group",
+        "absent": true
+      }
+    },
+    {
+      "app": "ui.screenshot",
+      "png": "01-lanes-from-manuscript.png"
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "View actions",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Lanes from",
+        "role": "MenuItem",
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "${storylines.title}",
+        "role": "MenuItem",
+        "within": {
+          "label": "Lanes from",
+          "role": "Group"
+        },
+        "timeout_ms": 6000
+      },
+      "note": "5. 换回「故事线」：泳道回到故事线，刚才新建的那条也在。"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/v3/timeline_views/0/level": "${storylines.id}"
+        }
+      },
+      "note": "换绑是后台写，等它落到窗口里再读契约。"
+    },
+    {
+      "call": "membership.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "expect": {
+        "": "${memberships_bound}"
+      },
+      "note": "换回来也不动挂名。"
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "expect": {
+        "/0/level": "${entries.[template=tpl-storylines].id}"
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane Untitled entry",
+        "role": "Group",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Scale ruler",
+        "role": "Group",
+        "count": 1
+      },
+      "save": "ruler"
+    },
+    {
+      "app": "input.drag",
+      "params": {
+        "from": [
+          300,
+          "${ruler.nodes.0.center.1}"
+        ],
+        "to": [
+          700,
+          "${ruler.nodes.0.center.1}"
+        ],
+        "steps": 12
+      },
+      "note": "6. 在刻度尺上按住横着拉：拉出的那一段就是一个带长度的标尺钉，名字框当场选中（2026-12-04 作者定：幕变成标尺钉）。"
+    },
+    {
+      "app": "input.type",
+      "params": {
+        "text": "Synthetic stretch pin"
+      }
+    },
+    {
+      "app": "input.key",
+      "params": {
+        "keys": "enter"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 600
+      },
+      "note": "标尺钉的名字也是后台写，等它落盘再读契约。"
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Synthetic stretch pin",
+        "role": "Button",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "views_pin",
+      "expect": {
+        "/0/pins/[label=Synthetic stretch pin]/label": "Synthetic stretch pin"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/v3/timeline_views": "${views_pin}"
+        }
+      }
+    },
+    {
+      "app": "ui.screenshot",
+      "png": "02-stretch-pin.png"
+    },
+    {
+      "app": "app.quit"
+    },
+    {
+      "launch": {
+        "settings": {
+          "account": {
+            "language.ui_locale": "en"
+          }
+        }
+      },
+      "note": "7. 关掉重开：绑着的层级、新建的那条泳道和那个带长度的标尺钉原样在盘。Same profile as the first launch: launch merges into its settings.json, so guides.seen stays and the tour stays seen."
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000
+      }
+    },
+    {
+      "app": "book.open",
+      "params": {
+        "book": "${books.0.id}"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/book/version": 5,
+          "/bottom/pane": "timeline"
+        }
+      }
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "expect": {
+        "": "${views_pin}"
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane Untitled entry",
+        "role": "Group",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Synthetic stretch pin",
+        "role": "Button",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "app": "ui.screenshot",
+      "png": "03-after-reopen.png"
+    },
+    {
+      "app": "app.quit"
+    }
+  ]
+}

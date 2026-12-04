@@ -640,7 +640,7 @@ impl SaveTemplateDialog {
         cx.notify();
     }
 
-    /// The project's views, in the order the 「时间钉」 rows show them.
+    /// The project's views, in the order the 「标尺钉」 rows show them.
     pub fn view_items(&self) -> &[SaveViewItem] {
         self.snapshot.as_ref().map_or(&[], |s| s.views.as_slice())
     }

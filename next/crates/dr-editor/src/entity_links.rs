@@ -7,8 +7,9 @@
 //! - **Automatic links** (the setting `editor.auto_entity_links`, on by
 //!   default): half a second after the author stops typing, the paragraphs
 //!   they typed in are matched against the title and aliases of every entry
-//!   whose own 「自动链接」 is on (`kernel-v5.md` §16; verbatim,
-//!   leftmost-longest, a document never links to itself). A link picked
+//!   whose own 「自动链接」 is on (`kernel-v5.md` §16; verbatim, a Latin
+//!   name only between word boundaries, leftmost-longest, a document never
+//!   links to itself). A link picked
 //!   with @ is recorded as manual ([`picked_link_value`]) and never touched
 //!   by them ([`protect_v3`]). Whether a link shows is not decided here:
 //!   [`crate::links::DriftingExtension::show`]. A name already linked to its target is left
@@ -20,7 +21,9 @@
 //!   that is no longer a name or alias of its target (deleting 格 from
 //!   约格), the link comes off the whole run; another alias of the same
 //!   target keeps it. Only the link at the caret is checked, so links on
-//!   text that never was a name stay.
+//!   text that never was a name stay. A linked Latin name the edit runs on
+//!   into a word (「beth」 typed right after 「Eliza」) comes off too
+//!   (2026-12-04).
 //!
 //! The rule itself is F3's ([`dr_workspace::autolink::plan`], which only
 //! computes): the editor gives it a paragraph's text and links and writes
@@ -392,6 +395,13 @@ pub fn run_texts(text: &str, runs: &[LinkRun]) -> Vec<(String, String)> {
 /// pasted or arbitrary text, and one on an old name after its target was
 /// renamed (the link is by id, so a rename breaks nothing; the 0.1
 /// client's `repairEditedLinks`).
+///
+/// A link run that is still a name of its target comes off when the edit
+/// made its Latin end run on into a Latin letter or digit (typing 「beth」
+/// right after a linked 「Eliza」, or deleting the space between them): a
+/// Latin name is a name only between word boundaries (the author,
+/// 2026-12-04; `dr_text::autolink`). The run touches the caret, or ends
+/// right before the character just typed after it.
 pub fn repairs(
     text: &str,
     runs: &[LinkRun],
@@ -400,7 +410,7 @@ pub fn repairs(
     before: &[(String, String)],
 ) -> Vec<LinkEdit> {
     runs.iter()
-        .filter(|run| run.range.start <= caret && caret <= run.range.end)
+        .filter(|run| run.range.start <= caret && caret <= run.range.end + 1)
         .filter(|run| {
             let now: String = text
                 .chars()
@@ -408,6 +418,9 @@ pub fn repairs(
                 .take(run.range.len())
                 .collect();
             if index.is_name_of(&now, &run.target) {
+                return runs_on_into_a_word(text, run.range.clone());
+            }
+            if caret > run.range.end {
                 return false;
             }
             // Its text before the edit: a run of the same target that the
@@ -424,6 +437,21 @@ pub fn repairs(
             target: run.target.clone(),
         })
         .collect()
+}
+
+/// Whether the text on `range` of `text` has a Latin letter or digit at an
+/// end with another one right outside it (the matcher's word boundary,
+/// [`dr_text::autolink::is_word_char`]).
+fn runs_on_into_a_word(text: &str, range: std::ops::Range<usize>) -> bool {
+    use dr_text::autolink::is_word_char;
+    if range.is_empty() {
+        return false;
+    }
+    let at = |i: usize| text.chars().nth(i);
+    let first = at(range.start).is_some_and(is_word_char);
+    let last = at(range.end - 1).is_some_and(is_word_char);
+    (first && range.start > 0 && at(range.start - 1).is_some_and(is_word_char))
+        || (last && at(range.end).is_some_and(is_word_char))
 }
 
 /// The value dr-doc stores on an automatic entity link to `target` (no deep
@@ -598,6 +626,66 @@ mod tests {
         );
         // Nothing known about the text before: left alone.
         assert_eq!(repairs("约来了", &[run(0..1, "e3")], 1, &ix, &[]), []);
+    }
+
+    /// A Latin name stops at word boundaries (2026-12-04): typing on links
+    /// nothing inside a word, and a linked name the author runs on into a
+    /// word loses its link.
+    #[test]
+    fn a_latin_name_is_linked_and_kept_only_between_word_boundaries() {
+        let el =
+            |name: &str, id: &str| LinkName::new(name, LinkTarget::new(EntityKind::Element, id));
+        let ix = NameIndex::new(vec![
+            el("Elizabeth Bennet", "liz"),
+            el("Eliza", "liz"),
+            el("阿Q", "q"),
+        ]);
+        assert_eq!(autolink("Elizabeth came.", &[], &ix), []);
+        assert_eq!(
+            autolink("Eliza came, 阿Q正传", &[], &ix),
+            [
+                link(0..5, EntityKind::Element, "liz"),
+                link(12..14, EntityKind::Element, "q")
+            ]
+        );
+        let was = vec![("liz".to_owned(), "Eliza".to_owned())];
+        let unlink = |range: Range<usize>| LinkEdit::Unlink {
+            range,
+            target: "liz".into(),
+        };
+        // 「b」 typed right after a linked 「Eliza」 (the caret after it).
+        assert_eq!(
+            repairs("Elizab", &[run(0..5, "liz")], 6, &ix, &was),
+            [unlink(0..5)]
+        );
+        // The space between 「Eliza」 and 「beth」 deleted.
+        assert_eq!(
+            repairs("Elizabeth", &[run(0..5, "liz")], 5, &ix, &was),
+            [unlink(0..5)]
+        );
+        // A letter typed right before it.
+        assert_eq!(
+            repairs("xEliza", &[run(1..6, "liz")], 1, &ix, &was),
+            [unlink(1..6)]
+        );
+        // Punctuation or a space after it, or a Chinese character after a
+        // Chinese end: kept.
+        assert_eq!(repairs("Eliza's", &[run(0..5, "liz")], 6, &ix, &was), []);
+        assert_eq!(repairs("Eliza ", &[run(0..5, "liz")], 6, &ix, &was), []);
+        assert_eq!(repairs("老阿Q", &[run(1..3, "q")], 1, &ix, &[]), []);
+        // A run on its Latin end: 「阿Q」 with 「x」 after it.
+        assert_eq!(
+            repairs("阿Qx", &[run(0..2, "q")], 3, &ix, &[]),
+            [LinkEdit::Unlink {
+                range: 0..2,
+                target: "q".into()
+            }]
+        );
+        // Away from the caret: not checked.
+        assert_eq!(
+            repairs("Elizabeth and more", &[run(0..5, "liz")], 18, &ix, &was),
+            []
+        );
     }
 
     #[test]

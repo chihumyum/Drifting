@@ -36,7 +36,8 @@ pub struct EntryPurged {
 #[derive(Clone)]
 struct ViewRelease {
     view: TimelineViewId,
-    lanes: Vec<EntryId>,
+    /// The view binds the level that goes: it binds nothing any more.
+    unbind: bool,
     placements: Vec<EntryId>,
     pins: Vec<m::TimelinePin>,
 }
@@ -118,18 +119,21 @@ fn purge(cx: &Cx<'_>, input: EntityIn) -> Result<EntryPurged> {
         .filter(|x| !gone.contains(&x.id) && x.primary.as_ref().is_some_and(|p| gone.contains(p)))
         .map(|x| x.id.clone())
         .collect();
-    // Views: its lanes and places go; a place that was there only because
-    // its entry was hung on a lane that goes goes too
-    // (`V3-TIMELINE-PLACEMENT-IN-LANE`); a pin bound to it is unbound.
+    // Views: a binding to it and its places go; a place that was there
+    // only because its entry was hung on a lane that goes goes too
+    // (`V3-TIMELINE-PLACEMENT-IN-LANE`; a lane is what lives in the level
+    // the view binds, in Recently Deleted or not); a pin bound to it is
+    // unbound.
     let views: Vec<ViewRelease> = v
         .timeline_views_raw()
         .into_iter()
         .filter_map(|tv| {
-            let (lanes_gone, lanes_left): (Vec<_>, Vec<_>) = tv
-                .lanes
-                .iter()
-                .map(|l| l.entry.clone())
-                .partition(|l| gone.contains(l));
+            let unbind = tv.level.as_ref().is_some_and(|l| gone.contains(l));
+            let (lanes_gone, lanes_left): (Vec<EntryId>, Vec<EntryId>) = entries
+                .keys()
+                .filter(|x| m::is_stored_view_lane(&tv, x, &entries))
+                .cloned()
+                .partition(|x| gone.contains(x));
             let placements: Vec<EntryId> = tv
                 .placements
                 .iter()
@@ -150,14 +154,12 @@ fn purge(cx: &Cx<'_>, input: EntityIn) -> Result<EntryPurged> {
                     p
                 })
                 .collect();
-            (!lanes_gone.is_empty() || !placements.is_empty() || !pins.is_empty()).then_some(
-                ViewRelease {
-                    view: tv.id.clone(),
-                    lanes: lanes_gone,
-                    placements,
-                    pins,
-                },
-            )
+            (unbind || !placements.is_empty() || !pins.is_empty()).then_some(ViewRelease {
+                view: tv.id.clone(),
+                unbind,
+                placements,
+                pins,
+            })
         })
         .collect();
     // A comment projected from their prose follows its line, which is gone:
@@ -227,8 +229,8 @@ fn purge(cx: &Cx<'_>, input: EntityIn) -> Result<EntryPurged> {
         }
         for r in &views {
             let view = t.timeline_view(&r.view)?;
-            for lane in &r.lanes {
-                view.remove_lane(lane)?;
+            if r.unbind {
+                view.level(None)?;
             }
             for entry in &r.placements {
                 view.remove_placement(entry)?;

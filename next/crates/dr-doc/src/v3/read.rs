@@ -31,24 +31,20 @@ pub struct EntrySnapshotV3 {
     pub(crate) value: LoroValue,
 }
 
-/// The only paths changed by a timeline's local edits and their inverses.
-/// A lane's position is separate from its record so ordering never restores
-/// unrelated metadata from an older snapshot.
+/// The only paths changed by a timeline's local edits and their inverses:
+/// the view's name, the level it binds (its lanes are what lives there,
+/// 2026-12-04) and one entry's place on the scale.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TimelineFieldV3 {
     Name,
-    Lane(EntryId),
-    LanePosition(EntryId),
-    LaneActTrack(EntryId),
+    Level,
     Placement(EntryId),
 }
 impl TimelineFieldV3 {
     pub(crate) fn path(&self) -> Vec<&str> {
         match self {
             Self::Name => vec!["name"],
-            Self::Lane(id) => vec!["lanes", id.as_str()],
-            Self::LanePosition(id) => vec!["lanes", id.as_str(), "pos"],
-            Self::LaneActTrack(id) => vec!["lanes", id.as_str(), "act_track"],
+            Self::Level => vec!["level"],
             Self::Placement(id) => vec!["placements", id.as_str()],
         }
     }
@@ -87,27 +83,15 @@ impl EntrySnapshotV3 {
     }
 }
 
-/// Deterministic background repair plan for a v3 book document.
+/// Deterministic background repair plan for a v3 book document. Format 5
+/// has nothing left to repair: the old lanes that were only a level (DV2)
+/// went with the lists of lanes, which are no longer read (2026-12-04).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct RepairPlanV3 {
-    /// DV2 (`kernel-v5.md` §15 item 31): the old lanes that are only a level
-    /// ([`dr_model::v3::is_level_only_lane`]), by view, in a book that has
-    /// not been cleared yet. They are taken out of their views.
-    pub level_only_lanes: Vec<(TimelineViewId, EntryId)>,
-    /// DV2: in the view of such a lane, the places of the entries living
-    /// directly under it that no other lane stored in that view has a
-    /// membership for; they go with the lane.
-    pub level_only_placements: Vec<(TimelineViewId, EntryId)>,
-    /// DV2: the book stores lanes and is not marked yet; the repair sets
-    /// `meta.level_lanes_cleared`, so it clears once.
-    pub mark_level_lanes_cleared: bool,
-}
+pub struct RepairPlanV3 {}
 
 impl RepairPlanV3 {
     pub fn is_empty(&self) -> bool {
-        self.level_only_lanes.is_empty()
-            && self.level_only_placements.is_empty()
-            && !self.mark_level_lanes_cleared
+        true
     }
 }
 
@@ -234,7 +218,7 @@ impl<'a> BookViewV3<'a> {
         };
         let value = parent.get(&key);
         match field {
-            TimelineFieldV3::Name | TimelineFieldV3::LanePosition(_) => match &value {
+            TimelineFieldV3::Name | TimelineFieldV3::Level => match &value {
                 None | Some(ValueOrContainer::Value(LoroValue::Null | LoroValue::String(_))) => {}
                 _ => {
                     return Err(DocError::NotInProfile(
@@ -242,15 +226,7 @@ impl<'a> BookViewV3<'a> {
                     ));
                 }
             },
-            TimelineFieldV3::LaneActTrack(_) => match &value {
-                None | Some(ValueOrContainer::Value(LoroValue::Null | LoroValue::Bool(_))) => {}
-                _ => {
-                    return Err(DocError::NotInProfile(
-                        "timeline scalar uses an unsupported representation",
-                    ));
-                }
-            },
-            TimelineFieldV3::Lane(_) | TimelineFieldV3::Placement(_) => match &value {
+            TimelineFieldV3::Placement(_) => match &value {
                 None => {}
                 Some(ValueOrContainer::Container(Container::Map(_))) => {
                     check_restorable_field(&parent, &key)?
@@ -284,7 +260,6 @@ impl<'a> BookViewV3<'a> {
             // map. Inspect it before a first add could resurrect unknown data.
             use loro::{Container, ContainerID, ContainerTrait, ContainerType};
             let parent_key = match field {
-                TimelineFieldV3::Lane(_) => "lanes",
                 TimelineFieldV3::Placement(_) => "placements",
                 _ => unreachable!("required scalar parent"),
             };
@@ -298,7 +273,7 @@ impl<'a> BookViewV3<'a> {
             return Ok((false, false, retained));
         };
         match field {
-            TimelineFieldV3::Lane(_) | TimelineFieldV3::Placement(_) => {
+            TimelineFieldV3::Placement(_) => {
                 let (present, retained) = retained_record_state(self.doc, &parent, &key)?;
                 Ok((true, present, retained))
             }
@@ -316,30 +291,11 @@ impl<'a> BookViewV3<'a> {
             selected_timeline_map(self.doc, &root, id.as_str(), false)?.expect("required view");
         match field {
             TimelineFieldV3::Name => Ok((Some(view), "name".into())),
-            TimelineFieldV3::Lane(lane) => Ok((
-                selected_timeline_map(self.doc, &view, "lanes", true)?,
-                lane.to_string(),
-            )),
+            TimelineFieldV3::Level => Ok((Some(view), "level".into())),
             TimelineFieldV3::Placement(entry) => Ok((
                 selected_timeline_map(self.doc, &view, "placements", true)?,
                 entry.to_string(),
             )),
-            TimelineFieldV3::LanePosition(lane) => {
-                let lanes = selected_timeline_map(self.doc, &view, "lanes", false)?
-                    .expect("required lanes");
-                Ok((
-                    selected_timeline_map(self.doc, &lanes, lane.as_str(), false)?,
-                    "pos".into(),
-                ))
-            }
-            TimelineFieldV3::LaneActTrack(lane) => {
-                let lanes = selected_timeline_map(self.doc, &view, "lanes", false)?
-                    .expect("required lanes");
-                Ok((
-                    selected_timeline_map(self.doc, &lanes, lane.as_str(), false)?,
-                    "act_track".into(),
-                ))
-            }
         }
     }
 
@@ -1318,21 +1274,8 @@ impl<'a> BookViewV3<'a> {
     pub(super) fn read_timeline_view_raw(id: &str, v: &LoroValue) -> Option<TimelineView> {
         let f = F(v);
         let vid = TimelineViewId::parse(id).ok()?;
-        let mut lanes: Vec<TimelineLane> = match f.get("lanes") {
-            Some(LoroValue::Map(m)) => m
-                .iter()
-                .filter_map(|(eid, lv)| {
-                    let lf = F(lv);
-                    Some(TimelineLane {
-                        entry: EntryId::parse(eid).ok()?,
-                        pos: lf.pos("pos"),
-                        act_track: lf.bool("act_track"),
-                    })
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        sort_timeline_lanes(&mut lanes);
+        // An older list of lanes (`lanes`) and its act-track marks are not
+        // read: a view's lanes are what lives in the level it binds.
 
         let mut placements: Vec<TimelinePlacement> = match f.get("placements") {
             Some(LoroValue::Map(m)) => m
@@ -1358,6 +1301,7 @@ impl<'a> BookViewV3<'a> {
                     Some(TimelinePin {
                         id: TimePinId::parse(pid).ok()?,
                         at: pf.f64("at")?,
+                        span: pf.f64("span").filter(|s| s.is_finite() && *s > 0.0),
                         label: pf.string("label"),
                         color: pf.opt_string("color"),
                         entry: pf.id("entry"),
@@ -1372,7 +1316,7 @@ impl<'a> BookViewV3<'a> {
             id: vid,
             name: f.string("name"),
             pos: f.pos("pos"),
-            lanes,
+            level: f.id("level"),
             placements,
             pins,
             deleted_at: f.ts("deleted_at"),
@@ -1389,8 +1333,8 @@ impl<'a> BookViewV3<'a> {
         out
     }
 
-    /// Read-tolerant timeline views:
-    /// - `lanes` filtered by `V3-TIMELINE-LANE-ENABLED` and `V3-TIMELINE-TARGETS-LIVE`;
+    /// Read-tolerant timeline views (their lanes come from the level each
+    /// binds, [`Self::timeline_view_lanes`]):
     /// - `placements` filtered by `V3-TIMELINE-PLACEMENT-IN-LANE` and `V3-TIMELINE-TARGETS-LIVE`;
     /// - `pins` filtered by `V3-TIMELINE-TARGETS-LIVE`.
     pub fn timeline_views(&self) -> Vec<TimelineView> {
@@ -1417,9 +1361,7 @@ impl<'a> BookViewV3<'a> {
             .into_iter()
             .map(|mut v| {
                 let placements = effective_timeline_placements(&v, memberships, entries, templates);
-                let lanes = effective_timeline_lanes(&v.lanes, entries, templates);
                 let pins = effective_timeline_pins(&v.pins, entries);
-                v.lanes = lanes;
                 v.placements = placements;
                 v.pins = pins;
                 v
@@ -1431,6 +1373,17 @@ impl<'a> BookViewV3<'a> {
 
     pub fn timeline_view(&self, id: &TimelineViewId) -> Option<TimelineView> {
         self.timeline_views().into_iter().find(|v| &v.id == id)
+    }
+
+    /// The lanes of `view` in order (`V3-TIMELINE-LANES-FROM-LEVEL`): the
+    /// live entries living directly in the level it binds, in that level's
+    /// manual order. Empty when it binds nothing, or what it binds is gone
+    /// or has its level switch off.
+    pub fn timeline_view_lanes(&self, view: &TimelineView) -> Vec<EntryId> {
+        let raw = self.entries_raw();
+        let entries: BTreeMap<EntryId, Entry> =
+            raw.iter().map(|e| (e.id.clone(), e.clone())).collect();
+        view_lanes_in_order(view, raw.iter().map(|e| &e.id), &entries)
     }
 
     /// One stored placement, including unknown fields and values hidden by
@@ -2545,86 +2498,15 @@ impl<'a> BookViewV3<'a> {
         crate::catalog::read::CatalogView { doc: self.doc }.entity_snapshot(collection.root(), id)
     }
 
-    /// DV2 (`kernel-v5.md` §15 item 31): whether the book is marked as holding
-    /// no old lane that is only a level left to clear
-    /// (`meta.level_lanes_cleared`).
-    pub fn level_lanes_cleared(&self) -> bool {
-        matches!(
-            self.doc
-                .get_map(book_v3::META)
-                .get(crate::schema::meta::LEVEL_LANES_CLEARED),
-            Some(loro::ValueOrContainer::Value(LoroValue::Bool(true)))
-        )
-    }
-
-    /// Whether any view (in Recently Deleted or not) stores a lane, read
-    /// without materialising the views.
-    fn stores_lanes(&self) -> bool {
-        use loro::{Container, ValueOrContainer};
-        let views = self.doc.get_map(book_v3::TIMELINE_VIEWS);
-        views.keys().any(|key| match views.get(&key) {
-            Some(ValueOrContainer::Container(Container::Map(view))) => matches!(
-                view.get("lanes"),
-                Some(ValueOrContainer::Container(Container::Map(lanes))) if !lanes.is_empty()
-            ),
-            _ => false,
-        })
-    }
-
-    /// DV2: a book that stores lanes and is not marked is cleared once.
-    fn lanes_to_check(&self) -> bool {
-        !self.level_lanes_cleared() && self.stores_lanes()
-    }
-
-    /// DV2: in every view, the old lanes that are only a level and the places
-    /// that go with them: those of the entries living directly under such a
-    /// lane, unless another lane stored in the same view (shown or not) has a
-    /// membership for the entry. Nothing else is touched: other lanes and
-    /// their places, other views, entries, memberships, manual order.
-    fn level_only_lanes(&self, plan: &mut RepairPlanV3) {
-        let g = self.graph();
-        for view in self.timeline_views_raw() {
-            let (old, kept): (BTreeSet<&EntryId>, BTreeSet<&EntryId>) = view
-                .lanes
-                .iter()
-                .map(|l| &l.entry)
-                .partition(|e| is_level_only_lane(e, &g.entries, &g.templates));
-            if old.is_empty() {
-                continue;
-            }
-            let hung_on_kept: BTreeSet<&EntryId> = g
-                .memberships
-                .iter()
-                .filter(|m| kept.contains(&m.host))
-                .map(|m| &m.member)
-                .collect();
-            for p in &view.placements {
-                let under_old = g
-                    .entries
-                    .get(&p.entry)
-                    .and_then(|e| e.parent.as_ref())
-                    .is_some_and(|parent| old.contains(parent));
-                if under_old && !hung_on_kept.contains(&p.entry) {
-                    plan.level_only_placements
-                        .push((view.id.clone(), p.entry.clone()));
-                }
-            }
-            plan.level_only_lanes
-                .extend(old.into_iter().map(|e| (view.id.clone(), e.clone())));
-        }
-    }
-
+    /// Whether the book needs an open-time repair: format 5 has none left
+    /// (the DV2 clearing of old lanes went with the lists of lanes,
+    /// 2026-12-04).
     pub fn needs_repair(&self) -> bool {
-        self.lanes_to_check()
+        false
     }
 
     pub fn repair_plan(&self) -> RepairPlanV3 {
-        let mut plan = RepairPlanV3::default();
-        if self.lanes_to_check() {
-            plan.mark_level_lanes_cleared = true;
-            self.level_only_lanes(&mut plan);
-        }
-        plan
+        RepairPlanV3::default()
     }
 }
 

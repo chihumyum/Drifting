@@ -26,7 +26,7 @@ fn cards_template() -> Value {
                 "id": "tpl-folder",
                 "name": "文件夹",
                 "level": true,
-                // A lane of the template's view takes entries from
+                // The level the template's view binds takes entries from
                 // elsewhere (DV, 2026-11-16).
                 "settings": {"accept": true},
                 "modules": [
@@ -46,7 +46,7 @@ fn cards_template() -> Value {
             {"id": "seed-card", "parent": "seed-folder", "title": "第一张", "template": "tpl-card"}
         ],
         "views": [
-            {"id": "seed-view", "name": "排列", "lanes": [{"entry": "seed-folder"}]}
+            {"id": "seed-view", "name": "排列", "level": "seed-folder"}
         ]
     })
 }
@@ -131,8 +131,8 @@ fn two_projects_from_one_template_share_no_entry_or_document() {
     assert_eq!(docs_a.len(), 2, "{docs_a:?}");
     assert!(docs_a.is_disjoint(&docs_b), "{docs_a:?} {docs_b:?}");
 
-    // References follow the fresh ids: the tab, the lane. The old start is
-    // not kept.
+    // References follow the fresh ids: the tab, the level the view binds.
+    // The old start is not kept.
     for book in [&a, &b] {
         let folder = entry_titled(&e, book, "全部卡片");
         let card = entry_titled(&e, book, "第一张");
@@ -151,7 +151,9 @@ fn two_projects_from_one_template_share_no_entry_or_document() {
         assert!(project["tabs"][1].get("name").is_none(), "{project}");
         let views = e.out("timeline_view.list", json!({"book": book}));
         assert_ne!(views[0]["id"], "seed-view");
-        assert_eq!(views[0]["lanes"][0]["entry"], folder);
+        assert_eq!(views[0]["level"], folder);
+        // Its lanes are what lives in that level.
+        assert_eq!(views[0]["lanes"], json!([card]));
     }
 
     // The text of one stays when the other is purged.

@@ -5,6 +5,7 @@ use dr_model::pos::PosKey;
 use dr_model::prose::{EntityLink, Heading, InlineStyle};
 use dr_model::{DocId, Origin};
 
+use crate::autolink::is_word_char;
 use crate::*;
 
 fn prose(f: impl FnOnce(&mut ProseTxn<'_>) -> dr_doc::Result<()>) -> ProseDoc {
@@ -131,11 +132,10 @@ fn matcher_is_leftmost_longest_verbatim_and_non_overlapping() {
             (7, 8, "short".into())
         ]
     );
+    // Case-sensitive; and since 2026-12-04 not inside 「Miranda」 (0.1 found
+    // it there too: word boundaries, the next test).
     let m = names(&[("Mira", "m")]);
-    assert_eq!(
-        found(&m, "🙂Miranda mira Mira"),
-        vec![(1, 5, "m".into()), (14, 18, "m".into())]
-    );
+    assert_eq!(found(&m, "🙂Miranda mira Mira"), vec![(14, 18, "m".into())]);
     // Overlapping candidates: the leftmost wins, then the longest there.
     let m = names(&[
         ("安娜·卡列尼娜", "anna"),
@@ -165,6 +165,97 @@ fn matcher_names_are_trimmed_and_later_targets_win() {
     );
     let none: LinkMatcher<String> = LinkMatcher::new([]);
     assert!(none.find("anything").is_empty());
+}
+
+/// A Latin name stops at word boundaries; a Chinese end is not checked (the
+/// author, 2026-12-04, r1204b A).
+#[test]
+fn latin_names_match_only_on_word_boundaries() {
+    // The sample's 「Elizabeth Bennetbeth」: the alias 「Eliza」 inside
+    // 「Elizabeth」 is no match; on its own, or before punctuation, it is.
+    let m = names(&[("Elizabeth Bennet", "e"), ("Eliza", "e"), ("Bennet", "b")]);
+    assert_eq!(found(&m, "with Elizabeth at"), vec![]);
+    assert_eq!(
+        found(&m, "Eliza, Eliza's, “Eliza.” Elizabeth Bennet"),
+        vec![
+            (0, 5, "e".into()),
+            (7, 12, "e".into()),
+            (17, 22, "e".into()),
+            (25, 41, "e".into())
+        ]
+    );
+    // The name that fails at a place does not hide one starting inside it.
+    assert_eq!(found(&m, "Elizabeth Bennet's"), vec![(0, 16, "e".into())]);
+    assert_eq!(found(&m, "Elizabeth Bennets"), vec![]);
+    assert_eq!(found(&m, "Elizabeth Bennett"), vec![]);
+    let m2 = names(&[("Eliza", "e"), ("Bennet", "b")]);
+    assert_eq!(found(&m2, "Elizabeth Bennet"), vec![(10, 16, "b".into())]);
+    // Nor a shorter name at the same place.
+    let m = names(&[("Mr. B", "long"), ("Mr", "short")]);
+    assert_eq!(found(&m, "Mr. Bx"), vec![(0, 2, "short".into())]);
+    // The text's letter before the name counts too.
+    let m = names(&[("Ann", "a")]);
+    assert_eq!(found(&m, "JoAnn, Anne, Ann"), vec![(13, 16, "a".into())]);
+    // Digits are part of a word on both sides.
+    let m = names(&[("R2", "r"), ("7", "seven")]);
+    assert_eq!(
+        found(&m, "R2D2 R2 2R2 7 77 a7 7号"),
+        vec![
+            (5, 7, "r".into()),
+            (12, 13, "seven".into()),
+            (20, 21, "seven".into())
+        ]
+    );
+    // Accented letters are letters: in the text and in the name.
+    let m = names(&[("Rene", "r"), ("José", "j"), ("Zoë", "z")]);
+    assert_eq!(found(&m, "Reneé René Rene"), vec![(11, 15, "r".into())]);
+    assert_eq!(found(&m, "Josén José"), vec![(6, 10, "j".into())]);
+    assert_eq!(found(&m, "Zoëy Zoë"), vec![(5, 8, "z".into())]);
+    assert_eq!(found(&m, "éRene ñRene"), vec![]);
+    // A combining accent belongs to the letter before it.
+    assert_eq!(found(&m, "Rene\u{301} Rene"), vec![(6, 10, "r".into())]);
+    // Full-width Latin letters and digits are letters and digits.
+    let m = names(&[("ＡＢ", "ab")]);
+    assert_eq!(found(&m, "ＡＢＣ ＡＢ"), vec![(4, 6, "ab".into())]);
+    // A Chinese end is not checked: 「阿Q」 before 「正传」, a Chinese name
+    // inside a longer Chinese word, 「Q」 right after a Chinese character.
+    let m = names(&[("阿Q", "q"), ("安娜", "anna"), ("Q", "qq")]);
+    assert_eq!(
+        found(&m, "阿Q正传，安娜贝尔说阿Q"),
+        vec![
+            (0, 2, "q".into()),
+            (5, 7, "anna".into()),
+            (10, 12, "q".into())
+        ]
+    );
+    assert_eq!(found(&m, "阿Qx 小Q QQ"), vec![(5, 6, "qq".into())]);
+    // Other scripts are not Latin: a Cyrillic or Greek letter next to a
+    // Latin name does not stop it, as a Chinese one does not.
+    let m = names(&[("Anna", "a")]);
+    assert_eq!(
+        found(&m, "Annaя Anna"),
+        vec![(0, 4, "a".into()), (6, 10, "a".into())]
+    );
+    // A name whose end is not a letter or digit is not checked there.
+    let m = names(&[("Mr.", "mr"), ("“Darcy”", "q")]);
+    assert_eq!(
+        found(&m, "Mr.Darcy x“Darcy”y"),
+        vec![(0, 3, "mr".into()), (10, 17, "q".into())]
+    );
+}
+
+#[test]
+fn word_chars_are_latin_letters_and_digits() {
+    for c in [
+        'a', 'Z', '0', '9', 'é', 'ñ', 'ß', 'ø', 'Ł', 'ơ', 'ạ', 'ﬁ', 'Ａ', 'ｚ', '０', '\u{301}',
+    ] {
+        assert!(is_word_char(c), "{c:?}");
+    }
+    for c in [
+        ' ', '.', '\'', '’', '-', '_', '×', '÷', '阿', 'の', '한', 'я', 'λ', '¹', '①', '🙂',
+    ] {
+        assert!(!is_word_char(c), "{c:?}");
+    }
 }
 
 #[test]
@@ -205,15 +296,26 @@ mod properties {
 
     use crate::*;
 
-    /// The 0.1 matcher (`detect` in `entity_links.rs`), over scalars: at each
-    /// position try the names longest first; on a match jump past it.
+    /// The 0.1 matcher (`detect` in `entity_links.rs`), over scalars, with
+    /// the word boundaries of 2026-12-04: at each position try the names
+    /// longest first, skipping one whose Latin end runs on into a Latin
+    /// letter or digit of the text (here: a–c, é, 1); on a match jump past
+    /// it.
     fn reference(text: &[char], names: &[Vec<char>]) -> Vec<(usize, usize, usize)> {
+        let latin = |c: Option<&char>| c.is_some_and(|c| matches!(c, 'a'..='c' | 'é' | '1'));
         let mut order: Vec<usize> = (0..names.len()).collect();
         order.sort_by(|a, b| names[*b].len().cmp(&names[*a].len()));
         let mut out = Vec::new();
         let mut at = 0;
         while at < text.len() {
-            match order.iter().find(|&&i| text[at..].starts_with(&names[i])) {
+            let fits = |i: usize| {
+                let name = &names[i];
+                let end = at + name.len();
+                text[at..].starts_with(name)
+                    && !(latin(name.first()) && at > 0 && latin(text.get(at - 1)))
+                    && !(latin(name.last()) && latin(text.get(end)))
+            };
+            match order.iter().find(|&&i| fits(i)) {
                 Some(&i) => {
                     out.push((at, at + names[i].len(), i));
                     at += names[i].len();
@@ -227,8 +329,8 @@ mod properties {
     proptest! {
         #[test]
         fn matcher_agrees_with_the_old_scan(
-            names in proptest::collection::btree_set("[安娜卡列a-c🙂]{1,4}", 1..8),
-            text in "[安娜卡列a-c🙂 ]{0,40}",
+            names in proptest::collection::btree_set("[安娜卡列a-cé1🙂]{1,4}", 1..8),
+            text in "[安娜卡列a-cé1🙂 ]{0,40}",
         ) {
             let names: Vec<String> = names.into_iter().collect();
             let m = LinkMatcher::new(names.iter().enumerate().map(|(i, n)| LinkName::new(n.clone(), i)));

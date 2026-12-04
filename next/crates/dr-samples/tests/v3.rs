@@ -51,13 +51,27 @@ fn both_sample_recipes_keep_their_text_marks_structure_and_exact_anchors() {
         }
         let view = sample.book.view();
         let entries = view.entries_map();
-        let synthetic_act_leaves = view
-            .root_entry_by_template(&tid(TPL_ACT_TRACK))
-            .map_or(0, |t| view.children_of(Some(&t.id)).len());
-        assert_eq!(
-            !source.book.view().acts().is_empty(),
-            view.root_entry_by_template(&tid(TPL_ACT_TRACK)).is_some()
+        // 2026-12-04 作者定：幕变成标尺钉 — no act track and no synthetic act
+        // entry: every act is one pin of the view, so nothing is added to the
+        // entries, and the acts stay levels under the manuscript.
+        assert!(
+            view.root_entry_by_template(&tid(TPL_ACT_TRACK)).is_none(),
+            "no act track is made any more"
         );
+        let acts = source.book.view().acts();
+        let timeline = &view.timeline_views_raw()[0];
+        for act in &acts {
+            assert_eq!(
+                timeline
+                    .pins
+                    .iter()
+                    .filter(|p| p.id.as_str() == act.id.as_str())
+                    .count(),
+                1,
+                "act {} is one pin",
+                act.id
+            );
+        }
         let storyline_entries = entries
             .values()
             .filter(|e| e.template.as_ref() == Some(&tid(TPL_STORYLINE)))
@@ -79,7 +93,6 @@ fn both_sample_recipes_keep_their_text_marks_structure_and_exact_anchors() {
                     .into_iter()
                     .filter(|m| m.kind == dr_model::import_v1::MaterialKind::Text)
                     .count()
-                + synthetic_act_leaves
                 + storyline_entries
         );
         for node in source.book.view().nodes() {

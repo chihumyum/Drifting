@@ -720,8 +720,6 @@ pub fn lossy_sentence(key: &str) -> Option<Key> {
         // originals, `relations`, `dropped`).
         "relation-self-end-dropped" => k::lossy::RELATION_SELF_END_DROPPED,
         "relation-missing-entry-dropped" => k::lossy::RELATION_MISSING_ENTRY_DROPPED,
-        "act-binding-shared-idea-split" => k::lossy::ACT_BINDING_SHARED_IDEA_SPLIT,
-        "act-binding-kept-existing-placement" => k::lossy::ACT_BINDING_KEPT_EXISTING_PLACEMENT,
         "entity-link-to-asset-kept-as-text" => k::lossy::ENTITY_LINK_TO_ASSET_KEPT_AS_TEXT,
         "task-todo-link-replaced-by-projection" => k::lossy::TASK_TODO_LINK_REPLACED_BY_PROJECTION,
         "task-status-follows-tick" => k::lossy::TASK_STATUS_FOLLOWS_TICK,
@@ -1299,8 +1297,6 @@ mod tests {
         "relation-other-end-dropped",
         "relation-self-end-dropped",
         "relation-missing-entry-dropped",
-        "act-binding-shared-idea-split",
-        "act-binding-kept-existing-placement",
         "entity-link-to-asset-kept-as-text",
         "task-todo-link-replaced-by-projection",
         "task-status-follows-tick",

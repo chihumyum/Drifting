@@ -587,7 +587,7 @@ fn whole_book_opens_from_timeline_view_and_lane_targets_and_closes_when_removed(
             "view": {
                 "id": view_id,
                 "name": "Synthetic whole-book scale view",
-                "lanes": [],
+                "level": sl_root,
                 "placements": [],
                 "pins": [],
             }
@@ -636,16 +636,6 @@ fn whole_book_opens_from_timeline_view_and_lane_targets_and_closes_when_removed(
         .unwrap()
         .to_owned();
 
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": view_id, "lane": lane_1}),
-    );
-    call(
-        &lib,
-        "timeline_view.add_lane",
-        json!({"book": book, "view": view_id, "lane": lane_2}),
-    );
     call(
         &lib,
         "timeline_view.place",
@@ -715,11 +705,13 @@ fn whole_book_opens_from_timeline_view_and_lane_targets_and_closes_when_removed(
         assert_eq!(entries, vec![ch_b.as_str(), ch_a.as_str(), ch_c.as_str()]);
     });
 
-    // Removing lane_1 from the view closes the lane whole-book tab while keeping the view tab open.
+    // Moving lane_1 out of the level the view binds stops it being a lane
+    // (2026-12-04 作者定：视图绑一个层级), which closes the lane whole-book tab
+    // while keeping the view tab open.
     call(
         &lib,
-        "timeline_view.remove_lane",
-        json!({"book": book, "view": view_id, "lane": lane_1}),
+        "entry.move",
+        json!({"book": book, "id": lane_1, "parent": ms_root}),
     );
     wait(cx, |cx| {
         view.read_with(cx, |w, _| {

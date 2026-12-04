@@ -21,7 +21,11 @@ use gpui::{
 struct Mock {
     left_open: bool,
     right_open: bool,
-    home_create: bool,
+    /// The pill row's 「＋」 is drawn (the dock is open).
+    dock_create: bool,
+    /// The 「＋」 is drawn only while the tour asks for it, as the dock
+    /// shows it only while it is open.
+    dock_create_on_demand: bool,
     anything: bool,
     /// Where the first left Panel Tab label starts.
     tabs_at: f32,
@@ -33,7 +37,8 @@ impl Default for Mock {
         Mock {
             left_open: true,
             right_open: true,
-            home_create: true,
+            dock_create: true,
+            dock_create_on_demand: false,
             anything: true,
             tabs_at: 40.0,
             covered: false,
@@ -76,8 +81,10 @@ impl Render for Mock {
                     at(1880.0, 6.0, 28.0, 28.0),
                 ));
             }
-            if self.home_create {
-                root = root.child(anchor(ids::HOME_CREATE, at(600.0, 300.0, 400.0, 120.0)));
+            if self.dock_create
+                || self.dock_create_on_demand && tour::points_at(ids::DOCK_CREATE, window, cx)
+            {
+                root = root.child(anchor(ids::DOCK_CREATE, at(1100.0, 6.0, 28.0, 28.0)));
             }
             root = root
                 .child(anchor(ids::TIMELINE_TOGGLE, at(1500.0, 1040.0, 28.0, 28.0)))
@@ -172,7 +179,7 @@ fn next_and_back_pass_over_a_step_whose_control_is_not_drawn(cx: &mut TestAppCon
     let (_, cx) = open(
         cx,
         Mock {
-            home_create: false,
+            dock_create: false,
             ..Mock::default()
         },
     );
@@ -180,7 +187,7 @@ fn next_and_back_pass_over_a_step_whose_control_is_not_drawn(cx: &mut TestAppCon
     cx.simulate_keystrokes("enter");
     frames(cx, 3);
     assert_eq!(current(cx).unwrap().id, "moons");
-    // Project Home is elsewhere, so Return walks past 新建 to the timeline.
+    // No 「＋」 is drawn, so Return walks past 新建 to the timeline.
     cx.simulate_keystrokes("enter");
     frames(cx, 3);
     let state = current(cx).unwrap();
@@ -194,6 +201,53 @@ fn next_and_back_pass_over_a_step_whose_control_is_not_drawn(cx: &mut TestAppCon
     cx.dispatch_action(tour::Back);
     frames(cx, 3);
     assert_eq!(current(cx).unwrap().id, "moons", "back past the gap");
+}
+
+/// The pill row's 「＋」 shows only while the dock is open. The 「新建」
+/// step asks for it (`points_at`) as it comes up, so it is drawn and the
+/// step points at it, going either way, instead of passing over it
+/// (2026-12-04); no other step asks for it.
+#[gpui::test]
+fn the_new_step_asks_for_the_plus_and_points_at_it(cx: &mut TestAppContext) {
+    let (_, cx) = open(
+        cx,
+        Mock {
+            dock_create: false,
+            dock_create_on_demand: true,
+            ..Mock::default()
+        },
+    );
+    let asks = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| tour::points_at(ids::DOCK_CREATE, window, cx))
+    };
+    assert!(!asks(cx), "not before the tour is up");
+    assert_eq!(start(cx).id, "tabs");
+    assert!(!asks(cx));
+    cx.dispatch_action(tour::Next);
+    frames(cx, 3);
+    assert_eq!(current(cx).unwrap().id, "moons");
+    assert!(!asks(cx));
+    cx.dispatch_action(tour::Next);
+    frames(cx, 3);
+    let create = current(cx).unwrap();
+    assert_eq!(
+        (create.step, create.id, create.fallback),
+        (2, "create", false)
+    );
+    assert_eq!(create.target, rect(1100.0, 6.0, 28.0, 28.0));
+    assert!(asks(cx));
+    cx.dispatch_action(tour::Next);
+    frames(cx, 3);
+    assert_eq!(current(cx).unwrap().id, "timeline");
+    assert!(!asks(cx), "put away again after its step");
+    cx.dispatch_action(tour::Back);
+    frames(cx, 3);
+    let back = current(cx).unwrap();
+    assert_eq!(
+        (back.id, back.target),
+        ("create", create.target),
+        "back onto it"
+    );
 }
 
 #[gpui::test]

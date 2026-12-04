@@ -101,6 +101,10 @@ fn project_template_doc_lww_replaces_whole_payload_and_update_touches_only_info(
             tpl.settings.home = Some(Some("e1".to_owned()));
         }
     }
+    // The view binds a level it still has (2026-12-04 作者定：视图绑一个层级).
+    for view in &mut val_a2.views {
+        view.level = Some("e1".to_owned());
+    }
     let info_a2 = ProjectTemplateInfo {
         name: "甲重存".to_owned(),
         description: "只留一个条目".to_owned(),
@@ -230,6 +234,9 @@ fn concurrent_saves_keep_the_name_with_its_own_content() {
             if tpl.settings.home.is_some() {
                 tpl.settings.home = Some(Some("e1".to_owned()));
             }
+        }
+        for view in &mut short.views {
+            view.level = Some("e1".to_owned());
         }
         a.edit(Origin::User, |txn| {
             txn.save(&info("甲", "原来的说明", 2, 2_000), &short)

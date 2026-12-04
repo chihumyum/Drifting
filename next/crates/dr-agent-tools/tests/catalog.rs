@@ -786,10 +786,10 @@ fn timeline_field_commands_are_absent_and_refused_in_v3_agent_catalog() {
     let journal = serde_json::to_value(f.ws.journal(None, 100).unwrap()).unwrap();
     for name in [
         "timeline_view.rename",
-        "timeline_view.add_lane",
-        "timeline_view.move_lane",
-        "timeline_view.set_lane_act_track",
-        "timeline_view.remove_lane",
+        // 2026-12-04 作者定：视图绑一个层级 — `add_lane`, `move_lane`,
+        // `remove_lane` and `set_lane_act_track` are gone; 「泳道来自」 is the
+        // one lane edit left, and it stays out of the catalog just the same.
+        "timeline_view.set_level",
         "timeline_view.restore_fields",
     ] {
         assert!(

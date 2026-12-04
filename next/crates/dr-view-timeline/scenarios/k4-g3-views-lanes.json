@@ -1,5 +1,5 @@
 {
-  "about": "K4 G3 第一交回：v3-lite 真窗口视图与泳道，保留 v2.2 路径。；v3 切换后保留全部 canonical 验收步骤，旧产品回切尾段已退役。",
+  "about": "K4 G3 第一交回：v3-lite 真窗口视图与泳道。2026-12-04 作者定：视图绑一个层级 — 泳道就是住在视图绑着的层级里的条目，加号在那一层里新建，上移改那一层的顺序，「泳道来自」换绑整批换掉泳道。",
   "steps": [
     {
       "seed": "lite"
@@ -98,95 +98,70 @@
       "note": "G3 视图新建：真实输入提交，等待快照回到视图选择器。"
     },
     {
-      "app": "ui.press",
-      "params": {
-        "label": "Add lane",
-        "role": "Button"
-      },
-      "note": "The lanes' plus: under the last lane (an empty view has only the pluses), 2026-12-03."
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "New lane",
-        "role": "MenuItem"
-      },
-      "save": "lane_menu"
-    },
-    {
-      "app": "input.scroll",
-      "params": {
-        "x": "${lane_menu.nodes.0.center.0}",
-        "y": "${lane_menu.nodes.0.center.1}",
-        "dy": 380
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "${entries.[template=tpl-storyline].title}",
-        "role": "MenuItem"
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "${entries.[template=tpl-storyline].title}"
-      }
-    },
-    {
       "call": "timeline_view.list",
       "input": {
         "book": "${books.0.id}"
       },
-      "save": "one"
+      "save": "made",
+      "expect": {
+        "/1/level": "${views.0.level}",
+        "/1/lanes/0": "${views.0.lanes.0}"
+      },
+      "note": "新视图跟着当前视图绑同一个层级，泳道就是住在那一层里的条目（2026-12-04 作者定：视图绑一个层级）。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views": "${one}"
+          "/v3/timeline_views": "${made}"
         }
       }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "New lane",
+        "role": "Button"
+      },
+      "note": "泳道名那一栏只有这一个加号：直接在绑着的那一层里新建一个条目，它当场成了一条泳道。"
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Lane Untitled entry",
+        "role": "Group",
+        "count": 1,
+        "timeout_ms": 6000
+      }
+    },
+    {
+      "call": "entry.list",
+      "input": {
+        "book": "${books.0.id}",
+        "all": true
+      },
+      "save": "entries_plus"
     },
     {
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "id": "${views.0.lanes.1.entry}"
+        "id": "${entries_plus.[title=Untitled entry].id}"
+      },
+      "expect": {
+        "/parent": "${views.0.level}",
+        "/template": "tpl-storyline"
+      },
+      "note": "新条目住在绑着的那一层里，模板是那一层解析出来的默认模板。"
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${views.0.lanes.1}"
       },
       "save": "second"
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "Add lane",
-        "role": "Button"
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "New lane",
-        "role": "MenuItem"
-      },
-      "save": "lane_menu2"
-    },
-    {
-      "app": "input.scroll",
-      "params": {
-        "x": "${lane_menu2.nodes.0.center.0}",
-        "y": "${lane_menu2.nodes.0.center.1}",
-        "dy": 380
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "${second.title}",
-        "role": "MenuItem"
-      }
     },
     {
       "app": "ui.hover",
@@ -228,8 +203,21 @@
       },
       "save": "ordered",
       "expect": {
-        "/1/lanes/0/entry": "${second.id}"
-      }
+        "/1/lanes/0": "${second.id}",
+        "/0/lanes/0": "${second.id}"
+      },
+      "note": "上移改的是那一层自己的顺序：绑同一层的视图一起变（2026-12-04 作者定：视图绑一个层级）。"
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${views.0.level}"
+      },
+      "expect": {
+        "/below/children/0/id": "${second.id}"
+      },
+      "note": "左栏里那一层的顺序也跟着变，泳道的先后照左栏。"
     },
     {
       "app": "ui.wait",
@@ -239,6 +227,14 @@
           "/v3/timeline_views": "${ordered}"
         }
       }
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
     },
     {
       "app": "ui.press",
@@ -282,29 +278,49 @@
       }
     },
     {
-      "app": "ui.hover",
+      "app": "ui.press",
       "params": {
-        "label": "${second.title}",
-        "role": "Group",
-        "within": {
-          "label": "Lane names",
-          "role": "Group"
-        }
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "Remove from view",
-        "role": "MenuItem",
-        "timeout_ms": 6000
+        "label": "View actions",
+        "role": "Button"
       }
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "Remove from view",
+        "label": "Lanes from",
         "role": "MenuItem"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "${entries.[template=tpl-manuscript].title}",
+        "role": "MenuItem",
+        "within": {
+          "label": "Lanes from",
+          "role": "Group"
+        }
+      },
+      "note": "「泳道来自」换绑到「书稿」这一层：泳道整批换成住在书稿里的条目。"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "timeout_ms": 30000,
+        "state": {
+          "/v3/timeline_views/1/level": "${entries.[template=tpl-manuscript].id}"
+        }
+      },
+      "note": "换绑是后台写，等它落到窗口里再读契约。"
+    },
+    {
+      "call": "timeline_view.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "rebound",
+      "expect": {
+        "/1/level": "${entries.[template=tpl-manuscript].id}"
       }
     },
     {
@@ -312,17 +328,27 @@
       "params": {
         "label": "Lane ${second.title}",
         "role": "Group",
-        "absent": true
+        "absent": true,
+        "timeout_ms": 6000
       }
+    },
+    {
+      "call": "entry.get",
+      "input": {
+        "book": "${books.0.id}",
+        "id": "${rebound.1.lanes.0}"
+      },
+      "save": "ms_lane"
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "Lane ${entries.[template=tpl-storyline].title}",
+        "label": "Lane ${ms_lane.title}",
         "role": "Group",
-        "count": 1
+        "count": 1,
+        "timeout_ms": 6000
       },
-      "note": "G3 泳道加进、排序、拿出；写入与读回由契约核对，窗口确认最终只有一条泳道。"
+      "note": "G3 泳道：加进（加号在绑着的那一层里新建）、排序（改的是那一层的顺序）、换绑；写入与读回由契约核对。"
     },
     {
       "call": "membership.list",
@@ -336,6 +362,14 @@
     {
       "app": "ui.screenshot",
       "png": "01-views-lanes.png"
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 640,
+        "y": 20
+      },
+      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
     },
     {
       "app": "ui.press",
@@ -365,9 +399,14 @@
         "book": "${books.0.id}"
       },
       "expect": {
-        "/0": "${views.0}"
+        "/0/id": "${views.0.id}",
+        "/0/name": "${views.0.name}",
+        "/0/level": "${views.0.level}",
+        "/0/placements": "${views.0.placements}",
+        "/0/pins": "${views.0.pins}",
+        "/0/lanes/0": "${second.id}"
       },
-      "note": "删掉独立视图，原视图及其中摆放、时间钉逐值保持。"
+      "note": "删掉独立视图，原视图的名字、绑着的层级、摆放和标尺钉逐值保持；泳道的先后是那一层的顺序，上面上移过。"
     },
     {
       "app": "app.quit"

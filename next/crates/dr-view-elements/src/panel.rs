@@ -362,7 +362,14 @@ pub mod v3 {
     /// column for what lives directly in the Tab and hangs on it, then one
     /// for each level below in the tree's order, the level's own card on top
     /// and the entries living under it beneath, then those hung on it that
-    /// live outside the Tab. A level under it starts a column of its own.
+    /// live outside the Tab. A level under it starts a column of its own,
+    /// unless its column would hold its own card alone (nothing lives under
+    /// it and nothing from outside hangs on it): then it is a card like any
+    /// other in its parent's column, in the tree's order (2026-12-04, the
+    /// author: a Tab of empty chapter levels was a row of one-card columns).
+    /// These are the places drawn until a card is moved: a moved card keeps
+    /// the place it was put (the canvas reads it first), when a level fills
+    /// or empties too; the others go where these say.
     pub fn board_cards(
         book: &Book,
         level: &str,
@@ -407,39 +414,7 @@ pub mod v3 {
         }
         // The Tab's own entry is drawn above its board.
         let mut placed = BTreeSet::from([level.to_owned()]);
-        let mut columns: Vec<Vec<String>> = Vec::new();
-        // (the level, its card on top of its column), last first.
-        let mut pending = vec![(level.to_owned(), false)];
-        while let Some((at, headed)) = pending.pop() {
-            let Some((children, members)) = below(v, &at) else {
-                continue;
-            };
-            let mut column = Vec::new();
-            if headed {
-                column.push(at.clone());
-            }
-            let mut sub = Vec::new();
-            for id in children {
-                if !placed.insert(id.clone()) {
-                    continue;
-                }
-                if v.levels.contains_key(&id) {
-                    sub.push(id);
-                } else {
-                    column.push(id);
-                }
-            }
-            for id in members {
-                if !living.contains(&id) && placed.insert(id.clone()) {
-                    column.push(id);
-                }
-            }
-            if !column.is_empty() {
-                columns.push(column);
-            }
-            pending.extend(sub.into_iter().rev().map(|id| (id, true)));
-        }
-        columns
+        board_columns(v, level, false, &living, &mut placed)
             .into_iter()
             .enumerate()
             .flat_map(|(x, column)| {
@@ -449,6 +424,64 @@ pub mod v3 {
                     .map(move |(y, id)| (id, (x as f64 * BOARD_STEP.0, y as f64 * BOARD_STEP.1)))
             })
             .collect()
+    }
+
+    /// The board columns of level `at` and of the levels below it, left to
+    /// right: `at`'s own first (its card on top when `headed`), what lives
+    /// under it in the tree's order, then what hangs on it from outside the
+    /// Tab (`living`); then each level below that holds anything, with its
+    /// own levels after it. A level below whose column would be its card
+    /// alone stands in `at`'s column, where the tree has it. `placed` is
+    /// every card shown so far: each card shows once, where it is first met.
+    fn board_columns(
+        v: &dr_shell::book::v3::BookV3,
+        at: &str,
+        headed: bool,
+        living: &BTreeSet<String>,
+        placed: &mut BTreeSet<String>,
+    ) -> Vec<Vec<String>> {
+        let Some((children, members)) = below(v, at) else {
+            return Vec::new();
+        };
+        // Everything living here is taken here, before anything below.
+        let children: Vec<(String, bool)> = children
+            .into_iter()
+            .filter(|id| placed.insert(id.clone()))
+            .map(|id| {
+                let holds = v.levels.contains_key(&id);
+                (id, holds)
+            })
+            .collect();
+        let hung: Vec<String> = members
+            .into_iter()
+            .filter(|id| !living.contains(id) && placed.insert(id.clone()))
+            .collect();
+        let mut column = Vec::new();
+        if headed {
+            column.push(at.to_owned());
+        }
+        let mut after = Vec::new();
+        for (id, is_level) in children {
+            if !is_level {
+                column.push(id);
+                continue;
+            }
+            let below = board_columns(v, &id, true, living, placed);
+            if let [alone] = below.as_slice()
+                && alone.len() == 1
+            {
+                column.push(id);
+            } else {
+                after.extend(below);
+            }
+        }
+        column.extend(hung);
+        let mut columns = Vec::with_capacity(after.len() + 1);
+        if !column.is_empty() {
+            columns.push(column);
+        }
+        columns.extend(after);
+        columns
     }
 
     #[derive(Clone)]
@@ -1153,6 +1186,13 @@ pub mod v3 {
                 &self.folded,
                 usize::MAX,
             );
+            // The compact index: a name a tile's widest cannot hold has a
+            // line of its own (2026-12-04, the author), so it sets nothing
+            // for the tiles side by side. Known once the line was measured.
+            let long_at = (self.display == Display::Compact)
+                .then_some(self.tile_space.map(|(_, body)| body))
+                .flatten();
+            let long = |title: &str| long_at.is_some_and(|body| super::too_long(title, body));
             self.tile_units = self
                 .host
                 .page
@@ -1166,24 +1206,43 @@ pub mod v3 {
                         })
                         .flatten()
                         .filter_map(|id| v.entry(id))
+                        .filter(|e| !long(&e.title))
                         .map(|e| super::name_units(&e.title))
                         .fold(0.0, f32::max)
                 })
                 .unwrap_or(0.0);
             // Keep virtualized rows, but group their tiles by the width
             // actually available, not a fixed two/four columns. All lines
-            // use the same least width, including a short last line.
+            // use the same least width, including a short last line; a long
+            // name in the compact index takes a line to itself, in its place.
+            let v = self.host.page.book.v3();
+            let is_long = |id: &String| v.and_then(|v| v.entry(id)).is_some_and(|e| long(&e.title));
             let mut rows: Vec<Row> = rows
                 .into_iter()
                 .flat_map(|row| match row {
-                    Row::Tiles { ids, depth, host } => ids
-                        .chunks(self.tiles_per_row(depth))
-                        .map(|ids| Row::Tiles {
-                            ids: ids.to_vec(),
-                            depth,
-                            host: host.clone(),
-                        })
-                        .collect(),
+                    Row::Tiles { ids, depth, host } => {
+                        let per_row = self.tiles_per_row(depth);
+                        let mut lines: Vec<Vec<String>> = Vec::new();
+                        let mut run: Vec<String> = Vec::new();
+                        for id in ids {
+                            if is_long(&id) {
+                                lines.extend(run.chunks(per_row).map(<[String]>::to_vec));
+                                run.clear();
+                                lines.push(vec![id]);
+                            } else {
+                                run.push(id);
+                            }
+                        }
+                        lines.extend(run.chunks(per_row).map(<[String]>::to_vec));
+                        lines
+                            .into_iter()
+                            .map(|ids| Row::Tiles {
+                                ids,
+                                depth,
+                                host: host.clone(),
+                            })
+                            .collect()
+                    }
                     row => vec![row],
                 })
                 .collect();
@@ -2077,6 +2136,11 @@ pub mod v3 {
             };
             let is_member = hung_host.is_some();
             let is_level = v.levels.contains_key(id);
+            // A compact index's tile whose name its widest cannot hold: a
+            // line to itself, the name wrapping there, uncut.
+            let wide = tile
+                && self.display == Display::Compact
+                && super::too_long(&entry.title, Theme::of(window, cx).scale.body);
             let row_can_reorder =
                 self.can_reorder() && scope != "root" && !is_member && board.is_none();
             let hung_can_reorder =
@@ -2210,12 +2274,16 @@ pub mod v3 {
                     )
                     .child({
                         let name_selector = format!("g2-tile-name-{id}");
-                        div()
+                        let name = div()
                             .debug_selector(move || name_selector)
                             .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(entry.title.clone())
+                            .min_w_0();
+                        if wide {
+                            // Wraps by the editor's rules, uncut.
+                            name.child(dr_ui::text::wrapped(entry.title.clone()))
+                        } else {
+                            name.truncate().child(entry.title.clone())
+                        }
                     })
                     .children(trail)
                     .into_any_element()
@@ -2490,10 +2558,10 @@ pub mod v3 {
                     el.debug_selector(move || format!("kb-row-{key}"))
                 })
                 .relative()
-                .when(!tile, |el| el.w_full())
+                .when(!tile || wide, |el| el.w_full())
                 .pl(px(pad_left))
                 .min_w_0()
-                .when(tile, |el| {
+                .when(tile && !wide, |el| {
                     el.min_w(px(super::tile_basis(&entry.title, body_px)))
                         .max_w(px(super::TILE_WIDEST))
                         .flex_1()
@@ -2734,6 +2802,15 @@ pub mod v3 {
                     let width = self
                         .tile_space
                         .map(|(w, body)| super::tile_columns(w - inset, self.tile_units, body).1);
+                    // A long name in the compact index: the whole line.
+                    let body = theme.scale.body;
+                    let book = self.host.page.book.v3();
+                    let wide = |id: &String| {
+                        self.display == Display::Compact
+                            && book
+                                .and_then(|v| v.entry(id))
+                                .is_some_and(|e| super::too_long(&e.title, body))
+                    };
                     div()
                         .relative()
                         .w_full()
@@ -2745,7 +2822,7 @@ pub mod v3 {
                         .children(ids.iter().map(|id| {
                             let key = list_row.and_then(|i| self.stop_of(i, id));
                             super::in_column(
-                                width,
+                                width.filter(|_| !wide(id)),
                                 self.entry_at(
                                     id,
                                     0,
@@ -3169,18 +3246,25 @@ pub mod v3 {
                                         cx.defer(move |cx| {
                                             let _ = weak.update(cx, |this, cx| {
                                                 if this.tile_space != Some(space) {
-                                                    let regroup = this.rows.iter().any(|row| {
-                                                        let Row::Tiles { depth, .. } = row else {
-                                                            return false;
-                                                        };
-                                                        this.tiles_per_row(*depth)
-                                                            != super::tile_columns(
-                                                                space.0 - *depth as f32 * 14.0,
-                                                                this.tile_units,
-                                                                space.1,
-                                                            )
-                                                            .0
-                                                    });
+                                                    // Which names a compact index's tile
+                                                    // cannot hold goes by the text size.
+                                                    let resized = this.display == Display::Compact
+                                                        && this.tile_space.map(|(_, body)| body)
+                                                            != Some(space.1);
+                                                    let regroup = resized
+                                                        || this.rows.iter().any(|row| {
+                                                            let Row::Tiles { depth, .. } = row
+                                                            else {
+                                                                return false;
+                                                            };
+                                                            this.tiles_per_row(*depth)
+                                                                != super::tile_columns(
+                                                                    space.0 - *depth as f32 * 14.0,
+                                                                    this.tile_units,
+                                                                    space.1,
+                                                                )
+                                                                .0
+                                                        });
                                                     this.tile_space = Some(space);
                                                     if regroup {
                                                         this.rebuild();
@@ -3240,7 +3324,16 @@ fn units_basis(units: f32, body_px: f32) -> f32 {
     (TILE_CHROME + units * body_px).clamp(80.0, TILE_WIDEST)
 }
 
-/// A tile's widest: a longer name is cut.
+/// Whether a tile's widest cannot hold `name` at the interface's body size.
+/// In the compact index such a name takes a whole line and wraps there,
+/// uncut (2026-12-04, the author, in place of 0.1's cut at the widest);
+/// elsewhere it is cut.
+pub fn too_long(name: &str, body_px: f32) -> bool {
+    TILE_CHROME + name_units(name) * body_px > TILE_WIDEST
+}
+
+/// A tile's widest: a longer name is cut, or in the compact index has a
+/// line of its own ([`too_long`]).
 const TILE_WIDEST: f32 = 172.0;
 
 /// The gap between a compact index's tiles.

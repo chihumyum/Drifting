@@ -322,10 +322,13 @@ fn cases() -> Vec<Case> {
                 ("pin-binding-missing-idea", "timeline_marker", s("pin-2")),
             ],
             check: |v, _| {
+                // 2026-12-04 作者定：幕变成标尺钉 — the acts are pins on the same
+                // scale now, so count the two time pins only.
                 let pins: Vec<_> = v
                     .timeline_views_raw()
                     .into_iter()
                     .flat_map(|t| t.pins)
+                    .filter(|p| p.id.as_str().starts_with("pin-"))
                     .collect();
                 assert_eq!(pins.len(), 2);
             },

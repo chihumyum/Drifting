@@ -6,9 +6,15 @@
 //! The tour draws in the floating layer, after the window's own tree, so it
 //! reads the anchors of the very frame it draws in ([`super::anchor`]): the
 //! ring and the card follow their control as it moves, and a step whose
-//! control was not drawn is passed over in the frame after.
+//! control was not drawn is passed over in the frame after. A control the
+//! shell draws only for the step pointing at it (the dock's 「＋」, asked
+//! for through [`TourView::points_at`]) counts as missing only in a frame
+//! drawn for that step.
 
-use std::time::{Duration, Instant};
+use std::{
+    cell::RefCell,
+    time::{Duration, Instant},
+};
 
 use dr_i18n::keys;
 use dr_shell::t;
@@ -129,6 +135,13 @@ pub(crate) struct TourView {
     forward: bool,
     /// The anchors of the last frame drawn.
     shown: Option<Shown>,
+    /// The step the frame whose anchors are in `shown` was drawn for.
+    shown_for: Option<usize>,
+    /// The controls the shell draws only for a step pointing at them: it
+    /// asks [`Self::points_at`] about them.
+    on_demand: RefCell<Vec<&'static str>>,
+    /// The step the frame being drawn is for (the step when it began).
+    drawing_for: usize,
     /// The viewport those anchors were drawn in.
     viewport: Option<Size<Pixels>>,
     placed: Option<TourState>,
@@ -164,6 +177,9 @@ impl TourView {
             index: 0,
             forward: true,
             shown: None,
+            shown_for: None,
+            on_demand: RefCell::default(),
+            drawing_for: 0,
             viewport: None,
             placed: None,
             ring: None,
@@ -197,6 +213,25 @@ impl TourView {
             .flatten()
     }
 
+    /// Whether the step it shows, or is making for, points at `id`: the
+    /// shell draws a control only on demand (the dock's 「＋」) when this
+    /// says so. Asking marks `id` as such a control, so a step pointing at
+    /// it waits for a frame drawn for it before it is passed over.
+    pub(crate) fn points_at(&self, id: &'static str) -> bool {
+        {
+            let mut asked = self.on_demand.borrow_mut();
+            if !asked.contains(&id) {
+                asked.push(id);
+            }
+        }
+        self.phase == Phase::Showing
+            && !self.covered
+            && self
+                .steps
+                .get(self.index)
+                .is_some_and(|step| step.targets.contains(&id))
+    }
+
     /// Covered by a filled panel or the opening wait: put away, and back at
     /// the first step when it shows again. The delay before it first comes
     /// up counts only while it is uncovered.
@@ -228,6 +263,7 @@ impl TourView {
         self.index = 0;
         self.forward = true;
         self.shown = None;
+        self.shown_for = None;
         self.placed = None;
         self.ring = None;
         self.card_at = None;
@@ -281,21 +317,57 @@ impl TourView {
         }
     }
 
+    /// A frame that only looks for the step it is making for: the card it
+    /// shows stays as it is meanwhile (no blink), and the frame after reads
+    /// this one's anchors.
+    fn look(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let entity = cx.entity();
+        let card = self.placed.map(|placed| {
+            let target = Target {
+                rect: placed.target,
+                fallback: placed.fallback,
+            };
+            let built = Built {
+                step: placed.step,
+                fallback: placed.fallback,
+            };
+            let fade = self.text_in.value(now);
+            (built, self.card(placed.step, target, fade, window, cx))
+        });
+        anim::keep_going(true, window);
+        overlay::float(Place::Center, Layer::Popover, TourLayer::new(entity, card))
+            .into_any_element()
+    }
+
     /// The step to show from `index` on in the tour's direction: the first
-    /// whose control (or fallback) is on screen. Back past the first step
-    /// turns forward; forward past the last ends the tour (`None`).
-    fn settle(&mut self, shown: &Shown, viewport: Size<Pixels>) -> Option<(usize, Target)> {
+    /// whose control (or fallback) is on screen. A step pointing at a
+    /// control drawn on demand is passed over only when a frame drawn for
+    /// it did not draw that control; until then it asks for one
+    /// ([`Settle::Look`]). Back past the first step turns forward; forward
+    /// past the last ends the tour ([`Settle::End`]).
+    fn settle(&mut self, shown: &Shown, viewport: Size<Pixels>) -> Settle {
         let n = self.steps.len();
         let mut i = self.index.min(n.saturating_sub(1));
         for _ in 0..=2 * n {
-            if let Some(target) = self.steps.get(i)?.resolve(shown, viewport) {
+            let Some(step) = self.steps.get(i) else {
+                return Settle::End;
+            };
+            if let Some(target) = step.resolve(shown, viewport) {
                 self.index = i;
-                return Some((i, target));
+                return Settle::At(i, target);
+            }
+            let on_demand = {
+                let asked = self.on_demand.borrow();
+                step.targets.iter().any(|id| asked.contains(id))
+            };
+            if on_demand && self.shown_for != Some(i) {
+                self.index = i;
+                return Settle::Look;
             }
             if self.forward {
                 i += 1;
                 if i >= n {
-                    return None;
+                    return Settle::End;
                 }
             } else if i == 0 {
                 self.forward = true;
@@ -303,7 +375,7 @@ impl TourView {
                 i -= 1;
             }
         }
-        None
+        Settle::End
     }
 
     /// What the frame being drawn shows: called from the floating layer
@@ -323,6 +395,7 @@ impl TourView {
                 .map(|t| (b, t))
         });
         self.shown = Some(shown);
+        self.shown_for = Some(self.drawing_for);
         let reduce = self.reduce;
         if let Some((built, target)) = found {
             let ring = geometry::ring(target.rect, viewport);
@@ -533,6 +606,7 @@ impl Render for TourView {
             self.glass.retarget(now);
         }
         let entity = cx.entity();
+        self.drawing_for = self.index;
         // A resize moves the real controls. Do not interpret coordinates from
         // the old viewport as a missing control and skip this step; first
         // collect the anchors laid out in this viewport.
@@ -548,9 +622,13 @@ impl Render for TourView {
         };
         let found = self.settle(&shown, window.viewport_size());
         self.shown = Some(shown);
-        let Some((index, target)) = found else {
-            self.finish(window, cx);
-            return Empty.into_any_element();
+        let (index, target) = match found {
+            Settle::At(index, target) => (index, target),
+            Settle::Look => return self.look(now, window, cx),
+            Settle::End => {
+                self.finish(window, cx);
+                return Empty.into_any_element();
+            }
         };
         if self.text_step != Some(index) {
             self.text_step = Some(index);
@@ -580,6 +658,17 @@ impl Render for TourView {
         )
         .into_any_element()
     }
+}
+
+/// What [`TourView::settle`] found.
+enum Settle {
+    /// This step, pointing there.
+    At(usize, Target),
+    /// The step it is making for points at a control drawn on demand, and
+    /// the frame was not drawn for it: one more frame to look.
+    Look,
+    /// Nothing left: the tour ends.
+    End,
 }
 
 /// What a frame of the floating layer shows.

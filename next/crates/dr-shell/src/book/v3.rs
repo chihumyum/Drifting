@@ -286,7 +286,7 @@ impl BookV3 {
                     && self.timeline_views.iter().any(|v| {
                         v.deleted_at.is_none()
                             && v.id == view.as_str()
-                            && v.lanes.iter().any(|l| l.entry == entry.as_str())
+                            && v.lanes.iter().any(|l| l == entry.as_str())
                     })
             }
             // A switched template may leave a retained prose module. Its page
@@ -432,12 +432,12 @@ impl BookV3 {
     }
     /// The live view whose scale orders what is hung on `id` while it is a
     /// lane (`kernel-v5.md` §4 「视图：刻度」): the first live view it is a lane
-    /// in. What lives under it keeps its manual order (DV, 2026-11-16); only
-    /// an entry that takes entries from elsewhere is a lane.
+    /// in. What lives under it keeps its manual order (DV, 2026-11-16); a
+    /// lane is an entry living in the level the view binds (2026-12-04).
     pub fn ordering_view(&self, id: &str) -> Option<&types::TimelineView> {
         self.timeline_views
             .iter()
-            .find(|v| v.deleted_at.is_none() && v.lanes.iter().any(|l| l.entry == id))
+            .find(|v| v.deleted_at.is_none() && v.lanes.iter().any(|l| l == id))
     }
     /// A live timeline view.
     pub fn timeline_view(&self, id: &str) -> Option<&types::TimelineView> {
@@ -493,7 +493,7 @@ impl BookV3 {
         self.timeline_views
             .iter()
             .filter(|v| v.deleted_at.is_none())
-            .any(|v| v.lanes.iter().any(|l| l.entry == id))
+            .any(|v| v.lanes.iter().any(|l| l == id))
     }
 
     /// Total indexed prose words for `id` across its body documents.
@@ -846,10 +846,23 @@ pub(super) fn load(lib: &Workspace, id: &str) -> Result<Book, WsError> {
         }
 
         let raw_memberships = view.memberships_raw();
+        // Each row also carries its lanes: the entries living in the level it
+        // binds, in the left column's order (2026-12-04 作者定：视图绑一个层级,
+        // `V3-TIMELINE-LANES-FROM-LEVEL`), exactly as `timeline_view.list`
+        // reports them.
+        let ordered_ids: Vec<&dr_model::id::EntryId> = structure.entries().map(|e| &e.id).collect();
         let timeline_views: Vec<types::TimelineView> = view
             .timeline_views_with(entries_map, templates_map, &raw_memberships)
             .iter()
-            .map(Into::into)
+            .map(|v| {
+                let mut row: types::TimelineView = v.into();
+                row.lanes =
+                    dr_model::v3::view_lanes_in_order(v, ordered_ids.iter().copied(), entries_map)
+                        .iter()
+                        .map(ToString::to_string)
+                        .collect();
+                row
+            })
             .collect();
         let mut live_assets = view.assets();
         live_assets.sort_by(|a, b| {
