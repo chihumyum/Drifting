@@ -86,7 +86,7 @@ pub use sea::{FIRST_RUN_DONE, SeaState};
 pub use sidebar::{
     LeftTab, RightTab, Side, page_hover_card, page_hover_card_keyed, sidebar_page_hover_card,
 };
-pub use stage::{EditorLook, NEW_PAGE};
+pub use stage::{EditorLook, NEW_PAGE, SPLIT_SEAM, SPLIT_SEAM_CONTROLS};
 
 /// The 0.1 client's default and minimum window sizes.
 pub const DEFAULT_SIZE: Size<gpui::Pixels> = size(px(1440.), px(900.));

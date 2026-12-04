@@ -5,9 +5,12 @@
 //! book), once the workspace has come up uncovered, the tour waits
 //! [`START_DELAY`] and walks six steps, each pointing at a real control
 //! ([`WORKSPACE_TOUR`], UP's prototype, kernel-v5 §15 item 50): the left
-//! column's Tab row, the left moons (open and fill), Project Home's 新建
-//! row, the timeline's bamboo, the Agent's tab, and 全部项目 with the torii
-//! and the wind bell. A ring of waiting
+//! column's Tab row, the left moons (open and fill), the pill row's 「＋」
+//! that opens the 「新建」 page (Project Home's 新建 row until it went;
+//! 2026-12-04), the timeline's bamboo, the Agent's tab, and 全部项目 with
+//! the torii and the wind bell. The dock shows its 「＋」 only while it is
+//! open, so the shell holds it open while the step points there
+//! ([`points_at`]). A ring of waiting
 //! glass (the accent, drifting on its own) stands 4px round the control,
 //! round buttons keep it round; beside it the card in the hover card's
 //! shell: the title with the step count in index type, one sentence, the
@@ -44,7 +47,7 @@
 //! | [`ids::LEFT_PANEL_TAB`] | the left column's Tab row | shell |
 //! | [`ids::LEFT_SIDEBAR_CLOSED_TOGGLE`] | the left crescent, only while closed | shell |
 //! | [`ids::LEFT_MOONS`] | the left moon pair | shell |
-//! | [`ids::HOME_CREATE`] | Project Home's 新建 row | dr-view-home |
+//! | [`ids::DOCK_CREATE`] | the pill row's 「＋」 (the dock held open for it) | shell |
 //! | [`ids::TIMELINE_TOGGLE`] | the timeline toggle (bamboo) | shell |
 //! | [`ids::AGENT_TAB`] | the Agent's tab (one segment, `Segmented::wrap_option`) | shell |
 //! | [`ids::RIGHT_SIDEBAR_CLOSED_TOGGLE`] | the right crescent, only while closed | shell |
@@ -59,6 +62,8 @@
 //! dr_view_sea::tour::maybe_start(window, cx);
 //! // At the end of the workspace's root, every frame a book is open:
 //! .children(dr_view_sea::tour::layer(covered, window, cx))
+//! // Before drawing a control shown only on demand (the dock's 「＋」):
+//! dr_view_sea::tour::points_at(ids::DOCK_CREATE, window, cx);
 //! // Settings → Appearance → 引导 → 再次显示:
 //! dr_view_sea::tour::reset_seen(cx);
 //! ```
@@ -226,4 +231,12 @@ pub fn is_running(window: &Window, cx: &App) -> bool {
 /// The step on screen in `window` and where its ring and card are heading.
 pub fn current(window: &Window, cx: &App) -> Option<TourState> {
     tour_of(window, cx)?.read(cx).state()
+}
+
+/// Whether the tour in `window` shows, or is making for, a step that points
+/// at `id` ([`ids`]). The shell draws a control shown only on demand while
+/// it does (the dock's 「＋」 for the 「新建」 step), so the step finds it
+/// rather than passing over it.
+pub fn points_at(id: &'static str, window: &Window, cx: &App) -> bool {
+    tour_of(window, cx).is_some_and(|t| t.read(cx).points_at(id))
 }

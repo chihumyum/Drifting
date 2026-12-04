@@ -1241,7 +1241,7 @@ fn level_of(mount: &TabMount) -> String {
 }
 
 /// `half` switched to `tab` with the clock held, then let run on past the
-/// sidebars' push (265 ms) and the Tab's glass block (520 ms): the new
+/// sidebars' push and the Tab's glass block (both 265 ms): the new
 /// Tab's panel stands where it lands, at `place`, from the first frame on.
 fn switch_in_place(
     half: &Entity<Sidebar>,
@@ -1319,4 +1319,76 @@ fn a_left_tab_switch_changes_the_panel_in_place(cx: &mut TestAppContext) {
     assert!(outer.right() <= inner.left(), "{outer:?} {inner:?}");
     switch_in_place(&secondary, &tabs[2], inner, cx);
     switch_in_place(&primary, &tabs[3], outer, cx);
+}
+
+/// Where the left Tab row's glass block is painted (its left edge): the
+/// quad of the page's colour as tall as the row, inside the row.
+fn tab_block(cx: &mut VisualTestContext) -> Option<f32> {
+    let row = cx.debug_bounds("v3-level-tabs")?;
+    cx.update(|window, cx| {
+        let page: gpui::Background = dr_ui::Theme::of(window, cx).palette.page.solid().into();
+        let scale = window.scale_factor();
+        let row = row.scale(scale);
+        let blocks: Vec<f32> = window
+            .painted_quads()
+            .iter()
+            .filter(|q| {
+                q.background == page
+                    && (q.bounds.size.height.0 - row.size.height.0).abs() <= scale
+                    && q.bounds.origin.y.0 >= row.origin.y.0 - scale
+                    && q.bounds.bottom().0 <= row.bottom().0 + scale
+            })
+            .map(|q| q.bounds.origin.x.0 / scale)
+            .collect();
+        assert!(blocks.len() <= 1, "one glass block in the row: {blocks:?}");
+        blocks.first().copied()
+    })
+}
+
+/// 2026-12-04, the author (r1204b): the left column's Tab glass block goes
+/// over on the right column's push, 265 ms, slow first and then fast,
+/// landing without overshoot; it went on the 520 ms spring.
+#[gpui::test]
+fn the_left_tabs_glass_block_goes_over_on_the_push(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.simulate_resize(gpui::size(px(1800.0), px(900.0)));
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let primary = sidebar(&view, cx);
+    wait(&view, cx, "the column open", |ws, _| ws.left.shown() >= 1.0);
+    let tabs = view.read_with(cx, |ws, _| {
+        tabs_of(ws)
+            .into_iter()
+            .filter(|(_, m)| matches!(m, TabMount::Root | TabMount::Entry { .. }))
+            .collect::<Vec<_>>()
+    });
+    assert!(tabs.len() >= 3, "「全部」 and two levels: {tabs:?}");
+    primary.update(cx, |s, cx| s.choose(&tabs[0].0, cx));
+    pump(cx);
+    pump(cx);
+    let from = tab_block(cx).expect("the block under the first Tab");
+
+    let t0 = Instant::now();
+    at_time(t0, cx);
+    primary.update(cx, |s, cx| s.choose(&tabs[2].0, cx));
+    at_time(t0, cx);
+    at_time(t0 + Duration::from_secs(2), cx);
+    let to = tab_block(cx).expect("the block under the third Tab");
+    assert!(
+        to - from > 20.0,
+        "the third Tab is further right: {from} → {to}"
+    );
+    let push = dr_ui::tokens::motion::PUSH;
+    for ms in [0u64, 33, 66, 130, 200, 240, 265, 400] {
+        at_time(t0 + Duration::from_millis(ms), cx);
+        let x = tab_block(cx).expect("the block");
+        let k = push.easing.at((ms as f32 / 265.0).min(1.0));
+        let want = from + (to - from) * k;
+        assert!(
+            (x - want).abs() <= 0.75,
+            "{ms} ms after the switch the block is at {x}, the push puts it at {want}"
+        );
+        assert!(x <= to + 0.5, "{ms} ms: past where it lands ({x} > {to})");
+    }
+    dr_ui::anim::freeze(None);
 }

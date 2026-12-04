@@ -9,7 +9,9 @@
 //! line. The lock is at the start, the `+` at the end: it opens the 「新建」
 //! page, and is lit while that page shows (r1204; that page takes no pill,
 //! and the `+` no longer goes home). The shell gives the tabs, the lock, the `+` and what a
-//! click, a drag and a drop do; the dock keeps its own hover.
+//! click, a drag and a drop do; the dock keeps its own hover. While the
+//! workspace tour's 「新建」 step points at the `+`, the dock is held open so
+//! the `+` shows (2026-12-04).
 //!
 //! While a panel fills (`W11Right`) the row stays above it and looks and
 //! answers the same: dots that grow into pills under the hand; a click on a
@@ -148,8 +150,13 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     // While a panel fills, the dock is the same row of dots that grow into
     // pills under the hand (`W11Right`, `shell.css` `.dock-f`): it is not
     // held open.
+    // The tour's 「新建」 step points at the `+`, which shows only while the
+    // dock is open: held open for that step.
+    let shown_for_tour =
+        crate::pages::tour_points_at(crate::pages::anchors::DOCK_CREATE, window, cx);
     let tab_dock = TabDock::new("dock", docked, active)
         .locked(locked)
+        .held_open(shown_for_tour)
         .leading(move |_, _| {
             let lock = lock.clone();
             IconButton::new(
@@ -170,17 +177,19 @@ pub fn dock(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
             })
             .into_any_element()
         })
-        .trailing(move |_, _| {
-            // Only drawn while the dock is open (tests look for it).
-            div()
-                .debug_selector(|| DOCK_NEW.into())
-                .child(
+        .trailing(move |_, cx| {
+            // Only drawn while the dock is open (tests look for it). The
+            // tour's 「新建」 step points at it.
+            crate::pages::anchor(
+                crate::pages::anchors::DOCK_CREATE,
+                div().debug_selector(|| DOCK_NEW.into()).child(
                     IconButton::new("dock-new", Icon::Plus)
                         .label(new_label.clone())
                         .selected(creating)
                         .on_click(|_, window, cx| window.dispatch_action(Box::new(NewEntity), cx)),
-                )
-                .into_any_element()
+                ),
+                cx,
+            )
         })
         .on_change(move |i, window, cx| {
             on_change.update(cx, |ws, cx| {

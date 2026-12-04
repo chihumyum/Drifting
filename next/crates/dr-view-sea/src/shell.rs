@@ -91,6 +91,7 @@ pub fn init(cx: &mut App) {
             layer: Rc::new(tour::layer),
             reset: Rc::new(tour::reset_seen),
             has_seen: Rc::new(tour::is_seen),
+            points_at: Rc::new(tour::points_at),
         },
     );
 }

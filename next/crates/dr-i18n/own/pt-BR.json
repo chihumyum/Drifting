@@ -953,7 +953,7 @@
       "closedBody": "O Agent fica na barra lateral direita e pode ler, pesquisar e editar o projeto inteiro. Abra aqui."
     },
     "create": {
-      "body": "O que este projeto pode criar, conforme o modelo de projeto."
+      "body": "“+” abre a página Novo: primeiro crie uma entrada e depois escolha um modelo abaixo do título."
     },
     "home": {
       "body": "A porta traz você de volta a esta página; à esquerda ficam todos os projetos, e o sino de vento à direita reúne as notificações."
