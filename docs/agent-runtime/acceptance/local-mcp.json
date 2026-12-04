@@ -1,7 +1,7 @@
 {
   "kind": "local-mcp-runtime-and-native-ipc",
-  "generatedAt": "2026-12-03T06:49:35.327Z",
-  "sourceSha256": "51399d5884cf70610d142788f8d9832aa7b5f0ced974d4123f8c4cf810d69c5b",
+  "generatedAt": "2026-12-04T15:50:22.931Z",
+  "sourceSha256": "fe8be63271b1fc43435e9afeb1397e8feddc1437b664306ee349672f1b22011c",
   "status": "passed",
   "synthetic": true,
   "checks": [
@@ -95,30 +95,6 @@
     },
     {
       "name": "Markdown projection scheduling reports failure and allows a later refresh without blocking the author",
-      "status": "passed"
-    },
-    {
-      "name": "internal chat and external MCP conversation ownership filters history, direct hydration and usage by source rather than title or credentials",
-      "status": "passed"
-    },
-    {
-      "name": "internal chat and external MCP conversation ownership does not rename or delete external audit records through chat management",
-      "status": "passed"
-    },
-    {
-      "name": "internal chat and external MCP conversation ownership ignores a saved MCP selection and rejects direct open and continuation",
-      "status": "passed"
-    },
-    {
-      "name": "internal chat and external MCP conversation ownership excludes MCP inserts, updates and completed tool turns from chat sync while retaining audit rows",
-      "status": "passed"
-    },
-    {
-      "name": "internal chat and external MCP conversation ownership does not project MCP branches received from older clients into chat history",
-      "status": "passed"
-    },
-    {
-      "name": "migrates old MCP identities and provider records without deleting history or audit data",
       "status": "passed"
     },
     {
@@ -223,6 +199,30 @@
     },
     {
       "name": "committed conversation removal and concurrent navigation finishes durable deletion and releases waiters when the cancellation transport throws",
+      "status": "passed"
+    },
+    {
+      "name": "internal chat and external MCP conversation ownership filters history, direct hydration and usage by source rather than title or credentials",
+      "status": "passed"
+    },
+    {
+      "name": "internal chat and external MCP conversation ownership does not rename or delete external audit records through chat management",
+      "status": "passed"
+    },
+    {
+      "name": "internal chat and external MCP conversation ownership ignores a saved MCP selection and rejects direct open and continuation",
+      "status": "passed"
+    },
+    {
+      "name": "internal chat and external MCP conversation ownership excludes MCP inserts, updates and completed tool turns from chat sync while retaining audit rows",
+      "status": "passed"
+    },
+    {
+      "name": "internal chat and external MCP conversation ownership does not project MCP branches received from older clients into chat history",
+      "status": "passed"
+    },
+    {
+      "name": "migrates old MCP identities and provider records without deleting history or audit data",
       "status": "passed"
     },
     {
@@ -650,11 +650,11 @@
       "status": "passed"
     },
     {
-      "name": "mcp_server::client_config::tests::codex_merge_preserves_comments_and_other_servers_and_is_idempotent",
+      "name": "mcp_server::local::tests::framing_is_bounded_and_hashes_do_not_accept_partial_credentials",
       "status": "passed"
     },
     {
-      "name": "mcp_server::local::tests::framing_is_bounded_and_hashes_do_not_accept_partial_credentials",
+      "name": "mcp_server::client_config::tests::codex_merge_preserves_comments_and_other_servers_and_is_idempotent",
       "status": "passed"
     },
     {
@@ -678,7 +678,7 @@
       "status": "passed"
     },
     {
-      "name": "mcp_server::local::tests::renderer_dispatch_preserves_authorized_scope_and_cancellation",
+      "name": "mcp_server::local::tests::a_registry_naming_retired_permission_tiers_loads_and_drops_them",
       "status": "passed"
     },
     {
@@ -686,19 +686,19 @@
       "status": "passed"
     },
     {
-      "name": "mcp_server::local::tests::private_credentials_reject_symlinks_and_public_permissions",
-      "status": "passed"
-    },
-    {
-      "name": "mcp_server::local::tests::a_registry_naming_retired_permission_tiers_loads_and_drops_them",
-      "status": "passed"
-    },
-    {
       "name": "mcp_server::local::tests::initialize_reports_persisted_custom_projection_location",
       "status": "passed"
     },
     {
+      "name": "mcp_server::local::tests::private_credentials_reject_symlinks_and_public_permissions",
+      "status": "passed"
+    },
+    {
       "name": "mcp_server::local::tests::initialize_says_when_the_markdown_folder_is_turned_off",
+      "status": "passed"
+    },
+    {
+      "name": "mcp_server::local::tests::renderer_dispatch_preserves_authorized_scope_and_cancellation",
       "status": "passed"
     },
     {
@@ -710,11 +710,11 @@
       "status": "passed"
     },
     {
-      "name": "mcp_server::local::tests::socket_authentication_project_scope_revocation_and_duplicate_ids",
+      "name": "mcp_server::local::tests::a_library_too_deep_for_its_socket_listens_in_a_short_private_folder",
       "status": "passed"
     },
     {
-      "name": "mcp_server::local::tests::a_library_too_deep_for_its_socket_listens_in_a_short_private_folder",
+      "name": "mcp_server::local::tests::socket_authentication_project_scope_revocation_and_duplicate_ids",
       "status": "passed"
     },
     {
@@ -742,11 +742,11 @@
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::a_folder_managed_by_another_installation_is_refused",
+      "name": "markdown_projection::tests::an_abandoned_authored_file_with_unread_edits_is_preserved",
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::an_abandoned_authored_file_with_unread_edits_is_preserved",
+      "name": "markdown_projection::tests::a_folder_managed_by_another_installation_is_refused",
       "status": "passed"
     },
     {
@@ -754,7 +754,7 @@
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::a_taken_title_gets_a_number_that_stays_while_the_title_does",
+      "name": "markdown_projection::tests::markdown_projection_rejects_unsafe_paths_and_duplicates_before_writing",
       "status": "passed"
     },
     {
@@ -762,27 +762,11 @@
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::naming_waits_while_the_folder_is_off",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::markdown_projection_rejects_unsafe_paths_and_duplicates_before_writing",
-      "status": "passed"
-    },
-    {
       "name": "markdown_projection::tests::a_location_where_the_name_is_taken_is_accepted_and_written_around_it",
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::mirrors_written_under_the_retired_material_directory_move_to_the_new_one",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::opening_shows_the_project_folder_once_written_else_the_folder_holding_projects",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::output_selection_rejects_symlinked_managed_directory",
+      "name": "markdown_projection::tests::naming_waits_while_the_folder_is_off",
       "status": "passed"
     },
     {
@@ -794,7 +778,27 @@
       "status": "passed"
     },
     {
+      "name": "markdown_projection::tests::output_selection_rejects_symlinked_managed_directory",
+      "status": "passed"
+    },
+    {
       "name": "markdown_projection::tests::markdown_projection_rejects_symlink_parent_and_preserves_external_target",
+      "status": "passed"
+    },
+    {
+      "name": "markdown_projection::tests::mirrors_written_under_the_retired_material_directory_move_to_the_new_one",
+      "status": "passed"
+    },
+    {
+      "name": "markdown_projection::tests::a_taken_title_gets_a_number_that_stays_while_the_title_does",
+      "status": "passed"
+    },
+    {
+      "name": "markdown_projection::tests::opening_shows_the_project_folder_once_written_else_the_folder_holding_projects",
+      "status": "passed"
+    },
+    {
+      "name": "markdown_projection::tests::custom_output_persists_per_project_resets_and_preserves_old_snapshots",
       "status": "passed"
     },
     {
@@ -802,11 +806,11 @@
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::folders_are_named_after_the_book_and_follow_its_title",
+      "name": "markdown_projection::tests::readable_paths_reject_reserved_names_prefix_conflicts_and_case_collisions",
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::custom_output_persists_per_project_resets_and_preserves_old_snapshots",
+      "name": "markdown_projection::tests::readable_tree_upgrades_legacy_manifests_and_cleans_only_owned_paths",
       "status": "passed"
     },
     {
@@ -822,23 +826,11 @@
       "status": "passed"
     },
     {
-      "name": "markdown_projection::tests::readable_paths_reject_reserved_names_prefix_conflicts_and_case_collisions",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::readable_tree_upgrades_legacy_manifests_and_cleans_only_owned_paths",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::unavailable_location_does_not_fall_back_and_can_be_chosen_again",
+      "name": "markdown_projection::tests::folders_are_named_after_the_book_and_follow_its_title",
       "status": "passed"
     },
     {
       "name": "markdown_projection::tests::upgrading_a_read_only_projection_keeps_edited_files",
-      "status": "passed"
-    },
-    {
-      "name": "markdown_projection::tests::the_location_for_all_projects_holds_those_without_their_own_and_keeps_old_folders",
       "status": "passed"
     },
     {
@@ -850,7 +842,15 @@
       "status": "passed"
     },
     {
+      "name": "markdown_projection::tests::the_location_for_all_projects_holds_those_without_their_own_and_keeps_old_folders",
+      "status": "passed"
+    },
+    {
       "name": "markdown_projection::tests::nothing_is_written_until_a_location_is_chosen",
+      "status": "passed"
+    },
+    {
+      "name": "markdown_projection::tests::unavailable_location_does_not_fall_back_and_can_be_chosen_again",
       "status": "passed"
     }
   ],
