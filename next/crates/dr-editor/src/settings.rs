@@ -18,6 +18,11 @@ pub const FONT_SIZE: &str = "editor.font_size";
 pub const LINE_HEIGHT: &str = "editor.line_height";
 pub const PARAGRAPH_SPACING: &str = "editor.paragraph_spacing";
 pub const PAGE_WIDTH: &str = "editor.page_width";
+/// The widest the paper can be set: a 4K screen at its own size, so a big
+/// screen's middle column can be filled (2026-12-06, the author: 「稿纸外边距
+/// 可以是0，因为稿纸宽度可以调啊？」; it was 1280). Wider than the room it
+/// has, the paper is as wide as the room.
+pub const PAGE_WIDTH_MAX: f32 = 3840.0;
 pub const PARAGRAPH_INDENT: &str = "editor.paragraph_indent";
 pub const TYPEWRITER: &str = "editor.typewriter_mode";
 /// 「自动要素链接」: names become entity links as the author types (the
@@ -286,7 +291,7 @@ impl EditorSettings {
             font_size: num(FONT_SIZE, 12.0, 28.0, d.font_size),
             line_height: num(LINE_HEIGHT, 1.0, 2.0, d.line_height),
             paragraph_spacing: num(PARAGRAPH_SPACING, 0.0, 2.5, d.paragraph_spacing),
-            page_width: num(PAGE_WIDTH, 480.0, 1280.0, d.page_width),
+            page_width: num(PAGE_WIDTH, 480.0, PAGE_WIDTH_MAX, d.page_width),
             paragraph_indent: match get(PARAGRAPH_INDENT).as_ref().and_then(Value::as_str) {
                 Some("one") => 1,
                 Some("two") => 2,
@@ -380,6 +385,12 @@ mod tests {
         assert_eq!(s.line_height, 2.0);
         assert_eq!(s.paragraph_indent, 2);
         assert_eq!(s.page_width, 720.0);
+        // As wide as a big screen, and no wider (2026-12-06; the widest was
+        // 1280).
+        for (asked, read) in [(2400.0, 2400.0), (9000.0, PAGE_WIDTH_MAX), (100.0, 480.0)] {
+            let wide = EditorSettings::from_values(|k| (k == PAGE_WIDTH).then(|| json!(asked)));
+            assert_eq!(wide.page_width, read, "{asked}");
+        }
         let style = s.style(&ProseStyle::default());
         assert_eq!(style.heading_sizes[0], px((20.0f32 * 28.0 / 17.0).round()));
         // The first-line indent and typewriter scrolling reach the layout.

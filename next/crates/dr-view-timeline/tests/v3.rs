@@ -1917,3 +1917,226 @@ fn a_lane_gives_its_own_default_template_to_what_is_made_on_it(cx: &mut TestAppC
         "custom-card"
     );
 }
+
+/// The placement `entry` has in the first view: where it starts and where
+/// it ends (a card with no length of its own at the default length).
+fn placed(lib: &Library, id: &str, entry: &str) -> Option<(f64, f64)> {
+    let book = Book::load(lib, id).unwrap();
+    let view = book.v3().unwrap().timeline_views[0].clone();
+    view.placements
+        .iter()
+        .find(|p| p.entry == entry)
+        .map(|p| (p.at, p.at + p.span.unwrap_or(model::DEFAULT_SPAN)))
+}
+
+/// A press and a pull of `by` px sideways from `from`, let go there.
+fn pull_from(cx: &mut VisualTestContext, from: gpui::Point<gpui::Pixels>, by: f32) {
+    use gpui::{Modifiers, MouseButton, point, px};
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from + point(px(by / 2.0), px(0.)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    let to = from + point(px(by), px(0.));
+    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+    frame(cx);
+}
+
+/// 2026-12-06, the author: 「底栏里面的node左侧不能resize了，补回去。」 A
+/// card on a lane is pulled longer or shorter from its left edge as from
+/// its right: the left edge moves its start and keeps its end. Before, only
+/// the right edge had a handle (`v3-resize-…`); the left one did not exist.
+#[gpui::test]
+fn a_card_resizes_from_its_left_edge_as_from_its_right(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let b0 = Book::load(&lib, &id).unwrap();
+    let view0 = b0.v3().unwrap().timeline_views[0].clone();
+    let storyline0 = view0.lanes[0].clone();
+    let source = b0
+        .v3()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| {
+            e.template.as_deref() == Some(TPL_IDEA)
+                && !view0.placements.iter().any(|p| p.entry == e.id)
+        })
+        .unwrap()
+        .clone();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let page = PageViewHost {
+        workspace: ws.downgrade(),
+        library: lib.clone(),
+        book_id: id.clone(),
+        book: Rc::new(Book::load(&lib, &id).unwrap()),
+    };
+    drag_to_lane(
+        &host,
+        EntryDrag::new(page, &source.id, &source.title),
+        &storyline0,
+        cx,
+    );
+    wait(cx, |_| placed(&lib, &id, &source.id).is_some());
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let (at, end) = placed(&lib, &id, &source.id).unwrap();
+    let unit = f64::from(t.read_with(cx, |t, _| t.scale().unit()));
+    let clip_sel = Box::leak(format!("v3-clip-{storyline0}-{}", source.id).into_boxed_str());
+    let start_sel =
+        Box::leak(format!("v3-resize-start-{storyline0}-{}", source.id).into_boxed_str());
+    let clip = cx.debug_bounds(clip_sel).unwrap();
+    let left = cx
+        .debug_bounds(start_sel)
+        .expect("a handle on the card's left edge");
+    let right = cx
+        .debug_bounds(Box::leak(
+            format!("v3-resize-{storyline0}-{}", source.id).into_boxed_str(),
+        ))
+        .expect("the handle on its right edge");
+    assert!(
+        (left.left() - clip.left()).abs() < gpui::px(4.0)
+            && (right.right() - clip.right()).abs() < gpui::px(4.0),
+        "one handle at each edge: {left:?} {right:?} on {clip:?}"
+    );
+
+    // Pulled left: it starts earlier and still ends where it ended.
+    pull_from(cx, left.center(), -100.0);
+    wait(cx, |_| {
+        placed(&lib, &id, &source.id).is_some_and(|(a, _)| a < at - 1.0)
+    });
+    let (at2, end2) = placed(&lib, &id, &source.id).unwrap();
+    assert!(
+        (at - at2 - 100.0 / unit).abs() < 0.2,
+        "100 px earlier: {at} → {at2} at {unit} px a unit"
+    );
+    assert!((end2 - end).abs() < 0.01, "the end stays: {end} → {end2}");
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    // The edge goes where the pointer is (as the right one does), the
+    // handle's middle 3 px in from it.
+    let longer = cx.debug_bounds(clip_sel).unwrap();
+    assert!(
+        (longer.left() - (clip.left() - gpui::px(100.0))).abs() < gpui::px(4.0)
+            && (longer.right() - clip.right()).abs() < gpui::px(1.0),
+        "drawn from its new start to its old end: {clip:?} → {longer:?}"
+    );
+
+    // Pushed right past its end: it keeps its least length, its end where
+    // it was.
+    let left = cx.debug_bounds(start_sel).unwrap();
+    pull_from(cx, left.center(), f32::from(longer.size.width) + 60.0);
+    wait(cx, |_| {
+        placed(&lib, &id, &source.id).is_some_and(|(a, _)| a > at2 + 1.0)
+    });
+    let (at3, end3) = placed(&lib, &id, &source.id).unwrap();
+    assert!((end3 - end).abs() < 0.01, "the end stays: {end} → {end3}");
+    assert!(
+        end3 - at3 > 0.0 && end3 - at3 <= 0.25 + 1e-6,
+        "no shorter than its least: {at3}..{end3}"
+    );
+}
+
+/// 2026-12-06, the author: 「底栏lane开头的lane Label应该也允许左右调宽度。」
+/// The lane-name column's right edge is pulled like a side column's: it
+/// keeps between room for the mark and two or three characters and a width
+/// that leaves the scale room beside it, and the book remembers it on this
+/// device with the panel's zoom. Before, the column was 96 px, fixed.
+#[gpui::test]
+fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-lane-rail-edge").is_some());
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    assert_eq!(t.read_with(cx, |t, _| t.rail_width()), model::RAIL);
+    let edge = |cx: &mut VisualTestContext| cx.debug_bounds("v3-lane-rail-edge").unwrap();
+    let ruler_left = |cx: &mut VisualTestContext| cx.debug_bounds("v3-time-ruler").unwrap().left();
+    let before = ruler_left(cx);
+
+    // Wider by 60: the scale moves over with it.
+    let from = edge(cx).center();
+    pull_from(cx, from, 60.0);
+    assert_eq!(t.read_with(cx, |t, _| t.rail_width()), model::RAIL + 60.0);
+    assert!(
+        (ruler_left(cx) - before - gpui::px(60.0)).abs() < gpui::px(1.0),
+        "the ruler starts where the names end"
+    );
+    let kept = |cx: &mut VisualTestContext| {
+        ws.read_with(cx, |ws, _| {
+            ws.book_memory("timeline-v3")
+                .and_then(|v| v["rail"].as_f64())
+        })
+    };
+    assert_eq!(kept(cx), Some(f64::from(model::RAIL + 60.0)));
+
+    // Never narrower than room for the mark and a few characters.
+    let from = edge(cx).center();
+    pull_from(cx, from, -400.0);
+    assert_eq!(t.read_with(cx, |t, _| t.rail_width()), model::RAIL_MIN);
+
+    // Nor so wide the scale has no room.
+    let from = edge(cx).center();
+    pull_from(cx, from, 2000.0);
+    // The panel is the window's width here.
+    let panel = f32::from(cx.update(|w, _| w.viewport_size().width));
+    let widest = t.read_with(cx, |t, _| t.rail_width());
+    assert_eq!(
+        widest,
+        model::RAIL_MAX.min(panel - model::TRACKS_MIN).round(),
+        "at most its widest, the scale keeping its room in a {panel} px panel"
+    );
+    assert_eq!(kept(cx), Some(f64::from(widest)));
+}
+
+/// 2026-12-06, the author: 「底栏现在刻度尺根本看不出在那里。没有任何特殊样
+/// 式。就像背景一样。」 The ruler draws its axis along its foot and a tick at
+/// each 格, with no numbers (they went on 2026-11-26). Before, it drew
+/// neither: the ruler was bare desk.
+#[gpui::test]
+fn the_ruler_draws_its_axis_and_a_tick_at_each_division(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-time-ruler").is_some());
+    let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
+    let axis = cx.debug_bounds("v3-ruler-axis").expect("the ruler's axis");
+    assert_eq!(axis.bottom(), ruler.bottom(), "along the ruler's foot");
+    assert_eq!(
+        axis.size.width, ruler.size.width,
+        "the ruler's whole length"
+    );
+    assert!(axis.size.height <= gpui::px(1.0));
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let unit = t.read_with(cx, |t, _| t.scale().unit());
+    // One tick a 格, standing on the axis, one 格 apart.
+    let ticks: Vec<_> = (0..40)
+        .filter_map(|n| {
+            let at = model::TICK * f64::from(n);
+            cx.debug_bounds(Box::leak(format!("v3-ruler-tick-{at}").into_boxed_str()))
+        })
+        .collect();
+    assert!(ticks.len() >= 3, "ticks along the ruler: {ticks:?}");
+    for pair in ticks.windows(2) {
+        let gap = f32::from(pair[1].left() - pair[0].left());
+        assert!(
+            (gap - unit * model::TICK as f32).abs() < 1.0,
+            "a 格 apart: {gap} at {unit} px a unit"
+        );
+    }
+    for tick in &ticks {
+        assert_eq!(tick.bottom(), ruler.bottom(), "standing on the axis");
+        assert!(tick.size.height > axis.size.height, "taller than the axis");
+    }
+}

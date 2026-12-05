@@ -59,16 +59,10 @@ pub fn on_split_resize(
     cx: &mut Context<Workspace>,
 ) {
     let window_w = f32::from(window.viewport_size().width);
-    let left_w = if ws.immersive {
-        0.0
-    } else {
-        ws.sidebar_room(Side::Left)
-    };
-    let right_w = if ws.immersive {
-        0.0
-    } else {
-        ws.sidebar_room(Side::Right)
-    };
+    // Immersed, the columns' room has closed (2026-12-06: it closes as they
+    // slide out).
+    let left_w = ws.sidebar_room(Side::Left);
+    let right_w = ws.sidebar_room(Side::Right);
     let column_w = (window_w - left_w - right_w).max(1.0);
     let ratio = ((f32::from(e.event.position.x) - left_w) / column_w).clamp(0.2, 0.8);
     ws.nav.set_ratio(e.drag(cx).0, ratio);
@@ -148,13 +142,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     // the columns leave it (a fill lies over it, and changes nothing here).
     let viewport = window.viewport_size();
     let window_w = f32::from(viewport.width);
-    let column_w = (window_w
-        - if ws.immersive {
-            0.0
-        } else {
-            ws.sidebar_room(Side::Left) + ws.sidebar_room(Side::Right)
-        })
-    .max(0.0);
+    let column_w = (window_w - ws.sidebar_room(Side::Left) - ws.sidebar_room(Side::Right)).max(0.0);
     // A module filling the middle column (CM2): the paper at the column's
     // widest, the bottom panel put away ([`Workspace::bottom_pane`]). It
     // opens and closes as a panel's fill does (CR): the paper widens and
@@ -164,9 +152,9 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     anim::keep_going(ws.fill.animating(), window);
     let look = if module_t > 0.0 {
         // Only an entry's page fills a module, and it lies on the desk in a
-        // column wider than the page by the sheet's shadow at each side
-        // (`paper`): the widest page leaves that room too, so the column
-        // still stands the inset in from the edges and never clamps.
+        // layer wider than the page by the sheet's shadow at each side
+        // (`paper`): the widest page leaves that room too, so the sheet
+        // still stands the inset and the shadow's room in from the edges.
         let room = super::fill::MODULE_FILL_INSET + dr_ui::components::paper::SHEET_REACH;
         let widest = look.page_width.max(column_w - 2.0 * room);
         EditorLook {
@@ -571,8 +559,12 @@ fn paper(
     let on_desk = matches!(target, Some(Target::Entry { .. }))
         && target.is_some_and(|t| ws.read(cx).module_page(t).is_some());
     // GPUI clips a scrolling column at its sides too, so on the desk the
-    // column is wider than the sheet by the sheet's shadow at each side and
-    // the page keeps that much room (`v3/page.rs`).
+    // page scrolls in a layer wider than the column by the sheet's shadow at
+    // each side and keeps that much room (`v3/page.rs`). The column itself
+    // is the sheet's width: as wide as the setting asks, or all the middle
+    // column has, touching the columns at its sides (2026-12-06, the author:
+    // 「稿纸外边距可以是0」); the layer's overhang then lies under them and
+    // the middle column clips it.
     let reach = if on_desk {
         dr_ui::components::paper::SHEET_REACH
     } else {
@@ -600,10 +592,23 @@ fn paper(
         |_, _, _, _| {},
     )
     .absolute()
-    .top_0()
-    .bottom_0()
-    .left(px(reach))
-    .right(px(reach));
+    .inset_0();
+    let content = if on_desk {
+        div()
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .left(px(-reach))
+            .right(px(-reach))
+            .overflow_y_hidden()
+            // Its overhang is the page's too: the desk under it does not
+            // scroll the page again.
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            .child(content)
+            .into_any_element()
+    } else {
+        content
+    };
     let column = div()
         .id(ElementId::Name(format!("paper-{key}").into()))
         .debug_selector({
@@ -611,7 +616,7 @@ fn paper(
             move || format!("paper-{key}")
         })
         .h_full()
-        .w(px(look.page_width + 2.0 * reach))
+        .w(px(look.page_width))
         .max_w(relative(1.0))
         .relative()
         // The wheel over the column is the page's own (what scrolls in it
@@ -620,7 +625,7 @@ fn paper(
         .child(probe)
         .child(content);
     let column = if on_desk {
-        column.overflow_y_hidden()
+        column
     } else if desk_page {
         column.overflow_hidden()
     } else {

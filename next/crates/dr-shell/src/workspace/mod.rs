@@ -306,6 +306,11 @@ pub struct Sidebar<T> {
     room: Option<Tween>,
     /// The room is held where it was while a fill lies over it.
     room_held: bool,
+    /// How far it is put away for immersive writing, 0–1: it slides out
+    /// and back on the structural motion as it opens and closes, its own
+    /// state untouched (2026-12-06, the author: 「沉浸写作模式的动画没了。应
+    /// 该让左右下有正常的退场进场动画。」; the 0.1 client's 420 ms slide).
+    away: Tween,
 }
 
 impl<T: Copy + PartialEq> Sidebar<T> {
@@ -322,12 +327,29 @@ impl<T: Copy + PartialEq> Sidebar<T> {
             panes: saved.panes.restored(fallback, valid),
             room: None,
             room_held: false,
+            away: Tween::still(0.0),
         }
+    }
+
+    /// How much of it is left out for immersive writing now, 0–1.
+    fn kept(&self) -> f32 {
+        1.0 - self.away.value(dr_ui::anim::now())
+    }
+
+    /// Put away for immersive writing, or brought back, on the structural
+    /// motion; whether it is open stays as it was.
+    fn put_away(&mut self, away: bool, reduce: bool) {
+        self.away.retarget_motion(
+            if away { 1.0 } else { 0.0 },
+            dr_ui::anim::now(),
+            motion::STRUCTURAL,
+            reduce,
+        );
     }
 
     /// How much of it shows now, 0–1.
     pub fn shown(&self) -> f32 {
-        self.reveal.value(dr_ui::anim::now())
+        self.reveal.value(dr_ui::anim::now()) * self.kept()
     }
 
     /// How much of its width it takes in the row now, 0–1: the paper has
@@ -337,7 +359,7 @@ impl<T: Copy + PartialEq> Sidebar<T> {
     pub fn room(&self) -> f32 {
         let now = dr_ui::anim::now();
         match &self.room {
-            Some(room) if self.room_held || !room.settled(now) => room.value(now),
+            Some(room) if self.room_held || !room.settled(now) => room.value(now) * self.kept(),
             _ => self.shown(),
         }
     }
@@ -382,9 +404,8 @@ impl<T: Copy + PartialEq> Sidebar<T> {
 
     /// Whether the room is still moving (a frame more is wanted).
     fn room_moving(&self) -> bool {
-        self.room
-            .as_ref()
-            .is_some_and(|room| !room.settled(dr_ui::anim::now()))
+        let now = dr_ui::anim::now();
+        !self.away.settled(now) || self.room.as_ref().is_some_and(|room| !room.settled(now))
     }
 
     fn saved(&self) -> SideLayout<T> {
@@ -2216,32 +2237,26 @@ impl Render for Workspace {
         // The columns lie over the row (a fill reaches over the paper,
         // `k4-panel-fill.md`); in the row each keeps only its room, so a
         // fill coming or going never moves or rewraps the paper.
-        let left = (!immersive)
+        // Immersed, the columns slide out and their room closes as they
+        // would shut (2026-12-06); drawn until they are gone.
+        let left = (!immersive || self.left.shown() > 0.0)
             .then(|| sidebar::left(self, window, cx))
             .map(|el| Self::on_sea("sea-left", el, ebbing, cx));
-        let right = (!immersive)
+        let right = (!immersive || self.right.shown() > 0.0)
             .then(|| sidebar::right(self, window, cx))
             .map(|el| Self::on_sea("sea-right", el, ebbing, cx));
         let mid = stage::mid(self, window, cx);
         dr_ui::anim::keep_going(self.left.room_moving() || self.right.room_moving(), window);
         let room = |w: f32| div().flex_none().h_full().w(px(w));
-        let rooms = (!immersive).then(|| {
-            (
-                room(self.sidebar_room(sidebar::Side::Left)),
-                room(self.sidebar_room(sidebar::Side::Right)),
-            )
-        });
-        let (left_room, right_room) = match rooms {
-            Some((l, r)) => (Some(l), Some(r)),
-            None => (None, None),
-        };
+        let left_room = room(self.sidebar_room(sidebar::Side::Left));
+        let right_room = room(self.sidebar_room(sidebar::Side::Right));
         let row = div()
             .size_full()
             .flex()
             .flex_row()
-            .children(left_room)
+            .child(left_room)
             .child(mid)
-            .children(right_room);
+            .child(right_room);
 
         let dock = (!immersive || self.immersion.top).then(|| dock::dock(self, window, cx));
         let root = div()
@@ -2283,9 +2298,7 @@ impl Render for Workspace {
             .children(right)
             .children(dock)
             .children(self.projects_layer(window, cx))
-            .when(!immersive, |el| {
-                el.child(chrome::sidebar_toggles(self, window, cx))
-            })
+            .children(self.toggles_while_immersing(window, cx))
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
             .when_some(self.search.clone(), |el, panel| el.child(panel))
             .children(self.composer_overlay())

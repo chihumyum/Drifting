@@ -2,12 +2,12 @@
 //! corner and the page's hover card in the sidebar both show this list (the
 //! 0.1 client's `getMenuItems`, behind its ⋯ menu and its hover cards).
 //!
-//! In order: share (and a chapter's 导出成稿); a chapter's writing status;
-//! a chapter's 编辑故事线 (every storyline, ticked while the chapter is on
-//! it; a click puts it on or takes it off, the first one left is its main
-//! storyline, as the 0.1 hover card's choices did); the rows modules add
-//! ([`crate::pages::add_page_menu`]); 历史快照…; last, what deletes (a
-//! chapter's 删除节点, the modules' dangerous rows).
+//! In order: the rows modules add ([`crate::pages::add_page_menu`]; on an
+//! entry's page 「写批注」 first); on an entry's page what its hover card
+//! does ([`crate::v3::card::rows`], 2026-12-06), less 「打开」; 历史快照… on a
+//! material's prose; last, what deletes (an entry's 「放进最近删除」, the
+//! modules' dangerous rows). Share and export went to the avatar menu, a
+//! chapter's writing status to its 「章节信息」, its storylines to 「归属到」.
 
 use std::rc::Rc;
 
@@ -58,6 +58,61 @@ pub fn page_actions(
             });
         }
     }
+    // An entry's page lists what its hover card does (the 0.1 client's ⋯
+    // and hover cards read one list, `getMenuItems`, and so did this menu
+    // until the switch to v3 left an entry's with the modules' rows alone:
+    // 2026-12-06, the author: 「现在entry 编辑器里面的右下三点按钮怎么只有一
+    // 个操作？删除都不行了？」). Each once: not the card's 「打开」 (this is
+    // its page), nor a row the page's own rows above already are (the
+    // rows the card leads with, 「写批注」); a row with nothing to do here
+    // (no other template to change to) is left out.
+    let mut entry_danger = Vec::new();
+    if let Target::Entry { id, .. } = target
+        && host
+            .book
+            .v3()
+            .is_some_and(|v| v.entry(id.as_str()).is_some())
+    {
+        let mut listed: Vec<SharedString> = crate::v3::entry_card_rows(target, host, cx)
+            .lead
+            .into_iter()
+            .flat_map(|s| s.items)
+            .map(|i| i.id)
+            .collect();
+        listed.extend(
+            sections
+                .iter()
+                .flat_map(|s| s.items.iter())
+                .chain(dangerous.iter())
+                .map(|i| i.id.clone()),
+        );
+        let mut items = Vec::new();
+        for card_row in crate::v3::card::rows(target, host, &Default::default(), cx) {
+            if card_row.id.as_ref() == crate::v3::card::OPEN || listed.contains(&card_row.id) {
+                continue;
+            }
+            let Some(run) = card_row.run else {
+                continue;
+            };
+            let item = PageMenuItem {
+                id: card_row.id,
+                icon: card_row.icon,
+                label: card_row.label,
+                checked: card_row.checked,
+                danger: card_row.danger,
+                run,
+            };
+            if item.danger {
+                entry_danger.push(item);
+            } else {
+                items.push(item);
+            }
+        }
+        if !items.is_empty() {
+            sections.push(PageMenuSection { title: None, items });
+        }
+    }
+    dangerous.splice(0..0, entry_danger);
     if matches!(target, Target::Material(_))
         && let Some(doc) = crate::book::doc_of(target)
     {

@@ -20,12 +20,27 @@
 //!   again when the alpha changes, [`super::chrome::set_traffic_lights_hidden`]).
 //! - Comments, the outline rail, entity links and hover cards stay as they
 //!   were.
+//! - **Motion** (2026-12-06, the author: 「沉浸写作模式的动画没了。应该让左右
+//!   下有正常的退场进场动画。」; the 0.1 client's design): the side columns
+//!   and the Bottom Panel slide out on the way in and back on the way out,
+//!   on their own structural motion (420 ms), their open state untouched;
+//!   the floating controls (the buttons by the traffic lights, the moons,
+//!   the paper's corner) fade on the glass bleed (240 ms). 「减少动效」 lands
+//!   them at once.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dr_ui::{Theme, components::IconButton, fonts::Role, sand, style::DrStyled};
+use dr_ui::{
+    Theme,
+    anim::{self, Tween},
+    components::IconButton,
+    fonts::Role,
+    sand,
+    style::DrStyled,
+    tokens::{Easing, motion},
+};
 use gpui::{
     AnyElement, App, Bounds, Context, InteractiveElement as _, IntoElement as _,
     ParentElement as _, Pixels, Styled as _, Task, Window, div, prelude::FluentBuilder as _, px,
@@ -45,9 +60,46 @@ pub const EXIT_REACH: f32 = 48.0;
 /// The exit's corner box (the button, its reach, the words beside it).
 const EXIT_BOX: (f32, f32) = (176.0, 104.0);
 
+/// How much the floating controls show, 1 out of immersive writing and 0 in
+/// it, fading on the glass bleed between.
+pub struct ControlsFade(Tween);
+
+impl Default for ControlsFade {
+    fn default() -> Self {
+        ControlsFade(Tween::still(1.0))
+    }
+}
+
+impl ControlsFade {
+    /// How much they show now, 0–1.
+    pub fn shown(&self) -> f32 {
+        self.0.value(anim::now())
+    }
+
+    fn head_for(&mut self, shown: bool, reduce: bool) {
+        let duration = if reduce {
+            std::time::Duration::ZERO
+        } else {
+            motion::glass::BLEED
+        };
+        self.0.retarget(
+            if shown { 1.0 } else { 0.0 },
+            anim::now(),
+            duration,
+            Easing::EASE_OUT,
+        );
+    }
+
+    fn moving(&self) -> bool {
+        !self.0.settled(anim::now())
+    }
+}
+
 /// Immersive writing's state beyond on and off.
 #[derive(Default)]
 pub struct Immersion {
+    /// The floating controls fading out or back (2026-12-06).
+    pub controls: ControlsFade,
     /// Entered by typing (a press elsewhere leaves).
     pub typed: bool,
     /// The pointer is in the top band.
@@ -74,6 +126,33 @@ impl Workspace {
         self.immerse(on, false, cx);
     }
 
+    /// The buttons by the traffic lights and the moons, as they fade out
+    /// with immersive writing beginning and back with it ending; nothing
+    /// once they are gone.
+    pub(super) fn toggles_while_immersing(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let shown = self.immersion.controls.shown();
+        anim::keep_going(self.immersion.controls.moving(), window);
+        if shown <= 0.0 {
+            return None;
+        }
+        let toggles = super::chrome::sidebar_toggles(self, window, cx).into_any_element();
+        Some(if shown < 1.0 {
+            div()
+                .debug_selector(|| "immersion-toggles-fading".into())
+                .absolute()
+                .inset_0()
+                .opacity(shown)
+                .child(toggles)
+                .into_any_element()
+        } else {
+            toggles
+        })
+    }
+
     /// Whether it was entered by typing.
     pub fn immersed_by_typing(&self) -> bool {
         self.immersive && self.immersion.typed
@@ -84,6 +163,10 @@ impl Workspace {
             return;
         }
         self.immersive = on;
+        let reduce = self.editor_reduce;
+        self.left.put_away(on, reduce);
+        self.right.put_away(on, reduce);
+        self.immersion.controls.head_for(!on, reduce);
         self.immersion.typed = on && typed;
         self.immersion.top = false;
         self.immersion.exit_concealed = on;

@@ -828,12 +828,24 @@
       }
     },
     {
-      "app": "ui.press",
+      "app": "input.move",
       "params": {
-        "label": "Placement actions",
+        "x": 800,
+        "y": 400
+      },
+      "note": "Off the card, so the next hover opens a fresh card."
+    },
+    {
+      "app": "ui.hover",
+      "params": {
+        "label": "${source.title}",
         "role": "Button",
-        "nth": 0
-      }
+        "within": {
+          "label": "Lane ${first.title}",
+          "role": "Group"
+        }
+      },
+      "note": "2026-12-06（作者「底栏node上有必要加三点按钮吗？把选项收到hover的菜单里。」）：卡片上的 ⋯ 去掉了，「移出」在卡片的悬停卡底下。"
     },
     {
       "app": "ui.press",
@@ -855,11 +867,22 @@
       }
     },
     {
-      "app": "ui.press",
+      "app": "input.move",
       "params": {
-        "label": "Placement actions",
+        "x": 800,
+        "y": 400
+      },
+      "note": "Off the card, so the next hover opens a fresh card."
+    },
+    {
+      "app": "ui.hover",
+      "params": {
+        "label": "${source.title}",
         "role": "Button",
-        "nth": 0
+        "within": {
+          "label": "Lane ${second.title}",
+          "role": "Group"
+        }
       }
     },
     {
