@@ -355,6 +355,60 @@ mod tests {
         assert!(text.contains("nowhere/fonts"));
     }
 
+    /// Latin text draws the Latin face's own glyphs and Chinese text the
+    /// Chinese face's. Merging the two left a swap that sends a glyph both
+    /// faces have to the Chinese face's copy, and the build keeps it only
+    /// for Chinese and Japanese runs (`build-fonts.py`,
+    /// `latin_stays_latin`): an English run shaped under it drew Noto's
+    /// Latin, its apostrophe a full em (「Darcy’ s」, 2026-12-06).
+    #[test]
+    fn latin_runs_keep_the_latin_glyphs() {
+        use rustybuzz::{Direction, Face, UnicodeBuffer, script, shape};
+        let dir = match locate() {
+            Ok(dir) => dir,
+            Err(missing) if std::env::var_os("DR_UI_REQUIRE_FONTS").is_some() => {
+                panic!("{missing}")
+            }
+            Err(_) => return eprintln!("fonts not built here; skipped (run {BUILD_COMMAND})"),
+        };
+        let merged = FACES.iter().filter(|face| face.starts_with("Drifting"));
+        for name in merged {
+            let bytes = std::fs::read(dir.join(name)).expect("readable");
+            let face = Face::from_slice(&bytes, 0).expect("a face");
+            let em = face.units_per_em() as f32;
+            let run = |text: &str, run_script| {
+                let mut buffer = UnicodeBuffer::new();
+                buffer.push_str(text);
+                buffer.set_direction(Direction::LeftToRight);
+                buffer.set_script(run_script);
+                let shaped = shape(&face, &[], buffer);
+                text.chars()
+                    .zip(shaped.glyph_infos().iter().zip(shaped.glyph_positions()))
+                    .map(|(c, (info, position))| {
+                        let nominal = face.glyph_index(c).expect("in the cmap").0;
+                        (c, nominal, info.glyph_id, position.x_advance as f32 / em)
+                    })
+                    .collect::<Vec<_>>()
+            };
+            for (c, nominal, drawn, advance) in run("Darcy’s 1811.", script::LATIN) {
+                assert_eq!(
+                    drawn,
+                    u32::from(nominal),
+                    "{name}: {c:?} swapped in a Latin run"
+                );
+                if c == '’' {
+                    assert!(advance < 0.5, "{name}: the apostrophe is {advance} em");
+                }
+            }
+            for (c, _, _, advance) in run("“你好”", script::HAN) {
+                assert!(
+                    advance > 0.9,
+                    "{name}: {c:?} is {advance} em in a Chinese run"
+                );
+            }
+        }
+    }
+
     /// On Windows a role's font names the chain `dr_platform::fonts` lists;
     /// on macOS it names none, so what Core Text picks there is unchanged.
     #[test]
