@@ -237,7 +237,7 @@ gpui_platform::application()
 - **生成脚本**（`next/crates/dr-ui/script/build-fonts.py`，fontTools 4.60.1）做五件事：
   1. 下载并核对哈希，下载过的留在缓存里重用；
   2. 把可变字体在目标字重上切成静态字面（Newsreader 取 16 pt 的光学尺寸，从 2000 缩到 1000 单位）；
-  3. 拉丁和中文合并成一个文件，把中文的基线表（BASE）放回去；
+  3. 拉丁和中文合并成一个文件，把中文的基线表（BASE）放回去；fontTools 合并时会加一条「两边都有的字形改用中文那份」的替换（`locl`），脚本只把它留在中文、日文两种文字下面，英文段落里仍画 Source Sans 3 / Newsreader 自己的字形（`latin_stays_latin`）。2026-12-06 以前没去掉它：所有英文都画成 Noto 的拉丁字母，撇号 ’ 占一个全角（「Darcy’ s」）。测试 `latin_runs_keep_the_latin_glyphs` 守着它；
   4. 改名，并把时间戳固定，所以同样的输入总得到同样的字节；
   5. 和 `provenance.json` 里记的结果对一遍，对不上就报错。改了某个来源时加 `--update` 重新记录。
 - **输出**在 `next/.cache/fonts`，`next/.gitignore` 忽略它。7z 用系统的 `tar`（bsdtar 能读 7z）打开，没有就用 `7z`。本机从零下载、生成过两次，字节完全一致。
