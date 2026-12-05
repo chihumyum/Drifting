@@ -476,10 +476,11 @@ impl Render for KindPart {
 }
 
 /// UP (kernel-v5 §15 item 50, P10): the board is the filled column's alone;
-/// unfilled, a board Tab opens as the list tree (r1204: the column as it
-/// usually is has the list, the compact index and the grid).
+/// unfilled, a board Tab opens as the compact index (2026-12-05, the
+/// author: the column as it usually is has the compact index alone; until
+/// then, r1204, a board Tab opened on the list tree).
 #[gpui::test]
-fn an_unfilled_column_draws_a_board_tab_as_the_list(cx: &mut TestAppContext) {
+fn an_unfilled_column_draws_a_board_tab_as_the_compact_index(cx: &mut TestAppContext) {
     use dr_workspace::Actor;
     use serde_json::json;
     let (_dir, lib, id) = seed();
@@ -523,15 +524,15 @@ fn an_unfilled_column_draws_a_board_tab_as_the_list(cx: &mut TestAppContext) {
     let sidebar = view.read_with(cx, |ws, _| ws.v3_sidebar.clone().unwrap());
     let tab = root.clone();
     sidebar.update(cx, |s, cx| s.select(&tab, cx));
-    wait(&view, cx, "the Tab's list", |_, _| true);
+    wait(&view, cx, "the Tab's index", |_, _| true);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while cx.debug_bounds("kind-part-list").is_none() {
+    while cx.debug_bounds("kind-part-compact").is_none() {
         cx.executor().advance_clock(Duration::from_millis(40));
         pump(cx);
         assert!(
             Instant::now() < deadline,
             "the board Tab drew {:?} unfilled",
-            ["board", "grid", "island"].iter().find(|k| cx
+            ["board", "list", "grid", "island"].iter().find(|k| cx
                 .debug_bounds(Box::leak(format!("kind-part-{k}").into_boxed_str()))
                 .is_some())
         );
