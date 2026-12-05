@@ -76,8 +76,8 @@ use crate::{Services, Settings, ShellInfo, keymap, menus};
 
 pub use bottom::{BottomLayout, BottomResize};
 pub use chrome::{
-    LEADING_INSET, MOON_DIM, MOON_DISABLED_DIM, MoonLook, TITLEBAR_HEIGHT, TRAFFIC_LIGHT_POSITION,
-    moon_look, place_traffic_lights,
+    CaptionLog, LEADING_INSET, MOON_DIM, MOON_DISABLED_DIM, MoonLook, TITLEBAR_HEIGHT,
+    TRAFFIC_LIGHT_POSITION, moon_look, place_traffic_lights,
 };
 pub use dock::{DOCK_NEW, DOCK_ROW, DockDrag};
 pub use editors::PageEditor;
@@ -633,6 +633,8 @@ pub struct Workspace {
     pub v3_create: Option<AnyView>,
     /// A left press on a drag region that has not moved yet (macOS).
     drag_armed: bool,
+    /// What the caption strips took (macOS; tests read it).
+    caption: chrome::CaptionLog,
     /// Last author keystroke timestamp (`WritingTyped`) for fading `Syncing` mark.
     pub(crate) last_typing_ms: Option<u64>,
     pub(crate) typing_settle_task: Option<Task<()>>,
@@ -798,6 +800,7 @@ impl Workspace {
             v3_home: None,
             v3_create: None,
             drag_armed: false,
+            caption: chrome::CaptionLog::default(),
             last_typing_ms: None,
             typing_settle_task: None,
             layout_dirty: false,

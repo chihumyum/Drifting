@@ -456,8 +456,16 @@ fn pill(tab: &Tab, ws: &Workspace, book: &Book, cx: &mut Context<Workspace>) -> 
                     None => mark(format!("{pill_key}-mark-{side:?}").into(), *m, *preview)
                         .into_any_element(),
                 };
+                // Tests and the debug bridge find a pill (a split's half) by
+                // its tab: `dock-pill-<key>` (`-Left` / `-Right` for a half).
+                let selector: SharedString = match side {
+                    None => format!("dock-pill-{pill_key}"),
+                    Some(side) => format!("dock-pill-{pill_key}-{side:?}"),
+                }
+                .into();
                 let mut half = div()
                     .id(ElementId::Name(format!("{pill_key}-half-{side:?}").into()))
+                    .debug_selector(move || selector.to_string())
                     .flex()
                     .flex_row()
                     .items_center()
