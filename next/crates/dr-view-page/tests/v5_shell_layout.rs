@@ -7,7 +7,8 @@
 //! and stay put; the split toggle by the moons switches the halves, and a
 //! half's selected Tab closes nothing; the wheel over the pill row leaves
 //! the page where it is; a side fill leaves the bottom panel where and as it
-//! was, under it.
+//! was, under it; the wheel over the desk beside the paper's column scrolls
+//! the page (2026-12-05).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -183,13 +184,26 @@ fn long_chapter(
     view: &Entity<Workspace>,
     cx: &mut VisualTestContext,
 ) -> (Target, &'static str) {
+    long_entry(lib, view, cx, "tpl-chapter", 0)
+}
+
+/// The `nth` entry of `template` given a body (its `mod-prose`) long enough
+/// to scroll: its page, and its body's debug selector.
+fn long_entry(
+    lib: &Library,
+    view: &Entity<Workspace>,
+    cx: &mut VisualTestContext,
+    template: &str,
+    nth: usize,
+) -> (Target, &'static str) {
     let (book, entry) = view.read_with(cx, |ws, _| {
         let v3 = ws.book.v3().unwrap();
         let entry = v3
             .entries
             .iter()
-            .find(|e| e.template.as_deref() == Some("tpl-chapter"))
-            .expect("a chapter")
+            .filter(|e| e.template.as_deref() == Some(template))
+            .nth(nth)
+            .unwrap_or_else(|| panic!("{template} #{nth}"))
             .id
             .clone();
         (ws.book_id.clone(), entry)
@@ -673,6 +687,246 @@ fn the_wheel_over_the_pill_row_leaves_the_page_where_it_is(cx: &mut TestAppConte
         bounds(cx, body).top(),
         before.top(),
         "the wheel over the paper"
+    );
+}
+
+/// A vertical wheel of `dy` px at `at`, the pointer brought there first.
+fn wheel_at(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    draw(cx);
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    draw(cx);
+}
+
+/// The paper's column for the page `target` shows (the stage's `paper-<key>`):
+/// on an entry's page the sheet and its shadow's room at each side.
+fn column(cx: &mut VisualTestContext, target: &Target) -> Bounds<Pixels> {
+    bounds(cx, leak(format!("paper-{}", target.key())))
+}
+
+/// The author, 2026-12-05: 「编辑器上下滚动触发的区域变成了中部一定宽度内。
+/// 应该整个编辑器都能触发滚动。」 The wheel over the desk beside a chapter's
+/// column scrolls the chapter, on either side, as over the column itself;
+/// the page, held at the module it was opened at, lets go there too.
+/// Before, the desk beside the column took no wheel and the page stayed
+/// where it was.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_a_chapter_scrolls_it(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    let paper = column(cx, &target);
+    let before = bounds(cx, body);
+    // Right of the column, clear of the corner (at the foot) and the band
+    // under the pills (at the top).
+    let desk = point(paper.right() + px(80.0), px(400.0));
+    assert!(
+        paper.left() > px(200.0) && desk.x < px(1440.0 - 80.0),
+        "desk on both sides of the column: {paper:?}"
+    );
+    wheel_at(cx, desk, -240.0);
+    let after = bounds(cx, body);
+    assert!(
+        after.top() < before.top() - px(200.0),
+        "the wheel over the desk right of the column: {before:?} → {after:?}"
+    );
+    // And back, from the desk left of the column.
+    wheel_at(cx, point(paper.left() - px(16.0), px(400.0)), 120.0);
+    let back = bounds(cx, body);
+    assert!(
+        back.top() > after.top() + px(100.0),
+        "the wheel over the desk left of the column"
+    );
+    // The outline rail by the window's left edge holds the page's few rows
+    // and does not scroll itself: the wheel over it scrolls the page.
+    let rail = bounds(cx, leak(format!("outline-rail-{}", target.key())));
+    wheel_at(cx, point(rail.center().x, px(400.0)), -240.0);
+    assert!(
+        bounds(cx, body).top() < back.top() - px(200.0),
+        "the wheel over a rail that fits: {rail:?}"
+    );
+}
+
+/// The same on an entry's page (「纸片一摞」, r1204 E): the head and the
+/// slips on the desk and the prose sheet are one page, and the wheel over
+/// the desk beside them scrolls all of it together.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_an_entry_page_scrolls_its_slips_and_sheet(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_entry(&lib, &view, cx, "tpl-character", 0);
+    // The entry itself, not one of its modules: nothing holds the page.
+    let page = Target::from_key(target.key().split('/').next().unwrap()).unwrap();
+    view.update(cx, |ws, cx| ws.open(page.clone(), Open::KEEP, cx));
+    settle(&view, cx, &page, body);
+    let head = bounds(cx, "v3-entry-head");
+    let fields = bounds(cx, "v3-section-mod-fields");
+    let sheet = bounds(cx, body);
+    let desk = point(column(cx, &page).right() + px(80.0), px(400.0));
+    assert!(desk.x < px(1440.0 - 80.0), "desk right of the column");
+    wheel_at(cx, desk, -240.0);
+    let moved = bounds(cx, body).top() - sheet.top();
+    assert!(
+        moved < px(-200.0),
+        "the wheel over the desk beside the entry's page: {moved:?}"
+    );
+    assert_eq!(
+        bounds(cx, "v3-entry-head").top() - head.top(),
+        moved,
+        "the head went with the sheet"
+    );
+    assert_eq!(
+        bounds(cx, "v3-section-mod-fields").top() - fields.top(),
+        moved,
+        "the slip went with the sheet"
+    );
+}
+
+/// Split, each half's desk is its own page's: the wheel beside one half's
+/// column scrolls that half and leaves the other where it is.
+#[gpui::test]
+fn the_wheel_over_a_split_halfs_desk_scrolls_that_half(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    // Wide enough that each half has desk beside its column.
+    cx.simulate_resize(size(px(2400.0), px(900.0)));
+    let (first, first_body) = long_entry(&lib, &view, cx, "tpl-chapter", 0);
+    let (second, second_body) = long_entry(&lib, &view, cx, "tpl-chapter", 1);
+    view.update(cx, |ws, cx| {
+        ws.open(first.clone(), Open::KEEP, cx);
+        ws.open(second.clone(), Open::KEEP, cx);
+        ws.nav.activate(0);
+        assert!(ws.nav.split_with(1, dr_shell::nav::Side::Right));
+        cx.notify();
+    });
+    settle(&view, cx, &first, first_body);
+    settle(&view, cx, &second, second_body);
+    let left = bounds(cx, first_body);
+    let right = bounds(cx, second_body);
+    assert!(
+        left.right() < right.left(),
+        "side by side: {left:?} {right:?}"
+    );
+    let seam = bounds(cx, dr_shell::workspace::SPLIT_SEAM);
+
+    // Beside the right half's column, by the window's edge.
+    let desk = point(column(cx, &second).right() + px(60.0), px(400.0));
+    assert!(desk.x < px(2400.0 - 60.0), "desk right of the right column");
+    wheel_at(cx, desk, -240.0);
+    let right_after = bounds(cx, second_body);
+    assert!(
+        right_after.top() < right.top() - px(200.0),
+        "the right half scrolled: {right:?} → {right_after:?}"
+    );
+    assert_eq!(bounds(cx, first_body), left, "the left half stays");
+
+    // Beside the left half's column, by the seam.
+    let desk = point(column(cx, &first).right() + px(60.0), px(400.0));
+    assert!(desk.x < seam.left() - px(20.0), "desk left of the seam");
+    wheel_at(cx, desk, -240.0);
+    assert!(
+        bounds(cx, first_body).top() < left.top() - px(200.0),
+        "the left half scrolled"
+    );
+    assert_eq!(bounds(cx, second_body), right_after, "the right half stays");
+}
+
+/// A side fill lies over the paper (2026-12-03): the wheel over the fill is
+/// the fill's, and the wheel over the desk its dragged-back edge shows
+/// beside the paper scrolls the page as it lies there.
+#[gpui::test]
+fn the_wheel_over_the_desk_a_fill_shows_scrolls_the_page(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(2200.0), px(900.0)));
+    // The right column open too: a left fill's edge drags then.
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 300.0;
+        ws.right.width = 300.0;
+    });
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    view.update_in(cx, |ws, window, cx| {
+        assert!(ws.enter_fill(FillPlace::Left, window, cx));
+    });
+    draw(cx);
+    let paper = column(cx, &target);
+    let text = bounds(cx, body);
+    let over = bounds(cx, "column-left");
+    // Over the fill: the fill's, the page under it stays.
+    wheel_at(cx, point(over.center().x, px(400.0)), -240.0);
+    assert_eq!(bounds(cx, body), text, "the wheel over the fill");
+
+    drag(cx, "fill-resize-left", -1.0, -1200.0);
+    let shown = bounds(cx, "column-left");
+    assert!(
+        shown.right() + px(40.0) < paper.left(),
+        "the edge shows desk beside the paper: {shown:?} {paper:?}"
+    );
+    wheel_at(
+        cx,
+        point((shown.right() + paper.left()) / 2.0, px(400.0)),
+        -240.0,
+    );
+    assert!(
+        bounds(cx, body).top() < text.top() - px(200.0),
+        "the wheel over the desk the fill shows"
+    );
+}
+
+/// The whole book (整书视图) is an editor too: the wheel over the desk
+/// beside its sheet scrolls it.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_the_whole_book_scrolls_it(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let _ = long_chapter(&lib, &view, cx);
+    let manuscript = view.read_with(cx, |ws, _| {
+        let v3 = ws.book.v3().unwrap();
+        let chapter = v3
+            .entries
+            .iter()
+            .find(|e| e.template.as_deref() == Some("tpl-chapter"))
+            .unwrap();
+        chapter
+            .parent
+            .clone()
+            .expect("the chapter lives under a level")
+    });
+    let book = Target::Book(manuscript.parse().unwrap());
+    view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
+    let editor = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, cx| {
+            ws.book_editor_of(&book)
+                .map(|e| e.read(cx).editor().read(cx).scroll_y().0)
+        })
+    };
+    wait_for(&view, cx, "the whole book", |ws| {
+        ws.book_editor_of(&book).is_some()
+    });
+    for _ in 0..8 {
+        draw(cx);
+    }
+    let sheet = column(cx, &book);
+    let before = editor(cx).expect("the book's editor");
+    let desk = point(sheet.right() + px(80.0), px(400.0));
+    assert!(
+        desk.x < px(1440.0 - 80.0),
+        "desk right of the sheet: {sheet:?}"
+    );
+    wheel_at(cx, desk, -240.0);
+    let after = editor(cx).unwrap();
+    assert!(
+        after > before + 200.0,
+        "the wheel over the desk beside the whole book: {before} → {after}"
     );
 }
 
