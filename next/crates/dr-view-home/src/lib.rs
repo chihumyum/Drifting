@@ -119,6 +119,10 @@ pub fn init(cx: &mut App) {
         focus_project_title(book_id, cx);
     });
     dr_shell::pages::set_v3_home(cx, |ws, window, cx| {
-        cx.new(|cx| v3::Home::new(ws, window, cx)).into()
+        let home = cx.new(|cx| v3::Home::new(ws, window, cx));
+        // The wheel over the desk beside Home scrolls it too (r1205 F2).
+        let scroll = home.read(cx).scroll.clone();
+        dr_shell::pages::scroll_with_desk(&home, scroll, cx);
+        home.into()
     });
 }

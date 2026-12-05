@@ -4,7 +4,8 @@
 //! covers the paper; blocks added, moved and taken away with the entry's
 //! values kept; the preview's four rows; a press on the preview picking a
 //! node and only the vocabulary's steps offered for it; ⌘Z and ⇧⌘Z; a
-//! change made elsewhere shown at once, and a write over it refused. The
+//! change made elsewhere shown at once, and a write over it refused; the
+//! wheel over the desk beside its paper scrolls it (r1205 F2). The
 //! modules are dr-testkit's samples (`fixtures/modules/`).
 
 use std::time::{Duration, Instant};
@@ -840,5 +841,60 @@ fn closing_the_pill_and_leaving_the_book_drop_the_workbench_entity(cx: &mut Test
     assert!(
         weak.upgrade().is_none(),
         "closing the pill must release the Bench entity"
+    );
+}
+
+/// r1205 F2 (the author on r1205 F's questions, 「都按推荐」; 2026-12-05:
+/// 「应该整个编辑器都能触发滚动。」): the workbench's paper, taller than the
+/// window, scrolls from the desk beside it as from the paper itself; a
+/// sideways swipe there does what it does over the paper. Before, the desk
+/// beside it took no wheel.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_the_workbench_scrolls_it(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = workspace(cx, &e);
+    let _bench = open_bench(&view, &e, cx);
+    cx.simulate_resize(size(px(2400.0), px(240.0)));
+    until(cx, "the workbench's paper", |cx| {
+        shown(cx, "module-bench-preview")
+    });
+    let page = bounds(cx, "module-bench").unwrap();
+    let column = bounds(cx, &format!("paper-{}", module_target(&e).key())).unwrap();
+    let preview = bounds(cx, "module-bench-preview").unwrap();
+    // With the 90 the paper keeps under its last row, room for 150.
+    assert!(
+        preview.bottom() > page.bottom() + px(60.0),
+        "the workbench is taller than the window: {preview:?} in {page:?}"
+    );
+    let right = bounds(cx, "right-page-tab-row").expect("the workbench's right column");
+    let desk = gpui::point(column.right() + px(60.0), px(160.0));
+    assert!(
+        desk.x < right.left() - px(20.0),
+        "desk right of the paper: {column:?}, the column at {right:?}"
+    );
+    let wheel = |cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>, dx: f32, dy: f32| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        draw(cx);
+        cx.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Pixels(gpui::point(px(dx), px(dy))),
+            modifiers: Modifiers::none(),
+            touch_phase: gpui::TouchPhase::Moved,
+            source: gpui::ScrollSource::Pointer,
+        });
+        draw(cx);
+    };
+    wheel(cx, desk, 0.0, -100.0);
+    let down = bounds(cx, "module-bench-preview").unwrap();
+    assert_eq!(
+        down.top() - preview.top(),
+        px(-100.0),
+        "the wheel over the desk beside the workbench"
+    );
+    wheel(cx, desk, -50.0, 0.0);
+    assert_eq!(
+        bounds(cx, "module-bench-preview").unwrap().top() - down.top(),
+        px(-50.0),
+        "a sideways swipe over the desk, as over the paper"
     );
 }

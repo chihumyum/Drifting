@@ -20,10 +20,10 @@ use dr_ui::{
     transitions::PageTurn,
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
-    StatefulInteractiveElement as _, Styled, Window, div, prelude::FluentBuilder as _, px,
-    relative,
+    AnyElement, AnyView, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity, EntityId,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Pixels, Point, ScrollDelta,
+    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled, Window, div, point,
+    prelude::FluentBuilder as _, px, relative,
 };
 
 use super::chrome::{self, TITLEBAR_HEIGHT};
@@ -638,7 +638,8 @@ fn paper(
     // scrolls the page as over the column; only what lies over the desk and
     // keeps the wheel (a fill, the pills, a rail that scrolls, a card) stops
     // it on its way here. Taken here, it goes no further: the page being
-    // turned away from, underneath, stays where it is.
+    // turned away from, underneath, stays where it is. A sideways swipe and
+    // a mouse wheel's notches go as they go over the page (r1205 F2).
     let wheel_ws = ws.clone();
     let wheel_target = target.cloned();
     div()
@@ -648,10 +649,8 @@ fn paper(
         .justify_center()
         .on_scroll(move |event, window, cx| {
             cx.stop_propagation();
-            if let Some(target) = &wheel_target {
-                let dy = event.delta.pixel_delta(window.line_height()).y;
-                wheel_page(&wheel_ws, target, dy, cx);
-            }
+            let line = window.line_height();
+            wheel_page(&wheel_ws, wheel_target.as_ref(), event.delta, line, cx);
         })
         .child(glass::surface(Ground::flat(ground), column))
         .into_any_element()
@@ -663,35 +662,94 @@ enum PageWheel {
     Entry(Entity<EntryPage>),
     /// An editor that scrolls itself (the whole book, a document's page).
     Prose(Entity<ProseEditor>),
+    /// A page a module draws whole that handed the shell its scroll
+    /// ([`crate::pages::scroll_with_desk`]): Project Home, a template's
+    /// editor, the module workbench. The view, and its handle.
+    Module(EntityId, ScrollHandle),
 }
 
-/// Scrolls the page `target` shows by a wheel of `dy` (GPUI's sign: up the
-/// page when positive) over the desk beside its column, as the same wheel
-/// over the column would. The vertical part only; a page a module draws
-/// whole (Project Home, a template, a material's viewer) keeps its own
-/// wheel and is left alone.
-fn wheel_page(ws: &Entity<Workspace>, target: &Target, dy: gpui::Pixels, cx: &mut App) {
-    if dy == px(0.0) {
-        return;
-    }
+/// A notch of a mouse wheel over GPUI's `list()` (the editors that scroll
+/// themselves): it takes one as 20 px, not as the window's line height.
+const LIST_NOTCH: f32 = 20.0;
+
+/// How far GPUI's own wheel moves a `div` that scrolls up and down only
+/// (`Div::paint_scroll_listener`): by the vertical part, or, when there is
+/// none, by the sideways one (a sideways swipe scrolls it too).
+fn div_scroll(delta: Point<Pixels>) -> Pixels {
+    if delta.y != px(0.0) { delta.y } else { delta.x }
+}
+
+/// Scrolls the page `target` shows (Project Home for `None`) by a wheel of
+/// `delta` over the desk beside its column, as the same wheel over its
+/// column would: each page by its own container's measure (GPUI's sign: up
+/// the page when positive). A page a module draws whole that did not hand
+/// the shell its scroll (a material's viewer, which keeps its own wheel) is
+/// left alone, and so is a page not open yet.
+fn wheel_page(
+    ws: &Entity<Workspace>,
+    target: Option<&Target>,
+    delta: ScrollDelta,
+    line_height: Pixels,
+    cx: &mut App,
+) {
     let wheel = {
         let ws = ws.read(cx);
-        let Some(page) = ws.page_of(target) else {
+        let module = |view: &AnyView| {
+            let id = view.entity_id();
+            crate::pages::desk_scroll(id, cx).map(|scroll| PageWheel::Module(id, scroll))
+        };
+        let wheel = match target {
+            None => ws.book.v3().and(ws.v3_home.as_ref()).and_then(module),
+            Some(target) => {
+                ws.page_of(target)
+                    .and_then(|page| match (&page.v3, &page.view, &page.module) {
+                        (Some(entry), _, _) => Some(PageWheel::Entry(entry.clone())),
+                        (None, Some(PageView::Doc(e)), _) => {
+                            Some(PageWheel::Prose(e.read(cx).editor().clone()))
+                        }
+                        (None, Some(PageView::Book(e)), _) => {
+                            Some(PageWheel::Prose(e.read(cx).editor().clone()))
+                        }
+                        (None, None, Some(page)) => module(&page.view),
+                        (None, None, None) => None,
+                    })
+            }
+        };
+        let Some(wheel) = wheel else {
             return;
         };
-        match (&page.v3, &page.view) {
-            (Some(entry), _) => PageWheel::Entry(entry.clone()),
-            (None, Some(PageView::Doc(e))) => PageWheel::Prose(e.read(cx).editor().clone()),
-            (None, Some(PageView::Book(e))) => PageWheel::Prose(e.read(cx).editor().clone()),
-            (None, None) => return,
-        }
+        wheel
     };
     match wheel {
-        PageWheel::Entry(page) => page.update(cx, |page, cx| page.wheel(dy, cx)),
+        PageWheel::Entry(page) => {
+            let dy = div_scroll(delta.pixel_delta(line_height));
+            if dy != px(0.0) {
+                page.update(cx, |page, cx| page.wheel(dy, cx));
+            }
+        }
         // As its own drag past an edge does (down the text when positive).
+        // A flow editor is scrolled by its page's `div`, any other by its
+        // own `list()`, which takes the vertical part alone.
         PageWheel::Prose(editor) => editor.update(cx, |editor, cx| {
-            editor.scroll_by_estimate(-f64::from(f32::from(dy)), cx);
+            let dy = if editor.is_flow() {
+                div_scroll(delta.pixel_delta(line_height))
+            } else {
+                delta.pixel_delta(px(LIST_NOTCH)).y
+            };
+            if dy != px(0.0) {
+                editor.scroll_by_estimate(-f64::from(f32::from(dy)), cx);
+            }
         }),
+        PageWheel::Module(view, scroll) => {
+            let dy = div_scroll(delta.pixel_delta(line_height));
+            if dy != px(0.0) {
+                // Kept within the page by its next layout, as GPUI's own
+                // wheel is.
+                let offset = scroll.offset();
+                scroll.set_offset(point(offset.x, offset.y + dy));
+                cx.notify(view);
+            }
+        }
     }
 }
 
