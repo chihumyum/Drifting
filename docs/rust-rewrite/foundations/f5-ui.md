@@ -210,19 +210,25 @@ gpui_platform::application()
 
 ## 字体
 
-旧客户端界面用的字体都是 SIL OFL 1.1，可以再分发：
+用到的字体都是 SIL OFL 1.1，可以再分发：
 
-| 角色 | 旧客户端（CSS 字体栈） | 新版的 | 字重 | 每个文件 |
-| --- | --- | --- | --- | --- |
-| 界面、实体 | Source Sans 3 + Noto Sans SC | **Drifting Sans** | 400 / 500 / 600 | 约 10 MB |
-| 结构、正文默认 | Newsreader + Noto Serif SC | **Drifting Serif** | 400 / 700 | 约 14 MB |
-| 索引 | Sarasa Mono SC | Sarasa Mono SC（原样） | 400 | 13.4 MB |
+| 角色 | 旧客户端（CSS 字体栈） | 新版的 | 西文 + 中文 | 字重 | 每个文件 |
+| --- | --- | --- | --- | --- | --- |
+| 界面、实体 | Source Sans 3 + Noto Sans SC | **Drifting Sans** | Inter + Noto Sans SC | 400 / 500 / 600 | 约 10 MB |
+| 结构、正文默认 | Newsreader + Noto Serif SC | **Drifting Serif** | Newsreader + Noto Serif SC | 400 / 700 | 约 14 MB |
+| 索引 | Sarasa Mono SC | Sarasa Mono SC（原样） | — | 400 | 13.4 MB |
+
+**2026-12-06 作者定：界面字的西文换掉 Source Sans 3。** 作者在群岛详情卡上看到几行意外落到系统字体（SF Pro）的小字，觉得比旁边的 Drifting Sans 好看，要推广；又说「SF Pro不能用。找个Windows也有的字体替换掉。」SF Pro 不能随 App 分发，所以监管会话定 Drifting Sans 的西文换成 **Inter**：OFL 1.1、观感最接近 SF、打进 App 里 Mac 和 Windows 一模一样。取 14 pt 的光学尺寸（Inter 的正文那一端，界面字多在 12–15 px，SF 在这个字号也是 Text 那一档）。中文仍是 Noto Sans SC；Drifting Serif 和等宽字都没动。同样的字号下 Inter 比 Source Sans 3 宽：英文词约宽 12–15%，数字约宽 19%，小写字母也高一些（x 高 0.546 em，Source Sans 3 是 0.478）。
 
 为什么要「合成」字体，而不是照 CSS 那样一个字体栈：
 
-- **GPUI 在 macOS 上不能回退到它从内存里载入的字体。** 它的回退列表交给 CoreText，而 CoreText 只认系统里注册过的字体，所以「Source Sans 3，缺字找 Noto Sans SC」这条路在自带字体之间走不通，缺的中文会掉到系统字体上——正是 Zed 已知的那个问题（斜体乱码、非 400 字重回退失败）。
+- **GPUI 在 macOS 上不能回退到它从内存里载入的字体。** 它的回退列表交给 CoreText，而 CoreText 只认系统里注册过的字体，所以「Inter，缺字找 Noto Sans SC」这条路在自带字体之间走不通，缺的中文会掉到系统字体上——正是 Zed 已知的那个问题（斜体乱码、非 400 字重回退失败）。
 - **GPUI 只在几个静态字面之间挑字重**，可变字体永远画默认那一档。
-- 所以每个字族是几个静态字面，每个字面里同时有拉丁和中文字形：拉丁取原来的 Source Sans 3 / Newsreader，其余全部取 Noto，界面上任何一个字都不靠回退。
+- 所以每个字族是几个静态字面，每个字面里同时有拉丁和中文字形：拉丁取 Inter / Newsreader，其余全部取 Noto，界面上任何一个字都不靠回退。
+
+**没指定字体的字也是 Drifting Sans。** GPUI 给没说字族的字用它的默认值 `.SystemUIFont`，就是系统的界面字体（macOS 上 SF Pro，Windows 上 Segoe UI）；以前窗口的根上没设字体，于是群岛详情卡的说明、「Relations」「Often together」那几行、图例、关系线上的名字这些没写字体角色的字，都画成了 SF Pro（2026-12-06 查清）。现在 GPUI 单独画的每个根都设界面字体（`DrStyled::ui_root()`）：窗口的根（工作区、书架、库打不开的那一页，「关于」窗口本来就设了），以及拖动时手里的那张预览（它不在窗口的树里，自己是一个根）。浮层（`deferred`、`anchored`）排版时还在树里，跟着根走，不用另设。提示（`Tooltip`）自己设了字体。测试 `dr-shell/tests/fonts.rs` 换了一个会记账的文字系统，打开工作区的左栏（不铺满、铺满各一次）、账号菜单和设置，断言没有一个字是用系统字体排的，没写字体的一段字、一张浮动卡和悬停卡底部的一行操作都是 Drifting Sans（去掉根上的字体或把操作行改回等宽字，它都会失败）。
+
+**悬停卡底部的操作行用界面字**（2026-12-06）：旧客户端的 `.hover-card__row` 用等宽字，新版照搬了；作者截图里看板卡片的悬停卡（Write comment / Open / New / Edit template …）因此是等宽字，和其他菜单不一样。现在 `CardAction` 和下拉菜单的行一样用 Drifting Sans，字号行高不变。
 
 **三个字族都没有斜体字面**（2026-11-24 查清，测试 `fonts::tests::no_bundled_face_is_italic` 守着）。所以界面上要斜体的地方（标签页预览的名字、时间线泳道名、头像里的字、设置「关于」最下面那句），两个平台本来画得不一样：macOS 上 GPUI 只在字族自己的几个字面里挑，斜体请求挑到的就是正体那个字面，拉丁字母和中文都是正的（每个字族每档字重都量过：同一个字面、同样的字形和像素）；Windows 上 DirectWrite 找不到斜体字面，就把正体字面整个压斜（oblique 模拟），中文也跟着斜。作者 2026-11-23 定 Windows 跟 Mac 一样，所以界面上要斜体一律用 `DrStyled::italic_face()`：macOS 上就是原来的 `italic()`，一个字都不变；Windows 上（`fonts::SYNTHESIZES_ITALIC`）不要斜体。不给 GPUI 打补丁。正文里作者自己加的斜体（`gpui-prose`）没动，见 [F4](f4-editor.md) 的 G5。
 
@@ -231,16 +237,26 @@ gpui_platform::application()
 72 MB 的字体一旦进了公开仓库的历史就删不掉，所以仓库里只有「配方」：
 
 - **钉住的来源**（`next/crates/dr-ui/assets/fonts/provenance.json`，入库）：每个上游文件的地址、SHA-256 和版本。
-  - Source Sans 3 3.052、Newsreader 1.003、Noto Sans SC 2.004、Noto Serif SC 2.003：google/fonts 仓库某一个提交（`86aced91`）里的完整可变字体。Noto Serif SC 和旧客户端是同一个版本。
+  - Inter 4.001、Newsreader 1.003、Noto Sans SC 2.004、Noto Serif SC 2.003：google/fonts 仓库某一个提交（`86aced91`）里的完整可变字体（Inter 是 `ofl/inter/Inter[opsz,wght].ttf`）。Noto Serif SC 和旧客户端是同一个版本。2026-12-06 以前界面字的西文是同一个提交里的 Source Sans 3 3.052。
   - Sarasa Mono SC 1.0.43：上游发布页的 `SarasaMonoSC-TTF-Unhinted-1.0.43.7z`，取其中的 Regular，原样使用。它的哈希和旧客户端记下的一致。
   - 还记了每个生成出来的字体文件的 SHA-256。
 - **生成脚本**（`next/crates/dr-ui/script/build-fonts.py`，fontTools 4.60.1）做五件事：
   1. 下载并核对哈希，下载过的留在缓存里重用；
-  2. 把可变字体在目标字重上切成静态字面（Newsreader 取 16 pt 的光学尺寸，从 2000 缩到 1000 单位）；
-  3. 拉丁和中文合并成一个文件，把中文的基线表（BASE）放回去；fontTools 合并时会加一条「两边都有的字形改用中文那份」的替换（`locl`），脚本只把它留在中文、日文两种文字下面，英文段落里仍画 Source Sans 3 / Newsreader 自己的字形（`latin_stays_latin`）。2026-12-06 以前没去掉它：所有英文都画成 Noto 的拉丁字母，撇号 ’ 占一个全角（「Darcy’ s」）。测试 `latin_runs_keep_the_latin_glyphs` 守着它；
+  2. 把可变字体在目标字重上切成静态字面（Newsreader 取 16 pt 的光学尺寸，从 2000 缩到 1000 单位；Inter 取 14 pt，从 2048 缩到 1000 单位）；
+  3. 拉丁和中文合并成一个文件，把中文的基线表（BASE）放回去；fontTools 合并时会加一条「两边都有的字形改用中文那份」的替换（`locl`），脚本只把它留在中文、日文两种文字下面，英文段落里仍画 Inter / Newsreader 自己的字形（`latin_stays_latin`）。2026-12-06 以前没去掉它：所有英文都画成 Noto 的拉丁字母，撇号 ’ 占一个全角（「Darcy’ s」）。测试 `latin_runs_keep_the_latin_glyphs` 守着它；Drifting Sans 的行盒（`provenance.json` 里的 `line_box`）固定成换字体以前的那个，见下面「行高和基线」；
   4. 改名，并把时间戳固定，所以同样的输入总得到同样的字节；
   5. 和 `provenance.json` 里记的结果对一遍，对不上就报错。改了某个来源时加 `--update` 重新记录。
 - **输出**在 `next/.cache/fonts`，`next/.gitignore` 忽略它。7z 用系统的 `tar`（bsdtar 能读 7z）打开，没有就用 `7z`。本机从零下载、生成过两次，字节完全一致。
+- **哈希只在 CI 那样的环境里记**：Python 3.12 加 `pip install fonttools==4.60.1`，别的什么都不装。装了 uharfbuzz 的环境里 fontTools 会换一种办法打包 GPOS 表（溢出时用 HarfBuzz 的重排，而不是把每个查找表都升成扩展表），字体一样、字节不一样，CI 就对不上。2026-12-06 这样查出来过：字体修复那次的哈希是在别的环境里记的；同一个脚本在干净的 3.12 环境里生成 11-07 的旧配置，得到的正是 CI 当时记下的哈希。
+
+### 行高和基线
+
+GPUI 排一行字时，把字体的「上伸 + 下伸」那个框放在行高的正中（`padding_top = (行高 − 上伸 − 下伸) / 2`），所以字体自己的上伸、下伸决定字在行里的上下位置。macOS（Core Text）读 `hhea`，Windows（DirectWrite）在设了 USE_TYPO_METRICS 时读 `OS/2` 的 typo 值。fontTools 合并两个字体时取较大的上伸、较深的下伸。
+
+- 换字体以前：Source Sans 3 + Noto Sans SC 合出来是 `hhea` 1160 / −400 / 0，typo 1024 / −400 / 0。
+- Inter + Noto Sans SC 照样合是 `hhea` 1160 / −288，typo 969 / −241。行高不变（行高都是界面自己定的像素数），但基线会往下挪：macOS 上约 0.056 em，Windows 上约 0.052 em（13 px 的字约低 0.7 px）。
+- 所以 2026-12-06 把 Drifting Sans 的 `hhea` 和 typo 值固定成换字体以前的数（`provenance.json` 的 `line_box`，`build-fonts.py` 的 `keep_line_box`），中英混排时每一行的行高、基线都和以前一样；Windows 裁剪用的 usWin 值仍取合并的结果（1160 / 322），盖得住两边的字形。测试 `fonts::tests::the_sans_line_box_stayed_put` 守着。
+- 带来的好处：Inter 的大写字母高 0.727 em（Source Sans 3 是 0.660），在这个行盒里大写字母的中心正好落在行的正中附近（偏下约 0.016 em，以前偏下 0.05 em）；中文的位置和以前一样。
 
 ### 程序怎么找到字体
 
@@ -257,7 +273,9 @@ gpui_platform::application()
 
 ### 许可
 
-合成出来的是 OFL 所说的「修改版」，所以换了名字（不用 Source 这个保留字体名），保留全部上游版权声明，仍按 OFL 1.1 发布（`assets/fonts/OFL-1.1.txt`，和字体一起拷进包里），不并入客户端的 AGPL。旧客户端界面用到的字体都有再分发权，没有因为许可放不进来的。
+合成出来的是 OFL 所说的「修改版」，所以换了名字（不用 Source 这个保留字体名：Noto Sans SC 的许可声明里保留了它），保留全部上游版权声明，仍按 OFL 1.1 发布（`assets/fonts/OFL-1.1.txt`，和字体一起拷进包里），不并入客户端的 AGPL。旧客户端界面用到的字体都有再分发权，没有因为许可放不进来的。
+
+Inter 的 OFL 没有保留字体名（google/fonts `86aced91` 的 `ofl/inter/OFL.txt` 只有一行版权声明），它的名字表里有一句商标声明（「Inter UI and Inter is a trademark of rsms.」）。合成的字体本来就改叫 Drifting Sans，不用 Inter 这个名字；版权声明（字体名字表第 0 项）和商标声明（第 7 项）原样留着。`OFL-1.1.txt` 开头 2026-12-06 改成实际用到的五个上游字体各自的版权声明；以前那一行是 Inter Tight 的，抄错了。
 
 旧客户端正文默认用系统宋体（`ui-serif`、Songti SC），系统字体不能打包；新版正文默认用 Drifting Serif。作者以后在设置里选系统字体时，按名字显式指定那一款，同样不靠回退。
 
