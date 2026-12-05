@@ -728,6 +728,46 @@ fn the_outline_trims_headings_and_leaves_out_empty_ones() {
     );
 }
 
+/// r1205 B2: a board card's prose is the document's opening, read from the
+/// index and no further than it needs.
+#[test]
+fn the_opening_stops_at_its_paragraphs_or_its_characters() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    index(
+        &lib,
+        "node:o",
+        "book-o",
+        &[
+            block("h", 1, " 第一章 "),
+            block("e", 0, ""),
+            block("w", 0, "\u{3000}\u{A0}"),
+            block("a", 0, "安娜说：我们走吧。"),
+            block("b", 0, "窗外下着雨。"),
+            block("c", 2, "尾声"),
+        ],
+        &[],
+    );
+    // Empty and blank paragraphs are left out; headings keep their level.
+    assert_eq!(
+        lib.opening("node:o", 10, 1000).unwrap(),
+        [
+            (1, "第一章".to_owned()),
+            (0, "安娜说：我们走吧。".to_owned()),
+            (0, "窗外下着雨。".to_owned()),
+            (2, "尾声".to_owned()),
+        ]
+    );
+    // At most this many paragraphs.
+    assert_eq!(lib.opening("node:o", 2, 1000).unwrap().len(), 2);
+    // At most this many characters, the last paragraph cut.
+    assert_eq!(
+        lib.opening("node:o", 10, 7).unwrap(),
+        [(1, "第一章".to_owned()), (0, "安娜说：".to_owned())]
+    );
+    assert!(lib.opening("node:none", 10, 1000).unwrap().is_empty());
+}
+
 #[test]
 fn js_whitespace_matches_prose_metrics() {
     for c in (0..=0x10FFFFu32).filter_map(char::from_u32) {
