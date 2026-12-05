@@ -167,6 +167,7 @@ cargo run --release -p dr-view-home --features capture --example shelf-home-capt
 - **相对时间用通知中心的写法**（刚刚、3 分钟前、2 小时前、5 天前），旧版书架用的是 `Intl.RelativeTimeFormat`，会写「3 个月前」。
 - **画风只记到关掉程序。** 旧版存在本机的 `localStorage`（`shelf:cover-style`）。新版该放在设置文件的本机那一段（`device`），可那是外壳的文件、只收注册表里有的键；这一轮先放在内存里，所有书架一起跟着变，外壳给出地方以后接上（见「待协调」）。
 - **热力图上双击不新建书。** 「空白处双击新建」只算空桌面；热力图和换画风按钮不是空白。
+- **窗口顶上那条带子里双击不新建书**（2026-12-06）。带子（和红绿灯同高的那一条）是窗口的：外壳拖窗口的那条透明带子盖在书架上面，双击它按系统设置缩放窗口。以前书架的空桌面一直铺到窗口顶上，在带子里双击，窗口缩放的同时还弹出新建书的框。现在空桌面的双击只算带子下面的部分。测试：`dr-view-shelf/tests/shelf.rs` 的 `a_double_click_on_the_band_over_the_desk_starts_no_book`。
 
 ## 接口（给别的模块）
 

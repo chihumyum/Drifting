@@ -409,6 +409,26 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     } else {
         div().size_full().flex().flex_col()
     };
+    // The column's Tabs lie under the title bar's band (v5), which the
+    // buttons by the traffic lights and the moons share with nothing else:
+    // its bare stretch moves the window as the rest of the band does
+    // (2026-12-06; before, it did nothing). Drawn first, under the column:
+    // whatever the column draws there keeps its presses.
+    let body = div()
+        .relative()
+        .size_full()
+        .child(chrome::drag_region(
+            div()
+                .id("left-drag-strip")
+                .debug_selector(|| "left-drag-strip".into())
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(TITLEBAR_HEIGHT)),
+            cx,
+        ))
+        .child(body);
 
     column(
         Side::Left,
@@ -521,11 +541,14 @@ fn page_panes(
         .gap(px(6.0))
         // At the window's edge, the moons left of them (`chrome.rs`).
         .child(div().flex_1())
-        .child(crate::pages::anchor(
-            crate::pages::anchors::AGENT_TAB,
-            tabs,
-            cx,
-        ));
+        // The row moves the window; the Tabs on it keep their presses.
+        .child(
+            chrome::keeps_presses(div().flex_none().flex()).child(crate::pages::anchor(
+                crate::pages::anchors::AGENT_TAB,
+                tabs,
+                cx,
+            )),
+        );
     let tab_row = chrome::drag_region(tab_row, cx);
     let agent = slugs.get(selected).is_some_and(|s| s.as_ref() == AGENT_TAB);
     let header_h = (theme.scale.row_height * 1.25).max(40.0);
@@ -961,6 +984,9 @@ where
             None => tabs.into_any_element(),
         }
     };
+    // The row moves the window; the Tabs on it keep their presses (a
+    // double click on a Tab zoomed the window, 2026-12-06).
+    let tabs = chrome::keeps_presses(div().flex_none().flex()).child(tabs);
     // Smoke #8/#10: the half that fills the middle keeps its tabs at its
     // right end too, clear of the pill row.
     if side == Side::Right && (outer || is_filling) {

@@ -177,6 +177,9 @@ pub struct Sidebar {
     focus: FocusHandle,
     /// The Tab row's own focus, while the keyboard is on it (KB).
     tab_focus: FocusHandle,
+    /// How far the Tab row is scrolled sideways: the selected Tab is
+    /// brought into view when it changes (2026-12-06).
+    tab_scroll: ScrollHandle,
     /// The keyboard is to land in the selected Tab's tree once it is drawn
     /// (or on the Tab row, when the Tab shows no tree it walks).
     want_tree_keys: bool,
@@ -235,6 +238,7 @@ impl Sidebar {
             landing: None,
             focus: cx.focus_handle(),
             tab_focus: cx.focus_handle(),
+            tab_scroll: ScrollHandle::new(),
             want_tree_keys: false,
             managing_return: None,
             structure,
@@ -1145,14 +1149,18 @@ impl Sidebar {
                     .flex_row()
                     .items_center()
                     .overflow_x_scroll()
+                    .track_scroll(&self.tab_scroll)
                     .child(
                         // Pushed over as the right column's Tabs are
-                        // (2026-12-04), not on the 520 ms spring.
+                        // (2026-12-04), not on the 520 ms spring. The
+                        // selected Tab scrolls into view when it changes
+                        // (a click, ← →, the 「新建」 page's new entry).
                         Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
                             .panel_tabs()
                             // 界面紧凑度 (r1206).
                             .shorter(room.tab_less)
                             .pad_x(room.tab_pad)
+                            .reveal_in(self.tab_scroll.clone())
                             .faint(faint)
                             .keyboard(on_row.then_some(selected))
                             .on_change(move |index, window, cx| {
