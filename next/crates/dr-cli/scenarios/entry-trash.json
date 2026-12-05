@@ -83,7 +83,11 @@
       },
       "note": "Nothing deleted yet: no 「最近删除」."
     },
-    { "app": "ui.hover", "params": { "role": "Group", "label": "第七章 梅雨" } },
+    {
+      "app": "ui.hover",
+      "params": { "role": "Button", "label": "第七章 梅雨", "within": { "role": "Group", "label": "条目" } },
+      "note": "2026-12-05 作者定（r1205 左栏）：没铺满的左栏只剩紧凑索引。树里的章是名字小格，住着章的幕画成框、名字在框上边，两样都是 Button，主页「继续写」里的同一章也是 Button，所以限在紧凑索引（Group「条目」）里找；「最近删除」里的行照旧是 Group。"
+    },
     { "app": "ui.find", "params": { "role": "MenuItem", "label": "放进最近删除", "timeout_ms": 6000 } },
     { "app": "ui.press", "params": { "role": "MenuItem", "label": "放进最近删除" } },
     {
@@ -91,7 +95,7 @@
       "params": { "state": { "/v3Sidebar/trash/count": 1, "/v3Sidebar/trash/rows/0": "${c7.id}" }, "timeout_ms": 10000 }
     },
     { "app": "input.move", "params": { "x": 640, "y": 20 }, "note": "Off the rows, so the next hover opens a fresh card." },
-    { "app": "ui.hover", "params": { "role": "Group", "label": "第三幕" } },
+    { "app": "ui.hover", "params": { "role": "Button", "label": "第三幕", "within": { "role": "Group", "label": "条目" } } },
     { "app": "ui.find", "params": { "role": "MenuItem", "label": "放进最近删除", "timeout_ms": 6000 } },
     { "app": "ui.press", "params": { "role": "MenuItem", "label": "放进最近删除" } },
     {
@@ -208,7 +212,7 @@
         "timeout_ms": 10000
       }
     },
-    { "app": "ui.hover", "params": { "role": "Group", "label": "第七章 梅雨" } },
+    { "app": "ui.hover", "params": { "role": "Button", "label": "第七章 梅雨", "within": { "role": "Group", "label": "条目" } } },
     { "app": "ui.find", "params": { "role": "MenuItem", "label": "放进最近删除", "timeout_ms": 6000 } },
     { "app": "ui.press", "params": { "role": "MenuItem", "label": "放进最近删除" } },
     { "app": "ui.wait", "params": { "state": { "/v3Sidebar/trash/count": 3 }, "timeout_ms": 10000 } },

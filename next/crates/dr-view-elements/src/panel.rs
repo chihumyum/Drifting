@@ -3257,8 +3257,14 @@ pub mod v3 {
                     // The pointer gone from the tree: only the guides under
                     // the Tab's first level stay.
                     let me = cx.weak_entity();
+                    // Named as the filled board is: a tile is a button, as
+                    // the same entry elsewhere in the window may be, and
+                    // assistive tools (and the window scenarios) tell the
+                    // column's from the page's by it.
                     div()
                         .id("v3-index")
+                        .role(gpui::Role::Group)
+                        .aria_label(t(cx, keys::v3_shell::ENTRIES))
                         .size_full()
                         .on_hover(move |hovered, _, cx| {
                             if !*hovered {
