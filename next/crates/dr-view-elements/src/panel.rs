@@ -1,5 +1,7 @@
 //! Canonical v3 level surface.
 pub mod v3 {
+    mod index;
+
     use std::{
         collections::{BTreeMap, BTreeSet},
         rc::Rc,
@@ -46,27 +48,95 @@ pub mod v3 {
         /// holding none are tiles.
         Grid,
         Islands,
-        /// The left column's compact index (`tab_fill::UnfilledLayout`):
-        /// 0.1's name tiles over the whole tree, laid out as [`Self::Grid`].
+        /// The left column's compact index (`tab_fill::COMPACT_DISPLAY`), the
+        /// only way a Tab shows while the column is not filled (2026-12-05,
+        /// the author): 0.1's name tiles over the whole tree. A level the
+        /// entries holding none live in directly is a sand frame (0.1's
+        /// `frame-box`), its name set into the top edge, those entries name
+        /// tiles inside it, as wide as their names; the other levels are rows
+        /// of the tree. Guides run down the tree's left ([`RowLook`]).
         Compact,
-        /// The left column's grid: the Tab's own entries, every one a tile
-        /// (one that holds entries too), filling a line before the next;
-        /// what hangs on the Tab after what lives there.
-        Tiles,
     }
 
     impl Display {
         /// Whether the author's order shows (and is dragged into) here.
         fn ordered(self) -> bool {
-            matches!(self, Self::List | Self::Grid | Self::Compact | Self::Tiles)
+            matches!(self, Self::List | Self::Grid | Self::Compact)
         }
         /// Whether the entries holding none are drawn as tiles.
         fn tiled(self) -> bool {
-            matches!(
-                self,
-                Self::Grid | Self::Compact | Self::Islands | Self::Tiles
-            )
+            matches!(self, Self::Grid | Self::Compact | Self::Islands)
         }
+    }
+
+    /// How a row of the left column's compact index is drawn round what it
+    /// shows (r1205 L2; the author, 2026-12-05, on the r1205 prototype):
+    /// where its content stands, the guides at its left, and the parts of
+    /// the frames it crosses. Each row draws its own part, so the list stays
+    /// virtualized: a frame is drawn by every row inside it.
+    #[derive(Clone, Debug, Default, PartialEq)]
+    pub struct RowLook {
+        /// Where its content starts, px from the row's left, and ends, px
+        /// from its right.
+        pub left: f32,
+        pub right: f32,
+        /// The guides at its left (VS Code's indent guides): for each level
+        /// above it outside a frame, a thin line under that level, dotted
+        /// where the row's way down it is attached rather than living
+        /// there. Inside a frame, the guides of the frame's level go by on
+        /// its left, and an attached row has a dotted one of its own.
+        pub guides: Vec<Guide>,
+        /// The frames it is in, outermost first.
+        pub frames: Vec<FramePart>,
+        /// Its row is the legend of the last of `frames`: the framed level's
+        /// row, set into the frame's top edge.
+        pub legend: bool,
+        /// How tall its content is drawn (a long name's tile that wraps is
+        /// taller: the frames' sides go by the height drawn).
+        pub height: f32,
+        /// Room under its content: the frames ending with it close there.
+        pub below: f32,
+        /// The row the pointer is in while over it (a stop's key): the
+        /// guides under it and above it show.
+        pub hover: Option<String>,
+    }
+
+    /// One guide line of a row ([`RowLook::guides`]).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct Guide {
+        /// Its middle, px from the row's left.
+        pub x: f32,
+        /// Dotted: the row's way down it is attached, not living there.
+        pub hung: bool,
+        /// The row it runs under (its stop's key).
+        pub under: String,
+        /// Shown all the time (the lines under the Tab's first level);
+        /// deeper ones only while the pointer is in the part of the tree
+        /// they run under.
+        pub always: bool,
+    }
+
+    /// A row's part of one frame ([`RowLook::frames`]).
+    #[derive(Clone, Debug, PartialEq)]
+    pub struct FramePart {
+        /// The framed level's entry.
+        pub level: String,
+        /// The row of its legend.
+        pub from: usize,
+        /// The frame's outer edges: px from the row's left and from its
+        /// right.
+        pub left: f32,
+        pub right: f32,
+        /// The frame begins in this row (its legend's).
+        pub top: bool,
+        /// The frame ends in this row, its bottom this far above the row's.
+        pub bottom: Option<f32>,
+        /// Where this row's top is, measured down from the frame's top (for
+        /// its sides' repeats, [`dr_ui::sand::frame_box::FrameSlice`]).
+        pub phase: f32,
+        /// The level is open; a folded level's frame fades out round its
+        /// legend.
+        pub open: bool,
     }
 
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -84,12 +154,11 @@ pub mod v3 {
             depth: usize,
             host: String,
         },
+        /// A line of name tiles: entries holding none, living where they
+        /// are shown.
         Tiles {
             ids: Vec<String>,
             depth: usize,
-            /// The entry these tiles hang on (the Tab's level, in its grid),
-            /// none for tiles of entries living where they are shown.
-            host: Option<String>,
         },
         Island {
             id: String,
@@ -175,7 +244,6 @@ pub mod v3 {
                 .map(|ids| Row::Tiles {
                     ids: ids.to_vec(),
                     depth: 0,
-                    host: None,
                 })
                 .collect();
         }
@@ -195,23 +263,6 @@ pub mod v3 {
                 active_sort
             }
         };
-        if display == Display::Tiles {
-            // The Tab's own entries, each a tile, in its order: what lives
-            // here, then (from a new line) what hangs here, each once.
-            let living = ordered_ids(v, &children, active_sort, updated);
-            let hung: Vec<String> = ordered_ids(v, &members, member_sort(level), updated)
-                .into_iter()
-                .filter(|id| !children.contains(id) && id != level)
-                .collect();
-            for (ids, host) in [(living, None), (hung, Some(level.to_owned()))] {
-                out.extend(ids.chunks(columns.max(1)).map(|ids| Row::Tiles {
-                    ids: ids.to_vec(),
-                    depth: 0,
-                    host: host.clone(),
-                }));
-            }
-            return out;
-        }
         if surface == DisplaySurface::Members {
             out.extend(
                 ordered_ids(v, &members, member_sort(level), updated)
@@ -258,7 +309,6 @@ pub mod v3 {
                 } else if let Some(Row::Tiles {
                     ids,
                     depth: row_depth,
-                    host: None,
                 }) = out.last_mut()
                     && *row_depth == depth
                     && ids.len() < columns.max(1)
@@ -268,7 +318,6 @@ pub mod v3 {
                     out.push(Row::Tiles {
                         ids: vec![id],
                         depth,
-                        host: None,
                     });
                 }
                 continue;
@@ -432,7 +481,7 @@ pub mod v3 {
         }
     }
     /// One place the keyboard stops in a left-column Tab's tree (KB): a
-    /// row, or one tile of a grid's row, in the order they are drawn.
+    /// row, or one name tile of a line of them, in the order they are drawn.
     #[derive(Clone, Debug, PartialEq, Eq)]
     pub struct KeyStop {
         /// The row's path: the entries above it and itself, an attached one
@@ -449,7 +498,7 @@ pub mod v3 {
         pub hung: bool,
         /// Its row in the list; `None` for the Tab's own entry above it.
         pub list_row: Option<usize>,
-        /// A tile of a grid's row.
+        /// A name tile (the compact index's, inside a frame).
         pub tile: bool,
     }
 
@@ -468,6 +517,25 @@ pub mod v3 {
         Down,
         Left,
         Right,
+    }
+
+    /// How long a guide deeper than the Tab's first level takes to come in
+    /// or go as the pointer moves in or out of its part of the tree (the
+    /// r1205 prototype, 0.16s; the whole line at once).
+    const GUIDE_FADE: std::time::Duration = std::time::Duration::from_millis(160);
+    /// About how far apart a dotted guide's dots are (the r1205 prototype).
+    const DOT_STEP: f32 = 4.5;
+
+    /// What an entry is drawn as ([`LevelDisplay::entry_at`]).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum Shape {
+        /// A row of a list.
+        Row,
+        /// A name tile.
+        Tile,
+        /// A framed level's name, set into its frame's top edge on the
+        /// desk: as wide as its name, no wider than its row.
+        Legend,
     }
 
     fn stop_key(parent: Option<&str>, id: &str, hung: bool) -> String {
@@ -503,7 +571,7 @@ pub mod v3 {
         switch_wait: Option<SwitchWait>,
         card_keys: Option<Entity<CardKeys>>,
         sidebar_cards: hover_card::SidebarCards,
-        /// The grid's tiles as last drawn, by stop.
+        /// The compact index's tiles as last drawn, by stop.
         tile_bounds: RefCell<HashMap<String, Entity<Option<Bounds<Pixels>>>>>,
         me: WeakEntity<Self>,
         _observers: Vec<Subscription>,
@@ -520,13 +588,37 @@ pub mod v3 {
         /// (r1204: 「傲慢与偏见这种书左栏列表滚动感觉卡卡的」).
         quick_adds: RefCell<Option<(Rc<Book>, QuickAdds)>>,
         quick_add_asks: std::cell::Cell<usize>,
-        /// The widest tile name of the display's grid lines, in
+        /// The widest tile name of an entry page's grid lines, in
         /// `name_units`: one least width for every line, so the lines'
         /// tiles share columns (UP, P4).
         tile_units: f32,
         /// The list body's drawn width and current body font size. Row
         /// grouping follows this width as the column grows or shrinks.
         tile_space: Option<(f32, f32)>,
+        /// The entries whose tiles the compact index's lines last gave room
+        /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
+        /// go in lines again.
+        laid_marks: BTreeSet<String>,
+        /// The compact index's rows before its tiles were put in lines:
+        /// a change of width lays them out again without reading the book.
+        raw_rows: Rc<Vec<Row>>,
+        /// How each of the compact index's rows is drawn round its content
+        /// (empty for the other displays; none for 「最近删除」's rows).
+        looks: Rc<Vec<RowLook>>,
+        /// The row the pointer is over ([`RowLook::hover`]), and how far
+        /// each guide that shows only then has come in or gone (0.16s).
+        hover: Option<String>,
+        guide_fades: BTreeMap<String, dr_ui::anim::Tween>,
+        /// A frame fading in or out as its level opens or folds.
+        frame_fades: BTreeMap<String, dr_ui::anim::Tween>,
+        /// The rows drawn taller or shorter than their look expected (a
+        /// long name wrapping), by how much: the frames' sides below them
+        /// repeat from where they are.
+        drawn: Rc<RefCell<BTreeMap<usize, f32>>>,
+        /// The list body's right edge as last drawn: a card beside a name
+        /// tile (narrower than the column, inside a frame or a line of
+        /// them) floats clear of the column, as a row's card does.
+        column_right: Rc<std::cell::Cell<Option<Pixels>>>,
         /// A left-column Tab's 「最近删除」: whether it is open (it opens
         /// open), and which of its rows are opened to what went in with
         /// them (none at first).
@@ -603,7 +695,6 @@ pub mod v3 {
             ("grid", Display::Grid),
             ("island", Display::Islands),
             (dr_shell::v3::tab_fill::COMPACT_DISPLAY, Display::Compact),
-            (dr_shell::v3::tab_fill::GRID_DISPLAY, Display::Tiles),
         ] {
             dr_shell::v3::add_level_display(cx, name, move |host, _, cx| make(host, kind, cx));
         }
@@ -648,31 +739,15 @@ pub mod v3 {
         };
         let refresh = weak.clone();
         let collapse_all = weak.clone();
-        let (read_folds, write_folds) = (weak.clone(), weak.clone());
-        let part = Rendered::new(view).on_refresh(move |book, cx| {
-            let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
-        });
-        // The grid shows no level open or folded: nothing to fold.
-        let part = if display == Display::Tiles {
-            part
-        } else {
-            part.on_toggle_collapse_all(move |cx| {
-                let _ = collapse_all.update(cx, |this, cx| this.collapse_or_expand_all(cx));
+        let part = Rendered::new(view)
+            .on_refresh(move |book, cx| {
+                let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
             })
-            .with_folds(
-                move |cx| {
-                    read_folds
-                        .upgrade()
-                        .map(|this| this.read(cx).folded.clone())
-                        .unwrap_or_default()
-                },
-                move |folded, cx| {
-                    let _ = write_folds.update(cx, |this, cx| this.set_folded(folded, cx));
-                },
-            )
-        };
+            .on_toggle_collapse_all(move |cx| {
+                let _ = collapse_all.update(cx, |this, cx| this.collapse_or_expand_all(cx));
+            });
         match focus.filter(|_| walks) {
-            // A left-column Tab's list or grid: the keyboard walks it (KB).
+            // A left-column Tab's compact index: the keyboard walks it (KB).
             Some(focus) => {
                 let (land, probe) = (weak.clone(), weak.clone());
                 part.focus(focus)
@@ -758,6 +833,14 @@ pub mod v3 {
                 quick_add_asks: Default::default(),
                 tile_units: 0.0,
                 tile_space: None,
+                laid_marks: BTreeSet::new(),
+                raw_rows: Rc::default(),
+                looks: Rc::default(),
+                hover: None,
+                guide_fades: BTreeMap::new(),
+                frame_fades: BTreeMap::new(),
+                drawn: Rc::default(),
+                column_right: Rc::default(),
                 trash_open: true,
                 trash_unfolded: BTreeSet::new(),
                 reveal: None,
@@ -960,26 +1043,9 @@ pub mod v3 {
                 super::tile_columns(width - depth as f32 * 14.0, self.tile_units, body).0
             })
         }
-        fn rebuild(&mut self) {
-            self.rebuilds += 1;
-            let reveal = self.take_reveal();
-            let rows = rows_sorted(
-                &self.host.page.book,
-                &self.host.level,
-                self.display,
-                self.host.surface,
-                self.sort,
-                &self.updated,
-                &self.folded,
-                usize::MAX,
-            );
-            // The compact index: a name a tile's widest cannot hold has a
-            // line of its own (2026-12-04, the author), so it sets nothing
-            // for the tiles side by side. Known once the line was measured.
-            let long_at = (self.display == Display::Compact)
-                .then_some(self.tile_space.map(|(_, body)| body))
-                .flatten();
-            let long = |title: &str| long_at.is_some_and(|body| super::too_long(title, body));
+        /// An entry page's grid: its tiles in lines of equal columns, as
+        /// many as the widest name lets the width hold (UP, P4).
+        fn grid_lines(&mut self, rows: Vec<Row>) -> Vec<Row> {
             self.tile_units = self
                 .host
                 .page
@@ -993,46 +1059,62 @@ pub mod v3 {
                         })
                         .flatten()
                         .filter_map(|id| v.entry(id))
-                        .filter(|e| !long(&e.title))
                         .map(|e| super::name_units(&e.title))
                         .fold(0.0, f32::max)
                 })
                 .unwrap_or(0.0);
-            // Keep virtualized rows, but group their tiles by the width
-            // actually available, not a fixed two/four columns. All lines
-            // use the same least width, including a short last line; a long
-            // name in the compact index takes a line to itself, in its place.
-            let v = self.host.page.book.v3();
-            let is_long = |id: &String| v.and_then(|v| v.entry(id)).is_some_and(|e| long(&e.title));
-            let mut rows: Vec<Row> = rows
-                .into_iter()
+            rows.into_iter()
                 .flat_map(|row| match row {
-                    Row::Tiles { ids, depth, host } => {
+                    Row::Tiles { ids, depth } => {
                         let per_row = self.tiles_per_row(depth);
-                        let mut lines: Vec<Vec<String>> = Vec::new();
-                        let mut run: Vec<String> = Vec::new();
-                        for id in ids {
-                            if is_long(&id) {
-                                lines.extend(run.chunks(per_row).map(<[String]>::to_vec));
-                                run.clear();
-                                lines.push(vec![id]);
-                            } else {
-                                run.push(id);
-                            }
-                        }
-                        lines.extend(run.chunks(per_row).map(<[String]>::to_vec));
-                        lines
-                            .into_iter()
+                        ids.chunks(per_row)
                             .map(|ids| Row::Tiles {
-                                ids,
+                                ids: ids.to_vec(),
                                 depth,
-                                host: host.clone(),
                             })
                             .collect()
                     }
                     row => vec![row],
                 })
-                .collect();
+                .collect()
+        }
+        /// The rows again from the book (sorted, folded), then laid out.
+        fn rebuild(&mut self) {
+            self.rebuilds += 1;
+            let reveal = self.take_reveal();
+            self.raw_rows = Rc::new(rows_sorted(
+                &self.host.page.book,
+                &self.host.level,
+                self.display,
+                self.host.surface,
+                self.sort,
+                &self.updated,
+                &self.folded,
+                usize::MAX,
+            ));
+            self.lay_out(reveal);
+        }
+        /// Puts the tiles of the rows last read from the book in lines for
+        /// the width the list has, and the list's rows in place.
+        fn lay_out(&mut self, reveal: Option<String>) {
+            let rows = self.raw_rows.as_ref().clone();
+            let (mut rows, looks) = match self.host.page.book.v3() {
+                Some(v) if self.display == Display::Compact => {
+                    let header =
+                        (self.host.level != ROOT_LEVEL).then_some(self.host.level.as_str());
+                    index::lay_out(
+                        v,
+                        header,
+                        rows,
+                        self.tile_space,
+                        &self.folded,
+                        &self.laid_marks,
+                    )
+                }
+                _ => (self.grid_lines(rows), Vec::new()),
+            };
+            self.looks = Rc::new(looks);
+            self.drawn.borrow_mut().clear();
             // The Tab's last section: what was deleted from it.
             if let Some(mount) = self.trash_mount()
                 && let Some(v) = self.host.page.book.v3()
@@ -1051,19 +1133,12 @@ pub mod v3 {
                 if let Some(row) = self.rows.get(offset.item_ix)
                     && let Some(index) = rows.iter().position(|next| match (row, next) {
                         (
-                            Row::Tiles {
-                                ids, depth, host, ..
-                            },
+                            Row::Tiles { ids, depth },
                             Row::Tiles {
                                 ids: next,
                                 depth: next_depth,
-                                host: next_host,
                             },
-                        ) => {
-                            depth == next_depth
-                                && host == next_host
-                                && ids.first().is_some_and(|id| next.contains(id))
-                        }
+                        ) => depth == next_depth && ids.first().is_some_and(|id| next.contains(id)),
                         _ => next == row,
                     })
                 {
@@ -1111,17 +1186,100 @@ pub mod v3 {
             if !self.folded.remove(id) {
                 self.folded.insert(id.into());
             }
+            self.fade_frame(id);
             self.rebuild();
             cx.notify();
         }
-        /// Folds what another layout of the same Tab had folded
-        /// ([`dr_shell::v3::Folds`]).
-        pub fn set_folded(&mut self, folded: BTreeSet<String>, cx: &mut Context<Self>) {
-            if self.folded != folded {
-                self.folded = folded;
-                self.rebuild();
-                cx.notify();
+        /// A framed level opened or folded: its frame fades in or out as a
+        /// whole (sand comes and goes by fading, `motion::sand::FADE`).
+        fn fade_frame(&mut self, id: &str) {
+            if self.display != Display::Compact {
+                return;
             }
+            let Some(v) = self.host.page.book.v3() else {
+                return;
+            };
+            if !index::framed(v, id) {
+                return;
+            }
+            let shown = !self.folded.contains(id);
+            let now = dr_ui::anim::now();
+            let fade = self
+                .frame_fades
+                .entry(id.to_owned())
+                .or_insert_with(|| dr_ui::anim::Tween::still(if shown { 0.0 } else { 1.0 }));
+            fade.retarget(
+                if shown { 1.0 } else { 0.0 },
+                now,
+                dr_ui::tokens::motion::sand::FADE,
+                dr_ui::tokens::Easing::EASE_OUT,
+            );
+        }
+        /// How strongly the frame of `level` shows now (its fade, else open
+        /// in full, folded not at all).
+        fn frame_shown(&self, level: &str, open: bool) -> (f32, bool) {
+            let now = dr_ui::anim::now();
+            match self.frame_fades.get(level) {
+                Some(fade) => (fade.value(now), !fade.settled(now)),
+                None => (if open { 1.0 } else { 0.0 }, false),
+            }
+        }
+        /// The pointer moved onto the row `key` (none: off the tree): the
+        /// guides under it and above it come in, the others go (0.16s,
+        /// each whole at once).
+        pub fn set_hover(&mut self, key: Option<String>, cx: &mut Context<Self>) {
+            if self.hover == key {
+                return;
+            }
+            let now = dr_ui::anim::now();
+            let lit = |key: &Option<String>| -> BTreeSet<String> {
+                let mut out = BTreeSet::new();
+                if let Some(key) = key {
+                    let mut at = key.as_str();
+                    out.insert(at.to_owned());
+                    while let Some(cut) = at.rfind('/') {
+                        at = &at[..cut];
+                        out.insert(at.to_owned());
+                    }
+                }
+                out
+            };
+            let (was, will) = (lit(&self.hover), lit(&key));
+            for under in was.union(&will) {
+                let shown = will.contains(under);
+                self.guide_fades
+                    .entry(under.clone())
+                    .or_insert_with(|| dr_ui::anim::Tween::still(0.0))
+                    .retarget(
+                        if shown { 1.0 } else { 0.0 },
+                        now,
+                        GUIDE_FADE,
+                        dr_ui::tokens::Easing::EASE_OUT,
+                    );
+            }
+            self.guide_fades
+                .retain(|under, fade| will.contains(under) || !fade.settled(now));
+            self.hover = key;
+            cx.notify();
+        }
+        /// The row the pointer is over, as the guides know it.
+        pub fn hover(&self) -> Option<&str> {
+            self.hover.as_deref()
+        }
+        /// How strongly `guide` shows now (0–1), and whether it is still
+        /// fading.
+        pub fn guide_shown(&self, guide: &Guide) -> (f32, bool) {
+            if guide.always {
+                return (1.0, false);
+            }
+            let now = dr_ui::anim::now();
+            self.guide_fades
+                .get(&guide.under)
+                .map_or((0.0, false), |fade| (fade.value(now), !fade.settled(now)))
+        }
+        /// How each row of the compact index is drawn round its content.
+        pub fn looks(&self) -> Rc<Vec<RowLook>> {
+            self.looks.clone()
         }
 
         /// Collapses every foldable level inside this tab if any is currently
@@ -1152,11 +1310,14 @@ pub mod v3 {
                 return;
             }
             let any_open = foldable.iter().any(|id| !self.folded.contains(id));
-            if any_open {
-                self.folded.extend(foldable);
-            } else {
-                for id in foldable {
-                    self.folded.remove(&id);
+            for id in &foldable {
+                let changed = if any_open {
+                    self.folded.insert(id.clone())
+                } else {
+                    self.folded.remove(id)
+                };
+                if changed {
+                    self.fade_frame(id);
                 }
             }
             self.rebuild();
@@ -1164,17 +1325,18 @@ pub mod v3 {
         }
 
         // The keyboard (KB, `kernel-v5.md` §15 item 48): a left-column Tab's
-        // list or grid. ↑↓ walk the rows and stop at either end (↑ on the
-        // first goes to the Tab row); → unfolds, then goes to the first row
-        // inside; ← folds, then goes to the row outside (an attached row's
-        // to the row it is attached to); Enter previews the row's page with
-        // the keyboard staying here, and on the row in front keeps it and
-        // goes there; Space opens the row's card. A grid's tiles go by where
-        // they were drawn. Typing does nothing.
+        // compact index (its only unfilled display since 2026-12-05). ↑↓
+        // walk the rows and stop at either end (↑ on the first goes to the
+        // Tab row); → unfolds, then goes to the first row inside; ← folds,
+        // then goes to the row outside (an attached row's to the row it is
+        // attached to); Enter previews the row's page with the keyboard
+        // staying here, and on the row in front keeps it and goes there;
+        // Space opens the row's card. The name tiles inside a frame go by
+        // where they were drawn. Typing does nothing.
 
-        /// Whether the keyboard walks this list: a left-column Tab's list,
-        /// compact index or grid, the tiles by where they were drawn (not a
-        /// board, islands, the book, an entry page's lists).
+        /// Whether the keyboard walks this list: a left-column Tab's compact
+        /// index, its tiles by where they were drawn (not a board, islands,
+        /// the book, an entry page's lists).
         pub fn walks(&self) -> bool {
             self.host.surface == DisplaySurface::Sidebar && self.display.ordered()
         }
@@ -1304,17 +1466,17 @@ pub mod v3 {
                             tile: false,
                         });
                     }
-                    Row::Tiles { ids, depth, host } => {
+                    Row::Tiles { ids, depth } => {
                         let parent = parent_at(&above, *depth);
                         above.truncate(*depth);
                         for id in ids {
                             out.push(KeyStop {
-                                key: stop_key(parent.as_deref(), id, host.is_some()),
+                                key: stop_key(parent.as_deref(), id, false),
                                 id: id.clone(),
                                 parent: parent.clone(),
                                 holds: false,
                                 folded: false,
-                                hung: host.is_some(),
+                                hung: false,
                                 list_row: Some(i),
                                 tile: true,
                             });
@@ -1770,7 +1932,7 @@ pub mod v3 {
                 .map(|s| s.key.clone())
         }
 
-        /// ←→↑↓ on a grid's tile, by where the tiles were drawn: ← → one
+        /// ←→↑↓ on a compact index's tile, by where the tiles were drawn: ← → one
         /// tile (← on the first goes out to the row it is under), ↑↓ the
         /// line above or below, to its tile nearest across; past the first
         /// or last line, out of the grid to the row before or after it.
@@ -1867,7 +2029,8 @@ pub mod v3 {
         ) -> AnyElement {
             // The Tab's own entry, above its list: the keyboard's first stop.
             let key = stop_key(None, id, false);
-            self.entry_at(id, depth, tile, "root", None, Some(&key), None, window, cx)
+            let shape = if tile { Shape::Tile } else { Shape::Row };
+            self.entry_at(id, depth, shape, "root", None, Some(&key), None, window, cx)
         }
         fn entry_scoped(
             &self,
@@ -1878,9 +2041,10 @@ pub mod v3 {
             window: &mut Window,
             cx: &mut App,
         ) -> AnyElement {
-            self.entry_at(id, 0, tile, scope, None, key, None, window, cx)
+            let shape = if tile { Shape::Tile } else { Shape::Row };
+            self.entry_at(id, 0, shape, scope, None, key, None, window, cx)
         }
-        /// The stop of list row `row` (its tile `id`'s for a grid's row).
+        /// The stop of list row `row` (its tile `id`'s for a line of tiles).
         fn stop_of(&self, row: usize, id: &str) -> Option<String> {
             self.stops
                 .iter()
@@ -1892,7 +2056,7 @@ pub mod v3 {
             &self,
             id: &str,
             depth: usize,
-            tile: bool,
+            shape: Shape,
             scope: &str,
             hung_host: Option<&str>,
             key: Option<&str>,
@@ -1909,13 +2073,24 @@ pub mod v3 {
             let Some(target) = entry_target(id) else {
                 return div().into_any_element();
             };
+            let tile = shape == Shape::Tile;
+            let legend = shape == Shape::Legend;
             let is_member = hung_host.is_some();
             let is_level = v.levels.contains_key(id);
+            // The column's 「A」/「M」 after a tile's or a frame's name, as on
+            // its rows; its words not (2026-12-05, the author: 乙).
+            let unread_kind = (self.host.surface.is_sidebar() && (tile || legend))
+                .then(|| self.unread_of(v, id, cx))
+                .flatten();
             // A compact index's tile whose name its widest cannot hold: a
             // line to itself, the name wrapping there, uncut.
             let wide = tile
                 && self.display == Display::Compact
-                && super::too_long(&entry.title, Theme::of(window, cx).scale.body);
+                && super::too_long(
+                    &entry.title,
+                    Theme::of(window, cx).scale.body,
+                    unread_kind.is_some(),
+                );
             let row_can_reorder = self.can_reorder() && scope != "root" && !is_member;
             let hung_can_reorder = hung_host.is_some_and(|host| self.hung_can_reorder(host));
             let (mark, color) = self.host.page.book.mark(&target);
@@ -1981,9 +2156,10 @@ pub mod v3 {
                 }
             };
             let cell_id: SharedString = format!("g2-entry-{}-{scope}-{id}", self.host.level).into();
-            let cell = if tile {
+            let cell = if tile || legend {
                 let theme = Theme::of(window, cx);
-                // The keyboard's still ring (KB): a tile shows no other.
+                // The keyboard's still ring (KB): a tile shows no other, nor
+                // a frame's legend.
                 let ring = key
                     .is_some()
                     .then(|| {
@@ -2011,6 +2187,15 @@ pub mod v3 {
                         })
                     })
                     .flatten();
+                let unread = unread_kind.map(|kind| {
+                    unread_mark(
+                        kind,
+                        format!("g2-unread-{}-{scope}-{id}", self.host.level),
+                        id,
+                        window,
+                        cx,
+                    )
+                });
                 let keyed_selector = cell_id.clone();
                 div()
                     .id(cell_id.clone())
@@ -2019,9 +2204,11 @@ pub mod v3 {
                     })
                     .relative()
                     .children(ring)
-                    .min_h(px(28.0))
+                    .when(!legend, |el| el.min_h(px(28.0)).py_1())
+                    // The legend: the level's name in its serif, on the
+                    // 26px plate of desk that hides the frame's top edge.
+                    .when(legend, |el| el.h(px(26.0)))
                     .px_2()
-                    .py_1()
                     .flex()
                     .items_center()
                     .gap(px(6.0))
@@ -2030,7 +2217,7 @@ pub mod v3 {
                     .role(gpui::Role::Button)
                     .aria_label(entry.title.clone())
                     .aria_selected(selected)
-                    .font_role(Role::Ui)
+                    .font_role(if legend { Role::Structure } else { Role::Ui })
                     .type_px(theme.scale.body, theme.scale.line_body)
                     .text_color(theme.palette.ink(if selected { 1 } else { 2 }).solid())
                     .on_click(on_click)
@@ -2038,19 +2225,32 @@ pub mod v3 {
                         SandFrame::new(SharedString::from(format!("{cell_id}-frame")), selected)
                             .when_some(color, |frame, color| frame.color(color)),
                     )
-                    .child(
-                        div().flex_none().size(px(10.0)).child(
-                            KindMark::new(SharedString::from(format!("{cell_id}-mark")), mark)
-                                .scale(10.0 / 14.0)
-                                .when_some(color, |mark, color| mark.color(color)),
-                        ),
-                    )
                     .child({
-                        let name_selector = format!("g2-tile-name-{id}");
-                        let name = div()
-                            .debug_selector(move || name_selector)
-                            .flex_1()
-                            .min_w_0();
+                        let side = if legend { 14.0 } else { 10.0 };
+                        div().flex_none().size(px(side)).child(
+                            KindMark::new(SharedString::from(format!("{cell_id}-mark")), mark)
+                                .scale(side / 14.0)
+                                .when_some(color, |mark, color| mark.color(color)),
+                        )
+                    })
+                    .child({
+                        let name_selector = format!(
+                            "{}-{id}",
+                            if legend {
+                                "v3-legend-name"
+                            } else {
+                                "g2-tile-name"
+                            }
+                        );
+                        let name = div().debug_selector(move || name_selector).min_w_0();
+                        // A legend is as wide as its name (the plate shows
+                        // the frame's top edge beside it), a tile as wide
+                        // as its line gives it.
+                        let name = if legend {
+                            name.flex_initial()
+                        } else {
+                            name.flex_1()
+                        };
                         if wide {
                             // Wraps by the editor's rules, uncut.
                             name.child(dr_ui::text::wrapped(entry.title.clone()))
@@ -2058,6 +2258,9 @@ pub mod v3 {
                             name.truncate().child(entry.title.clone())
                         }
                     })
+                    // The row's 「A」/「M」 after the name, its words not
+                    // (2026-12-05, the author: 乙).
+                    .children(unread)
                     .children(trail)
                     .into_any_element()
             } else {
@@ -2072,12 +2275,7 @@ pub mod v3 {
                     .map(|v| {
                         let w = v.entry_words(id);
                         let muted = v.is_resting_or_discarded(id);
-                        let badges = unread_badges(&self.host.page.library, cx);
-                        let unread = if self.folded.contains(id) {
-                            entry_or_subtree_badge(v, id, &badges)
-                        } else {
-                            badges.get(id).copied()
-                        };
+                        let unread = self.unread_of(v, id, cx);
                         let updated = (self.sort == SortOrder::Updated)
                             .then(|| {
                                 self.updated.get(id).map(|(ms, _)| *ms).or_else(|| {
@@ -2104,32 +2302,13 @@ pub mod v3 {
                         .items_center()
                         .gap(px(4.0))
                         .when_some(unread_badge, |el, kind| {
-                            let (glyph, tint, label_key) = match kind {
-                                UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
-                                UnreadBadge::External => (
-                                    "M",
-                                    dr_ui::tokens::Rgb::hex(0x3b82f6),
-                                    keys::v3_shell::EXTERNAL_UNREAD,
-                                ),
-                            };
-                            let badge_label = t(cx, label_key);
-                            el.child(
-                                div()
-                                    .id(SharedString::from(format!(
-                                        "g2-unread-{}-{scope}-{id}",
-                                        self.host.level
-                                    )))
-                                    .role(gpui::Role::Label)
-                                    .aria_label(badge_label.clone())
-                                    .tooltip(dr_ui::components::tooltip::tooltip(badge_label))
-                                    .px(px(4.0))
-                                    .rounded(px(3.0))
-                                    .bg(tint.alpha(0.16))
-                                    .text_color(tint.solid())
-                                    .font_role(Role::Index)
-                                    .type_px(10.0, 13.0)
-                                    .child(glyph),
-                            )
+                            el.child(unread_mark(
+                                kind,
+                                format!("g2-unread-{}-{scope}-{id}", self.host.level),
+                                id,
+                                window,
+                                cx,
+                            ))
                         })
                         .when(words > 0, |el| {
                             el.child(
@@ -2191,6 +2370,12 @@ pub mod v3 {
                     let hovered_row = key.clone();
                     let card = hover_card::SidebarCard {
                         cards: self.sidebar_cards.clone(),
+                        // The compact index: a tile, a framed row or a
+                        // frame's name stops short of the column's edge.
+                        edge: self
+                            .column_right
+                            .get()
+                            .filter(|_| self.display == Display::Compact),
                         on_pointer_open: Some(Rc::new(move |window, cx| {
                             let _ = me.update(cx, |this, cx| {
                                 if let Some(open_row) = this.card_row(cx)
@@ -2221,7 +2406,7 @@ pub mod v3 {
                 window,
                 cx,
             );
-            // Where a grid's tile was drawn, for the keyboard's ↑↓.
+            // Where a tile was drawn, for the keyboard's ↑↓.
             if tile && let Some(key) = &key {
                 self.tile_bounds
                     .borrow_mut()
@@ -2251,48 +2436,18 @@ pub mod v3 {
             let onto = id.to_owned();
             let can_onto = onto.clone();
             let is_sidebar = self.host.surface.is_sidebar();
-            let show_hung_guide = hung_host.is_some() && is_sidebar && !tile;
-            let pad_left = if show_hung_guide {
-                (depth.min(20) as f32 * 14.0).max(10.0)
-            } else {
-                depth.min(20) as f32 * 14.0
-            };
+            // The left column's compact index stands each row where its
+            // look says and draws its guides itself (`RowLook`).
+            let pad_left = depth.min(20) as f32 * 14.0;
             let palette = Theme::of(window, cx).palette;
             let body_px = Theme::of(window, cx).scale.body;
             let wash = palette.accent.alpha(0.08);
             let line = palette.accent.alpha(0.55);
-            let dot_color = palette.ink(4).solid();
-            let hung_guide = hung_host.filter(|_| show_hung_guide).map(|host| {
-                let guide_sel = format!("v3-hung-guide-{host}-{id}");
-                div()
-                    .id(SharedString::from(format!(
-                        "v3-hung-guide-{scope}-{host}-{id}"
-                    )))
-                    .debug_selector(move || guide_sel.clone())
-                    .absolute()
-                    .left(px(pad_left - 8.0))
-                    .top(px(3.0))
-                    .bottom(px(3.0))
-                    .w(px(2.0))
-                    .child(
-                        canvas(
-                            |bounds, _, _| bounds,
-                            move |bounds, _, window, _| {
-                                let mut y = f32::from(bounds.origin.y);
-                                let end = y + f32::from(bounds.size.height);
-                                let x = f32::from(bounds.origin.x);
-                                while y + 2.0 <= end + 0.5 {
-                                    window.paint_quad(fill(
-                                        Bounds::new(point(px(x), px(y)), size(px(2.0), px(2.0))),
-                                        dot_color,
-                                    ));
-                                    y += 4.5;
-                                }
-                            },
-                        )
-                        .size_full(),
-                    )
-            });
+            // A compact index's tile: as wide as its name to begin with,
+            // then as much of its line as falls to it (0.1's flow, its
+            // lines laid out by `index::lines`); elsewhere a tile is cut at
+            // its widest.
+            let flowing = tile && !wide && self.display == Display::Compact;
             let onto_host = hung_host.map(str::to_owned);
             let can_host = onto_host.clone();
             let slot_host = onto_host.clone();
@@ -2330,14 +2485,26 @@ pub mod v3 {
                     el.debug_selector(move || format!("kb-row-{key}"))
                 })
                 .relative()
-                .when(!tile || wide, |el| el.w_full())
+                .when((!tile && !legend) || wide, |el| el.w_full())
                 .pl(px(pad_left))
                 .min_w_0()
-                .when(tile && !wide, |el| {
+                .when(flowing, |el| {
+                    // With room for its 「A」/「M」, as its line gave it.
+                    let mark = if unread_kind.is_some() {
+                        super::MARK_ROOM
+                    } else {
+                        0.0
+                    };
+                    el.flex_basis(px(super::tile_basis(&entry.title, body_px) + mark))
+                        .flex_grow_1()
+                        .flex_shrink(1.0)
+                })
+                .when(tile && !wide && !flowing, |el| {
                     el.min_w(px(super::tile_basis(&entry.title, body_px)))
                         .max_w(px(super::TILE_WIDEST))
                         .flex_1()
                 })
+                .when(legend, |el| el.flex_initial())
                 .on_mouse_down(MouseButton::Left, move |event, _, cx| {
                     pressed.update(cx, |start, _| *start = Some(event.position));
                     // A press on a row, not on the tree's blank space.
@@ -2429,7 +2596,6 @@ pub mod v3 {
                     );
                 })
                 .child(overlay::probe(bounds))
-                .children(hung_guide)
                 .child(cell)
                 .into_any_element()
         }
@@ -2443,6 +2609,11 @@ pub mod v3 {
             cx: &mut App,
         ) -> AnyElement {
             let theme = Theme::of(window, cx);
+            // The compact index: each row stands where its look says, in
+            // the frames it crosses, its guides at its left.
+            let look = list_row
+                .filter(|_| self.display == Display::Compact)
+                .and_then(|i| self.looks.get(i).map(|look| (i, look.clone())));
             match row {
                 Row::Entry { id, depth } | Row::Member { id, depth, .. } => {
                     let hung_host = match row {
@@ -2456,13 +2627,14 @@ pub mod v3 {
                         .v3()
                         .is_some_and(|v| v.levels.contains_key(id));
                     let row_group: SharedString = format!("g2-row-grp-{scope}-{id}").into();
-                    let mut row = div()
+                    let row = div()
                         .id(row_group.clone())
                         .group(row_group.clone())
                         .flex()
                         .items_center()
                         .min_w_0()
                         .w_full();
+                    let mut arrow = None;
                     if is_level_row {
                         let weak = entity.downgrade();
                         let id = id.clone();
@@ -2475,7 +2647,7 @@ pub mod v3 {
                             .and_then(|v| v.entry(&id))
                             .map(|e| e.title.clone())
                             .unwrap_or_default();
-                        row = row.child(
+                        arrow = Some(
                             div()
                                 .id(SharedString::from(format!("g2-fold-{scope}-{id}")))
                                 .size(px(14.0))
@@ -2515,6 +2687,7 @@ pub mod v3 {
                                 }),
                         );
                     }
+                    let legend = look.as_ref().is_some_and(|(_, look)| look.legend);
                     // The row's 「＋」, at its end inside the cell: the ring
                     // the pointer lights goes round it too, and the hover
                     // card, beside the cell, stands clear of it. A press on
@@ -2530,7 +2703,7 @@ pub mod v3 {
                                     .debug_selector(move || add_selector)
                                     .flex_none()
                                     .opacity(0.0)
-                                    .group_hover(row_group, |st| st.opacity(1.0))
+                                    .group_hover(row_group.clone(), |st| st.opacity(1.0))
                                     .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                                         window.prevent_default();
                                         cx.stop_propagation();
@@ -2551,35 +2724,109 @@ pub mod v3 {
                                     ),
                             )
                         })
-                        .flatten();
+                        .flatten()
+                        .map(IntoElement::into_any_element);
                     let key = list_row.and_then(|i| self.stop_of(i, id));
-                    row.child(div().flex_1().min_w_0().child(self.entry_at(
-                        id,
-                        *depth,
-                        false,
-                        scope,
-                        hung_host,
-                        key.as_deref(),
-                        quick_add.map(IntoElement::into_any_element),
-                        window,
-                        cx,
-                    )))
-                    .into_any_element()
+                    let Some((i, look)) = look else {
+                        return row
+                            .children(arrow)
+                            .child(div().flex_1().min_w_0().child(self.entry_at(
+                                id,
+                                *depth,
+                                Shape::Row,
+                                scope,
+                                hung_host,
+                                key.as_deref(),
+                                quick_add,
+                                window,
+                                cx,
+                            )))
+                            .into_any_element();
+                    };
+                    let content = if legend {
+                        // The framed level's name on its plate of desk, set
+                        // into the frame's top edge: its fold, its mark and
+                        // name, no wider than the row.
+                        let plate = div()
+                            .debug_selector({
+                                let id = id.clone();
+                                move || format!("v3-legend-{id}")
+                            })
+                            .flex()
+                            .items_center()
+                            .flex_initial()
+                            .min_w_0()
+                            .max_w_full()
+                            .overflow_hidden()
+                            .h(px(26.0))
+                            .pl(px(4.0))
+                            .rounded(px(2.0))
+                            .bg(theme.palette.desk.solid())
+                            .children(arrow)
+                            .child(self.entry_at(
+                                id,
+                                0,
+                                Shape::Legend,
+                                scope,
+                                hung_host,
+                                key.as_deref(),
+                                quick_add,
+                                window,
+                                cx,
+                            ));
+                        row.h(px(theme.scale.row_height))
+                            .child(plate)
+                            .into_any_element()
+                    } else {
+                        row.children(arrow)
+                            .child(div().flex_1().min_w_0().child(self.entry_at(
+                                id,
+                                0,
+                                Shape::Row,
+                                scope,
+                                hung_host,
+                                key.as_deref(),
+                                quick_add,
+                                window,
+                                cx,
+                            )))
+                            .into_any_element()
+                    };
+                    // An attached row's own dots (the last of its guides).
+                    let own_dots = hung_host.map(|host| format!("v3-hung-guide-{host}-{id}"));
+                    self.dressed(i, &look, content, own_dots, window, cx)
                 }
-                Row::Tiles { ids, depth, host } => {
+                Row::Tiles { ids, depth } => {
+                    if let Some((i, look)) = look {
+                        // One line of name tiles, each as wide as its name
+                        // and then as much of the line as falls to it.
+                        let line = div()
+                            .w_full()
+                            .flex()
+                            .gap(px(super::TILE_GAP))
+                            .py_1()
+                            .children(ids.iter().map(|id| {
+                                let key = self.stop_of(i, id);
+                                self.entry_at(
+                                    id,
+                                    0,
+                                    Shape::Tile,
+                                    scope,
+                                    None,
+                                    key.as_deref(),
+                                    None,
+                                    window,
+                                    cx,
+                                )
+                            }))
+                            .into_any_element();
+                        return self.dressed(i, &look, line, None, window, cx);
+                    }
+                    // An entry page's grid: equal columns.
                     let inset = *depth as f32 * 14.0;
                     let width = self
                         .tile_space
                         .map(|(w, body)| super::tile_columns(w - inset, self.tile_units, body).1);
-                    // A long name in the compact index: the whole line.
-                    let body = theme.scale.body;
-                    let book = self.host.page.book.v3();
-                    let wide = |id: &String| {
-                        self.display == Display::Compact
-                            && book
-                                .and_then(|v| v.entry(id))
-                                .is_some_and(|e| super::too_long(&e.title, body))
-                    };
                     div()
                         .relative()
                         .w_full()
@@ -2591,13 +2838,13 @@ pub mod v3 {
                         .children(ids.iter().map(|id| {
                             let key = list_row.and_then(|i| self.stop_of(i, id));
                             super::in_column(
-                                width.filter(|_| !wide(id)),
+                                width,
                                 self.entry_at(
                                     id,
                                     0,
-                                    true,
+                                    Shape::Tile,
                                     scope,
-                                    host.as_deref(),
+                                    None,
                                     key.as_deref(),
                                     None,
                                     window,
@@ -2723,6 +2970,167 @@ pub mod v3 {
                 }
             }
         }
+        /// A compact index's row `i` as its look draws it: the parts of the
+        /// frames it crosses and its guides painted under it, its content
+        /// where the look stands it, the room under it where frames close.
+        /// The pointer over it shows the guides of its part of the tree.
+        /// `own_dots` names an attached row's own dotted guide (the last
+        /// of its guides) for the tests.
+        fn dressed(
+            &self,
+            i: usize,
+            look: &RowLook,
+            content: AnyElement,
+            own_dots: Option<String>,
+            window: &mut Window,
+            cx: &mut App,
+        ) -> AnyElement {
+            use dr_ui::sand::frame_box::{BORDER, FrameSlice};
+            let theme = Theme::of(window, cx);
+            let p = theme.palette;
+            // 0.1's frame: ink 3 as sand on the desk, at 62%.
+            let sand = p.sand_on(p.ink(3), p.desk);
+            let ink = p.ink(4);
+            let mut moving = false;
+            let frames: Vec<(FramePart, f32)> = look
+                .frames
+                .iter()
+                .filter_map(|f| {
+                    let (shown, fading) = self.frame_shown(&f.level, f.open);
+                    moving |= fading;
+                    (shown > 0.003).then(|| (f.clone(), shown))
+                })
+                .collect();
+            let guides: Vec<(Guide, f32)> = look
+                .guides
+                .iter()
+                .filter_map(|g| {
+                    let (shown, fading) = self.guide_shown(g);
+                    moving |= fading;
+                    (shown > 0.003).then(|| (g.clone(), shown))
+                })
+                .collect();
+            let expected = look.height + look.below;
+            // A legend's frame begins halfway down its row.
+            let top = theme.scale.row_height / 2.0 - BORDER / 2.0;
+            let drawn = self.drawn.clone();
+            let paint = canvas(
+                |_, _, _| {},
+                move |bounds, _, window, cx| {
+                    let width = f32::from(bounds.size.width);
+                    let height = f32::from(bounds.size.height);
+                    {
+                        let mut drawn = drawn.borrow_mut();
+                        let off = height - expected;
+                        if off.abs() > 0.5 {
+                            drawn.insert(i, off);
+                        } else {
+                            drawn.remove(&i);
+                        }
+                    }
+                    for (part, shown) in &frames {
+                        // The sides repeat from the frame's top: from
+                        // where the rows above this one were drawn.
+                        let off: f32 = if part.from + 1 < i {
+                            drawn
+                                .borrow()
+                                .range(part.from + 1..i)
+                                .map(|(_, off)| off)
+                                .sum()
+                        } else {
+                            0.0
+                        };
+                        FrameSlice {
+                            left: part.left,
+                            right: width - part.right,
+                            top: part.top.then_some(top),
+                            bottom: part.bottom.map(|b| height - b),
+                            phase: part.phase + off,
+                        }
+                        .paint(
+                            bounds,
+                            sand.alpha(0.62 * shown),
+                            window,
+                            cx,
+                        );
+                    }
+                    let (x0, y0) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
+                    for (guide, shown) in &guides {
+                        let x = x0 + guide.x;
+                        if guide.hung {
+                            // 2px dots every 4.5px or so, a whole number
+                            // of them down the row, so rows meet evenly.
+                            let n = (height / DOT_STEP).round().max(1.0);
+                            let step = height / n;
+                            for k in 0..n as usize {
+                                let y = y0 + step * k as f32 + (step - 2.0) / 2.0;
+                                window.paint_quad(fill(
+                                    Bounds::new(point(px(x - 1.0), px(y)), size(px(2.0), px(2.0))),
+                                    ink.alpha(*shown),
+                                ));
+                            }
+                        } else {
+                            window.paint_quad(fill(
+                                Bounds::new(point(px(x - 0.5), px(y0)), size(px(1.0), px(height))),
+                                ink.alpha(0.7 * shown),
+                            ));
+                        }
+                    }
+                    dr_ui::anim::keep_going(moving, window);
+                },
+            )
+            .absolute()
+            .inset_0();
+            let own_dots = own_dots
+                .zip(look.guides.last().filter(|g| g.hung).map(|g| g.x))
+                .map(|(selector, x)| {
+                    div()
+                        .debug_selector(move || selector)
+                        .absolute()
+                        .top_0()
+                        .bottom_0()
+                        .left(px(x - 1.0))
+                        .w(px(2.0))
+                });
+            let hover = look.hover.clone();
+            let me = self.me.clone();
+            div()
+                .id(SharedString::from(format!("v3-index-row-{i}")))
+                .relative()
+                .w_full()
+                .pb(px(look.below))
+                .on_hover(move |hovered, _, cx| {
+                    if *hovered {
+                        let _ = me.update(cx, |this, cx| this.set_hover(hover.clone(), cx));
+                    }
+                })
+                .child(paint)
+                .children(own_dots)
+                .child(
+                    div()
+                        .w_full()
+                        .pl(px(look.left))
+                        .pr(px(look.right))
+                        .child(content),
+                )
+                .into_any_element()
+        }
+        /// The 「A」 or 「M」 of entry `id`: the Agent or the Markdown folder
+        /// changed it and the author has not looked yet. A folded level
+        /// carries the one of what lies beneath it.
+        fn unread_of(
+            &self,
+            v: &dr_shell::book::v3::BookV3,
+            id: &str,
+            cx: &App,
+        ) -> Option<UnreadBadge> {
+            let badges = unread_badges(&self.host.page.library, cx);
+            if self.folded.contains(id) {
+                entry_or_subtree_badge(v, id, &badges)
+            } else {
+                badges.get(id).copied()
+            }
+        }
         /// 「最近删除」 is the pointer's: a press on it is a press on a row,
         /// not on the tree's blank space, so the keyboard stays where it was
         /// (the tree's press would land it on the first row).
@@ -2738,9 +3146,58 @@ pub mod v3 {
         }
     }
 
+    /// The small 「A」 (the Agent) or 「M」 (the Markdown folder) a row of the
+    /// column, a tile or a frame's name carries after its name, as
+    /// [`LevelDisplay::unread_of`] gives it, for `entry`.
+    fn unread_mark(
+        kind: UnreadBadge,
+        id: String,
+        entry: &str,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let (glyph, tint, label_key) = match kind {
+            UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
+            UnreadBadge::External => (
+                "M",
+                dr_ui::tokens::Rgb::hex(0x3b82f6),
+                keys::v3_shell::EXTERNAL_UNREAD,
+            ),
+        };
+        let label = t(cx, label_key);
+        let selector = format!("g2-unread-{glyph}-{entry}");
+        div()
+            .id(SharedString::from(id))
+            .debug_selector(move || selector)
+            .flex_none()
+            .role(gpui::Role::Label)
+            .aria_label(label.clone())
+            .tooltip(dr_ui::components::tooltip::tooltip(label))
+            .px(px(4.0))
+            .rounded(px(3.0))
+            .bg(tint.alpha(0.16))
+            .text_color(tint.solid())
+            .font_role(Role::Index)
+            .type_px(10.0, 13.0)
+            .child(glyph)
+            .into_any_element()
+    }
+
     impl Render for LevelDisplay {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.follow_switch(window, cx);
+            // Which tiles carry an 「A」 or 「M」 changed: their lines again,
+            // with room for it (without reading the book again).
+            if self.display == Display::Compact && self.host.surface.is_sidebar() {
+                let marks: BTreeSet<String> = unread_badges(&self.host.page.library, cx)
+                    .into_keys()
+                    .collect();
+                if marks != self.laid_marks {
+                    self.laid_marks = marks;
+                    self.lay_out(None);
+                }
+            }
             let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let walks = self.walks();
             let mut root = div()
@@ -2859,7 +3316,7 @@ pub mod v3 {
             } else {
                 let rows = self.rows.clone();
                 let weak = cx.entity().downgrade();
-                list(self.list.clone(), move |i, window, cx| {
+                let rows = list(self.list.clone(), move |i, window, cx| {
                     weak.upgrade()
                         .map(|entity| {
                             entity.update(cx, |this, cx| {
@@ -2875,8 +3332,30 @@ pub mod v3 {
                         })
                         .unwrap_or_else(|| div().into_any_element())
                 })
-                .size_full()
-                .into_any_element()
+                .size_full();
+                if self.display == Display::Compact {
+                    // The pointer gone from the tree: only the guides under
+                    // the Tab's first level stay.
+                    let me = cx.weak_entity();
+                    // Named as the filled board is: a tile is a button, as
+                    // the same entry elsewhere in the window may be, and
+                    // assistive tools (and the window scenarios) tell the
+                    // column's from the page's by it.
+                    div()
+                        .id("v3-index")
+                        .role(gpui::Role::Group)
+                        .aria_label(t(cx, keys::v3_shell::ENTRIES))
+                        .size_full()
+                        .on_hover(move |hovered, _, cx| {
+                            if !*hovered {
+                                let _ = me.update(cx, |this, cx| this.set_hover(None, cx));
+                            }
+                        })
+                        .child(rows)
+                        .into_any_element()
+                } else {
+                    rows.into_any_element()
+                }
             };
             root.child(
                 div()
@@ -2891,42 +3370,24 @@ pub mod v3 {
                         let weak = cx.weak_entity();
                         let previous = self.tile_space;
                         let body = Theme::of(window, cx).scale.body;
+                        let column_right = self.column_right.clone();
                         el.child(
                             canvas(
                                 move |bounds, _, cx| {
+                                    column_right.set(Some(bounds.right()));
                                     let space = (f32::from(bounds.size.width), body);
                                     if space.0 > 0.0 && previous != Some(space) {
                                         cx.defer(move |cx| {
                                             let _ = weak.update(cx, |this, cx| {
                                                 if this.tile_space != Some(space) {
-                                                    // Which names a compact index's tile
-                                                    // cannot hold goes by the text size.
-                                                    let resized = this.display == Display::Compact
-                                                        && this.tile_space.map(|(_, body)| body)
-                                                            != Some(space.1);
-                                                    let regroup = resized
-                                                        || this.rows.iter().any(|row| {
-                                                            let Row::Tiles { depth, .. } = row
-                                                            else {
-                                                                return false;
-                                                            };
-                                                            this.tiles_per_row(*depth)
-                                                                != super::tile_columns(
-                                                                    space.0 - *depth as f32 * 14.0,
-                                                                    this.tile_units,
-                                                                    space.1,
-                                                                )
-                                                                .0
-                                                        });
+                                                    // The tiles in lines again for
+                                                    // the width (and the text size:
+                                                    // which names a tile cannot
+                                                    // hold), without sorting the
+                                                    // book again; the same lines
+                                                    // only remeasure.
                                                     this.tile_space = Some(space);
-                                                    if regroup {
-                                                        this.rebuild();
-                                                    } else {
-                                                        // Resizing within a column count only
-                                                        // remeasures, without sorting the book.
-                                                        this.list
-                                                            .remeasure_items(0..this.rows.len());
-                                                    }
+                                                    this.lay_out(None);
                                                     cx.notify();
                                                 }
                                             });
@@ -2980,10 +3441,15 @@ fn units_basis(units: f32, body_px: f32) -> f32 {
 /// Whether a tile's widest cannot hold `name` at the interface's body size.
 /// In the compact index such a name takes a whole line and wraps there,
 /// uncut (2026-12-04, the author, in place of 0.1's cut at the widest);
-/// elsewhere it is cut.
-pub fn too_long(name: &str, body_px: f32) -> bool {
-    TILE_CHROME + name_units(name) * body_px > TILE_WIDEST
+/// elsewhere it is cut. `mark`: the tile carries an 「A」 or 「M」 after
+/// the name (`MARK_ROOM`).
+pub fn too_long(name: &str, body_px: f32, mark: bool) -> bool {
+    TILE_CHROME + name_units(name) * body_px + if mark { MARK_ROOM } else { 0.0 } > TILE_WIDEST
 }
+
+/// The room a compact index's tile gives the 「A」 or 「M」 after its name:
+/// the 6px gap, the mark's 4px insets and its letter at 10px.
+const MARK_ROOM: f32 = 6.0 + 4.0 * 2.0 + 8.0;
 
 /// A tile's widest: a longer name is cut, or in the compact index has a
 /// line of its own ([`too_long`]).

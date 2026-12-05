@@ -316,16 +316,19 @@
       "app": "ui.find",
       "params": {
         "label": "Synthetic moved entry",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
-      "save": "residenceFrom"
+      "save": "residenceFrom",
+      "note": "2026-12-05 作者定（r1205 左栏）：没铺满的左栏只剩紧凑索引。章这样不住条目的条目是名字小格（Button），直接住着条目的层级画成框、名字在框上边（Button）；只住着层级或什么都不住的层级还是一行（Group）。所以下面拖的、指的小格和框名找 Button，空的层级、收别处的条目找 Group。小格中间放下照排在它后面，框名中间放下照住进去，和原来的行一样。同一个条目在主页「继续写」里也是 Button，所以找小格和框名时限在紧凑索引（Group「Entries」）里。"
     },
     {
       "app": "ui.find",
       "params": {
         "label": "Synthetic tree B",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
       "save": "residenceTo"
@@ -394,7 +397,8 @@
       "app": "ui.find",
       "params": {
         "label": "Synthetic sibling",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
       "save": "orderFrom"
@@ -403,7 +407,8 @@
       "app": "ui.find",
       "params": {
         "label": "Synthetic moved entry",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
       "save": "orderTo"
@@ -539,7 +544,8 @@
       "app": "ui.find",
       "params": {
         "label": "Synthetic moved entry",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
       "save": "refuseFrom"
@@ -643,7 +649,8 @@
       "app": "ui.find",
       "params": {
         "label": "Synthetic moved entry",
-        "role": "Group",
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button",
         "count": 1
       },
       "save": "assignDropFrom",
@@ -780,8 +787,10 @@
       "app": "ui.hover",
       "params": {
         "label": "${entries.[template=tpl-storyline].title}",
+        "within": { "role": "Group", "label": "Entries" },
         "role": "Group"
-      }
+      },
+      "note": "The storyline's row in the left column's index: the bottom panel's lane carries the same name, and an unscoped hover went to the lane (no card, no 「New」)."
     },
     {
       "app": "ui.find",
@@ -908,7 +917,8 @@
       "app": "ui.hover",
       "params": {
         "label": "Synthetic card creation",
-        "role": "Group"
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button"
       }
     },
     {
@@ -1152,7 +1162,8 @@
       "app": "ui.hover",
       "params": {
         "label": "Synthetic card creation",
-        "role": "Group"
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button"
       }
     },
     {

@@ -1,15 +1,17 @@
-//! A left Tab's two local layout choices and the scope shared by its
-//! canvases.
+//! A left Tab's layout choice while the column fills, and the scope shared
+//! by its canvases.
 //!
-//! The author, 2026-12-03: 「左栏不展开默认应该有列表和0.1紧凑索引两种样
-//! 式」「grid模式不能横向平铺」「左栏铺满模式list 似乎没什么意义，grid也
-//! 是。这两种都保留给普通左栏用。」 So the column as it usually is has three
-//! ([`UnfilledLayout`]: the list, 0.1's compact index, the grid), and the
-//! filled column three others ([`FillLayout`]: the board, the islands, the
-//! relations). Each Tab remembers both on this device
-//! (`BookLayout::tab_unfilled_layouts`, `BookLayout::tab_fill_layouts`);
-//! neither changes the entry's stored `display`, which gives the first
-//! choice of each.
+//! The author, 2026-12-03: 「左栏铺满模式list 似乎没什么意义，grid也是。」
+//! So the filled column has three ([`FillLayout`]: the board, the islands,
+//! the relations), which each Tab remembers on this device
+//! (`BookLayout::tab_fill_layouts`); it does not change the entry's stored
+//! `display`, which gives the first choice.
+//!
+//! The column as it usually is has no choice (2026-12-05, the author, on
+//! the r1205 prototype: the list and the grid go): a Tab shows the compact
+//! index ([`COMPACT_DISPLAY`]), the book Tab its own list of the book's
+//! order. What a Tab was switched to before (`tab_unfilled_layouts`, never
+//! in a published build) is not read.
 use std::collections::BTreeMap;
 
 use dr_i18n::Key;
@@ -19,70 +21,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::{book::v3::BookV3, pages::PageViewHost};
 
-/// How a Tab shows its entries while the column is not filled.
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum UnfilledLayout {
-    /// The tree: a row for each entry, what lives under a level indented
-    /// beneath it.
-    #[default]
-    List,
-    /// 0.1's compact index, over the whole tree: a level stays a row of the
-    /// tree (indented, folding), the entries under it that hold none are
-    /// little name tiles wrapping in equal columns.
-    Compact,
-    /// The Tab's own entries, every one a tile, filling a line before the
-    /// next begins; as many to a line as the column's width holds.
-    Grid,
-}
-
-impl UnfilledLayout {
-    pub const ALL: [Self; 3] = [Self::List, Self::Compact, Self::Grid];
-
-    /// What a Tab shows before it was ever switched: its entry's `display`
-    /// (a grid opens as the grid, islands as the compact index, as they
-    /// did before the switch was there), else the list.
-    pub fn default_for(display: &str) -> Self {
-        match display {
-            "grid" => Self::Grid,
-            "island" => Self::Compact,
-            _ => Self::List,
-        }
-    }
-
-    /// The level display drawing it (`super::level_display_as`).
-    pub fn kind(self) -> &'static str {
-        match self {
-            Self::List => "list",
-            Self::Compact => COMPACT_DISPLAY,
-            Self::Grid => GRID_DISPLAY,
-        }
-    }
-
-    pub fn label(self) -> Key {
-        use keys::v3_shell as k;
-        match self {
-            Self::List => k::LIST,
-            Self::Compact => k::COMPACT_INDEX,
-            Self::Grid => k::GRID,
-        }
-    }
-
-    /// The choices a Tab offers: a Tab on the book sequence has no tree to
-    /// index, so only the list and the grid.
-    pub fn offered(mount: &TabMount) -> &'static [Self] {
-        match mount {
-            TabMount::Book => &[Self::List, Self::Grid],
-            _ => &Self::ALL,
-        }
-    }
-}
-
 /// The level display kind of the left column's compact index (registered by
 /// `dr-view-elements`; not a value of an entry's `display`).
 pub const COMPACT_DISPLAY: &str = "compact";
-/// The level display kind of the left column's grid.
-pub const GRID_DISPLAY: &str = "tiles";
 
 /// How a Tab shows its entries while the column is filled.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
@@ -201,23 +142,10 @@ mod tests {
     }
 
     #[test]
-    fn each_display_opens_on_its_own_choices() {
-        let open = |display| {
-            (
-                UnfilledLayout::default_for(display),
-                FillLayout::default_for(display),
-            )
-        };
-        assert_eq!(open("list"), (UnfilledLayout::List, FillLayout::Board));
-        assert_eq!(open("grid"), (UnfilledLayout::Grid, FillLayout::Board));
-        assert_eq!(open("board"), (UnfilledLayout::List, FillLayout::Board));
-        assert_eq!(
-            open("island"),
-            (UnfilledLayout::Compact, FillLayout::Relation)
-        );
-        assert_eq!(
-            UnfilledLayout::offered(&TabMount::Book),
-            &[UnfilledLayout::List, UnfilledLayout::Grid]
-        );
+    fn each_display_fills_as_its_own_choice() {
+        assert_eq!(FillLayout::default_for("list"), FillLayout::Board);
+        assert_eq!(FillLayout::default_for("grid"), FillLayout::Board);
+        assert_eq!(FillLayout::default_for("board"), FillLayout::Board);
+        assert_eq!(FillLayout::default_for("island"), FillLayout::Relation);
     }
 }

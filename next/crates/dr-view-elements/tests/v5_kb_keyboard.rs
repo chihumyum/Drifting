@@ -611,25 +611,46 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
 /// ↑↓ go row by row and stop at either end; → unfolds, then goes to the
 /// first row inside; ← folds, then goes out to the row it is under; the
 /// pointer folding a row the keyboard is inside takes the keyboard to that
-/// row.
+/// row. Unfilled, the column is the compact index (2026-12-05): the
+/// chapters are name tiles in their act's frame, ← → one tile, ↑↓ a line,
+/// past the last line out to the row after, ← on the first tile out to the
+/// act. (Until then they were rows of a list: ↓ went chapter by chapter
+/// and ← on any chapter went out to its act.)
 #[gpui::test]
 fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
+    // Short names: an act's two chapters on one line of tiles.
+    for (n, id) in ids.ch.iter().enumerate() {
+        call(
+            &lib,
+            "entry.update",
+            json!({"book": book, "id": id, "title": format!("第{}章", n + 1)}),
+        );
+    }
     let (ws, cx) = open(cx, &lib, &book);
     tab(&ws, cx, Some(&ids.manuscript));
     let ch = ids.ch.clone();
     open_page(&ws, cx, &ch[0]);
     keys(cx, "secondary-shift-l");
     assert!(in_tree(&ws, cx, &ch[0]));
+    keys(cx, "right");
+    assert!(in_tree(&ws, cx, &ch[1]), "→ the next tile");
+    keys(cx, "right");
+    assert!(in_tree(&ws, cx, &ch[1]), "→ on the last tile: nothing");
     keys(cx, "down");
-    assert!(in_tree(&ws, cx, &ch[1]));
-    keys(cx, "down down down");
-    assert!(in_tree(&ws, cx, &ch[3]), "the last row");
+    assert!(
+        in_tree(&ws, cx, &ids.act2),
+        "↓ past the tiles' last line: the row after"
+    );
+    keys(cx, "down right");
+    assert!(in_tree(&ws, cx, &ch[3]), "the last tile");
     keys(cx, "down");
     assert!(in_tree(&ws, cx, &ch[3]), "it stops at the end");
     keys(cx, "left");
-    assert!(in_tree(&ws, cx, &ids.act2), "← on a row inside: out");
+    assert!(in_tree(&ws, cx, &ch[2]), "← a tile back");
+    keys(cx, "left");
+    assert!(in_tree(&ws, cx, &ids.act2), "← on the first tile: out");
     keys(cx, "left");
     assert!(in_tree(&ws, cx, &ids.act2));
     let t = tree(&ws, cx);
@@ -649,7 +670,12 @@ fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     keys(cx, "down");
     // Back in the tree it lands as it comes in: the page in front.
     assert!(in_tree(&ws, cx, &ch[0]));
-    keys(cx, "up up");
+    keys(cx, "up");
+    assert!(
+        in_tree(&ws, cx, &ids.act1),
+        "↑ on the tiles' first line: the row before"
+    );
+    keys(cx, "up");
     assert!(in_tree(&ws, cx, &ids.manuscript));
     keys(cx, "right");
     assert!(
@@ -658,7 +684,7 @@ fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     );
     keys(cx, "down");
     assert!(in_tree(&ws, cx, &ch[0]));
-    keys(cx, "down down");
+    keys(cx, "down");
     assert!(in_tree(&ws, cx, &ids.act2));
     keys(cx, "right");
     assert!(in_tree(&ws, cx, &ids.act2));
@@ -667,12 +693,7 @@ fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
         "→ unfolds"
     );
     keys(cx, "right");
-    assert!(in_tree(&ws, cx, &ch[2]), "→ again: the first row inside");
-    keys(cx, "right");
-    assert!(
-        in_tree(&ws, cx, &ch[2]),
-        "→ on a row holding nothing: nothing"
-    );
+    assert!(in_tree(&ws, cx, &ch[2]), "→ again: the first tile inside");
     // The pointer folds the act the keyboard is in: the keyboard follows.
     t.update(cx, |t, cx| t.toggle(&ids.act2, cx));
     pump(cx);
@@ -1332,12 +1353,15 @@ fn managing_takes_no_keys_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
     assert!(editor_has_keys(&ws, cx, &ch1), "back on the page");
 }
 
-/// A Tab shown as a grid goes by where its tiles were drawn: ← → one tile,
-/// ← on the first out to the row it is under; ↑↓ the line above or below,
-/// to the tile nearest across; past the top or bottom line, out of the grid
-/// to the row before or after it.
+/// The compact index's name tiles go by where they were drawn: ← → one
+/// tile, ← on the first out to the row it is under; ↑↓ the line above or
+/// below, to the tile nearest across; past the top or bottom line, out to
+/// the row before or after them. A framed level's tiles are walked the
+/// same way, into its frame from its legend. (Until 2026-12-05 this was the
+/// rule of a Tab shown as a grid; the grid went, the compact index kept
+/// it: 「Tab 显示成网格时照位置走」 is gone with the grid.)
 #[gpui::test]
-fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
+fn the_compact_indexs_tiles_are_walked_by_where_they_are(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
@@ -1349,9 +1373,8 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         .unwrap()
         .id
         .clone();
-    // 苏竹 陆云水 韩水 and two more (five in all, so both a two-column macOS
-    // sidebar and a three-column Windows sidebar have two lines with a
-    // second column and a short last line); then a folder after the grid.
+    // 苏竹 陆云水 韩水 and two more (five in all, so a narrow column has
+    // more than one line of them); then a group holding one, framed.
     let mut tiles: Vec<String> = v.levels[&people].children.clone();
     for title in ["合成人物", "合成同伴"] {
         tiles.push(
@@ -1387,58 +1410,29 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
     let (ws, cx) = open(cx, &lib, &book);
     open_page(&ws, cx, &ids.ch[0]);
     tab(&ws, cx, Some(&people));
+    // The entry still says 「网格」; unfilled, the Tab is the compact index.
     assert_eq!(
         sidebar(&ws, cx).read_with(cx, |s, cx| s.state(cx)["display"].clone()),
         json!("grid")
     );
-    let selectors: Vec<&'static str> = tiles
-        .iter()
-        .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
-        .collect();
-    // A grid Tab opens on the grid (r1204): the Tab's own entries, the
-    // group among them, each a tile the keyboard stops on.
-    let group_tile: &'static str = Box::leak(format!("g2-tile-name-{after}").into_boxed_str());
-    wait_until(cx, "the grid's tiles drawn", |cx| {
-        selectors.iter().all(|s| cx.debug_bounds(s).is_some())
-            && cx.debug_bounds(group_tile).is_some()
-    });
-    assert_eq!(
-        tree(&ws, cx)
-            .read_with(cx, |t, _| t.stops())
-            .iter()
-            .filter(|s| s.tile && s.parent.as_deref() == Some(people.as_str()))
-            .map(|s| s.id.clone())
-            .collect::<Vec<_>>(),
-        tiles.iter().chain([&after]).cloned().collect::<Vec<_>>()
-    );
-    // The walk below is the compact index's: the group a row after the
-    // tiles, what lives in it tiles under it.
-    sidebar(&ws, cx).update(cx, |s, cx| {
-        s.choose_unfilled_layout(dr_shell::v3::tab_fill::UnfilledLayout::Compact, cx)
-    });
     wait_until(cx, "the compact index", |cx| {
         tree(&ws, cx).read_with(cx, |t, _| t.display)
             == dr_view_elements::panel::v3::Display::Compact
     });
-    wait_until(cx, "the grid tiles drawn", |cx| {
+    ws.update(cx, |ws, cx| {
+        ws.left.width = 280.0;
+        cx.notify();
+    });
+    let selectors: Vec<&'static str> = tiles
+        .iter()
+        .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
+        .collect();
+    wait_until(cx, "the tiles drawn", |cx| {
         selectors.iter().all(|s| cx.debug_bounds(s).is_some())
     });
-    for _ in 0..4 {
+    for _ in 0..5 {
         pump(cx);
     }
-    let initial_places: Vec<_> = selectors
-        .iter()
-        .map(|s| cx.debug_bounds(s).expect("initial grid tile"))
-        .collect();
-    let cols = initial_places
-        .iter()
-        .filter(|b| b.origin.y == initial_places[0].origin.y)
-        .count();
-    let narrowest_fits = if cfg!(target_os = "windows") { 3 } else { 2 };
-    assert_eq!(
-        cols, narrowest_fits,
-        "initial grid columns: {initial_places:?}"
-    );
     let t = tree(&ws, cx);
     let stops = t.read_with(cx, |t, _| t.stops());
     assert_eq!(
@@ -1447,12 +1441,44 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
             .filter(|s| s.tile && s.parent.as_deref() == Some(people.as_str()))
             .map(|s| s.id.clone())
             .collect::<Vec<_>>(),
-        tiles
+        tiles,
+        "the Tab's own entries are its tiles, in order"
     );
+    // Where each was drawn: its line (top) and its middle across.
+    let places = |cx: &mut VisualTestContext| -> Vec<(f32, f32)> {
+        selectors
+            .iter()
+            .map(|s| {
+                let b = cx.debug_bounds(s).expect("a tile drawn");
+                (f32::from(b.center().x), f32::from(b.origin.y))
+            })
+            .collect()
+    };
+    let at = places(cx);
+    let cols = at.iter().filter(|p| p.1 == at[0].1).count();
+    assert!(
+        (2..tiles.len()).contains(&cols),
+        "a narrow column holds some to a line, not all: {at:?}"
+    );
+    // The tile on the line under (`down`) or over tile `i` nearest across.
+    let nearest = |at: &[(f32, f32)], i: usize, down: bool| -> Option<usize> {
+        let ys = at.iter().map(|p| p.1);
+        let line = if down {
+            ys.filter(|y| *y > at[i].1).fold(f32::INFINITY, f32::min)
+        } else {
+            ys.filter(|y| *y < at[i].1)
+                .fold(f32::NEG_INFINITY, f32::max)
+        };
+        (0..at.len()).filter(|j| at[*j].1 == line).min_by(|a, b| {
+            (at[*a].0 - at[i].0)
+                .abs()
+                .total_cmp(&(at[*b].0 - at[i].0).abs())
+        })
+    };
     keys(cx, "secondary-shift-l");
     assert!(in_tree(&ws, cx, &people));
     keys(cx, "down");
-    assert!(in_tree(&ws, cx, &tiles[0]), "into the grid: its first tile");
+    assert!(in_tree(&ws, cx, &tiles[0]), "onto the first tile");
     let tile_ring = |cx: &mut VisualTestContext, ws: &Entity<Shell>, id: &str| {
         let key = keys_of(ws, cx, id).remove(0);
         let row = list_row(ws, cx, &key);
@@ -1477,13 +1503,18 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         keys(cx, "left");
     }
     assert!(in_tree(&ws, cx, &tiles[1]));
+    let down = nearest(&at, 1, true).expect("a line under the first");
     keys(cx, "down");
     assert!(
-        in_tree(&ws, cx, &tiles[cols + 1]),
-        "↓ keeps the column when the next line has one"
+        in_tree(&ws, cx, &tiles[down]),
+        "↓ the nearest tile across on the next line: {at:?}"
     );
+    let up = nearest(&at, down, false).expect("the first line");
     keys(cx, "up");
-    assert!(in_tree(&ws, cx, &tiles[1]));
+    assert!(
+        in_tree(&ws, cx, &tiles[up]),
+        "↑ the nearest tile across on the line above: {at:?}"
+    );
     keys(cx, "up");
     assert!(
         in_tree(&ws, cx, &people),
@@ -1494,89 +1525,71 @@ fn a_grid_is_walked_by_where_its_tiles_are(cx: &mut TestAppContext) {
         in_tree(&ws, cx, &people),
         "← on the first tile: the row it is under"
     );
-    let last_full_end = (tiles.len() / cols) * cols - 1;
+    // The last tile, then out below to the framed group's legend.
     keys(cx, "down");
-    for _ in 0..last_full_end {
+    for _ in 0..tiles.len() - 1 {
         keys(cx, "right");
     }
-    assert!(in_tree(&ws, cx, &tiles[last_full_end]));
-    keys(cx, "down");
-    assert!(
-        in_tree(&ws, cx, tiles.last().unwrap()),
-        "↓: the nearest tile across"
-    );
+    assert!(in_tree(&ws, cx, tiles.last().unwrap()));
     keys(cx, "down");
     assert!(
         in_tree(&ws, cx, &after),
-        "↓ on the bottom line: out, the row after"
+        "↓ on the bottom line: out, the row after (the group's legend)"
     );
     keys(cx, "up");
     assert!(
         in_tree(&ws, cx, tiles.last().unwrap()),
-        "back into the grid: its last line"
+        "back onto the tiles: the last"
     );
-    // The group's own entries are tiles under its row.
+    // The group's own entries are tiles inside its frame.
     keys(cx, "down right");
     assert!(
         in_tree(&ws, cx, &grouped),
-        "→ into the category's drawn tile"
+        "→ from the legend into the frame's first tile"
     );
     assert!(
         tile_ring(cx, &ws, &grouped),
-        "the group's tile has its keyboard ring"
+        "the framed tile has its keyboard ring"
     );
     keys(cx, "left");
     assert!(
         in_tree(&ws, cx, &after),
-        "← from its first cell returns to the category"
+        "← from its first tile returns to the group"
     );
     keys(cx, "left right right");
     assert!(
         in_tree(&ws, cx, &grouped),
-        "fold / unfold / enter the category"
+        "fold / unfold / enter the group"
     );
     keys(cx, "escape");
+    // The tiles in lines for each width; ↓ follows the lines as drawn.
     let mut lines = Vec::new();
     for width in [600.0, 280.0, 600.0] {
         ws.update(cx, |ws, cx| {
             ws.left.width = width;
             cx.notify();
         });
-        wait_until(cx, "the resized grid tiles drawn", |cx| {
+        wait_until(cx, "the resized tiles drawn", |cx| {
             selectors.iter().all(|s| cx.debug_bounds(s).is_some())
         });
         for _ in 0..5 {
             pump(cx);
         }
-        let places: Vec<_> = selectors
-            .iter()
-            .map(|s| cx.debug_bounds(s).expect("resized grid tile"))
-            .collect();
-        let first_line = places
-            .iter()
-            .filter(|b| b.origin.y == places[0].origin.y)
-            .count();
-        lines.push(first_line);
+        let at = places(cx);
+        lines.push(at.iter().filter(|p| p.1 == at[0].1).count());
         keys(cx, "secondary-shift-l down");
         assert!(in_tree(&ws, cx, &tiles[0]));
         keys(cx, "down");
-        let destination = places
-            .iter()
-            .position(|b| b.origin.y > places[0].origin.y)
-            .map_or(after.as_str(), |i| tiles[i].as_str());
+        let destination = nearest(&at, 0, true).map_or(after.as_str(), |i| tiles[i].as_str());
         assert!(
             in_tree(&ws, cx, destination),
-            "↓ follows the painted row after resizing to {width}: {places:?}"
+            "↓ follows the painted lines after resizing to {width}: {at:?}"
         );
         keys(cx, "escape");
     }
-    // The compact index's columns are as wide as the longest name among its
-    // tiles, the group's 「合成框内人物」 here: four to a 600px line (in the
-    // category frames drawn before, all five stood on one line).
-    assert_eq!(
-        lines,
-        [4, narrowest_fits, 4],
-        "grid keys saw the actual reflowed rows"
+    assert!(
+        lines[0] > lines[1] && lines[2] == lines[0],
+        "more to a line in a wider column: {lines:?}"
     );
 }
 

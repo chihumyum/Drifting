@@ -10,6 +10,7 @@
 //! whole ([`motion::sand::FADE`]), and only the author's own actions draw it
 //! along its path ([`SandFrame`]).
 
+pub mod frame_box;
 mod icon_names;
 pub mod line;
 mod mask_names;

@@ -306,6 +306,7 @@ pub fn row(
     .in_sidebar(SidebarCard {
         cards,
         on_pointer_open: None,
+        edge: None,
     });
     let selector = format!("v5-trash-row-{}", row.id);
     div()

@@ -211,8 +211,10 @@
       "app": "ui.hover",
       "params": {
         "label": "第一章 序",
-        "role": "Group"
-      }
+        "within": { "role": "Group", "label": "Entries" },
+        "role": "Button"
+      },
+      "note": "2026-12-05 作者定（r1205 左栏）：没铺满的左栏只剩紧凑索引，章是名字小格（Button），它的悬停卡和原来的行一样；限在紧凑索引（Group「Entries」）里找，别处同名的 Button 不算。"
     },
     {
       "app": "ui.find",
@@ -261,10 +263,9 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "contains": "第一章",
-        "nth": 1
+        "contains": "· 第一章 ·"
       },
-      "note": "The older 0.1 snapshot (newest first: 「第一章 序」, then 「第一章」)."
+      "note": "The older 0.1 snapshot (newest first: 「第一章 序」, then 「第一章」). Picked by its own title between the time and the length, not by place: since 2026-12-05 the chapter in the left column is a name tile, a Button containing 「第一章」 too (r1205 左栏)."
     },
     {
       "app": "ui.wait",

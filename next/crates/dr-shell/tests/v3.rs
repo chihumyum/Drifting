@@ -612,7 +612,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
             SettingsFile::in_memory(),
             cx,
         );
-        for kind in ["list", "grid", "board", "island", "compact", "tiles"] {
+        for kind in ["list", "grid", "board", "island", "compact"] {
             let made = made.clone();
             let refreshed = refreshed.clone();
             v3::add_level_display(cx, kind, move |host, _, cx| {
@@ -652,10 +652,12 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         )
     });
     assert_eq!(roots.len(), 5);
+    // Unfilled, the column is the compact index (2026-12-05; until then
+    // 「全部」 opened on the list).
     assert!(
         made.borrow()
             .iter()
-            .any(|(_, kind, surface)| *kind == "list" && *surface == DisplaySurface::Sidebar)
+            .any(|(_, kind, surface)| *kind == "compact" && *surface == DisplaySurface::Sidebar)
     );
     for id in &roots {
         panel.update(cx, |s, cx| s.select(id, cx));
@@ -706,17 +708,29 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         "entry.update",
         json!({"book":book_id,"id":roots[4],"title":"Synthetic updated level","overrides":{"display":"grid"}}),
     );
+    // Unfilled, the column is the compact index whatever the entry's
+    // `display` says (2026-12-05): the same index takes the new book, none
+    // is made again. (Until then the Tab was drawn again as its new display.)
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
-        if made.borrow().len() > count {
+        if panel.read_with(cx, |s, cx| s.state(cx))["display"] == "grid" {
             break;
         }
         assert!(Instant::now() < deadline);
         std::thread::sleep(Duration::from_millis(2));
     }
-    assert_eq!(panel.read_with(cx, |s, cx| s.state(cx))["display"], "grid");
+    for _ in 0..4 {
+        cx.run_until_parked();
+        cx.update(|w, cx| w.draw(cx).clear(cx));
+    }
+    assert_eq!(made.borrow().len(), count, "{:?}", made.borrow());
+    assert!(
+        made.borrow().iter().all(|(_, kind, _)| *kind == "compact"),
+        "{:?}",
+        made.borrow()
+    );
     assert!(refreshed.get() > 0);
     let invoked = Rc::new(Cell::new(0));
     cx.update(|window, cx| {

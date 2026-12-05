@@ -2,28 +2,28 @@
 //! usually is: 「左栏不展开默认应该有列表和0.1紧凑索引两种样式，现在只有列表。」
 //! 「grid模式不能横向平铺」; filled: 「左栏铺满模式list 似乎没什么意义，grid
 //! 也是。这两种都保留给普通左栏用。」「board现在是坏的。只显示层级，底下条目
-//! 都没有。」
+//! 都没有。」 r1205 (the author, 2026-12-05, 「都按推荐。左栏也按推荐。」): as
+//! it usually is, the column is the compact index alone, with 0.1's frames
+//! and VS Code's guides; the list and the grid went, and with them the
+//! switch.
 use std::{
     cell::Cell,
     rc::Rc,
     time::{Duration, Instant},
 };
 
+use dr_editor::decor::AgentMarks;
 use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as Shell,
     book::Book,
     pages::RunRow,
-    v3::{
-        DisplaySurface, ROOT_LEVEL,
-        card::EntryAction,
-        tab_fill::{FillLayout, UnfilledLayout},
-    },
+    v3::{DisplaySurface, ROOT_LEVEL, card::EntryAction, tab_fill::FillLayout},
     workspace::FillPlace,
 };
 use dr_view_elements::{
     data::v3::{Drop, DropSlot},
     panel::v3::{
-        BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, Display, LevelDisplay,
+        BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, Display, LevelDisplay, Row,
         SECTION_INDENT, board_columns, board_drop, board_ids, board_sections, masonry,
     },
 };
@@ -204,13 +204,16 @@ fn drawn(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
     cx.debug_bounds(name(id))
 }
 
-/// The column as it usually is switches 「全部」 between the list, the
-/// compact index and the grid; the Tab remembers its choice while another
-/// Tab keeps its own. The grid fills a line before the next.
+/// 2026-12-05, the author (r1205, 已定 1–3): unfilled, the column is the
+/// compact index and nothing else, with no switch in the line under the Tab
+/// row. A level the entries holding none live in directly is 0.1's sand
+/// frame, its name set into the frame's top edge, those entries name tiles
+/// inside; a level holding only levels is a row of the tree; a Tab's own
+/// entries are not framed. (Until then the line under the Tab row switched
+/// between the list, the compact index and the grid, and the compact index
+/// drew no frames.)
 #[gpui::test]
-fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
-    cx: &mut TestAppContext,
-) {
+fn the_unfilled_column_is_the_compact_index_with_frames(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     // Short names: the seed's chapter names come near a tile's widest, and
@@ -223,65 +226,143 @@ fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
             json!({"book": book, "id": id, "title": format!("第{}章", n + 1)}),
         );
     }
-    let roots = Book::load(&lib, &book).unwrap().v3().unwrap().roots.clone();
+    let people = {
+        let snapshot = Book::load(&lib, &book).unwrap();
+        let v = snapshot.v3().unwrap();
+        v.entries
+            .iter()
+            .find(|e| e.title == "人物")
+            .unwrap()
+            .id
+            .clone()
+    };
+    call(
+        &lib,
+        "tab.put",
+        json!({"book": book, "mount": {"kind": "entry", "entry": people}}),
+    );
     let (ws, cx) = open(cx, &lib, &book);
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
-    // Before it is ever switched: the list, a row for each entry.
-    shown_as(&ws, cx, Display::List);
+    shown_as(&ws, cx, Display::Compact);
     assert_eq!(
         sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
-        json!(UnfilledLayout::List)
+        Value::Null
     );
-    assert!(drawn(cx, &ids.manuscript).is_none(), "a row, not a tile");
-
-    // The switch in the line under the Tab row, whole at the column's
-    // first width.
-    let switch = cx
-        .debug_bounds("v5-tab-unfilled-layout")
-        .expect("the switch");
-    let room = cx
-        .debug_bounds("v5-tab-unfilled-layout-scroll")
-        .expect("its place");
     assert!(
-        switch.size.width <= room.size.width + px(0.5),
-        "the switch is cut: {switch:?} in {room:?}"
+        cx.debug_bounds("v5-tab-unfilled-layout").is_none(),
+        "no switch in the line under the Tab row"
     );
-    // The grid: the Tab's own entries, each a tile, side by side.
-    let grid = cx
-        .debug_bounds("v5-tab-unfilled-layout-网格")
-        .expect("the grid's choice");
-    cx.simulate_click(grid.center(), Modifiers::none());
-    shown_as(&ws, cx, Display::Tiles);
-    ws.update(cx, |w, cx| {
-        w.left.width = 600.0;
-        cx.notify();
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    wait_until(cx, "the chapters' tiles", |cx| {
+        ids.ch.iter().all(|id| drawn(cx, id).is_some())
     });
     for _ in 0..4 {
         pump(cx);
     }
-    wait_until(cx, "the outermost entries' tiles", |cx| {
-        roots.iter().all(|id| drawn(cx, id).is_some())
-    });
-    let tiles: Vec<_> = roots.iter().map(|id| drawn(cx, id).unwrap()).collect();
-    assert_eq!(tiles[0].origin.y, tiles[1].origin.y, "one line first");
-    assert!(tiles[1].origin.x > tiles[0].origin.x);
-    assert!(
-        tiles
-            .iter()
-            .filter(|b| b.origin.y == tiles[0].origin.y)
-            .count()
-            >= 3,
-        "a 600px column holds three of these names to a line: {tiles:?}"
+    // 书稿 holds only acts: a row, no frame. 第一幕 holds chapters: framed,
+    // its name the legend, the chapters tiles side by side inside.
+    let legend =
+        |id: &str| -> &'static str { Box::leak(format!("v3-legend-{id}").into_boxed_str()) };
+    assert!(drawn(cx, &ids.manuscript).is_none(), "a level is no tile");
+    assert!(cx.debug_bounds(legend(&ids.manuscript)).is_none());
+    let act = cx
+        .debug_bounds(legend(&ids.act1))
+        .expect("the act's name in its frame's top edge");
+    let (one, two) = (
+        drawn(cx, &ids.ch[0]).unwrap(),
+        drawn(cx, &ids.ch[1]).unwrap(),
     );
-    // What lives under them is not the Tab's own.
-    assert!(drawn(cx, &ids.ch[0]).is_none());
+    assert_eq!(one.origin.y, two.origin.y, "the chapters side by side");
+    assert!(two.origin.x > one.origin.x);
+    assert!(one.origin.y > act.origin.y && one.origin.x > act.origin.x);
+    // How the rows are drawn: the act's legend opens its frame, its tiles
+    // are inside it, the manuscript's row is in none.
+    let (rows, looks) = tree.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    let at = |pred: &dyn Fn(&Row) -> bool| rows.iter().position(pred).unwrap();
+    let manuscript = at(&|r| matches!(r, Row::Entry { id, .. } if *id == ids.manuscript));
+    let act1 = at(&|r| matches!(r, Row::Entry { id, .. } if *id == ids.act1));
+    let chapters = at(&|r| matches!(r, Row::Tiles { ids: t, .. } if t.contains(&ids.ch[0])));
+    assert!(!looks[manuscript].legend && looks[manuscript].frames.is_empty());
+    assert!(looks[act1].legend);
+    let frame = looks[act1].frames.last().unwrap();
+    assert!(frame.level == ids.act1 && frame.top && frame.open);
+    assert!(
+        looks[chapters]
+            .frames
+            .iter()
+            .any(|f| f.level == ids.act1 && !f.top),
+        "the chapters are inside the act's frame: {:?}",
+        looks[chapters]
+    );
+    // Inside a frame no guide but the ones going by on its left.
+    assert_eq!(looks[chapters].guides, looks[act1].guides);
+    assert!(looks[chapters].left > frame.left, "inside the frame's band");
 
-    // The compact index: a level stays a row of the tree (folding as the
-    // list's), what lives under it holding nothing are name tiles.
-    sb.update(cx, |s, cx| {
-        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    // The 构想 Tab: the Tab itself is no frame; the group under it, holding
+    // ideas, is.
+    sb.update(cx, |s, cx| s.select(&ids.ideas, cx));
+    wait_until(cx, "the 构想 Tab's tree", |cx| {
+        tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.host.level == ids.ideas))
     });
+    shown_as(&ws, cx, Display::Compact);
+    let ideas = tree_of(&ws, cx).unwrap();
+    let (rows, looks) = ideas.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    assert!(
+        matches!(rows.first(), Some(Row::Entry { depth: 0, .. })) && looks[0].legend,
+        "the group under the Tab: a frame, its name the legend: {rows:?}"
+    );
+    assert!(
+        rows[1..]
+            .iter()
+            .zip(&looks[1..])
+            .all(|(r, l)| matches!(r, Row::Tiles { depth: 1, .. }) && !l.frames.is_empty()),
+        "its ideas tiles inside its frame: {rows:?}"
+    );
+    assert!(cx.debug_bounds(legend(&ids.ideas)).is_none());
+
+    // A Tab on 人物: its own entries are tiles with no frame round them; the
+    // Tab is their group.
+    sb.update(cx, |s, cx| s.select(&people, cx));
+    wait_until(cx, "the 人物 Tab's tree", |cx| {
+        tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.host.level == people))
+    });
+    shown_as(&ws, cx, Display::Compact);
+    let tab = tree_of(&ws, cx).unwrap();
+    let (rows, looks) = tab.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    assert!(
+        !rows.is_empty()
+            && rows
+                .iter()
+                .zip(looks.iter())
+                .all(|(r, l)| matches!(r, Row::Tiles { depth: 0, .. }) && l.frames.is_empty()),
+        "the Tab's own tiles, no frame round them: {rows:?}"
+    );
+    assert!(cx.debug_bounds(legend(&people)).is_none());
+}
+
+/// The column on 「全部」 with every level open: the first act a frame, its
+/// chapters (short names) tiles inside it.
+fn compact_all<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+    ids: &Ids,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    for (n, id) in ids.ch.iter().enumerate() {
+        call(
+            lib,
+            "entry.update",
+            json!({"book": book, "id": id, "title": format!("第{}章", n + 1)}),
+        );
+    }
+    let (ws, cx) = open(cx, lib, book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
     shown_as(&ws, cx, Display::Compact);
     let tree = tree_of(&ws, cx).unwrap();
     tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
@@ -291,33 +372,295 @@ fn the_unfilled_column_switches_between_the_list_the_compact_index_and_the_grid(
     wait_until(cx, "the chapters' tiles", |cx| {
         ids.ch.iter().all(|id| drawn(cx, id).is_some())
     });
-    assert!(drawn(cx, &ids.manuscript).is_none(), "a level is a row");
-    assert!(drawn(cx, &ids.act1).is_none(), "a level is a row");
-    let (one, two) = (
-        drawn(cx, &ids.ch[0]).unwrap(),
-        drawn(cx, &ids.ch[1]).unwrap(),
-    );
-    assert_eq!(one.origin.y, two.origin.y, "the chapters side by side");
-    assert!(two.origin.x > one.origin.x);
+    (ws, cx)
+}
 
-    // Another Tab keeps its own; back on 「全部」, the compact index again.
-    sb.update(cx, |s, cx| s.select(&ids.ideas, cx));
-    shown_as(&ws, cx, Display::List);
+/// What the Markdown folder brings into entry `id`'s first prose module
+/// (`Actor::Mirror`): the column marks the entry 「M」 until the author has
+/// looked.
+fn changed_outside(lib: &Workspace, book: &str, id: &str) {
+    let template = Book::load(lib, book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entry(id)
+        .unwrap()
+        .template
+        .clone()
+        .unwrap();
+    let templates = call(lib, "entry_template.list", json!({"book": book}));
+    let module = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == template.as_str())
+        .and_then(|t| {
+            t["modules"]
+                .as_array()?
+                .iter()
+                .find(|m| m["kind"] == "prose")
+        })
+        .unwrap_or_else(|| panic!("no prose module on {template}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    lib.call(
+        &Actor::Mirror,
+        "module.set_prose",
+        json!({"book": book, "owner": id, "module": module,
+            "paragraphs": [{"text": "外面的编辑器改过这一段。"}]}),
+    )
+    .unwrap();
+}
+
+/// An entry's 「M」, wherever the column draws it.
+fn m_of(id: &str) -> &'static str {
+    leak(format!("g2-unread-M-{id}"))
+}
+
+/// 2026-12-05, the author (r1205 L2, 等作者的事 1: 「都按推荐」, 乙): a tile
+/// carries the column's 「A」 or 「M」 after its name, drawn and meant as on
+/// a row (the Agent or the Markdown folder changed the entry and the author
+/// has not looked yet); its words it does not. The mark takes no room from
+/// the name: a name the widest tile holds only without it takes a line.
+#[gpui::test]
+fn a_tile_carries_the_rows_change_mark_after_its_name(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = compact_all(cx, &lib, &book, &ids);
+    let _ledger = cx.update(|_, cx| AgentMarks::of(&lib, cx));
+    for _ in 0..4 {
+        pump(cx);
+    }
+    assert!(cx.debug_bounds(m_of(&ids.ch[0])).is_none());
+
+    changed_outside(&lib, &book, &ids.ch[0]);
+    wait_until(cx, "the chapter's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.ch[0])).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = drawn(cx, &ids.ch[0]).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.ch[0])).unwrap();
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    assert!(
+        mark.top() < name.bottom() && mark.bottom() > name.top(),
+        "on the name's line: {name:?} {mark:?}"
+    );
+    // The chapter beside it is a tile of its own, after the mark, unmarked.
+    let next = drawn(cx, &ids.ch[1]).unwrap();
+    if next.origin.y == name.origin.y {
+        assert!(next.origin.x > mark.right(), "{mark:?} {next:?}");
+    }
+    assert!(cx.debug_bounds(m_of(&ids.ch[1])).is_none());
+
+    // A name of `n` CJK ems: a tile's widest (172, its 36 of insets, mark
+    // square and gap) holds it alone, not with the mark's 22 beside it.
+    let body = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale.body);
+    let n = (136.0 / body).floor();
+    assert!(n * body > 114.0, "no such name at {body}px");
+    let long: String = "第二章的名字刚好放满一格"
+        .chars()
+        .take(n as usize)
+        .collect();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.ch[1], "title": long}),
+    );
+    wait(&ws, cx, "the new name", |w, _| {
+        w.book
+            .v3()
+            .and_then(|v| v.entry(&ids.ch[1]))
+            .is_some_and(|e| e.title == long)
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let whole = |name: Bounds<Pixels>| f32::from(name.size.width) + 0.5 >= n * body;
+    assert!(
+        whole(drawn(cx, &ids.ch[1]).unwrap()),
+        "uncut before the mark"
+    );
+    changed_outside(&lib, &book, &ids.ch[1]);
+    wait_until(cx, "the second chapter's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.ch[1])).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = drawn(cx, &ids.ch[1]).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.ch[1])).unwrap();
+    assert!(
+        whole(name),
+        "the name is not cut for the mark: {name:?} at {body}px"
+    );
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    let rows = tree_of(&ws, cx)
+        .unwrap()
+        .read_with(cx, |t, _| t.rows.clone());
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r, Row::Tiles { ids: line, .. } if *line == vec![ids.ch[1].clone()])),
+        "a line of its own: {rows:?}"
+    );
+}
+
+/// 2026-12-05, the author (r1205 L2, 等作者的事 1: 乙): a frame's name, set
+/// into its top edge, carries the level's 「A」 or 「M」 after it as the
+/// level's row did; the tiles inside carry their own.
+#[gpui::test]
+fn a_frames_name_carries_the_rows_change_mark_after_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (_ws, cx) = compact_all(cx, &lib, &book, &ids);
+    let _ledger = cx.update(|_, cx| AgentMarks::of(&lib, cx));
+    let legend = leak(format!("v3-legend-name-{}", ids.act1));
+    assert!(cx.debug_bounds(legend).is_some(), "the act is a frame");
+    assert!(cx.debug_bounds(m_of(&ids.act1)).is_none());
+
+    changed_outside(&lib, &book, &ids.act1);
+    wait_until(cx, "the act's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.act1)).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = cx.debug_bounds(legend).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.act1)).unwrap();
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    assert!(
+        mark.top() < name.bottom() && mark.bottom() > name.top(),
+        "on the name's line: {name:?} {mark:?}"
+    );
+    // Only the act changed: its chapters' tiles carry nothing.
+    for id in &ids.ch {
+        assert!(cx.debug_bounds(m_of(id)).is_none());
+    }
+}
+
+/// 2026-12-05, the author (r1205, 已定 4): VS Code's indent guides. Down
+/// from each level a thin line by the rows under it, a dotted one where a
+/// row is attached rather than living there. The lines under the Tab's
+/// first level always show; a deeper one comes in while the pointer is in
+/// its part of the tree, over 0.16s, the whole line at once, and goes when
+/// the pointer leaves. (Until then only an attached row had a column of
+/// dots, and no line ran down from a level.)
+#[gpui::test]
+fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
     shown_as(&ws, cx, Display::Compact);
-    let tab = sb.read_with(cx, |s, cx| s.state(cx)["selected"].clone());
-    assert_eq!(tab, json!("tab-all"));
-    assert_eq!(
-        sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
-        json!(UnfilledLayout::Compact)
-    );
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    pump(cx);
+    let (rows, looks, stops) = tree.read_with(cx, |t, _| (t.rows.clone(), t.looks(), t.stops()));
+    let key = |i: usize| -> String {
+        stops
+            .iter()
+            .find(|s| s.list_row == Some(i) && !s.tile)
+            .map(|s| s.key.clone())
+            .unwrap_or_default()
+    };
+    // A chapter attached to a storyline: two levels down in 「全部」 (故事线,
+    // the storyline), its own guide dotted, the one by it under 故事线 a
+    // thin line that always shows.
+    let hung = rows
+        .iter()
+        .position(|r| matches!(r, Row::Member { depth: 2, .. }))
+        .expect("a chapter attached to a storyline");
+    let guides = &looks[hung].guides;
+    assert_eq!(guides.len(), 2, "{guides:?}");
+    assert!(!guides[0].hung && guides[0].always);
+    assert!(guides[1].hung && !guides[1].always);
+    assert!(guides[0].x < guides[1].x);
+    let storyline = key(hung).rsplit_once('/').unwrap().0.to_owned();
+    assert_eq!(guides[1].under, storyline);
+    // A row living two levels down (an element in a category of 要素, or an
+    // act in 书稿): its guides are thin lines.
+    let living = rows
+        .iter()
+        .enumerate()
+        .position(|(i, r)| matches!(r, Row::Entry { depth: 1, .. }) && !looks[i].guides.is_empty())
+        .expect("a row a level down");
+    assert!(looks[living].guides.iter().all(|g| !g.hung));
+    // Every row under the storyline shows its guide as one line, at once.
+    let under: Vec<usize> = (0..rows.len())
+        .filter(|i| looks[*i].guides.iter().any(|g| g.under == storyline))
+        .collect();
+    assert!(under.len() >= 2, "rows under the storyline: {under:?}");
+    let shown = |t: &LevelDisplay, i: usize| -> f32 {
+        let g = looks[i]
+            .guides
+            .iter()
+            .find(|g| g.under == storyline)
+            .unwrap();
+        t.guide_shown(g).0
+    };
+    let first_level = |t: &LevelDisplay| t.guide_shown(&looks[hung].guides[0]).0;
+    let t0 = Instant::now();
+    dr_ui::anim::freeze(Some(t0));
+    tree.read_with(cx, |t, _| {
+        assert_eq!(first_level(t), 1.0, "the first level's line always shows");
+        assert!(under.iter().all(|i| shown(t, *i) == 0.0), "deeper: hidden");
+    });
+    // The pointer over the attached chapter: its part of the tree.
+    tree.update(cx, |t, cx| t.set_hover(Some(key(hung)), cx));
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(80)));
+    tree.read_with(cx, |t, _| {
+        let mid = shown(t, under[0]);
+        assert!(mid > 0.0 && mid < 1.0, "on its way in: {mid}");
+        assert!(
+            under.iter().all(|i| shown(t, *i) == mid),
+            "the whole line at once"
+        );
+    });
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(170)));
+    tree.read_with(cx, |t, _| {
+        assert!(under.iter().all(|i| shown(t, *i) == 1.0), "in, after 0.16s");
+    });
+    // The pointer leaves the tree: the deeper line goes.
+    tree.update(cx, |t, cx| t.set_hover(None, cx));
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(340)));
+    tree.read_with(cx, |t, _| {
+        assert!(under.iter().all(|i| shown(t, *i) == 0.0), "gone again");
+        assert_eq!(first_level(t), 1.0);
+    });
+    dr_ui::anim::freeze(None);
+    // The attached chapter's dots are drawn down its row.
+    let Row::Member { id, host, .. } = &rows[hung] else {
+        unreachable!()
+    };
+    let dots: &'static str = Box::leak(format!("v3-hung-guide-{host}-{id}").into_boxed_str());
+    tree.update(cx, |_, cx| cx.notify());
+    wait_until(cx, "the attached row drawn", |cx| {
+        tree.update(cx, |t, _| t.scroll_state().scroll_to_reveal_item(hung));
+        cx.debug_bounds(dots).is_some()
+    });
+    assert!(cx.debug_bounds(dots).unwrap().size.height > px(20.0));
 }
 
 /// 2026-12-04, the author (r1204 C's question 10, 乙): in the compact
 /// index a name a tile's widest (172 px) cannot hold takes a whole line and
 /// wraps there, uncut; it was cut at 172 px with an ellipsis, as in 0.1.
-/// Short names stay side by side, their columns as wide as the short names
-/// need.
+/// Short names stay side by side. Since 2026-12-05 (r1205, 已定 1) each
+/// tile is as wide as its name and then as much of its line as falls to
+/// it, as in 0.1: a short name alone on a line spreads across it.
 #[gpui::test]
 fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -354,9 +697,6 @@ fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppConte
     let (ws, cx) = open(cx, &lib, &book);
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
-    sb.update(cx, |s, cx| {
-        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
-    });
     shown_as(&ws, cx, Display::Compact);
     ws.update(cx, |w, cx| {
         w.left.width = 300.0;
@@ -380,10 +720,10 @@ fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppConte
         pump(cx);
     }
     let [one, two, three, four] = all.each_ref().map(|id| drawn(cx, id).unwrap());
-    // Short names: side by side, each within a tile's widest.
+    // Short names: side by side, sharing their line.
     assert_eq!(three.origin.y, four.origin.y, "short names side by side");
     assert!(four.origin.x > three.origin.x);
-    for name in [one, three, four] {
+    for name in [three, four] {
         assert!(name.size.width < px(172.0), "a short name's tile: {name:?}");
     }
     // The long one: a line of its own, as wide as the line, wrapping.
@@ -403,7 +743,12 @@ fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppConte
         two.size.height > one.size.height * 1.5,
         "wrapped onto more lines, not cut: {two:?} vs {one:?}"
     );
-    assert!(two.right() > four.right(), "past the short names' columns");
+    // 第1章 alone on its line (the long name after it has its own): the
+    // line is all its.
+    assert!(
+        (one.right() - two.right()).abs() < px(1.0),
+        "a short name alone spreads across its line: {one:?} {two:?}"
+    );
 }
 
 /// An entry of the tiny seed, by the start of its title.
@@ -1135,7 +1480,7 @@ fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
     });
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
-    shown_as(&ws, cx, Display::List);
+    shown_as(&ws, cx, Display::Compact);
     let tree = tree_of(&ws, cx).unwrap();
     tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
     if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
@@ -1172,53 +1517,4 @@ fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
         pump(cx);
     }
     assert_eq!(asks.get(), second);
-}
-
-/// r1204 real window: what the author opened in 「全部」's list stays open
-/// in the compact index, and what was folded there stays folded back in
-/// the list, passing through the grid (which folds nothing).
-#[gpui::test]
-fn switching_the_layout_keeps_what_was_opened(cx: &mut TestAppContext) {
-    let (_dir, lib, book) = seed();
-    let ids = ids(&lib, &book);
-    let (ws, cx) = open(cx, &lib, &book);
-    let sb = sidebar(&ws, cx);
-    sb.update(cx, |s, cx| s.select("tab-all", cx));
-    shown_as(&ws, cx, Display::List);
-    let list = tree_of(&ws, cx).unwrap();
-    assert!(
-        list.read_with(cx, |t, _| t.folded.contains(&ids.manuscript)),
-        "「全部」 opens with the outermost entries folded"
-    );
-    list.update(cx, |t, cx| t.collapse_or_expand_all(cx));
-    if list.read_with(cx, |t, _| !t.folded.is_empty()) {
-        list.update(cx, |t, cx| t.collapse_or_expand_all(cx));
-    }
-    assert!(list.read_with(cx, |t, _| t.folded.is_empty()));
-
-    sb.update(cx, |s, cx| {
-        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
-    });
-    shown_as(&ws, cx, Display::Compact);
-    let compact = tree_of(&ws, cx).unwrap();
-    assert!(
-        compact.read_with(cx, |t, _| t.folded.is_empty()),
-        "everything the list had open is open"
-    );
-    compact.update(cx, |t, cx| t.toggle(&ids.act1, cx));
-
-    sb.update(cx, |s, cx| {
-        s.choose_unfilled_layout(UnfilledLayout::Grid, cx)
-    });
-    shown_as(&ws, cx, Display::Tiles);
-    sb.update(cx, |s, cx| {
-        s.choose_unfilled_layout(UnfilledLayout::List, cx)
-    });
-    shown_as(&ws, cx, Display::List);
-    let back = tree_of(&ws, cx).unwrap();
-    assert_eq!(
-        back.read_with(cx, |t, _| t.folded.iter().cloned().collect::<Vec<_>>()),
-        vec![ids.act1.clone()],
-        "only the act folded in the compact index"
-    );
 }

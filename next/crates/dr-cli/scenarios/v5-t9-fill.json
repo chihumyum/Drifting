@@ -918,6 +918,14 @@
       }
     },
     {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 300
+      },
+      "note": "Let the page settle at its foot before scrolling back. Sent back to back, the scroll below was sometimes lost: the page stayed at its foot and Structure above the window (r1205 L2 saw it at be7bfa5b5 too, the build this scenario had passed on; with this wait it passes there and on main)."
+    },
+    {
       "app": "input.scroll",
       "params": {
         "x": 500,

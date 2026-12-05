@@ -256,6 +256,7 @@ fn entry_row(
             SidebarCard {
                 cards,
                 on_pointer_open: None,
+                edge: None,
             },
             cx,
         ),

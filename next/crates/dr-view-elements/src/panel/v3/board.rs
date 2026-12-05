@@ -949,6 +949,7 @@ impl LevelDisplay {
                 hover_card::SidebarCard {
                     cards: self.sidebar_cards.clone(),
                     on_pointer_open: None,
+                    edge: None,
                 },
                 cx,
             ),

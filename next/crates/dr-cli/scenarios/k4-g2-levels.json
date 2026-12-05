@@ -492,6 +492,22 @@
       }
     },
     {
+      "app": "input.scroll",
+      "params": {
+        "x": 1050,
+        "y": 420,
+        "dy": -250
+      },
+      "note": "The settings above scrolled the block's head out of the top of the window: bring it back before pressing it (ui.press refuses a node outside the window)."
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 450
+      }
+    },
+    {
       "app": "ui.press",
       "params": {
         "label": "Accept entries from elsewhere",

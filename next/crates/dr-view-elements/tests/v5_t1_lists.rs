@@ -486,8 +486,9 @@ fn wait_for(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTes
     }
 }
 
-/// The left column's list of `level`, in a window whose workspace has the
-/// book open.
+/// The left column's tree of `level`, in a window whose workspace has the
+/// book open: the compact index, all the column shows unfilled since
+/// 2026-12-05 (until then its list).
 fn tree<'a>(
     cx: &'a mut TestAppContext,
     ws: &Workspace,
@@ -541,7 +542,7 @@ fn tree<'a>(
         surface: DisplaySurface::Sidebar,
     };
     let list = view.update(vcx, |t, cx| {
-        let list = cx.new(|_| LevelDisplay::new(host, Display::List));
+        let list = cx.new(|_| LevelDisplay::new(host, Display::Compact));
         t.list = Some(list.clone());
         cx.notify();
         list
@@ -584,7 +585,9 @@ fn memberships(ws: &Workspace, book: &str) -> Value {
 
 /// In the left tree a hung row has its dotted guide and comes after what
 /// lives under its host: a living child's own hung rows are drawn above the
-/// host's.
+/// host's. In the compact index (2026-12-05) what lives here and holds
+/// nothing is name tiles, a level a row; a hung row stays a row, its dots
+/// on the guide's line.
 #[gpui::test]
 fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut TestAppContext) {
     let (_dir, ws, book) = seed();
@@ -623,9 +626,19 @@ fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut T
     let living_here: Vec<usize> = rows
         .iter()
         .enumerate()
-        .filter(|(_, row)| matches!(row, Row::Entry { depth: 0, .. }))
+        .filter(|(_, row)| {
+            matches!(
+                row,
+                Row::Entry { depth: 0, .. } | Row::Tiles { depth: 0, .. }
+            )
+        })
         .map(|(i, _)| i)
         .collect();
+    assert!(
+        rows.iter()
+            .any(|row| matches!(row, Row::Entry { id, depth: 0 } if *id == child)),
+        "the living child, a level: a row: {rows:?}"
+    );
     let hung_here = rows
         .iter()
         .position(|row| matches!(row, Row::Member { host, .. } if *host == category))
@@ -652,9 +665,14 @@ fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut T
         below_host.size.height > px(4.0),
         "a dotted guide down the row"
     );
-    // Living rows have no guide.
+    // Living rows and tiles have no dots.
     for row in rows.iter() {
-        if let Row::Entry { id, .. } = row {
+        let living: Vec<&String> = match row {
+            Row::Entry { id, .. } => vec![id],
+            Row::Tiles { ids, .. } => ids.iter().collect(),
+            _ => Vec::new(),
+        };
+        for id in living {
             assert!(
                 cx.debug_bounds(guide(&category, id)).is_none(),
                 "{id} lives here"

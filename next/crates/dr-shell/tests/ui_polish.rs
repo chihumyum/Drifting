@@ -68,7 +68,7 @@ fn open_with_settings<'a>(
             cx,
         );
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
-        for display in ["list", "board", "grid", "island", "compact", "tiles"] {
+        for display in ["list", "board", "grid", "island", "compact"] {
             v3::add_level_display(cx, display, move |_, _, cx| {
                 Rendered::new(cx.new(|_| KindPart(display)))
             });
@@ -476,10 +476,11 @@ impl Render for KindPart {
 }
 
 /// UP (kernel-v5 §15 item 50, P10): the board is the filled column's alone;
-/// unfilled, a board Tab opens as the list tree (r1204: the column as it
-/// usually is has the list, the compact index and the grid).
+/// unfilled, a board Tab opens as the compact index (2026-12-05, the
+/// author: the column as it usually is has the compact index alone; until
+/// then, r1204, a board Tab opened on the list tree).
 #[gpui::test]
-fn an_unfilled_column_draws_a_board_tab_as_the_list(cx: &mut TestAppContext) {
+fn an_unfilled_column_draws_a_board_tab_as_the_compact_index(cx: &mut TestAppContext) {
     use dr_workspace::Actor;
     use serde_json::json;
     let (_dir, lib, id) = seed();
@@ -503,7 +504,7 @@ fn an_unfilled_column_draws_a_board_tab_as_the_list(cx: &mut TestAppContext) {
     }
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|_, cx| {
-        for kind in ["list", "board", "grid", "island", "compact", "tiles"] {
+        for kind in ["list", "board", "grid", "island", "compact"] {
             v3::add_level_display(cx, kind, move |_, _, cx| {
                 Rendered::new(cx.new(|_| KindPart(kind)))
             });
@@ -523,15 +524,15 @@ fn an_unfilled_column_draws_a_board_tab_as_the_list(cx: &mut TestAppContext) {
     let sidebar = view.read_with(cx, |ws, _| ws.v3_sidebar.clone().unwrap());
     let tab = root.clone();
     sidebar.update(cx, |s, cx| s.select(&tab, cx));
-    wait(&view, cx, "the Tab's list", |_, _| true);
+    wait(&view, cx, "the Tab's index", |_, _| true);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while cx.debug_bounds("kind-part-list").is_none() {
+    while cx.debug_bounds("kind-part-compact").is_none() {
         cx.executor().advance_clock(Duration::from_millis(40));
         pump(cx);
         assert!(
             Instant::now() < deadline,
             "the board Tab drew {:?} unfilled",
-            ["board", "grid", "island"].iter().find(|k| cx
+            ["board", "list", "grid", "island"].iter().find(|k| cx
                 .debug_bounds(Box::leak(format!("kind-part-{k}").into_boxed_str()))
                 .is_some())
         );
@@ -562,7 +563,6 @@ fn drawn_kind(cx: &mut VisualTestContext, kind: &'static str) {
         "grid",
         "island",
         "compact",
-        "tiles",
         "canvas-island",
         "canvas-relation",
     ] {
@@ -576,33 +576,29 @@ fn drawn_kind(cx: &mut VisualTestContext, kind: &'static str) {
     }
 }
 
-/// Actual shell routing for both of a Tab's switches (r1204): unfilled the
-/// list, the compact index and the grid, filled the board, the islands and
-/// the relations, each Tab first on what its entry's `display` gives, then
-/// on what was chosen, through fill / exit / refill, followed by a fresh app
-/// context using the saved device settings. The registered parts identify
-/// their real host; the real displays are exercised in dr-view-elements.
+/// Actual shell routing for a Tab's switch (r1204): filled the board, the
+/// islands and the relations, each Tab first on what its entry's `display`
+/// gives, then on what was chosen, through fill / exit / refill, followed
+/// by a fresh app context using the saved device settings. Unfilled, every
+/// Tab is the compact index whatever its entry's `display` says, with no
+/// switch and nothing saved for it (2026-12-05, the author: the list and
+/// the grid went; until then the unfilled column had a switch of its own,
+/// saved as `tab_unfilled_layouts`). The registered parts identify their
+/// real host; the real displays are exercised in dr-view-elements.
 #[gpui::test]
 fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
     cx: &mut TestAppContext,
     again: &mut TestAppContext,
 ) {
-    use dr_shell::v3::tab_fill::{FillLayout, UnfilledLayout};
+    use dr_shell::v3::tab_fill::FillLayout;
     use dr_workspace::Actor;
     use serde_json::json;
     let (_dir, lib, book) = seed();
     let settings = tempfile::tempdir().unwrap();
     let raw = ["list", "grid", "island"];
-    // What each Tab opens on before it is ever switched…
-    let unfilled_first = ["list", "tiles", "compact"];
+    // What each Tab opens on filled before it is ever switched…
     let filled_first = ["board", "board", "canvas-relation"];
     // … and what it is switched to.
-    let unfilled = [
-        UnfilledLayout::Compact,
-        UnfilledLayout::List,
-        UnfilledLayout::Grid,
-    ];
-    let unfilled_kind = ["compact", "list", "tiles"];
     let filled = [FillLayout::Island, FillLayout::Relation, FillLayout::Board];
     let filled_kind = ["canvas-island", "canvas-relation", "board"];
     let mut entries = Vec::new();
@@ -642,9 +638,12 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
         tab_ids.push(sidebar.read_with(cx, |s, cx| {
             s.state(cx)["selected"].as_str().unwrap().to_owned()
         }));
-        drawn_kind(cx, unfilled_first[i]);
-        sidebar.update(cx, |s, cx| s.choose_unfilled_layout(unfilled[i], cx));
-        drawn_kind(cx, unfilled_kind[i]);
+        drawn_kind(cx, "compact");
+        assert_eq!(
+            sidebar.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
+            serde_json::Value::Null,
+            "no switch while unfilled"
+        );
         view.update_in(cx, |ws, window, cx| {
             ws.enter_fill(FillPlace::Left, window, cx)
         });
@@ -656,7 +655,7 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
         drawn_kind(cx, filled_kind[i]);
         view.update_in(cx, |ws, window, cx| ws.exit_fill(window, cx));
         wait(&view, cx, "unfilled", |ws, _| ws.filled().is_none());
-        drawn_kind(cx, unfilled_kind[i]);
+        drawn_kind(cx, "compact");
         view.update_in(cx, |ws, window, cx| {
             ws.enter_fill(FillPlace::Left, window, cx)
         });
@@ -672,9 +671,9 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
     let saved = SettingsFile::open(settings.path());
     for i in 0..raw.len() {
         let layout = saved.layout(&book).unwrap();
-        assert_eq!(
-            layout["tab_unfilled_layouts"][&tab_ids[i]],
-            json!(unfilled[i])
+        assert!(
+            layout.get("tab_unfilled_layouts").is_none(),
+            "nothing saved for the unfilled column: {layout}"
         );
         assert_eq!(layout["tab_fill_layouts"][&tab_ids[i]], json!(filled[i]));
     }
@@ -685,11 +684,7 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
     let sidebar = restored.read_with(again, |ws, _| ws.v3_sidebar.clone().unwrap());
     for i in 0..raw.len() {
         sidebar.update(again, |s, cx| s.select(&entries[i], cx));
-        drawn_kind(again, unfilled_kind[i]);
-        assert_eq!(
-            sidebar.read_with(again, |s, cx| s.state(cx)["unfilledLayout"].clone()),
-            json!(unfilled[i])
-        );
+        drawn_kind(again, "compact");
         restored.update_in(again, |ws, window, cx| {
             ws.enter_fill(FillPlace::Left, window, cx)
         });
@@ -705,7 +700,7 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
         wait(&restored, again, "restored compact", |ws, _| {
             ws.filled().is_none()
         });
-        drawn_kind(again, unfilled_kind[i]);
+        drawn_kind(again, "compact");
     }
     let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
     for (i, entry) in entries.iter().enumerate() {

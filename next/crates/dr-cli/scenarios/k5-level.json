@@ -98,6 +98,14 @@
     {
       "app": "ui.press",
       "params": {
+        "label": "Templates",
+        "role": "Button"
+      },
+      "note": "Since 2026-11-26 (71e72dff0) the left column shows its Tabs and keeps the template collection, with 「New template」, behind 「Templates」 at its foot (r1205 L2)."
+    },
+    {
+      "app": "ui.press",
+      "params": {
         "label": "New template"
       }
     },
@@ -382,6 +390,22 @@
       }
     },
     {
+      "app": "input.scroll",
+      "params": {
+        "x": 590,
+        "y": 480,
+        "dy": 400
+      },
+      "note": "「Formatting shortcuts」 now starts below the window with the editor at its top (r1205 L2): bring it up before pressing it (ui.press refuses a node outside the window), and scroll back once it is set so the steps below find the page where they did."
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 300
+      }
+    },
+    {
       "app": "ui.press",
       "params": {
         "role": "PopUpButton",
@@ -396,6 +420,21 @@
       "params": {
         "label": "Notes",
         "role": "MenuItem"
+      }
+    },
+    {
+      "app": "input.scroll",
+      "params": {
+        "x": 590,
+        "y": 480,
+        "dy": -400
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 300
       }
     },
     {
