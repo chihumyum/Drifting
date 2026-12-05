@@ -663,6 +663,43 @@ fn a_double_click_on_the_empty_desk_starts_a_book_and_esc_closes_it(cx: &mut Tes
     );
 }
 
+/// The band along the window's top is the window's over the desk too: a
+/// double click on it zooms the window (as the system says) and starts no
+/// book (2026-12-06; before, it did both).
+#[gpui::test]
+fn a_double_click_on_the_band_over_the_desk_starts_no_book(cx: &mut TestAppContext) {
+    let (_dir, library) = library();
+    let (view, cx) = setup(cx, library);
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |d| d.books.len() == 2);
+    let size = cx.update(|window, _| window.viewport_size());
+    let at = point(size.width - px(60.0), px(14.0));
+    cx.simulate_mouse_move(at, None, Modifiers::default());
+    for click_count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            position: at,
+            modifiers: Modifiers::default(),
+            button: MouseButton::Left,
+            click_count,
+        });
+    }
+    cx.run_until_parked();
+    assert_eq!(shelf.read_with(cx, |s, _| s.dialog()), None);
+    #[cfg(not(target_os = "windows"))]
+    assert_eq!(
+        view.read_with(cx, |ws, _| ws.caption_log().double_clicks),
+        1,
+        "the window's caption took the double click"
+    );
+}
+
 #[gpui::test]
 fn without_a_library_the_shelf_is_empty_and_the_account_menu_works(cx: &mut TestAppContext) {
     cx.update(|cx| {
