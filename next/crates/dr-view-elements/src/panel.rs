@@ -330,164 +330,17 @@ pub mod v3 {
         out
     }
 
-    /// The entries a board shows: what lives under the level on an entry
-    /// page's first block, what is attached to it on its second, all of the
-    /// Tab's on its one canvas ([`board_cards`]).
-    pub fn board_ids(book: &Book, level: &str, surface: DisplaySurface) -> Vec<String> {
-        board_cards(book, level, surface)
-            .into_iter()
-            .map(|(id, _)| id)
-            .collect()
-    }
+    mod board;
+    pub use board::{
+        BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, SECTION_INDENT, board_columns,
+        board_drop, board_ids, board_sections, masonry,
+    };
 
-    /// Where a board keeps the places its cards were moved to (the
-    /// `layout.put` scope): the level's own id, shared by its entry page's
-    /// blocks and its Tab; the outermost Tab's board `root`, the book Tab's
-    /// `book` (a scope is never empty).
-    pub fn board_scope(level: &str, surface: DisplaySurface) -> String {
-        match surface {
-            DisplaySurface::BookTab => "book".to_owned(),
-            _ if level == ROOT_LEVEL => "root".to_owned(),
-            _ => level.to_owned(),
-        }
-    }
-
-    /// One step between two cards of a board, across and down.
-    const BOARD_STEP: (f64, f64) = (192.0, 76.0);
-
-    /// A board's cards, each once, and where each stands until it is moved.
-    /// An entry page's blocks and the book Tab: three to a line, in order.
-    /// A Tab's one canvas shows everything in the Tab (the author,
-    /// 2026-12-03: 「board现在是坏的。只显示层级，底下条目都没有。」): a
-    /// column for what lives directly in the Tab and hangs on it, then one
-    /// for each level below in the tree's order, the level's own card on top
-    /// and the entries living under it beneath, then those hung on it that
-    /// live outside the Tab. A level under it starts a column of its own,
-    /// unless its column would hold its own card alone (nothing lives under
-    /// it and nothing from outside hangs on it): then it is a card like any
-    /// other in its parent's column, in the tree's order (2026-12-04, the
-    /// author: a Tab of empty chapter levels was a row of one-card columns).
-    /// These are the places drawn until a card is moved: a moved card keeps
-    /// the place it was put (the canvas reads it first), when a level fills
-    /// or empties too; the others go where these say.
-    pub fn board_cards(
-        book: &Book,
-        level: &str,
-        surface: DisplaySurface,
-    ) -> Vec<(String, (f64, f64))> {
-        let Some(v) = book.v3() else {
-            return Vec::new();
-        };
-        let in_lines = |ids: Vec<String>| {
-            ids.into_iter()
-                .enumerate()
-                .map(|(index, id)| {
-                    let at = (
-                        (index % 3) as f64 * BOARD_STEP.0,
-                        (index / 3) as f64 * BOARD_STEP.1,
-                    );
-                    (id, at)
-                })
-                .collect()
-        };
-        if surface == DisplaySurface::BookTab {
-            return in_lines(v.book_entries());
-        }
-        let Some((children, members)) = below(v, level) else {
-            return Vec::new();
-        };
-        match surface {
-            DisplaySurface::Page => return in_lines(children),
-            DisplaySurface::Members => return in_lines(members),
-            DisplaySurface::Sidebar | DisplaySurface::BookTab => {}
-        }
-        // Everything living in the Tab shows where it lives, even when it is
-        // also hung on a level shown before.
-        let mut living = BTreeSet::new();
-        let mut todo = children.clone();
-        while let Some(id) = todo.pop() {
-            if living.insert(id.clone())
-                && let Some(l) = v.levels.get(&id)
-            {
-                todo.extend(l.children.iter().cloned());
-            }
-        }
-        // The Tab's own entry is drawn above its board.
-        let mut placed = BTreeSet::from([level.to_owned()]);
-        board_columns(v, level, false, &living, &mut placed)
-            .into_iter()
-            .enumerate()
-            .flat_map(|(x, column)| {
-                column
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(y, id)| (id, (x as f64 * BOARD_STEP.0, y as f64 * BOARD_STEP.1)))
-            })
-            .collect()
-    }
-
-    /// The board columns of level `at` and of the levels below it, left to
-    /// right: `at`'s own first (its card on top when `headed`), what lives
-    /// under it in the tree's order, then what hangs on it from outside the
-    /// Tab (`living`); then each level below that holds anything, with its
-    /// own levels after it. A level below whose column would be its card
-    /// alone stands in `at`'s column, where the tree has it. `placed` is
-    /// every card shown so far: each card shows once, where it is first met.
-    fn board_columns(
-        v: &dr_shell::book::v3::BookV3,
-        at: &str,
-        headed: bool,
-        living: &BTreeSet<String>,
-        placed: &mut BTreeSet<String>,
-    ) -> Vec<Vec<String>> {
-        let Some((children, members)) = below(v, at) else {
-            return Vec::new();
-        };
-        // Everything living here is taken here, before anything below.
-        let children: Vec<(String, bool)> = children
-            .into_iter()
-            .filter(|id| placed.insert(id.clone()))
-            .map(|id| {
-                let holds = v.levels.contains_key(&id);
-                (id, holds)
-            })
-            .collect();
-        let hung: Vec<String> = members
-            .into_iter()
-            .filter(|id| !living.contains(id) && placed.insert(id.clone()))
-            .collect();
-        let mut column = Vec::new();
-        if headed {
-            column.push(at.to_owned());
-        }
-        let mut after = Vec::new();
-        for (id, is_level) in children {
-            if !is_level {
-                column.push(id);
-                continue;
-            }
-            let below = board_columns(v, &id, true, living, placed);
-            if let [alone] = below.as_slice()
-                && alone.len() == 1
-            {
-                column.push(id);
-            } else {
-                after.extend(below);
-            }
-        }
-        column.extend(hung);
-        let mut columns = Vec::with_capacity(after.len() + 1);
-        if !column.is_empty() {
-            columns.push(column);
-        }
-        columns.extend(after);
-        columns
-    }
-
+    /// Where a drag began: the pill is held where the row or card was
+    /// grabbed.
     #[derive(Clone)]
     struct EntryDragSource {
         start: Entity<Option<Point<Pixels>>>,
-        board: Option<(String, (f64, f64))>,
     }
     fn admit_drag(
         host: &dr_shell::pages::PageViewHost,
@@ -578,77 +431,6 @@ pub mod v3 {
             );
         }
     }
-    fn drop_on_entry(
-        page: &dr_shell::pages::PageViewHost,
-        drag: &EntryDrag,
-        onto: &str,
-        after: bool,
-        attach: bool,
-        cx: &mut App,
-    ) {
-        if !drag.matches(page) || !drag.is_current(cx) {
-            return;
-        }
-        let target = if let Some(from) = &drag.hung_host {
-            resolve_hung_drop(
-                &drag.page().book,
-                &drag.entry,
-                from,
-                onto,
-                None,
-                DropSlot::Into,
-                attach,
-            )
-        } else {
-            crate::data::v3::drop_target_with(&drag.page().book, &drag.entry, onto, after, attach)
-        };
-        if let Some(target) = target
-            && let Ok(edit) = prepare_resolved_drop(&drag.page().book, &drag.entry, target)
-        {
-            admit_drag(
-                drag.page(),
-                move |lib| edit.commit_if_changed(&lib).map(|v| v.unwrap_or_default()),
-                cx,
-            );
-        }
-    }
-    fn drop_on_board(
-        page: &dr_shell::pages::PageViewHost,
-        level: &str,
-        scope: &str,
-        sidebar: bool,
-        drag: &EntryDrag,
-        window: &Window,
-        cx: &mut App,
-    ) {
-        if !drag.matches(page) || !drag.is_current(cx) {
-            return;
-        }
-        if sidebar && dr_shell::v3::tabs::detach_timeline_clip(page, drag, cx) {
-            return;
-        }
-        if let Some(source) = drag.source::<EntryDragSource>()
-            && let Some((origin, position)) = &source.board
-            && origin == scope
-        {
-            let Some(start) = *source.start.read(cx) else {
-                return;
-            };
-            let delta = window.mouse_position() - start;
-            let position = (
-                position.0 + f64::from(f32::from(delta.x)),
-                position.1 + f64::from(f32::from(delta.y)),
-            );
-            if let Ok(edit) =
-                crate::data::v3::prepare_board(&drag.page().book, scope, &drag.entry, position)
-            {
-                admit_drag(drag.page(), move |lib| edit.commit(&lib), cx);
-            }
-        } else {
-            drop_on_entry(page, drag, level, true, window.modifiers().alt, cx);
-        }
-    }
-
     /// One place the keyboard stops in a left-column Tab's tree (KB): a
     /// row, or one tile of a grid's row, in the order they are drawn.
     #[derive(Clone, Debug, PartialEq, Eq)]
@@ -1093,9 +875,14 @@ pub mod v3 {
                 .v3()
                 .is_some_and(|v| v.is_lane(&self.host.level))
         }
+        /// Whether a drop here changes the order of what lives here. The
+        /// board always shows the tree's own order, whatever the list sorts
+        /// by, and dragging on it changes that order (2026-12-05, the
+        /// author, the prototype's 7 甲; it was placed freely and kept no
+        /// order).
         pub fn can_reorder(&self) -> bool {
-            self.display.ordered()
-                && self.sort == SortOrder::Manual
+            (self.display == Display::Board
+                || self.display.ordered() && self.sort == SortOrder::Manual)
                 && self.host.surface != DisplaySurface::Members
         }
         /// Whether a row hung on `host` takes an order drop from another row
@@ -2080,18 +1867,7 @@ pub mod v3 {
         ) -> AnyElement {
             // The Tab's own entry, above its list: the keyboard's first stop.
             let key = stop_key(None, id, false);
-            self.entry_at(
-                id,
-                depth,
-                tile,
-                "root",
-                None,
-                None,
-                Some(&key),
-                None,
-                window,
-                cx,
-            )
+            self.entry_at(id, depth, tile, "root", None, Some(&key), None, window, cx)
         }
         fn entry_scoped(
             &self,
@@ -2102,7 +1878,7 @@ pub mod v3 {
             window: &mut Window,
             cx: &mut App,
         ) -> AnyElement {
-            self.entry_at(id, 0, tile, scope, None, None, key, None, window, cx)
+            self.entry_at(id, 0, tile, scope, None, key, None, window, cx)
         }
         /// The stop of list row `row` (its tile `id`'s for a grid's row).
         fn stop_of(&self, row: usize, id: &str) -> Option<String> {
@@ -2119,7 +1895,6 @@ pub mod v3 {
             tile: bool,
             scope: &str,
             hung_host: Option<&str>,
-            board: Option<(String, (f64, f64))>,
             key: Option<&str>,
             trail: Option<AnyElement>,
             window: &mut Window,
@@ -2141,10 +1916,8 @@ pub mod v3 {
             let wide = tile
                 && self.display == Display::Compact
                 && super::too_long(&entry.title, Theme::of(window, cx).scale.body);
-            let row_can_reorder =
-                self.can_reorder() && scope != "root" && !is_member && board.is_none();
-            let hung_can_reorder =
-                hung_host.is_some_and(|host| self.hung_can_reorder(host)) && board.is_none();
+            let row_can_reorder = self.can_reorder() && scope != "root" && !is_member;
+            let hung_can_reorder = hung_host.is_some_and(|host| self.hung_can_reorder(host));
             let (mark, color) = self.host.page.book.mark(&target);
             let weak = self.host.page.workspace.clone();
             let card_ws = weak.upgrade();
@@ -2208,7 +1981,7 @@ pub mod v3 {
                 }
             };
             let cell_id: SharedString = format!("g2-entry-{}-{scope}-{id}", self.host.level).into();
-            let cell = if tile || self.display == Display::Board && id != self.host.level {
+            let cell = if tile {
                 let theme = Theme::of(window, cx);
                 // The keyboard's still ring (KB): a tile shows no other.
                 let ring = key
@@ -2461,7 +2234,6 @@ pub mod v3 {
             let grab_bounds = bounds.clone();
             let drag_focus = self.focus.clone();
             let drop_focus = self.focus.clone();
-            let in_board = board.is_some();
             let start = window.use_keyed_state(
                 SharedString::from(format!("g2-drag-start-{}-{scope}-{id}", self.host.level)),
                 cx,
@@ -2469,7 +2241,7 @@ pub mod v3 {
             );
             let pressed = start.clone();
             let mut drag = EntryDrag::new(self.host.page.clone(), id, entry.title.clone())
-                .with_source(EntryDragSource { start, board });
+                .with_source(EntryDragSource { start });
             if let Some(host) = hung_host {
                 drag = drag.with_hung_host(host);
             }
@@ -2590,73 +2362,71 @@ pub mod v3 {
                     let at = window.mouse_position();
                     cx.new(|_| DraggedPill::new(pill, at))
                 })
-                .when(!in_board, |el| {
-                    el.can_drop(move |value, window, cx| {
-                        value.downcast_ref::<EntryDrag>().is_some_and(|drag| {
-                            if !drag.matches(&can_page) {
-                                return false;
-                            }
-                            if drag.timeline_clip.is_some() {
-                                return is_sidebar;
-                            }
-                            let slot = slot_for(&can_bounds, window, cx, drag, &can_host);
-                            if let Some(from_host) = &drag.hung_host {
-                                return resolve_hung_drop(
-                                    &drag.page().book,
-                                    &drag.entry,
-                                    from_host,
-                                    &can_onto,
-                                    can_host.as_deref(),
-                                    slot,
-                                    window.modifiers().alt,
-                                )
-                                .is_some();
-                            }
-                            resolve_drop_with(
+                .can_drop(move |value, window, cx| {
+                    value.downcast_ref::<EntryDrag>().is_some_and(|drag| {
+                        if !drag.matches(&can_page) {
+                            return false;
+                        }
+                        if drag.timeline_clip.is_some() {
+                            return is_sidebar;
+                        }
+                        let slot = slot_for(&can_bounds, window, cx, drag, &can_host);
+                        if let Some(from_host) = &drag.hung_host {
+                            return resolve_hung_drop(
                                 &drag.page().book,
                                 &drag.entry,
+                                from_host,
                                 &can_onto,
+                                can_host.as_deref(),
                                 slot,
-                                row_can_reorder,
-                                is_member,
                                 window.modifiers().alt,
                             )
-                            .is_some()
-                        })
-                    })
-                    .drag_over::<EntryDrag>(move |style, drag, window, cx| {
-                        if drag.timeline_clip.is_some()
-                            || (drag.hung_host.is_some() && drag.hung_host != slot_host)
-                        {
-                            return style.bg(wash);
+                            .is_some();
                         }
-                        let slot = slot_for(&over_bounds, window, cx, drag, &slot_host);
-                        if slot == DropSlot::Into || tile {
-                            style.bg(wash)
-                        } else if slot == DropSlot::Before {
-                            style.border_t_1().border_color(line)
-                        } else {
-                            style.border_b_1().border_color(line)
-                        }
-                    })
-                    .on_drop(move |drag: &EntryDrag, window, cx| {
-                        if let Some(focus) = &drop_focus {
-                            focus.focus(window, cx);
-                        }
-                        let slot = slot_for(&drop_bounds, window, cx, drag, &onto_host);
-                        let attach = window.modifiers().alt;
-                        drop_on_resolved(
-                            &page,
-                            drag,
-                            &onto,
+                        resolve_drop_with(
+                            &drag.page().book,
+                            &drag.entry,
+                            &can_onto,
                             slot,
                             row_can_reorder,
-                            onto_host.as_deref(),
                             is_member,
-                            attach,
-                            cx,
-                        );
+                            window.modifiers().alt,
+                        )
+                        .is_some()
                     })
+                })
+                .drag_over::<EntryDrag>(move |style, drag, window, cx| {
+                    if drag.timeline_clip.is_some()
+                        || (drag.hung_host.is_some() && drag.hung_host != slot_host)
+                    {
+                        return style.bg(wash);
+                    }
+                    let slot = slot_for(&over_bounds, window, cx, drag, &slot_host);
+                    if slot == DropSlot::Into || tile {
+                        style.bg(wash)
+                    } else if slot == DropSlot::Before {
+                        style.border_t_1().border_color(line)
+                    } else {
+                        style.border_b_1().border_color(line)
+                    }
+                })
+                .on_drop(move |drag: &EntryDrag, window, cx| {
+                    if let Some(focus) = &drop_focus {
+                        focus.focus(window, cx);
+                    }
+                    let slot = slot_for(&drop_bounds, window, cx, drag, &onto_host);
+                    let attach = window.modifiers().alt;
+                    drop_on_resolved(
+                        &page,
+                        drag,
+                        &onto,
+                        slot,
+                        row_can_reorder,
+                        onto_host.as_deref(),
+                        is_member,
+                        attach,
+                        cx,
+                    );
                 })
                 .child(overlay::probe(bounds))
                 .children(hung_guide)
@@ -2789,7 +2559,6 @@ pub mod v3 {
                         false,
                         scope,
                         hung_host,
-                        None,
                         key.as_deref(),
                         quick_add.map(IntoElement::into_any_element),
                         window,
@@ -2829,7 +2598,6 @@ pub mod v3 {
                                     true,
                                     scope,
                                     host.as_deref(),
-                                    None,
                                     key.as_deref(),
                                     None,
                                     window,
@@ -2967,121 +2735,6 @@ pub mod v3 {
                 })
                 .child(el)
                 .into_any_element()
-        }
-        fn board(&self, window: &mut Window, cx: &mut App) -> AnyElement {
-            let cards = board_cards(&self.host.page.book, &self.host.level, self.host.surface);
-            let content = div().flex().flex_col().gap_3().child(self.board_canvas(
-                &cards,
-                &format!("board-{:?}", self.host.surface),
-                window,
-                cx,
-            ));
-            let scroll = self.scroll.clone();
-            let page = self.host.page.clone();
-            let can_page = page.clone();
-            let level = self.host.level.clone();
-            let can_level = level.clone();
-            let place = board_scope(&self.host.level, self.host.surface);
-            let can_place = place.clone();
-            let sidebar = self.host.surface.is_sidebar();
-            div()
-                .id("g2-board-scroll")
-                .role(gpui::Role::Group)
-                .aria_label(t(cx, keys::v3_shell::ENTRIES))
-                .can_drop(move |value, _, _| {
-                    value.downcast_ref::<EntryDrag>().is_some_and(|drag| {
-                        drag.matches(&can_page)
-                            && (sidebar && drag.timeline_clip.is_some()
-                                || drag
-                                    .source::<EntryDragSource>()
-                                    .and_then(|source| source.board.as_ref())
-                                    .is_some_and(|(scope, _)| scope == &can_place)
-                                || crate::data::v3::drop_target(
-                                    &drag.page().book,
-                                    &drag.entry,
-                                    &can_level,
-                                    true,
-                                )
-                                .is_some())
-                    })
-                })
-                .on_drop(move |drag: &EntryDrag, window, cx| {
-                    drop_on_board(&page, &level, &place, sidebar, drag, window, cx)
-                })
-                .overflow_scroll()
-                .track_scroll(&self.scroll)
-                // GPUI's div wheel handler updates the inner offset but does
-                // not consume the event. Keep the enclosing page stationary.
-                .on_scroll(move |event, window, cx| {
-                    let delta = event.delta.pixel_delta(window.line_height());
-                    let max = scroll.max_offset();
-                    if !delta.y.is_zero() && max.y > px(0.0)
-                        || !delta.x.is_zero() && max.x > px(0.0)
-                    {
-                        cx.stop_propagation();
-                    }
-                })
-                .size_full()
-                .child(content)
-                .into_any_element()
-        }
-        fn board_canvas(
-            &self,
-            cards: &[(String, (f64, f64))],
-            scope: &str,
-            window: &mut Window,
-            cx: &mut App,
-        ) -> AnyElement {
-            let Some(v) = self.host.page.book.v3() else {
-                return div().into_any_element();
-            };
-            let place = board_scope(&self.host.level, self.host.surface);
-            let ids = cards.iter().map(|(id, _)| id);
-            let positions: Vec<_> = cards
-                .iter()
-                .map(|(id, at)| {
-                    // Where a drop wrote it (`prepare_board`): the level's
-                    // own scope, whichever block or Tab shows the board.
-                    v.layout_position(&place, "board", id).unwrap_or(*at)
-                })
-                .collect();
-            // A negative saved coordinate is still on the canvas: translate
-            // the viewport, rather than piling negative cards at (0, 0).
-            let origin = positions
-                .iter()
-                .fold((0.0_f64, 0.0_f64), |(x, y), p| (x.min(p.0), y.min(p.1)));
-            let mut board = div().relative().min_w(px(600.0)).min_h(px(480.0));
-            let mut width: f32 = 600.0;
-            let mut height: f32 = 480.0;
-            for (id, position) in ids.zip(&positions) {
-                let (x, y) = (
-                    (position.0 - origin.0) as f32 + 8.0,
-                    (position.1 - origin.1) as f32 + 8.0,
-                );
-                width = width.max(x + 188.0);
-                height = height.max(y + 72.0);
-                board = board.child(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(y))
-                        .w(px(180.0))
-                        .p_2()
-                        .child(self.entry_at(
-                            id,
-                            0,
-                            false,
-                            scope,
-                            None,
-                            Some((place.clone(), *position)),
-                            None,
-                            None,
-                            window,
-                            cx,
-                        )),
-                );
-            }
-            board.w(px(width)).h(px(height)).into_any_element()
         }
     }
 

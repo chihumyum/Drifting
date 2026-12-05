@@ -399,7 +399,10 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
         );
     }
 
-    // Islands and Board ignore non-manual sort and do not allow reordering.
+    // Islands ignore non-manual sort and do not allow reordering. The board
+    // shows the tree's own order whatever the list sorts by, and a card
+    // dragged on it changes that order (2026-12-05, the author, the
+    // left-column prototype's 7 甲; it placed cards freely and kept no order).
     let island_view = LevelDisplay::new(
         LevelHost {
             page: PageViewHost {
@@ -427,7 +430,7 @@ fn time_and_name_sort_are_device_local_keep_manual_order_intact_and_refuse_reord
         },
         Display::Board,
     );
-    assert!(!board_view.can_reorder());
+    assert!(board_view.can_reorder());
     drop((island_view, board_view));
 
     // Persist a device-local sort key, shut down and reopen from disk first,

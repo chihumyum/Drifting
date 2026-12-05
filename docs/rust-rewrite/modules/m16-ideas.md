@@ -115,6 +115,8 @@ cargo drifting workspace scenario crates/dr-cli/scenarios/ideas.json --app targe
 
 ## K4 G2：v3 看板（第一批）
 
+> 2026-12-05 作者定（左栏原型第 6、7、8 问甲）：看板改成一个层级一段、从上往下，卡片铺满宽度，拖卡片改树里的先后；下面几批说的 `layout.board` 位置不再读也不再写。现在的规则见 [栏的铺满](k4-panel-fill.md)。
+
 `dr-view-ideas::init` 另向 `dr_shell::v3::add_level_display` 注册 `board`，
 实现共用 `dr-view-elements::panel::v3` 的条目导航、记号、悬停卡与快照刷新。
 只处理 v3 的层级；上文 v2.2 构想面板及其两层分组规则不改。

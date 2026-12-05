@@ -545,8 +545,14 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
     use dr_shell::workspace::{FillPlace, Side};
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
-    let card =
-        Book::load(&lib, &book).unwrap().v3().unwrap().levels[&ids.ideas].children[0].clone();
+    // An idea: its group, something living under it, is a section's head
+    // on the board, not a card.
+    let card = {
+        let b = Book::load(&lib, &book).unwrap();
+        let v = b.v3().unwrap();
+        let group = &v.levels[&ids.ideas].children[0];
+        v.levels[group].children[0].clone()
+    };
     let (ws, cx) = open(cx, &lib, &book);
     let ch1 = ids.ch[0].clone();
     open_page(&ws, cx, &ch1);
@@ -561,7 +567,7 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
     sb.update(cx, |s, cx| {
         s.choose_fill_layout(dr_shell::v3::tab_fill::FillLayout::Board, cx)
     });
-    let name: &'static str = Box::leak(format!("g2-tile-name-{card}").into_boxed_str());
+    let name: &'static str = Box::leak(format!("v3-board-card-{card}").into_boxed_str());
     wait_until(cx, "the filled board", |cx| painted(cx, name.to_owned()));
 
     // A card dragged across the board, as the hand would.
