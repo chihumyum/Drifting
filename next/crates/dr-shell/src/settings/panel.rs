@@ -18,20 +18,29 @@
 //! cancels), 本地数据 (this build keeps everything on this machine; the
 //! crash-report switch and a de-identified diagnostics summary to copy) and
 //! 关于 Drifting (version, credits and licences, contact).
+//!
+//! The layout (2026-12-06, 作者; r1206 Q3 第 3 题 甲 + 纸片): the content
+//! is one column on the desk, at most [`COLUMN_MAX`] wide and centred; each
+//! section is a slip of paper (the entry page's, `dr_ui::components::paper`)
+//! with its name on the desk above it and its section-wide buttons at the
+//! right end of that line. A row is the entry page's field row: the name in
+//! a column [`NAME_W`] wide, the control [`NAME_GAP`] after it, the
+//! description under the control. However wide the window, the name and
+//! its control stay as close.
 
 use dr_i18n::{Key, keys, normalize};
 use dr_ui::{
     Theme,
     components::{
         Button, Choice, ColorSwatch, NumberField, PanelIconButton, Range, Segmented, Select,
-        Switch, color, menu::section_label,
+        Switch, color, menu::section_label, paper,
     },
     fonts::Role,
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextField},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{menu as m, radius},
+    tokens::{menu as m, radius, surface},
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
@@ -334,6 +343,8 @@ impl Render for SettingsPanel {
         }
         let current = self.scroll.top_item();
         let rail = rail(&found, current, &self.search, &self.scroll, window, cx);
+        // The sections stay the scroll's own children (the rail follows
+        // them by index), each centred in it at most a column wide.
         let mut sections = div()
             .id("settings-content")
             .flex_1()
@@ -341,7 +352,10 @@ impl Render for SettingsPanel {
             .h_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
-            .px(px(48.0))
+            .flex()
+            .flex_col()
+            .items_center()
+            .px(px(COLUMN_INSET))
             .pb(px(120.0));
         for (section, only) in &found {
             sections = sections.child(self.section(*section, only.as_deref(), window, cx));
@@ -375,20 +389,17 @@ impl Render for SettingsPanel {
                 .flex()
                 .flex_row()
                 .child(rail)
+                // The content lies on the desk too; each section's slip
+                // declares its own paper.
                 .child(
-                    glass::surface(
-                        Ground::flat(p.paper),
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .h_full()
-                            .pt(px(TITLEBAR_HEIGHT))
-                            .bg(p.paper.solid())
-                            .border_l(px(0.5))
-                            .border_color(p.hairline())
-                            .child(sections),
-                    )
-                    .into_any_element(),
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .h_full()
+                        .pt(px(TITLEBAR_HEIGHT))
+                        .border_l(px(surface::HAIRLINE))
+                        .border_color(p.subtle_hairline())
+                        .child(sections),
                 )
                 .child(close),
         )
@@ -542,23 +553,18 @@ impl SettingsPanel {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        let mut col = div()
-            .id(ElementId::Name(
-                format!("section-{}", section.slug()).into(),
-            ))
-            .pt(px(28.0))
+        // The section's name on the desk above its slip, its section-wide
+        // buttons at the right end of the line. The line keeps the name's
+        // height, so a button coming or going moves nothing under it.
+        let mut head = div()
+            .h(px(s.secondary + 5.0))
+            .mb(px(paper::LABEL_GAP))
             .flex()
-            .flex_col();
-        let mut title = div().flex().flex_row().items_center().pb(px(8.0)).child(
-            div()
-                .flex_1()
-                .font_role(Role::Structure)
-                .type_px(s.heading + 4.0, s.heading + 12.0)
-                .text_color(p.ink(1).solid())
-                .child(t(cx, section.label())),
-        );
+            .flex_row()
+            .items_center()
+            .child(paper::label(t(cx, section.label()), &theme).flex_1());
         if section == Section::Editor && editor_changed(cx) {
-            title = title.child(
+            head = head.child(
                 Button::new(
                     "editor-reset-style",
                     t(cx, keys::settings::editor::RESET_STYLE),
@@ -569,7 +575,7 @@ impl SettingsPanel {
             );
         }
         if section == Section::Keys && !Settings::read(cx).key_bindings().is_empty() {
-            title = title.child(
+            head = head.child(
                 Button::new("keys-reset-all", t(cx, keys::settings::keys::RESET_ALL))
                     .text()
                     .small()
@@ -580,32 +586,44 @@ impl SettingsPanel {
                     }),
             );
         }
-        col = col.child(title);
+        let mut slip = Slip::default();
         let wanted = |key: &str| only.is_none_or(|keys| keys.contains(&key));
+        let mut tagline = None;
         match section {
             Section::Keys => {
                 let count = keymap::listed_shortcuts().count();
-                col = col.child(sub_heading(
+                slip.heading(
                     tf(
                         cx,
                         keys::settings::keys::ALL_ACTIONS_SHORT,
                         &[("count", &count)],
                     ),
                     &theme,
-                ));
+                );
                 for shortcut in keymap::listed_shortcuts().filter(|s| wanted(s.id)) {
-                    col = col.child(self.shortcut_row(shortcut, window, cx));
+                    let row = self.shortcut_row(shortcut, window, cx);
+                    slip.row(row, &theme);
                 }
             }
             Section::About => {
                 if only.is_none() {
-                    col = col.child(about_header(&theme, cx));
+                    slip.other(about_header(&theme, cx));
                 }
-                col = self.info_rows(col, section, &|_| true, &mut None, &wanted, window, cx);
+                self.info_rows(
+                    &mut slip,
+                    section,
+                    &|_| true,
+                    &mut None,
+                    &wanted,
+                    window,
+                    cx,
+                );
                 if only.is_none() {
-                    col = col.child(
+                    // Under the slip, on the desk.
+                    tagline = Some(
                         div()
                             .pt(px(28.0))
+                            .px(px(2.0))
                             .font_role(Role::Structure)
                             .type_px(s.secondary, s.line_body)
                             .italic_face()
@@ -615,17 +633,14 @@ impl SettingsPanel {
                 }
             }
             _ => {
-                if section == Section::Editor && only.is_none() {
-                    col = col.child(editor_preview(&theme, cx));
-                }
                 if section == Section::LocalData && only.is_none() {
-                    col = col.child(local_intro(&theme, cx));
+                    slip.other(local_intro(&theme, cx));
                 }
                 // Rows under no heading open the section (本地数据's backup
                 // and restore).
                 let mut heading: Option<Key> = None;
-                col = self.info_rows(
-                    col,
+                self.info_rows(
+                    &mut slip,
                     section,
                     &|r| r.group.is_none(),
                     &mut heading,
@@ -633,19 +648,21 @@ impl SettingsPanel {
                     window,
                     cx,
                 );
-                for def in registry::in_section(section).filter(|d| wanted(d.key)) {
+                // The settings under no heading come before the headed ones
+                // (r1206: 界面字号 sat after 强调色 and read as part of it).
+                let (loose, headed): (Vec<&'static SettingDef>, Vec<&'static SettingDef>) =
+                    registry::in_section(section)
+                        .filter(|d| wanted(d.key))
+                        .partition(|d| d.group.is_none());
+                for def in loose.into_iter().chain(headed) {
                     if def.key == registry::FONT_FAMILY {
                         continue;
                     }
                     if matches!(def.kind, Kind::Module(_)) {
                         if let Some(control) = super::module_row(def.key, window, cx) {
-                            col = col.child(row(
-                                def.key,
-                                t(cx, def.label),
-                                def.description.map(|key| t(cx, key)),
-                                control,
-                                &theme,
-                            ));
+                            let mut row = Row::new(def.key, t(cx, def.label), control);
+                            row.description = def.description.map(|key| t(cx, key));
+                            slip.row(row, &theme);
                         }
                         continue;
                     }
@@ -653,33 +670,27 @@ impl SettingsPanel {
                         && def.group != heading
                     {
                         heading = def.group;
-                        col = col.child(
-                            div()
-                                .pt(px(16.0))
-                                .pb(px(4.0))
-                                .font_role(Role::Ui)
-                                .type_px(s.caption, s.line_caption)
-                                .text_color(p.muted().solid())
-                                .child(t(cx, group)),
-                        );
+                        slip.heading(t(cx, group), &theme);
                     }
                     let control = control(def, window, cx);
-                    col = col.child(row(
-                        def.key,
-                        t(cx, def.label),
-                        def.description.map(|d| t(cx, d)),
-                        control,
-                        &theme,
-                    ));
+                    let mut row = Row::new(def.key, t(cx, def.label), control);
+                    row.description = def.description.map(|d| t(cx, d));
+                    // A row of swatches is the slip's width, under its name.
+                    row.wide = matches!(def.kind, Kind::ColorMap(_));
                     if def.key == registry::FONT_SOURCE
                         && let Some(detail) = self.font_detail_row(window, cx)
                     {
-                        col = col.child(detail);
+                        row.under.push(detail);
+                    }
+                    slip.row(row, &theme);
+                    // The preview right under the face it shows.
+                    if def.key == registry::FONT_SOURCE && only.is_none() {
+                        slip.other(editor_preview(&theme, cx));
                     }
                 }
                 // Under the settings' last heading when they share it (数据使用).
-                col = self.info_rows(
-                    col,
+                self.info_rows(
+                    &mut slip,
                     section,
                     &|r| r.group.is_some(),
                     &mut heading,
@@ -688,18 +699,31 @@ impl SettingsPanel {
                     cx,
                 );
                 if section == Section::LocalData && only.is_none() {
-                    col = col.child(
+                    slip.other(
                         div()
                             .pt(px(16.0))
                             .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
-                            .child(t(cx, keys::settings::privacy::NOTE_LOCAL)),
+                            .child(t(cx, keys::settings::privacy::NOTE_LOCAL))
+                            .into_any_element(),
                     );
                 }
             }
         }
-        col.into_any_element()
+        let slug = section.slug();
+        div()
+            .id(ElementId::Name(format!("section-{slug}").into()))
+            .flex_none()
+            .w_full()
+            .max_w(px(COLUMN_MAX))
+            .pt(px(SECTION_GAP))
+            .flex()
+            .flex_col()
+            .child(head)
+            .children(slip.paper(slug, &theme))
+            .children(tagline)
+            .into_any_element()
     }
 
     /// The rows of `section` that are not stored settings (those `pick`
@@ -707,19 +731,20 @@ impl SettingsPanel {
     #[allow(clippy::too_many_arguments)]
     fn info_rows(
         &mut self,
-        mut col: gpui::Stateful<gpui::Div>,
+        slip: &mut Slip,
         section: Section,
         pick: &dyn Fn(&InfoRow) -> bool,
         heading: &mut Option<Key>,
         wanted: &dyn Fn(&str) -> bool,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> gpui::Stateful<gpui::Div> {
+    ) {
         let theme = Theme::of(window, cx);
         for info in registry::info_in(section).filter(|r| pick(r) && wanted(r.id)) {
             if info.action == RowAction::Module {
+                // A module draws the whole row itself, the slip's width.
                 if let Some(control) = super::module_row(info.id, window, cx) {
-                    col = col.child(control);
+                    slip.whole(control, &theme);
                 }
                 continue;
             }
@@ -733,25 +758,40 @@ impl SettingsPanel {
             if info.group.is_some() && info.group != *heading {
                 *heading = info.group;
                 if let Some(group) = info.group {
-                    col = col.child(sub_heading(t(cx, group), &theme));
+                    slip.heading(t(cx, group), &theme);
                 }
             }
             if info.action == RowAction::Updates {
                 if let Some(updates) = super::updates_row(window, cx) {
                     let p = theme.palette;
                     let s = theme.scale;
-                    col = col.child(row(
-                        info.id,
-                        t(cx, info.label),
-                        updates.description,
-                        updates.control.unwrap_or_else(|| div().into_any_element()),
-                        &theme,
-                    ));
+                    // With nothing to press, the words take the control's
+                    // place on the name's line instead of hanging under an
+                    // empty slot.
+                    let mut row = match updates.control {
+                        Some(control) => {
+                            let mut row = Row::new(info.id, t(cx, info.label), control);
+                            row.description = updates.description;
+                            row
+                        }
+                        None => Row::new(
+                            info.id,
+                            t(cx, info.label),
+                            div()
+                                .min_w_0()
+                                .max_w(px(DESCRIPTION_EMS * s.caption))
+                                .font_role(Role::Ui)
+                                .type_px(s.caption, s.line_caption)
+                                .text_color(p.muted().solid())
+                                .children(updates.description)
+                                .into_any_element(),
+                        ),
+                    };
                     if let Some(notes) = updates.notes {
-                        col = col.child(
+                        row.under.push(
                             div()
                                 .id("settings-update-notes")
-                                .mb(px(10.0))
+                                .w_full()
                                 .p(px(10.0))
                                 .rounded(px(radius::MD))
                                 .bg(p.ink(1).alpha(0.03))
@@ -760,9 +800,11 @@ impl SettingsPanel {
                                 .font_role(Role::Ui)
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(2).solid())
-                                .child(dr_ui::text::wrapped(notes)),
+                                .child(dr_ui::text::wrapped(notes))
+                                .into_any_element(),
                         );
                     }
+                    slip.row(row, &theme);
                 }
                 continue;
             }
@@ -777,10 +819,10 @@ impl SettingsPanel {
 
                 _ => info.description.map(|d| t(cx, d)),
             };
-            let label = t(cx, info.label);
-            col = col.child(row(info.id, label, description, control, &theme));
+            let mut row = Row::new(info.id, t(cx, info.label), control);
+            row.description = description;
+            slip.row(row, &theme);
         }
-        col
     }
 
     fn info_control(
@@ -908,6 +950,7 @@ impl SettingsPanel {
                     label.push_str(&format!(" · {family}"));
                 }
                 div()
+                    .min_w_0()
                     .font_role(Role::Index)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(2).solid())
@@ -937,7 +980,9 @@ impl SettingsPanel {
             }
             // Drawn from M42's hook in `info_rows`.
             RowAction::Updates => div().into_any_element(),
+            // Shrinks to the control column and wraps there.
             RowAction::Version => div()
+                .min_w_0()
                 .font_role(Role::Index)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(2).solid())
@@ -980,11 +1025,11 @@ impl SettingsPanel {
                 let input_sync = self.font_family_input.clone();
                 let input_apply = self.font_family_input.clone();
                 Some(
+                    // Under the source's control, in its column.
                     div()
                         .id("settings-font-system-detail")
-                        .py(px(10.0))
-                        .border_b(px(0.5))
-                        .border_color(p.subtle_hairline())
+                        .w_full()
+                        .max_w(px(FONT_DETAIL_MAX))
                         .flex()
                         .flex_col()
                         .gap(px(8.0))
@@ -1078,9 +1123,7 @@ impl SettingsPanel {
                 }
                 let mut box_el = div()
                     .id("settings-font-custom-detail")
-                    .py(px(10.0))
-                    .border_b(px(0.5))
-                    .border_color(p.subtle_hairline())
+                    .max_w(px(FONT_DETAIL_MAX))
                     .flex()
                     .flex_col()
                     .gap(px(6.0))
@@ -1112,7 +1155,7 @@ impl SettingsPanel {
         shortcut: &'static Shortcut,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> AnyElement {
+    ) -> Row {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
@@ -1160,41 +1203,38 @@ impl SettingsPanel {
             .as_ref()
             .filter(|(c, _)| *c == id)
             .map(|(_, message)| message.clone());
-        let mut el = div().flex().flex_col().child(row(
-            id,
-            t(cx, label),
-            Some(t(cx, desc)),
-            controls.into_any_element(),
-            &theme,
-        ));
+        let mut row = Row::new(id, t(cx, label), controls.into_any_element());
+        row.description = Some(t(cx, desc));
+        // What recording says, and a refused binding, under the key.
         if recording {
-            el = el.child(
+            row.under.push(
                 div()
-                    .pb(px(6.0))
                     .font_role(Role::Index)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.accent.solid())
-                    .child(t(cx, keys::settings::keys::RECORDING)),
+                    .child(t(cx, keys::settings::keys::RECORDING))
+                    .into_any_element(),
             );
         }
         if let Some(message) = conflict {
-            el = el.child(
+            row.under.push(
                 div()
-                    .pb(px(6.0))
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.danger.solid())
-                    .child(message),
+                    .child(message)
+                    .into_any_element(),
             );
         }
-        el.into_any_element()
+        row
     }
 }
 
+/// A heading inside a slip (强调色, 动效与过渡, 排版 …): the caption, muted.
 fn sub_heading(text: SharedString, theme: &Theme) -> gpui::Div {
     div()
-        .pt(px(16.0))
-        .pb(px(4.0))
+        .pt(px(14.0))
+        .pb(px(2.0))
         .font_role(Role::Ui)
         .type_px(theme.scale.caption, theme.scale.line_caption)
         .text_color(theme.palette.muted().solid())
@@ -1352,7 +1392,9 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
 /// 本地数据's opening: this build keeps everything on this machine.
 fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
     let (p, s) = (theme.palette, theme.scale);
+    // On the slip, as far from its edge as a row's words.
     div()
+        .pt(px(ROW_PAD_Y))
         .pb(px(8.0))
         .flex()
         .flex_col()
@@ -1378,6 +1420,7 @@ fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
 fn about_header(theme: &Theme, cx: &App) -> AnyElement {
     let (p, s) = (theme.palette, theme.scale);
     div()
+        .pt(px(ROW_PAD_Y))
         .pb(px(8.0))
         .flex()
         .flex_col()
@@ -1399,6 +1442,143 @@ fn about_header(theme: &Theme, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The content column's widest: one column, centred in what the rail
+/// leaves (2026-12-06, 甲 + 纸片).
+pub const COLUMN_MAX: f32 = 760.0;
+/// The least room the column leaves at each side.
+pub const COLUMN_INSET: f32 = 40.0;
+/// Above each section's name.
+pub const SECTION_GAP: f32 = 26.0;
+/// A section's slip: 4 px above what is on it, 6 under, the slip's 18 at
+/// the sides.
+pub const SLIP_PAD_TOP: f32 = 4.0;
+pub const SLIP_PAD_BOTTOM: f32 = 6.0;
+/// A row's name column, and from it to the control: the same at any
+/// window width (a longer name wraps inside the column).
+pub const NAME_W: f32 = 200.0;
+pub const NAME_GAP: f32 = 24.0;
+/// Above and under what a row holds.
+pub const ROW_PAD_Y: f32 = 11.0;
+/// From a control down to what is under it.
+const UNDER_GAP: f32 = 5.0;
+/// A description's widest, in ems of its own size: about 46 figures
+/// (`46ch`).
+const DESCRIPTION_EMS: f32 = 23.0;
+/// The face picker under 创作内容字体.
+const FONT_DETAIL_MAX: f32 = 360.0;
+/// The hairline between two rows: ink 1 at 6 %.
+const RULE_ALPHA: f32 = 0.06;
+
+/// One row on a section's slip (2026-12-06, 甲, the entry page's field
+/// row): the name in a column [`NAME_W`] wide, the control [`NAME_GAP`]
+/// after it, then what goes under the control and the description. A
+/// wide row has its name above and the rest the slip's width under it.
+pub(crate) struct Row {
+    id: String,
+    label: SharedString,
+    control: AnyElement,
+    pub description: Option<SharedString>,
+    /// Under the control, above the description: the face picker, the
+    /// release notes, what recording a shortcut says.
+    pub under: Vec<AnyElement>,
+    pub wide: bool,
+    /// The hairline above it, when it comes right after another row.
+    pub rule: bool,
+}
+
+impl Row {
+    pub fn new(id: &str, label: SharedString, control: AnyElement) -> Self {
+        Row {
+            id: id.to_owned(),
+            label,
+            control,
+            description: None,
+            under: Vec::new(),
+            wide: false,
+            rule: false,
+        }
+    }
+
+    pub fn render(self, theme: &Theme) -> AnyElement {
+        let p = theme.palette;
+        let s = theme.scale;
+        let id = self.id;
+        let row_selector = format!("settings-row-{id}");
+        let name_selector = format!("settings-row-{id}-name");
+        let control_selector = format!("settings-row-{id}-control");
+        let description_selector = format!("settings-row-{id}-description");
+        let name = div()
+            .debug_selector(move || name_selector)
+            .min_w_0()
+            .font_role(Role::Ui)
+            .type_px(s.body, s.line_body)
+            .text_color(p.ink(1).solid())
+            .child(self.label);
+        // As tall as a control at the least, so a name and a switch or a
+        // button sit on one line; no wider than the column, so a line of
+        // words (the version) wraps on the slip instead of running off it.
+        let control = div()
+            .debug_selector(move || control_selector)
+            .min_h(px(s.control_height))
+            .max_w_full()
+            .flex()
+            .flex_row()
+            .items_center()
+            .child(self.control);
+        let description = self.description.map(|d| {
+            div()
+                .debug_selector(move || description_selector)
+                .max_w(px(DESCRIPTION_EMS * s.caption))
+                .font_role(Role::Ui)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.muted().solid())
+                .child(d)
+        });
+        let value = div()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .items_start()
+            .gap(px(UNDER_GAP))
+            .child(control)
+            .children(self.under)
+            .children(description);
+        let el = div()
+            .id(ElementId::Name(format!("row-{id}").into()))
+            .debug_selector(move || row_selector)
+            .py(px(ROW_PAD_Y))
+            .when(self.rule, |el| {
+                el.border_t(px(surface::HAIRLINE))
+                    .border_color(p.ink(1).alpha(RULE_ALPHA))
+            });
+        if self.wide {
+            el.flex()
+                .flex_col()
+                .gap(px(4.0))
+                .child(name)
+                .child(value)
+                .into_any_element()
+        } else {
+            el.flex()
+                .flex_row()
+                .items_start()
+                .gap(px(NAME_GAP))
+                .child(
+                    div()
+                        .flex_none()
+                        .w(px(NAME_W))
+                        .pt(px(((s.control_height - s.line_body) / 2.0).max(0.0)))
+                        .flex()
+                        .flex_row()
+                        .child(name),
+                )
+                .child(value.flex_1())
+                .into_any_element()
+        }
+    }
+}
+
+/// A row with its name, description and control, no hairline above it.
 pub(crate) fn row(
     id: &str,
     label: SharedString,
@@ -1406,45 +1586,86 @@ pub(crate) fn row(
     control: AnyElement,
     theme: &Theme,
 ) -> AnyElement {
-    let p = theme.palette;
-    let s = theme.scale;
-    let selector = format!("settings-row-{id}");
-    div()
-        .id(ElementId::Name(format!("row-{id}").into()))
-        .debug_selector(move || selector)
-        .py(px(12.0))
-        .border_b(px(0.5))
-        .border_color(p.subtle_hairline())
-        .flex()
-        .flex_row()
-        .items_center()
-        .gap(px(24.0))
-        .child(
+    let mut row = Row::new(id, label, control);
+    row.description = description;
+    row.render(theme)
+}
+
+/// What goes on one section's slip. A hairline goes between two rows
+/// that follow each other, not after a heading or under the slip's edge.
+/// Rows a module draws whole keep their own spacing among themselves (the
+/// four model connections, then 本地模型 after the hairline its module
+/// draws): the slip rules them off only from the rows around them.
+#[derive(Default)]
+struct Slip {
+    items: Vec<AnyElement>,
+    last: Last,
+}
+
+#[derive(Default, PartialEq)]
+enum Last {
+    #[default]
+    Other,
+    Row,
+    Whole,
+}
+
+impl Slip {
+    fn row(&mut self, mut row: Row, theme: &Theme) {
+        row.rule = self.last != Last::Other;
+        self.items.push(row.render(theme));
+        self.last = Last::Row;
+    }
+
+    /// A row a module draws whole (the model connections, Agent usage).
+    fn whole(&mut self, el: AnyElement, theme: &Theme) {
+        let p = theme.palette;
+        self.items.push(
             div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .child(
-                    div()
-                        .font_role(Role::Ui)
-                        .type_px(s.body, s.line_body)
-                        .text_color(p.ink(1).solid())
-                        .child(label),
-                )
-                .when_some(description, |el, d| {
-                    el.child(
-                        div()
-                            .font_role(Role::Ui)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.muted().solid())
-                            .child(d),
-                    )
-                }),
+                .w_full()
+                .when(self.last == Last::Row, |d| {
+                    d.border_t(px(surface::HAIRLINE))
+                        .border_color(p.ink(1).alpha(RULE_ALPHA))
+                })
+                .child(el)
+                .into_any_element(),
+        );
+        self.last = Last::Whole;
+    }
+
+    fn heading(&mut self, text: SharedString, theme: &Theme) {
+        self.items.push(sub_heading(text, theme).into_any_element());
+        self.last = Last::Other;
+    }
+
+    /// Anything else (the editor's preview, an introduction, a note).
+    fn other(&mut self, el: AnyElement) {
+        self.items.push(el);
+        self.last = Last::Other;
+    }
+
+    /// The slip itself: the entry page's paper, its hairline and corner.
+    /// Nothing on it, no slip.
+    fn paper(self, slug: &str, theme: &Theme) -> Option<AnyElement> {
+        if self.items.is_empty() {
+            return None;
+        }
+        let p = theme.palette;
+        let selector = format!("settings-slip-{slug}");
+        Some(
+            glass::surface(
+                Ground::flat(p.paper),
+                paper::slip_box(ElementId::Name(selector.clone().into()), p)
+                    .debug_selector(move || selector)
+                    .gap(px(0.0))
+                    .pt(px(SLIP_PAD_TOP))
+                    .pb(px(SLIP_PAD_BOTTOM))
+                    .px(px(paper::SLIP_PAD_X))
+                    .children(self.items),
+            )
+            .into_any_element(),
         )
-        .child(div().flex_none().child(control))
-        .into_any_element()
+    }
 }
 
 fn set(key: &'static str, value: Value, cx: &mut App) {
@@ -1513,7 +1734,6 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .justify_end()
                 .gap(px(10.0));
             for (kind_key, default_hex) in defaults {
                 let kind_label = match *kind_key {

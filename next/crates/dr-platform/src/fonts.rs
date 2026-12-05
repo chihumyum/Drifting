@@ -1,7 +1,7 @@
 //! Platform font fallback order for Windows and macOS (M43, `docs/windows.md`).
 //!
 //! `dr-ui` bundles six static faces (`Drifting Sans` 400/500/600,
-//! `Drifting Serif` 400/700, `Sarasa Mono SC` 400) built from Source Sans 3,
+//! `Drifting Serif` 400/700, `Sarasa Mono SC` 400) built from Inter,
 //! Newsreader, Noto Sans SC, Noto Serif SC and Sarasa Mono SC. On Windows, when
 //! a character is outside the primary face or when system font stacks are
 //! resolved for prose and interface text, the fallback order follows the

@@ -574,7 +574,8 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
             };
             format!("{} — {}", path.display(), status_text).into()
         });
-        settings::row(
+        // A second row on the settings slip, under a hairline.
+        let mut location = settings::Row::new(
             "local.markdown_location",
             t(
                 cx,
@@ -584,10 +585,11 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
                     k::ALL_PROJECTS_UNSET
                 },
             ),
-            status_summary,
             controls.into_any_element(),
-            &theme,
-        )
+        );
+        location.description = status_summary;
+        location.rule = true;
+        location.render(&theme)
     }) else {
         return top;
     };

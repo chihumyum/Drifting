@@ -779,7 +779,11 @@ impl RenderOnce for HoverCard {
     }
 }
 
-/// One action row at the bottom of a hover card.
+/// One action row at the bottom of a hover card, in the interface face as
+/// a menu's rows are. The 0.1 client drew these in the index face (its
+/// `.hover-card__row`), and so did this one until 2026-12-06: the author's
+/// board card showed Write comment / Open / New / Edit template as
+/// monospace, a menu unlike every other.
 #[derive(IntoElement)]
 pub struct CardAction {
     id: ElementId,
@@ -880,7 +884,7 @@ impl RenderOnce for CardAction {
             .items_center()
             .gap(px(8.0))
             .rounded(px(radius::MENU_ROW))
-            .font_role(Role::Index)
+            .font_role(Role::Ui)
             .type_px(s.secondary, s.line_body)
             .text_color(ink.solid())
             .cursor_pointer()
