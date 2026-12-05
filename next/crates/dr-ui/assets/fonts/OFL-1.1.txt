@@ -1,4 +1,12 @@
-Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight) InterTight-Italic[wght].ttf: Copyright 2022 The Inter Project Authors (https://github.com/rsms/inter-tight)
+Drifting Sans is a Modified Version of Inter and Noto Sans SC, and Drifting
+Serif of Newsreader and Noto Serif SC, merged by dr-ui's build-fonts.py under
+names of their own. Sarasa Mono SC is unmodified. The upstream notices:
+
+Inter: Copyright 2020 The Inter Project Authors (https://github.com/rsms/inter)
+Noto Sans SC: Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'
+Newsreader: Copyright 2020 The Newsreader Project Authors (http://github.com/productiontype/Newsreader)
+Noto Serif SC: Copyright 2012 Google Inc. All Rights Reserved.
+Sarasa Mono SC: Copyright (c) 2015-2025, Renzhi Li (aka. Belleve Invis, belleve@typeof.net). Portions Copyright (c) 2016 The Inter Project Authors. Portions Copyright (c) 2014-2021 Adobe Systems Incorporated (http://www.adobe.com/). Portions Copyright (c) 2012 Google Inc.
 
 This Font Software is licensed under the SIL Open Font License, Version 1.1.
 This license is copied below, and is also available with a FAQ at:

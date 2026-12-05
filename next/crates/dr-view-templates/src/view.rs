@@ -191,7 +191,7 @@ struct ModuleDrag {
 struct Ghost(SharedString);
 impl Render for Ghost {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().p(px(8.)).child(self.0.clone())
+        div().p(px(8.)).ui_root().child(self.0.clone())
     }
 }
 
