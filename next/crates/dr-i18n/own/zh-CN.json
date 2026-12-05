@@ -472,6 +472,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "界面紧凑度",
+      "interface_density_dense": "较密",
+      "interface_density_standard": "标准",
       "reduce_motion": "关闭动态效果"
     },
     "editor": {
@@ -722,6 +725,7 @@
     "changeTemplate": "换模板",
     "childrenEntries": "下面的条目",
     "collapseTimeline": "收起底栏",
+    "compact": "紧凑",
     "editTemplate": "编辑模板",
     "entries": "条目",
     "entryUntemplated": "条目",

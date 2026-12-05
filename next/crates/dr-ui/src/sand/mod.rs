@@ -11,6 +11,7 @@
 //! along its path ([`SandFrame`]).
 
 pub mod frame_box;
+pub mod hung;
 mod icon_names;
 pub mod line;
 mod mask_names;
@@ -30,6 +31,7 @@ use gpui::{
 use image::Frame;
 use smallvec::SmallVec;
 
+pub use hung::hung_mark;
 pub use icon_names::Icon;
 pub use mask_names::SandMask;
 

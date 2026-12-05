@@ -276,6 +276,7 @@ pub struct Segmented {
     text_size: Option<f32>,
     faint: Vec<usize>,
     pad_x: f32,
+    less: f32,
     keyboard: Option<usize>,
     wrap: Option<(usize, WrapOption)>,
 }
@@ -301,6 +302,7 @@ impl Segmented {
             text_size: None,
             faint: Vec::new(),
             pad_x: 10.0,
+            less: 0.0,
             keyboard: None,
             wrap: None,
         }
@@ -392,6 +394,13 @@ impl Segmented {
         self.pad_x = px;
         self
     }
+
+    /// Drawn `px` shorter than a control (the left column's Tabs at the
+    /// denser 界面紧凑度, r1206).
+    pub fn shorter(mut self, px: f32) -> Self {
+        self.less = px;
+        self
+    }
 }
 
 /// The block's position (x, width) at `at`.
@@ -444,7 +453,7 @@ impl RenderOnce for Segmented {
                 st.selected = selected;
             }
         });
-        let height = s.control_height - 4.0;
+        let height = s.control_height - 4.0 - self.less;
         let block_state = state.clone();
         let block = canvas(
             |_, _, _| (),

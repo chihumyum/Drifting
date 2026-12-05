@@ -486,6 +486,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "Densité de l’interface",
+      "interface_density_dense": "Plus dense",
+      "interface_density_standard": "Standard",
       "reduce_motion": "Désactiver les animations"
     },
     "editor": {
@@ -736,6 +739,7 @@
     "changeTemplate": "Changer de modèle",
     "childrenEntries": "Entrées en dessous",
     "collapseTimeline": "Réduire le panneau inférieur",
+    "compact": "Compact",
     "editTemplate": "Modifier le modèle",
     "entries": "Entrées",
     "entryUntemplated": "Entrée",

@@ -490,13 +490,13 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
                     Some((x, y))
                 );
             }
-            Some(manifest::Layout::Graph(x, y)) => {
-                assert_eq!(
+            // 0.1's relation-graph pin is not carried over (2026-12-06:
+            // the filled column's relation canvas is gone).
+            Some(manifest::Layout::Graph(..)) => {
+                assert!(
                     layout_positions
                         .get("root/relation_graph")
-                        .and_then(|m| m.get(&actual.id))
-                        .copied(),
-                    Some((x, y))
+                        .is_none_or(|m| !m.contains_key(&actual.id))
                 );
             }
             _ => {}

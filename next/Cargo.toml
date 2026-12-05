@@ -44,6 +44,7 @@ members = [
     "crates/dr-view-module-bench",
     "crates/dr-view-module-look",
     "crates/dr-view-page",
+    "crates/dr-view-peek",
     "crates/dr-view-plot",
     "crates/dr-view-relations",
     "crates/dr-view-review",
@@ -359,8 +360,10 @@ dr-view-relations = { path = "crates/dr-view-relations" }
 # M16: the 构想 panel, ideas in nested groups (docs/rust-rewrite/modules/m16-ideas.md).
 # M25: the bookshelf's covers, heat map and strips.
 dr-view-shelf-art = { path = "crates/dr-view-shelf-art" }
-# M22: the Island / Relate layouts inside Left Tab Fill on canonical v3.
+# M22: the islands inside Left Tab Fill on canonical v3.
 dr-view-element-overview = { path = "crates/dr-view-element-overview" }
+# r1206: an entry's detail card beside a filled canvas (the islands, the board).
+dr-view-peek = { path = "crates/dr-view-peek" }
 # M24: the sea of characters, the first run and the tour.
 dr-view-sea = { path = "crates/dr-view-sea" }
 chrono = { version = "0.4.45", default-features = false, features = ["clock", "std"] }

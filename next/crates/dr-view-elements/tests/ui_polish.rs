@@ -372,8 +372,12 @@ fn the_compact_indexs_tiles_go_by_their_names_and_fill_each_line(cx: &mut TestAp
 /// live in is a sand frame, its name set into the top edge; what lives
 /// under it are name tiles side by side inside it. (Until then a grid's Tab
 /// opened on the grid, its own entries a tile each, the level among them;
-/// an island Tab on the compact index without frames.) The entry settings
-/// themselves are left alone.
+/// an island Tab on the compact index without frames.)
+///
+/// 2026-12-06 作者定：the column as it usually is has 「列表 | 紧凑」 again,
+/// and a Tab opens on the one its entry's `display` gives — a list on the
+/// list, a grid or an island on the compact index. Either way the entry
+/// settings themselves are left alone.
 #[gpui::test]
 fn every_display_opens_on_the_compact_index_unfilled(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -421,6 +425,10 @@ fn every_display_opens_on_the_compact_index_unfilled(cx: &mut TestAppContext) {
         .iter()
         .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
         .collect();
+    let member_rows: Vec<&'static str> = members
+        .iter()
+        .map(|id| &*Box::leak(format!("kb-row-{group}/{id}").into_boxed_str()))
+        .collect();
     use dr_view_elements::panel::v3::Display;
     for display in ["grid", "list", "island"] {
         if display != "grid" {
@@ -435,33 +443,53 @@ fn every_display_opens_on_the_compact_index_unfilled(cx: &mut TestAppContext) {
                 .v3()
                 .is_some_and(|v| v.levels[&parent].settings.display == display)
         });
+        let want = if display == "list" {
+            Display::List
+        } else {
+            Display::Compact
+        };
         wait_until(cx, "the Tab's display", |cx| {
-            tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == Display::Compact)
+            tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == want)
         });
         for _ in 0..4 {
             pump(cx);
         }
-        // The level a frame, its name the legend; what lives under it name
-        // tiles side by side inside the frame.
-        wait_until(cx, "the names under the level", |cx| {
-            member_tiles.iter().all(|s| cx.debug_bounds(s).is_some())
-        });
-        assert!(
-            cx.debug_bounds(group_tile).is_none(),
-            "the level is no tile"
-        );
-        let legend = cx
-            .debug_bounds(group_legend)
-            .expect("the level's name in its frame's top edge");
-        let first = cx.debug_bounds(member_tiles[0]).unwrap();
-        let second = cx.debug_bounds(member_tiles[1]).unwrap();
-        assert_eq!(first.origin.y, second.origin.y, "side by side");
-        assert!(second.origin.x > first.origin.x);
-        assert!(first.origin.y > legend.origin.y, "under the legend");
-        assert!(
-            first.origin.x > legend.origin.x,
-            "inside the frame: {first:?} {legend:?}"
-        );
+        if want == Display::List {
+            // The list: a row each, no frame and no legend.
+            wait_until(cx, "the names under the level", |cx| {
+                member_rows.iter().all(|s| cx.debug_bounds(s).is_some())
+            });
+            assert!(
+                cx.debug_bounds(group_legend).is_none(),
+                "the list frames nothing"
+            );
+            let first = cx.debug_bounds(member_rows[0]).unwrap();
+            let second = cx.debug_bounds(member_rows[1]).unwrap();
+            assert!(second.origin.y > first.origin.y, "one under the other");
+            assert_eq!(first.origin.x, second.origin.x, "the same indent");
+        } else {
+            // The level a frame, its name the legend; what lives under it
+            // name tiles side by side inside the frame.
+            wait_until(cx, "the names under the level", |cx| {
+                member_tiles.iter().all(|s| cx.debug_bounds(s).is_some())
+            });
+            assert!(
+                cx.debug_bounds(group_tile).is_none(),
+                "the level is no tile"
+            );
+            let legend = cx
+                .debug_bounds(group_legend)
+                .expect("the level's name in its frame's top edge");
+            let first = cx.debug_bounds(member_tiles[0]).unwrap();
+            let second = cx.debug_bounds(member_tiles[1]).unwrap();
+            assert_eq!(first.origin.y, second.origin.y, "side by side");
+            assert!(second.origin.x > first.origin.x);
+            assert!(first.origin.y > legend.origin.y, "under the legend");
+            assert!(
+                first.origin.x > legend.origin.x,
+                "inside the frame: {first:?} {legend:?}"
+            );
+        }
         assert_eq!(
             dr_shell::book::Book::load(&lib, &book)
                 .unwrap()

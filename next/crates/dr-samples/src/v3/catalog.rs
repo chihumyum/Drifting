@@ -1592,14 +1592,9 @@ pub fn side_documents(
             pending_pos.push((format!("{scope}/grid"), id, gx as f64, gy as f64));
         }
     }
-    for element in source.elements() {
-        if let Some((px, py)) = element.relate_pin {
-            let id = eid(element.id.as_str());
-            if raw_entries.contains_key(&id) {
-                pending_pos.push(("root/relation_graph".into(), id, px, py));
-            }
-        }
-    }
+    // An element's pin on 0.1's relation graph is not carried over: the
+    // filled column's relation canvas is gone (2026-12-06 作者定：左栏铺满的
+    // 「关系」删掉) and nothing reads `root/relation_graph`.
     if !pending_pos.is_empty() {
         let (r, _) = layout.edit_at(dr_model::Origin::Import, Some(ts), |t| {
             for (scope_mode, id, x, y) in &pending_pos {

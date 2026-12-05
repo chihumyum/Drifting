@@ -1,4 +1,4 @@
-//! 关闭动态效果 (外观, below 界面字号): on, every movement lands at once
+//! 关闭动态效果 (外观, below 界面字号 and 界面紧凑度): on, every movement lands at once
 //! whatever the system says; off, the system's 减少动态效果 decides. It is a
 //! device setting, so it is kept in the settings file and comes back when
 //! the app opens again.
@@ -51,12 +51,13 @@ fn the_switch_forces_motion_off_or_hands_it_back_to_the_system() {
     assert_eq!(def.scope, registry::Scope::Device);
     assert_eq!(def.section, registry::Section::Appearance);
     assert_eq!(def.description, None);
-    // Right below 界面字号 in 外观.
+    // Below 界面字号 and 界面紧凑度 (r1206) in 外观.
     let keys: Vec<_> = registry::in_section(registry::Section::Appearance)
         .map(|d| d.key)
         .collect();
     let at = keys.iter().position(|k| *k == registry::TEXT_SIZE).unwrap();
-    assert_eq!(keys.get(at + 1), Some(&registry::REDUCE_MOTION));
+    assert_eq!(keys.get(at + 1), Some(&registry::DENSITY));
+    assert_eq!(keys.get(at + 2), Some(&registry::REDUCE_MOTION));
 }
 
 #[test]

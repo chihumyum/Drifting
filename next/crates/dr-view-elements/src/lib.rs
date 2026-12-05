@@ -18,6 +18,7 @@ pub fn init(cx: &mut gpui::App) {
     patches::register(cx);
     storyline::init_v3(cx);
     panel::v3::register(cx);
+    dr_view_peek::init(cx);
     category::v3::register(cx);
     menu::v3::register(cx);
     // r1204: the 「新建」 page and the row of templates under a new

@@ -961,8 +961,6 @@ superElement.isles.atLeast
 superElement.isles.detail.close
 superElement.isles.detail.companions
 superElement.isles.detail.edit
-superElement.isles.detail.isolate
-superElement.isles.detail.showAll
 superElement.isles.detail.times
 superElement.isles.find
 superElement.isles.island.category
@@ -976,10 +974,7 @@ superElement.isles.island.unmentioned
 superElement.isles.lines
 superElement.isles.linesTitle
 superElement.isles.newElement
-superElement.isles.pinned
 superElement.isles.thresholdLabel
-superElement.isles.unpin
-superElement.layout.relate
 superElement.relate.relayout
 superElement.reset
 superElement.startEdgeFromElement

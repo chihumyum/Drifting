@@ -486,9 +486,9 @@ fn wait_for(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTes
     }
 }
 
-/// The left column's tree of `level`, in a window whose workspace has the
-/// book open: the compact index, all the column shows unfilled since
-/// 2026-12-05 (until then its list).
+/// The left column's list (「列表」) of `level`, in a window whose workspace
+/// has the book open (2026-12-06 作者定: the list is back beside the
+/// compact index; 2026-12-05 to 12-06 these tests ran on the compact index).
 fn tree<'a>(
     cx: &'a mut TestAppContext,
     ws: &Workspace,
@@ -542,7 +542,7 @@ fn tree<'a>(
         surface: DisplaySurface::Sidebar,
     };
     let list = view.update(vcx, |t, cx| {
-        let list = cx.new(|_| LevelDisplay::new(host, Display::Compact));
+        let list = cx.new(|_| LevelDisplay::new(host, Display::List));
         t.list = Some(list.clone());
         cx.notify();
         list
@@ -551,18 +551,25 @@ fn tree<'a>(
     (view, list, vcx)
 }
 
-fn guide(host: &str, id: &str) -> &'static str {
-    Box::leak(format!("v3-hung-guide-{host}-{id}").into_boxed_str())
+/// The row of `id` hung on the row whose keyboard key is `host` (the Tab's
+/// own entry's key is its id; a row's is its path down from it).
+fn hung_row(host: &str, id: &str) -> &'static str {
+    Box::leak(format!("kb-row-{host}/~{id}").into_boxed_str())
+}
+
+/// The mark under the name of row `i`, `id`, in the list of `level`.
+fn hung_mark(level: &str, i: usize, id: &str) -> &'static str {
+    Box::leak(format!("g2-entry-{level}-row-{i}-{id}-hung").into_boxed_str())
 }
 
 /// Drags the hung row `id` (on `host`) by its row and lets go over the top
 /// half of the hung row `onto`: an order drop before it.
 fn drag_hung_before(cx: &mut VisualTestContext, host: &str, id: &str, onto: &str) {
     let from = cx
-        .debug_bounds(guide(host, id))
+        .debug_bounds(hung_row(host, id))
         .expect("the dragged row is drawn");
     let to = cx
-        .debug_bounds(guide(host, onto))
+        .debug_bounds(hung_row(host, onto))
         .expect("the target row is drawn");
     let start = point(from.origin.x + px(60.0), from.center().y);
     let end = point(to.origin.x + px(60.0), to.origin.y + px(1.0));
@@ -583,13 +590,13 @@ fn memberships(ws: &Workspace, book: &str) -> Value {
     ws.observe(&format!("book:{book}")).unwrap().value["memberships"].clone()
 }
 
-/// In the left tree a hung row has its dotted guide and comes after what
-/// lives under its host: a living child's own hung rows are drawn above the
-/// host's. In the compact index (2026-12-05) what lives here and holds
-/// nothing is name tiles, a level a row; a hung row stays a row, its dots
-/// on the guide's line.
+/// In the left list a hung row comes after what lives under its host: a
+/// living child's own hung rows are drawn above the host's. It carries the
+/// mark under its name, inside its row, and living rows carry none
+/// (2026-12-06 作者定, Q3 乙: until then a hung row had a dotted guide and
+/// dots before it).
 #[gpui::test]
-fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut TestAppContext) {
+fn hung_rows_in_the_left_list_come_after_what_lives_there_with_the_mark(cx: &mut TestAppContext) {
     let (_dir, ws, book) = seed();
     let snapshot = Book::load(&ws, &book).unwrap();
     let category = of_template(&snapshot, "tpl-category");
@@ -626,12 +633,7 @@ fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut T
     let living_here: Vec<usize> = rows
         .iter()
         .enumerate()
-        .filter(|(_, row)| {
-            matches!(
-                row,
-                Row::Entry { depth: 0, .. } | Row::Tiles { depth: 0, .. }
-            )
-        })
+        .filter(|(_, row)| matches!(row, Row::Entry { depth: 0, .. }))
         .map(|(i, _)| i)
         .collect();
     assert!(
@@ -651,34 +653,65 @@ fn hung_rows_in_the_left_tree_draw_their_guide_after_what_lives_there(cx: &mut T
         living_here.iter().all(|i| *i < hung_here),
         "what lives here first, then what is hung here: {rows:?}"
     );
-    wait_for(cx, "the guides are drawn", |cx| {
-        cx.debug_bounds(guide(&category, &chapters[1])).is_some()
-            && cx.debug_bounds(guide(&child, &chapters[0])).is_some()
+    let child_key = format!("{category}/{child}");
+    wait_for(cx, "the hung rows are drawn", |cx| {
+        cx.debug_bounds(hung_row(&category, &chapters[1])).is_some()
+            && cx
+                .debug_bounds(hung_row(&child_key, &chapters[0]))
+                .is_some()
     });
-    let below_child = cx.debug_bounds(guide(&child, &chapters[0])).unwrap();
-    let below_host = cx.debug_bounds(guide(&category, &chapters[1])).unwrap();
+    let below_child = cx.debug_bounds(hung_row(&child_key, &chapters[0])).unwrap();
+    let below_host = cx.debug_bounds(hung_row(&category, &chapters[1])).unwrap();
     assert!(
         below_child.origin.y < below_host.origin.y,
         "the living child's subtree is drawn before the host's hung rows"
     );
-    assert!(
-        below_host.size.height > px(4.0),
-        "a dotted guide down the row"
-    );
-    // Living rows and tiles have no dots.
-    for row in rows.iter() {
-        let living: Vec<&String> = match row {
-            Row::Entry { id, .. } => vec![id],
-            Row::Tiles { ids, .. } => ids.iter().collect(),
-            _ => Vec::new(),
-        };
-        for id in living {
-            assert!(
-                cx.debug_bounds(guide(&category, id)).is_none(),
+    // The mark under each hung name, inside its row, at its name's start;
+    // none under a living name.
+    let scale = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale);
+    for (i, row) in rows.iter().enumerate() {
+        match row {
+            Row::Member { id, host, .. } => {
+                let host_key = if *host == category {
+                    category.clone()
+                } else {
+                    child_key.clone()
+                };
+                let at = cx.debug_bounds(hung_row(&host_key, id)).unwrap();
+                let mark = cx
+                    .debug_bounds(hung_mark(&category, i, id))
+                    .unwrap_or_else(|| panic!("the mark under {id}"));
+                let k = scale.body / 16.0;
+                assert!((mark.size.width - px(14.0 * k)).abs() < px(0.01));
+                assert!((mark.size.height - px(3.0 * k)).abs() < px(0.01));
+                assert!(
+                    mark.origin.y >= at.origin.y
+                        && mark.origin.y + mark.size.height <= at.origin.y + at.size.height,
+                    "inside its row, which keeps its height: {mark:?} in {at:?}"
+                );
+            }
+            Row::Entry { id, .. } => assert!(
+                cx.debug_bounds(hung_mark(&category, i, id)).is_none(),
                 "{id} lives here"
-            );
+            ),
+            _ => {}
         }
     }
+    let stops = list.read_with(cx, |l, _| l.stops());
+    let row_h = |cx: &mut VisualTestContext, hung: bool| {
+        let stop = stops
+            .iter()
+            .find(|s| s.hung == hung && s.list_row.is_some())
+            .unwrap();
+        cx.debug_bounds(Box::leak(format!("kb-row-{}", stop.key).into_boxed_str()))
+            .map(|b| b.size.height)
+            .unwrap()
+    };
+    assert_eq!(
+        row_h(cx, true),
+        row_h(cx, false),
+        "a hung row is as tall as a living one"
+    );
 }
 
 /// Item 4 of the T9 review: while the list is sorted by something other
@@ -728,7 +761,7 @@ fn a_hung_row_takes_no_order_drop_under_another_sort(cx: &mut TestAppContext) {
     wait_for(cx, "the hung rows are drawn", |cx| {
         shown
             .iter()
-            .all(|id| cx.debug_bounds(guide(&category, id)).is_some())
+            .all(|id| cx.debug_bounds(hung_row(&category, id)).is_some())
     });
     drag_hung_before(cx, &category, &shown[1], &shown[0]);
     for _ in 0..10 {
@@ -749,7 +782,7 @@ fn a_hung_row_takes_no_order_drop_under_another_sort(cx: &mut TestAppContext) {
     wait_for(cx, "the hung rows are drawn", |cx| {
         shown
             .iter()
-            .all(|id| cx.debug_bounds(guide(&category, id)).is_some())
+            .all(|id| cx.debug_bounds(hung_row(&category, id)).is_some())
     });
     drag_hung_before(cx, &category, &shown[1], &shown[0]);
     wait_for(cx, "the order is written", |_| {

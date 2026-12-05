@@ -1007,11 +1007,10 @@ fn cross_lane_drag_moves_hang_option_multi_hangs_sidebar_drop_detaches_and_narro
     assert_eq!(placements(), before_move);
     sync_all(&host, &ws, &lib, &id, cx);
 
-    // The hung row in the left column (its dotted guide drawn on lane_a's
-    // Tab) also transfers its hang to the other lane, dragged by the row
+    // The hung row in the left column (on lane_a's Tab, the mark under its
+    // name) also transfers its hang to the other lane, dragged by the row
     // itself onto the lane.
-    let hung_row: &'static str =
-        Box::leak(format!("v3-hung-guide-{lane_a}-{chapter}").into_boxed_str());
+    let hung_row: &'static str = Box::leak(format!("kb-row-{lane_a}/~{chapter}").into_boxed_str());
     wait(cx, |cx| cx.debug_bounds(hung_row).is_some());
     let row = cx.debug_bounds(hung_row).unwrap();
     let lane = cx.debug_bounds(track_b).unwrap();

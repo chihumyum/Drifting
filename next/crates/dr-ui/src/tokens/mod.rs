@@ -7,5 +7,5 @@ pub mod motion;
 pub mod page;
 
 pub use color::{Palette, Rgb, Story};
-pub use metrics::{TextSize, TypeScale, glass, menu, radius, space, surface};
+pub use metrics::{ColumnSpace, Density, TextSize, TypeScale, glass, menu, radius, space, surface};
 pub use motion::{Easing, Motion};

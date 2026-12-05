@@ -483,6 +483,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "Dichte der Oberfläche",
+      "interface_density_dense": "Dichter",
+      "interface_density_standard": "Standard",
       "reduce_motion": "Animationen ausschalten"
     },
     "editor": {
@@ -733,6 +736,7 @@
     "changeTemplate": "Vorlage wechseln",
     "childrenEntries": "Einträge darunter",
     "collapseTimeline": "Untere Leiste einklappen",
+    "compact": "Kompakt",
     "editTemplate": "Vorlage bearbeiten",
     "entries": "Einträge",
     "entryUntemplated": "Eintrag",

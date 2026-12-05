@@ -1,20 +1,19 @@
-//! Island and Relation canvases for a filled left Tab.
+//! The islands canvas for a filled left Tab (`群岛`).
 //!
-//! Provides two synchronised canvas layouts over canonical v3 element levels and the
-//! content entries in them:
-//! - `关系` (`ElementLayoutMode::Relate`, default): deterministic force-directed graph
-//!   pulled by explicit canonical relations and true shared-paragraph prose co-occurrence
-//!   (`Workspace::entry_cooccurrences`), with author pins stored on
-//!   `Entry.layout.relation_graph`.
-//! - `群岛` (`ElementLayoutMode::Isles`): balanced skyline islands for element levels
-//!   (separating resident entries and accepted memberships), three zoom LODs, and drag-drop
-//!   reassignment through `dr_view_elements::data::v3::{drop_target, prepare_drop}`.
+//! Balanced skyline islands for the Tab's levels (separating resident
+//! entries and accepted memberships), three zoom LODs, the relations and
+//! the shared-paragraph lines (`Workspace::entry_cooccurrences`) between
+//! cards, and drag-drop reassignment through
+//! `dr_view_elements::data::v3::{drop_target, prepare_drop}`.
 //!
-//! Focusing an element or island opens a Peek Card that expands into a floating Sheet
-//! mounting the real canonical v3 `dr_shell::v3::page::EntryPage`.
+//! Clicking an element opens the shared detail card (`dr_view_peek`), which
+//! grows into a sheet holding the real canonical v3
+//! `dr_shell::v3::page::EntryPage`. 2026-12-06 作者定：左栏铺满的「关系」删掉
+//! (「现在island里面的表达就够了」): the relation canvas, its stored positions
+//! (`Entry.layout.relation_graph`) and its remembered layout are gone.
 
 pub mod isles;
-pub mod relate;
+pub mod memory;
 pub mod view;
 
 use dr_shell::v3::Rendered;
@@ -24,23 +23,16 @@ use gpui::{
     WeakEntity, Window, div,
 };
 
+pub use dr_view_peek::{PeekMode, SheetResizeDrag};
 pub use isles::{
     CELL_H, CELL_W, ElementCenter, ExtractedIslands, IslandGroupLayout, IslandItem, IslandModel,
     IslePair, IslesLod, LayoutBounds, LayoutInput, LayoutPlacement, LayoutResult, LayoutSide,
-    PinnedGrid, UNCATEGORIZED_KEY, extract_v3_islands, isle_companions, isle_mark_weight,
-    isle_neighbours, isle_pairs, isles_lod, major_element_ids, solve_super_element_layout,
+    PinnedGrid, UNCATEGORIZED_KEY, WorldPoint, extract_v3_islands, isle_companions,
+    isle_mark_weight, isle_neighbours, isle_pairs, isles_lod, major_element_ids,
+    solve_super_element_layout,
 };
-pub use relate::{
-    ElementLayoutMode, MEMORY_KEY, OverviewMemory, RelateEdgeGeometry, RelateEdgeInput,
-    RelateNodeInput, RelatePoint, RelateRoleLabel, RelateSimNode, RelateSimulation,
-    RelateSimulationInput, RelateSpring, SpringKind, create_relate_simulation,
-    parse_overview_memory, relate_anchors, relate_bend, relate_bounds, relate_cell_half,
-    relate_ease, relate_edge_geometry, relate_positions, relate_role_half, relate_spring_signature,
-    serialize_overview_memory, settle_relate,
-};
-pub use view::{
-    ElementCarryDrag, ElementOverview, IslandMode, IslandSubject, OverviewHeadEnd, RelateEdgeView,
-};
+pub use memory::{MEMORY_KEY, OverviewMemory, parse_overview_memory, serialize_overview_memory};
+pub use view::{ElementCarryDrag, ElementOverview, IslandSubject, OverviewHeadEnd, RelationCurve};
 
 #[derive(Default)]
 pub(crate) struct Registry {
@@ -54,11 +46,12 @@ pub(crate) fn is_frozen(cx: &App) -> bool {
     cx.try_global::<Registry>().is_some_and(|r| r.frozen) || dr_shell::release::is_releasing(cx)
 }
 
-/// Registers the two Tab canvases and their library-release barriers.
+/// Registers the islands canvas and its library-release barriers.
 pub fn init(cx: &mut App) {
     if !cx.has_global::<Registry>() {
         cx.set_global(Registry::default());
     }
+    dr_view_peek::init(cx);
 
     dr_shell::release::before_release(cx, |cx| {
         let views = {

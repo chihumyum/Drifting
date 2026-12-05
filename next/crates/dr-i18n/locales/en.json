@@ -1425,6 +1425,9 @@
       "animations": "Animations & transitions",
       "dark": "Dark",
       "guides": "Guides",
+      "interface_density": "Interface density",
+      "interface_density_dense": "Denser",
+      "interface_density_standard": "Standard",
       "interface_text_large": "Larger",
       "interface_text_largest": "Largest",
       "interface_text_size": "Interface text size",
@@ -1873,8 +1876,6 @@
         "close": "Close",
         "companions": "Often together",
         "edit": "Edit",
-        "isolate": "Only this",
-        "showAll": "Show all",
         "times": "× {{count}}"
       },
       "find": "Find element",
@@ -1891,12 +1892,7 @@
       "lines": "Same paragraph",
       "linesTitle": "A sand line joins two elements mentioned in the same paragraph of a chapter",
       "newElement": "New element here",
-      "pinned": "Pinned",
-      "thresholdLabel": "Paragraph links",
-      "unpin": "Back to automatic layout"
-    },
-    "layout": {
-      "relate": "Relations"
+      "thresholdLabel": "Paragraph links"
     },
     "relate": {
       "relayout": "Re-arrange"
@@ -2095,6 +2091,7 @@
     "changeTemplate": "Change template",
     "childrenEntries": "Entries below",
     "collapseTimeline": "Collapse Bottom Panel",
+    "compact": "Compact",
     "editTemplate": "Edit template",
     "entries": "Entries",
     "entryUntemplated": "Entry",

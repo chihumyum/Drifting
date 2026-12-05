@@ -471,7 +471,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Relations",
+        "label": "Islands",
         "role": "RadioButton"
       }
     },
@@ -479,14 +479,14 @@
       "app": "ui.wait",
       "params": {
         "state": {
-          "/v3Sidebar/fillLayout": "relation"
+          "/v3Sidebar/fillLayout": "island"
         },
         "timeout_ms": 12000
       }
     },
     {
       "app": "ui.screenshot",
-      "png": "left-relations.png"
+      "png": "left-islands.png"
     },
     {
       "app": "ui.find",
@@ -967,7 +967,7 @@
       "params": {
         "state": {
           "/v3Sidebar/templateStructure": false,
-          "/v3Sidebar/fillLayout": "relation"
+          "/v3Sidebar/fillLayout": "island"
         },
         "timeout_ms": 12000
       }
@@ -1004,7 +1004,7 @@
       "params": {
         "state": {
           "/fill": "left",
-          "/v3Sidebar/fillLayout": "relation"
+          "/v3Sidebar/fillLayout": "island"
         },
         "timeout_ms": 12000
       }

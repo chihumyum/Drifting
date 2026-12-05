@@ -6,6 +6,33 @@
 
 见[栏的铺满](k4-panel-fill.md)。
 
+**2026-12-06 作者定（r1206 L3 做）：** 「左栏铺满的关系删掉吧。现在island里面的表达就够了。」左栏铺满只剩看板和岛屿，`relate.rs` 和「关系」摆法连同它的力导向布局、拖动固定（`relation_graph` 坐标）、「重新排布」一起删掉；本机记着「关系」的 Tab 打开成岛屿（`FillLayout` 的 `relation` 读成 `island`）。关系照旧在岛屿上画成弧线、在小卡上列出，Shift 点两张卡照旧建关系。右栏的关系图（`dr-view-relations` 的 `graph_fill`）不归这里，没动。同一轮：
+
+- 岛屿小卡去掉「只看它」（作者：「群岛的 card 不需要 only this」），状态和文案一起删。
+- 页眉右边的「找要素」搜索框只剩输入框自己那一层框，和旁边按钮一样高、同一条中线（以前外面又套了一层 26 px 的框，里面的输入框比它高，看着歪）。测试 `the_find_field_sits_level_with_the_buttons_beside_it`。
+- 小卡和浮岛抽屉挡住指针：指着、点、滚轮都不落到下面的画布上。测试 `the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas`。
+- 小卡和抽屉抽成共用的 `dr-view-peek`，左栏铺满的看板点卡片也用它（见下面「共用详情卡」）。
+
+### 共用详情卡（`dr-view-peek`，2026-12-06）
+
+作者：「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛一样」。岛屿原来自己画的小卡和浮岛抽屉搬进 `next/crates/dr-view-peek`，岛屿和看板各用一份：
+
+- **小卡**（`EntryPeek`，`PeekMode::Peek`）：画布右上角，名字和记号、住在哪、梗概、提及次数、关系（点另一头换过去）、常同段的条目，底部「在标签页中打开」「编辑」。
+- **抽屉**（`PeekMode::Sheet`）：「编辑」把小卡长成右侧抽屉，里面挂真正的条目页 `EntryPage`，左边可拖宽，宽度比例记在卡上。
+- 两层都 `occlude()`：指针、点击、滚轮停在卡上。
+
+画布怎么接：
+
+1. 建一份：`cx.new(|cx| EntryPeek::new(Some(page_host), cx))`；书换了调 `set_host`。
+2. 订阅 `PeekEvent`：`Pick(id)` 是在卡上点了另一个条目，由画布决定打开什么；`Mode` 是长成抽屉或收回小卡；`Closed` 是点了 ×；`Resized` 是拖了宽度。
+3. 点条目时自己准备 `Facts`：画布手里有的就自己拼（岛屿用它已经算好的共现和归属），没有的用 `Facts::of(&book, id, &Graph::load(lib, book_id), &present)`；然后 `show(facts)`（`show_sheet` 直接开抽屉）。书变了用 `update_facts` 换内容，卡开在哪不变。
+4. 画的时候把它当作画布 `relative` 容器的最后一个子元素：`.child(peek.clone())`。
+5. Esc 接到画布自己的「收一层」上：`dismiss_one_layer()` 先把抽屉收回小卡，再关小卡，返回有没有收掉东西；都没有才轮到退出铺满。
+6. 要多加按钮用 `set_actions(Vec<PeekAction>)`，排在「在标签页中打开」前面。
+7. 画布自己画了这个对象的小卡（岛屿点岛头）时，`Facts.card = false`，只借抽屉。
+
+现在接了两处：岛屿（`dr-view-element-overview/src/view.rs`、`view/island.rs`）和左栏铺满的看板（`dr-view-elements/src/panel/v3/peek.rs`，只在左栏铺满的看板上建；单击开、再点同一张关、点空白不关、双击照旧开标签页、拖动不算点击，Esc 走 `Rendered::on_close_panel`）。`dr_view_peek::init` 让每张卡在换库前放掉它的条目页。测试：`dr-view-element-overview/tests/element_overview.rs`、`dr-view-elements/tests/left_layouts.rs` 的 `a_board_card_opens_the_shared_detail_card_as_on_the_islands`。
+
 **2026-11-17，RD。** 关系图把每行展开为左右条目对，按定义和方向去重。显式边用墨色，边和图例显示关系名字，并保留关系显隐与「正文同段」。旧的类型管理、建边和边详情入口已移除。RL 将在铺满的关系摆法中接回建边，并在右栏加入关系卡。参见 [RD 交回](../kernel-v5.md#rd-交回项目关系与带链接的短文字2026-11-17)。
 
 `SuperView::Elements`（工作台快捷键 `⌘⌥4` / 切页器「要素全景」）在同一张全窗口画布上提供**「关系」**（默认）与**「群岛」**两种布局，直接建立在 canonical v3 书目模型（`Entry`、层级 `LevelSettings`、多归属 `Membership`、显式 `Relation` / `RelationType`、`EntryLayout::relation_graph` 与真实段落引用索引）之上。已按规范移除旧版扁平章节出现带，不引入任何书序轴或幕假设。

@@ -1435,6 +1435,9 @@
       "animations": "Animações e transições",
       "dark": "Escuro",
       "guides": "Guias",
+      "interface_density": "Densidade da interface",
+      "interface_density_dense": "Mais densa",
+      "interface_density_standard": "Padrão",
       "interface_text_large": "Maior",
       "interface_text_largest": "Máximo",
       "interface_text_size": "Tamanho do texto da interface",
@@ -1883,8 +1886,6 @@
         "close": "Fechar",
         "companions": "Costumam aparecer juntos",
         "edit": "Editar",
-        "isolate": "Somente este",
-        "showAll": "Mostrar tudo",
         "times": "× {{count}}"
       },
       "find": "Encontrar elemento",
@@ -1901,12 +1902,7 @@
       "lines": "Mesmo parágrafo",
       "linesTitle": "Uma linha cor de areia une dois elementos mencionados no mesmo parágrafo de um capítulo",
       "newElement": "Novo elemento aqui",
-      "pinned": "Fixado",
-      "thresholdLabel": "Conexões por parágrafo",
-      "unpin": "Voltar ao layout automático"
-    },
-    "layout": {
-      "relate": "Relações"
+      "thresholdLabel": "Conexões por parágrafo"
     },
     "relate": {
       "relayout": "Reorganizar"
@@ -2105,6 +2101,7 @@
     "changeTemplate": "Trocar modelo",
     "childrenEntries": "Entradas abaixo",
     "collapseTimeline": "Recolher painel inferior",
+    "compact": "Compacto",
     "editTemplate": "Editar modelo",
     "entries": "Entradas",
     "entryUntemplated": "Entrada",

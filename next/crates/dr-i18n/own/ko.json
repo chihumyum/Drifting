@@ -475,6 +475,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "인터페이스 밀도",
+      "interface_density_dense": "촘촘하게",
+      "interface_density_standard": "표준",
       "reduce_motion": "애니메이션 끄기"
     },
     "editor": {
@@ -725,6 +728,7 @@
     "changeTemplate": "템플릿 변경",
     "childrenEntries": "아래 항목",
     "collapseTimeline": "하단 패널 접기",
+    "compact": "컴팩트",
     "editTemplate": "템플릿 편집",
     "entries": "항목",
     "entryUntemplated": "항목",

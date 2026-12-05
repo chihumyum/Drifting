@@ -13,10 +13,10 @@
 use std::{cell::RefCell, ops::Range, rc::Rc};
 
 use gpui::{
-    App, AvailableSpace, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hsla,
-    InspectorElementId, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, PathBuilder, Pixels,
-    Point, SharedString, Size, Style, TextRun, WeakEntity, Window, fill, point, px, quad, relative,
-    size,
+    App, AvailableSpace, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hitbox,
+    HitboxBehavior, Hsla, InspectorElementId, LayoutId, MouseButton, MouseDownEvent,
+    MouseMoveEvent, PathBuilder, Pixels, Point, SharedString, Size, Style, TextRun, WeakEntity,
+    Window, fill, point, px, quad, relative, size,
 };
 
 use super::{
@@ -95,6 +95,11 @@ pub struct ParagraphLayout(Rc<RefCell<Option<Shaped>>>);
 
 pub struct ParagraphPrepaint {
     cursor: Option<Bounds<Pixels>>,
+    /// Where the paragraph answers the pointer: what lies over it (a
+    /// column filling over the paper, a card, a menu) keeps the pointer
+    /// from it, so nothing under the hand is touched there (r1206: 「左栏
+    /// board模式hover 卡片时会穿透到底部的文本，导致entity link露出来」).
+    hitbox: Option<Hitbox>,
 }
 
 /// The extent of `bytes` in each of `rows` it touches, relative to the text
@@ -223,8 +228,12 @@ impl Element for ParagraphElement {
     ) -> ParagraphPrepaint {
         let shared = layout.0.borrow();
         let Some(shaped) = shared.as_ref() else {
-            return ParagraphPrepaint { cursor: None };
+            return ParagraphPrepaint {
+                cursor: None,
+                hitbox: None,
+            };
         };
+        let hitbox = Some(window.insert_hitbox(bounds, HitboxBehavior::Normal));
         let origin = bounds.origin + point(shaped.left, self.pad_top);
         let cursor = self.cursor.map(|(byte, affinity)| {
             let at = shaped
@@ -268,7 +277,7 @@ impl Element for ParagraphElement {
             line_height: self.line_height,
             comp: self.comp,
         });
-        ParagraphPrepaint { cursor }
+        ParagraphPrepaint { cursor, hitbox }
     }
 
     fn paint(
@@ -572,7 +581,14 @@ impl Element for ParagraphElement {
         if let Some(cursor) = prepaint.cursor {
             self.cursor_out.set(Some(cursor));
         }
-        self.listen(&touch_targets, bounds, origin, window, cx);
+        self.listen(
+            &touch_targets,
+            bounds,
+            origin,
+            prepaint.hitbox.clone(),
+            window,
+            cx,
+        );
         if let Some(task_box) = task_box {
             self.listen_task_box(task_box, window);
         }
@@ -922,10 +938,13 @@ impl ParagraphElement {
         targets: &[(DecorationKey, Touch, Vec<Bounds<Pixels>>)],
         bounds: Bounds<Pixels>,
         origin: Point<Pixels>,
+        hitbox: Option<Hitbox>,
         window: &mut Window,
         cx: &mut App,
     ) {
         let mask = window.content_mask().bounds;
+        // The pointer is on this paragraph only where nothing lies over it.
+        let reached = move |window: &Window| hitbox.as_ref().is_none_or(|h| h.is_hovered(window));
         let chapter = self.chapter;
         let schedule = |editor: WeakEntity<ProseEditor>, cx: &mut App| {
             cx.defer(move |cx| {
@@ -942,7 +961,7 @@ impl ParagraphElement {
             let pointer = window.mouse_position();
             let mut shared = self.shared.borrow_mut();
             let frame = shared.frame;
-            if shared.pointer_in && mask.contains(&pointer) {
+            if shared.pointer_in && mask.contains(&pointer) && reached(window) {
                 let key = (self.chapter, self.line);
                 let from = shared
                     .last_local
@@ -974,10 +993,12 @@ impl ParagraphElement {
         if !targets.is_empty() {
             let targets = targets.to_vec();
             let (shared, editor) = (self.shared.clone(), self.editor.clone());
-            window.on_mouse_event(move |event: &MouseMoveEvent, phase, _window, cx| {
+            let reached = reached.clone();
+            window.on_mouse_event(move |event: &MouseMoveEvent, phase, window, cx| {
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
+                let reached = reached(window);
                 let mut sh = shared.borrow_mut();
                 sh.pointer_in = true;
                 if sh.pointer != Some(event.position) {
@@ -987,11 +1008,13 @@ impl ParagraphElement {
                 }
                 sh.moved = true;
                 let from = sh.pointer_prev.unwrap_or(event.position);
-                let inside = mask.contains(&event.position);
+                let inside = mask.contains(&event.position) && reached;
                 for (key, touch, boxes) in &targets {
                     match touch {
                         Touch::Fade => {
-                            if boxes.iter().any(|b| segment_hits(from, event.position, *b)) {
+                            if reached
+                                && boxes.iter().any(|b| segment_hits(from, event.position, *b))
+                            {
                                 sh.touched.push((chapter, key.clone()));
                             }
                         }

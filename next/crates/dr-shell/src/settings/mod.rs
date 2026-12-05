@@ -178,6 +178,7 @@ struct Applied {
     accent: Option<String>,
     caret: Option<String>,
     text_size: Option<String>,
+    density: Option<String>,
     reduce_motion: Option<bool>,
     locale: Option<Locale>,
     crash_reports: Option<bool>,
@@ -268,6 +269,7 @@ fn apply(cx: &mut App) {
         accent: file.str(registry::ACCENT_COLOR),
         caret: file.str(registry::CARET_COLOR),
         text_size: file.str(registry::TEXT_SIZE),
+        density: file.str(registry::DENSITY),
         reduce_motion: Some(file.bool(registry::REDUCE_MOTION)),
         locale: Some(Settings::locale(cx)),
         crash_reports: Some(file.bool(registry::CRASH_REPORTS)),
@@ -299,6 +301,12 @@ fn apply(cx: &mut App) {
     }
     if now.text_size != before.text_size {
         dr_ui::theme::set_text_size(text_size(now.text_size.as_deref()), cx);
+    }
+    if now.density != before.density {
+        dr_ui::theme::set_density(
+            dr_ui::tokens::Density::from_value(now.density.as_deref().unwrap_or_default()),
+            cx,
+        );
     }
     if now.reduce_motion != before.reduce_motion {
         // Off hands the choice back to the system's 减少动态效果.

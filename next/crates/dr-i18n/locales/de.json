@@ -1425,6 +1425,9 @@
       "animations": "Animationen und Übergänge",
       "dark": "Dunkel",
       "guides": "Anleitungen",
+      "interface_density": "Dichte der Oberfläche",
+      "interface_density_dense": "Dichter",
+      "interface_density_standard": "Standard",
       "interface_text_large": "Größer",
       "interface_text_largest": "Am größten",
       "interface_text_size": "Schriftgröße der Oberfläche",
@@ -1873,8 +1876,6 @@
         "close": "Schließen",
         "companions": "Häufig gemeinsam",
         "edit": "Bearbeiten",
-        "isolate": "Nur dieses",
-        "showAll": "Alle anzeigen",
         "times": "× {{count}}"
       },
       "find": "Element suchen",
@@ -1891,12 +1892,7 @@
       "lines": "Gleicher Absatz",
       "linesTitle": "Eine sandfarbene Linie verbindet zwei Elemente, die im selben Absatz eines Kapitels erwähnt werden",
       "newElement": "Hier neues Element erstellen",
-      "pinned": "Fixiert",
-      "thresholdLabel": "Absatzverbindungen",
-      "unpin": "Zur automatischen Anordnung zurückkehren"
-    },
-    "layout": {
-      "relate": "Beziehungen"
+      "thresholdLabel": "Absatzverbindungen"
     },
     "relate": {
       "relayout": "Neu anordnen"
@@ -2095,6 +2091,7 @@
     "changeTemplate": "Vorlage wechseln",
     "childrenEntries": "Einträge darunter",
     "collapseTimeline": "Untere Leiste einklappen",
+    "compact": "Kompakt",
     "editTemplate": "Vorlage bearbeiten",
     "entries": "Einträge",
     "entryUntemplated": "Eintrag",

@@ -235,6 +235,17 @@ impl Workspace {
         }
     }
 
+    pub(crate) fn set_tab_unfilled_layout(
+        &mut self,
+        tab: String,
+        layout: crate::v3::tab_fill::UnfilledLayout,
+        cx: &mut Context<Self>,
+    ) {
+        if self.tab_unfilled_layouts.insert(tab, layout) != Some(layout) {
+            self.changed(cx);
+        }
+    }
+
     pub fn filled(&self) -> Option<FillPlace> {
         self.fill.active()
     }

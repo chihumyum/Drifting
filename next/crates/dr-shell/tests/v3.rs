@@ -708,9 +708,12 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         "entry.update",
         json!({"book":book_id,"id":roots[4],"title":"Synthetic updated level","overrides":{"display":"grid"}}),
     );
-    // Unfilled, the column is the compact index whatever the entry's
-    // `display` says (2026-12-05): the same index takes the new book, none
-    // is made again. (Until then the Tab was drawn again as its new display.)
+    // 2026-12-06 作者定：the column as it usually is has 「列表 | 紧凑」
+    // again, and a Tab that was never switched is drawn as the one its
+    // entry's `display` gives (列表 → 列表, the rest → 紧凑). This level
+    // went from a list to a grid, so it is made again, once, as 「紧凑」.
+    // (2026-12-05 to 12-06 every Tab was the compact index, so nothing was
+    // made again; before that the Tab was drawn as its new display.)
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
         cx.run_until_parked();
@@ -725,9 +728,17 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         cx.run_until_parked();
         cx.update(|w, cx| w.draw(cx).clear(cx));
     }
-    assert_eq!(made.borrow().len(), count, "{:?}", made.borrow());
+    assert_eq!(made.borrow().len(), count + 1, "{:?}", made.borrow());
+    assert_eq!(
+        made.borrow().last().map(|(_, kind, _)| kind.clone()),
+        Some("compact".to_owned()),
+        "the grid is drawn as 「紧凑」: {:?}",
+        made.borrow()
+    );
     assert!(
-        made.borrow().iter().all(|(_, kind, _)| *kind == "compact"),
+        made.borrow()
+            .iter()
+            .all(|(_, kind, _)| *kind == "compact" || *kind == "list"),
         "{:?}",
         made.borrow()
     );
