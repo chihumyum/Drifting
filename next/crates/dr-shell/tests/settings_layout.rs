@@ -1,0 +1,180 @@
+//! The settings page's layout (2026-12-06, 作者: 「设置页面选项Label和实际
+//! 控件是左右对齐的，中间空白很大，大屏上距离太远了。让两者更接近一点。
+//! 可以参考编辑器。让设置页的不同选项Section各自落在不同的整框里」; r1206
+//! Q3 第 3 题 甲 + 纸片): one column at most 760 wide, centred; each section
+//! on its own slip; a row's name in a column 200 wide, the control 24 after
+//! it, the description under the control.
+
+use dr_shell::settings::{
+    SettingsFile,
+    panel::{self, SettingsPanel},
+    registry::{self, Kind, Section},
+};
+use dr_shell::{Services, Settings, ShellInfo};
+use gpui::{Bounds, Pixels, TestAppContext, VisualTestContext, px, size};
+use serde_json::json;
+
+fn init(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+}
+
+fn draw_at(vcx: &mut VisualTestContext, width: f32, height: f32) {
+    vcx.simulate_resize(size(px(width), px(height)));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+}
+
+fn bounds(vcx: &mut VisualTestContext, selector: String) -> Bounds<Pixels> {
+    let leaked: &'static str = Box::leak(selector.into_boxed_str());
+    vcx.debug_bounds(leaked)
+        .unwrap_or_else(|| panic!("{leaked} is drawn"))
+}
+
+fn name(vcx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
+    bounds(vcx, format!("settings-row-{key}-name"))
+}
+
+fn control(vcx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
+    bounds(vcx, format!("settings-row-{key}-control"))
+}
+
+/// From the end of 「主题」 to its control: the same at 1440 and at 2560
+/// (it was 891 and 2010 px in the prototype's measure of the old page).
+#[gpui::test]
+fn the_name_and_its_control_stay_as_close_at_any_width(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    let mut gaps = Vec::new();
+    for (width, height) in [(1440.0, 900.0), (2560.0, 1440.0)] {
+        draw_at(vcx, width, height);
+        let n = name(vcx, registry::THEME);
+        let c = control(vcx, registry::THEME);
+        // The control starts a name column and a gap after the name's.
+        assert_eq!(
+            c.left() - n.left(),
+            px(panel::NAME_W + panel::NAME_GAP),
+            "at {width}"
+        );
+        assert!(n.size.width <= px(panel::NAME_W), "at {width}");
+        gaps.push(c.left() - n.right());
+        // The slip is the column's widest, centred in what the rail leaves.
+        let slip = bounds(vcx, "settings-slip-appearance".into());
+        assert_eq!(slip.size.width, px(panel::COLUMN_MAX), "at {width}");
+        let rail = px(dr_ui::tokens::menu::WIDTH_STANDARD);
+        let room_left = slip.left() - rail;
+        let room_right = px(width) - slip.right();
+        assert!(
+            (room_left - room_right).abs() <= px(1.0),
+            "centred at {width}: {room_left:?} | {room_right:?}"
+        );
+    }
+    assert_eq!(gaps[0], gaps[1], "the same at 1440 and 2560");
+    assert!(gaps[0] < px(panel::NAME_W + panel::NAME_GAP));
+}
+
+/// A narrow window: the column takes what is left after 40 px at each side.
+#[gpui::test]
+fn a_narrow_window_leaves_the_column_its_sides(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 900.0, 700.0);
+    let slip = bounds(vcx, "settings-slip-appearance".into());
+    let rail = px(dr_ui::tokens::menu::WIDTH_STANDARD);
+    assert!(slip.size.width < px(panel::COLUMN_MAX));
+    assert!(slip.left() - rail >= px(panel::COLUMN_INSET));
+    assert!(px(900.0) - slip.right() >= px(panel::COLUMN_INSET));
+}
+
+/// The description goes under the control, not under the name; 界面字号
+/// comes right after 主题 (it sat after 强调色 and read as part of it).
+#[gpui::test]
+fn the_description_is_under_the_control_and_the_text_size_follows_the_theme(
+    cx: &mut TestAppContext,
+) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1440.0, 900.0);
+    let c = control(vcx, registry::THEME);
+    let d = bounds(vcx, format!("settings-row-{}-description", registry::THEME));
+    assert_eq!(d.left(), c.left());
+    assert!(d.top() >= c.bottom());
+    let theme = bounds(vcx, format!("settings-row-{}", registry::THEME));
+    let size = bounds(vcx, format!("settings-row-{}", registry::TEXT_SIZE));
+    let accent = bounds(vcx, format!("settings-row-{}", registry::ACCENT_COLOR));
+    assert_eq!(size.top(), theme.bottom(), "界面字号 right under 主题");
+    assert!(accent.top() > size.bottom(), "强调色 after them");
+}
+
+/// Every control of a section starts at the same place, in the language
+/// with the longest names too; a name longer than its column wraps in it.
+#[gpui::test]
+fn the_controls_line_up_and_a_long_name_wraps_in_its_column(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        Settings::update(cx, |file| {
+            file.set(registry::UI_LOCALE, json!("de"), None).unwrap()
+        });
+    });
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1440.0, 900.0);
+    let mut lefts = Vec::new();
+    let mut wrapped = false;
+    for section in [Section::Appearance, Section::Editor] {
+        for def in registry::in_section(section) {
+            if def.key == registry::FONT_FAMILY || matches!(def.kind, Kind::ColorMap(_)) {
+                continue;
+            }
+            let n = name(vcx, def.key);
+            assert!(n.size.width <= px(panel::NAME_W), "{}", def.key);
+            wrapped |= n.size.height > control(vcx, def.key).size.height;
+            lefts.push((def.key, control(vcx, def.key).left()));
+        }
+    }
+    let first = lefts[0].1;
+    for (key, left) in &lefts {
+        assert_eq!(*left, first, "{key}");
+    }
+    assert!(
+        wrapped,
+        "some German name is longer than the column and wraps"
+    );
+}
+
+/// A long line of words in the control's place (the version) wraps inside
+/// the slip instead of running off its right edge.
+#[gpui::test]
+fn a_long_value_wraps_on_the_slip(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1440.0, 900.0);
+    let slip = bounds(vcx, "settings-slip-about".into());
+    let c = control(vcx, "about.version");
+    let inner_right = slip.right() - px(dr_ui::components::paper::SLIP_PAD_X);
+    assert!(
+        c.right() <= inner_right,
+        "{:?} ends inside {inner_right:?}",
+        c.right()
+    );
+    let one_line = vcx.update(|window, cx| dr_ui::Theme::of(window, cx).scale.control_height);
+    assert!(
+        c.size.height > px(one_line),
+        "it wraps onto a second line: {c:?} in {slip:?}"
+    );
+}
