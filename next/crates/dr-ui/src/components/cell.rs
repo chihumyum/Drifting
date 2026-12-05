@@ -8,7 +8,9 @@
 //! is heavier than another. Selected, the ring goes and the brush leaves
 //! beside the mark and goes round the cell once ([`SandFrame`]); when the
 //! selection moves on the frame fades out whole. A cell has no press state.
-//! A cell that opens nothing (`disabled`) never shows the ring.
+//! A cell that opens nothing (`disabled`) never shows the ring. A cell
+//! drawn with the frame says so to tests through the debug selector
+//! `{id}-selected`.
 //!
 //! A cell can also lead with its own element (a disclosure and an icon, a
 //! thumbnail: [`SandCell::lead`]) and carry a quieter second line under
@@ -322,6 +324,7 @@ impl RenderOnce for SandCell {
             .icon
             .map(|i| sand::icon(i, if dense { 14.0 } else { 16.0 }, ink.solid()));
         let two_lines = self.sub.is_some();
+        let selected_selector = self.id.clone();
         let label = div()
             // A dense row sizes to its words (a column of actions as wide
             // as its longest); a list row fills its width and truncates with
@@ -329,6 +332,10 @@ impl RenderOnce for SandCell {
             .when(!dense, |el| el.flex_1().min_w_0().truncate())
             .when(dense, |el| el.whitespace_nowrap())
             .when(self.italic, |el| el.italic_face())
+            // The brush frame says so to tests (`{id}-selected`).
+            .when(selected && interactive, |el| {
+                el.debug_selector(move || format!("{selected_selector}-selected"))
+            })
             .child(self.label.clone());
         // An attached entry: the mark under its name, beside the clipped
         // name in a box that does not clip.

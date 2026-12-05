@@ -944,7 +944,18 @@ impl ParagraphElement {
     ) {
         let mask = window.content_mask().bounds;
         // The pointer is on this paragraph only where nothing lies over it.
-        let reached = move |window: &Window| hitbox.as_ref().is_none_or(|h| h.is_hovered(window));
+        let reached = {
+            let hitbox = hitbox.clone();
+            move |window: &Window| hitbox.as_ref().is_none_or(|h| h.is_hovered(window))
+        };
+        // Something lies over the paragraph where the pointer is: on its
+        // box but not on its hitbox. A flick that only crosses the paragraph
+        // between two events (on neither) still touches what it passed.
+        let covered = move |window: &Window, at: Point<Pixels>| {
+            hitbox
+                .as_ref()
+                .is_some_and(|h| h.bounds.contains(&at) && !h.is_hovered(window))
+        };
         let chapter = self.chapter;
         let schedule = |editor: WeakEntity<ProseEditor>, cx: &mut App| {
             cx.defer(move |cx| {
@@ -998,6 +1009,7 @@ impl ParagraphElement {
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
+                let covered = covered(window, event.position);
                 let reached = reached(window);
                 let mut sh = shared.borrow_mut();
                 sh.pointer_in = true;
@@ -1012,7 +1024,7 @@ impl ParagraphElement {
                 for (key, touch, boxes) in &targets {
                     match touch {
                         Touch::Fade => {
-                            if reached
+                            if !covered
                                 && boxes.iter().any(|b| segment_hits(from, event.position, *b))
                             {
                                 sh.touched.push((chapter, key.clone()));

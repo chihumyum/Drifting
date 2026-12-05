@@ -211,7 +211,7 @@ impl EntryPeek {
                             .flex()
                             .flex_row()
                             .min_w_0()
-                            .flex_shrink()
+                            .flex_shrink_1()
                             .items_center()
                             .gap(px(6.0))
                             .child(

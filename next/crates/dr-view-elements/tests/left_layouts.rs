@@ -1711,6 +1711,23 @@ fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut Tes
     if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
         tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
     }
+    // Everything open but the seed's own levels, so the chapters are shown
+    // only where they hang here and the levels made here are in view.
+    pump(cx);
+    let others: Vec<String> = tree.read_with(cx, |t, _| {
+        t.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Entry { id, depth: 0 } if ![&shelf, &only_hung, &level].contains(&id) => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    for id in &others {
+        tree.update(cx, |t, cx| t.toggle(id, cx));
+    }
     pump(cx);
     let (rows, looks) = tree.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
     let tiles_with = |want: &str| {
@@ -1718,10 +1735,19 @@ fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut Tes
             .position(|r| matches!(r, Row::Tiles { ids, .. } if ids.iter().any(|i| i == want)))
             .unwrap_or_else(|| panic!("no tile {want}: {rows:?}"))
     };
+    // Where `want` hangs on `host` (it is shown where it lives as well).
+    let hung_on = |host: &str, want: &str| {
+        rows.iter()
+            .position(|r| {
+                matches!(r, Row::Tiles { ids, host: Some(h), .. }
+                    if h == host && ids.iter().any(|i| i == want))
+            })
+            .unwrap_or_else(|| panic!("{want} not hung on {host}: {rows:?}"))
+    };
     let in_frame = |i: usize, level: &str| looks[i].frames.iter().any(|f| f.level == level);
     // (1) The residents' line, then the attached line, both in the frame.
     let living = tiles_with(&residents[0]);
-    let attached = tiles_with(&ids.ch[0]);
+    let attached = hung_on(&shelf, &ids.ch[0]);
     assert_eq!(living, tiles_with(&residents[1]));
     assert!(living < attached, "after what lives there: {rows:?}");
     assert!(
@@ -1738,9 +1764,17 @@ fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut Tes
         attached > inner_at && attached > tiles_with(&inner_leaf),
         "after everything living in the level: {rows:?}"
     );
-    // (3) The attached level: a tile beside the chapter, nothing under it
-    // there; under it where it lives.
-    assert_eq!(tiles_with(&level), attached);
+    // (3) The attached level: a tile after the chapter, on the attached
+    // lines (one line, or the next where the chapter's name leaves no room),
+    // nothing under it there; under it where it lives.
+    let level_at = hung_on(&shelf, &level);
+    assert!(
+        level_at >= attached
+            && rows[attached..=level_at]
+                .iter()
+                .all(|r| matches!(r, Row::Tiles { host: Some(h), .. } if *h == shelf)),
+        "on the attached lines: {rows:?}"
+    );
     let under_level: Vec<usize> = rows
         .iter()
         .enumerate()
@@ -1755,7 +1789,7 @@ fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut Tes
         .position(|r| matches!(r, Row::Entry { id, .. } if *id == only_hung))
         .unwrap();
     assert!(looks[legend_at].legend);
-    assert!(in_frame(tiles_with(&ids.ch[1]), &only_hung));
+    assert!(in_frame(hung_on(&only_hung, &ids.ch[1]), &only_hung));
     // The mark under an attached tile's name, none under a living one; the
     // attached tile as tall as a living one.
     let mark =
@@ -1790,14 +1824,28 @@ fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut Tes
         "tab.put",
         json!({"book": book, "mount": {"kind": "entry", "entry": shelf}}),
     );
-    wait(&ws, cx, "the new Tab", |w, _| {
-        w.book
-            .v3()
-            .is_some_and(|v| v.project.tabs.iter().any(|t| t.id == shelf))
-    });
-    sb.update(cx, |s, cx| s.select(&shelf, cx));
+    // The new Tab has an id of its own; it is found by what it mounts.
+    let mount = dr_workspace::commands::v3::types::TabMount::Entry {
+        entry: shelf.clone(),
+    };
+    let mounted = |w: &Shell| {
+        w.book.v3().and_then(|v| {
+            v.project
+                .tabs
+                .iter()
+                .find(|t| t.mount == mount)
+                .map(|t| t.id.clone())
+        })
+    };
+    wait(&ws, cx, "the new Tab", |w, _| mounted(w).is_some());
+    let shelf_tab = ws.read_with(cx, |w, _| mounted(w).unwrap());
+    sb.update(cx, |s, cx| s.select(&shelf_tab, cx));
     wait_until(cx, "the level's Tab", |cx| {
         tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.host.level == shelf))
+    });
+    // A new Tab opens as its level's 「显示」 says; this part is about 「紧凑」.
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
     });
     shown_as(&ws, cx, Display::Compact);
     let tab = tree_of(&ws, cx).unwrap();
@@ -1908,7 +1956,10 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     wait_until(cx, "the card again", |cx| shows(cx, "peek-card"));
     // Blank board leaves it open.
     let ideas = section(cx, &ids.ideas).unwrap();
-    click(cx, point(ideas.left() + px(12.0), ideas.bottom() + px(40.0)));
+    click(
+        cx,
+        point(ideas.left() + px(12.0), ideas.bottom() + px(40.0)),
+    );
     for _ in 0..3 {
         pump(cx);
     }
@@ -1927,7 +1978,9 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     pump(cx);
     assert_eq!(card(cx, &ids.ch[0]).unwrap(), before, "the board stays");
     // 「编辑」: the sheet. Esc: back to the card, then no card, still filled.
-    let edit = cx.debug_bounds("se-detail-edit").expect("「编辑」 on the card");
+    let edit = cx
+        .debug_bounds("se-detail-edit")
+        .expect("「编辑」 on the card");
     click(cx, edit.center());
     wait_until(cx, "the sheet", |cx| shows(cx, "peek-sheet"));
     cx.simulate_keystrokes("escape");

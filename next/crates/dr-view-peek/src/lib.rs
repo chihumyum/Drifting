@@ -55,6 +55,9 @@ pub enum PeekEvent {
     Resized,
 }
 
+/// What a [`PeekAction`] runs, with the peeked entry's id.
+pub type PeekRun = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+
 /// A button a canvas adds to the card's row of buttons, before 「在标签页中打开」.
 #[derive(Clone)]
 pub struct PeekAction {
@@ -62,7 +65,7 @@ pub struct PeekAction {
     pub label: SharedString,
     pub icon: Option<Icon>,
     /// Called with the peeked entry's id.
-    pub run: Rc<dyn Fn(&str, &mut Window, &mut App)>,
+    pub run: PeekRun,
 }
 
 struct Sheet {

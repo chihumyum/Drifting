@@ -730,8 +730,8 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
     }
     assert_eq!(made.borrow().len(), count + 1, "{:?}", made.borrow());
     assert_eq!(
-        made.borrow().last().map(|(_, kind, _)| kind.clone()),
-        Some("compact".to_owned()),
+        made.borrow().last().map(|(_, kind, _)| *kind),
+        Some("compact"),
         "the grid is drawn as 「紧凑」: {:?}",
         made.borrow()
     );

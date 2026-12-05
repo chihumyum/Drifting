@@ -425,9 +425,10 @@ fn every_display_opens_on_the_compact_index_unfilled(cx: &mut TestAppContext) {
         .iter()
         .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
         .collect();
+    // A list row's key is its path under the Tab's own level.
     let member_rows: Vec<&'static str> = members
         .iter()
-        .map(|id| &*Box::leak(format!("kb-row-{group}/{id}").into_boxed_str()))
+        .map(|id| &*Box::leak(format!("kb-row-{parent}/{group}/{id}").into_boxed_str()))
         .collect();
     use dr_view_elements::panel::v3::Display;
     for display in ["grid", "list", "island"] {

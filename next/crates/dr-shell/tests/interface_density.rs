@@ -65,13 +65,12 @@ fn the_setting_is_two_choices_right_after_the_text_size() {
     let en = I18n::new(Locale::En, Platform::Mac);
     assert_eq!(en.t(def.label), "Interface density");
     for query in ["紧凑", "density"] {
-        assert_eq!(
+        assert!(
             panel::search(query, &zh)
                 .into_iter()
                 .find(|(section, _)| *section == registry::Section::Appearance)
                 .and_then(|(_, keys)| keys)
                 .is_some_and(|keys| keys.contains(&registry::DENSITY)),
-            true,
             "{query}"
         );
     }

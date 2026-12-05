@@ -262,6 +262,19 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
                 .all(|r| !views.iter().any(|v| r["row"] == json!(v)))
         );
     });
+    // Lit is full strength, never the brush frame: in the left column the
+    // frame says entries live right in that level (2026-12-06).
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    assert!(
+        cx.debug_bounds(leak(format!("v3-structure-row-{category}")))
+            .is_some(),
+        "the lit row is drawn"
+    );
+    assert!(
+        cx.debug_bounds(leak(format!("v3-structure-entry-{category}-selected")))
+            .is_none(),
+        "a lit row is not drawn as a selected one"
+    );
 
     // Dropped into the row: a Tab where the slot opened.
     let mount = TabMount::Entry {
