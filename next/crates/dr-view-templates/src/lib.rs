@@ -15,6 +15,9 @@ pub fn init(cx: &mut App) {
         let template = host.book.v3()?.template(id.as_str())?.clone();
         let editor = cx.new(|cx| TemplateEditor::new(host, Some(template), window, cx));
         let focus = editor.focus_handle(cx);
+        // The wheel over the desk beside the page scrolls it too (r1205 F2).
+        let scroll = editor.read(cx).body_scroll();
+        dr_shell::pages::scroll_with_desk(&editor, scroll, cx);
         Some(ModulePage {
             view: editor.into(),
             focus,

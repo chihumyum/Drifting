@@ -60,6 +60,9 @@ pub fn init(cx: &mut App) {
         let bench = state::bench_for(id, &host, window, cx);
         let focus = bench.read(cx).focus.clone();
         let page = cx.new(|cx| BenchPage::new(bench, window, cx));
+        // The wheel over the desk beside the paper scrolls it too (r1205 F2).
+        let scroll = page.read(cx).scroll();
+        dr_shell::pages::scroll_with_desk(&page, scroll, cx);
         Some(ModulePage {
             view: page.into(),
             focus,

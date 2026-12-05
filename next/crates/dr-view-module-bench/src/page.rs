@@ -27,7 +27,7 @@ use dr_ui::{
 use dr_view_module_look::{AppWords, Blanks, Picking, Scope, paint, plan};
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, ExternalPaths, FocusHandle, Focusable,
-    InteractiveElement, IntoElement, ParentElement, Render, SharedString,
+    InteractiveElement, IntoElement, ParentElement, Render, ScrollHandle, SharedString,
     StatefulInteractiveElement as _, Styled, Subscription, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -37,6 +37,7 @@ use crate::state::{Bench, Breadth, Content};
 pub struct BenchPage {
     bench: Entity<Bench>,
     title: Entity<TextField>,
+    scroll: ScrollHandle,
     _subs: Vec<Subscription>,
 }
 
@@ -76,6 +77,7 @@ impl BenchPage {
         BenchPage {
             bench,
             title,
+            scroll: ScrollHandle::new(),
             _subs: subs,
         }
     }
@@ -83,6 +85,12 @@ impl BenchPage {
     /// The title field (tests, the debug bridge).
     pub fn title(&self) -> &Entity<TextField> {
         &self.title
+    }
+
+    /// The paper's scroll, which the wheel over the desk beside it moves
+    /// too (r1205 F2).
+    pub(crate) fn scroll(&self) -> ScrollHandle {
+        self.scroll.clone()
     }
 
     fn rename(&mut self, text: &str, cx: &mut Context<Self>) {
@@ -221,6 +229,7 @@ impl Render for BenchPage {
                 this.give(AgentImages::Files(paths.paths().to_vec()), window, cx)
             }))
             .size_full()
+            .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .pt(px(TITLEBAR_HEIGHT + 28.0))
             .px(px(36.0))
