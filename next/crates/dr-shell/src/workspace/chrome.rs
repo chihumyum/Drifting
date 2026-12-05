@@ -87,14 +87,19 @@ pub const SPLIT_SLOT: f32 = TOGGLE_GAP + g::ROUND;
 
 /// Makes `el` a strip that moves the window: on macOS a press that moves
 /// starts a native window drag and a double click does what the system
-/// setting says; on Windows the strip is the caption.
+/// setting says; on Windows the strip is the caption. Only presses nothing
+/// over the strip kept for itself reach it: a pill, a Tab or a button on it
+/// keeps its own ([`keeps_presses`]; the dock's pills, `TabDock`).
 pub fn drag_region(el: Stateful<gpui::Div>, cx: &mut Context<Workspace>) -> Stateful<gpui::Div> {
     if cfg!(target_os = "windows") {
         return el.window_control_area(WindowControlArea::Drag);
     }
     el.on_mouse_down(
         MouseButton::Left,
-        cx.listener(|ws, e: &MouseDownEvent, _, _| ws.drag_armed = e.click_count == 1),
+        cx.listener(|ws, e: &MouseDownEvent, _, _| {
+            ws.caption.presses += 1;
+            ws.drag_armed = e.click_count == 1;
+        }),
     )
     .on_mouse_up(
         MouseButton::Left,
@@ -103,14 +108,57 @@ pub fn drag_region(el: Stateful<gpui::Div>, cx: &mut Context<Workspace>) -> Stat
     .on_mouse_move(cx.listener(|ws, e: &MouseMoveEvent, window, _| {
         if ws.drag_armed && e.pressed_button == Some(MouseButton::Left) {
             ws.drag_armed = false;
+            ws.caption.moves += 1;
             window.start_window_move();
         }
     }))
-    .on_click(|e, window, _| {
+    .on_click(cx.listener(|ws, e: &gpui::ClickEvent, window, _| {
         if e.click_count() == 2 {
+            ws.caption.double_clicks += 1;
             window.titlebar_double_click();
         }
-    })
+    }))
+}
+
+/// A control (or a row of them) on a strip that moves the window keeps its
+/// presses (the author, 2026-12-06: 「双击顶部药丸会穿透到MacOS窗口的双击动作」):
+/// a double click on it does only what it does, never what a double click
+/// on the window's caption does, and a press on it that moves never moves
+/// the window. Its own listeners run first; the strip under it, painted
+/// before it, never hears the press. On Windows the press is the app's, so
+/// the system does not take it as the caption's either (GPUI hands a press
+/// no listener stopped to the system's caption handling).
+pub fn keeps_presses<E: InteractiveElement>(el: E) -> E {
+    el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+}
+
+/// A press on a button by the traffic lights (全部项目's own aside) or on a
+/// split toggle puts 全部项目's row away, as a press anywhere off the row
+/// does: the row's 「点别处收起」 lies under them and, now that they keep
+/// their presses ([`keeps_presses`]), no longer hears them. Put it inside
+/// the element that keeps the presses: listeners on one element run last
+/// added first, and a stopped press goes no further.
+fn puts_projects_away<E: InteractiveElement>(el: E, cx: &mut Context<Workspace>) -> E {
+    el.on_mouse_down(
+        MouseButton::Left,
+        cx.listener(|ws, _: &MouseDownEvent, window, cx| ws.set_projects_open(false, window, cx)),
+    )
+}
+
+/// What the window's caption strips took (tests): presses, presses that
+/// went on to move the window, and double clicks handed to the system.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct CaptionLog {
+    pub presses: usize,
+    pub moves: usize,
+    pub double_clicks: usize,
+}
+
+impl Workspace {
+    /// What the window's caption strips have taken so far (tests).
+    pub fn caption_log(&self) -> CaptionLog {
+        self.caption
+    }
 }
 
 /// The buttons right of the traffic lights and the two overlapping moon pairs
@@ -135,18 +183,22 @@ pub fn sidebar_toggles(
     let right_moons = moon_pair(ws, Side::Right, window, cx);
     let right_inset = right_moons_inset(ws, window, cx);
     let left_split = split_toggle(ws, Side::Left, cx).map(|button| {
-        div()
-            .absolute()
-            .top(px(top))
-            .left(px(CLUSTER_END + TOGGLE_GAP))
-            .child(button)
+        keeps_presses(
+            div()
+                .absolute()
+                .top(px(top))
+                .left(px(CLUSTER_END + TOGGLE_GAP)),
+        )
+        .child(puts_projects_away(div(), cx).child(button))
     });
     let right_split = split_toggle(ws, Side::Right, cx).map(|button| {
-        div()
-            .absolute()
-            .top(px(top))
-            .right(px(right_inset + MOON_PAIR_WIDTH + TOGGLE_GAP))
-            .child(button)
+        keeps_presses(
+            div()
+                .absolute()
+                .top(px(top))
+                .right(px(right_inset + MOON_PAIR_WIDTH + TOGGLE_GAP)),
+        )
+        .child(puts_projects_away(div(), cx).child(button))
     });
     div()
         .absolute()
@@ -154,13 +206,9 @@ pub fn sidebar_toggles(
         .left_0()
         .right_0()
         .h(px(TITLEBAR_HEIGHT))
-        .child(
-            div()
-                .absolute()
-                .top(px(top))
-                .left(px(LEADING_INSET))
-                .child(buttons),
-        )
+        // With the left column shut the cluster stands over the paper's
+        // caption strip: its buttons keep their presses.
+        .child(keeps_presses(div().absolute().top(px(top)).left(px(LEADING_INSET))).child(buttons))
         .child(
             div()
                 .absolute()
@@ -654,8 +702,8 @@ fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
         .on_click(|_, window, cx| window.dispatch_action(Box::new(ShowProjectHome), cx)),
         cx,
     );
-    let notifications = div()
-        .relative()
+    let home = puts_projects_away(div().flex_none().flex(), cx).child(home);
+    let notifications = puts_projects_away(div().relative(), cx)
         .child(overlay::probe(bell))
         .child(crate::pages::anchor(
             crate::pages::anchors::NOTIFICATIONS,
@@ -678,7 +726,10 @@ fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> 
         .child(projects)
         .child(home)
         .child(notifications)
-        .child(account_button(ws, account, window, cx))
+        .child(
+            puts_projects_away(div().flex_none().flex(), cx)
+                .child(account_button(ws, account, window, cx)),
+        )
         .into_any_element()
 }
 
