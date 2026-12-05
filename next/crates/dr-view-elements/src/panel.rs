@@ -384,6 +384,11 @@ pub mod v3 {
         BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, SECTION_INDENT, board_columns,
         board_drop, board_ids, board_sections, masonry,
     };
+    mod preview;
+    pub use preview::{
+        CARD_CAP, CardPreviews, CustomPart, FADE, PART_GAP, PREVIEW_PAD, Part, Pic, Preview, Shown,
+        Value as PreviewValue, card_previews,
+    };
 
     /// Where a drag began: the pill is held where the row or card was
     /// grabbed.
@@ -595,6 +600,10 @@ pub mod v3 {
         /// The list body's drawn width and current body font size. Row
         /// grouping follows this width as the column grows or shrinks.
         tile_space: Option<(f32, f32)>,
+        /// Each board card's height as last measured (r1205 B2), by entry:
+        /// measured again only when its width, its name, its preview or the
+        /// type size changed.
+        card_sizes: RefCell<HashMap<String, board::CardSize>>,
         /// The entries whose tiles the compact index's lines last gave room
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
@@ -709,6 +718,14 @@ pub mod v3 {
             if this.walks() {
                 this.card_keys = Some(CardKeys::make(cx));
             }
+            // A board draws again when its cards' previews were read.
+            this._observers.push(cx.observe_global::<CardPreviews>(
+                |this: &mut LevelDisplay, cx| {
+                    if this.display == Display::Board {
+                        cx.notify();
+                    }
+                },
+            ));
             if let Some(ws) = &ws {
                 this._observers
                     .push(cx.observe(ws, |this: &mut LevelDisplay, ws, cx| {
@@ -833,6 +850,7 @@ pub mod v3 {
                 quick_add_asks: Default::default(),
                 tile_units: 0.0,
                 tile_space: None,
+                card_sizes: RefCell::default(),
                 laid_marks: BTreeSet::new(),
                 raw_rows: Rc::default(),
                 looks: Rc::default(),

@@ -933,6 +933,37 @@ pub fn picture_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path
     })
 }
 
+/// [`picture_path`] and the picture's proportions (width over height) as the
+/// library recorded them, `None` when it did not: what a board card draws a
+/// picture at before the file is read (r1205 B2). A background task's.
+pub fn picture_with_ratio(
+    lib: &dr_workspace::Workspace,
+    id: &str,
+) -> Option<(std::path::PathBuf, Option<f32>)> {
+    let mut path = None;
+    let mut ratio = None;
+    for variant in [
+        dr_store::asset::Variant::Display,
+        dr_store::asset::Variant::Thumbnail,
+        dr_store::asset::Variant::Source,
+    ] {
+        let Ok(Some(rec)) = lib.library().asset(id, variant) else {
+            continue;
+        };
+        if ratio.is_none()
+            && let (Some(w), Some(h)) = (rec.width, rec.height)
+            && w > 0
+            && h > 0
+        {
+            ratio = Some(w as f32 / h as f32);
+        }
+        if path.is_none() && rec.path.exists() {
+            path = Some(rec.path);
+        }
+    }
+    path.map(|p| (p, ratio))
+}
+
 /// The module and what it points to, read off the book (a background task).
 fn read(lib: &dr_workspace::Workspace, target: CustomIn) -> Result<Loaded, WsError> {
     let book = target.book.clone();

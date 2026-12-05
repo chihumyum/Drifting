@@ -20,12 +20,22 @@
 //!   over. The board takes no arrow keys this round.
 //! - **One size of card** (8 甲): at least [`CARD_LEAST`] wide, as many
 //!   columns as fit. A card is a slip of paper as an entry page's slips
-//!   are (the paper token, a hairline round it, no shadow); for now its
-//!   title line alone, the preview under it waiting for the author's
-//!   general rule ([`LevelDisplay::card_preview`]).
+//!   are (the paper token, a hairline round it, no shadow): the entry's
+//!   mark and its whole name (a long one wraps, never cut with 「…」), then
+//!   its page shrunk ([`super::preview`], r1205 B2, question 5), no taller
+//!   than [`CARD_CAP`], its last stretch fading when it is cut there. The
+//!   masonry places each card by its height as drawn: a card is measured
+//!   once at its width and kept until its name, its preview, its width or
+//!   the type size changes; a frame measures for a few milliseconds at
+//!   most, drawing the rest at the height last measured (the cap, for a
+//!   card never measured) until a later frame gets to them. A card
+//!   further than [`NEAR_ROOM`] from the board's window keeps its height
+//!   and draws nothing in it, name included.
+use super::preview::{self, CARD_CAP, FADE, Marks, Preview, Shown};
 use super::*;
 use crate::data::v3::Drop;
 use dr_ui::components::paper;
+use std::time::{Duration, Instant};
 
 /// A card's least width (8 甲): a section holds as many columns as fit.
 pub const CARD_LEAST: f32 = 216.0;
@@ -46,8 +56,62 @@ const HEAD_HEIGHT: f32 = 30.0;
 const TITLE_PAD: (f32, f32, f32) = (9.0, 12.0, 8.0);
 /// The insertion line a drag shows between two cards.
 const DROP_LINE: f32 = 2.0;
+/// A card's mark.
+const MARK: f32 = 14.0;
 /// The width a board is laid out at until it was measured.
 const UNMEASURED: f32 = 720.0;
+/// How long one frame spends measuring cards (see the module notes).
+const MEASURE_BUDGET: Duration = Duration::from_millis(6);
+/// How far above and below the board's window a card still draws its
+/// preview: a card and a half, enough that one scrolls into the window
+/// already filled, and little enough that a frame lays out only what is
+/// about to be seen.
+const NEAR_ROOM: f32 = 1.5 * CARD_CAP;
+
+/// A card's height as last measured, and what it was measured for.
+pub(super) struct CardSize {
+    width: f32,
+    scale: f32,
+    title: SharedString,
+    preview: Option<Rc<Preview>>,
+    /// Its title line, the rule and its whole preview, uncapped.
+    natural: f32,
+}
+
+/// One card as its section lays it out.
+struct CardLayout {
+    preview: Option<Rc<Preview>>,
+    /// The width its column gave it: what its preview was built at.
+    width: f32,
+    /// As drawn: [`CARD_CAP`] at most.
+    height: f32,
+    /// Cut at the cap: its last stretch fades.
+    clipped: bool,
+    /// On or near the board's window: its preview is drawn.
+    near: bool,
+}
+
+/// One section's cards, placed.
+struct SectionLayout {
+    columns: Vec<Vec<usize>>,
+    cards: Vec<CardLayout>,
+    card_w: f32,
+    /// Its head and its tallest column.
+    height: f32,
+}
+
+/// The time a frame has left to measure cards in.
+struct Budget {
+    until: Instant,
+    /// A card was drawn at a height not measured at its width.
+    short: bool,
+}
+
+impl Budget {
+    fn left(&self) -> bool {
+        Instant::now() < self.until
+    }
+}
 
 /// One card of a board.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -446,6 +510,20 @@ impl LevelDisplay {
             });
         let drawn = *measured.read(cx);
         let inner = drawn.unwrap_or(UNMEASURED) - 2.0 * PAD_X;
+        let shown = preview::card_previews(&self.host.page, cx);
+        let theme = Theme::of(window, cx);
+        // The board's window, from the scroll's last frame (the window's
+        // height before there was one), and a card's room round it.
+        let view_h = match f32::from(self.scroll.bounds().size.height) {
+            h if h > 0.0 => h,
+            _ => f32::from(window.viewport_size().height),
+        };
+        let view_top = -f32::from(self.scroll.offset().y);
+        let near = (view_top - NEAR_ROOM, view_top + view_h + NEAR_ROOM);
+        let mut budget = Budget {
+            until: Instant::now() + MEASURE_BUDGET,
+            short: false,
+        };
         let mut content = div()
             .flex()
             .flex_col()
@@ -453,6 +531,7 @@ impl LevelDisplay {
             .pt(px(PAD_TOP))
             .pb(px(PAD_BOTTOM))
             .px(px(PAD_X));
+        let mut y = PAD_TOP;
         for (index, section) in sections.iter().enumerate() {
             let gap = match (index, section.depth) {
                 (0, _) => 0.0,
@@ -460,7 +539,23 @@ impl LevelDisplay {
                 _ => NESTED_GAP,
             };
             let width = inner - section.depth as f32 * SECTION_INDENT;
-            content = content.child(self.board_section(section, width, gap, window, cx));
+            y += gap;
+            let laid = self.lay_out_section(
+                section,
+                width,
+                y,
+                near,
+                (&shown, drawn.is_some()),
+                &mut budget,
+                &theme,
+                window,
+                cx,
+            );
+            y += laid.height;
+            content = content.child(self.board_section(section, laid, gap, window, cx));
+        }
+        if budget.short {
+            window.request_animation_frame();
         }
         // The room between and below the sections is the Tab's own
         // section's: what comes from elsewhere goes into the Tab's level.
@@ -565,33 +660,217 @@ impl LevelDisplay {
             .into_any_element()
     }
 
-    /// One section: its head (but the Tab's own), its cards in columns
-    /// `width` wide in all; it takes what is let go on it.
-    fn board_section(
+    /// One section's cards placed in columns `width` wide in all, the
+    /// section's top `top` down the board: each card's height as drawn, and
+    /// whether it is in or near the board's window (`near`, from the top of
+    /// the board's content). `shown`: the book's previews, and whether the
+    /// board's width is known (no card is measured before it is).
+    #[allow(clippy::too_many_arguments)]
+    fn lay_out_section(
         &self,
         section: &BoardSection,
         width: f32,
+        top: f32,
+        near: (f32, f32),
+        shown: (&Shown, bool),
+        budget: &mut Budget,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> SectionLayout {
+        let (shown, settled) = shown;
+        let (count, card_w) = board_columns(width);
+        let v = self.host.page.book.v3();
+        let mut cards = Vec::with_capacity(section.cards.len());
+        for card in &section.cards {
+            let title: SharedString = v
+                .and_then(|v| v.entry(&card.id))
+                .map(|e| e.title.clone())
+                .unwrap_or_default()
+                .into();
+            let preview = shown.get(&card.id).cloned().filter(|p| !p.is_empty());
+            // Before the book's cards were first read (or the board's width
+            // is known), a card is as tall as most are; one the last read
+            // did not see yet (a new entry) is its title line.
+            let natural = if settled && !shown.is_empty() {
+                self.card_height(
+                    &card.id,
+                    &title,
+                    preview.as_ref(),
+                    card_w,
+                    budget,
+                    theme,
+                    window,
+                    cx,
+                )
+            } else {
+                CARD_CAP
+            };
+            cards.push(CardLayout {
+                preview,
+                width: card_w,
+                height: natural.min(CARD_CAP),
+                clipped: natural > CARD_CAP + 0.5,
+                near: false,
+            });
+        }
+        let cells: Vec<f32> = cards.iter().map(|c| c.height + CARD_GAP).collect();
+        let columns = masonry(&cells, count);
+        let head = if section.headed { HEAD_HEIGHT } else { 0.0 };
+        let mut tallest: f32 = 0.0;
+        for column in &columns {
+            let mut y = top + head;
+            for &i in column {
+                let bottom = y + cells[i];
+                cards[i].near = bottom >= near.0 && y <= near.1;
+                y = bottom;
+            }
+            tallest = tallest.max(y - top - head);
+        }
+        SectionLayout {
+            columns,
+            cards,
+            card_w,
+            height: head + tallest,
+        }
+    }
+
+    /// A card's height `width` wide, uncapped: as last measured when that
+    /// still holds, else measured now while the frame has time, else as last
+    /// measured at another width (or the cap) until a later frame.
+    #[allow(clippy::too_many_arguments)]
+    fn card_height(
+        &self,
+        id: &str,
+        title: &SharedString,
+        preview: Option<&Rc<Preview>>,
+        width: f32,
+        budget: &mut Budget,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> f32 {
+        let scale = theme.scale.body;
+        let same = |size: &CardSize| {
+            size.title == *title
+                && size.scale == scale
+                && match (&size.preview, preview) {
+                    (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                }
+        };
+        if let Some(size) = self.card_sizes.borrow().get(id)
+            && same(size)
+            && (size.width - width).abs() < 0.5
+        {
+            return size.natural;
+        }
+        if !budget.left() {
+            budget.short = true;
+            return match self.card_sizes.borrow().get(id) {
+                Some(size) if same(size) => size.natural,
+                _ => CARD_CAP,
+            };
+        }
+        let mut el = self
+            .card_face(
+                &format!("measure-{id}"),
+                id,
+                title,
+                preview.map(|p| &**p),
+                width,
+                &Marks::Blank,
+                theme,
+                window,
+                cx,
+            )
+            .w(px(width))
+            .into_any_element();
+        let natural = f32::from(
+            el.layout_as_root(
+                size(
+                    AvailableSpace::Definite(px(width)),
+                    AvailableSpace::MinContent,
+                ),
+                window,
+                cx,
+            )
+            .height,
+        );
+        self.card_sizes.borrow_mut().insert(
+            id.to_owned(),
+            CardSize {
+                width,
+                scale,
+                title: title.clone(),
+                preview: preview.cloned(),
+                natural,
+            },
+        );
+        natural
+    }
+
+    /// A card's face as it is measured: the slip's edge, its title line
+    /// and, when it has one, the rule and its preview, built at `width`.
+    #[allow(clippy::too_many_arguments)]
+    fn card_face(
+        &self,
+        key: &str,
+        id: &str,
+        title: &SharedString,
+        preview: Option<&Preview>,
+        width: f32,
+        marks: &Marks<'_>,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> Div {
+        div()
+            .flex()
+            .flex_col()
+            .border(px(dr_ui::tokens::surface::HAIRLINE))
+            .child(title_line(key, id, title, marks, theme))
+            .when_some(preview, |el, pv| {
+                el.child(rule(theme)).child(preview::preview(
+                    &format!("{key}-preview"),
+                    None,
+                    pv,
+                    width,
+                    marks,
+                    theme,
+                    window,
+                    cx,
+                ))
+            })
+    }
+
+    /// One section: its head (but the Tab's own), its cards in the columns
+    /// `laid` placed them in; it takes what is let go on it.
+    fn board_section(
+        &self,
+        section: &BoardSection,
+        laid: SectionLayout,
         gap: f32,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let surface = self.host.surface;
-        let (count, card_w) = board_columns(width);
         let section = Rc::new(section.clone());
-        let title_h = TITLE_PAD.0 + s.line_body + TITLE_PAD.2;
-        // Each card's height is known before it is placed: its title line
-        // and its preview's.
-        let mut heights = Vec::with_capacity(section.cards.len());
-        let mut cells: Vec<Option<AnyElement>> = Vec::with_capacity(section.cards.len());
-        for card in &section.cards {
-            let preview = self.card_preview(&card.id, card_w, window, cx);
-            heights.push(title_h + preview.as_ref().map_or(0.0, |(_, h)| *h));
-            let preview = preview.map(|(el, _)| el);
-            cells.push(Some(self.board_card(card, &section, preview, window, cx)));
-        }
-        let columns = masonry(&heights, count);
+        let SectionLayout {
+            columns,
+            cards,
+            card_w,
+            ..
+        } = laid;
+        let mut cells: Vec<Option<AnyElement>> = section
+            .cards
+            .iter()
+            .zip(&cards)
+            .map(|(card, layout)| Some(self.board_card(card, &section, layout, window, cx)))
+            .collect();
         let sel = format!(
             "v3-board-section-{}",
             if section.level == ROOT_LEVEL {
@@ -758,35 +1037,15 @@ impl LevelDisplay {
             .into_any_element()
     }
 
-    /// What a card shows under its title line, and how tall that is.
-    ///
-    /// The preview's opening (r1205 B): the prototype's question 5 drew a
-    /// chapter's opening, an element's portrait and first fields and so on;
-    /// the author, 2026-12-05, asked instead for a general rule not tied to
-    /// chapters or ideas, so that an entry of a template the author makes
-    /// can be previewed too, and for a card's height to have a ceiling and
-    /// no floor, what shows going by that height rather than by a set
-    /// number of fields or paragraphs. The prototype is being redone; until
-    /// the rule is settled a card is its title line alone.
-    fn card_preview(
-        &self,
-        _id: &str,
-        _width: f32,
-        _window: &mut Window,
-        _cx: &mut App,
-    ) -> Option<(AnyElement, f32)> {
-        None
-    }
-
-    /// One card: a slip with the entry's mark and name (and its preview,
-    /// once there is one). A click opens its page, a drag picks it up; it
-    /// takes what is let go before or after it, or (a level's, in its
-    /// middle) into it.
+    /// One card: a slip with the entry's mark and name, then its preview
+    /// (drawn while it is near the board's window), as tall as `layout`
+    /// says. A click opens its page, a drag picks it up; it takes what is
+    /// let go before or after it, or (a level's, in its middle) into it.
     fn board_card(
         &self,
         card: &BoardCard,
         section: &Rc<BoardSection>,
-        preview: Option<AnyElement>,
+        layout: &CardLayout,
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
@@ -798,7 +1057,7 @@ impl LevelDisplay {
             return div().into_any_element();
         };
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let surface = self.host.surface;
         let is_level = v.levels.contains_key(id);
         let (mark, color) = self.host.page.book.mark(&target);
@@ -870,7 +1129,45 @@ impl LevelDisplay {
             inset: false,
         }];
         let card_sel = format!("v3-board-card-{id}");
-        let name_sel = format!("v3-board-card-name-{id}");
+        let title: SharedString = entry.title.clone().into();
+        let body = layout.preview.as_ref().filter(|_| layout.near).map(|pv| {
+            let key = format!("v3-board-preview-{key}");
+            let sel = format!("v3-board-preview-{id}");
+            let of = id.to_owned();
+            div()
+                .debug_selector(move || sel.clone())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(preview::preview(
+                    &key,
+                    Some(&of),
+                    pv,
+                    layout.width,
+                    &Marks::Drawn(&self.host.page.book),
+                    &theme,
+                    window,
+                    cx,
+                ))
+                .when(layout.clipped, |el| {
+                    let fade = format!("v3-board-fade-{id}");
+                    el.child(
+                        div()
+                            .debug_selector(move || fade.clone())
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(FADE))
+                            .bg(linear_gradient(
+                                180.0,
+                                linear_color_stop(p.paper.alpha(0.0), 0.0),
+                                linear_color_stop(p.paper.solid(), 1.0),
+                            )),
+                    )
+                })
+        });
         let page = self.host.page.clone();
         let into_page = page.clone();
         let into = resolve.clone();
@@ -900,44 +1197,27 @@ impl LevelDisplay {
                 )
                 .when_some(color, |frame, color| frame.color(color)),
             )
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(8.0))
-                    .min_w_0()
-                    .pt(px(TITLE_PAD.0))
-                    .px(px(TITLE_PAD.1))
-                    .pb(px(TITLE_PAD.2))
-                    .font_role(Role::Ui)
-                    .font_weight(FontWeight::MEDIUM)
-                    .type_px(s.body, s.line_body)
-                    .text_color(p.ink(1).solid())
-                    .child(
-                        div().flex_none().size(px(14.0)).child(
-                            KindMark::new(SharedString::from(format!("v3-board-mark-{key}")), mark)
-                                .when_some(color, |mark, color| mark.color(color)),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .debug_selector(move || name_sel.clone())
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .child(entry.title.clone()),
-                    ),
-            )
-            .when_some(preview, |el, preview| {
+            .h(px(layout.height))
+            .overflow_hidden()
+            // A card away from the board's window is its slip and its
+            // height: a hundred names a frame cost most of a scroll.
+            .when(layout.near, |el| {
                 el.child(
-                    div()
-                        .flex_none()
-                        .h(px(dr_ui::tokens::surface::HAIRLINE))
-                        .mx(px(TITLE_PAD.1))
-                        .bg(p.hairline()),
+                    title_line(
+                        &format!("v3-board-mark-{key}"),
+                        id,
+                        &title,
+                        &Marks::Drawn(&self.host.page.book),
+                        &theme,
+                    )
+                    .debug_selector({
+                        let sel = format!("v3-board-card-name-{id}");
+                        move || sel.clone()
+                    })
+                    .flex_none(),
                 )
-                .child(preview)
-            });
+            })
+            .when_some(body, |el, body| el.child(rule(&theme)).child(body));
         let card_id = format!("v3-board-hover-{key}");
         let cell = match card_ws {
             Some(ws) if surface.is_sidebar() => dr_shell::workspace::sidebar_page_hover_card(
@@ -1056,4 +1336,44 @@ impl LevelDisplay {
             .child(cell)
             .into_any_element()
     }
+}
+
+/// A card's title line: the entry's mark and its whole name, wrapping
+/// (2026-12-04, the left column's small tiles: a long name is never cut).
+fn title_line(key: &str, id: &str, title: &SharedString, marks: &Marks<'_>, theme: &Theme) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
+    div()
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(8.0))
+        .min_w_0()
+        .pt(px(TITLE_PAD.0))
+        .px(px(TITLE_PAD.1))
+        .pb(px(TITLE_PAD.2))
+        .font_role(Role::Ui)
+        .font_weight(FontWeight::MEDIUM)
+        .type_px(s.body, s.line_body)
+        .text_color(p.ink(1).solid())
+        .child(
+            div()
+                .flex_none()
+                .mt(px(((s.line_body - MARK) / 2.0).max(0.0)))
+                .child(marks.mark(SharedString::from(key.to_owned()).into(), id, MARK)),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(dr_ui::text::wrapped(title.clone())),
+        )
+}
+
+/// The hairline between a card's title line and its preview.
+fn rule(theme: &Theme) -> Div {
+    div()
+        .flex_none()
+        .h(px(dr_ui::tokens::surface::HAIRLINE))
+        .mx(px(TITLE_PAD.1))
+        .bg(theme.palette.hairline())
 }
