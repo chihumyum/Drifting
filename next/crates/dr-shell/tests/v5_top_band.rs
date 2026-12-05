@@ -1,0 +1,592 @@
+//! The window's top band (`f6-shell.md` §1, §4; the author, 2026-12-06):
+//!
+//! - 「双击顶部药丸会穿透到MacOS窗口的双击动作」: the band moves the window and
+//!   a double click on its bare stretch does what the system says, but a
+//!   pill, a Tab or a button on it keeps its presses: a double click on a
+//!   pill keeps a preview and nothing else, a press on a pill that moves
+//!   drags the pill and not the window, and on Windows the press is the
+//!   app's (no listener left it to the system's caption handling).
+//! - 「现在打开某个编辑器，药丸行也不会定位露出当前编辑器所在的药丸」: the pill
+//!   row brings the open tab's pill into view, and the left column's Tab
+//!   row the selected Tab.
+//!
+//! On GPUI's test platform over dr-testkit's tiny writing project.
+use std::time::{Duration, Instant};
+
+use dr_shell::{
+    Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
+    nav::{Open, Tab, Target},
+    settings::registry,
+    v3::{self, Rendered, sidebar::Sidebar},
+    workspace::{CaptionLog, DOCK_NEW, DOCK_ROW},
+};
+use dr_workspace::{Actor, Workspace};
+use gpui::{
+    App, AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers, MouseButton,
+    MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, ScrollDelta, ScrollEvent,
+    ScrollSource, TestAppContext, TouchPhase, VisualTestContext, Window, div, point, px, size,
+};
+use serde_json::json;
+
+fn seed() -> (tempfile::TempDir, Workspace, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path(), dr_workspace::library_options("0.2.0-dev")).unwrap();
+    let made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let id = made.books[0].book_id().to_string();
+    made.write_to(&store).unwrap();
+    store.close().unwrap();
+    let ws = Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
+    (dir, ws, id)
+}
+
+struct DummyPart;
+impl Render for DummyPart {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+    }
+}
+
+/// A window on `id`'s book, 1440 × 900, both columns shut, motion reduced
+/// (the pills show at their width at once).
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    id: &str,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(id.to_owned()),
+                ..Default::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        for display in ["list", "board", "grid", "island", "compact"] {
+            v3::add_level_display(cx, display, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
+        }
+        v3::add_level_settings(cx, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(true), None)).unwrap();
+    });
+    let (view, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1440.0), px(900.0)));
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| {
+            if ws.left.open {
+                ws.toggle_left(window, cx);
+            }
+            if ws.right.open {
+                ws.toggle_right(window, cx);
+            }
+        })
+    });
+    pump(cx);
+    (view, cx)
+}
+
+fn pump(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn wait(
+    view: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl Fn(&Shell, &App) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        pump(cx);
+        if view.read_with(cx, |ws, cx| done(ws, cx)) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn leak(s: String) -> &'static str {
+    Box::leak(s.into_boxed_str())
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: &str) -> Bounds<Pixels> {
+    pump(cx);
+    let selector = leak(selector.to_owned());
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is drawn"))
+}
+
+/// The book's entries, in its order.
+fn entries(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Vec<String> {
+    view.read_with(cx, |ws, _| {
+        ws.book
+            .v3()
+            .unwrap()
+            .entries
+            .iter()
+            .map(|e| e.id.clone())
+            .collect()
+    })
+}
+
+fn entry(id: &str) -> Target {
+    Target::from_key(&format!("entry:{id}")).unwrap()
+}
+
+/// The pill of `target`'s tab.
+fn pill(target: &Target) -> String {
+    format!("dock-pill-{}", target.key())
+}
+
+/// The pointer over the pill row: its dots grow into pills.
+fn hover_dock(cx: &mut VisualTestContext) {
+    let at = bounds(cx, DOCK_ROW).center();
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    pump(cx);
+    pump(cx);
+}
+
+/// A press of the left button at `at` (the `n`th of a run), as the
+/// platform hands it to the window: whether a listener kept it.
+fn press(cx: &mut VisualTestContext, at: Point<Pixels>, n: usize) -> bool {
+    let result = cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::MouseDown(MouseDownEvent {
+                button: MouseButton::Left,
+                position: at,
+                modifiers: Modifiers::none(),
+                click_count: n,
+                first_mouse: false,
+            }),
+            cx,
+        )
+    });
+    cx.run_until_parked();
+    !result.propagate
+}
+
+fn release(cx: &mut VisualTestContext, at: Point<Pixels>, n: usize) {
+    cx.simulate_event(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::none(),
+        click_count: n,
+    });
+    pump(cx);
+}
+
+/// A double click at `at`: whether each press was kept by a listener.
+fn double_click(cx: &mut VisualTestContext, at: Point<Pixels>) -> [bool; 2] {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    pump(cx);
+    let first = press(cx, at, 1);
+    release(cx, at, 1);
+    let second = press(cx, at, 2);
+    release(cx, at, 2);
+    [first, second]
+}
+
+fn caption(view: &Entity<Shell>, cx: &mut VisualTestContext) -> CaptionLog {
+    view.read_with(cx, |ws, _| ws.caption_log())
+}
+
+/// A double click on a preview's pill keeps the preview and does nothing to
+/// the window: the caption strip under the pill row hears neither press
+/// (before, it zoomed the window: 「双击顶部药丸会穿透到MacOS窗口的双击动
+/// 作」), and each press is the app's, so Windows would not take it as the
+/// caption's either. On the band's bare stretch a double click is still the
+/// caption's (macOS: handed to the system; Windows: the system's own).
+#[gpui::test]
+fn a_double_click_on_a_pill_keeps_it_and_leaves_the_window_alone(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    let (kept, preview) = (entry(&ids[0]), entry(&ids[1]));
+    view.update(cx, |ws, cx| {
+        ws.open(kept.clone(), Open::KEEP, cx);
+        ws.open(preview.clone(), Open::PREVIEW, cx);
+    });
+    pump(cx);
+    let is_preview = |ws: &Shell| {
+        ws.nav
+            .tabs()
+            .iter()
+            .any(|tab| matches!(tab, Tab::Leaf(leaf) if leaf.target == preview && leaf.preview))
+    };
+    assert!(view.read_with(cx, |ws, _| is_preview(ws)));
+    hover_dock(cx);
+    let at = bounds(cx, &pill(&preview)).center();
+    let kept_presses = double_click(cx, at);
+    assert!(
+        view.read_with(cx, |ws, _| !is_preview(ws)),
+        "the double click kept the preview"
+    );
+    assert_eq!(
+        kept_presses,
+        [true, true],
+        "the app's presses, not the caption's"
+    );
+    assert_eq!(
+        caption(&view, cx),
+        CaptionLog::default(),
+        "the window untouched"
+    );
+
+    // The band's bare stretch, right of the pill row's `+` and left of the
+    // moons (the room the row is centred in reaches further, but is bare).
+    let bare = point(px(1200.0), px(14.0));
+    let new = bounds(cx, DOCK_NEW);
+    assert!(
+        bare.x > new.right() + px(40.0),
+        "beside the pill row: {new:?}"
+    );
+    let kept_presses = double_click(cx, bare);
+    assert_eq!(kept_presses, [false, false], "the caption's presses");
+    #[cfg(not(target_os = "windows"))]
+    assert_eq!(
+        caption(&view, cx),
+        CaptionLog {
+            presses: 2,
+            moves: 0,
+            double_clicks: 1
+        },
+        "the system zooms the window"
+    );
+}
+
+/// A press on a pill that moves picks the pill up and never moves the
+/// window (before, the caption strip under the row armed a window move on
+/// the press and started it on the first move: the test platform has no
+/// window move to start and failed there).
+#[gpui::test]
+fn a_press_on_a_pill_that_moves_takes_the_pill_not_the_window(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    let (a, b) = (entry(&ids[0]), entry(&ids[1]));
+    view.update(cx, |ws, cx| {
+        ws.open(a.clone(), Open::KEEP, cx);
+        ws.open(b.clone(), Open::KEEP, cx);
+    });
+    pump(cx);
+    hover_dock(cx);
+    let from = bounds(cx, &pill(&a)).center();
+    assert!(press(cx, from, 1));
+    for dx in [3.0, 12.0, 40.0] {
+        cx.simulate_mouse_move(
+            from + point(px(dx), px(0.0)),
+            MouseButton::Left,
+            Modifiers::none(),
+        );
+        pump(cx);
+    }
+    assert!(
+        cx.update(|_, cx| cx.has_active_drag()),
+        "the pill is in the hand"
+    );
+    release(cx, from + point(px(40.0), px(0.0)), 1);
+    assert_eq!(caption(&view, cx), CaptionLog::default());
+}
+
+/// The Tabs on the right column's band and the buttons on the band (the
+/// project buttons by the traffic lights while the left column is shut, the
+/// split toggle by the right moons) keep their presses too: a double click
+/// on one does only what it does.
+#[gpui::test]
+fn tabs_and_buttons_on_the_band_keep_their_presses(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    // The left column shut: the buttons by the traffic lights stand over
+    // the paper's caption strip (全部项目 left out: with no project row
+    // registered here it would show the bookshelf instead).
+    for button in ["home", "notifications", "account"] {
+        let at = bounds(cx, button).center();
+        assert_eq!(double_click(cx, at), [true, true], "{button}");
+        // Whatever it opened, put away.
+        view.update(cx, |ws, cx| {
+            ws.account_open = false;
+            ws.notifications_open = false;
+            cx.notify();
+        });
+        pump(cx);
+    }
+    assert_eq!(caption(&view, cx), CaptionLog::default(), "the buttons");
+
+    // The right column, wide enough for two halves: its Tabs on the band,
+    // its split toggle by the moons.
+    cx.update(|window, cx| {
+        view.update(cx, |ws, cx| {
+            ws.toggle_right(window, cx);
+            ws.right.width = 1000.0;
+            cx.notify();
+        })
+    });
+    wait(&view, cx, "two right halves", |ws, _| {
+        ws.right.panes.is_split()
+    });
+    let tabs = bounds(cx, "right-primary-tabs");
+    let at = point(tabs.left() + px(16.0), tabs.center().y);
+    assert_eq!(double_click(cx, at), [true, true], "a right Tab");
+    let split = view.read_with(cx, |ws, _| ws.right.panes.is_split());
+    let toggle = bounds(cx, "split-toggle-right").center();
+    assert_eq!(double_click(cx, toggle), [true, true], "the split toggle");
+    assert_eq!(
+        view.read_with(cx, |ws, _| ws.right.panes.is_split()),
+        split,
+        "toggled twice"
+    );
+    assert_eq!(caption(&view, cx), CaptionLog::default(), "Tabs and toggle");
+}
+
+/// 全部项目's row puts itself away on a press anywhere off it. The buttons by
+/// the traffic lights keep their presses from the band now, and the row's
+/// 「点别处收起」 lies under them too: a press on one of them still puts the
+/// row away, and 全部项目's own button puts it away on one click (before, its
+/// press put the row away and its click brought it straight back down).
+#[gpui::test]
+fn the_buttons_by_the_traffic_lights_still_put_the_projects_row_away(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|_, cx| dr_shell::pages::set_projects(cx, |_, _, cx| cx.new(|_| DummyPart).into()));
+    let down = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        cx.update(|window, cx| view.update(cx, |ws, cx| ws.toggle_projects(window, cx)));
+        pump(cx);
+        assert!(
+            view.read_with(cx, |ws, _| ws.projects_open),
+            "the row is down"
+        );
+    };
+    let click = |cx: &mut VisualTestContext, at: Point<Pixels>| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        pump(cx);
+        let kept = press(cx, at, 1);
+        release(cx, at, 1);
+        kept
+    };
+    down(&view, cx);
+    let at = bounds(cx, "projects").center();
+    assert!(click(cx, at));
+    assert!(
+        view.read_with(cx, |ws, _| !ws.projects_open),
+        "全部项目 puts its row away"
+    );
+    for button in ["home", "notifications", "account"] {
+        down(&view, cx);
+        let at = bounds(cx, button).center();
+        assert!(click(cx, at), "{button}");
+        assert!(
+            view.read_with(cx, |ws, _| !ws.projects_open),
+            "{button} puts the row away"
+        );
+        view.update(cx, |ws, cx| {
+            ws.account_open = false;
+            ws.notifications_open = false;
+            cx.notify();
+        });
+        pump(cx);
+    }
+    assert_eq!(caption(&view, cx), CaptionLog::default());
+}
+
+/// The band over the open left column (its Tabs lie under the band now)
+/// moves the window on its bare stretch, as the rest of the band does; the
+/// buttons on it and the left column's Tabs keep their presses. Before, the
+/// bare stretch there did nothing at all.
+#[gpui::test]
+fn the_band_over_the_left_column_is_the_windows_but_its_buttons_are_their_own(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let _ = sidebar(&view, cx);
+    view.update(cx, |ws, cx| {
+        ws.left.width = 420.0;
+        cx.notify();
+    });
+    pump(cx);
+    let strip = bounds(cx, "left-drag-strip");
+    let home = bounds(cx, "home").center();
+    assert!(strip.contains(&home), "the buttons stand on the band");
+    assert_eq!(double_click(cx, home), [true, true], "home");
+    let tab = bounds(cx, "v3-level-tabs").center();
+    assert!(tab.y > strip.bottom(), "the Tabs lie under the band");
+    double_click(cx, tab);
+    assert_eq!(caption(&view, cx), CaptionLog::default(), "home and a Tab");
+
+    let bare = point(strip.right() - px(40.0), strip.center().y);
+    assert_eq!(double_click(cx, bare), [false, false]);
+    #[cfg(not(target_os = "windows"))]
+    assert_eq!(
+        caption(&view, cx),
+        CaptionLog {
+            presses: 2,
+            moves: 0,
+            double_clicks: 1
+        },
+        "the bare band over the left column"
+    );
+}
+
+/// Whether `inner` lies wholly inside `outer` across.
+fn within(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
+    inner.left() >= outer.left() && inner.right() <= outer.right()
+}
+
+/// The open tab's pill is brought into view: a page opened at the end of a
+/// row too long for its room, one already open far back in it, and a
+/// preview replaced in the open tab's place after the row was scrolled away
+/// by hand (the author: 「现在打开某个编辑器，药丸行也不会定位露出当前编辑器所
+/// 在的药丸」).
+#[gpui::test]
+fn opening_a_page_brings_its_pill_into_view(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let ids = entries(&view, cx);
+    assert!(ids.len() >= 24, "enough entries: {}", ids.len());
+    view.update(cx, |ws, cx| {
+        for id in &ids[..20] {
+            ws.open(entry(id), Open::KEEP, cx);
+        }
+    });
+    pump(cx);
+    hover_dock(cx);
+    let shown = |cx: &mut VisualTestContext, target: &Target| {
+        let room = bounds(cx, "dock-scroll");
+        within(bounds(cx, &pill(target)), room)
+    };
+    // Before (2026-12-06) nothing scrolled: the shell's double click on a
+    // pill took the place of the dock's own work on its pills.
+    assert!(shown(cx, &entry(&ids[19])), "the last opened");
+    assert!(!shown(cx, &entry(&ids[0])), "the row overflows");
+
+    // One already open, far back: activated, it comes into view.
+    view.update(cx, |ws, cx| ws.open(entry(&ids[0]), Open::KEEP, cx));
+    pump(cx);
+    assert!(shown(cx, &entry(&ids[0])), "an open tab activated");
+
+    // A preview at the end; the row scrolled back by hand; another preview
+    // in its place: in view again.
+    view.update(cx, |ws, cx| ws.open(entry(&ids[20]), Open::PREVIEW, cx));
+    pump(cx);
+    assert!(shown(cx, &entry(&ids[20])), "a new preview");
+    let over = bounds(cx, "dock-scroll").center();
+    cx.simulate_event(ScrollEvent {
+        position: over,
+        delta: ScrollDelta::Pixels(point(px(4000.0), px(0.0))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    pump(cx);
+    assert!(!shown(cx, &entry(&ids[20])), "scrolled away by hand");
+    view.update(cx, |ws, cx| ws.open(entry(&ids[21]), Open::PREVIEW, cx));
+    pump(cx);
+    let replaced = view.read_with(cx, |ws, _| ws.nav.tabs().len());
+    assert_eq!(replaced, 21, "the preview took the last one's place");
+    assert!(shown(cx, &entry(&ids[21])), "the preview in its place");
+
+    // Opened while the row is folded to its dots: in view once it opens.
+    cx.simulate_mouse_move(point(px(700.0), px(500.0)), None, Modifiers::none());
+    pump(cx);
+    cx.executor().advance_clock(Duration::from_millis(600));
+    pump(cx);
+    view.update(cx, |ws, cx| ws.open(entry(&ids[2]), Open::KEEP, cx));
+    pump(cx);
+    hover_dock(cx);
+    assert!(shown(cx, &entry(&ids[2])), "opened while folded");
+}
+
+fn sidebar(view: &Entity<Shell>, cx: &mut VisualTestContext) -> Entity<Sidebar> {
+    if !view.read_with(cx, |ws, _| ws.left.open) {
+        cx.update(|window, cx| view.update(cx, |ws, cx| ws.toggle_left(window, cx)));
+    }
+    wait(view, cx, "the left column", |ws, _| ws.v3_sidebar.is_some());
+    view.read_with(cx, |ws, _| ws.v3_sidebar.clone().unwrap())
+}
+
+/// Three more Tabs with long names, last in the row: the Tab row is longer
+/// than a narrow column.
+fn more_tabs(lib: &Workspace, id: &str) {
+    for title in ["验收层级甲乙丙丁", "验收层级戊己庚辛", "验收层级壬癸子丑"]
+    {
+        let made = lib
+            .call(
+                &Actor::User,
+                "entry.create",
+                json!({"book": id, "title": title, "template": "tpl-group"}),
+            )
+            .unwrap();
+        let entry = made["output"]["id"].as_str().unwrap().to_owned();
+        lib.call(
+            &Actor::User,
+            "tab.put",
+            json!({"book": id, "mount": {"kind": "entry", "entry": entry}}),
+        )
+        .unwrap();
+    }
+}
+
+/// The left column's Tab row, too long for a narrow column, brings the
+/// selected Tab into view whenever it changes (here as the 「新建」 page and
+/// the debug bridge choose it; a click and ← → choose the same way).
+#[gpui::test]
+fn the_selected_left_tab_scrolls_into_view(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    more_tabs(&lib, &id);
+    let (view, cx) = open(cx, &lib, &id);
+    let sidebar = sidebar(&view, cx);
+    view.update(cx, |ws, cx| {
+        ws.left.width = 260.0;
+        cx.notify();
+    });
+    pump(cx);
+    let tabs: Vec<(String, String)> = sidebar.read_with(cx, |s, cx| {
+        s.state(cx)["tabs"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|t| {
+                (
+                    t["id"].as_str().unwrap().to_owned(),
+                    t["name"].as_str().unwrap().to_owned(),
+                )
+            })
+            .collect()
+    });
+    assert!(tabs.len() >= 6, "{tabs:?}");
+    let strip = bounds(cx, "v3-tab-strip");
+    let option = |name: &str| format!("v3-level-tabs-{name}");
+    let (last_id, last) = tabs.last().unwrap().clone();
+    assert!(
+        !within(bounds(cx, &option(&last)), strip),
+        "the last Tab lies past the column's edge: {strip:?}"
+    );
+    sidebar.update(cx, |s, cx| s.select(&last_id, cx));
+    pump(cx);
+    pump(cx);
+    assert!(within(bounds(cx, &option(&last)), strip), "chosen: in view");
+    let (first_id, first) = tabs.first().unwrap().clone();
+    sidebar.update(cx, |s, cx| s.select(&first_id, cx));
+    pump(cx);
+    pump(cx);
+    assert!(within(bounds(cx, &option(&first)), strip), "and back");
+}
