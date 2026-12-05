@@ -277,6 +277,20 @@ impl EntryPage {
             cx.notify();
         }
     }
+    /// A wheel over the desk beside the page's column (the author,
+    /// 2026-12-05: the whole middle column scrolls the page): the page
+    /// scrolls by `dy` as the same wheel over it would (GPUI's sign: back up
+    /// when positive; the next layout keeps it within the page, as GPUI's
+    /// own wheel does), and the author has taken it.
+    pub fn wheel(&mut self, dy: Pixels, cx: &mut Context<Self>) {
+        self.release_pin(cx);
+        let offset = self.scroll.offset();
+        let y = offset.y + dy;
+        if y != offset.y {
+            self.scroll.set_offset(point(offset.x, y));
+            cx.notify();
+        }
+    }
     /// Brings the page's child `ix` (a section) into view at the next frame,
     /// once the page has been laid out with it: one that fits as little as
     /// needed to show all of it; one taller than the page (a body as tall as

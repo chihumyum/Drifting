@@ -1066,6 +1066,10 @@ impl Render for OutlineRailView {
                 rail.overflow_y_scroll()
                     .track_scroll(&handle)
                     .on_scroll(cx.listener(move |_, _, _, cx| {
+                        // A rail that scrolls keeps its wheel: the desk
+                        // under it would scroll the page too (2026-12-05),
+                        // and the rail would follow it back.
+                        cx.stop_propagation();
                         // Mark the rail as detached without forcing a full
                         // Workspace re-render; only this OutlineRailView
                         // redraws its ~50 visible rows.

@@ -28,6 +28,7 @@ use gpui::{
 
 use super::chrome::{self, TITLEBAR_HEIGHT};
 use super::dock::DockDrag;
+use super::editors::PageView;
 use super::fill::FillPlace;
 use super::sidebar::{NoPreview, Side};
 use super::{PageSide, Workspace, bottom, corner, outline};
@@ -35,6 +36,8 @@ use crate::Settings;
 use crate::nav::{Tab, Target};
 use crate::settings::registry as r;
 use crate::strings::t;
+use crate::v3::page::EntryPage;
+use gpui_prose::ProseEditor;
 
 /// What a split-editor divider drags.
 #[derive(Clone, Copy, Debug)]
@@ -603,10 +606,17 @@ fn paper(
     .right(px(reach));
     let column = div()
         .id(ElementId::Name(format!("paper-{key}").into()))
+        .debug_selector({
+            let key = key.clone();
+            move || format!("paper-{key}")
+        })
         .h_full()
         .w(px(look.page_width + 2.0 * reach))
         .max_w(relative(1.0))
         .relative()
+        // The wheel over the column is the page's own (what scrolls in it
+        // took it): the desk round it does not scroll it again.
+        .on_scroll(|_, _, cx| cx.stop_propagation())
         .child(probe)
         .child(content);
     let column = if on_desk {
@@ -623,13 +633,66 @@ fn paper(
     // While the sea ebbs (M24) the desk leaves its colour to it.
     let ebbing = ws.read(cx).ebbing();
     let ground = if on_desk || desk_page { p.desk } else { p.page };
+    // The author, 2026-12-05: 「应该整个编辑器都能触发滚动。」 The wheel over
+    // the desk round the column (this page's half of the middle column)
+    // scrolls the page as over the column; only what lies over the desk and
+    // keeps the wheel (a fill, the pills, a rail that scrolls, a card) stops
+    // it on its way here. Taken here, it goes no further: the page being
+    // turned away from, underneath, stays where it is.
+    let wheel_ws = ws.clone();
+    let wheel_target = target.cloned();
     div()
         .size_full()
         .when(!ebbing, |el| el.bg(p.desk.solid()))
         .flex()
         .justify_center()
+        .on_scroll(move |event, window, cx| {
+            cx.stop_propagation();
+            if let Some(target) = &wheel_target {
+                let dy = event.delta.pixel_delta(window.line_height()).y;
+                wheel_page(&wheel_ws, target, dy, cx);
+            }
+        })
         .child(glass::surface(Ground::flat(ground), column))
         .into_any_element()
+}
+
+/// What a wheel over the desk beside a page's column scrolls.
+enum PageWheel {
+    /// An entry's page (a chapter's, any entry's): its own scroll.
+    Entry(Entity<EntryPage>),
+    /// An editor that scrolls itself (the whole book, a document's page).
+    Prose(Entity<ProseEditor>),
+}
+
+/// Scrolls the page `target` shows by a wheel of `dy` (GPUI's sign: up the
+/// page when positive) over the desk beside its column, as the same wheel
+/// over the column would. The vertical part only; a page a module draws
+/// whole (Project Home, a template, a material's viewer) keeps its own
+/// wheel and is left alone.
+fn wheel_page(ws: &Entity<Workspace>, target: &Target, dy: gpui::Pixels, cx: &mut App) {
+    if dy == px(0.0) {
+        return;
+    }
+    let wheel = {
+        let ws = ws.read(cx);
+        let Some(page) = ws.page_of(target) else {
+            return;
+        };
+        match (&page.v3, &page.view) {
+            (Some(entry), _) => PageWheel::Entry(entry.clone()),
+            (None, Some(PageView::Doc(e))) => PageWheel::Prose(e.read(cx).editor().clone()),
+            (None, Some(PageView::Book(e))) => PageWheel::Prose(e.read(cx).editor().clone()),
+            (None, None) => return,
+        }
+    };
+    match wheel {
+        PageWheel::Entry(page) => page.update(cx, |page, cx| page.wheel(dy, cx)),
+        // As its own drag past an edge does (down the text when positive).
+        PageWheel::Prose(editor) => editor.update(cx, |editor, cx| {
+            editor.scroll_by_estimate(-f64::from(f32::from(dy)), cx);
+        }),
+    }
 }
 
 /// The 「新建」 page (r1204, the author's prototype 甲): on the desk, no
