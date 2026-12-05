@@ -41,6 +41,7 @@ use dr_shell::nav::{Open, Target};
 use dr_shell::relations::{self as shell_rel, RailRow};
 use dr_shell::strings::t;
 use dr_shell::{Workspace, pages::LeftPanel};
+use dr_ui::anim::Tween;
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::linked::{AtItem, Candidates, Draft, Link, LinkedArea, LinkedEvent};
 use dr_ui::sand;
@@ -52,7 +53,7 @@ use dr_workspace::events::is_text_index;
 use dr_workspace::{Actor, Workspace as Library, WritePreconditions, WsEvent};
 use gpui::{
     App, AppContext as _, Bounds, Context, Entity, FocusHandle, Focusable, ListAlignment,
-    ListOffset, ListState, Pixels, SharedString, Subscription, Task, WeakEntity, Window, px,
+    ListState, Pixels, SharedString, Subscription, Task, WeakEntity, Window, px,
 };
 use serde_json::json;
 
@@ -166,10 +167,17 @@ pub struct RelationsRail {
     pub(crate) picker: Option<Picker>,
     pub(crate) hover_card: Option<String>,
     pub(crate) hover: Option<RowKey>,
+    /// How far each row's controls (＋, ×, the bin) have faded in: the row
+    /// under the pointer towards 1, the one it left towards 0.
+    pub(crate) row_fades: Vec<(RowKey, Tween)>,
     /// The row last revealed, and when its flash began.
     pub(crate) flash: Option<(String, Instant)>,
     pub(crate) list: ListState,
     pub(crate) list_keys: Vec<RelItemKey>,
+    /// The list goes to its top when it is next laid out instead of
+    /// keeping the card that was on top in place: the head's ＋ puts the
+    /// new card there.
+    pub(crate) list_to_top: bool,
     /// A write that has not come back.
     pub(crate) writing: usize,
     pub(crate) open: OpenEntry,
@@ -183,8 +191,8 @@ pub struct RelationsRail {
     pub(crate) filter_query: String,
     /// Current Fill width when the right sidebar fills the workspace (`None` when narrow).
     pub(crate) fill_width: Option<f32>,
-    /// Interactive force-directed graph state for Fill mode.
-    pub(crate) graph: crate::graph_fill::GraphState,
+    /// The force-directed graph shown beside the cards in Fill mode.
+    pub(crate) graph: Entity<crate::graph_fill::RelationGraph>,
     _subs: Vec<Subscription>,
 }
 
@@ -346,9 +354,11 @@ impl RelationsRail {
             picker: None,
             hover_card: None,
             hover: None,
+            row_fades: Vec::new(),
             flash: None,
             list: ListState::new(0, ListAlignment::Top, px(200.0)),
             list_keys: Vec::new(),
+            list_to_top: false,
             writing: 0,
             open,
             focus: cx.focus_handle(),
@@ -358,7 +368,7 @@ impl RelationsRail {
             filter_field,
             filter_query: String::new(),
             fill_width: None,
-            graph: crate::graph_fill::GraphState::new(),
+            graph: cx.new(|_| crate::graph_fill::RelationGraph::new()),
             _subs: subs,
         };
         if !book.id.is_empty() {
@@ -431,6 +441,11 @@ impl RelationsRail {
         self.fill_width
     }
 
+    /// The graph beside the cards while the rail fills the workspace.
+    pub fn graph(&self) -> &Entity<crate::graph_fill::RelationGraph> {
+        &self.graph
+    }
+
     pub fn set_filter_query(&mut self, query: impl Into<String>, cx: &mut Context<Self>) {
         let next = query.into();
         if self.filter_query == next {
@@ -462,7 +477,7 @@ impl RelationsRail {
             self.page = None;
             self.filter_query.clear();
             self.filter_field.update(cx, |f, cx| f.set_text("", cx));
-            self.graph.reset();
+            self.graph.update(cx, |g, cx| g.reset(cx));
             self.book = book;
             self.watch(cx);
             self.reload(cx);
@@ -999,7 +1014,10 @@ impl RelationsRail {
             duplicate: None,
         });
         self.start_rename(None, window, cx);
-        self.list.scroll_to(ListOffset::default());
+        // Not just now: the next layout keeps the card that was on top in
+        // place, which would leave the new card above the view.
+        self.list_to_top = true;
+        cx.notify();
     }
 
     /// Starts editing a card's name (`None`: the new card's).
@@ -1331,6 +1349,11 @@ impl RelationsRail {
             _sub: sub,
         });
         cx.notify();
+    }
+
+    /// The row and side whose ＋ list is open.
+    pub fn picking(&self) -> Option<(&RowKey, RelationSide)> {
+        self.picker.as_ref().map(|p| (&p.row, p.side))
     }
 
     pub fn close_picker(&mut self, cx: &mut Context<Self>) {
@@ -1668,11 +1691,16 @@ impl RelationsRail {
         );
     }
 
-    /// Swaps the left and right sides of a directed relation row.
+    /// Swaps the left and right sides of a directed relation row, in place.
     ///
-    /// Creates the swapped row BEFORE deleting the original row so that swapping
-    /// the sole row of a relation type never deletes the relation type itself,
-    /// and a colliding reverse pair safely aborts without losing the original.
+    /// 2026-12-06 author: reversing a row must not move it (it used to be
+    /// made again and so went to the end of its card: rows are shown in the
+    /// order they were made, `created_at`). The row keeps its id and when
+    /// it was made: every pair is taken out of it and put back the other way
+    /// round in one `relation_type.restore` step (the command that undoes
+    /// and redoes relation writes, which puts and takes pairs of one row),
+    /// guarded by what the rail shows. One undo step turns it back. A
+    /// reversed pair already in another row refuses it, as before.
     pub fn swap_row(&mut self, row: &RowKey, cx: &mut Context<Self>) {
         if self.draft_pending(row) {
             return;
@@ -1695,40 +1723,56 @@ impl RelationsRail {
                 }
             }
             RowKey::Stored(id) => {
-                let Some((relation_id, new_left, new_right)) =
-                    self.relations.iter().find_map(|r| {
-                        if r.direction != RelationDirection::Directed {
-                            return None;
-                        }
-                        r.rows.iter().find(|row| &row.id == id).and_then(|row| {
-                            (!row.left.is_empty() && !row.right.is_empty())
-                                .then(|| (r.id.clone(), row.right.clone(), row.left.clone()))
-                        })
-                    })
-                else {
+                let Some(info) = self.relations.iter().find(|r| {
+                    r.direction == RelationDirection::Directed
+                        && r.rows.iter().any(|row| &row.id == id)
+                }) else {
                     return;
                 };
-                if self.hover.as_ref() == Some(row) {
-                    self.set_hover(None, cx);
+                let Some(shown) = info.rows.iter().find(|row| &row.id == id) else {
+                    return;
+                };
+                if shown.left.is_empty() || shown.right.is_empty() {
+                    return;
                 }
-                let old_id = id.clone();
+                let reversed_elsewhere = info.rows.iter().any(|other| {
+                    &other.id != id
+                        && shown.left.iter().any(|l| {
+                            shown
+                                .right
+                                .iter()
+                                .any(|r| other.left.contains(r) && other.right.contains(l))
+                        })
+                });
+                if reversed_elsewhere {
+                    log::warn!("relations rail: a reversed pair is already in another row");
+                    return;
+                }
+                let Some(stored) = self.shown_rows.iter().find(|r| r.id.as_str() == id) else {
+                    return;
+                };
+                let take: Vec<(String, String)> = stored
+                    .pairs()
+                    .map(|(l, r)| (l.to_string(), r.to_string()))
+                    .collect();
+                let put: Vec<(String, String)> =
+                    take.iter().map(|(l, r)| (r.clone(), l.clone())).collect();
+                let step = json!({
+                    "id": id,
+                    "relation_type": stored.relation_type.to_string(),
+                    "created_at": stored.created_at.map(|t| t.0),
+                    "take": take,
+                    "put": put,
+                });
+                let guard = self.shown.clone();
                 self.write(
                     cx,
                     move |lib, book| {
-                        lib.run::<CreateGroup>(
+                        lib.call_guarded(
                             &Actor::User,
-                            GroupIn {
-                                book: book.clone(),
-                                relation_type: relation_id,
-                                expected_direction: RelationDirection::Directed,
-                                left: new_left,
-                                right: new_right,
-                            },
-                        )?;
-                        lib.call(
-                            &Actor::User,
-                            "relation_row.delete",
-                            json!({"book": book, "id": old_id}),
+                            "relation_type.restore",
+                            json!({"book": book, "rows": [step]}),
+                            guard,
                         )
                     },
                     |_, _, _| {},
@@ -1743,6 +1787,7 @@ impl RelationsRail {
             return;
         }
         let owned = self.owns_hover(cx);
+        self.fade_row_controls(row.as_ref());
         self.hover = row.clone();
         let rail_row = match &row {
             Some(RowKey::Stored(id)) => self.rail_row(id),
@@ -1752,6 +1797,43 @@ impl RelationsRail {
             shell_rel::set_rail_hover(rail_row, cx);
         }
         cx.notify();
+    }
+
+    /// The controls of `row` fade in, every other row's fade out
+    /// (2026-12-06 author: 「hover时给个显隐效果」).
+    fn fade_row_controls(&mut self, row: Option<&RowKey>) {
+        let now = dr_ui::anim::now();
+        let m = dr_ui::tokens::motion::FLOAT_IN;
+        for (key, tween) in &mut self.row_fades {
+            if Some(&*key) != row {
+                tween.retarget(0.0, now, m.duration, m.easing);
+            }
+        }
+        if let Some(row) = row {
+            match self.row_fades.iter_mut().find(|(k, _)| k == row) {
+                Some((_, tween)) => tween.retarget(1.0, now, m.duration, m.easing),
+                None => {
+                    let mut tween = Tween::still(0.0);
+                    tween.retarget(1.0, now, m.duration, m.easing);
+                    self.row_fades.push((row.clone(), tween));
+                }
+            }
+        }
+        self.row_fades
+            .retain(|(_, t)| !(t.to == 0.0 && t.settled(now)));
+    }
+
+    /// How far `row`'s controls have faded in (0 to 1), and whether they
+    /// are still fading. Reduced motion lands at once.
+    pub fn row_controls_level(&self, row: &RowKey, reduce: bool) -> (f32, bool) {
+        let Some((_, tween)) = self.row_fades.iter().find(|(k, _)| k == row) else {
+            return (0.0, false);
+        };
+        if reduce {
+            return (tween.to, false);
+        }
+        let now = dr_ui::anim::now();
+        (tween.value(now), !tween.settled(now))
     }
 
     fn owns_hover(&self, cx: &App) -> bool {
