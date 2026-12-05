@@ -20,6 +20,7 @@ mod dock;
 pub mod editors;
 mod fill;
 pub mod find;
+mod frozen;
 pub mod immersive;
 mod left_keys;
 mod links;
@@ -582,6 +583,9 @@ pub struct Workspace {
     /// New full-editor pills in this library, until they close.
     created_templates: BTreeMap<EntryTemplateId, CreatedTemplate>,
     hovered_moon: Option<fill::MoonHalf>,
+    /// What a cover can keep as it was (r1206 P, `frozen.rs`): everything
+    /// under Settings, and the row of the paper under a column's fill.
+    frozen: Option<(frozen::Layer, frozen::Layer)>,
     pub settings: Option<Entity<SettingsPanel>>,
     /// M06's search panel, while open.
     pub search: Option<Entity<dr_view_search::SearchPanel>>,
@@ -774,6 +778,7 @@ impl Workspace {
             want_new_template: false,
             created_templates: BTreeMap::new(),
             hovered_moon: None,
+            frozen: None,
             settings: None,
             search: None,
             composer: None,
@@ -2244,6 +2249,39 @@ impl Render for Workspace {
             .children(right_room);
 
         let dock = (!immersive || self.immersion.top).then(|| dock::dock(self, window, cx));
+        // r1206 P: Settings lies over all of this, a side column's fill (at
+        // its full width, done moving) over the row of the paper; what lies
+        // under a cover is kept as last drawn (`frozen.rs`).
+        let (desk_layer, paper_layer) = self
+            .frozen
+            .get_or_insert_with(|| (frozen::Layer::new(cx), frozen::Layer::new(cx)));
+        let desk_covered = self.settings.is_some();
+        let paper_covered = desk_covered
+            || (matches!(self.fill.active(), Some(FillPlace::Left | FillPlace::Right))
+                && self.fill.custom_width().is_none()
+                && !self.fill.animating());
+        let row = paper_layer.hold(
+            row.into_any_element(),
+            paper_covered,
+            gpui::StyleRefinement::default().size_full(),
+            window,
+            cx,
+        );
+        let desk = desk_layer.hold(
+            div()
+                .absolute()
+                .inset_0()
+                .children(Self::backdrop(window, cx))
+                .child(row)
+                .children(left)
+                .children(right)
+                .children(dock)
+                .into_any_element(),
+            desk_covered,
+            gpui::StyleRefinement::default().absolute().inset_0(),
+            window,
+            cx,
+        );
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2276,12 +2314,8 @@ impl Render for Workspace {
                     ws.conceal(cx)
                 }
             }))
-            .children(Self::backdrop(window, cx))
             .child(dr_ui::scroll_activity::tracker())
-            .child(row)
-            .children(left)
-            .children(right)
-            .children(dock)
+            .child(desk)
             .children(self.projects_layer(window, cx))
             .when(!immersive, |el| {
                 el.child(chrome::sidebar_toggles(self, window, cx))

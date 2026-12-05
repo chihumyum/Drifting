@@ -4,6 +4,15 @@
 //! ```text
 //! cargo run --release --locked -p drifting --example scroll-bench -- --output /tmp/before.json
 //! ```
+//!
+//! r1206 P added the settings page and the filled left column (its board on
+//! 「全部」 and on the book Tab, its islands panned and zoomed), and two
+//! options:
+//!
+//! - `--book heavy` (the default, `Preset::Heavy`) or `--book sample` (the
+//!   built-in *Pride and Prejudice*, `dr_testkit::samples`);
+//! - `--only editor,left,right,settings,board,islands` runs only those
+//!   groups (all of them without it).
 
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -20,11 +29,13 @@ use dr_agent_providers::{
 };
 use dr_model::id::{BookId, ConversationId};
 use dr_shell::nav::{Open, Target};
-use dr_shell::workspace::RightTab;
+use dr_shell::v3::tab_fill::FillLayout;
+use dr_shell::workspace::{FillPlace, RightTab};
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace as ShellWorkspace};
 use dr_testkit::evidence::Summary;
 use dr_testkit::seed::{self, DEFAULT_SEED, Preset};
 use dr_workspace::Workspace as LibraryWorkspace;
+use dr_workspace::commands::v3::types::TabMount;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Entity, HeadlessAppContext, Modifiers, MouseMoveEvent,
     PlatformInput, ScrollDelta, ScrollEvent, Window, point, px, size,
@@ -41,6 +52,11 @@ fn ms(d: Duration) -> f64 {
 
 fn summary(samples: &[f64]) -> Value {
     serde_json::to_value(Summary::of(samples)).expect("summary")
+}
+
+fn brief(samples: &[f64]) -> String {
+    let s = Summary::of(samples);
+    format!("p50={:.3}ms p95={:.3}ms max={:.3}ms", s.p50, s.p95, s.max)
 }
 
 #[cfg(target_os = "macos")]
@@ -222,6 +238,18 @@ impl BenchHarness {
     /// Dispatches a real wheel event at `(at_x, at_y)` and draws the resulting frame.
     /// Measures total thread CPU across dispatch + frame draw (the real jank cost).
     fn wheel_frame(&mut self, at_x: f32, at_y: f32, dx: f32, dy: f32) -> f64 {
+        self.wheel_frame_with(at_x, at_y, dx, dy, Modifiers::default())
+    }
+
+    /// [`Self::wheel_frame`] with `modifiers` held (⌘ zooms a canvas).
+    fn wheel_frame_with(
+        &mut self,
+        at_x: f32,
+        at_y: f32,
+        dx: f32,
+        dy: f32,
+        modifiers: Modifiers,
+    ) -> f64 {
         self.cx.run_until_parked();
         self.update(|_, window, cx| {
             let cpu0 = thread_cpu_ms();
@@ -229,6 +257,7 @@ impl BenchHarness {
                 PlatformInput::Scroll(ScrollEvent {
                     position: point(px(at_x), px(at_y)),
                     delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
+                    modifiers,
                     ..Default::default()
                 }),
                 cx,
@@ -237,6 +266,67 @@ impl BenchHarness {
             window.draw(cx).clear(cx);
             (thread_cpu_ms() - cpu0).max(0.0)
         })
+    }
+
+    /// Draws frames for `for_ms`, letting background reads land and
+    /// per-frame measuring budgets run out.
+    fn settle(&mut self, for_ms: u64) {
+        let until = Instant::now() + Duration::from_millis(for_ms);
+        while Instant::now() < until {
+            self.draw();
+            std::thread::sleep(Duration::from_millis(16));
+        }
+    }
+
+    /// `events` wheel frames one way, then as many back.
+    fn wheel_there_and_back(
+        &mut self,
+        at: (f32, f32),
+        by: (f32, f32),
+        events: usize,
+        modifiers: Modifiers,
+    ) -> Vec<f64> {
+        let mut out = Vec::with_capacity(events * 2);
+        for sign in [1.0, -1.0] {
+            for _ in 0..events {
+                out.push(self.wheel_frame_with(at.0, at.1, sign * by.0, sign * by.1, modifiers));
+            }
+        }
+        out
+    }
+
+    /// Selects the left column's Tab `pick` finds, fills the column with it
+    /// as `layout`, and lets the fill settle.
+    fn fill_left_with(
+        &mut self,
+        layout: FillLayout,
+        pick: impl Fn(&dr_shell::v3::sidebar::Sidebar, &ShellWorkspace, &App) -> Option<String>,
+    ) -> bool {
+        let found = self.update(|ws, window, cx| {
+            if ws.read(cx).is_filled(FillPlace::Left) {
+                ws.update(cx, |ws, cx| ws.exit_fill(window, cx));
+            }
+            if !ws.read(cx).left.open {
+                ws.update(cx, |ws, cx| ws.toggle_left(window, cx));
+            }
+            let sb = ws.read(cx).v3_sidebar.clone()?;
+            let tab = pick(sb.read(cx), ws.read(cx), cx)?;
+            sb.update(cx, |sb, cx| sb.select(&tab, cx));
+            Some(sb)
+        });
+        let Some(sb) = found else {
+            return false;
+        };
+        self.settle(300);
+        self.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| ws.enter_fill(FillPlace::Left, window, cx));
+        });
+        self.settle(300);
+        self.update(|_, _, cx| sb.update(cx, |sb, cx| sb.choose_fill_layout(layout, cx)));
+        // Card previews are read off the UI thread and measured a budget
+        // a frame; islands lay out once. Let it all land.
+        self.settle(3000);
+        true
     }
 
     fn open_target_and_wait(&mut self, target: Target, how: Open) {
@@ -324,17 +414,38 @@ fn seed_long_conversation(ws: &LibraryWorkspace, book_id: &str, turns: usize) ->
 fn main() {
     let since = Instant::now();
     let mut output_path: Option<PathBuf> = None;
+    let mut sample = false;
+    let mut only: Option<BTreeSet<String>> = None;
     let mut args = std::env::args().skip(1);
     while let Some(arg) = args.next() {
         if arg == "--output" {
             output_path = Some(PathBuf::from(args.next().expect("--output <path>")));
+        } else if arg == "--book" {
+            sample = match args.next().as_deref() {
+                Some("sample") => true,
+                Some("heavy") => false,
+                other => panic!("--book heavy|sample, not {other:?}"),
+            };
+        } else if arg == "--only" {
+            let list = args.next().expect("--only <group,group>");
+            only = Some(list.split(',').map(str::to_owned).collect());
         }
     }
+    let wants = |group: &str| only.as_ref().is_none_or(|o| o.contains(group));
 
     let tmp = tempfile::tempdir().expect("tempdir");
     let lib_dir = tmp.path().join("heavy-scroll-lib");
-    step("generating Preset::Heavy seed...", since);
-    let seeded = seed::generate_v3(Preset::Heavy, DEFAULT_SEED).expect("generate heavy seed");
+    let seeded = if sample {
+        step("writing the built-in Pride and Prejudice...", since);
+        seed::SeededV3 {
+            preset: Preset::Lite,
+            seed: DEFAULT_SEED,
+            books: vec![dr_testkit::samples::pride_and_prejudice_v3().expect("sample book")],
+        }
+    } else {
+        step("generating Preset::Heavy seed...", since);
+        seed::generate_v3(Preset::Heavy, DEFAULT_SEED).expect("generate heavy seed")
+    };
     let book_id = seeded.books[0].book_id().to_string();
     let lib = dr_store::Library::open(&lib_dir, dr_workspace::library_options("scroll-bench"))
         .expect("open library");
@@ -419,222 +530,350 @@ fn main() {
         module: None,
     };
     h.open_target_and_wait(long_target.clone(), Open::KEEP);
-    h.hover_at(720.0, 450.0);
-    let mut entry_cold = Vec::with_capacity(60);
-    for _ in 0..60 {
-        entry_cold.push(h.wheel_frame(720.0, 450.0, 0.0, -240.0));
-    }
-    let mut entry_warm = Vec::with_capacity(60);
-    for i in 0..60 {
-        let dy = if i < 30 { 240.0 } else { -240.0 };
-        entry_warm.push(h.wheel_frame(720.0, 450.0, 0.0, dy));
-    }
-    step(
-        &format!(
-            "1. editor_entry_page ({longest_chars} chars): cold p50={:.3}ms p95={:.3}ms max={:.3}ms | warm p50={:.3}ms p95={:.3}ms max={:.3}ms",
-            Summary::of(&entry_cold).p50,
-            Summary::of(&entry_cold).p95,
-            Summary::of(&entry_cold).max,
-            Summary::of(&entry_warm).p50,
-            Summary::of(&entry_warm).p95,
-            Summary::of(&entry_warm).max,
-        ),
-        since,
-    );
+    let mut report = serde_json::Map::new();
+    if wants("editor") {
+        h.hover_at(720.0, 450.0);
+        let mut entry_cold = Vec::with_capacity(60);
+        for _ in 0..60 {
+            entry_cold.push(h.wheel_frame(720.0, 450.0, 0.0, -240.0));
+        }
+        let mut entry_warm = Vec::with_capacity(60);
+        for i in 0..60 {
+            let dy = if i < 30 { 240.0 } else { -240.0 };
+            entry_warm.push(h.wheel_frame(720.0, 450.0, 0.0, dy));
+        }
+        step(
+            &format!(
+                "1. editor_entry_page ({longest_chars} chars): cold p50={:.3}ms p95={:.3}ms max={:.3}ms | warm p50={:.3}ms p95={:.3}ms max={:.3}ms",
+                Summary::of(&entry_cold).p50,
+                Summary::of(&entry_cold).p95,
+                Summary::of(&entry_cold).max,
+                Summary::of(&entry_warm).p50,
+                Summary::of(&entry_warm).p95,
+                Summary::of(&entry_warm).max,
+            ),
+            since,
+        );
 
-    // 2. Whole Book scroll (100 chapters, 2,600+ outline headings) + outline rail scroll.
-    let book_target = Target::Book(manuscript_level_id.parse().expect("ms level id"));
-    h.open_target_and_wait(book_target.clone(), Open::KEEP);
-    h.hover_at(720.0, 450.0);
-    let mut wb_scroll = Vec::with_capacity(80);
-    for _ in 0..80 {
-        wb_scroll.push(h.wheel_frame(720.0, 450.0, 0.0, -320.0));
-    }
-    // Outline rail sits on the left edge of the center stage (x ≈ 60).
-    h.hover_at(60.0, 450.0);
-    let mut outline_scroll = Vec::with_capacity(40);
-    for i in 0..40 {
-        let dy = if i < 20 { -180.0 } else { 180.0 };
-        outline_scroll.push(h.wheel_frame(60.0, 450.0, 0.0, dy));
-    }
-    step(
-        &format!(
-            "2. whole_book: p50={:.3}ms p95={:.3}ms max={:.3}ms | outline_rail: p50={:.3}ms p95={:.3}ms max={:.3}ms",
-            Summary::of(&wb_scroll).p50,
-            Summary::of(&wb_scroll).p95,
-            Summary::of(&wb_scroll).max,
-            Summary::of(&outline_scroll).p50,
-            Summary::of(&outline_scroll).p95,
-            Summary::of(&outline_scroll).max,
-        ),
-        since,
-    );
+        // 2. Whole Book scroll (100 chapters, 2,600+ outline headings) + outline rail scroll.
+        let book_target = Target::Book(manuscript_level_id.parse().expect("ms level id"));
+        h.open_target_and_wait(book_target.clone(), Open::KEEP);
+        h.hover_at(720.0, 450.0);
+        let mut wb_scroll = Vec::with_capacity(80);
+        for _ in 0..80 {
+            wb_scroll.push(h.wheel_frame(720.0, 450.0, 0.0, -320.0));
+        }
+        // Outline rail sits on the left edge of the center stage (x ≈ 60).
+        h.hover_at(60.0, 450.0);
+        let mut outline_scroll = Vec::with_capacity(40);
+        for i in 0..40 {
+            let dy = if i < 20 { -180.0 } else { 180.0 };
+            outline_scroll.push(h.wheel_frame(60.0, 450.0, 0.0, dy));
+        }
+        step(
+            &format!(
+                "2. whole_book: p50={:.3}ms p95={:.3}ms max={:.3}ms | outline_rail: p50={:.3}ms p95={:.3}ms max={:.3}ms",
+                Summary::of(&wb_scroll).p50,
+                Summary::of(&wb_scroll).p95,
+                Summary::of(&wb_scroll).max,
+                Summary::of(&outline_scroll).p50,
+                Summary::of(&outline_scroll).p95,
+                Summary::of(&outline_scroll).max,
+            ),
+            since,
+        );
 
-    // Close Whole Book so sidebar tests isolate sidebar cost on top of normal chapter page.
-    h.update(|ws, _, cx| {
-        let k = book_target.clone();
-        let long_t = long_target.clone();
-        ws.update(cx, |ws, cx| {
-            ws.nav.forget(&k);
-            ws.editors.remove(&k.key());
-            ws.open(long_t, Open::KEEP, cx);
+        // Close Whole Book so sidebar tests isolate sidebar cost on top of normal chapter page.
+        h.update(|ws, _, cx| {
+            let k = book_target.clone();
+            let long_t = long_target.clone();
+            ws.update(cx, |ws, cx| {
+                ws.nav.forget(&k);
+                ws.editors.remove(&k.key());
+                ws.open(long_t, Open::KEEP, cx);
+            });
         });
-    });
-    h.draw();
+        h.draw();
+        report.insert(
+            "editor_entry_page_cold_scroll_ms".into(),
+            summary(&entry_cold),
+        );
+        report.insert(
+            "editor_entry_page_warm_scroll_ms".into(),
+            summary(&entry_warm),
+        );
+        report.insert("editor_whole_book_scroll_ms".into(), summary(&wb_scroll));
+        report.insert("outline_rail_scroll_ms".into(), summary(&outline_scroll));
+    }
 
     // 3. Left sidebar: Book tab (`book_list`) and Elements tab (`LevelDisplay`).
-    h.update(|ws, window, cx| {
-        ws.update(cx, |ws, cx| {
-            if !ws.left.open {
-                ws.toggle_left(window, cx);
-            }
+    if wants("left") {
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                if !ws.left.open {
+                    ws.toggle_left(window, cx);
+                }
+            });
         });
-    });
-    std::thread::sleep(Duration::from_millis(220));
-    h.draw();
+        std::thread::sleep(Duration::from_millis(220));
+        h.draw();
 
-    let book_tab_id: Option<String> = h.update(|ws, _, cx| {
-        let sb = ws.read(cx).v3_sidebar.clone()?;
-        let state = sb.read(cx).state(cx);
-        state["tabs"].as_array()?.iter().find_map(|tab| {
-            if tab["mount"] == json!("book") || tab["mount"]["kind"] == json!("book") {
-                tab["id"].as_str().map(str::to_owned)
-            } else {
-                None
-            }
-        })
-    });
-    if let Some(tid) = book_tab_id {
+        let book_tab_id: Option<String> = h.update(|ws, _, cx| {
+            let sb = ws.read(cx).v3_sidebar.clone()?;
+            let state = sb.read(cx).state(cx);
+            state["tabs"].as_array()?.iter().find_map(|tab| {
+                if tab["mount"] == json!("book") || tab["mount"]["kind"] == json!("book") {
+                    tab["id"].as_str().map(str::to_owned)
+                } else {
+                    None
+                }
+            })
+        });
+        if let Some(tid) = book_tab_id {
+            h.update(|ws, _, cx| {
+                if let Some(sb) = ws.read(cx).v3_sidebar.clone() {
+                    sb.update(cx, |sb, cx| sb.select(&tid, cx));
+                }
+            });
+            h.draw();
+        }
+        h.hover_at(140.0, 420.0);
+        let mut left_book_scroll = Vec::with_capacity(50);
+        for i in 0..50 {
+            let dy = if i < 25 { -180.0 } else { 180.0 };
+            left_book_scroll.push(h.wheel_frame(140.0, 420.0, 0.0, dy));
+        }
+
         h.update(|ws, _, cx| {
             if let Some(sb) = ws.read(cx).v3_sidebar.clone() {
-                sb.update(cx, |sb, cx| sb.select(&tid, cx));
+                sb.update(cx, |sb, cx| sb.select(&elements_level_id, cx));
             }
         });
         h.draw();
-    }
-    h.hover_at(140.0, 420.0);
-    let mut left_book_scroll = Vec::with_capacity(50);
-    for i in 0..50 {
-        let dy = if i < 25 { -180.0 } else { 180.0 };
-        left_book_scroll.push(h.wheel_frame(140.0, 420.0, 0.0, dy));
-    }
-
-    h.update(|ws, _, cx| {
-        if let Some(sb) = ws.read(cx).v3_sidebar.clone() {
-            sb.update(cx, |sb, cx| sb.select(&elements_level_id, cx));
+        h.hover_at(140.0, 420.0);
+        let mut left_level_scroll = Vec::with_capacity(50);
+        for i in 0..50 {
+            let dy = if i < 25 { -180.0 } else { 180.0 };
+            left_level_scroll.push(h.wheel_frame(140.0, 420.0, 0.0, dy));
         }
-    });
-    h.draw();
-    h.hover_at(140.0, 420.0);
-    let mut left_level_scroll = Vec::with_capacity(50);
-    for i in 0..50 {
-        let dy = if i < 25 { -180.0 } else { 180.0 };
-        left_level_scroll.push(h.wheel_frame(140.0, 420.0, 0.0, dy));
+        step(
+            &format!(
+                "3. left_sidebar: book_list p50={:.3}ms p95={:.3}ms max={:.3}ms | level_list p50={:.3}ms p95={:.3}ms max={:.3}ms",
+                Summary::of(&left_book_scroll).p50,
+                Summary::of(&left_book_scroll).p95,
+                Summary::of(&left_book_scroll).max,
+                Summary::of(&left_level_scroll).p50,
+                Summary::of(&left_level_scroll).p95,
+                Summary::of(&left_level_scroll).max,
+            ),
+            since,
+        );
+        report.insert(
+            "left_sidebar_book_list_scroll_ms".into(),
+            summary(&left_book_scroll),
+        );
+        report.insert(
+            "left_sidebar_level_list_scroll_ms".into(),
+            summary(&left_level_scroll),
+        );
     }
-    step(
-        &format!(
-            "3. left_sidebar: book_list p50={:.3}ms p95={:.3}ms max={:.3}ms | level_list p50={:.3}ms p95={:.3}ms max={:.3}ms",
-            Summary::of(&left_book_scroll).p50,
-            Summary::of(&left_book_scroll).p95,
-            Summary::of(&left_book_scroll).max,
-            Summary::of(&left_level_scroll).p50,
-            Summary::of(&left_level_scroll).p95,
-            Summary::of(&left_level_scroll).max,
-        ),
-        since,
-    );
 
     // 4. Right sidebar: Review (200 items), Relations (400 items), Agent (50 messages).
-    h.update(|ws, window, cx| {
-        ws.update(cx, |ws, cx| {
-            if !ws.right.open {
-                ws.toggle_right(window, cx);
-            }
-            ws.right.panes.reveal(RightTab::Review);
-            cx.notify();
+    if wants("right") {
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                if !ws.right.open {
+                    ws.toggle_right(window, cx);
+                }
+                ws.right.panes.reveal(RightTab::Review);
+                cx.notify();
+            });
         });
-    });
-    std::thread::sleep(Duration::from_millis(260));
-    for _ in 0..10 {
-        h.draw();
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    h.hover_at(1300.0, 420.0);
-    let mut right_review_scroll = Vec::with_capacity(50);
-    for i in 0..50 {
-        let dy = if i < 25 { -240.0 } else { 240.0 };
-        right_review_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
-    }
-
-    h.update(|ws, _, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.right.panes.reveal(RightTab::Relations);
-            cx.notify();
-        });
-    });
-    for _ in 0..12 {
-        h.draw();
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    h.hover_at(1300.0, 420.0);
-    let mut right_relations_scroll = Vec::with_capacity(50);
-    for i in 0..50 {
-        let dy = if i < 25 { -240.0 } else { 240.0 };
-        right_relations_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
-    }
-
-    h.update(|ws, window, cx| {
-        ws.update(cx, |ws, cx| {
-            ws.reveal_companion(window, cx);
-        });
-    });
-    for _ in 0..8 {
-        h.draw();
-        std::thread::sleep(Duration::from_millis(15));
-    }
-    let conv_clone = conv_id.clone();
-    h.update(|_, _, cx| {
-        for panel in dr_view_agent::panels(cx) {
-            panel.update(cx, |p, cx| p.select_conversation(conv_clone.clone(), cx));
+        std::thread::sleep(Duration::from_millis(260));
+        for _ in 0..10 {
+            h.draw();
+            std::thread::sleep(Duration::from_millis(20));
         }
-    });
-    for _ in 0..12 {
-        h.draw();
-        std::thread::sleep(Duration::from_millis(20));
-    }
-    h.hover_at(1300.0, 420.0);
-    let mut right_agent_scroll = Vec::with_capacity(50);
-    for i in 0..50 {
-        let dy = if i < 25 { 240.0 } else { -240.0 };
-        right_agent_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
-    }
-    step(
-        &format!(
-            "4. right_sidebar: review p50={:.3}ms p95={:.3}ms max={:.3}ms | relations p50={:.3}ms p95={:.3}ms max={:.3}ms | agent p50={:.3}ms p95={:.3}ms max={:.3}ms",
-            Summary::of(&right_review_scroll).p50,
-            Summary::of(&right_review_scroll).p95,
-            Summary::of(&right_review_scroll).max,
-            Summary::of(&right_relations_scroll).p50,
-            Summary::of(&right_relations_scroll).p95,
-            Summary::of(&right_relations_scroll).max,
-            Summary::of(&right_agent_scroll).p50,
-            Summary::of(&right_agent_scroll).p95,
-            Summary::of(&right_agent_scroll).max,
-        ),
-        since,
-    );
+        h.hover_at(1300.0, 420.0);
+        let mut right_review_scroll = Vec::with_capacity(50);
+        for i in 0..50 {
+            let dy = if i < 25 { -240.0 } else { 240.0 };
+            right_review_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
+        }
 
-    let report = json!({
-        "editor_entry_page_cold_scroll_ms": summary(&entry_cold),
-        "editor_entry_page_warm_scroll_ms": summary(&entry_warm),
-        "editor_whole_book_scroll_ms": summary(&wb_scroll),
-        "outline_rail_scroll_ms": summary(&outline_scroll),
-        "left_sidebar_book_list_scroll_ms": summary(&left_book_scroll),
-        "left_sidebar_level_list_scroll_ms": summary(&left_level_scroll),
-        "right_sidebar_review_scroll_ms": summary(&right_review_scroll),
-        "right_sidebar_relations_scroll_ms": summary(&right_relations_scroll),
-        "right_sidebar_agent_scroll_ms": summary(&right_agent_scroll),
-    });
+        h.update(|ws, _, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.right.panes.reveal(RightTab::Relations);
+                cx.notify();
+            });
+        });
+        for _ in 0..12 {
+            h.draw();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        h.hover_at(1300.0, 420.0);
+        let mut right_relations_scroll = Vec::with_capacity(50);
+        for i in 0..50 {
+            let dy = if i < 25 { -240.0 } else { 240.0 };
+            right_relations_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
+        }
+
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.reveal_companion(window, cx);
+            });
+        });
+        for _ in 0..8 {
+            h.draw();
+            std::thread::sleep(Duration::from_millis(15));
+        }
+        let conv_clone = conv_id.clone();
+        h.update(|_, _, cx| {
+            for panel in dr_view_agent::panels(cx) {
+                panel.update(cx, |p, cx| p.select_conversation(conv_clone.clone(), cx));
+            }
+        });
+        for _ in 0..12 {
+            h.draw();
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        h.hover_at(1300.0, 420.0);
+        let mut right_agent_scroll = Vec::with_capacity(50);
+        for i in 0..50 {
+            let dy = if i < 25 { 240.0 } else { -240.0 };
+            right_agent_scroll.push(h.wheel_frame(1300.0, 420.0, 0.0, dy));
+        }
+        step(
+            &format!(
+                "4. right_sidebar: review p50={:.3}ms p95={:.3}ms max={:.3}ms | relations p50={:.3}ms p95={:.3}ms max={:.3}ms | agent p50={:.3}ms p95={:.3}ms max={:.3}ms",
+                Summary::of(&right_review_scroll).p50,
+                Summary::of(&right_review_scroll).p95,
+                Summary::of(&right_review_scroll).max,
+                Summary::of(&right_relations_scroll).p50,
+                Summary::of(&right_relations_scroll).p95,
+                Summary::of(&right_relations_scroll).max,
+                Summary::of(&right_agent_scroll).p50,
+                Summary::of(&right_agent_scroll).p95,
+                Summary::of(&right_agent_scroll).max,
+            ),
+            since,
+        );
+
+        report.insert(
+            "right_sidebar_review_scroll_ms".into(),
+            summary(&right_review_scroll),
+        );
+        report.insert(
+            "right_sidebar_relations_scroll_ms".into(),
+            summary(&right_relations_scroll),
+        );
+        report.insert(
+            "right_sidebar_agent_scroll_ms".into(),
+            summary(&right_agent_scroll),
+        );
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                if ws.right.open {
+                    ws.toggle_right(window, cx);
+                }
+            });
+        });
+        h.settle(300);
+    }
+
+    // 5. The settings page over the chapter, the left column open (r1206 P).
+    if wants("settings") {
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                if !ws.left.open {
+                    ws.toggle_left(window, cx);
+                }
+                ws.open_settings(window, cx);
+            });
+        });
+        h.settle(800);
+        h.hover_at(900.0, 450.0);
+        let settings =
+            h.wheel_there_and_back((900.0, 450.0), (0.0, -56.0), 40, Modifiers::default());
+        step(&format!("5. settings: {}", brief(&settings)), since);
+        report.insert("settings_scroll_ms".into(), summary(&settings));
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| {
+                ws.settings = None;
+                let _ = window;
+                cx.notify();
+            });
+        });
+        h.settle(300);
+    }
+
+    // 6. The filled left column's board: 「全部」, then the book Tab (r1206 P).
+    if wants("board") {
+        let root = |sb: &dr_shell::v3::sidebar::Sidebar, _: &ShellWorkspace, _: &App| {
+            sb.tabs()
+                .into_iter()
+                .find(|t| t.mount == TabMount::Root)
+                .map(|t| t.id)
+        };
+        if h.fill_left_with(FillLayout::Board, root) {
+            h.hover_at(400.0, 450.0);
+            let all =
+                h.wheel_there_and_back((400.0, 450.0), (0.0, -56.0), 40, Modifiers::default());
+            step(&format!("6a. board (全部): {}", brief(&all)), since);
+            report.insert("fill_board_all_scroll_ms".into(), summary(&all));
+        }
+        let book = |sb: &dr_shell::v3::sidebar::Sidebar, _: &ShellWorkspace, _: &App| {
+            sb.tabs()
+                .into_iter()
+                .find(|t| t.mount == TabMount::Book)
+                .map(|t| t.id)
+        };
+        if h.fill_left_with(FillLayout::Board, book) {
+            h.hover_at(400.0, 450.0);
+            let manuscript =
+                h.wheel_there_and_back((400.0, 450.0), (0.0, -56.0), 40, Modifiers::default());
+            step(
+                &format!("6b. board (book Tab): {}", brief(&manuscript)),
+                since,
+            );
+            report.insert("fill_board_book_scroll_ms".into(), summary(&manuscript));
+        }
+    }
+
+    // 7. The filled left column's islands, panned and zoomed (r1206 P).
+    if wants("islands") {
+        let isles = |sb: &dr_shell::v3::sidebar::Sidebar, ws: &ShellWorkspace, _: &App| {
+            let v = ws.book.v3()?;
+            sb.tabs()
+                .into_iter()
+                .find(|t| match &t.mount {
+                    TabMount::Entry { entry } => v
+                        .levels
+                        .get(entry)
+                        .is_some_and(|l| l.settings.display == "island"),
+                    _ => false,
+                })
+                .map(|t| t.id)
+        };
+        if h.fill_left_with(FillLayout::Island, isles) {
+            h.hover_at(600.0, 450.0);
+            let pan =
+                h.wheel_there_and_back((600.0, 450.0), (-16.0, -24.0), 40, Modifiers::default());
+            let zoom =
+                h.wheel_there_and_back((600.0, 450.0), (0.0, -12.0), 30, Modifiers::command());
+            step(
+                &format!("7. islands: pan {} | zoom {}", brief(&pan), brief(&zoom)),
+                since,
+            );
+            report.insert("fill_islands_pan_ms".into(), summary(&pan));
+            report.insert("fill_islands_zoom_ms".into(), summary(&zoom));
+        }
+        h.update(|ws, window, cx| {
+            ws.update(cx, |ws, cx| ws.exit_fill(window, cx));
+        });
+    }
+
+    let report = Value::Object(report);
 
     if let Some(path) = output_path {
         if let Some(parent) = path.parent() {

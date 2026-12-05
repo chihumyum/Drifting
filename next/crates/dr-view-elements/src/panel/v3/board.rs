@@ -28,9 +28,11 @@
 //!   once at its width and kept until its name, its preview, its width or
 //!   the type size changes; a frame measures for a few milliseconds at
 //!   most, drawing the rest at the height last measured (the cap, for a
-//!   card never measured) until a later frame gets to them. A card
-//!   further than [`NEAR_ROOM`] from the board's window keeps its height
-//!   and draws nothing in it, name included.
+//!   card never measured) until a later frame gets to them. Cards further
+//!   than [`NEAR_ROOM`] from the board's window keep their heights and
+//!   nothing of them is built: a run of them down a column is one blank as
+//!   tall as they are (r1206 P: 「全部」 of a heavy book was seven hundred
+//!   cards' worth of boxes laid out every frame of a scroll).
 use super::preview::{self, CARD_CAP, FADE, Marks, Preview, Shown};
 use super::*;
 use crate::data::v3::Drop;
@@ -62,11 +64,12 @@ const MARK: f32 = 14.0;
 const UNMEASURED: f32 = 720.0;
 /// How long one frame spends measuring cards (see the module notes).
 const MEASURE_BUDGET: Duration = Duration::from_millis(6);
-/// How far above and below the board's window a card still draws its
-/// preview: a card and a half, enough that one scrolls into the window
-/// already filled, and little enough that a frame lays out only what is
-/// about to be seen.
-const NEAR_ROOM: f32 = 1.5 * CARD_CAP;
+/// How far above and below the board's window a card is still built: a
+/// quarter of a card. A frame renders after the wheel moved the scroll, so
+/// a card coming into the window is built in the frame it comes in; this is
+/// only a little slack. (It was a card and a half until r1206 P: the cards
+/// built and never seen were a third of a frame.)
+const NEAR_ROOM: f32 = 0.25 * CARD_CAP;
 
 /// A card's height as last measured, and what it was measured for.
 pub(super) struct CardSize {
@@ -78,6 +81,9 @@ pub(super) struct CardSize {
     natural: f32,
 }
 
+/// A board's sections and the book snapshot they were read from.
+pub(super) type SectionsRead = Option<(Rc<Book>, Rc<[BoardSection]>)>;
+
 /// One card as its section lays it out.
 struct CardLayout {
     preview: Option<Rc<Preview>>,
@@ -87,7 +93,7 @@ struct CardLayout {
     height: f32,
     /// Cut at the cap: its last stretch fades.
     clipped: bool,
-    /// On or near the board's window: its preview is drawn.
+    /// On or near the board's window: it is built (a blank otherwise).
     near: bool,
 }
 
@@ -501,7 +507,7 @@ impl LevelDisplay {
     pub(super) fn board(&self, window: &mut Window, cx: &mut App) -> AnyElement {
         let book = self.host.page.book.clone();
         let surface = self.host.surface;
-        let sections = board_sections(&book, &self.host.level, surface);
+        let sections = self.board_sections_of(&book);
         let key = format!("v3-board-{surface:?}-{}", self.host.level);
         // The width the board was last drawn at: the columns follow it.
         let measured =
@@ -591,6 +597,15 @@ impl LevelDisplay {
                                 size.update(cx, |w, _| *w = Some(width));
                                 let _ = me.update(cx, |_, cx| cx.notify());
                             });
+                        } else if (f32::from(bounds.size.height) - view_h).abs() > 0.5 {
+                            // The board's window was not as tall as this
+                            // frame chose its cards for (a fill growing, the
+                            // window resized): choose again at its height,
+                            // or the cards at its foot stay unbuilt.
+                            let me = me.clone();
+                            cx.defer(move |cx| {
+                                let _ = me.update(cx, |_, cx| cx.notify());
+                            });
                         }
                     },
                     |_, _, _, _| {},
@@ -658,6 +673,20 @@ impl LevelDisplay {
                     .child(content),
             )
             .into_any_element()
+    }
+
+    /// The board's sections as `book` has them: read once a snapshot.
+    fn board_sections_of(&self, book: &Rc<Book>) -> Rc<[BoardSection]> {
+        let mut read = self.board_read.borrow_mut();
+        match &*read {
+            Some((of, sections)) if Rc::ptr_eq(of, book) => sections.clone(),
+            _ => {
+                let sections: Rc<[BoardSection]> =
+                    board_sections(book, &self.host.level, self.host.surface).into();
+                *read = Some((book.clone(), sections.clone()));
+                sections
+            }
+        }
     }
 
     /// One section's cards placed in columns `width` wide in all, the
@@ -865,11 +894,16 @@ impl LevelDisplay {
             card_w,
             ..
         } = laid;
+        // Only the cards on or near the board's window are built.
         let mut cells: Vec<Option<AnyElement>> = section
             .cards
             .iter()
             .zip(&cards)
-            .map(|(card, layout)| Some(self.board_card(card, &section, layout, window, cx)))
+            .map(|(card, layout)| {
+                layout
+                    .near
+                    .then(|| self.board_card(card, &section, layout, window, cx))
+            })
             .collect();
         let sel = format!(
             "v3-board-section-{}",
@@ -908,12 +942,31 @@ impl LevelDisplay {
                     .items_start()
                     .gap(px(CARD_GAP))
                     .children(columns.into_iter().map(|column| {
+                        // A run of cards away from the window: one blank
+                        // as tall as they and their gaps are.
+                        let mut away = 0.0;
+                        let mut out = Vec::new();
+                        for i in column {
+                            match cells[i].take() {
+                                Some(cell) => {
+                                    if away > 0.0 {
+                                        out.push(blank(away));
+                                        away = 0.0;
+                                    }
+                                    out.push(cell);
+                                }
+                                None => away += cards[i].height + CARD_GAP,
+                            }
+                        }
+                        if away > 0.0 {
+                            out.push(blank(away));
+                        }
                         div()
                             .flex_none()
                             .w(px(card_w))
                             .flex()
                             .flex_col()
-                            .children(column.into_iter().filter_map(|i| cells[i].take()))
+                            .children(out)
                     })),
             )
             .can_drop(move |value, window, _| {
@@ -1037,10 +1090,10 @@ impl LevelDisplay {
             .into_any_element()
     }
 
-    /// One card: a slip with the entry's mark and name, then its preview
-    /// (drawn while it is near the board's window), as tall as `layout`
-    /// says. A click opens its page, a drag picks it up; it takes what is
-    /// let go before or after it, or (a level's, in its middle) into it.
+    /// One card, on or near the board's window: a slip with the entry's
+    /// mark and name, then its preview, as tall as `layout` says. A click
+    /// opens its page, a drag picks it up; it takes what is let go before
+    /// or after it, or (a level's, in its middle) into it.
     fn board_card(
         &self,
         card: &BoardCard,
@@ -1130,7 +1183,7 @@ impl LevelDisplay {
         }];
         let card_sel = format!("v3-board-card-{id}");
         let title: SharedString = entry.title.clone().into();
-        let body = layout.preview.as_ref().filter(|_| layout.near).map(|pv| {
+        let body = layout.preview.as_ref().map(|pv| {
             let key = format!("v3-board-preview-{key}");
             let sel = format!("v3-board-preview-{id}");
             let of = id.to_owned();
@@ -1199,24 +1252,20 @@ impl LevelDisplay {
             )
             .h(px(layout.height))
             .overflow_hidden()
-            // A card away from the board's window is its slip and its
-            // height: a hundred names a frame cost most of a scroll.
-            .when(layout.near, |el| {
-                el.child(
-                    title_line(
-                        &format!("v3-board-mark-{key}"),
-                        id,
-                        &title,
-                        &Marks::Drawn(&self.host.page.book),
-                        &theme,
-                    )
-                    .debug_selector({
-                        let sel = format!("v3-board-card-name-{id}");
-                        move || sel.clone()
-                    })
-                    .flex_none(),
+            .child(
+                title_line(
+                    &format!("v3-board-mark-{key}"),
+                    id,
+                    &title,
+                    &Marks::Drawn(&self.host.page.book),
+                    &theme,
                 )
-            })
+                .debug_selector({
+                    let sel = format!("v3-board-card-name-{id}");
+                    move || sel.clone()
+                })
+                .flex_none(),
+            )
             .when_some(body, |el, body| el.child(rule(&theme)).child(body));
         let card_id = format!("v3-board-hover-{key}");
         let cell = match card_ws {
@@ -1336,6 +1385,12 @@ impl LevelDisplay {
             .child(cell)
             .into_any_element()
     }
+}
+
+/// The room a run of cards away from the board's window takes down their
+/// column.
+fn blank(height: f32) -> AnyElement {
+    div().flex_none().h(px(height)).into_any_element()
 }
 
 /// A card's title line: the entry's mark and its whole name, wrapping

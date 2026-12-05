@@ -29,6 +29,11 @@ release-identity = ["dr-platform/release-identity"]
 # `debug-bridge`) keeps it out of the default features and the release
 # scripts, `cargo xtask check-binary` out of a built binary.
 debug-bridge = ["dep:dr-debug-bridge", "dr-debug-bridge/screenshot"]
+# The bridge with its frame probe (`DRIFTING_FRAME_LOG`, dr-debug-bridge's
+# `frames`): every draw's native CPU time and its phases, for measuring an
+# optimized build (`cargo build --release --features frame-probe`). Like
+# the bridge, never in a release script or by default.
+frame-probe = ["debug-bridge", "dr-debug-bridge/frame-probe"]
 # GPUI's hot reload (`cargo xtask dev --hot`): run under `dx serve
 # --hot-patch`, a view's render function and the code it calls are patched
 # into the running app when they change. GPUI turns it on in debug builds

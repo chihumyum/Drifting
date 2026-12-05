@@ -3,6 +3,7 @@
 mod compose;
 mod island;
 mod relations;
+mod strokes;
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
@@ -66,6 +67,9 @@ pub use relations::{GraphRelation, PaintedRelationArrow, PeekRelation, RelateEdg
 
 const CANVAS_FIT_LEFT: f32 = 24.0;
 const CANVAS_FIT_RIGHT: f32 = 180.0;
+/// How far past the canvas's edge an island or a card is still built
+/// (r1206 P).
+const CULL_ROOM: f32 = 48.0;
 
 #[derive(Clone)]
 pub struct ElementCarryDrag {
@@ -274,6 +278,10 @@ impl Render for OverviewHeadEnd {
     }
 }
 
+/// The book snapshot an island's 「+」 was worked out for, and by level
+/// whether a new entry can be made there.
+type Creatable = (Rc<Book>, HashMap<String, bool>);
+
 pub struct ElementOverview {
     pub(crate) ws: WeakEntity<Workspace>,
     pub(crate) lib: Option<Library>,
@@ -290,6 +298,10 @@ pub struct ElementOverview {
     pub(crate) zoom: f32,
     pub(crate) viewport_bounds: Option<Bounds<Pixels>>,
     painted_relation_arrows: Rc<RefCell<Vec<PaintedRelationArrow>>>,
+    /// Which islands' levels can take a new entry, for the book this
+    /// snapshot is (r1206 P): asking costs a pass over the whole book, so
+    /// an island's 「+」 asks once a snapshot, not once a frame.
+    creatable: RefCell<Option<Creatable>>,
     pub(crate) pan_drag: Option<(Point<Pixels>, Point<f32>)>,
 
     // Canonical v3 islands (`群岛`) & unique canvas elements
@@ -370,6 +382,7 @@ impl ElementOverview {
             zoom: 0.9,
             viewport_bounds: None,
             painted_relation_arrows: Rc::default(),
+            creatable: RefCell::default(),
             pan_drag: None,
             island_models: Vec::new(),
             elements: Vec::new(),
@@ -1815,6 +1828,22 @@ impl ElementOverview {
         }
     }
 
+    /// Whether a new entry can be made in `level` (an island's 「+」), as
+    /// this snapshot of the book has it: worked out once a snapshot.
+    fn can_create_in(&self, level: &str) -> bool {
+        let mut cache = self.creatable.borrow_mut();
+        if !cache
+            .as_ref()
+            .is_some_and(|(book, _)| Rc::ptr_eq(book, &self.book))
+        {
+            *cache = Some((self.book.clone(), HashMap::new()));
+        }
+        let (_, known) = cache.as_mut().expect("just set");
+        *known
+            .entry(level.to_owned())
+            .or_insert_with(|| g2_data::creation(&self.book, level).is_some())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn render_isles_canvas(
         &self,
@@ -1834,6 +1863,19 @@ impl ElementOverview {
             .map(|pl| (pl.id.as_str(), pl))
             .collect();
 
+        // r1206 P: an island or a card wholly outside the canvas is not
+        // built (before the canvas's first frame everything is): a heavy
+        // book's three hundred cards were laid out and painted every frame
+        // of a pan.
+        let seen = self
+            .viewport_bounds
+            .map(|b| (f32::from(b.size.width), f32::from(b.size.height)));
+        let out_of_sight = |x: f32, y: f32, w: f32, h: f32| {
+            seen.is_some_and(|(vw, vh)| {
+                x + w < -CULL_ROOM || y + h < -CULL_ROOM || x > vw + CULL_ROOM || y > vh + CULL_ROOM
+            })
+        };
+
         for model in &self.island_models {
             let Some(placement) = by_id.get(model.island_id.as_str()) else {
                 continue;
@@ -1848,6 +1890,9 @@ impl ElementOverview {
             let box_y = (placement.grid_y as f32 * CELL_H) * self.zoom + self.pan.y;
             let box_w = (model.width_cells as f32 * CELL_W - ISLAND_GAP_X) * self.zoom;
             let box_h = (model.height_cells as f32 * CELL_H) * self.zoom;
+            if out_of_sight(box_x, box_y, box_w.max(64.0), box_h.max(36.0)) {
+                continue;
+            }
             let col_step = card_col_step(model.width_cells);
             let is_drop = self.drop_island_id.as_deref() == Some(model.island_id.as_str());
             let isl_name: SharedString = if model.title.trim().is_empty() {
@@ -1860,9 +1905,10 @@ impl ElementOverview {
             let mut children: Vec<AnyElement> = Vec::new();
 
             let isl_id_click = isl_id.clone();
-            let create_level_opt = model.creation_level_id.clone().filter(|lid| {
-                !model.is_uncategorized && g2_data::creation(&self.book, lid).is_some()
-            });
+            let create_level_opt = model
+                .creation_level_id
+                .clone()
+                .filter(|lid| !model.is_uncategorized && self.can_create_in(lid));
             let is_island_pinned = self.pinned_islands.contains_key(&isl_id);
             let unpin_isl_id = isl_id.clone();
             let island_drag = IslandCarryDrag {
@@ -1986,6 +2032,9 @@ impl ElementOverview {
                         (g.card_rows_top_px + row_offset as f32 * CELL_H + 3.0) * self.zoom;
                     let cell_w = ((col_step - 6.0) * self.zoom).max(18.0);
                     let cell_h = ((CELL_H - 6.0) * self.zoom).max(18.0);
+                    if out_of_sight(box_x + cell_left, box_y + cell_top, cell_w, cell_h) {
+                        continue;
+                    }
 
                     let card_color = self.element_color(element).unwrap_or(isl_color);
                     let is_focused = self.isle_focus.as_deref() == Some(element.id.as_str());
@@ -2464,7 +2513,7 @@ impl ElementOverview {
                     .unwrap_or(1)
                     .max(1);
                 let has_active = active_id.is_some();
-                let mut sand_batches: [Option<(PathBuilder, f32)>; SAND_BUCKETS * 2] =
+                let mut sand_batches: [Option<(strokes::Strokes, f32)>; SAND_BUCKETS * 2] =
                     std::array::from_fn(|_| None);
 
                 for pair in sand_pairs.iter() {
@@ -2514,14 +2563,13 @@ impl ElementOverview {
                             };
                         }
                         let stroke_w = (1.2 + strength * 2.0).clamp(1.0, 3.2);
-                        (PathBuilder::stroke(px(stroke_w)), alpha)
+                        (strokes::Strokes::new(px(stroke_w)), alpha)
                     });
-                    builder.move_to(p0);
-                    builder.curve_to(p2, ctrl);
+                    builder.curve(p0, ctrl, p2);
                 }
 
                 for (builder, alpha) in sand_batches.into_iter().flatten() {
-                    if let Ok(path) = builder.build() {
+                    if let Some(path) = builder.into_path() {
                         window.paint_path(path, sand_color.alpha(alpha));
                     }
                 }
@@ -2544,13 +2592,13 @@ impl ElementOverview {
                         0.80
                     };
                     let stroke_w = if is_selected { 2.2 } else { 1.5 };
-                    let mut builder = PathBuilder::stroke(px(stroke_w));
-                    builder.move_to(to_screen(edge.p0.x_f32(), edge.p0.y_f32()));
-                    builder.curve_to(
-                        to_screen(edge.p2.x_f32(), edge.p2.y_f32()),
+                    let mut builder = strokes::Strokes::new(px(stroke_w));
+                    builder.curve(
+                        to_screen(edge.p0.x_f32(), edge.p0.y_f32()),
                         to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32()),
+                        to_screen(edge.p2.x_f32(), edge.p2.y_f32()),
                     );
-                    if let Ok(path) = builder.build() {
+                    if let Some(path) = builder.into_path() {
                         window.paint_path(path, edge.color.alpha(alpha));
                     }
                     if mode == ElementLayoutMode::Relate

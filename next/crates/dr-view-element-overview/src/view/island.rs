@@ -576,10 +576,10 @@ impl ElementOverview {
             })
             .collect();
 
-        let create_level_opt = model.creation_level_id.clone().filter(|lid| {
-            !model.is_uncategorized
-                && dr_view_elements::data::v3::creation(&self.book, lid).is_some()
-        });
+        let create_level_opt = model
+            .creation_level_id
+            .clone()
+            .filter(|lid| !model.is_uncategorized && self.can_create_in(lid));
         let can_open_entry = model.creation_level_id.is_some();
         let is_island_pinned = self.pinned_islands.contains_key(island_id);
         let unpin_island_id = island_id.to_owned();

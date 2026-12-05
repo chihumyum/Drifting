@@ -95,7 +95,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ),
     (
         "input.scroll",
-        "{x, y, dy, dx?}: scroll at a window position by pixels (positive dy scrolls the content up, towards the end), as a trackpad would",
+        "{x, y, dy, dx?, cmd?}: scroll at a window position by pixels (positive dy scrolls the content up, towards the end), as a trackpad would; `cmd: true` holds ⌘ (a canvas zooms)",
     ),
     (
         "ui.find",
@@ -308,16 +308,10 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             pump(cx)?;
             let dy = coord(&p, "dy")?;
             let dx = p.get("dx").and_then(Value::as_f64).unwrap_or(0.0) as f32;
+            let event = scroll_event((x, y), (dx, dy), scroll_modifiers(&p)?);
             in_window(cx, |_, window, cx| {
                 hover_at(x, y, window, cx);
-                window.dispatch_event(
-                    PlatformInput::Scroll(gpui::ScrollEvent {
-                        position: point(px(x), px(y)),
-                        delta: gpui::ScrollDelta::Pixels(point(px(-dx), px(-dy))),
-                        ..Default::default()
-                    }),
-                    cx,
-                );
+                window.dispatch_event(PlatformInput::Scroll(event), cx);
             })?;
             Ok(json!({ "scrolled": [dx, dy] }))
         }),
@@ -773,6 +767,32 @@ fn drag_modifiers(p: &Value) -> Result<Modifiers, BridgeError> {
         alt,
         ..Modifiers::none()
     })
+}
+
+/// The keys a wheel holds: none, or ⌘ with `cmd: true` (a canvas zooms
+/// instead of moving). Held in the event alone: no key is pressed on the
+/// system.
+fn scroll_modifiers(p: &Value) -> Result<Modifiers, BridgeError> {
+    let cmd = match p.get("cmd") {
+        None | Some(Value::Null) => false,
+        Some(Value::Bool(cmd)) => *cmd,
+        Some(_) => return Err(bad("params.cmd: true or false")),
+    };
+    Ok(Modifiers {
+        platform: cmd,
+        ..Modifiers::none()
+    })
+}
+
+/// A trackpad's wheel at `at`, moving the content by `by` (positive y
+/// towards the end), `modifiers` held.
+fn scroll_event(at: (f32, f32), by: (f32, f32), modifiers: Modifiers) -> gpui::ScrollEvent {
+    gpui::ScrollEvent {
+        position: point(px(at.0), px(at.1)),
+        delta: gpui::ScrollDelta::Pixels(point(px(-by.0), px(-by.1))),
+        modifiers,
+        ..Default::default()
+    }
 }
 
 /// A drag's events: the left button pressed at `from`, `steps` moves with
@@ -2071,6 +2091,34 @@ mod tests {
         assert!(alt.iter().all(|m| *m == Modifiers::alt()), "{alt:?}");
         for wrong in [json!({"alt": "yes"}), json!({"alt": 1})] {
             let err = held(wrong).unwrap_err();
+            assert_eq!(err.code, codes::BAD_REQUEST);
+        }
+    }
+
+    /// `input.scroll` holds no key unless asked; `cmd: true` holds ⌘ on
+    /// the wheel (r1206 P, for zooming the islands' canvas); anything else
+    /// for `cmd` is refused.
+    #[test]
+    fn a_wheel_holds_cmd_only_when_asked() {
+        let wheel =
+            |p: Value| scroll_modifiers(&p).map(|m| scroll_event((10.0, 20.0), (0.0, 56.0), m));
+        let plain = wheel(json!({})).unwrap();
+        assert_eq!(plain.modifiers, Modifiers::none());
+        assert!(matches!(
+            plain.delta,
+            gpui::ScrollDelta::Pixels(d) if d == point(px(0.0), px(-56.0))
+        ));
+        assert_eq!(plain.position, point(px(10.0), px(20.0)));
+        assert_eq!(
+            wheel(json!({"cmd": false})).unwrap().modifiers,
+            Modifiers::none()
+        );
+        assert_eq!(
+            wheel(json!({"cmd": true})).unwrap().modifiers,
+            Modifiers::command()
+        );
+        for wrong in [json!({"cmd": "yes"}), json!({"cmd": 1})] {
+            let err = wheel(wrong).unwrap_err();
             assert_eq!(err.code, codes::BAD_REQUEST);
         }
     }

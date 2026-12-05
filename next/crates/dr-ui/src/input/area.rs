@@ -1353,7 +1353,7 @@ impl Layout {
         let mut rows = Vec::new();
         let mut y = px(0.0);
         for (ix, para) in paragraphs.iter().enumerate() {
-            for (range, x0) in &para.breaks {
+            for (range, x0) in para.breaks.iter() {
                 rows.push(Row {
                     paragraph: ix,
                     start: para.start + range.start,
