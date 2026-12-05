@@ -402,18 +402,23 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     // The column's Tabs lie under the title bar's band (v5), which the
     // buttons by the traffic lights and the moons share with nothing else:
     // its bare stretch moves the window as the rest of the band does
-    // (2026-12-06; before, it did nothing).
-    let body = body.relative().child(chrome::drag_region(
-        div()
-            .id("left-drag-strip")
-            .debug_selector(|| "left-drag-strip".into())
-            .absolute()
-            .top_0()
-            .left_0()
-            .right_0()
-            .h(px(TITLEBAR_HEIGHT)),
-        cx,
-    ));
+    // (2026-12-06; before, it did nothing). Drawn first, under the column:
+    // whatever the column draws there keeps its presses.
+    let body = div()
+        .relative()
+        .size_full()
+        .child(chrome::drag_region(
+            div()
+                .id("left-drag-strip")
+                .debug_selector(|| "left-drag-strip".into())
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(TITLEBAR_HEIGHT)),
+            cx,
+        ))
+        .child(body);
 
     column(
         Side::Left,
