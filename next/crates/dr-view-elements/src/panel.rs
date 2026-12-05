@@ -595,6 +595,10 @@ pub mod v3 {
         /// The list body's drawn width and current body font size. Row
         /// grouping follows this width as the column grows or shrinks.
         tile_space: Option<(f32, f32)>,
+        /// The entries whose tiles the compact index's lines last gave room
+        /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
+        /// go in lines again.
+        laid_marks: BTreeSet<String>,
         /// The compact index's rows before its tiles were put in lines:
         /// a change of width lays them out again without reading the book.
         raw_rows: Rc<Vec<Row>>,
@@ -829,6 +833,7 @@ pub mod v3 {
                 quick_add_asks: Default::default(),
                 tile_units: 0.0,
                 tile_space: None,
+                laid_marks: BTreeSet::new(),
                 raw_rows: Rc::default(),
                 looks: Rc::default(),
                 hover: None,
@@ -1097,7 +1102,14 @@ pub mod v3 {
                 Some(v) if self.display == Display::Compact => {
                     let header =
                         (self.host.level != ROOT_LEVEL).then_some(self.host.level.as_str());
-                    index::lay_out(v, header, rows, self.tile_space, &self.folded)
+                    index::lay_out(
+                        v,
+                        header,
+                        rows,
+                        self.tile_space,
+                        &self.folded,
+                        &self.laid_marks,
+                    )
                 }
                 _ => (self.grid_lines(rows), Vec::new()),
             };
@@ -2065,11 +2077,20 @@ pub mod v3 {
             let legend = shape == Shape::Legend;
             let is_member = hung_host.is_some();
             let is_level = v.levels.contains_key(id);
+            // The column's 「A」/「M」 after a tile's or a frame's name, as on
+            // its rows; its words not (2026-12-05, the author: 乙).
+            let unread_kind = (self.host.surface.is_sidebar() && (tile || legend))
+                .then(|| self.unread_of(v, id, cx))
+                .flatten();
             // A compact index's tile whose name its widest cannot hold: a
             // line to itself, the name wrapping there, uncut.
             let wide = tile
                 && self.display == Display::Compact
-                && super::too_long(&entry.title, Theme::of(window, cx).scale.body);
+                && super::too_long(
+                    &entry.title,
+                    Theme::of(window, cx).scale.body,
+                    unread_kind.is_some(),
+                );
             let row_can_reorder = self.can_reorder() && scope != "root" && !is_member;
             let hung_can_reorder = hung_host.is_some_and(|host| self.hung_can_reorder(host));
             let (mark, color) = self.host.page.book.mark(&target);
@@ -2166,6 +2187,15 @@ pub mod v3 {
                         })
                     })
                     .flatten();
+                let unread = unread_kind.map(|kind| {
+                    unread_mark(
+                        kind,
+                        format!("g2-unread-{}-{scope}-{id}", self.host.level),
+                        id,
+                        window,
+                        cx,
+                    )
+                });
                 let keyed_selector = cell_id.clone();
                 div()
                     .id(cell_id.clone())
@@ -2228,6 +2258,9 @@ pub mod v3 {
                             name.truncate().child(entry.title.clone())
                         }
                     })
+                    // The row's 「A」/「M」 after the name, its words not
+                    // (2026-12-05, the author: 乙).
+                    .children(unread)
                     .children(trail)
                     .into_any_element()
             } else {
@@ -2242,12 +2275,7 @@ pub mod v3 {
                     .map(|v| {
                         let w = v.entry_words(id);
                         let muted = v.is_resting_or_discarded(id);
-                        let badges = unread_badges(&self.host.page.library, cx);
-                        let unread = if self.folded.contains(id) {
-                            entry_or_subtree_badge(v, id, &badges)
-                        } else {
-                            badges.get(id).copied()
-                        };
+                        let unread = self.unread_of(v, id, cx);
                         let updated = (self.sort == SortOrder::Updated)
                             .then(|| {
                                 self.updated.get(id).map(|(ms, _)| *ms).or_else(|| {
@@ -2274,32 +2302,13 @@ pub mod v3 {
                         .items_center()
                         .gap(px(4.0))
                         .when_some(unread_badge, |el, kind| {
-                            let (glyph, tint, label_key) = match kind {
-                                UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
-                                UnreadBadge::External => (
-                                    "M",
-                                    dr_ui::tokens::Rgb::hex(0x3b82f6),
-                                    keys::v3_shell::EXTERNAL_UNREAD,
-                                ),
-                            };
-                            let badge_label = t(cx, label_key);
-                            el.child(
-                                div()
-                                    .id(SharedString::from(format!(
-                                        "g2-unread-{}-{scope}-{id}",
-                                        self.host.level
-                                    )))
-                                    .role(gpui::Role::Label)
-                                    .aria_label(badge_label.clone())
-                                    .tooltip(dr_ui::components::tooltip::tooltip(badge_label))
-                                    .px(px(4.0))
-                                    .rounded(px(3.0))
-                                    .bg(tint.alpha(0.16))
-                                    .text_color(tint.solid())
-                                    .font_role(Role::Index)
-                                    .type_px(10.0, 13.0)
-                                    .child(glyph),
-                            )
+                            el.child(unread_mark(
+                                kind,
+                                format!("g2-unread-{}-{scope}-{id}", self.host.level),
+                                id,
+                                window,
+                                cx,
+                            ))
                         })
                         .when(words > 0, |el| {
                             el.child(
@@ -2480,7 +2489,13 @@ pub mod v3 {
                 .pl(px(pad_left))
                 .min_w_0()
                 .when(flowing, |el| {
-                    el.flex_basis(px(super::tile_basis(&entry.title, body_px)))
+                    // With room for its 「A」/「M」, as its line gave it.
+                    let mark = if unread_kind.is_some() {
+                        super::MARK_ROOM
+                    } else {
+                        0.0
+                    };
+                    el.flex_basis(px(super::tile_basis(&entry.title, body_px) + mark))
                         .flex_grow_1()
                         .flex_shrink(1.0)
                 })
@@ -3100,6 +3115,22 @@ pub mod v3 {
                 )
                 .into_any_element()
         }
+        /// The 「A」 or 「M」 of entry `id`: the Agent or the Markdown folder
+        /// changed it and the author has not looked yet. A folded level
+        /// carries the one of what lies beneath it.
+        fn unread_of(
+            &self,
+            v: &dr_shell::book::v3::BookV3,
+            id: &str,
+            cx: &App,
+        ) -> Option<UnreadBadge> {
+            let badges = unread_badges(&self.host.page.library, cx);
+            if self.folded.contains(id) {
+                entry_or_subtree_badge(v, id, &badges)
+            } else {
+                badges.get(id).copied()
+            }
+        }
         /// 「最近删除」 is the pointer's: a press on it is a press on a row,
         /// not on the tree's blank space, so the keyboard stays where it was
         /// (the tree's press would land it on the first row).
@@ -3115,9 +3146,58 @@ pub mod v3 {
         }
     }
 
+    /// The small 「A」 (the Agent) or 「M」 (the Markdown folder) a row of the
+    /// column, a tile or a frame's name carries after its name, as
+    /// [`LevelDisplay::unread_of`] gives it, for `entry`.
+    fn unread_mark(
+        kind: UnreadBadge,
+        id: String,
+        entry: &str,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        let (glyph, tint, label_key) = match kind {
+            UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
+            UnreadBadge::External => (
+                "M",
+                dr_ui::tokens::Rgb::hex(0x3b82f6),
+                keys::v3_shell::EXTERNAL_UNREAD,
+            ),
+        };
+        let label = t(cx, label_key);
+        let selector = format!("g2-unread-{glyph}-{entry}");
+        div()
+            .id(SharedString::from(id))
+            .debug_selector(move || selector)
+            .flex_none()
+            .role(gpui::Role::Label)
+            .aria_label(label.clone())
+            .tooltip(dr_ui::components::tooltip::tooltip(label))
+            .px(px(4.0))
+            .rounded(px(3.0))
+            .bg(tint.alpha(0.16))
+            .text_color(tint.solid())
+            .font_role(Role::Index)
+            .type_px(10.0, 13.0)
+            .child(glyph)
+            .into_any_element()
+    }
+
     impl Render for LevelDisplay {
         fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             self.follow_switch(window, cx);
+            // Which tiles carry an 「A」 or 「M」 changed: their lines again,
+            // with room for it (without reading the book again).
+            if self.display == Display::Compact && self.host.surface.is_sidebar() {
+                let marks: BTreeSet<String> = unread_badges(&self.host.page.library, cx)
+                    .into_keys()
+                    .collect();
+                if marks != self.laid_marks {
+                    self.laid_marks = marks;
+                    self.lay_out(None);
+                }
+            }
             let focus = self.focus.get_or_insert_with(|| cx.focus_handle()).clone();
             let walks = self.walks();
             let mut root = div()
@@ -3361,10 +3441,15 @@ fn units_basis(units: f32, body_px: f32) -> f32 {
 /// Whether a tile's widest cannot hold `name` at the interface's body size.
 /// In the compact index such a name takes a whole line and wraps there,
 /// uncut (2026-12-04, the author, in place of 0.1's cut at the widest);
-/// elsewhere it is cut.
-pub fn too_long(name: &str, body_px: f32) -> bool {
-    TILE_CHROME + name_units(name) * body_px > TILE_WIDEST
+/// elsewhere it is cut. `mark`: the tile carries an 「A」 or 「M」 after
+/// the name (`MARK_ROOM`).
+pub fn too_long(name: &str, body_px: f32, mark: bool) -> bool {
+    TILE_CHROME + name_units(name) * body_px + if mark { MARK_ROOM } else { 0.0 } > TILE_WIDEST
 }
+
+/// The room a compact index's tile gives the 「A」 or 「M」 after its name:
+/// the 6px gap, the mark's 4px insets and its letter at 10px.
+const MARK_ROOM: f32 = 6.0 + 4.0 * 2.0 + 8.0;
 
 /// A tile's widest: a longer name is cut, or in the compact index has a
 /// line of its own ([`too_long`]).

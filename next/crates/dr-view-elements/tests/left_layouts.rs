@@ -12,6 +12,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+use dr_editor::decor::AgentMarks;
 use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as Shell,
     book::Book,
@@ -342,6 +343,210 @@ fn the_unfilled_column_is_the_compact_index_with_frames(cx: &mut TestAppContext)
         "the Tab's own tiles, no frame round them: {rows:?}"
     );
     assert!(cx.debug_bounds(legend(&people)).is_none());
+}
+
+/// The column on 「全部」 with every level open: the first act a frame, its
+/// chapters (short names) tiles inside it.
+fn compact_all<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+    ids: &Ids,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    for (n, id) in ids.ch.iter().enumerate() {
+        call(
+            lib,
+            "entry.update",
+            json!({"book": book, "id": id, "title": format!("第{}章", n + 1)}),
+        );
+    }
+    let (ws, cx) = open(cx, lib, book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    wait_until(cx, "the chapters' tiles", |cx| {
+        ids.ch.iter().all(|id| drawn(cx, id).is_some())
+    });
+    (ws, cx)
+}
+
+/// What the Markdown folder brings into entry `id`'s first prose module
+/// (`Actor::Mirror`): the column marks the entry 「M」 until the author has
+/// looked.
+fn changed_outside(lib: &Workspace, book: &str, id: &str) {
+    let template = Book::load(lib, book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entry(id)
+        .unwrap()
+        .template
+        .clone()
+        .unwrap();
+    let templates = call(lib, "entry_template.list", json!({"book": book}));
+    let module = templates
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|t| t["id"] == template.as_str())
+        .and_then(|t| {
+            t["modules"]
+                .as_array()?
+                .iter()
+                .find(|m| m["kind"] == "prose")
+        })
+        .unwrap_or_else(|| panic!("no prose module on {template}"))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    lib.call(
+        &Actor::Mirror,
+        "module.set_prose",
+        json!({"book": book, "owner": id, "module": module,
+            "paragraphs": [{"text": "外面的编辑器改过这一段。"}]}),
+    )
+    .unwrap();
+}
+
+/// An entry's 「M」, wherever the column draws it.
+fn m_of(id: &str) -> &'static str {
+    leak(format!("g2-unread-M-{id}"))
+}
+
+/// 2026-12-05, the author (r1205 L2, 等作者的事 1: 「都按推荐」, 乙): a tile
+/// carries the column's 「A」 or 「M」 after its name, drawn and meant as on
+/// a row (the Agent or the Markdown folder changed the entry and the author
+/// has not looked yet); its words it does not. The mark takes no room from
+/// the name: a name the widest tile holds only without it takes a line.
+#[gpui::test]
+fn a_tile_carries_the_rows_change_mark_after_its_name(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = compact_all(cx, &lib, &book, &ids);
+    let _ledger = cx.update(|_, cx| AgentMarks::of(&lib, cx));
+    for _ in 0..4 {
+        pump(cx);
+    }
+    assert!(cx.debug_bounds(m_of(&ids.ch[0])).is_none());
+
+    changed_outside(&lib, &book, &ids.ch[0]);
+    wait_until(cx, "the chapter's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.ch[0])).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = drawn(cx, &ids.ch[0]).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.ch[0])).unwrap();
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    assert!(
+        mark.top() < name.bottom() && mark.bottom() > name.top(),
+        "on the name's line: {name:?} {mark:?}"
+    );
+    // The chapter beside it is a tile of its own, after the mark, unmarked.
+    let next = drawn(cx, &ids.ch[1]).unwrap();
+    if next.origin.y == name.origin.y {
+        assert!(next.origin.x > mark.right(), "{mark:?} {next:?}");
+    }
+    assert!(cx.debug_bounds(m_of(&ids.ch[1])).is_none());
+
+    // A name of `n` CJK ems: a tile's widest (172, its 36 of insets, mark
+    // square and gap) holds it alone, not with the mark's 22 beside it.
+    let body = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale.body);
+    let n = (136.0 / body).floor();
+    assert!(n * body > 114.0, "no such name at {body}px");
+    let long: String = "第二章的名字刚好放满一格"
+        .chars()
+        .take(n as usize)
+        .collect();
+    call(
+        &lib,
+        "entry.update",
+        json!({"book": book, "id": ids.ch[1], "title": long}),
+    );
+    wait(&ws, cx, "the new name", |w, _| {
+        w.book
+            .v3()
+            .and_then(|v| v.entry(&ids.ch[1]))
+            .is_some_and(|e| e.title == long)
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let whole = |name: Bounds<Pixels>| f32::from(name.size.width) + 0.5 >= n * body;
+    assert!(
+        whole(drawn(cx, &ids.ch[1]).unwrap()),
+        "uncut before the mark"
+    );
+    changed_outside(&lib, &book, &ids.ch[1]);
+    wait_until(cx, "the second chapter's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.ch[1])).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = drawn(cx, &ids.ch[1]).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.ch[1])).unwrap();
+    assert!(
+        whole(name),
+        "the name is not cut for the mark: {name:?} at {body}px"
+    );
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    let rows = tree_of(&ws, cx)
+        .unwrap()
+        .read_with(cx, |t, _| t.rows.clone());
+    assert!(
+        rows.iter()
+            .any(|r| matches!(r, Row::Tiles { ids: line, .. } if *line == vec![ids.ch[1].clone()])),
+        "a line of its own: {rows:?}"
+    );
+}
+
+/// 2026-12-05, the author (r1205 L2, 等作者的事 1: 乙): a frame's name, set
+/// into its top edge, carries the level's 「A」 or 「M」 after it as the
+/// level's row did; the tiles inside carry their own.
+#[gpui::test]
+fn a_frames_name_carries_the_rows_change_mark_after_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (_ws, cx) = compact_all(cx, &lib, &book, &ids);
+    let _ledger = cx.update(|_, cx| AgentMarks::of(&lib, cx));
+    let legend = leak(format!("v3-legend-name-{}", ids.act1));
+    assert!(cx.debug_bounds(legend).is_some(), "the act is a frame");
+    assert!(cx.debug_bounds(m_of(&ids.act1)).is_none());
+
+    changed_outside(&lib, &book, &ids.act1);
+    wait_until(cx, "the act's 「M」", |cx| {
+        cx.debug_bounds(m_of(&ids.act1)).is_some()
+    });
+    for _ in 0..4 {
+        pump(cx);
+    }
+    let name = cx.debug_bounds(legend).unwrap();
+    let mark = cx.debug_bounds(m_of(&ids.act1)).unwrap();
+    assert!(
+        mark.origin.x >= name.right(),
+        "after the name: {name:?} {mark:?}"
+    );
+    assert!(
+        mark.top() < name.bottom() && mark.bottom() > name.top(),
+        "on the name's line: {name:?} {mark:?}"
+    );
+    // Only the act changed: its chapters' tiles carry nothing.
+    for id in &ids.ch {
+        assert!(cx.debug_bounds(m_of(id)).is_none());
+    }
 }
 
 /// 2026-12-05, the author (r1205, 已定 4): VS Code's indent guides. Down

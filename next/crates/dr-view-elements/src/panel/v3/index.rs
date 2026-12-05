@@ -24,7 +24,7 @@ use std::collections::{BTreeSet, HashMap};
 use dr_shell::book::v3::BookV3;
 
 use super::{FramePart, Guide, Row, RowLook, stop_key};
-use crate::panel::{TILE_GAP, tile_basis, too_long};
+use crate::panel::{MARK_ROOM, TILE_GAP, tile_basis, too_long};
 
 /// One level of the tree's indent.
 pub(super) const STEP: f32 = 14.0;
@@ -90,13 +90,15 @@ impl Open {
 /// The rows of the compact index, its tiles put in lines for the width
 /// the list has (`space`: its width and the body text size, once drawn),
 /// and how each is drawn round what it shows. `header` is the Tab's own
-/// entry (none for 「全部」).
+/// entry (none for 「全部」); `marked`, the entries whose tiles carry an
+/// 「A」 or 「M」 after their names.
 pub(super) fn lay_out(
     v: &BookV3,
     header: Option<&str>,
     raw: Vec<Row>,
     space: Option<(f32, f32)>,
     folded: &BTreeSet<String>,
+    marked: &BTreeSet<String>,
 ) -> (Vec<Row>, Vec<RowLook>) {
     // A row's height (`TypeScale::row_height`, the body size and 18), and
     // a line of tiles' (their 4px above and below, each 28 at least, its
@@ -235,7 +237,7 @@ pub(super) fn lay_out(
                 };
                 let frames: Vec<FramePart> = open.iter().map(Open::part).collect();
                 let room = space.map(|(width, body)| (width - left - right, body));
-                for line in lines(v, ids, room) {
+                for line in lines(v, ids, room, marked) {
                     rows.push(Row::Tiles { ids: line, depth });
                     looks.push(RowLook {
                         left,
@@ -261,11 +263,17 @@ pub(super) fn lay_out(
     (rows, looks)
 }
 
-/// The names in lines (0.1's flow): each tile as wide as its name wants,
-/// as many as fit beside each other in `room` (its width and the body
-/// text size); a name too long for a tile's widest on a line of its own.
-/// Before the list was measured, one to a line.
-pub(super) fn lines(v: &BookV3, ids: Vec<String>, room: Option<(f32, f32)>) -> Vec<Vec<String>> {
+/// The names in lines (0.1's flow): each tile as wide as its name wants
+/// (and the 「A」 or 「M」 after it, for one in `marked`), as many as fit
+/// beside each other in `room` (its width and the body text size); a name
+/// too long for a tile's widest on a line of its own. Before the list was
+/// measured, one to a line.
+pub(super) fn lines(
+    v: &BookV3,
+    ids: Vec<String>,
+    room: Option<(f32, f32)>,
+    marked: &BTreeSet<String>,
+) -> Vec<Vec<String>> {
     let Some((width, body)) = room else {
         return ids.into_iter().map(|id| vec![id]).collect();
     };
@@ -274,7 +282,8 @@ pub(super) fn lines(v: &BookV3, ids: Vec<String>, room: Option<(f32, f32)>) -> V
     let mut line: Vec<String> = Vec::new();
     let mut used = 0.0;
     for id in ids {
-        if too_long(title(&id), body) {
+        let mark = marked.contains(&id);
+        if too_long(title(&id), body, mark) {
             if !line.is_empty() {
                 out.push(std::mem::take(&mut line));
             }
@@ -282,7 +291,7 @@ pub(super) fn lines(v: &BookV3, ids: Vec<String>, room: Option<(f32, f32)>) -> V
             used = 0.0;
             continue;
         }
-        let basis = tile_basis(title(&id), body);
+        let basis = tile_basis(title(&id), body) + if mark { MARK_ROOM } else { 0.0 };
         if !line.is_empty() && used + TILE_GAP + basis > width {
             out.push(std::mem::take(&mut line));
             used = 0.0;
