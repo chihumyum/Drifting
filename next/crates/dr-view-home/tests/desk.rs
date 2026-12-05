@@ -3,14 +3,18 @@
 //! The name and the synopsis with nothing above them (no 「作品主页」 line),
 //! three large numbers, then slips: 继续写 and the Agent's cards on the
 //! left, 全书 and 作品设定 on the right, 项目模板 across both; one column
-//! when two do not fit. No row of 「新建……」 buttons.
+//! when two do not fit. No row of 「新建……」 buttons. The wheel over the
+//! desk beside Home scrolls it (r1205 F2).
 
 use std::time::{Duration, Instant};
 
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace, settings::registry};
 use dr_view_home::{clear_save_project_template, v3::Home};
 use dr_workspace::Workspace as Library;
-use gpui::{Bounds, Entity, Pixels, TestAppContext, VisualTestContext, px, size};
+use gpui::{
+    Bounds, Entity, Modifiers, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
+    TestAppContext, TouchPhase, VisualTestContext, point, px, size,
+};
 use serde_json::json;
 
 fn seed_library() -> (tempfile::TempDir, Library, String) {
@@ -243,5 +247,75 @@ fn a_narrow_window_keeps_the_slips_off_the_sides(cx: &mut TestAppContext) {
     assert_eq!(home.right() - template.right(), px(16.0));
     assert_eq!(left.left(), template.left());
     assert_eq!(left.size.width, template.size.width);
+    lib.close();
+}
+
+fn wheel(vcx: &mut VisualTestContext, at: Point<Pixels>, delta: Point<Pixels>) {
+    vcx.simulate_mouse_move(at, None, Modifiers::none());
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    vcx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(delta),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+}
+
+/// r1205 F2 (the author on r1205 F's questions, 「都按推荐」; 2026-12-05:
+/// 「应该整个编辑器都能触发滚动。」): Home is taller than the window, and the
+/// wheel over the desk beside its column scrolls it as over Home itself, on
+/// either side; a sideways swipe there does what it does over Home (which
+/// scrolls only up and down, so GPUI takes it as a scroll). Before, the
+/// desk beside Home took no wheel.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_home_scrolls_it(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed_library();
+    let (_ws, vcx) = open_workspace(cx, &lib, &book, 1440.0);
+    vcx.simulate_resize(size(px(1440.0), px(600.0)));
+    wait(vcx, "the shorter window", |vcx| {
+        vcx.debug_bounds("project-home-v3")
+            .is_some_and(|h| h.size.height <= px(600.0))
+    });
+    let column = b(vcx, "paper-home");
+    let head = b(vcx, "v3-home-head");
+    let right_desk = point(column.right() + px(80.0), px(300.0));
+    let left_desk = point(column.left() - px(80.0), px(300.0));
+    assert!(
+        column.left() > px(200.0) && right_desk.x < px(1440.0 - 80.0),
+        "desk on both sides of Home's column: {column:?}"
+    );
+
+    wheel(vcx, right_desk, point(px(0.0), px(-120.0)));
+    let down = b(vcx, "v3-home-head");
+    assert_eq!(
+        down.top() - head.top(),
+        px(-120.0),
+        "the wheel over the desk right of Home"
+    );
+    wheel(vcx, left_desk, point(px(0.0), px(120.0)));
+    assert_eq!(
+        b(vcx, "v3-home-head"),
+        head,
+        "and back, over the desk left of it"
+    );
+
+    // Sideways: over Home itself, then over the desk, the same.
+    let numbers = b(vcx, "v3-home-numbers");
+    wheel(vcx, numbers.center(), point(px(-80.0), px(0.0)));
+    let over_home = b(vcx, "v3-home-head").top() - head.top();
+    assert_eq!(
+        over_home,
+        px(-80.0),
+        "a sideways swipe over Home scrolls it"
+    );
+    wheel(vcx, right_desk, point(px(-80.0), px(0.0)));
+    assert_eq!(
+        b(vcx, "v3-home-head").top() - head.top(),
+        over_home * 2.0,
+        "a sideways swipe over the desk as over Home"
+    );
     lib.close();
 }

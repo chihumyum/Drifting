@@ -31,7 +31,9 @@
 //! ([`add_page_view`]): M19's image and PDF materials (the viewer and its
 //! region comments). The shell asks the makers before it opens a page's
 //! editor; the first answer wins, and the page keeps that view while its
-//! tab stays open.
+//! tab stays open. Such a page (and Project Home) scrolls from the desk
+//! beside its column once it hands the shell its scroll handle
+//! ([`scroll_with_desk`]).
 //!
 //! And the rows a module adds to a page's ⋯ menu ([`add_page_menu`]): an
 //! element's 更改类目 and 删除要素, a category's 删除类目 (M11). The shell
@@ -59,12 +61,14 @@
 //! at a time. The shell keeps the panel (its height, its top edge, the
 //! slide, the toggles); a module gives the view for its [`BottomPane`].
 
+use std::collections::HashMap;
 use std::rc::Rc;
 
 use dr_editor::page::PageChrome;
 use dr_editor::{BookEditor, ChapterEditor};
 use gpui::{
-    AnyView, App, Bounds, Entity, FocusHandle, Global, Pixels, SharedString, WeakEntity, Window,
+    AnyView, App, Bounds, Entity, EntityId, FocusHandle, Global, Pixels, ScrollHandle,
+    SharedString, WeakEntity, Window,
 };
 
 use crate::Workspace;
@@ -594,6 +598,39 @@ pub fn set_v3_create(
     make: impl Fn(WeakEntity<Workspace>, &mut Window, &mut App) -> AnyView + 'static,
 ) {
     cx.default_global::<Pages>().v3_create = Some(Rc::new(make));
+}
+
+/// The pages a module draws whole that scroll from the desk beside their
+/// column ([`scroll_with_desk`]): the handle each one's scrolling container
+/// tracks, by the view the shell draws.
+#[derive(Default)]
+struct DeskScrolls(HashMap<EntityId, ScrollHandle>);
+
+impl Global for DeskScrolls {}
+
+/// Lets the wheel over the desk beside a page a module draws whole (Project
+/// Home, a template's editor, the module workbench) scroll it as the wheel
+/// over the page itself does (r1205 F2; the author, 2026-12-05: 「应该整个
+/// 编辑器都能触发滚动。」). `view` is the view the shell draws
+/// ([`ModulePage::view`], [`set_v3_home`]'s); `scroll` is the handle its
+/// container that scrolls up and down only (`overflow_y_scroll`) tracks
+/// (`track_scroll`). The shell moves it as GPUI's own wheel over that
+/// container would and redraws `view`; it forgets it when `view` is
+/// released.
+pub fn scroll_with_desk<T: 'static>(view: &Entity<T>, scroll: ScrollHandle, cx: &mut App) {
+    let id = view.entity_id();
+    cx.default_global::<DeskScrolls>().0.insert(id, scroll);
+    cx.observe_release(view, move |_, cx| {
+        if cx.has_global::<DeskScrolls>() {
+            cx.global_mut::<DeskScrolls>().0.remove(&id);
+        }
+    })
+    .detach();
+}
+
+/// The handle [`scroll_with_desk`] gave for the view `view`, if any.
+pub(crate) fn desk_scroll(view: EntityId, cx: &App) -> Option<ScrollHandle> {
+    cx.try_global::<DeskScrolls>()?.0.get(&view).cloned()
 }
 
 /// Registers what a page draws around its text: asked once for each page

@@ -34,8 +34,8 @@ use dr_view_stats::{
 use dr_workspace::{Actor, Workspace as Library, WsError, dto::FieldInfo};
 use gpui::{
     AnyElement, AppContext as _, Context, ElementId, Entity, Focusable, IntoElement, ParentElement,
-    Render, SharedString, Styled, Subscription, Task, WeakEntity, Window, canvas, div, prelude::*,
-    px,
+    Render, ScrollHandle, SharedString, Styled, Subscription, Task, WeakEntity, Window, canvas,
+    div, prelude::*, px,
 };
 
 use crate::desk;
@@ -109,6 +109,9 @@ pub struct Home {
     /// Home's width as last drawn (0 before its first frame), for how the
     /// slips lie ([`desk::room`]).
     width: Rc<Cell<f32>>,
+    /// Home's scroll, which the wheel over the desk beside it moves too
+    /// (r1205 F2, `dr_shell::pages::scroll_with_desk`).
+    pub(crate) scroll: ScrollHandle,
     _events: Option<dr_workspace::Subscription>,
     _live: Vec<Subscription>,
 }
@@ -220,6 +223,7 @@ impl Home {
             inline,
             agent_cards: Default::default(),
             width: Rc::new(Cell::new(0.0)),
+            scroll: ScrollHandle::new(),
             _events: None,
             _live: live,
         };
@@ -1114,6 +1118,7 @@ impl Render for Home {
             .debug_selector(|| "project-home-v3".into())
             .relative()
             .size_full()
+            .track_scroll(&self.scroll)
             .overflow_y_scroll()
             .child(probe)
             .child(glass::surface(Ground::flat(p.desk), column))

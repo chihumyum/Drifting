@@ -8,7 +8,9 @@
 //! half's selected Tab closes nothing; the wheel over the pill row leaves
 //! the page where it is; a side fill leaves the bottom panel where and as it
 //! was, under it; the wheel over the desk beside the paper's column scrolls
-//! the page (2026-12-05).
+//! the page (2026-12-05), a template's page too, and a sideways swipe or a
+//! mouse wheel there does what it does over the paper, while the pills, the
+//! columns, the bottom panel and a fill keep a sideways swipe (r1205 F2).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -692,11 +694,20 @@ fn the_wheel_over_the_pill_row_leaves_the_page_where_it_is(cx: &mut TestAppConte
 
 /// A vertical wheel of `dy` px at `at`, the pointer brought there first.
 fn wheel_at(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, dy: f32) {
+    wheel_with(cx, at, ScrollDelta::Pixels(point(px(0.0), px(dy))));
+}
+
+/// A swipe sideways only (the trackpad's left and right, ⇧ with a wheel).
+fn swipe_at(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, dx: f32) {
+    wheel_with(cx, at, ScrollDelta::Pixels(point(px(dx), px(0.0))));
+}
+
+fn wheel_with(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, delta: ScrollDelta) {
     cx.simulate_mouse_move(at, None, Modifiers::none());
     draw(cx);
     cx.simulate_event(ScrollEvent {
         position: at,
-        delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
+        delta,
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
         source: ScrollSource::Pointer,
@@ -888,7 +899,27 @@ fn the_wheel_over_the_desk_a_fill_shows_scrolls_the_page(cx: &mut TestAppContext
 #[gpui::test]
 fn the_wheel_over_the_desk_beside_the_whole_book_scrolls_it(cx: &mut TestAppContext) {
     let (_dir, lib, view, cx) = setup(cx);
-    let _ = long_chapter(&lib, &view, cx);
+    let book = open_whole_book(&lib, &view, cx);
+    let editor = |cx: &mut VisualTestContext| book_scroll(&view, cx, &book);
+    let sheet = column(cx, &book);
+    let before = editor(cx).expect("the book's editor");
+    let desk = point(sheet.right() + px(80.0), px(400.0));
+    assert!(
+        desk.x < px(1440.0 - 80.0),
+        "desk right of the sheet: {sheet:?}"
+    );
+    wheel_at(cx, desk, -240.0);
+    let after = editor(cx).unwrap();
+    assert!(
+        after > before + 200.0,
+        "the wheel over the desk beside the whole book: {before} → {after}"
+    );
+}
+
+/// The whole book of 《慢钟》 (its manuscript's), a chapter of it long, open
+/// and drawn a few frames.
+fn open_whole_book(lib: &Library, view: &Entity<Workspace>, cx: &mut VisualTestContext) -> Target {
+    let _ = long_chapter(lib, view, cx);
     let manuscript = view.read_with(cx, |ws, _| {
         let v3 = ws.book.v3().unwrap();
         let chapter = v3
@@ -903,30 +934,206 @@ fn the_wheel_over_the_desk_beside_the_whole_book_scrolls_it(cx: &mut TestAppCont
     });
     let book = Target::Book(manuscript.parse().unwrap());
     view.update(cx, |ws, cx| ws.open(book.clone(), Open::KEEP, cx));
-    let editor = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |ws, cx| {
-            ws.book_editor_of(&book)
-                .map(|e| e.read(cx).editor().read(cx).scroll_y().0)
-        })
-    };
-    wait_for(&view, cx, "the whole book", |ws| {
+    wait_for(view, cx, "the whole book", |ws| {
         ws.book_editor_of(&book).is_some()
     });
     for _ in 0..8 {
         draw(cx);
     }
+    book
+}
+
+/// How far down the whole book's editor is (its own measure).
+fn book_scroll(view: &Entity<Workspace>, cx: &mut VisualTestContext, book: &Target) -> Option<f64> {
+    view.read_with(cx, |ws, cx| {
+        ws.book_editor_of(book)
+            .map(|e| e.read(cx).editor().read(cx).scroll_y().0)
+    })
+}
+
+/// r1205 F2 (the author on r1205 F's two questions, 「都按推荐」): a
+/// sideways swipe over the desk beside an entry's page does what it does
+/// over the paper. The page scrolls only up and down, so GPUI takes a
+/// sideways swipe over it as a scroll down or up; the desk now does the
+/// same. Before, the desk took the vertical part alone and a sideways swipe
+/// there did nothing.
+#[gpui::test]
+fn a_sideways_swipe_over_the_desk_scrolls_an_entry_page_as_over_its_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    let paper = column(cx, &target);
+    let text = bounds(cx, body);
+    // On the sheet, beside the text.
+    let on_sheet = point(text.left() - px(20.0), px(400.0));
+    assert!(
+        on_sheet.x > paper.left() + px(32.0),
+        "{on_sheet:?} on the sheet in {paper:?}"
+    );
+    swipe_at(cx, on_sheet, -240.0);
+    let swiped = bounds(cx, body);
+    let over_paper = swiped.top() - text.top();
+    assert!(
+        over_paper < px(-200.0),
+        "a sideways swipe over the paper scrolls it: {over_paper:?}"
+    );
+    swipe_at(cx, point(paper.right() + px(80.0), px(400.0)), -240.0);
+    let over_desk = bounds(cx, body).top() - swiped.top();
+    assert_eq!(
+        over_desk, over_paper,
+        "a sideways swipe over the desk as over the paper"
+    );
+    // And back the other way, from the desk left of the column.
+    swipe_at(cx, point(paper.left() - px(16.0), px(400.0)), 240.0);
+    assert_eq!(
+        bounds(cx, body).top(),
+        swiped.top(),
+        "a sideways swipe back over the desk left of the column"
+    );
+}
+
+/// r1205 F2: over the desk beside the whole book a mouse wheel's notches go
+/// as far as over the book itself (its list takes a notch as 20 px), and a
+/// sideways swipe does nothing there, as it does nothing over the book.
+/// Before, the desk took a notch as the window's line height, farther.
+#[gpui::test]
+fn the_desk_beside_the_whole_book_takes_the_wheel_as_the_book_does(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let book = open_whole_book(&lib, &view, cx);
     let sheet = column(cx, &book);
-    let before = editor(cx).expect("the book's editor");
+    let over_book = point(sheet.center().x, px(400.0));
+    let desk = point(sheet.right() + px(80.0), px(400.0));
+    let notches = ScrollDelta::Lines(point(0.0, -3.0));
+    let start = book_scroll(&view, cx, &book).expect("the book's editor");
+    wheel_with(cx, over_book, notches);
+    let mid = book_scroll(&view, cx, &book).unwrap();
+    assert!(
+        mid > start + 30.0,
+        "three notches over the book: {start} → {mid}"
+    );
+    wheel_with(cx, desk, notches);
+    let end = book_scroll(&view, cx, &book).unwrap();
+    assert!(
+        ((end - mid) - (mid - start)).abs() < 0.5,
+        "three notches over the desk as over the book: {} and {}",
+        mid - start,
+        end - mid
+    );
+    swipe_at(cx, over_book, -240.0);
+    assert_eq!(
+        book_scroll(&view, cx, &book),
+        Some(end),
+        "a sideways swipe over the book"
+    );
+    swipe_at(cx, desk, -240.0);
+    assert_eq!(
+        book_scroll(&view, cx, &book),
+        Some(end),
+        "a sideways swipe over the desk beside it"
+    );
+}
+
+/// r1205 F2: a page a module draws whole scrolls from the desk beside it
+/// too. A template's page (K5's full editor): the wheel over the desk right
+/// of its sheet scrolls what is under its head. Before, only an entry's
+/// page and the editors did.
+#[gpui::test]
+fn the_wheel_over_the_desk_beside_a_template_scrolls_it(cx: &mut TestAppContext) {
+    let (_dir, _lib, view, cx) = setup_with(cx, dr_view_templates::init);
+    cx.simulate_resize(size(px(1440.0), px(560.0)));
+    let (target, module) = view.read_with(cx, |ws, _| {
+        let template = ws
+            .book
+            .v3()
+            .unwrap()
+            .template("tpl-chapter")
+            .expect("the chapter's template");
+        (
+            Target::from_key(&format!("template:{}", template.id)).unwrap(),
+            template.modules[0].id.to_string(),
+        )
+    });
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    let row = leak(format!("k5-input-ModuleName({module:?})"));
+    let before = wait_drawn(cx, row);
+    let head = bounds(cx, "k5-head");
+    let sheet = column(cx, &target);
     let desk = point(sheet.right() + px(80.0), px(400.0));
     assert!(
-        desk.x < px(1440.0 - 80.0),
+        desk.x < px(1440.0 - 40.0),
         "desk right of the sheet: {sheet:?}"
     );
-    wheel_at(cx, desk, -240.0);
-    let after = editor(cx).unwrap();
+    wheel_at(cx, desk, -120.0);
+    let moved = bounds(cx, row).top() - before.top();
     assert!(
-        after > before + 200.0,
-        "the wheel over the desk beside the whole book: {before} → {after}"
+        moved < px(-100.0),
+        "the wheel over the desk beside a template: {moved:?}"
+    );
+    assert_eq!(bounds(cx, "k5-head"), head, "its head stays");
+    wheel_at(cx, point(sheet.left() - px(16.0), px(400.0)), 120.0);
+    assert_eq!(
+        bounds(cx, row).top(),
+        before.top(),
+        "and back, from the desk left of it"
+    );
+}
+
+/// r1205 F2: the desk takes a sideways swipe now, so what lies beside it or
+/// over it and keeps its own wheel must keep a sideways one too. Over the
+/// pill row, the left and right columns, the bottom panel and a side fill
+/// the page stays where it is; over the paper the same swipe scrolls it. A
+/// guard: it held before the change too (the desk took the vertical part
+/// alone then), and it fails if any of them lets a sideways swipe through
+/// to the desk.
+#[gpui::test]
+fn a_sideways_swipe_over_what_keeps_its_wheel_leaves_the_page_where_it_is(cx: &mut TestAppContext) {
+    let presses = Rc::new(Cell::new(0usize));
+    let (_dir, lib, view, cx) = setup_with(cx, move |cx| {
+        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, move |_, _, cx| {
+            let counted = presses.clone();
+            Some(BottomPanel::new(cx.new(move |_| BottomProbe(counted))))
+        });
+    });
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 300.0;
+        ws.right.width = 300.0;
+    });
+    let body = open_long_chapter(&lib, &view, cx);
+    let panel = wait_drawn(cx, "bottom-probe");
+    let before = bounds(cx, body);
+    for (what, at) in [
+        ("the pill row", bounds(cx, DOCK_ROW).center()),
+        ("the left column", bounds(cx, "column-left").center()),
+        ("the right column", bounds(cx, "column-right").center()),
+        ("the bottom panel", panel.center()),
+    ] {
+        swipe_at(cx, at, -240.0);
+        assert_eq!(bounds(cx, body), before, "a sideways swipe over {what}");
+    }
+    view.update_in(cx, |ws, window, cx| {
+        assert!(ws.enter_fill(FillPlace::Left, window, cx));
+    });
+    draw(cx);
+    let fill = bounds(cx, "column-left");
+    swipe_at(cx, point(fill.center().x, px(400.0)), -240.0);
+    assert_eq!(
+        bounds(cx, body),
+        before,
+        "a sideways swipe over a side fill"
+    );
+    view.update_in(cx, |ws, window, cx| {
+        assert!(ws.exit_fill(window, cx));
+    });
+    draw(cx);
+
+    swipe_at(cx, point(before.center().x, px(400.0)), -240.0);
+    assert!(
+        bounds(cx, body).top() < before.top() - px(200.0),
+        "the same swipe over the paper scrolls it"
     );
 }
 

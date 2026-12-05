@@ -365,6 +365,12 @@ impl TemplateEditor {
         }
     }
 
+    /// The scroll of what lies under the head, which the wheel over the
+    /// desk beside the full editor's page moves too (r1205 F2).
+    pub(crate) fn body_scroll(&self) -> gpui::ScrollHandle {
+        self.scroll.clone()
+    }
+
     /// The structure's panel is taken away: what the author changed is
     /// stored, as an in-place field stores what it holds when it is left;
     /// a name left empty goes back to the stored one. Untouched, nothing
