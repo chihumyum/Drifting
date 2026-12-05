@@ -103,6 +103,14 @@
     {
       "app": "ui.press",
       "params": {
+        "label": "Templates",
+        "role": "Button"
+      },
+      "note": "Since 2026-11-26 (71e72dff0) the left column shows its Tabs and keeps the template collection, with 「New template」, behind 「Templates」 at its foot (r1205 L2)."
+    },
+    {
+      "app": "ui.press",
+      "params": {
         "label": "New template"
       }
     },
@@ -111,6 +119,17 @@
       "params": {
         "label": "Template name"
       }
+    },
+    {
+      "call": "entry_template.list",
+      "input": {
+        "book": "${books.0.id}"
+      },
+      "save": "created",
+      "expect": {
+        "/[name=Untitled]/name": "Untitled"
+      },
+      "note": "From the foot of a column that does not fill, 「New template」 stores an 「Untitled」 template at once and opens its full editor on it (51cc17586, kernel-v5 item 52). What the editor holds unsaved is compared with this list, not with the one before it (r1205 L2)."
     },
     {
       "app": "input.key",
@@ -219,8 +238,9 @@
         "book": "${books.0.id}"
       },
       "expect": {
-        "": "${original}"
-      }
+        "": "${created}"
+      },
+      "note": "The name, instructions and module instructions typed above are still only in the editor."
     },
     {
       "app": "ui.press",
@@ -277,18 +297,13 @@
       }
     },
     {
-      "app": "ui.press",
-      "params": {
-        "label": "What the Agent sees"
-      }
-    },
-    {
       "app": "input.scroll",
       "params": {
         "x": "${body.nodes.0.bounds.x}",
         "y": 480,
         "dy": 10000
-      }
+      },
+      "note": "No second press on 「What the Agent sees」: the template was stored when it was made (51cc17586), so Save keeps the page and its editor, and the preview opened above is still open; a press would close it (r1205 L2)."
     },
     {
       "app": "ui.find",

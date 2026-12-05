@@ -846,8 +846,10 @@
       "app": "ui.hover",
       "params": {
         "label": "${entries.[template=tpl-storyline].title}",
+        "within": { "role": "Group", "label": "Entries" },
         "role": "Group"
-      }
+      },
+      "note": "The storyline's row in the left column's index: the bottom panel's lane carries the same name, and an unscoped hover went to the lane (no card, no 「New」)."
     },
     {
       "app": "ui.find",

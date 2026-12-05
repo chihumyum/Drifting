@@ -171,6 +171,14 @@
       }
     },
     {
+      "app": "ui.press",
+      "params": {
+        "label": "Templates",
+        "role": "Button"
+      },
+      "note": "Since 2026-11-26 (71e72dff0) the left column shows its Tabs and keeps the template collection, with 「New template」, behind 「Templates」 at its foot (r1205 L2)."
+    },
+    {
       "app": "ui.find",
       "params": {
         "label": "New template",
@@ -181,6 +189,21 @@
     {
       "app": "ui.screenshot",
       "png": "01-sidebar.png"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Back",
+        "role": "Button"
+      },
+      "note": "Behind 「Templates」 the column lists every template (r1205 L2): go back to the Tabs, whose foot is only the entrance, before the check below."
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "Templates",
+        "role": "Button"
+      }
     },
     {
       "app": "ui.find",
@@ -209,10 +232,59 @@
       "note": "T9：左下模板集合只有总数和入口。模板卡在铺满后的模板结构。"
     },
     {
+      "app": "ui.find",
+      "params": {
+        "label": "Structure",
+        "role": "Button"
+      },
+      "save": "structure",
+      "note": "The template structure opens from Home's 「Structure」 thumbnail now; the column's foot has no 「Template structure」 button (r1205 L2). Scroll Home until the thumbnail is at the top of the window, then back a little, so it is inside the window whatever Home holds above it."
+    },
+    {
+      "app": "input.scroll",
+      "params": {
+        "x": 840,
+        "y": 500,
+        "dy": "${structure.nodes.0.bounds.y}"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 300
+      }
+    },
+    {
+      "app": "input.scroll",
+      "params": {
+        "x": 840,
+        "y": 500,
+        "dy": -300
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 300
+      }
+    },
+    {
       "app": "ui.press",
       "params": {
-        "label": "Template structure",
+        "label": "Structure",
         "role": "Button"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/fill": "left",
+          "/v3Sidebar/templateStructure": true
+        },
+        "timeout_ms": 12000
       }
     },
     {
