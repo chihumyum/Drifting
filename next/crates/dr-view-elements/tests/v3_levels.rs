@@ -280,19 +280,10 @@ fn grid_and_islands_share_entry_targets_and_preserve_canvas_layout() {
     call(
         &ws,
         "layout.put",
-        json!({"book":book,"scope":idea_scope,"mode":"board","positions":{&idea.id:[123.0,456.0]}}),
-    );
-    call(
-        &ws,
-        "layout.put",
         json!({"book":book,"scope":idea_scope,"mode":"grid","positions":{&idea.id:[2.0,3.0]}}),
     );
     let again = Book::load(&ws, &book).unwrap();
     let again_v3 = again.v3().unwrap();
-    assert_eq!(
-        again_v3.layout_position(&idea_scope, "board", &idea.id),
-        Some((123.0, 456.0))
-    );
     assert_eq!(
         again_v3.layout_position(&idea_scope, "grid", &idea.id),
         Some((2.0, 3.0))
@@ -430,11 +421,6 @@ fn setting_override_clear_restore_and_provenance_preserve_other_data() {
     call(
         &ws,
         "layout.put",
-        json!({"book":book,"scope":parent,"mode":"board","positions":{id:[-12.0,34.0]}}),
-    );
-    call(
-        &ws,
-        "layout.put",
         json!({"book":book,"scope":parent,"mode":"grid","positions":{id:[2.0,3.0]}}),
     );
     let overridden = Book::load(&ws, &book).unwrap();
@@ -452,7 +438,6 @@ fn setting_override_clear_restore_and_provenance_preserve_other_data() {
     assert!(
         matches!(&v.levels[id].sources["default_template"],SettingSource::Template{entry,..} if entry==&parent)
     );
-    assert_eq!(v.layout_position(&parent, "board", id), Some((-12.0, 34.0)));
     assert_eq!(v.layout_position(&parent, "grid", id), Some((2.0, 3.0)));
     assert_eq!(v.entry(id).unwrap().title, "Synthetic inherited settings");
     ws.shutdown().unwrap();
@@ -499,7 +484,7 @@ fn stale_or_invalid_setting_edits_do_not_replace_newer_settings() {
 
 #[test]
 fn board_blocks_list_residents_and_attached_apart_and_a_tab_shows_both() {
-    use dr_view_elements::panel::v3::board_ids;
+    use dr_view_elements::panel::v3::{board_ids, board_sections};
     let (_dir, ws, book) = seed();
     let initial = Book::load(&ws, &book).unwrap();
     let v = initial.v3().unwrap();
@@ -530,24 +515,34 @@ fn board_blocks_list_residents_and_attached_apart_and_a_tab_shows_both() {
     );
     let snapshot = Book::load(&ws, &book).unwrap();
     let v = snapshot.v3().unwrap();
-    // The entry page's two blocks: what lives here, what is attached here.
-    assert_eq!(
-        board_ids(&snapshot, &root, DisplaySurface::Page),
-        v.levels[&root].children
+    // The entry page's two blocks: what lives here (each level under it a
+    // section of its own, 2026-12-05), what is attached here.
+    let page = board_sections(&snapshot, &root, DisplaySurface::Page);
+    let shown: BTreeSet<String> = page
+        .iter()
+        .flat_map(|s| s.cards.iter().map(|c| c.id.clone()))
+        .chain(page.iter().map(|s| s.level.clone()))
+        .collect();
+    assert!(v.levels[&root].children.iter().all(|c| shown.contains(c)));
+    assert!(!shown.contains(&member));
+    assert!(
+        page.iter()
+            .all(|s| s.cards.iter().all(|c| c.hung.is_none()))
     );
     assert_eq!(
         board_ids(&snapshot, &root, DisplaySurface::Members),
         vec![member.clone()]
     );
-    // A Tab's one canvas: both.
+    // A Tab's one board: both.
     let navigation = board_ids(&snapshot, &root, DisplaySurface::Sidebar);
     assert!(navigation.contains(&member));
-    assert!(
-        v.levels[&root]
-            .children
-            .iter()
-            .all(|c| navigation.contains(c))
-    );
+    let tab = board_sections(&snapshot, &root, DisplaySurface::Sidebar);
+    let tab_shown: BTreeSet<String> = tab
+        .iter()
+        .flat_map(|s| s.cards.iter().map(|c| c.id.clone()))
+        .chain(tab.iter().map(|s| s.level.clone()))
+        .collect();
+    assert!(shown.is_subset(&tab_shown));
     assert_eq!(v.entry(&member).unwrap().parent, old_parent);
     ws.shutdown().unwrap();
 }

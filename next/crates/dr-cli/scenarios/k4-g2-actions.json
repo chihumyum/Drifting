@@ -1,5 +1,5 @@
 {
-  "about": "K4 G2 最终批：lite 真窗口，树上移动／排序／非法循环／拖进接收层级／拖到只收别处条目的条目上不接（T9），公共悬停卡新建／换模板／归属与主归属；新条目固定打开、标题选中后替换；铺满左栏里的看板坐标写入；旧版隔离。；v3 切换后保留全部 canonical 验收步骤，旧产品回切尾段已退役。",
+  "about": "K4 G2 最终批：lite 真窗口，树上移动／排序／非法循环／拖进接收层级／拖到只收别处条目的条目上不接（T9），公共悬停卡新建／换模板／归属与主归属；新条目固定打开、标题选中后替换；铺满左栏里的看板拖卡片搬进另一段（2026-12-05 起改树里的先后，不记坐标）；旧版隔离。；v3 切换后保留全部 canonical 验收步骤，旧产品回切尾段已退役。",
   "steps": [
     {
       "seed": "lite"
@@ -131,20 +131,6 @@
       "input": {
         "book": "${books.0.id}",
         "scope": "${roots.1.id}",
-        "mode": "board",
-        "positions": {
-          "019a3f62-5400-73cf-9bf7-887287abd661": [
-            16.0,
-            140.0
-          ]
-        }
-      }
-    },
-    {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "${roots.1.id}",
         "mode": "grid",
         "positions": {
           "019a3f62-5400-73cf-9bf7-887287abd661": [
@@ -187,20 +173,6 @@
       "input": {
         "book": "${books.0.id}",
         "scope": "${roots.1.id}",
-        "mode": "board",
-        "positions": {
-          "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
-            56.0,
-            220.0
-          ]
-        }
-      }
-    },
-    {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "${roots.1.id}",
         "mode": "grid",
         "positions": {
           "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
@@ -223,6 +195,23 @@
           ]
         }
       }
+    },
+    {
+      "call": "entry.list",
+      "input": {
+        "book": "${books.0.id}",
+        "parent": "${boardA.id}"
+      },
+      "save": "ideasA",
+      "note": "The board's cards: what lives under each 构想 group (its group is the head of its section on the board, 2026-12-05)."
+    },
+    {
+      "call": "entry.list",
+      "input": {
+        "book": "${books.0.id}",
+        "parent": "${boardB.id}"
+      },
+      "save": "ideasB"
     },
     {
       "launch": {
@@ -1275,16 +1264,17 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "${boardA.title}",
+        "label": "${ideasA.0.title}",
         "role": "Button",
         "count": 1
       },
-      "save": "boardFrom"
+      "save": "boardFrom",
+      "note": "2026-12-05 作者定（左栏原型第 7 问甲）：看板上拖卡片改的是树里那一份先后，不再记卡片放在哪。构想组1、构想组2 在铺满的看板上各是一段的段头，这里把构想组1 段里的第一张卡拖到构想组2 段里的第一张卡上：它搬进构想组2。"
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "${boardB.title}",
+        "label": "${ideasB.0.title}",
         "role": "Button",
         "count": 1
       },
@@ -1306,18 +1296,15 @@
       }
     },
     {
-      "call": "layout.get",
+      "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "scope": "${roots.1.id}",
-        "mode": "board"
+        "id": "${ideasA.0.id}"
       },
       "expect": {
-        "/${boardA.id}": [
-          56.0,
-          220.0
-        ]
-      }
+        "/parent": "${boardB.id}"
+      },
+      "note": "The card let go in 构想组2's section moved house into 构想组2 (entry.move, undone as the tree's moves are); the grid and relation-graph places below are untouched, and no board place is written."
     },
     {
       "call": "layout.get",
@@ -1360,9 +1347,9 @@
     {
       "app": "state.get",
       "expect": {
-        "/v3/layouts/${roots.1.id}/board/${boardA.id}": [
-          56.0,
-          220.0
+        "/v3/layouts/${roots.1.id}/grid/${boardA.id}": [
+          2.0,
+          3.0
         ]
       }
     },
@@ -1371,7 +1358,7 @@
       "input": {
         "book": "${books.0.id}",
         "scope": "${roots.1.id}",
-        "mode": "board",
+        "mode": "grid",
         "positions": {
           "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
             96.0,
@@ -1393,7 +1380,7 @@
     {
       "app": "state.get",
       "expect": {
-        "/v3/layouts/${roots.1.id}/board/${boardB.id}": [
+        "/v3/layouts/${roots.1.id}/grid/${boardB.id}": [
           96.0,
           300.0
         ]
