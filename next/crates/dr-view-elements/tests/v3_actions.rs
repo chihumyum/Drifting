@@ -4,8 +4,8 @@ use dr_model::id::BookId;
 use dr_shell::book::Book;
 use dr_store::OpenDoc;
 use dr_view_elements::data::v3::{
-    Drop, creation, drop_target, membership_hosts, prepare, prepare_board, prepare_drop,
-    prepare_drop_with, prepare_edit, switch_templates,
+    Drop, creation, drop_target, membership_hosts, prepare, prepare_drop, prepare_drop_with,
+    prepare_edit, switch_templates,
 };
 use dr_workspace::{Actor, Workspace, WsError};
 use serde_json::{Value, json};
@@ -628,72 +628,6 @@ fn sibling_drop_counts_raw_trash_slots_and_not_the_filtered_rows() {
     ws.shutdown().unwrap();
 }
 #[test]
-fn board_position_writes_keep_other_layouts_and_do_not_conflict_with_book_edits() {
-    let (_dir, ws, book) = seed();
-    let snapshot = Book::load(&ws, &book).unwrap();
-    let idea = root(&snapshot, "tpl-idea");
-    let parent = snapshot.v3().unwrap().entry(&idea).unwrap().parent.clone();
-    let scope = parent.as_deref().unwrap_or("root").to_owned();
-    call(
-        &ws,
-        "layout.put",
-        json!({"book":book,"scope":scope,"mode":"board","positions":{&idea:[-12.0,34.0]}}),
-    );
-    call(
-        &ws,
-        "layout.put",
-        json!({"book":book,"scope":scope,"mode":"grid","positions":{&idea:[2.0,3.0]}}),
-    );
-    call(
-        &ws,
-        "layout.put",
-        json!({"book":book,"scope":"root","mode":"relation_graph","positions":{&idea:[7.0,8.0]}}),
-    );
-    let snapshot = Book::load(&ws, &book).unwrap();
-    prepare_board(&snapshot, &scope, &idea, (40.0, 80.0))
-        .unwrap()
-        .commit(&ws)
-        .unwrap();
-    let changed = Book::load(&ws, &book).unwrap();
-    let v = changed.v3().unwrap();
-    let entry = v.entry(&idea).unwrap();
-    assert_eq!(
-        v.layout_position(&scope, "board", &idea),
-        Some((40.0, 80.0))
-    );
-    assert_eq!(v.layout_position(&scope, "grid", &idea), Some((2.0, 3.0)));
-    assert_eq!(
-        v.layout_position("root", "relation_graph", &idea),
-        Some((7.0, 8.0))
-    );
-    assert_eq!(entry.parent, parent);
-    // `LAYOUT-DOC-QUIET`: `layout.put` writes only `layout:<book>` without
-    // touching `book:<id>` or checking book record preconditions, so an older
-    // board drag and a concurrent `entry.update` rename both succeed cleanly.
-    let quiet_drag = prepare_board(&changed, &scope, &idea, (50.0, 90.0)).unwrap();
-    call(
-        &ws,
-        "entry.update",
-        json!({"book":book,"id":idea,"title":"Synthetic concurrent board rename"}),
-    );
-    quiet_drag.commit(&ws).unwrap();
-    let final_book = Book::load(&ws, &book).unwrap();
-    let fv = final_book.v3().unwrap();
-    let entry = fv.entry(&idea).unwrap();
-    assert_eq!(entry.title, "Synthetic concurrent board rename");
-    assert_eq!(
-        fv.layout_position(&scope, "board", &idea),
-        Some((50.0, 90.0))
-    );
-    assert_eq!(fv.layout_position(&scope, "grid", &idea), Some((2.0, 3.0)));
-    assert_eq!(
-        fv.layout_position("root", "relation_graph", &idea),
-        Some((7.0, 8.0))
-    );
-    ws.shutdown().unwrap();
-}
-
-#[test]
 fn template_and_layout_edits_preserve_memberships_hidden_by_a_trashed_host() {
     let (_dir, ws, book) = seed();
     let initial = Book::load(&ws, &book).unwrap();
@@ -753,11 +687,13 @@ fn template_and_layout_edits_preserve_memberships_hidden_by_a_trashed_host() {
         .unwrap()
         .commit(&ws)
         .unwrap();
-    let switched = Book::load(&ws, &book).unwrap();
-    prepare_board(&switched, &residence, &character, (24.0, 48.0))
-        .unwrap()
-        .commit(&ws)
-        .unwrap();
+    // A layout edit (the board kept places here until 2026-12-05; the
+    // relation graph still does).
+    call(
+        &ws,
+        "layout.put",
+        json!({"book":book,"scope":"root","mode":"relation_graph","positions":{&character:[24.0,48.0]}}),
+    );
     call(&ws, "entry.restore", json!({"book":book,"id":host}));
     let restored = Book::load(&ws, &book).unwrap();
     let v = restored.v3().unwrap();
@@ -776,7 +712,7 @@ fn template_and_layout_edits_preserve_memberships_hidden_by_a_trashed_host() {
     assert_eq!(entry.parent.as_deref(), Some(residence.as_str()));
     assert_eq!(entry.template.as_deref(), Some("tpl-idea"));
     assert_eq!(
-        v.layout_position(&residence, "board", &character),
+        v.layout_position("root", "relation_graph", &character),
         Some((24.0, 48.0))
     );
     ws.shutdown().unwrap();

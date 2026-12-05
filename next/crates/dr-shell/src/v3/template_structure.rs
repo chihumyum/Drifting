@@ -1496,7 +1496,7 @@ pub fn level_rows(v: &BookV3) -> Vec<(String, usize)> {
 
 /// The 「下面」 cell: who lives here by template (「分组 2 · 章 1」), then who
 /// hangs here (「挂着 章 11」).
-fn below_summary(v: &BookV3, id: &str, cx: &App) -> Option<SharedString> {
+pub fn below_summary(v: &BookV3, id: &str, cx: &App) -> Option<SharedString> {
     let level = v.levels.get(id)?;
     let group = |ids: &[String]| {
         let mut counts: Vec<(String, usize)> = Vec::new();

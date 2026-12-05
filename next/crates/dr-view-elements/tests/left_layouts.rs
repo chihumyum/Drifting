@@ -19,7 +19,13 @@ use dr_shell::{
     v3::{DisplaySurface, ROOT_LEVEL, card::EntryAction, tab_fill::FillLayout},
     workspace::FillPlace,
 };
-use dr_view_elements::panel::v3::{Display, LevelDisplay, Row, board_cards, board_scope};
+use dr_view_elements::{
+    data::v3::{Drop, DropSlot},
+    panel::v3::{
+        BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, Display, LevelDisplay, Row,
+        SECTION_INDENT, board_columns, board_drop, board_ids, board_sections, masonry,
+    },
+};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     App, Bounds, Entity, Modifiers, MouseButton, Pixels, TestAppContext, VisualTestContext, Window,
@@ -540,14 +546,46 @@ fn a_long_name_in_the_compact_index_takes_a_line_and_wraps(cx: &mut TestAppConte
     );
 }
 
-/// The filled column's board on 「全部」 shows every entry, those under a
-/// level in that level's column below its card; it showed only the
-/// outermost levels.
-#[gpui::test]
-fn a_filled_board_shows_the_entries_under_each_level(cx: &mut TestAppContext) {
-    let (_dir, lib, book) = seed();
-    let ids = ids(&lib, &book);
-    let (ws, cx) = open(cx, &lib, &book);
+/// An entry of the tiny seed, by the start of its title.
+fn titled(lib: &Workspace, book: &str, title: &str) -> String {
+    Book::load(lib, book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entries
+        .iter()
+        .find(|e| e.title.starts_with(title))
+        .unwrap_or_else(|| panic!("no entry {title}"))
+        .id
+        .clone()
+}
+
+fn leak(name: String) -> &'static str {
+    Box::leak(name.into_boxed_str())
+}
+
+/// A board card's slip, a section, a section's head, as drawn.
+fn card(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(leak(format!("v3-board-card-{id}")))
+}
+fn section(cx: &mut VisualTestContext, level: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(leak(format!("v3-board-section-{level}")))
+}
+fn head(cx: &mut VisualTestContext, level: &str) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(leak(format!("v3-board-head-{level}")))
+}
+
+/// 「全部」 filled, as its board, its cards laid out at the width they
+/// are drawn at.
+fn filled_board<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+    some: &str,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    let (ws, cx) = open(cx, lib, book);
+    // Tall enough for every section of the tiny seed's 「全部」.
+    cx.simulate_resize(size(px(1280.0), px(1100.0)));
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
     ws.update_in(cx, |w, window, cx| {
@@ -561,91 +599,221 @@ fn a_filled_board_shows_the_entries_under_each_level(cx: &mut TestAppContext) {
         json!(FillLayout::Board),
         "「全部」 fills as its board"
     );
-    wait_until(cx, "the chapters' cards", |cx| {
-        ids.ch.iter().all(|id| drawn(cx, id).is_some())
+    let some = some.to_owned();
+    let level = Book::load(lib, book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .entry(&some)
+        .unwrap()
+        .parent
+        .clone()
+        .unwrap();
+    wait_until(cx, "the board laid out at its width", |cx| {
+        let (Some(at), Some(within)) = (card(cx, &some), section(cx, &level)) else {
+            return false;
+        };
+        let (_, width) = board_columns(f32::from(within.size.width));
+        (f32::from(at.size.width) - width).abs() < 0.5
     });
-    let act = drawn(cx, &ids.act1).expect("the act's card");
-    let manuscript = drawn(cx, &ids.manuscript).expect("the manuscript's card");
-    let (one, two) = (
-        drawn(cx, &ids.ch[0]).unwrap(),
-        drawn(cx, &ids.ch[1]).unwrap(),
-    );
-    // The act's column: its card on top, its chapters beneath.
-    assert_eq!(one.origin.x, act.origin.x);
-    assert_eq!(two.origin.x, act.origin.x);
-    assert!(act.origin.y < one.origin.y && one.origin.y < two.origin.y);
-    // A level under another starts a column of its own.
-    assert!(act.origin.x > manuscript.origin.x);
+    (ws, cx)
 }
 
-/// A card moved on 「全部」's board stays where it was put. Its places went
-/// to an empty scope, which the book refuses, so the move was lost.
+/// Picks the card at `from` up and lets it go at `to`, `modifiers` held
+/// all the way, as the hand would.
+fn drag_card(
+    cx: &mut VisualTestContext,
+    from: gpui::Point<Pixels>,
+    to: gpui::Point<Pixels>,
+    modifiers: Modifiers,
+) {
+    cx.simulate_mouse_move(from, None, modifiers);
+    cx.simulate_mouse_down(from, MouseButton::Left, modifiers);
+    cx.simulate_mouse_move(from + point(px(8.0), px(0.0)), MouseButton::Left, modifiers);
+    pump(cx);
+    cx.simulate_mouse_move(to, MouseButton::Left, modifiers);
+    pump(cx);
+    cx.simulate_mouse_up(to, MouseButton::Left, modifiers);
+    pump(cx);
+}
+
+/// Waits until the library's book is as `done` says.
+fn wait_book(
+    cx: &mut VisualTestContext,
+    lib: &Workspace,
+    book: &str,
+    what: &str,
+    done: impl Fn(&Book) -> bool,
+) {
+    wait_until(cx, what, |_| done(&Book::load(lib, book).unwrap()));
+}
+
+fn hangs(lib: &Workspace, book: &str, host: &str, id: &str) -> bool {
+    Book::load(lib, book)
+        .unwrap()
+        .v3()
+        .unwrap()
+        .memberships
+        .iter()
+        .any(|m| m.host == host && m.member == id)
+}
+
+/// Takes `id` off `host` when it hangs there.
+fn unhang(lib: &Workspace, book: &str, host: &str, id: &str) {
+    if hangs(lib, book, host, id) {
+        call(
+            lib,
+            "membership.remove",
+            json!({"book": book, "host": host, "member": id}),
+        );
+    }
+    assert!(!hangs(lib, book, host, id));
+}
+
+/// 2026-12-05, the author (the left-column prototype's question 6, 甲):
+/// the filled board is a section for each level, top to bottom, its head
+/// the level's mark, its name and its 「下面」; a level further down is a
+/// section nested in its parent's, drawn further in; a section's cards fill
+/// its width, as many columns as hold a card at least 216 px wide. It was a
+/// column for each level side by side, the level's card on top of it.
 #[gpui::test]
-fn a_card_moved_on_the_outermost_board_stays_where_it_was_put(cx: &mut TestAppContext) {
+fn a_filled_board_is_a_section_for_each_level_top_to_bottom(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
-    let (ws, cx) = open(cx, &lib, &book);
-    let sb = sidebar(&ws, cx);
-    sb.update(cx, |s, cx| s.select("tab-all", cx));
-    ws.update_in(cx, |w, window, cx| {
-        w.enter_fill(FillPlace::Left, window, cx)
-    });
-    wait(&ws, cx, "filled", |w, _| {
-        w.is_filled(FillPlace::Left) && w.fill_progress(FillPlace::Left) >= 1.0
-    });
-    let card = ids.manuscript.clone();
-    let first = board_cards(
-        &Book::load(&lib, &book).unwrap(),
-        ROOT_LEVEL,
-        DisplaySurface::Sidebar,
-    )
-    .into_iter()
-    .find(|(id, _)| id == &card)
-    .unwrap()
-    .1;
-    wait_until(cx, "the manuscript's card", |cx| drawn(cx, &card).is_some());
-    let from = drawn(cx, &card).unwrap().center();
-    let to = from + point(px(40.0), px(24.0));
-    cx.simulate_mouse_move(from, None, Modifiers::none());
-    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        from + point(px(8.0), px(0.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    pump(cx);
-    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-    pump(cx);
-    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    pump(cx);
-    // 「全部」's board keeps its places under `root`.
-    let scope = "root";
-    let deadline = Instant::now() + Duration::from_secs(10);
-    let at = loop {
-        pump(cx);
-        let stored = Book::load(&lib, &book)
-            .unwrap()
-            .v3()
-            .unwrap()
-            .layout_position(scope, "board", &card);
-        if let Some(at) = stored {
-            break at;
-        }
-        assert!(Instant::now() < deadline, "the move was never stored");
-        std::thread::sleep(Duration::from_millis(5));
-    };
+    let act2 = titled(&lib, &book, "第二幕");
+    let (_ws, cx) = filled_board(cx, &lib, &book, &ids.ch[0]);
+    let manuscript = section(cx, &ids.manuscript).expect("the manuscript's section");
+    let act = section(cx, &ids.act1).expect("the first act's section");
+    let act_two = section(cx, &act2).expect("the second act's section");
+    let ideas = section(cx, &ids.ideas).expect("the ideas' section");
+    // Top to bottom, in the tree's order; an act nested in the manuscript.
+    assert!(manuscript.top() < act.top(), "{manuscript:?} {act:?}");
+    assert!(act.bottom() <= act_two.top() && act_two.bottom() <= ideas.top());
+    assert_eq!(act.left() - manuscript.left(), px(SECTION_INDENT));
+    assert_eq!(act_two.left(), act.left());
+    assert_eq!(ideas.left(), manuscript.left());
+    assert!(act.right() <= manuscript.right() + px(0.5));
+    // A level something lives under is its section's head, with its
+    // 「下面」, and not a card.
+    let act_head = head(cx, &ids.act1).expect("the act's head");
     assert!(
-        (at.0 - first.0 - 40.0).abs() < 1.0 && (at.1 - first.1 - 24.0).abs() < 1.0,
-        "where it was put: {at:?} from {first:?}"
+        cx.debug_bounds(leak(format!("v3-board-head-below-{}", ids.act1)))
+            .is_some(),
+        "its 「下面」"
     );
-    wait_until(cx, "the card where it was put", |cx| {
-        drawn(cx, &card).is_some_and(|b| (b.center().x - to.x).abs() < px(1.0))
-    });
+    assert!(card(cx, &ids.act1).is_none(), "a head, not a card");
+    // Its chapters fill its width: cards at least 216 wide side by side,
+    // in the tree's order, under its head.
+    let (one, two) = (card(cx, &ids.ch[0]).unwrap(), card(cx, &ids.ch[1]).unwrap());
+    let (columns, width) = board_columns(f32::from(act.size.width));
+    assert!(columns >= 2, "{columns} columns in {act:?}");
+    assert!(width >= CARD_LEAST);
+    assert!((f32::from(one.size.width) - width).abs() < 0.5);
+    assert_eq!(one.top(), two.top(), "one line");
+    assert!(act_head.bottom() <= one.top());
+    assert!((f32::from(two.left() - one.right()) - CARD_GAP).abs() < 0.5);
+    assert!((one.left() - act.left()).abs() < px(0.5));
+    assert!(two.right() <= act.right() + px(0.5) && one.bottom() <= act.bottom());
+    // A card is its title line alone for now (no preview yet), no taller
+    // than a line of text and its padding.
+    assert!(one.size.height < px(48.0), "{one:?}");
 }
 
-/// A Tab's board holds every entry living in the Tab once, and what hangs
-/// on a level from outside the Tab; an entry page's blocks are as they
-/// were.
+/// 2026-12-05, the author (the left-column prototype's question 7, 甲):
+/// dragging a card on the board changes the tree's one order, by the left
+/// tree's own commands. In its own section it changes the order (the left
+/// column follows); let go in another section it moves house into that
+/// level; with ⌥ held it is hung there and lives where it lived, its card
+/// still only where it lives. The board kept a card's place where it was
+/// put down (`layout:<book>`, `root/board`) and left the tree as it was;
+/// it keeps no places now.
+#[gpui::test]
+fn dragging_a_card_on_the_board_changes_the_trees_one_order(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (act2, three, four, lighthouse) = (
+        titled(&lib, &book, "第二幕"),
+        titled(&lib, &book, "第3章"),
+        titled(&lib, &book, "第4章"),
+        titled(&lib, &book, "灯塔"),
+    );
+    let (one, two) = (ids.ch[0].clone(), ids.ch[1].clone());
+    // The seed hangs 第4章 on 灯塔: off it first, so ⌥ hangs it again.
+    unhang(&lib, &book, &lighthouse, &four);
+    let (_ws, cx) = filled_board(cx, &lib, &book, &one);
+    let children = |b: &Book, level: &str| b.v3().unwrap().levels[level].children.clone();
+    assert_eq!(
+        children(&Book::load(&lib, &book).unwrap(), &ids.act1)[..2],
+        [one.clone(), two.clone()]
+    );
+
+    // 第2章 let go on the top of 第1章: before it, in the act and so in
+    // the tree.
+    let (at_one, at_two) = (card(cx, &one).unwrap(), card(cx, &two).unwrap());
+    drag_card(
+        cx,
+        at_two.center(),
+        point(at_one.center().x, at_one.top() + px(2.0)),
+        Modifiers::none(),
+    );
+    wait_book(cx, &lib, &book, "第2章 before 第1章", |b| {
+        children(b, &ids.act1)[..2] == [two.clone(), one.clone()]
+    });
+    wait_until(
+        cx,
+        "the board in the tree's new order",
+        |cx| matches!((card(cx, &two), card(cx, &one)), (Some(a), Some(b)) if a.left() < b.left()),
+    );
+
+    // 第3章, in the second act, let go on the bottom of 第1章: it moves
+    // house into the first act, after 第1章.
+    let (at_one, at_three) = (card(cx, &one).unwrap(), card(cx, &three).unwrap());
+    drag_card(
+        cx,
+        at_three.center(),
+        point(at_one.center().x, at_one.bottom() - px(2.0)),
+        Modifiers::none(),
+    );
+    wait_book(cx, &lib, &book, "第3章 in the first act", |b| {
+        children(b, &ids.act1)[..3] == [two.clone(), one.clone(), three.clone()]
+    });
+    assert!(!children(&Book::load(&lib, &book).unwrap(), &act2).contains(&three));
+
+    // 第4章 let go on 灯塔's card with ⌥ held: hung on the storyline, it
+    // lives in the second act still, and its card is there alone.
+    wait_until(cx, "灯塔's card", |cx| card(cx, &lighthouse).is_some());
+    let (at_four, at_line) = (card(cx, &four).unwrap(), card(cx, &lighthouse).unwrap());
+    drag_card(cx, at_four.center(), at_line.center(), Modifiers::alt());
+    wait_until(cx, "第4章 hung on 灯塔", |_| {
+        hangs(&lib, &book, &lighthouse, &four)
+    });
+    let after = Book::load(&lib, &book).unwrap();
+    let v = after.v3().unwrap();
+    assert_eq!(
+        v.entry(&four).unwrap().parent.as_deref(),
+        Some(act2.as_str())
+    );
+    assert!(children(&after, &act2).contains(&four));
+    let shown = board_ids(&after, ROOT_LEVEL, DisplaySurface::Sidebar);
+    assert_eq!(shown.iter().filter(|id| **id == four).count(), 1);
+
+    // Nothing kept as a place on the board.
+    let places = lib.layout_positions(&book).unwrap();
+    for (key, at) in &places {
+        if key.ends_with("/board") {
+            for id in [&one, &two, &three, &four] {
+                assert!(!at.contains_key(id.as_str()), "{key} keeps {id}");
+            }
+        }
+    }
+}
+
+/// A Tab's board shows every entry living in the Tab once: a level under
+/// it as its section's head, everything else as a card in the section of
+/// the level it lives under. What hangs on a level from outside the Tab
+/// is a card after what lives there; an entry living in the Tab shows only
+/// where it lives. An entry page's 「下面的条目」 is laid out as its Tab
+/// is, without what hangs on it, which its 「挂在这里的条目」 shows.
 #[test]
 fn a_tab_board_holds_everything_in_the_tab_once() {
     let (_dir, lib, book) = seed();
@@ -660,17 +828,41 @@ fn a_tab_board_holds_everything_in_the_tab_once() {
         }
         living.push(id);
     }
-    let cards = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
-    let mut shown: Vec<_> = cards.iter().map(|(id, _)| id.clone()).collect();
+    let sections = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let mut shown: Vec<String> = sections
+        .iter()
+        .flat_map(|s| s.cards.iter().map(|c| c.id.clone()))
+        .chain(sections.iter().map(|s| s.level.clone()))
+        .filter(|id| id != ROOT_LEVEL)
+        .collect();
     shown.sort();
     let before = shown.len();
     shown.dedup();
     assert_eq!(before, shown.len(), "each once");
     living.sort();
     assert_eq!(shown, living);
+    // Every card in the section of the level it lives under; the outermost
+    // levels' sections not drawn in, the ones under them one step further.
+    for s in &sections {
+        for c in &s.cards {
+            let parent = v.entry(&c.id).unwrap().parent.clone();
+            assert_eq!(parent.as_deref().unwrap_or(ROOT_LEVEL), s.level);
+        }
+        let depth = match v.entry(&s.level).and_then(|e| e.parent.clone()) {
+            None => 0,
+            Some(_) => 1,
+        };
+        assert_eq!(s.depth, depth, "{}", s.level);
+    }
+    let act = sections.iter().find(|s| s.level == ids.act1).unwrap();
+    assert!(act.headed);
+    assert_eq!(
+        act.cards.iter().map(|c| c.id.clone()).collect::<Vec<_>>(),
+        v.levels[&ids.act1].children
+    );
 
     // A chapter hung on 「构想」 (living in the manuscript): on 「构想」's
-    // board after the ideas, on 「全部」's only where it lives.
+    // board after what lives there, on 「全部」's only where it lives.
     let chapter = ids.ch[0].clone();
     call(
         &lib,
@@ -683,27 +875,57 @@ fn a_tab_board_holds_everything_in_the_tab_once() {
         json!({"book": book, "host": ids.ideas, "member": chapter}),
     );
     let snapshot = Book::load(&lib, &book).unwrap();
-    let ideas = board_cards(&snapshot, &ids.ideas, DisplaySurface::Sidebar);
-    assert_eq!(ideas.iter().filter(|(id, _)| id == &chapter).count(), 1);
-    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
-    let act = all.iter().find(|(id, _)| id == &ids.act1).unwrap().1;
-    let at = all.iter().find(|(id, _)| id == &chapter).unwrap().1;
-    assert_eq!(at.0, act.0, "under its act, where it lives");
-    assert_eq!(all.iter().filter(|(id, _)| id == &chapter).count(), 1);
-    assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::Sidebar), "root");
-    assert_eq!(board_scope(ROOT_LEVEL, DisplaySurface::BookTab), "book");
-    assert_eq!(board_scope(&ids.ideas, DisplaySurface::Page), ids.ideas);
+    let ideas = board_sections(&snapshot, &ids.ideas, DisplaySurface::Sidebar);
+    assert_eq!(ideas[0].level, ids.ideas);
+    assert!(!ideas[0].headed, "the Tab's own section has no head");
+    assert_eq!(
+        ideas[0]
+            .cards
+            .last()
+            .map(|c| (c.id.clone(), c.hung.clone())),
+        Some((chapter.clone(), Some(ids.ideas.clone())))
+    );
+    let all = board_ids(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    assert_eq!(all.iter().filter(|id| **id == chapter).count(), 1);
+    let all = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let act = all.iter().find(|s| s.level == ids.act1).unwrap();
+    assert!(
+        act.cards
+            .iter()
+            .any(|c| c.id == chapter && c.hung.is_none())
+    );
+
+    // The entry page: 「下面的条目」 is the Tab's board without the hung
+    // chapter; 「挂在这里的条目」 is one section of it.
+    let page = board_sections(&snapshot, &ids.ideas, DisplaySurface::Page);
+    let tab: Vec<_> = ideas
+        .iter()
+        .cloned()
+        .map(|mut s| {
+            s.cards.retain(|c| c.hung.is_none());
+            s
+        })
+        .filter(|s| s.headed || !s.cards.is_empty())
+        .collect();
+    assert_eq!(page, tab);
+    let members = board_sections(&snapshot, &ids.ideas, DisplaySurface::Members);
+    assert_eq!(members.len(), 1);
+    assert_eq!(
+        members[0].cards,
+        vec![BoardCard {
+            id: chapter.clone(),
+            hung: Some(ids.ideas.clone())
+        }]
+    );
 }
 
-/// 2026-12-04, the author (r1204 C's question 3, 丙): a level nothing lives
-/// under is not a column of its own card alone but a card in its parent's
-/// column, where the tree has it. 《傲慢与偏见》's 书稿 Tab, every chapter
-/// a level holding nothing, was a row of 61 one-card columns; it is a
-/// column for each of its three volumes. A level that holds entries keeps
-/// its column, its card on top. A card moved keeps its place as a level
-/// fills or empties; the others go where the board puts them.
+/// 2026-12-04, the author (r1204 C's question 3, 丙), kept by the sections
+/// of 2026-12-05: a level nothing lives under is not a section of its head
+/// alone but a card in its parent's section, where the tree has it. A
+/// level that holds entries keeps its section. The places cards were once
+/// put down at are read no more.
 #[test]
-fn a_level_holding_nothing_is_a_card_in_its_parents_column() {
+fn a_level_holding_nothing_is_a_card_in_its_parents_section() {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     let (one, two) = (ids.ch[0].clone(), ids.ch[1].clone());
@@ -714,60 +936,49 @@ fn a_level_holding_nothing_is_a_card_in_its_parents_column() {
             json!({"book": book, "id": id, "level": true}),
         );
     }
-    let at = |cards: &[(String, (f64, f64))], id: &str| {
-        cards
-            .iter()
-            .find(|(card, _)| card == id)
-            .unwrap_or_else(|| panic!("no card {id}"))
-            .1
-    };
-    let snapshot = Book::load(&lib, &book).unwrap();
-    let v = snapshot.v3().unwrap();
-    assert!(v.levels[&one].children.is_empty() && v.levels[&two].children.is_empty());
-
-    // The act's own Tab: its chapters, levels holding nothing, in one
-    // column in the tree's order.
-    let act = board_cards(&snapshot, &ids.act1, DisplaySurface::Sidebar);
-    let order: Vec<&String> = act.iter().map(|(id, _)| id).collect();
-    assert_eq!(
-        order,
-        v.levels[&ids.act1].children.iter().collect::<Vec<_>>()
-    );
-    for (row, (id, place)) in act.iter().enumerate() {
-        assert_eq!(*place, (0.0, row as f64 * 76.0), "{id}: one column");
-    }
-
-    // 「全部」: in the act's column, under the act's card, in order.
-    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
-    let (a, c1, c2) = (at(&all, &ids.act1), at(&all, &one), at(&all, &two));
-    assert_eq!((c1.0, c2.0), (a.0, a.0), "no column of their own");
-    assert!(a.1 < c1.1 && c1.1 < c2.1, "{a:?} {c1:?} {c2:?}");
-    // Every level nothing lives or hangs under stands in its parent's column
-    // (the Tab's own, first, for one right in the Tab).
-    for (id, place) in &all {
-        let Some(level) = v.levels.get(id) else {
-            continue;
-        };
-        if !level.children.is_empty() || !level.members.is_empty() {
-            continue;
-        }
-        let column = if v.roots.contains(id) {
-            0.0
-        } else {
-            let parent = v.entry(id).unwrap().parent.clone().unwrap();
-            at(&all, &parent).0
-        };
-        assert_eq!(place.0, column, "{id}: in its parent's column");
-    }
-
-    // 第2章 was moved on 「全部」's board; then something comes to live
-    // under 第1章, which takes a column of its own again, its card on top.
+    // A place stored for 第2章 the way the board kept them.
     call(
         &lib,
         "layout.put",
         json!({"book": book, "scope": "root", "mode": "board",
                "positions": {&two: [900.0, 700.0]}}),
     );
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let v = snapshot.v3().unwrap();
+    assert!(v.levels[&one].children.is_empty() && v.levels[&two].children.is_empty());
+    let cards = |sections: &[BoardSection], level: &str| -> Vec<String> {
+        sections
+            .iter()
+            .find(|s| s.level == level)
+            .unwrap_or_else(|| panic!("no section {level}"))
+            .cards
+            .iter()
+            .map(|c| c.id.clone())
+            .collect()
+    };
+
+    // The act's own Tab: one section, its chapters in the tree's order.
+    let act = board_sections(&snapshot, &ids.act1, DisplaySurface::Sidebar);
+    assert_eq!(act.len(), 1);
+    assert_eq!(cards(&act, &ids.act1), v.levels[&ids.act1].children);
+    // 「全部」: cards in the act's section, no section of their own.
+    let all = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    assert_eq!(cards(&all, &ids.act1), v.levels[&ids.act1].children);
+    assert!(!all.iter().any(|s| s.level == one || s.level == two));
+    // Every level nothing lives or hangs under is a card where it lives.
+    for (id, level) in &v.levels {
+        if level.children.is_empty() && level.members.is_empty() {
+            let parent = v.entry(id).unwrap().parent.clone();
+            let parent = parent.as_deref().unwrap_or(ROOT_LEVEL);
+            assert!(
+                cards(&all, parent).contains(id),
+                "{id} a card under {parent}"
+            );
+        }
+    }
+
+    // Something comes to live under 第1章: a section of its own, nested
+    // under the act's, right after it; 第1章 is no longer a card there.
     let under = call(
         &lib,
         "entry.create",
@@ -777,32 +988,270 @@ fn a_level_holding_nothing_is_a_card_in_its_parents_column() {
         .unwrap()
         .to_owned();
     let snapshot = Book::load(&lib, &book).unwrap();
-    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
-    let (a, c1, inside) = (at(&all, &ids.act1), at(&all, &one), at(&all, &under));
-    assert!(c1.0 > a.0, "a column of its own: {c1:?} {a:?}");
-    assert_eq!(inside.0, c1.0, "what lives under it, in its column");
-    assert!(c1.1 < inside.1);
-    // The moved card keeps the place it was put; its default follows.
-    let v = snapshot.v3().unwrap();
-    assert_eq!(
-        v.layout_position("root", "board", &two),
-        Some((900.0, 700.0))
-    );
-    assert_eq!(
-        at(&all, &two).0,
-        a.0,
-        "unmoved, it would stand in the act's column"
-    );
+    let all = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let at = |level: &str| all.iter().position(|s| s.level == level).unwrap();
+    assert_eq!(at(&one), at(&ids.act1) + 1);
+    assert_eq!(all[at(&one)].depth, all[at(&ids.act1)].depth + 1);
+    assert!(all[at(&one)].headed);
+    assert_eq!(cards(&all, &one), vec![under.clone()]);
+    assert!(!cards(&all, &ids.act1).contains(&one));
+    assert!(cards(&all, &ids.act1).contains(&two));
 
-    // Emptied again, 第1章 is back in the act's column.
+    // Emptied again, 第1章 is a card in the act's section again.
     call(
         &lib,
         "entry.move",
         json!({"book": book, "id": under, "parent": ids.act1}),
     );
     let snapshot = Book::load(&lib, &book).unwrap();
-    let all = board_cards(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
-    assert_eq!(at(&all, &one).0, at(&all, &ids.act1).0);
+    let all = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    assert!(cards(&all, &ids.act1).contains(&one));
+    assert!(!all.iter().any(|s| s.level == one));
+}
+
+/// 2026-12-05, the author (the left-column prototype's question 8, 甲): one
+/// size of card, at least 216 px wide, as many columns as fit, sharing the
+/// width; each card goes to the column that is shortest so far (the
+/// leftmost of equals), as the material library's masonry does.
+#[test]
+fn a_board_holds_as_many_columns_as_fit_each_card_to_the_shortest() {
+    assert_eq!(board_columns(CARD_LEAST), (1, CARD_LEAST));
+    assert_eq!(board_columns(100.0), (1, CARD_LEAST), "never narrower");
+    assert_eq!(board_columns(2.0 * CARD_LEAST + CARD_GAP - 1.0).0, 1);
+    assert_eq!(board_columns(2.0 * CARD_LEAST + CARD_GAP), (2, CARD_LEAST));
+    let (count, width) = board_columns(1000.0);
+    assert_eq!(count, 4);
+    assert!((count as f32 * width + (count - 1) as f32 * CARD_GAP - 1000.0).abs() < 0.01);
+    // Of equal heights, a line at a time, left to right.
+    assert_eq!(
+        masonry(&[30.0; 5], 3),
+        vec![vec![0, 3], vec![1, 4], vec![2]]
+    );
+    // A tall card holds its column back.
+    assert_eq!(
+        masonry(&[30.0, 90.0, 30.0, 30.0, 30.0], 2),
+        vec![vec![0, 2, 3], vec![1, 4]]
+    );
+    assert_eq!(masonry(&[30.0, 30.0], 0), vec![vec![0, 1]]);
+}
+
+/// What a card let go on the board writes (2026-12-05, question 7, 甲), by
+/// the left tree's own rules; ⌥ only ever hangs (the prototype: a level
+/// that takes no entries from elsewhere refuses, 「挂不上去」).
+#[test]
+fn a_card_let_go_on_the_board_moves_reorders_or_hangs_as_the_tree_does() {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (act2, lighthouse, archive) = (
+        titled(&lib, &book, "第二幕"),
+        titled(&lib, &book, "灯塔"),
+        titled(&lib, &book, "档案"),
+    );
+    let (one, two) = (ids.ch[0].clone(), ids.ch[1].clone());
+    let hung_on = |b: &Book, host: &str, id: &str| {
+        b.v3()
+            .unwrap()
+            .memberships
+            .iter()
+            .any(|m| m.host == host && m.member == id)
+    };
+    // 第3章, in the second act, taken off 灯塔 (the seed hangs it there).
+    let three = titled(&lib, &book, "第3章");
+    unhang(&lib, &book, &lighthouse, &three);
+    // 第2章 a level nothing lives under yet: a card on the board.
+    call(
+        &lib,
+        "entry.set_level",
+        json!({"book": book, "id": two, "level": true}),
+    );
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let all = board_sections(&snapshot, ROOT_LEVEL, DisplaySurface::Sidebar);
+    let sec = |level: &str| all.iter().find(|s| s.level == level).unwrap().clone();
+    let (first, second, lines) = (
+        sec(&ids.act1),
+        sec(&act2),
+        sec(&titled(&lib, &book, "故事线")),
+    );
+    let on = |id: &str, slot| BoardSpot::Card {
+        id: leak(id.to_owned()),
+        hung: None,
+        slot,
+    };
+    let drop = |section: &BoardSection, entry: &str, spot, attach| {
+        board_drop(
+            &snapshot,
+            DisplaySurface::Sidebar,
+            section,
+            entry,
+            None,
+            spot,
+            attach,
+        )
+    };
+    // In its own section: the order.
+    assert_eq!(
+        drop(&first, &two, on(&one, DropSlot::Before), false),
+        Some(Drop::Residence {
+            parent: Some(ids.act1.clone()),
+            anchor: Some((one.clone(), false)),
+        })
+    );
+    // Its own section's room: to its end.
+    assert_eq!(
+        drop(&first, &one, BoardSpot::Section, false),
+        Some(Drop::Residence {
+            parent: Some(ids.act1.clone()),
+            anchor: Some((two.clone(), true)),
+        })
+    );
+    // Another section: it moves house there, beside the card or at the end.
+    assert_eq!(
+        drop(&first, &three, on(&one, DropSlot::After), false),
+        Some(Drop::Residence {
+            parent: Some(ids.act1.clone()),
+            anchor: Some((one.clone(), true)),
+        })
+    );
+    assert_eq!(
+        drop(&first, &three, BoardSpot::Section, false),
+        Some(Drop::Residence {
+            parent: Some(ids.act1.clone()),
+            anchor: None,
+        })
+    );
+    // The middle of a level's card: into that level.
+    assert_eq!(
+        drop(&first, &three, on(&two, DropSlot::Into), false),
+        Some(Drop::Residence {
+            parent: Some(two.clone()),
+            anchor: None,
+        })
+    );
+    // As the tree, a storyline takes no chapter to live under it.
+    assert_eq!(
+        drop(&lines, &three, on(&lighthouse, DropSlot::Into), false),
+        None
+    );
+    // ⌥: hung on a level that takes entries from elsewhere, nothing else.
+    assert_eq!(
+        drop(&lines, &three, on(&lighthouse, DropSlot::Into), true),
+        Some(Drop::Membership {
+            host: lighthouse.clone()
+        })
+    );
+    assert_eq!(drop(&first, &three, BoardSpot::Section, true), None);
+    assert_eq!(drop(&first, &three, on(&one, DropSlot::After), true), None);
+    assert_eq!(drop(&second, &three, BoardSpot::Section, true), None);
+    assert_eq!(drop(&first, &two, on(&one, DropSlot::Before), true), None);
+    // The book Tab: its order only.
+    let book_tab = BoardSection {
+        level: ROOT_LEVEL.to_owned(),
+        depth: 0,
+        headed: false,
+        cards: Vec::new(),
+    };
+    assert_eq!(
+        board_drop(
+            &snapshot,
+            DisplaySurface::BookTab,
+            &book_tab,
+            &three,
+            None,
+            BoardSpot::Section,
+            false
+        ),
+        None
+    );
+
+    // A card hung here from elsewhere: among those hung here, to another
+    // level that takes it, off where it lives.
+    for id in [&three, &one] {
+        if !hung_on(&snapshot, &lighthouse, id) {
+            call(
+                &lib,
+                "membership.add",
+                json!({"book": book, "host": lighthouse, "member": id}),
+            );
+        }
+    }
+    let snapshot = Book::load(&lib, &book).unwrap();
+    let line = board_sections(&snapshot, &lighthouse, DisplaySurface::Sidebar);
+    let hung_here: Vec<String> = line[0]
+        .cards
+        .iter()
+        .filter(|c| c.hung.as_deref() == Some(lighthouse.as_str()))
+        .map(|c| c.id.clone())
+        .collect();
+    assert_eq!(
+        hung_here,
+        snapshot.v3().unwrap().levels[&lighthouse].members,
+        "what hangs on 灯塔, in its order, on its board"
+    );
+    assert!(hung_here.contains(&three) && hung_here.contains(&one));
+    let hung = |section: &BoardSection, entry: &str, spot| {
+        board_drop(
+            &snapshot,
+            DisplaySurface::Sidebar,
+            section,
+            entry,
+            Some(&lighthouse),
+            spot,
+            false,
+        )
+    };
+    assert_eq!(
+        hung(
+            &line[0],
+            &hung_here[1],
+            BoardSpot::Card {
+                id: &hung_here[0],
+                hung: Some(&lighthouse),
+                slot: DropSlot::Before
+            }
+        ),
+        Some(Drop::ReorderMembership {
+            host: lighthouse.clone(),
+            anchor: hung_here[0].clone(),
+            after: false,
+        })
+    );
+    let other = hung_here
+        .iter()
+        .find(|id| !hung_on(&snapshot, &archive, id))
+        .expect("one hung on 灯塔 and not on 档案");
+    assert_eq!(
+        hung(&line[0], other, on(&archive, DropSlot::Into)),
+        Some(Drop::MoveMembership {
+            from_host: lighthouse.clone(),
+            to_host: archive.clone(),
+        })
+    );
+    assert_eq!(
+        hung(&first, &one, BoardSpot::Section),
+        Some(Drop::DetachMembership {
+            host: lighthouse.clone()
+        })
+    );
+    // ⌥ with a hung card: hung there too, its hang here kept; on the
+    // level it already hangs on, nothing.
+    let hang_too = |entry: &str, spot| {
+        board_drop(
+            &snapshot,
+            DisplaySurface::Sidebar,
+            &line[0],
+            entry,
+            Some(&lighthouse),
+            spot,
+            true,
+        )
+    };
+    assert_eq!(
+        hang_too(other, on(&archive, DropSlot::Into)),
+        Some(Drop::Membership {
+            host: archive.clone()
+        })
+    );
+    assert_eq!(hang_too(other, BoardSpot::Section), None);
 }
 
 /// r1204: 「傲慢与偏见这种书左栏列表滚动感觉卡卡的」. Each level row's 「＋」

@@ -3,6 +3,11 @@
 
 The scenario language's $sum accepts integers only; AX coordinates are floats.
 No result JSON is committed: this checks the freshly generated bridge report.
+
+The filled board is a section for each level, top to bottom (2026-12-05, the
+author, the left-column prototype's question 6, 甲): on 「构想」's board the
+two groups' heads stand one under the other, at the same indent. It checked
+the board's free places (40 × 80 px apart) until then.
 """
 import json
 import math
@@ -14,14 +19,17 @@ def check(path):
     report = json.loads(Path(path).read_text(encoding="utf-8"))
     assert report["pending"] == 0, report["pending"]
     assert "app app.quit: ok" in report["steps"][-1], "scenario did not finish"
-    nodes = []
+    heads = []
     for key in ("boardANode", "boardBNode"):
         answer = report["saved"][key]
         assert answer["count"] == 1, (key, answer["count"])
-        nodes.append(answer["nodes"][0]["center"])
-    delta = [nodes[1][axis] - nodes[0][axis] for axis in (0, 1)]
-    assert all(math.isclose(a, b, abs_tol=0.1) for a, b in zip(delta, (40, 80))), delta
-    print(f"v3 board window coordinates: dx={delta[0]:.1f}, dy={delta[1]:.1f}; passed")
+        heads.append(answer["nodes"][0]["bounds"])
+    a, b = heads
+    dx = b["x"] - a["x"]
+    dy = b["y"] - a["y"]
+    assert math.isclose(dx, 0, abs_tol=0.5), ("the same indent", dx)
+    assert b["y"] >= a["y"] + a["height"], ("one section under the other", dy)
+    print(f"v3 board sections: dx={dx:.1f}, dy={dy:.1f}; passed")
 
 
 if __name__ == "__main__":

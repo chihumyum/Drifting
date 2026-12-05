@@ -1,5 +1,5 @@
 {
-  "about": "K4 G2 第一批：lite 真窗口，列表（文稿／主归属故事线）、看板、网格和岛屿；左栏与层级页；v2.2 分路。；v3 切换后保留全部 canonical 验收步骤，旧产品回切尾段已退役。",
+  "about": "K4 G2 第一批：lite 真窗口，列表（文稿／主归属故事线）、看板（铺满，一个层级一段）、网格和岛屿；左栏与层级页；v2.2 分路。；v3 切换后保留全部 canonical 验收步骤，旧产品回切尾段已退役。",
   "steps": [
     {
       "seed": "lite"
@@ -168,7 +168,7 @@
       "params": {
         "label": "${entries.[template=tpl-idea-group].title}"
       },
-      "note": "G2 看板：从 layout 读取坐标，条目能打开"
+      "note": "G2 看板：构想 Tab 平时是列表，铺满是看板"
     },
     {
       "call": "entry.get",
@@ -185,20 +185,6 @@
       "note": "layout.put takes positions keyed by entry id, and the scenario language does not expand references in object keys; since 2026-11-15 a position needs a live entry. So the board uses the lite seed's two 构想 groups, whose ids the seed fixes; this step fails first if the seed changes."
     },
     {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "${roots.1.id}",
-        "mode": "board",
-        "positions": {
-          "019a3f62-5400-73cf-9bf7-887287abd661": [
-            16.0,
-            140.0
-          ]
-        }
-      }
-    },
-    {
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
@@ -213,37 +199,77 @@
       "note": "layout.put takes positions keyed by entry id, and the scenario language does not expand references in object keys; since 2026-11-15 a position needs a live entry. So the board uses the lite seed's two 构想 groups, whose ids the seed fixes; this step fails first if the seed changes."
     },
     {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "${roots.1.id}",
-        "mode": "board",
-        "positions": {
-          "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
-            56.0,
-            220.0
-          ]
-        }
+      "app": "ui.press",
+      "params": {
+        "label": "Fill left sidebar",
+        "role": "Button"
+      },
+      "note": "2026-12-05 作者定（左栏原型第 6 问甲）：铺满的看板一个层级一段，从上往下排；段头是层级的名字和「下面」。"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/fill": "left",
+          "/left/open": true,
+          "/v3Sidebar/fillLayout": "board"
+        },
+        "timeout_ms": 12000
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "until": "time",
+        "ms": 600
+      }
+    },
+    {
+      "app": "input.move",
+      "params": {
+        "x": 800,
+        "y": 120
       }
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "${boardA.title}"
+        "label": "${boardA.title}",
+        "role": "Button",
+        "count": 1
       },
       "save": "boardANode"
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "${boardB.title}"
+        "label": "${boardB.title}",
+        "role": "Button",
+        "count": 1
       },
-      "note": "保存真窗口 AX 坐标；check-v3-displays.py 断言两张卡片的相对位置为 (40,80)，对应 layout.board",
+      "note": "保存真窗口 AX 坐标；check-v3-displays.py 断言构想组2 那一段的段头在构想组1 那一段下面、左边对齐（同一层，一样缩进）",
       "save": "boardBNode"
     },
     {
       "app": "ui.screenshot",
       "png": "02-board.png"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Exit fill",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/fill": null,
+          "/left/open": true
+        },
+        "timeout_ms": 12000
+      }
     },
     {
       "app": "nav.open",
