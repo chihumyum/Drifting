@@ -1612,8 +1612,12 @@ fn books(
             }
         })
         // A double click on the empty desk starts a new book (not while seeding samples).
+        // Not on the band along the window's top: the window's strip lies
+        // over the desk there, and a double click on it zooms the window
+        // alone (2026-12-06; before, it also started a book).
         .on_click(move |e, window, cx| {
-            if e.click_count() == 2 && !first_run::is_preparing_samples(cx) {
+            let on_band = e.position().y < px(dr_shell::workspace::TITLEBAR_HEIGHT);
+            if e.click_count() == 2 && !on_band && !first_run::is_preparing_samples(cx) {
                 entity.update(cx, |shelf, cx| shelf.start_create(window, cx));
             }
         })

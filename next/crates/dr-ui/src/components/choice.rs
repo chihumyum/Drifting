@@ -66,6 +66,10 @@ pub struct ChoiceState {
     drag: Option<Session>,
     /// Pills making way or landing, by who they are.
     slides: HashMap<ElementId, Slide>,
+    /// The chosen item is still to be brought into its scrolled row's view
+    /// ([`Segmented::reveal_in`]): when first drawn, and when the choice
+    /// changes.
+    reveal: bool,
 }
 
 /// A pill picked up from the row.
@@ -102,6 +106,7 @@ impl ChoiceState {
             natural: vec![None; n],
             drag: None,
             slides: HashMap::new(),
+            reveal: true,
         }
     }
 
@@ -263,6 +268,61 @@ fn measure(state: Entity<ChoiceState>, i: usize) -> impl IntoElement {
     .size_full()
 }
 
+/// How far clear of the row's edge an item brought into view stands.
+pub const REVEAL_MARGIN: f32 = 8.0;
+
+/// Scrolls `scroll` sideways just far enough that `item` (where it is drawn
+/// this frame, in the window) lies inside the scrolled box, [`REVEAL_MARGIN`]
+/// clear of the edge it came in at where there is room. True if it moved:
+/// the new offset shows from the next frame on. Nothing happens before the
+/// box has been laid out.
+pub(crate) fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
+    let view = scroll.bounds();
+    if view.size.width <= px(0.0) {
+        return false;
+    }
+    let off = scroll.offset();
+    let mut x = f32::from(off.x);
+    let before = f32::from(item.left() - view.left());
+    let past = f32::from(item.right() - view.right());
+    if before < 0.0 {
+        x -= before - REVEAL_MARGIN;
+    } else if past > 0.0 {
+        x -= past + REVEAL_MARGIN;
+    }
+    let least = -f32::from(scroll.max_offset().x).max(0.0);
+    let x = x.clamp(least, 0.0);
+    if (x - f32::from(off.x)).abs() <= 0.5 {
+        return false;
+    }
+    scroll.set_offset(gpui::point(px(x), off.y));
+    true
+}
+
+/// While the choice wants it ([`Segmented::reveal_in`]), brings the item it
+/// is drawn in into `scroll`'s view, then lets go once the box has been laid
+/// out.
+fn reveal_here(state: Entity<ChoiceState>, scroll: gpui::ScrollHandle) -> impl IntoElement {
+    canvas(
+        move |bounds, window, cx| {
+            if !state.read(cx).reveal {
+                return;
+            }
+            if reveal_x(&scroll, bounds) {
+                window.request_animation_frame();
+            }
+            if scroll.bounds().size.width > px(0.0) {
+                state.update(cx, |s, _| s.reveal = false);
+            }
+        },
+        |_, _, _, _| {},
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}
+
 #[derive(IntoElement)]
 pub struct Segmented {
     id: ElementId,
@@ -278,6 +338,7 @@ pub struct Segmented {
     pad_x: f32,
     keyboard: Option<usize>,
     wrap: Option<(usize, WrapOption)>,
+    reveal_in: Option<gpui::ScrollHandle>,
 }
 
 /// What [`Segmented::wrap_option`] puts round an option.
@@ -303,6 +364,7 @@ impl Segmented {
             pad_x: 10.0,
             keyboard: None,
             wrap: None,
+            reveal_in: None,
         }
     }
 
@@ -392,6 +454,16 @@ impl Segmented {
         self.pad_x = px;
         self
     }
+
+    /// The options lie in a row that scrolls sideways under `scroll` (a
+    /// left-column Tab row too long for the column): the chosen one is
+    /// brought into view when first drawn and whenever the choice changes,
+    /// by a click, the keyboard or the owner (the author, 2026-12-06: 「药丸
+    /// 行也不会定位露出当前编辑器所在的药丸」).
+    pub fn reveal_in(mut self, scroll: gpui::ScrollHandle) -> Self {
+        self.reveal_in = Some(scroll);
+        self
+    }
 }
 
 /// The block's position (x, width) at `at`.
@@ -442,6 +514,7 @@ impl RenderOnce for Segmented {
                 st.from = if reduce { None } else { from };
                 st.start = (!reduce).then_some(at);
                 st.selected = selected;
+                st.reveal = true;
             }
         });
         let height = s.control_height - 4.0;
@@ -585,6 +658,9 @@ impl RenderOnce for Segmented {
                     )
                 })
                 .child(measure(state.clone(), i))
+                .when_some(self.reveal_in.clone().filter(|_| on), |el, scroll| {
+                    el.child(reveal_here(state.clone(), scroll))
+                })
                 .child(label)
                 .when_some(f, |el, f| el.on_click(move |_, w, cx| f(i, w, cx)))
                 .into_any_element();
@@ -852,12 +928,19 @@ impl PillGroup {
 
     /// Adds to each pill's element (index, pill, element) what the group
     /// does not do itself: a double click that keeps a preview, a middle
-    /// click that closes.
+    /// click that closes. Each call adds to the earlier ones, after them.
+    /// (Until 2026-12-06 a later call replaced an earlier one: the shell's
+    /// double click on a dock replaced the dock's own bringing of the open
+    /// pill into view, which then never ran in the app.)
     pub fn map_pill(
         mut self,
         f: impl Fn(usize, &Pill, Stateful<Div>) -> Stateful<Div> + 'static,
     ) -> Self {
-        self.map_pill = Some(Rc::new(f));
+        let each: EachPill = match self.map_pill.take() {
+            Some(earlier) => Rc::new(move |i, pill, el| f(i, pill, earlier(i, pill, el))),
+            None => Rc::new(f),
+        };
+        self.map_pill = Some(each);
         self
     }
 }
