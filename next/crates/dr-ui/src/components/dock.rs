@@ -10,7 +10,16 @@
 //! away under the glass. Leaving, the dock waits [`dwell::DOCK_COLLAPSE`]
 //! and the pills give way to marks that arrive like sand. The lock and the
 //! `+` (the owner's) stand either side of the pills and only the pills
-//! scroll.
+//! scroll. The open tab's pill is brought into view when the dock opens
+//! (kept in view while the pills grow) and whenever another tab becomes the
+//! open one, a preview replaced in its place too (the author, 2026-12-06:
+//! 「现在打开某个编辑器，药丸行也不会定位露出当前编辑器所在的药丸」).
+//!
+//! A press on the dock is the dock's (the author, 2026-12-06: 「双击顶部药丸
+//! 会穿透到MacOS窗口的双击动作」): nothing under it hears it, so the window's
+//! caption strip under the row neither zooms the window on a double click
+//! nor moves it when a pill is dragged, and on Windows the press is not the
+//! caption's either.
 //!
 //! The pills are a [`PillGroup`]: the wave between them, and dragging with
 //! the others making way, the slot closing far from the row and the landing
@@ -19,13 +28,17 @@
 use std::time::Instant;
 
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, ParentElement,
-    RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
+    AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
+    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
     prelude::FluentBuilder as _, px,
 };
 use smallvec::SmallVec;
 
-use super::{Build, Pill, PillGroup, reorder::MARK_WIDTH};
+use super::{
+    Build, Pill, PillGroup,
+    choice::reveal_x,
+    reorder::{self, MARK_WIDTH},
+};
 use crate::{
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, KindMark},
@@ -136,7 +149,9 @@ pub struct DockState {
     open: bool,
     opened_at: Option<Instant>,
     scroll: gpui::ScrollHandle,
-    last_active: Option<usize>,
+    /// The open tab, by place and by who it is: a preview replaced in its
+    /// place is another tab.
+    last_active: (Option<usize>, Option<SharedString>),
     need_reveal: bool,
 }
 
@@ -247,7 +262,8 @@ impl TabDock {
     }
 
     /// Adds to each pill what the dock does not do: see
-    /// [`PillGroup::map_pill`].
+    /// [`PillGroup::map_pill`]. It adds to the dock's own (the open pill
+    /// brought into view), never in its place.
     pub fn map_pill(
         mut self,
         f: impl Fn(usize, &Pill, gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> + 'static,
@@ -261,6 +277,16 @@ impl RenderOnce for TabDock {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let initially = self.locked || self.held_open;
+        let active = (
+            self.active,
+            self.active.and_then(|i| self.tabs.get(i)).map(|tab| {
+                tab.pill
+                    .key
+                    .clone()
+                    .unwrap_or_else(|| tab.pill.label.clone())
+            }),
+        );
+        let first = active.clone();
         let state = window.use_keyed_state(child_id(&self.id, "dock"), cx, |_, _| DockState {
             hovered: false,
             holding: false,
@@ -268,8 +294,9 @@ impl RenderOnce for TabDock {
             open: initially,
             opened_at: None,
             scroll: gpui::ScrollHandle::new(),
-            last_active: self.active,
-            need_reveal: false,
+            last_active: first,
+            // Drawn open at once (locked): the open tab shows.
+            need_reveal: initially,
         });
         let open = {
             let s = state.read(cx);
@@ -280,8 +307,8 @@ impl RenderOnce for TabDock {
                 s.opened_at = Some(crate::anim::now());
                 s.need_reveal = true;
             }
-            if s.last_active != self.active {
-                s.last_active = self.active;
+            if s.last_active != active {
+                s.last_active = active;
                 s.need_reveal = true;
             }
             s.open = open;
@@ -300,7 +327,11 @@ impl RenderOnce for TabDock {
             // The wheel over the dock is the dock's: its pills scroll (the
             // inner row's own listener runs first), and nothing under it
             // does (a page under the dock scrolled with it, 2026-12-03).
-            .on_scroll(|_, _, cx| cx.stop_propagation());
+            .on_scroll(|_, _, cx| cx.stop_propagation())
+            // A press too, once its pills, lock and `+` have had it (their
+            // listeners run first): the caption strip under the row never
+            // hears it (2026-12-06).
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation());
         if !open {
             return root.child(marks_row(
                 &self.id,
@@ -334,6 +365,12 @@ impl RenderOnce for TabDock {
                         cx.notify();
                     })
                 });
+        // While the pills grow out of their marks the open one keeps moving
+        // and widening: it is kept in view until they have grown.
+        let growing = !theme.reduce_motion
+            && opened_at.is_some_and(|since| {
+                reorder::growing(crate::anim::now().saturating_duration_since(since))
+            });
         if need_reveal && let Some(active) = active_idx {
             group = group.map_pill(move |i, _, el| {
                 if i != active {
@@ -343,23 +380,11 @@ impl RenderOnce for TabDock {
                 let sc = reveal_scroll.clone();
                 el.child(
                     gpui::canvas(
-                        move |bounds, _, cx| {
-                            let view = sc.bounds();
-                            if view.size.width > px(0.0) {
-                                let off = sc.offset();
-                                let mut next_x = f32::from(off.x);
-                                let left_diff = f32::from(bounds.left() - view.left());
-                                let right_diff = f32::from(bounds.right() - view.right());
-                                if left_diff < 0.0 {
-                                    next_x -= left_diff - 8.0;
-                                } else if right_diff > 0.0 {
-                                    next_x -= right_diff + 8.0;
-                                }
-                                let min_x = -f32::from(sc.max_offset().x).max(0.0);
-                                let clamped = next_x.clamp(min_x, 0.0);
-                                if (clamped - f32::from(off.x)).abs() > 0.5 {
-                                    sc.set_offset(gpui::point(px(clamped), off.y));
-                                }
+                        move |bounds, window, cx| {
+                            if reveal_x(&sc, bounds) {
+                                window.request_animation_frame();
+                            }
+                            if sc.bounds().size.width > px(0.0) && !growing {
                                 st.update(cx, |s, _| s.need_reveal = false);
                             }
                         },
@@ -380,6 +405,11 @@ impl RenderOnce for TabDock {
             .child(
                 div()
                     .id(child_id(&self.id, "scroll"))
+                    // `<id>-scroll`: where the pills show (tests).
+                    .debug_selector({
+                        let id = child_id(&self.id, "scroll");
+                        move || id.to_string()
+                    })
                     .track_scroll(&scroll_handle)
                     .flex()
                     .flex_row()
