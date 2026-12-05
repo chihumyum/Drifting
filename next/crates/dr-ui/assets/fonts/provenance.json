@@ -47,7 +47,7 @@
       "weight": 400,
       "latin": "source-sans-3",
       "cjk": "noto-sans-sc",
-      "sha256": "1253066b7f25ff364460c0e7e0f0dfd6037fbb4b3ad5e6f78e5640254754e39e"
+      "sha256": "bbb518de3d50a477fcbc47ca3340c92beb8f9f725f659b7c019fecb357337118"
     },
     {
       "file": "DriftingSans-Medium.ttf",
@@ -55,7 +55,7 @@
       "weight": 500,
       "latin": "source-sans-3",
       "cjk": "noto-sans-sc",
-      "sha256": "08784e4003985e3da0303a3ea17cf55bde1a60952de3b9bbe5e015b58aa86ece"
+      "sha256": "2faea091de33d8462b078edeb8d7a96863604ee778e321f9bbb9b36a6bef61e3"
     },
     {
       "file": "DriftingSans-SemiBold.ttf",
@@ -63,7 +63,7 @@
       "weight": 600,
       "latin": "source-sans-3",
       "cjk": "noto-sans-sc",
-      "sha256": "15d58f1f07d0b386146b40a95cbbc663daabb41f7260716e4caba19585eb73cd"
+      "sha256": "a871a1af9c03a849121a73c6b3078838f65f02ccc174dd8f2e59ddaf57dabafc"
     },
     {
       "file": "DriftingSerif-Regular.ttf",
@@ -74,7 +74,7 @@
         "opsz": 16
       },
       "cjk": "noto-serif-sc",
-      "sha256": "8d9812d082a053ae0881abe9f5abd13789cf75efc4827ae853415acaa8ee2fc8"
+      "sha256": "5b4967f90434f5522df12cd1f69b4624c2b68349a99b080cd2e991a12d1b5dce"
     },
     {
       "file": "DriftingSerif-Bold.ttf",
@@ -85,7 +85,7 @@
         "opsz": 16
       },
       "cjk": "noto-serif-sc",
-      "sha256": "2376948d30e66b8141eca46221008e8cc15727c8fe894a8ce7e8a0f16991018b"
+      "sha256": "ce3830ea2e981dabdc3edc76234fe7814461441a7377e0e8da8b5a867f1d676e"
     },
     {
       "file": "SarasaMonoSC-Regular.ttf",

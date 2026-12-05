@@ -14,7 +14,10 @@
 //! - [`render`]: the two together.
 //! - [`placeholder`]: what stands for a copy this build cannot read (§16
 //!   item 6): an empty block with only the module's name.
+//! - [`card`]: 一块 on a board card (r1205 B2): only what is filled, a size
+//!   smaller, on the card's paper ([`paint::paint_card`]).
 
+pub mod card;
 pub mod paint;
 pub mod plan;
 pub mod values;

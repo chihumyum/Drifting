@@ -32,6 +32,7 @@ use gpui::{
     point, prelude::FluentBuilder as _, px, relative, size, svg,
 };
 
+use crate::Picture;
 use crate::plan::{
     Content, Fill, NodePath, PBox, PEach, PItem, PNode, PText, PValue, Plan, TextStyle,
 };
@@ -149,6 +150,34 @@ pub fn paint_with(
         edit,
         theme,
         picking,
+        card: None,
+    };
+    p.node(&plan.root, child_id(&id, "root"), false, window, cx)
+}
+
+/// What a card's picture is as wide as its cell at: its proportions,
+/// width over height (`None`: square).
+pub type Ratio<'e> = &'e dyn Fn(&Picture) -> Option<f32>;
+
+/// A look on a board card (r1205 B2, [`crate::card`]): `plan` as
+/// [`crate::card::card_plan`] left it, read-only, in `theme` (the card's,
+/// [`crate::card::card_theme`]); a picture as wide as its cell at its own
+/// proportions, which `ratio` gives.
+pub fn paint_card(
+    id: impl Into<ElementId>,
+    plan: &Plan,
+    theme: Theme,
+    ratio: Ratio<'_>,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let id = id.into();
+    let mut p = Painter {
+        blanks: Blanks::Dash,
+        edit: None,
+        theme,
+        picking: None,
+        card: Some(ratio),
     };
     p.node(&plan.root, child_id(&id, "root"), false, window, cx)
 }
@@ -158,6 +187,8 @@ struct Painter<'e> {
     edit: Option<&'e dyn Edit>,
     theme: Theme,
     picking: Option<Picking>,
+    /// On a board card: a picture's proportions.
+    card: Option<Ratio<'e>>,
 }
 
 /// The interface role a face is drawn with.
@@ -499,7 +530,18 @@ impl Painter<'_> {
         window: &mut Window,
         cx: &mut App,
     ) -> AnyElement {
-        let display = display(v, self.blanks, &self.theme);
+        let display = match (&v.content, self.card) {
+            (
+                Content::Image(
+                    picture @ Picture {
+                        path: Some(path), ..
+                    },
+                ),
+                Some(ratio),
+            ) => crate::card::picture(path.clone(), ratio(picture).unwrap_or(1.0), &self.theme)
+                .into_any_element(),
+            _ => display(v, self.blanks, &self.theme),
+        };
         let el = sized(div().id(id.clone()).min_w_0(), v.width, in_row);
         match self.edit {
             Some(edit) => el

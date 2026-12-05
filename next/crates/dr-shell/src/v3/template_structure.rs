@@ -1498,39 +1498,40 @@ pub fn level_rows(v: &BookV3) -> Vec<(String, usize)> {
 /// hangs here (「挂着 章 11」).
 pub fn below_summary(v: &BookV3, id: &str, cx: &App) -> Option<SharedString> {
     let level = v.levels.get(id)?;
-    let group = |ids: &[String]| {
-        let mut counts: Vec<(String, usize)> = Vec::new();
-        for child in ids {
-            let name = v
-                .template_of(child)
-                .map(|t| t.name.clone())
-                .unwrap_or_else(|| "·".to_owned());
-            match counts.iter_mut().find(|(n, _)| *n == name) {
-                Some((_, count)) => *count += 1,
-                None => counts.push((name, 1)),
-            }
-        }
-        counts
-            .into_iter()
-            .map(|(name, count)| format!("{name} {count}"))
-            .collect::<Vec<_>>()
-            .join(" · ")
-    };
     let mut parts = Vec::new();
     if !level.children.is_empty() {
-        parts.push(group(&level.children));
+        parts.push(by_template(v, &level.children));
     }
     if !level.members.is_empty() {
-        parts.push(
-            tf(
-                cx,
-                v5_fill::HUNG_ITEMS,
-                &[("items", &group(&level.members))],
-            )
-            .to_string(),
-        );
+        parts.push(hung_summary(v, &level.members, cx));
     }
     (!parts.is_empty()).then(|| parts.join(" · ").into())
+}
+
+/// `ids` counted by template, in the order each template first comes
+/// (「分组 2 · 章 1」).
+pub fn by_template(v: &BookV3, ids: &[String]) -> String {
+    let mut counts: Vec<(String, usize)> = Vec::new();
+    for child in ids {
+        let name = v
+            .template_of(child)
+            .map(|t| t.name.clone())
+            .unwrap_or_else(|| "·".to_owned());
+        match counts.iter_mut().find(|(n, _)| *n == name) {
+            Some((_, count)) => *count += 1,
+            None => counts.push((name, 1)),
+        }
+    }
+    counts
+        .into_iter()
+        .map(|(name, count)| format!("{name} {count}"))
+        .collect::<Vec<_>>()
+        .join(" · ")
+}
+
+/// What hangs on an entry, counted by template (「挂着 章 11」).
+pub fn hung_summary(v: &BookV3, ids: &[String], cx: &App) -> String {
+    tf(cx, v5_fill::HUNG_ITEMS, &[("items", &by_template(v, ids))]).to_string()
 }
 
 /// A module's kind as the template editor names it.

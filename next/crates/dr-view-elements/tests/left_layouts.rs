@@ -23,8 +23,8 @@ use dr_shell::{
 use dr_view_elements::{
     data::v3::{Drop, DropSlot},
     panel::v3::{
-        BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, Display, LevelDisplay, Row,
-        SECTION_INDENT, board_columns, board_drop, board_ids, board_sections, masonry,
+        BoardCard, BoardSection, BoardSpot, CARD_CAP, CARD_GAP, CARD_LEAST, Display, LevelDisplay,
+        Row, SECTION_INDENT, board_columns, board_drop, board_ids, board_sections, masonry,
     },
 };
 use dr_workspace::{Actor, Workspace};
@@ -789,8 +789,10 @@ fn filled_board<'a>(
     some: &str,
 ) -> (Entity<Shell>, &'a mut VisualTestContext) {
     let (ws, cx) = open(cx, lib, book);
-    // Tall enough for every section of the tiny seed's 「全部」.
-    cx.simulate_resize(size(px(1280.0), px(1100.0)));
+    // Tall enough for every section of the tiny seed's 「全部」: since
+    // 2026-12-05 a card carries its entry's blocks and stands up to 280
+    // (r1205 B2), so every card a drag reaches for is drawn in the window.
+    cx.simulate_resize(size(px(1280.0), px(2200.0)));
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
     ws.update_in(cx, |w, window, cx| {
@@ -919,9 +921,9 @@ fn a_filled_board_is_a_section_for_each_level_top_to_bottom(cx: &mut TestAppCont
     assert!((f32::from(two.left() - one.right()) - CARD_GAP).abs() < 0.5);
     assert!((one.left() - act.left()).abs() < px(0.5));
     assert!(two.right() <= act.right() + px(0.5) && one.bottom() <= act.bottom());
-    // A card is its title line alone for now (no preview yet), no taller
-    // than a line of text and its padding.
-    assert!(one.size.height < px(48.0), "{one:?}");
+    // A card is its title line and its entry's own blocks, 280 at most
+    // (`board_cards.rs` has what goes in it).
+    assert!(one.size.height <= px(CARD_CAP + 0.5), "{one:?}");
 }
 
 /// 2026-12-05, the author (the left-column prototype's question 7, 甲):

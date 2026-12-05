@@ -1338,6 +1338,57 @@ impl Library {
         Ok(out)
     }
 
+    /// A document's opening as the index has it: its first paragraphs with
+    /// text, in order, each with its heading level (0 for a body
+    /// paragraph) and its text trimmed of JavaScript whitespace, until
+    /// `paragraphs` of them or `chars` characters in all; the last one is cut
+    /// to what is left of `chars`. A board card shows a prose module this way
+    /// (r1205 B2): the rows are read in the order the index keeps them and the
+    /// read stops there, so a long chapter costs no more than a short one.
+    pub fn opening(
+        &self,
+        doc_id: &str,
+        paragraphs: usize,
+        chars: usize,
+    ) -> Result<Vec<(u8, String)>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT heading, text FROM block_index WHERE doc_id = ?1 AND chars > 0 ORDER BY ord",
+        )?;
+        let mut rows = stmt.query([doc_id])?;
+        let mut out = Vec::new();
+        let mut left = chars;
+        while out.len() < paragraphs && left > 0 {
+            let Some(row) = rows.next()? else {
+                break;
+            };
+            let heading = row.get::<_, i64>(0)?.clamp(0, 3) as u8;
+            let text: String = row.get(1)?;
+            let text = text.trim_matches(is_js_whitespace);
+            if text.is_empty() {
+                continue;
+            }
+            let (cut, n) = match text.char_indices().nth(left) {
+                Some((at, _)) => (&text[..at], left),
+                None => (text, text.chars().count()),
+            };
+            left -= n;
+            out.push((heading, cut.to_owned()));
+        }
+        Ok(out)
+    }
+
+    /// [`Library::opening`] of one `(entry, module)` prose document.
+    pub fn entry_module_opening(
+        &self,
+        entry_id: &str,
+        module_id: &str,
+        paragraphs: usize,
+        chars: usize,
+    ) -> Result<Vec<(u8, String)>> {
+        self.opening(&format_body_doc_id(entry_id, module_id), paragraphs, chars)
+    }
+
     /// Paragraph lengths of a document, in order, without decoding it.
     pub fn block_lengths(&self, doc_id: &str) -> Result<Vec<u32>> {
         let conn = self.reader();
