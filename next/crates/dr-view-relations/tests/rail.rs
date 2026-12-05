@@ -1475,3 +1475,692 @@ fn fill_mode_renders_interactive_force_directed_graph_alongside_cards(cx: &mut T
         "Exiting Fill mode returns to narrow cards rail"
     );
 }
+
+/// The bounds a debug selector was last drawn at.
+fn shown_at(cx: &mut VisualTestContext, what: &str) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.debug_bounds(Box::leak(what.to_owned().into_boxed_str()))
+}
+
+/// 2026-12-06 author: the ＋ that adds a name to a side opened a new line
+/// under a row when the pointer came onto it, and everything below moved.
+/// It now stays on the row's first line (over the end of a name that
+/// fills the side) and each × takes its name's mark's place; they fade in
+/// and out, nothing moves, and a click on either reaches it alone.
+#[gpui::test]
+fn a_rows_hover_controls_stay_on_its_line_and_nothing_moves(cx: &mut TestAppContext) {
+    let e = env();
+    let ids: Vec<String> = e.entries.iter().take(4).map(|(id, _)| id.clone()).collect();
+    // Names wider than their side: each fills its side's whole line, so a
+    // ＋ after it has no room left there.
+    for (entry, title) in ids.iter().zip([
+        "Lady Catherine de Bourgh of Rosings Park",
+        "格雷斯丘奇街上加德纳先生的那一幢房子",
+        "Colonel Fitzwilliam of the regulars, her nephew",
+        "朗伯恩村子里班纳特先生的那一间书房",
+    ]) {
+        call(
+            &e.ws,
+            "entry.update",
+            json!({"book": e.book, "id": entry, "title": title}),
+        );
+    }
+    let first = pair(&e, &ids[0], &ids[1], "RL 悬停", "directed")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let second = pair(&e, &ids[2], &ids[3], "RL 悬停", "directed")["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    use gpui::{Modifiers, MouseButton};
+    let (rail, mut cx, opened) = open(cx, &e);
+    let cx = &mut cx;
+    draw(cx);
+    let top = |cx: &mut VisualTestContext, row: &str| {
+        shown_at(cx, &format!("relations-row-{row}")).expect("the row is drawn")
+    };
+    // The upper row is hovered; the lower one must not move.
+    let (upper, lower, l, r) = if top(cx, &first).top() < top(cx, &second).top() {
+        (first, second, &ids[0], &ids[1])
+    } else {
+        (second, first, &ids[2], &ids[3])
+    };
+    let row_sel = format!("relations-row-{upper}");
+    let below_sel = format!("relations-row-{lower}");
+    let plus_left = format!("relations-row-{upper}-add-left");
+    let plus_right = format!("relations-row-{upper}-add-right");
+    let row_before = shown_at(cx, &row_sel).unwrap();
+    let below_before = shown_at(cx, &below_sel).unwrap();
+    assert!(below_before.top() >= row_before.bottom());
+    assert!(
+        shown_at(cx, &plus_left).is_none(),
+        "no ＋ before the pointer comes"
+    );
+
+    rail.update(cx, |rail, cx| {
+        rail.set_hover(Some(RowKey::Stored(upper.clone())), cx)
+    });
+    // While it fades in, nothing has moved.
+    wait_for(cx, "the ＋ to start fading in", |cx| {
+        shown_at(cx, &plus_left).is_some()
+    });
+    assert_eq!(shown_at(cx, &row_sel).unwrap(), row_before);
+    wait_for(cx, "the ＋ to fade in", |cx| {
+        rail.read_with(cx, |rail, _| {
+            rail.row_controls_level(&RowKey::Stored(upper.clone()), false) == (1.0, false)
+        })
+    });
+    assert_eq!(
+        shown_at(cx, &row_sel).unwrap(),
+        row_before,
+        "the row keeps its size"
+    );
+    assert_eq!(
+        shown_at(cx, &below_sel).unwrap(),
+        below_before,
+        "nothing below moves"
+    );
+    let arrow = shown_at(cx, &format!("relations-row-{upper}-arrow")).unwrap();
+    for (plus, side, chip) in [(&plus_left, "left", l), (&plus_right, "right", r)] {
+        let plus = shown_at(cx, plus).unwrap();
+        let side = shown_at(cx, &format!("relations-row-{upper}-{side}")).unwrap();
+        let chip = shown_at(cx, &format!("relations-row-{upper}-{chip}-chip")).unwrap();
+        assert!(
+            plus.top() >= chip.top() && plus.bottom() <= chip.bottom(),
+            "the ＋ is on the name's line: {plus:?} {chip:?}"
+        );
+        assert!(
+            plus.right() <= side.right() && plus.left() >= side.left(),
+            "the ＋ ends its own side: {plus:?} {side:?}"
+        );
+        assert!(
+            plus.left() < chip.right(),
+            "with no room it lies over the name: {plus:?} {chip:?}"
+        );
+    }
+    assert!(shown_at(cx, &plus_left).unwrap().right() <= arrow.left());
+    let remove_sel = format!("relations-row-{upper}-{l}-remove");
+    let remove = shown_at(cx, &remove_sel).unwrap();
+    let chip = shown_at(cx, &format!("relations-row-{upper}-{l}-chip")).unwrap();
+    assert!(
+        remove.left() >= chip.left()
+            && remove.left() <= chip.left() + px(2.0)
+            && remove.right() <= chip.right()
+            && remove.top() >= chip.top()
+            && remove.bottom() <= chip.bottom(),
+        "the × takes its name's mark's place, taking no room: {remove:?} {chip:?}"
+    );
+    let plus = shown_at(cx, &plus_left).unwrap();
+    // Not even under the ＋'s 12 px wash.
+    assert!(
+        remove.right() <= plus.left() - px(12.0),
+        "the side's ＋ never covers a name's ×: {remove:?} {plus:?}"
+    );
+    rail.update(cx, |rail, cx| rail.set_hover(None, cx));
+    wait_for(cx, "the ＋ to fade out", |cx| {
+        shown_at(cx, &plus_left).is_none()
+    });
+    assert_eq!(shown_at(cx, &row_sel).unwrap(), row_before);
+    assert_eq!(shown_at(cx, &below_sel).unwrap(), below_before);
+
+    // The ＋ lies over the end of a name and the × over its mark: a click
+    // on either does its own thing only, and the name under it stays shut.
+    let left_of = |e: &Env| -> Vec<String> {
+        relation(e, "RL 悬停").unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["id"] == upper.as_str())
+            .map(|row| serde_json::from_value(row["left"].clone()).unwrap())
+            .unwrap_or_default()
+    };
+    // The pointer itself on the row: its card (one with no description
+    // yet) shows its own buttons as well, and still nothing moves.
+    let on_name = shown_at(cx, &format!("relations-row-{upper}-{l}-chip"))
+        .unwrap()
+        .center();
+    cx.simulate_mouse_move(on_name, None::<MouseButton>, Modifiers::default());
+    wait_for(cx, "the pointer to bring the ＋ back", |cx| {
+        rail.read_with(cx, |rail, _| {
+            rail.row_controls_level(&RowKey::Stored(upper.clone()), false) == (1.0, false)
+        })
+    });
+    assert_eq!(
+        shown_at(cx, &row_sel).unwrap(),
+        row_before,
+        "the pointer on the row moves nothing"
+    );
+    assert_eq!(shown_at(cx, &below_sel).unwrap(), below_before);
+    let at = shown_at(cx, &plus_left).unwrap().center();
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+    let picking = rail.read_with(cx, |rail, _| {
+        rail.picking().map(|(row, side)| (row.clone(), side))
+    });
+    assert_eq!(
+        picking,
+        Some((RowKey::Stored(upper.clone()), RelationSide::Left)),
+        "the ＋ opens its list (clicked at {at:?})"
+    );
+    assert!(
+        opened.borrow().is_empty(),
+        "the name under the ＋ stays shut"
+    );
+    rail.update(cx, |rail, cx| rail.close_picker(cx));
+    draw(cx);
+    assert_eq!(left_of(&e), std::slice::from_ref(l));
+    let at = shown_at(cx, &remove_sel).unwrap().center();
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    cx.simulate_click(at, Modifiers::default());
+    settle(&rail, cx);
+    wait_for(cx, "the × to take the name off its side", |_| {
+        left_of(&e).is_empty()
+    });
+    assert!(
+        opened.borrow().is_empty(),
+        "the name under the × stays shut"
+    );
+}
+
+/// The head's ＋ with a column of cards already there: the new card goes
+/// on top and is shown, the caret in its name. (Found in r1206's
+/// real-window pass: the list kept the old top card in place, so the new
+/// card sat above the view and what the author typed went nowhere.)
+#[gpui::test]
+fn a_new_card_shows_on_top_of_a_full_column(cx: &mut TestAppContext) {
+    let e = env();
+    let ids: Vec<&String> = e.entries.iter().map(|(id, _)| id).collect();
+    let n = ids.len();
+    for k in 0..14 {
+        pair(
+            &e,
+            ids[k % n],
+            ids[(k + 1) % n],
+            &format!("RL 早先 {k}"),
+            "directed",
+        );
+    }
+    use gpui::{ScrollDelta, ScrollEvent, point};
+    let (rail, mut cx, _) = open(cx, &e);
+    let cx = &mut cx;
+    draw(cx);
+    let draft_row = |rail: &Entity<RelationsRail>, cx: &mut VisualTestContext| {
+        let key = rail.read_with(cx, |r, _| r.drafts()[0].key);
+        shown_at(cx, &format!("relations-row-draft-{key}"))
+    };
+    // At the top of the column: the new card comes in on top, in view,
+    // before and after it is named.
+    cx.update(|window, cx| rail.update(cx, |r, cx| r.new_card(window, cx)));
+    draw(cx);
+    assert!(draft_row(&rail, cx).is_some(), "the new card is in view");
+    cx.simulate_input("RL 新卡");
+    cx.simulate_keystrokes("enter");
+    settle(&rail, cx);
+    assert!(
+        relation(&e, "RL 新卡").is_some(),
+        "the name typed went into the new card"
+    );
+    draw(cx);
+    assert!(
+        draft_row(&rail, cx).is_some(),
+        "named, the card stays in view, its empty row ready"
+    );
+    // Scrolled down the column: the ＋ goes back to the top.
+    rail.update(cx, |r, cx| {
+        let key = RowKey::Draft(r.drafts()[0].key);
+        r.delete_row(&key, cx)
+    });
+    settle(&rail, cx);
+    draw(cx);
+    let first_row = rail.read_with(cx, |r, _| r.cards()[0].rows[0].id.clone());
+    let first_row = format!("relations-row-{first_row}");
+    assert!(shown_at(cx, &first_row).is_some());
+    let at = point(px(180.0), px(450.0));
+    cx.simulate_mouse_move(at, None::<gpui::MouseButton>, gpui::Modifiers::default());
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-600.0))),
+        ..Default::default()
+    });
+    draw(cx);
+    assert!(
+        shown_at(cx, &first_row).is_none(),
+        "scrolled, the top card is out of view"
+    );
+    cx.update(|window, cx| rail.update(cx, |r, cx| r.new_card(window, cx)));
+    draw(cx);
+    assert!(
+        draft_row(&rail, cx).is_some(),
+        "the new card is brought into view"
+    );
+    cx.simulate_input("RL 又一张");
+    cx.simulate_keystrokes("enter");
+    settle(&rail, cx);
+    assert!(relation(&e, "RL 又一张").is_some());
+}
+
+/// 2026-12-06 author: 「reverse一条关系不要改变它的位置」. A one-way row
+/// turned round stays where it was among its card's rows and keeps its
+/// id; one undo turns it back.
+#[gpui::test]
+fn reversing_a_row_keeps_its_place(cx: &mut TestAppContext) {
+    let e = env();
+    let ids: Vec<String> = e.entries.iter().take(6).map(|(id, _)| id.clone()).collect();
+    for (l, r) in [(0, 1), (2, 3), (4, 5)] {
+        pair(&e, &ids[l], &ids[r], "RL 掉头", "directed");
+    }
+    let rows = |e: &Env| -> Vec<Value> {
+        relation(e, "RL 掉头").unwrap()["rows"]
+            .as_array()
+            .unwrap()
+            .clone()
+    };
+    let order = |e: &Env| -> Vec<String> {
+        rows(e)
+            .iter()
+            .map(|r| r["id"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let before = order(&e);
+    assert_eq!(before.len(), 3);
+    let middle = rows(&e)[1].clone();
+    let (rail, mut cx, _) = open(cx, &e);
+    let cx = &mut cx;
+    rail.update(cx, |rail, cx| {
+        rail.swap_row(&RowKey::Stored(before[1].clone()), cx)
+    });
+    settle(&rail, cx);
+    wait_for(cx, "the row to be reversed", |_| {
+        rows(&e).iter().any(|row| row["left"] == middle["right"])
+    });
+    let turned_left: Vec<String> = serde_json::from_value(middle["right"].clone()).unwrap();
+    wait_for(cx, "the rail to show it", |cx| {
+        rail.read_with(cx, |rail, _| {
+            rail_relation(rail, "RL 掉头")
+                .is_some_and(|r| r.rows.iter().any(|row| row.left == turned_left))
+        })
+    });
+    assert_eq!(order(&e), before, "the reversed row stays second");
+    let turned = rows(&e)[1].clone();
+    assert_eq!(turned["left"], middle["right"]);
+    assert_eq!(turned["right"], middle["left"]);
+    let shown: Vec<String> = rail.read_with(cx, |rail, _| {
+        rail.cards()
+            .iter()
+            .find(|c| c.relation.as_ref().is_some_and(|x| x.name == "RL 掉头"))
+            .unwrap()
+            .rows
+            .iter()
+            .map(|row| row.id.clone())
+            .collect()
+    });
+    assert_eq!(shown, before, "the rail shows it in the same place");
+    // One undo step turns it back, in the same place.
+    e.ws.undo_in(&Actor::User, &e.book, None).unwrap().unwrap();
+    assert_eq!(order(&e), before);
+    let back = rows(&e)[1].clone();
+    assert_eq!(back["left"], middle["left"]);
+    assert_eq!(back["right"], middle["right"]);
+}
+
+/// The rail filling a 980 × 700 window: the graph beside the cards.
+fn open_filled(
+    cx: &mut TestAppContext,
+    e: &Env,
+) -> (
+    Entity<RelationsRail>,
+    VisualTestContext,
+    Rc<std::cell::RefCell<Vec<String>>>,
+) {
+    let (rail, mut vcx, opened) = open(cx, e);
+    vcx.simulate_resize(size(px(980.), px(700.)));
+    rail.update(&mut vcx, |r, cx| r.set_fill_width(Some(980.0), cx));
+    draw(&mut vcx);
+    draw(&mut vcx);
+    (rail, vcx, opened)
+}
+
+/// Draws frame after frame until the graph has come to rest.
+fn until_still(rail: &Entity<RelationsRail>, cx: &mut VisualTestContext) -> usize {
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let mut frames = 0;
+    while graph.read_with(cx, |g, _| g.is_running()) {
+        draw(cx);
+        frames += 1;
+        assert!(frames < 1500, "the graph never came to rest");
+    }
+    frames
+}
+
+/// 2026-12-06 author: 「右栏铺满时滚动操作和左栏island之类的不一样，是默认zoom。
+/// 需要对齐左栏默认滚动和cmd才是zoom」. Scrolling pans; ⌘ or Ctrl with the
+/// wheel, or a pinch, zooms about the pointer, in the islands' steps.
+#[gpui::test]
+fn the_filled_graph_pans_on_scroll_and_zooms_with_command_or_a_pinch(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, PinchEvent, ScrollDelta, ScrollEvent, point};
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 滚动", "directed");
+    let (rail, mut cx, _) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    // A point off the middle: a zoom keeps the world point under it.
+    let at = vp.center() + point(px(60.0), px(-40.0));
+    cx.simulate_mouse_move(at, None::<gpui::MouseButton>, Modifiers::default());
+    // Two names fit at 100 %; the view follows them until the scroll.
+    let (pan0, zoom0) = graph.read_with(cx, |g, _| (g.pan(), g.zoom()));
+    assert_eq!(zoom0, 1.0);
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(25.0), px(15.0))),
+        ..Default::default()
+    });
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| (g.pan(), g.zoom())),
+        ((pan0.0 + 25.0, pan0.1 + 15.0), 1.0),
+        "a plain scroll pans"
+    );
+    let world = |cx: &mut VisualTestContext| {
+        graph.read_with(cx, |g, _| {
+            let (pan, zoom) = (g.pan(), g.zoom());
+            (
+                (f32::from(at.x - vp.center().x) - pan.0) / zoom,
+                (f32::from(at.y - vp.center().y) - pan.1) / zoom,
+            )
+        })
+    };
+    let under = world(cx);
+    let close = |p: (f32, f32), q: (f32, f32)| (p.0 - q.0).abs() < 0.01 && (p.1 - q.1).abs() < 0.01;
+    // ⌘ and the wheel zoom in about the pointer.
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-50.0))),
+        modifiers: Modifiers {
+            platform: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    draw(cx);
+    let zoom = graph.read_with(cx, |g, _| g.zoom());
+    assert!((zoom - 1.15).abs() < 1e-4, "{zoom}");
+    assert!(close(world(cx), under), "{:?} {under:?}", world(cx));
+    // Ctrl (Windows, Linux) zooms too, out this time.
+    cx.simulate_event(ScrollEvent {
+        position: at,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(50.0))),
+        modifiers: Modifiers {
+            control: true,
+            ..Default::default()
+        },
+        ..Default::default()
+    });
+    draw(cx);
+    let zoom = graph.read_with(cx, |g, _| g.zoom());
+    assert!((zoom - 1.15 * 0.85).abs() < 1e-4, "{zoom}");
+    assert!(close(world(cx), under));
+    // A pinch zooms as well.
+    cx.simulate_event(PinchEvent {
+        position: at,
+        delta: 0.2,
+        ..Default::default()
+    });
+    draw(cx);
+    let pinched = graph.read_with(cx, |g, _| g.zoom());
+    assert!((pinched - zoom * 1.2).abs() < 1e-4, "{pinched}");
+    assert!(close(world(cx), under));
+}
+
+/// 2026-12-06 (real window): a scroll that carried a hovered name away
+/// from a still pointer left it lit and the rest of the graph dimmed. The
+/// scroll itself moves the hover to what the pointer is over now, so the
+/// one frame it asks for draws it (a hover found only while drawing stays
+/// unpainted: nothing asks for another frame).
+#[gpui::test]
+fn a_scroll_under_a_still_pointer_moves_the_hover_with_the_graph(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point};
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 滚走", "directed");
+    let (rail, mut cx, _) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    until_still(&rail, cx);
+    let at = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned)),
+        Some(a.clone())
+    );
+    let scroll = |cx: &mut VisualTestContext, dy: f32| {
+        cx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.0), px(dy))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned))
+    };
+    assert_eq!(
+        scroll(cx, 300.0),
+        None,
+        "the name went away from the pointer; nothing stays lit"
+    );
+    draw(cx);
+    assert!(
+        !graph
+            .read_with(cx, |g, _| g.node_bounds(a).unwrap())
+            .contains(&at),
+        "the name was carried away"
+    );
+    assert_eq!(
+        scroll(cx, -300.0),
+        Some(a.clone()),
+        "scrolled back under the pointer, it is lit again"
+    );
+    draw(cx);
+    assert!(
+        graph
+            .read_with(cx, |g, _| g.node_bounds(a).unwrap())
+            .contains(&at)
+    );
+}
+
+/// 2026-12-06 (the supervisor's real-window pass): opened, the graph's
+/// outlying pairs settled half out of the panel. The view now keeps every
+/// name in sight while the graph spreads and at rest, zooming out (never
+/// in past 100 %) as it needs, until the author scrolls, zooms or presses;
+/// the zoom reset hands the view back to it.
+#[gpui::test]
+fn the_filled_graph_keeps_every_name_in_view_until_the_author_moves_it(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, point};
+    let e = env();
+    let ids: Vec<&String> = e.entries.iter().map(|(id, _)| id).take(24).collect();
+    assert!(ids.len() >= 12, "the tiny seed has names enough");
+    // A hub with spokes, and loose pairs that drift to the edges.
+    for (k, id) in ids.iter().enumerate().skip(1) {
+        if k % 4 == 0 && k + 1 < ids.len() {
+            pair(&e, id, ids[k + 1], "RL 视野乙", "directed");
+        } else if k % 4 != 1 || k == 1 {
+            pair(&e, ids[0], id, "RL 视野甲", "directed");
+        }
+    }
+    let (rail, mut vcx, _) = open(cx, &e);
+    let cx = &mut vcx;
+    // A small window: the graph's panel is about 380 × 330.
+    cx.simulate_resize(size(px(700.), px(420.)));
+    rail.update(cx, |r, cx| r.set_fill_width(Some(700.0), cx));
+    draw(cx);
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    let all_in_view = |cx: &mut VisualTestContext| {
+        let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+        graph.read_with(cx, |g, _| {
+            g.simulation().nodes().iter().all(|n| {
+                g.node_bounds(&n.id).is_some_and(|b| {
+                    b.left() >= vp.left()
+                        && b.right() <= vp.right()
+                        && b.top() >= vp.top()
+                        && b.bottom() <= vp.bottom()
+                })
+            })
+        })
+    };
+    // While it spreads, and at rest.
+    for _ in 0..40 {
+        draw(cx);
+        assert!(all_in_view(cx), "every name in view while it spreads");
+    }
+    until_still(&rail, cx);
+    draw(cx);
+    assert!(all_in_view(cx), "every name in view at rest");
+    let zoom = graph.read_with(cx, |g, _| g.zoom());
+    assert!(zoom < 1.0, "it zoomed out to fit: {zoom}");
+
+    // A scroll makes the view the author's: it stays where it was put.
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let pan0 = graph.read_with(cx, |g, _| g.pan());
+    cx.simulate_event(ScrollEvent {
+        position: vp.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(400.0))),
+        modifiers: Modifiers::default(),
+        ..Default::default()
+    });
+    for _ in 0..3 {
+        draw(cx);
+    }
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.pan()),
+        (pan0.0, pan0.1 + 400.0)
+    );
+    assert!(!graph.read_with(cx, |g, _| g.follows()));
+    assert!(!all_in_view(cx), "scrolled 400 down, names leave the panel");
+
+    // The zoom reset gives it back to the whole graph.
+    graph.update(cx, |g, cx| g.fit_view(cx));
+    draw(cx);
+    assert!(all_in_view(cx), "the reset brings every name back");
+    assert_eq!(graph.read_with(cx, |g, _| g.pan()), pan0);
+}
+
+/// 2026-12-06 author: 「所有node堆在一起无法拖动」. Opened, the names spread
+/// out from the middle and slow to a stop, after which frames move
+/// nothing; a name pressed and moved follows the pointer and pulls its
+/// neighbours, and let go it is free again; the paper pressed and moved
+/// pans; a press that does not move opens the entry.
+#[gpui::test]
+fn the_filled_graph_settles_and_its_names_can_be_dragged(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point};
+    let e = env();
+    let [a, b, c] = [&e.entries[0].0, &e.entries[1].0, &e.entries[2].0];
+    pair(&e, a, b, "RL 拖动", "directed");
+    pair(&e, b, c, "RL 拖动", "directed");
+    let (rail, mut cx, opened) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    assert!(
+        graph.read_with(cx, |g, _| g.is_running()),
+        "it starts moving"
+    );
+    let frames = until_still(&rail, cx);
+    assert!(frames > 100, "it moved for a while: {frames}");
+    // At rest frames take no steps.
+    let steps = graph.read_with(cx, |g, _| g.simulation().steps());
+    for _ in 0..5 {
+        draw(cx);
+    }
+    assert_eq!(graph.read_with(cx, |g, _| g.simulation().steps()), steps);
+    let boxes: Vec<_> = [a, b, c]
+        .iter()
+        .map(|id| graph.read_with(cx, |g, _| g.node_bounds(id).unwrap()))
+        .collect();
+    for i in 0..3 {
+        for j in (i + 1)..3 {
+            assert!(
+                !boxes[i].intersects(&boxes[j]),
+                "no two names overlap at rest: {boxes:?}"
+            );
+        }
+    }
+    // Each name's accessible element sits on its box.
+    let el = shown_at(cx, &format!("relations-graph-node-{b}")).unwrap();
+    assert!(
+        (el.origin.x - boxes[1].origin.x).abs() < px(1.0)
+            && (el.origin.y - boxes[1].origin.y).abs() < px(1.0),
+        "{el:?} {:?}",
+        boxes[1]
+    );
+
+    // Drag b 120 right and 40 down, a step at a time.
+    let pos = |cx: &mut VisualTestContext, id: &str| {
+        graph.read_with(cx, |g, _| g.simulation().position(id).unwrap())
+    };
+    let (a0, c0) = (pos(cx, a), pos(cx, c));
+    let from = boxes[1].center();
+    cx.simulate_mouse_move(from, None::<MouseButton>, Modifiers::default());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for k in 1..=30 {
+        let to = from + point(px(4.0 * k as f32), px(4.0 * k as f32 / 3.0));
+        cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+        draw(cx);
+        let center = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
+        assert!(
+            (center.x - to.x).abs() < px(0.6) && (center.y - to.y).abs() < px(0.6),
+            "the held name stays under the pointer: {center:?} {to:?}"
+        );
+    }
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.simulation().held().map(str::to_owned)),
+        Some(b.clone())
+    );
+    assert!(
+        pos(cx, a).0 > a0.0 && pos(cx, c).0 > c0.0,
+        "its neighbours came along"
+    );
+    let to = from + point(px(120.0), px(40.0));
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(
+        graph.read_with(cx, |g, _| g.simulation().held().is_none()),
+        "let go, it is free"
+    );
+    assert!(opened.borrow().is_empty(), "a drag is not a click");
+    until_still(&rail, cx);
+    assert!(graph.read_with(cx, |g, _| g.simulation().node(b).unwrap().fixed.is_none()));
+
+    // The paper: a drag pans; the names stay where they are in the world.
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let blank = point(vp.left() + px(6.0), vp.bottom() - px(6.0));
+    assert!(graph.read_with(cx, |g, _| {
+        g.simulation()
+            .nodes()
+            .iter()
+            .all(|n| g.node_bounds(&n.id).is_none_or(|b| !b.contains(&blank)))
+    }));
+    let (pan0, b1) = (graph.read_with(cx, |g, _| g.pan()), pos(cx, b));
+    cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
+    cx.simulate_mouse_down(blank, MouseButton::Left, Modifiers::default());
+    let moved = blank + point(px(50.0), px(-20.0));
+    cx.simulate_mouse_move(moved, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(moved, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    let pan1 = graph.read_with(cx, |g, _| g.pan());
+    assert_eq!((pan1.0 - pan0.0, pan1.1 - pan0.1), (50.0, -20.0));
+    assert_eq!(pos(cx, b), b1);
+    assert!(
+        !graph.read_with(cx, |g, _| g.is_running()),
+        "panning does not stir the names"
+    );
+
+    // A press that does not move opens the entry.
+    let at = graph.read_with(cx, |g, _| g.node_bounds(c).unwrap().center());
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+    assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(c));
+}
