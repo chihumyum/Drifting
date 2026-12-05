@@ -525,16 +525,17 @@
           "label": "Lane ${second.title}",
           "role": "Group"
         },
-        "count": 1
+        "count": 2
       },
-      "save": "resize"
+      "save": "resize",
+      "note": "2026-12-06（作者「底栏里面的node左侧不能resize了，补回去。」）：卡片两头各一道拉手，先左（改开始）后右（改结尾）；这里拉的是右边那道。"
     },
     {
       "app": "input.drag",
       "params": {
         "from": [
-          "${resize.nodes.0.center.0}",
-          "${resize.nodes.0.center.1}"
+          "${resize.nodes.1.center.0}",
+          "${resize.nodes.1.center.1}"
         ],
         "to": [
           "${tick40.nodes.0.bounds.x}",
@@ -578,7 +579,7 @@
           "label": "Lane ${second.title}",
           "role": "Group"
         },
-        "count": 1
+        "count": 2
       },
       "save": "resized"
     },
@@ -586,8 +587,8 @@
       "app": "input.drag",
       "params": {
         "from": [
-          "${resized.nodes.0.center.0}",
-          "${resized.nodes.0.center.1}"
+          "${resized.nodes.1.center.0}",
+          "${resized.nodes.1.center.1}"
         ],
         "to": [
           "${tick30.nodes.0.bounds.x}",
