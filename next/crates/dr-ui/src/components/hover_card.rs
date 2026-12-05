@@ -336,6 +336,10 @@ pub struct SidebarCard {
     pub cards: SidebarCards,
     /// Returns keyboard focus to its sidebar row when a different card opens.
     pub on_pointer_open: Option<super::Handler>,
+    /// The column's right edge, for a thing narrower than the column (a
+    /// name tile, a row inside a frame): the card beside it floats clear
+    /// of the column, as a full-width row's does, not over its neighbours.
+    pub edge: Option<Pixels>,
 }
 
 fn pointer_on_target(
@@ -595,6 +599,7 @@ impl RenderOnce for HoverCard {
         let pressable = self.press.is_some();
         let expanded = matches!(state.read(cx).phase, Phase::Open | Phase::Leaving);
         let in_sidebar = self.sidebar.is_some();
+        let edge = self.sidebar.as_ref().and_then(|s| s.edge);
         let (hover_sidebar, move_sidebar) = (self.sidebar.clone(), self.sidebar);
         let target = div()
             .id(self.id.clone())
@@ -710,8 +715,12 @@ impl RenderOnce for HoverCard {
             let bounds = anchor.expect("checked");
             let (on_card, off_card) = (state.clone(), state.clone());
             let place = if self.beside {
+                let mut rect = bounds;
+                if let Some(edge) = edge.filter(|edge| *edge > rect.right()) {
+                    rect.size.width = edge - rect.origin.x;
+                }
                 Place::Beside {
-                    rect: bounds,
+                    rect,
                     gap: m::HOVER_CARD_GAP,
                 }
             } else {

@@ -245,12 +245,13 @@ fn a_grid_tile_is_drawn_wide_enough_for_its_name(cx: &mut TestAppContext) {
     }
 }
 
-/// UP (kernel-v5 §15 item 50, P4 甲): the compact index's tiles stand in
-/// columns of one width, and a short last line keeps to them. A tile was as
-/// wide as its own name, so names of different lengths stood off one
-/// another's columns.
+/// 2026-12-05, the author (r1205, 已定 1, 0.1's way): a compact index tile
+/// is as wide as its name asks (up to 172), as many to a line as fit, and
+/// every line's tiles, the last line's too, stretch to fill it. (Until then,
+/// kernel-v5 §15 item 50, P4 甲: the tiles stood in columns of one width and
+/// a short last line kept to them.)
 #[gpui::test]
-fn the_compact_indexs_tiles_stand_in_columns(cx: &mut TestAppContext) {
+fn the_compact_indexs_tiles_go_by_their_names_and_fill_each_line(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let snapshot = dr_shell::book::Book::load(&lib, &book).unwrap();
     let v = snapshot.v3().unwrap();
@@ -262,7 +263,7 @@ fn the_compact_indexs_tiles_stand_in_columns(cx: &mut TestAppContext) {
         .id
         .clone();
     // Names of different lengths, all different (auto-link names are
-    // unique): a tile as wide as its own name stands off the columns.
+    // unique).
     let names = [
         "钟楼",
         "周记面馆",
@@ -327,55 +328,54 @@ fn the_compact_indexs_tiles_stand_in_columns(cx: &mut TestAppContext) {
             .filter(|b| b.origin.y == bounds[0].origin.y)
             .count();
         counts.push(first_line);
-        let last = bounds.last().unwrap();
-        let last_line = bounds
-            .iter()
-            .filter(|b| b.origin.y == last.origin.y)
-            .count();
+        // On one line, a longer name has the wider tile.
+        let line: Vec<(usize, f32)> = (0..first_line)
+            .map(|i| (names[i].chars().count(), f32::from(bounds[i].size.width)))
+            .collect();
+        for (a, wa) in &line {
+            for (b, wb) in &line {
+                if a > b {
+                    assert!(wa > wb, "a longer name, a wider tile at {width}: {line:?}");
+                }
+            }
+        }
+        // Each line, the last one too, reaches the same right edge.
+        let mut ends: Vec<f32> = Vec::new();
+        for (i, b) in bounds.iter().enumerate() {
+            let next_on_line = bounds.get(i + 1).is_some_and(|n| n.origin.y == b.origin.y);
+            if !next_on_line {
+                ends.push(f32::from(b.right()));
+            }
+        }
+        assert!(ends.len() >= 2, "more than one line at {width}: {bounds:?}");
         assert!(
-            last_line < first_line,
-            "a short last line at {width}: {first_line} then {last_line}"
-        );
-        let widths: Vec<f32> = bounds.iter().map(|b| f32::from(b.size.width)).collect();
-        assert!(
-            widths.iter().all(|w| (w - widths[0]).abs() <= 0.5),
-            "unequal columns at {width}: {widths:?}"
-        );
-        assert!(
-            (f32::from(bounds[bounds.len() - last_line].origin.x) - f32::from(bounds[0].origin.x))
-                .abs()
-                <= 0.5,
-            "the last line stays in the left columns at {width}"
+            ends.iter().all(|e| (e - ends[0]).abs() <= 0.5),
+            "every line filled to one edge at {width}: {ends:?}"
         );
     }
     assert!(
         counts[0] >= 4,
         "a 600px column can fit at least four of these names: {counts:?}"
     );
-    // 280 is under the column's least width (its tab row after the title
-    // bar's left cluster), so the narrow step draws the column at that
-    // least width. The cluster starts 16px further right on Windows, after
-    // the caption buttons (`chrome::LEADING_INSET`, 110 against 94): room
-    // for a third name there.
-    let narrowest_fits = if cfg!(target_os = "windows") { 3 } else { 2 };
-    assert_eq!(
-        counts[1], narrowest_fits,
-        "the narrowest column fits {narrowest_fits}: {counts:?}"
+    assert!(
+        (2..counts[0]).contains(&counts[1]),
+        "the narrowest column holds fewer, still two or more: {counts:?}"
     );
     assert_eq!(
         counts[2], counts[0],
-        "growing again restores the columns: {counts:?}"
+        "growing again restores the lines: {counts:?}"
     );
 }
 
-/// r1204: unfilled, a Tab opens on what its entry's `display` gives. A
-/// grid's Tab is the grid: its own entries, a level among them too, each a
-/// tile. An island Tab is the compact index: a level stays a row of the
-/// tree, what lives under it are name tiles side by side. (Both drew the
-/// category-framed islands until 2026-12-04.) The entry settings themselves
-/// are left alone.
+/// 2026-12-05, the author: unfilled, every Tab is the compact index,
+/// whatever its entry's `display` says. A level the entries holding none
+/// live in is a sand frame, its name set into the top edge; what lives
+/// under it are name tiles side by side inside it. (Until then a grid's Tab
+/// opened on the grid, its own entries a tile each, the level among them;
+/// an island Tab on the compact index without frames.) The entry settings
+/// themselves are left alone.
 #[gpui::test]
-fn a_grid_tab_opens_on_the_grid_and_an_island_tab_on_the_compact_index(cx: &mut TestAppContext) {
+fn every_display_opens_on_the_compact_index_unfilled(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let parent = call(
         &lib,
@@ -416,13 +416,14 @@ fn a_grid_tab_opens_on_the_grid_and_an_island_tab_on_the_compact_index(cx: &mut 
     });
     tab(&ws, cx, Some(&parent));
     let group_tile: &'static str = Box::leak(format!("g2-tile-name-{group}").into_boxed_str());
+    let group_legend: &'static str = Box::leak(format!("v3-legend-{group}").into_boxed_str());
     let member_tiles: Vec<&'static str> = members
         .iter()
         .map(|id| &*Box::leak(format!("g2-tile-name-{id}").into_boxed_str()))
         .collect();
     use dr_view_elements::panel::v3::Display;
-    for (display, drawn) in [("grid", Display::Tiles), ("island", Display::Compact)] {
-        if display == "island" {
+    for display in ["grid", "list", "island"] {
+        if display != "grid" {
             call(
                 &lib,
                 "entry.update",
@@ -435,30 +436,32 @@ fn a_grid_tab_opens_on_the_grid_and_an_island_tab_on_the_compact_index(cx: &mut 
                 .is_some_and(|v| v.levels[&parent].settings.display == display)
         });
         wait_until(cx, "the Tab's display", |cx| {
-            tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == drawn)
+            tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == Display::Compact)
         });
         for _ in 0..4 {
             pump(cx);
         }
-        if drawn == Display::Tiles {
-            // The grid: the level a tile like any other; what lives under
-            // it is not the Tab's own.
-            wait_until(cx, "the level's tile", |cx| {
-                cx.debug_bounds(group_tile).is_some()
-            });
-            assert!(member_tiles.iter().all(|s| cx.debug_bounds(s).is_none()));
-        } else {
-            // The compact index: the level a row, what lives under it name
-            // tiles filling a line.
-            wait_until(cx, "the names under the level", |cx| {
-                member_tiles.iter().all(|s| cx.debug_bounds(s).is_some())
-            });
-            assert!(cx.debug_bounds(group_tile).is_none(), "the level is a row");
-            let first = cx.debug_bounds(member_tiles[0]).unwrap();
-            let second = cx.debug_bounds(member_tiles[1]).unwrap();
-            assert_eq!(first.origin.y, second.origin.y, "side by side");
-            assert!(second.origin.x > first.origin.x);
-        }
+        // The level a frame, its name the legend; what lives under it name
+        // tiles side by side inside the frame.
+        wait_until(cx, "the names under the level", |cx| {
+            member_tiles.iter().all(|s| cx.debug_bounds(s).is_some())
+        });
+        assert!(
+            cx.debug_bounds(group_tile).is_none(),
+            "the level is no tile"
+        );
+        let legend = cx
+            .debug_bounds(group_legend)
+            .expect("the level's name in its frame's top edge");
+        let first = cx.debug_bounds(member_tiles[0]).unwrap();
+        let second = cx.debug_bounds(member_tiles[1]).unwrap();
+        assert_eq!(first.origin.y, second.origin.y, "side by side");
+        assert!(second.origin.x > first.origin.x);
+        assert!(first.origin.y > legend.origin.y, "under the legend");
+        assert!(
+            first.origin.x > legend.origin.x,
+            "inside the frame: {first:?} {legend:?}"
+        );
         assert_eq!(
             dr_shell::book::Book::load(&lib, &book)
                 .unwrap()
