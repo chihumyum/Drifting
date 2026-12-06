@@ -10,7 +10,7 @@
 //! - Pressing a name and moving holds it under the pointer (its neighbours
 //!   come along); let go, it is free again and the graph settles. Pressing
 //!   the paper and moving pans. A held name or pan follows the pointer over
-//!   the detail card too.
+//!   the detail card too, through a window listener the canvas keeps up.
 //! - A click on a name opens the shared detail card over the graph's top
 //!   right and draws the name selected (`crate::rail::peek`); a double
 //!   click opens the entry in a tab. The card keeps the pointer: the
@@ -1030,10 +1030,17 @@ impl Render for RelationGraph {
         let palette = p;
         let viewport = self.viewport.clone();
         let me = cx.weak_entity();
-        let pressing = self.press.is_some();
         // A press follows the pointer wherever it goes, over the detail card
-        // too (which keeps the viewport's own move listener from hearing it).
-        let held = pressing.then(|| cx.weak_entity());
+        // too: the card takes the pointer, and a frame drawn mid-drag loses
+        // the hitbox the press had captured, so the viewport's own listener
+        // stops hearing the moves. The canvas keeps a window listener up on
+        // every frame (not only a pressed one: a whole drag can land inside
+        // one frame — the debug bridge's, a quick hand's — and a listener
+        // put up while a pressed frame draws would come too late). The
+        // viewport still hears the moves over itself; one handled twice
+        // lands in the same place, as the pan and the held name are worked
+        // out from where the pointer is, not from a step.
+        let held = cx.weak_entity();
         let painter = canvas(
             move |bounds, window, cx| {
                 let old = viewport.get();
@@ -1048,13 +1055,17 @@ impl Render for RelationGraph {
                 }
             },
             move |bounds, _, window, cx| {
-                if let Some(me) = held.clone() {
-                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
-                        if phase == DispatchPhase::Capture {
-                            me.update(cx, |graph, cx| graph.on_move(e, cx)).ok();
-                        }
-                    });
-                }
+                let me = held.clone();
+                window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                    if phase == DispatchPhase::Capture {
+                        me.update(cx, |graph, cx| {
+                            if graph.press.is_some() {
+                                graph.on_move(e, cx);
+                            }
+                        })
+                        .ok();
+                    }
+                });
                 let o = bounds.origin;
                 let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                 // The paper's sand dots.
@@ -1160,6 +1171,7 @@ impl Render for RelationGraph {
         .inset_0()
         .size_full();
 
+        let pressing = self.press.is_some();
         let dragging = matches!(self.press, Some(Press::Node { moved: true, .. }))
             || matches!(self.press, Some(Press::Pan { .. }));
         let on_name = hover.is_some();
@@ -1186,12 +1198,7 @@ impl Render for RelationGraph {
                 MouseButton::Left,
                 cx.listener(|graph, e: &MouseDownEvent, _, cx| graph.on_down(e, cx)),
             )
-            // While pressed the canvas's window listener follows the pointer.
-            .on_mouse_move(cx.listener(|graph, e: &MouseMoveEvent, _, cx| {
-                if graph.press.is_none() {
-                    graph.on_move(e, cx);
-                }
-            }))
+            .on_mouse_move(cx.listener(|graph, e: &MouseMoveEvent, _, cx| graph.on_move(e, cx)))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|graph, e: &gpui::MouseUpEvent, window, cx| {

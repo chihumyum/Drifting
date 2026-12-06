@@ -463,44 +463,78 @@ impl EntryPeek {
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
+                            // The sheet is only a share of its canvas, and
+                            // the relation graph's share is the narrowest
+                            // (r1206: 「返回卡片」 was cut off there). The
+                            // name and the label give way; the buttons stay
+                            // whole and inside.
                             .child(
-                                KindMark::new("se-sheet-head-mark", facts.mark)
-                                    .color(color)
-                                    .scale(13.0 / 14.0),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        KindMark::new("se-sheet-head-mark", facts.mark)
+                                            .color(color)
+                                            .scale(13.0 / 14.0),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_shrink_1()
+                                            .truncate()
+                                            .text_size(px(13.0))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(p.ink(1).solid())
+                                            .child(SharedString::from(facts.name.clone())),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_shrink_1()
+                                            .truncate()
+                                            .text_size(px(11.0))
+                                            .text_color(p.ink(3).solid())
+                                            .child(SharedString::from(facts.sheet_label.clone())),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(p.ink(1).solid())
-                                    .child(SharedString::from(facts.name.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(p.ink(3).solid())
-                                    .child(SharedString::from(facts.sheet_label.clone())),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                Button::new("se-sheet-open-tab", t(cx, k_island::OPEN_IN_TAB))
-                                    .text()
-                                    .small()
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_in_tab(cx))),
-                            )
-                            .child(
-                                Button::new("se-sheet-collapse", t(cx, k_island::COLLAPSE))
-                                    .text()
-                                    .small()
-                                    .on_click(cx.listener(|this, _, _, cx| this.collapse(cx))),
-                            )
-                            .child(
-                                Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
-                                    .text()
-                                    .small()
-                                    .icon(Icon::Close)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.close_by_author(cx)),
+                                    .flex_none()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        Button::new(
+                                            "se-sheet-open-tab",
+                                            t(cx, k_island::OPEN_IN_TAB),
+                                        )
+                                        .text()
+                                        .small()
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.open_in_tab(cx)),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new("se-sheet-collapse", t(cx, k_island::COLLAPSE))
+                                            .text()
+                                            .small()
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.collapse(cx)),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
+                                            .text()
+                                            .small()
+                                            .icon(Icon::Close)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.close_by_author(cx)
+                                            })),
                                     ),
                             ),
                     )

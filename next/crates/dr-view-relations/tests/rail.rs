@@ -2176,7 +2176,8 @@ fn the_filled_graph_settles_and_its_names_can_be_dragged(cx: &mut TestAppContext
 /// click over the card stay with it. 「编辑」 grows it into the sheet; Esc
 /// takes away the sheet, then the card. A double click opens the entry in a
 /// tab, as on the board; a drag is no click, and a held name follows the
-/// pointer under the card too.
+/// pointer under the card too. The sheet's own header keeps its buttons
+/// inside the sheet at this width.
 #[gpui::test]
 fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppContext) {
     use gpui::{
@@ -2296,6 +2297,19 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     wait_for(cx, "the sheet", |cx| {
         cx.debug_bounds("peek-sheet").is_some()
     });
+    // The sheet is a share of the graph, which is narrower than a left
+    // column's fill: its header's buttons stay inside it, the name giving
+    // way (2026-12-06, the real window: 「返回卡片」 was cut off).
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    for button in ["se-sheet-open-tab", "se-sheet-collapse", "se-sheet-close"] {
+        let at = cx
+            .debug_bounds(button)
+            .unwrap_or_else(|| panic!("{button}"));
+        assert!(
+            at.right() <= sheet.right() && at.left() >= sheet.left(),
+            "{button} stays inside the sheet: {at:?} in {sheet:?}"
+        );
+    }
     assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
     draw(cx);
     assert!(
@@ -2355,6 +2369,38 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     );
     cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
     draw(cx);
+    // A whole drag inside one frame (the debug bridge's, and a quick hand's)
+    // carries the name too: nothing is drawn between the press and the
+    // release, so a listener put up only while a pressed frame draws would
+    // never hear it.
+    let far = |p: gpui::Point<gpui::Pixels>, q: gpui::Point<gpui::Pixels>| {
+        f32::from(p.x - q.x).hypot(f32::from(p.y - q.y))
+    };
+    let from = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
+    let onto = card.center();
+    assert!(far(from, onto) > 120.0, "it starts well away: {from:?}");
+    cx.simulate_mouse_move(from, None::<MouseButton>, Modifiers::default());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for k in 1..=6 {
+        let f = k as f32 / 6.0;
+        cx.simulate_mouse_move(
+            point(
+                from.x + (onto.x - from.x) * f,
+                from.y + (onto.y - from.y) * f,
+            ),
+            MouseButton::Left,
+            Modifiers::default(),
+        );
+    }
+    cx.simulate_mouse_up(onto, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    // Let go, the graph takes a step, so it lands near the drop point, not
+    // on it (`a_name_dropped_before_a_step_lands_where_it_was_let_go`).
+    let dropped = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
+    assert!(
+        far(dropped, onto) < far(dropped, from) && far(dropped, onto) < 80.0,
+        "a one-frame drag lands near where it was let go: {dropped:?} {onto:?} from {from:?}"
+    );
     assert!(graph.read_with(cx, |g, _| g.simulation().held().is_none()));
     assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(c));
     assert_eq!(

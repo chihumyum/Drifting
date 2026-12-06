@@ -173,7 +173,7 @@ impl RelationsRail {
             .and_then(|p| p.view.read(cx).subject().map(str::to_owned))
     }
 
-    /// The graph's detail card, for tests and the debug bridge.
+    /// The graph's detail card, for the graph to draw and for tests.
     pub fn peek(&self) -> Option<&Entity<EntryPeek>> {
         self.peek.as_ref().map(|p| &p.view)
     }

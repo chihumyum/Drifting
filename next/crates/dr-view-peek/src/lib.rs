@@ -1,8 +1,8 @@
 //! An entry's detail card beside a filled canvas (r1206).
 //!
 //! A click on an entry in a filled canvas (an island card, a board card, a
-//! name in the right column's relation graph)
-//! opens a small card at the canvas's top right: the entry's name and mark,
+//! name in the right column's relation graph) opens a small card at the
+//! canvas's top right: the entry's name and mark,
 //! where it lives, its summary, its relations and what it is often named
 //! with. 「编辑」 grows the card into a sheet holding the entry's real page
 //! for a quick edit; the sheet's left edge drags its width. The card and the
