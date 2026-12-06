@@ -10,7 +10,7 @@ use std::sync::{Mutex, OnceLock};
 
 use gpui::{App, Global, Hsla, Window, WindowAppearance};
 
-use crate::tokens::{Palette, Rgb, TextSize, TypeScale};
+use crate::tokens::{Density, Palette, Rgb, TextSize, TypeScale};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Appearance {
@@ -48,6 +48,8 @@ pub struct ThemeSettings {
     /// `None` follows the window (the system); `Some` forces one appearance.
     pub forced: Option<Appearance>,
     pub text_size: TextSize,
+    /// 界面紧凑度 (r1206): the left column's room.
+    pub density: Density,
     /// Skip every movement straight to where it ends. `None` follows the
     /// platform (GPUI's `reduce_motion`).
     pub reduce_motion: Option<bool>,
@@ -89,6 +91,9 @@ pub struct Theme {
     pub appearance: Appearance,
     pub palette: &'static Palette,
     pub scale: TypeScale,
+    /// 界面紧凑度 (r1206): how much room the left column leaves
+    /// (`Density::column`).
+    pub density: Density,
     pub reduce_motion: bool,
     pub caret: Option<Rgb>,
 }
@@ -106,6 +111,7 @@ impl Theme {
             appearance,
             palette: palette_with_accent(appearance, settings.accent),
             scale: settings.text_size.scale(),
+            density: settings.density,
             reduce_motion: settings.reduce_motion.unwrap_or_else(|| cx.reduce_motion()),
             caret: settings.caret,
         }
@@ -117,6 +123,7 @@ impl Theme {
             appearance,
             palette: appearance.palette(),
             scale: TypeScale::STANDARD,
+            density: Density::Standard,
             reduce_motion: false,
             caret: None,
         }
@@ -162,6 +169,17 @@ pub fn set_text_size(size: TextSize, cx: &mut App) {
         .copied()
         .unwrap_or_default();
     settings.text_size = size;
+    cx.set_global(settings);
+    cx.refresh_windows();
+}
+
+/// Sets the left column's room (界面紧凑度) and repaints.
+pub fn set_density(density: Density, cx: &mut App) {
+    let mut settings = cx
+        .try_global::<ThemeSettings>()
+        .copied()
+        .unwrap_or_default();
+    settings.density = density;
     cx.set_global(settings);
     cx.refresh_windows();
 }

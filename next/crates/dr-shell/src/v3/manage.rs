@@ -2,9 +2,12 @@
 //! the second Tab prototype, 2026-11-15): the project's structure.
 //! 「全部」, the whole entry tree, and the book while the project has one.
 //! What a Tab can be mounted on (the root, an entry with 「层级」 or
-//! 「收别处的条目」 on, the book) and no Tab shows yet is lit with a glass
-//! frame and drags into the Tab row to add a Tab; the rest is faint and does
-//! not drag: leaves, and what a Tab already shows. A click adds nothing.
+//! 「收别处的条目」 on, the book) and no Tab shows yet is lit: drawn at full
+//! strength, with the ring under the pointer, and it drags into the Tab row
+//! to add a Tab. The rest is faint, has no ring and does not drag: leaves,
+//! and what a Tab already shows. A click adds nothing. Lit is neither the
+//! brush frame (2026-12-06: in the left column that says entries live right
+//! in that level) nor the still glass ring (where the keyboard is, KB).
 //! Views are not listed: a Tab cannot mount a view (DV, 2026-11-16, author:
 //! 「左栏不能挂视图，视图和底栏是绑定的。」).
 use super::entry_target;
@@ -184,8 +187,9 @@ impl Structure {
             .into_any_element()
     }
 
-    /// One row: lit and draggable when `mount` can be added, faint
-    /// otherwise. `fold` is `Some(open)` for an entry with entries under it.
+    /// One row: lit and draggable when `mount` can be added, faint and
+    /// without the pointer's ring otherwise. `fold` is `Some(open)` for an
+    /// entry with entries under it.
     #[allow(clippy::too_many_arguments)]
     fn row(
         &self,
@@ -227,13 +231,15 @@ impl Structure {
                     }))
             });
         let owner = self.owner;
+        let selector = format!("v3-structure-row-{id}");
         div()
-            .id(SharedString::from(format!("v3-structure-row-{id}")))
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
             // A row is read out by its name, like the rows of a level's list.
             .role(gpui::Role::Group)
             .aria_label(name.clone())
             .pl(px(depth.min(8) as f32 * INDENT))
-            .child(cell.lead(lead).selected(lit))
+            .child(cell.lead(lead).disabled(!lit))
             .when(!lit, |el| el.opacity(0.45))
             .when_some(mount.filter(|_| lit), |el, mount| {
                 el.cursor_grab().on_drag(

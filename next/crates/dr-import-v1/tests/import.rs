@@ -213,13 +213,9 @@ fn a_handed_off_library_imports_completely() {
     let subgroup = v.entry(&EntryId::parse(SUBGROUP).unwrap()).unwrap();
     assert_eq!(subgroup.parent.as_ref().map(|id| id.as_str()), Some(GROUP));
     let element = v.entry(&EntryId::parse(ELEMENT).unwrap()).unwrap();
-    assert_eq!(
-        layout_positions
-            .get("root/relation_graph")
-            .and_then(|m| m.get(&EntryId::parse(ELEMENT).unwrap()))
-            .copied(),
-        Some((12.5, -40.0))
-    );
+    // 0.1's relation-graph pin has nowhere to go (2026-12-06: the filled
+    // column's relation canvas is gone).
+    assert!(!layout_positions.contains_key("root/relation_graph"));
     let templates = v.templates_map();
     assert!(element.aliases(&templates).iter().any(|a| a == "阿贵"));
     assert!(element.aliases(&templates).iter().any(|a| a == "阿桂"));

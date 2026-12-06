@@ -255,6 +255,31 @@ fn tab(ws: &Entity<Shell>, cx: &mut VisualTestContext, entry: Option<&str>) {
     wait_until(cx, "the Tab's tree", |cx| tree_of(ws, cx).is_some());
 }
 
+/// Shows the selected Tab as `layout` (2026-12-06: the column as it usually
+/// is has 「列表 | 紧凑」 again, and a Tab opens on the one its entry's
+/// `display` gives).
+fn show_as(
+    ws: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    layout: dr_shell::v3::tab_fill::UnfilledLayout,
+) {
+    use dr_shell::v3::tab_fill::UnfilledLayout;
+    use dr_view_elements::panel::v3::Display;
+    let want = match layout {
+        UnfilledLayout::List => Display::List,
+        UnfilledLayout::Compact => Display::Compact,
+    };
+    let sb = sidebar(ws, cx);
+    sb.update(cx, |s, cx| s.choose_unfilled_layout(layout, cx));
+    wait_until(cx, "the Tab's layout", |cx| {
+        tree_of(ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.display) == want)
+    });
+}
+
+fn compact(ws: &Entity<Shell>, cx: &mut VisualTestContext) {
+    show_as(ws, cx, dr_shell::v3::tab_fill::UnfilledLayout::Compact);
+}
+
 fn tree_of(ws: &Entity<Shell>, cx: &mut VisualTestContext) -> Option<Entity<LevelDisplay>> {
     ws.read_with(cx, |w, cx| {
         w.v3_sidebar
@@ -616,6 +641,10 @@ fn leaving_a_filled_column_gives_the_page_back_the_keyboard(cx: &mut TestAppCont
 /// past the last line out to the row after, ← on the first tile out to the
 /// act. (Until then they were rows of a list: ↓ went chapter by chapter
 /// and ← on any chapter went out to its act.)
+///
+/// 2026-12-06 作者定：「列表 | 紧凑」 is back, and an act is a list, so the
+/// manuscript Tab now opens on the list; this walk asks for 紧凑, where the
+/// chapters are tiles. The list's own walk is `the_arrows_walk_a_list`.
 #[gpui::test]
 fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -630,6 +659,7 @@ fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     }
     let (ws, cx) = open(cx, &lib, &book);
     tab(&ws, cx, Some(&ids.manuscript));
+    compact(&ws, cx);
     let ch = ids.ch.clone();
     open_page(&ws, cx, &ch[0]);
     keys(cx, "secondary-shift-l");
@@ -701,7 +731,30 @@ fn the_arrows_walk_fold_and_go_in_and_out(cx: &mut TestAppContext) {
     assert!(!editor_has_keys(&ws, cx, &ch[0]));
 }
 
-/// An attached row (with the dotted guide) is walked like a living one: the
+/// 2026-12-06 作者定：the list is back. There a chapter is a row of its
+/// own, so ↓ goes chapter by chapter (no line of tiles to cross) and ← on
+/// any chapter goes straight out to its act.
+#[gpui::test]
+fn the_arrows_walk_a_list(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    tab(&ws, cx, Some(&ids.manuscript));
+    show_as(&ws, cx, dr_shell::v3::tab_fill::UnfilledLayout::List);
+    let ch = ids.ch.clone();
+    open_page(&ws, cx, &ch[0]);
+    keys(cx, "secondary-shift-l");
+    assert!(in_tree(&ws, cx, &ch[0]));
+    keys(cx, "down");
+    assert!(in_tree(&ws, cx, &ch[1]), "↓ the next chapter");
+    keys(cx, "left");
+    assert!(in_tree(&ws, cx, &ids.act1), "← out to its act");
+    keys(cx, "right");
+    assert!(in_tree(&ws, cx, &ch[0]), "→ back in, at its first chapter");
+}
+
+/// An attached row (2026-12-06: marked by the short sand stroke under its
+/// name, no dots and no dotted guide) is walked like a living one: the
 /// keyboard stops on it, opens its card and its page, and ← goes to the row
 /// it is attached to.
 #[gpui::test]

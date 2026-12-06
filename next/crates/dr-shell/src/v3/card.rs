@@ -302,7 +302,10 @@ pub fn body_keyed(
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(2).solid())
                     .line_clamp(3)
-                    .child(summary.to_owned())
+                    // The third row ends in 「…」 when the summary goes on; it
+                    // ran past the card's edge (r1206).
+                    .text_ellipsis()
+                    .child(dr_ui::text::wrapped(summary.to_owned()))
                     .into_any_element(),
             );
         }

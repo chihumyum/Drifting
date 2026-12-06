@@ -592,6 +592,10 @@ pub const AGENT_MAX_MODEL_ROUNDS: &str = "agent.max_model_rounds";
 /// suggestion cards on Project Home. Every project, this device only.
 pub const AGENT_PROACTIVE: &str = "agent.proactive_suggestions";
 pub const TEXT_SIZE: &str = "appearance.interface_text_size";
+/// 界面紧凑度 (r1206; the author: 「左栏各种cell整体spacing 有些宽松。出个设置
+/// 选项，提供一档compact spacing」「左栏新设置选项叫UI 紧凑度，或者类似意思
+/// 的」): the left column's room, standard or denser. This device only.
+pub const DENSITY: &str = "appearance.interface_density";
 /// 关闭动态效果: on, nothing moves whatever the system says; off, the
 /// system's 减少动态效果 decides.
 pub const REDUCE_MOTION: &str = "appearance.reduce_motion";
@@ -719,6 +723,17 @@ const THEMES: &[Opt] = &[
     Opt {
         value: "dark",
         label: keys::settings::appearance::DARK,
+    },
+];
+
+const DENSITIES: &[Opt] = &[
+    Opt {
+        value: "standard",
+        label: keys::settings::appearance::INTERFACE_DENSITY_STANDARD,
+    },
+    Opt {
+        value: "dense",
+        label: keys::settings::appearance::INTERFACE_DENSITY_DENSE,
     },
 ];
 
@@ -860,6 +875,28 @@ pub static REGISTRY: &[SettingDef] = &[
         label: keys::settings::appearance::INTERFACE_TEXT_SIZE,
         description: Some(keys::settings::appearance::INTERFACE_TEXT_SIZE_DESC),
         search: &["font size", "zoom", "字号", "字体大小"],
+    },
+    // Right after 界面字号, two choices, no description (the r1206
+    // prototype, Q3 第 2 题).
+    SettingDef {
+        key: DENSITY,
+        kind: Kind::Choice(DENSITIES),
+        default: Initial::Str("standard"),
+        scope: Scope::Device,
+        section: Section::Appearance,
+        group: None,
+        label: keys::settings::appearance::INTERFACE_DENSITY,
+        description: None,
+        search: &[
+            "density",
+            "compact",
+            "spacing",
+            "dense",
+            "紧凑",
+            "紧凑度",
+            "间距",
+            "密度",
+        ],
     },
     SettingDef {
         key: REDUCE_MOTION,

@@ -10,9 +10,27 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use dr_shell::book::v3::BookV3;
 use dr_ui::sand;
-use dr_workspace::commands::v3::types::FieldValue;
 
-use crate::relate::RelatePoint;
+/// A point on the islands' canvas, in world units.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct WorldPoint {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl WorldPoint {
+    pub const fn new(x: f64, y: f64) -> Self {
+        Self { x, y }
+    }
+
+    pub fn x_f32(self) -> f32 {
+        self.x as f32
+    }
+
+    pub fn y_f32(self) -> f32 {
+        self.y as f32
+    }
+}
 
 pub const CELL_W: f32 = 96.0;
 pub const CELL_H: f32 = 56.0;
@@ -66,7 +84,6 @@ pub struct IslandItem {
     pub home_island_id: String,
     pub color: Option<String>,
     pub sand_kind: sand::Kind,
-    pub relation_pin: Option<RelatePoint>,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -100,56 +117,6 @@ pub struct ExtractedIslands {
     pub islands: Vec<IslandModel>,
     /// Deduplicated content entries across all discovered islands, in `BookV3.entries` order.
     pub elements: Vec<IslandItem>,
-}
-
-fn extract_fields(v3: &BookV3, entry_id: &str) -> (String, Vec<String>) {
-    let Some(entry) = v3.entry(entry_id) else {
-        return (String::new(), Vec::new());
-    };
-    let Some(tpl) = v3.template_of(entry_id) else {
-        return (String::new(), Vec::new());
-    };
-    let mut summary = String::new();
-    let mut aliases: Vec<String> = Vec::new();
-    for m in &tpl.modules {
-        if m.kind != "fields" {
-            continue;
-        }
-        let Some(fmap) = entry.fields.get(&m.id) else {
-            continue;
-        };
-        if summary.is_empty()
-            && let Some(sf) = m.config.summary_field.as_ref()
-            && let Some(FieldValue::Text(s)) = fmap.get(sf)
-            && !s.trim().is_empty()
-        {
-            summary = s.trim().to_owned();
-        }
-        if let Some(af) = m.config.aliases_field.as_ref()
-            && let Some(val) = fmap.get(af)
-        {
-            match val {
-                FieldValue::List(xs) => {
-                    for x in xs {
-                        let trimmed = x.trim();
-                        if !trimmed.is_empty() && !aliases.iter().any(|a| a == trimmed) {
-                            aliases.push(trimmed.to_owned());
-                        }
-                    }
-                }
-                FieldValue::Text(s) => {
-                    for part in s.split([',', '，', '、', ';', '；']) {
-                        let trimmed = part.trim();
-                        if !trimmed.is_empty() && !aliases.iter().any(|a| a == trimmed) {
-                            aliases.push(trimmed.to_owned());
-                        }
-                    }
-                }
-                _ => {}
-            }
-        }
-    }
-    (summary, aliases)
 }
 
 fn title_of(v3: &BookV3, id: &str) -> String {
@@ -300,7 +267,6 @@ struct RawIsland {
 pub fn extract_v3_islands(
     v3: &BookV3,
     mount: &dr_workspace::commands::v3::types::TabMount,
-    relation: bool,
     residents_label: &str,
     members_label: &str,
     uncategorized_label: &str,
@@ -319,35 +285,6 @@ pub fn extract_v3_islands(
             ));
         } else {
             loose.push(id.clone());
-        }
-    }
-    if relation && !matches!(mount, TabMount::Book) {
-        // Level entries and nested attachments are also legitimate relation
-        // endpoints, including when their Tab groups have no cards.
-        let represented: HashSet<_> = raw_islands
-            .iter()
-            .flat_map(|island| {
-                island
-                    .groups
-                    .iter()
-                    .flat_map(|(_, _, entries)| entries.iter())
-            })
-            .chain(&loose)
-            .cloned()
-            .collect();
-        let mut stack = entries.iter().rev().collect::<Vec<_>>();
-        let mut visited = HashSet::new();
-        while let Some(id) = stack.pop() {
-            if !visited.insert(id) || matches!(mount, TabMount::Entry { entry } if entry == id) {
-                continue;
-            }
-            if !represented.contains(id) {
-                loose.push(id.clone());
-            }
-            if let Some(level) = v3.levels.get(id) {
-                stack.extend(level.members.iter().rev());
-                stack.extend(level.children.iter().rev());
-            }
         }
     }
     if !loose.is_empty() {
@@ -416,11 +353,7 @@ pub fn extract_v3_islands(
                     .and_then(|a| a.color.clone())
                     .or_else(|| island_colors.get(&home_island_id).cloned().flatten());
                 let sand_kind = app.map_or(sand::Kind::Element, |a| a.sand);
-                let (summary, aliases) = extract_fields(v3, id);
-                let relation_pin = v3
-                    .layout_position("root", "relation_graph", id)
-                    .filter(|(x, y)| x.is_finite() && y.is_finite())
-                    .map(|(x, y)| RelatePoint::new(x, y));
+                let (summary, aliases) = dr_view_peek::summary_and_aliases(v3, id);
 
                 items_by_id.insert(
                     id.clone(),
@@ -432,7 +365,6 @@ pub fn extract_v3_islands(
                         home_island_id,
                         color,
                         sand_kind,
-                        relation_pin,
                     },
                 );
             }

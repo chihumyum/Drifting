@@ -140,7 +140,9 @@ def smoke(args, profile, data):
         relation = until(linked_description, "saved description entry link")
         screenshot("05-linked-description.png")
 
-        # A filled left Tab exposes its existing Relations arrangement.
+        # A filled left Tab draws its relations on the islands (2026-12-06:
+        # the filled 「关系」 arrangement went; the islands' arcs and legend
+        # are what is left of it).
         state = app("state.get")
         if not state["left"]["open"]:
             press("Open left sidebar")
@@ -150,8 +152,8 @@ def smoke(args, profile, data):
         press(graph_tab["name"], role="RadioButton")
         press("Fill left sidebar")
         app("ui.wait", until="ready", state={"/fill": "left"}, timeout_ms=30000)
-        press("Relations", role="RadioButton")
-        app("ui.wait", until="ready", state={"/v3Sidebar/fillLayout": "relation"}, timeout_ms=30000)
+        press("Islands", role="RadioButton")
+        app("ui.wait", until="ready", state={"/v3Sidebar/fillLayout": "island"}, timeout_ms=30000)
         app("ui.find", label=f'Hide "{name}"', role="Button")
         screenshot("06-graph.png")
         # At the whole-book fit the existing Far LOD hides card titles. Use

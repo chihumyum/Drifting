@@ -2284,7 +2284,7 @@ fn a_module_draws_a_filled_tab_canvas(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         v3::set_tab_canvas(cx, move |host, _, cx| {
             assert!(!host.page.book_id.is_empty());
-            assert_eq!(host.layout, FillLayout::Relation);
+            assert_eq!(host.layout, FillLayout::Island);
             count.set(count.get() + 1);
             Rendered::new(cx.new(|_| Blank))
         });
@@ -2297,7 +2297,7 @@ fn a_module_draws_a_filled_tab_canvas(cx: &mut TestAppContext) {
     cx.update(|_, cx| {
         let sidebar = view.read(cx).v3_sidebar.clone().expect("left sidebar");
         sidebar.update(cx, |panel, cx| {
-            panel.choose_fill_layout(FillLayout::Relation, cx)
+            panel.choose_fill_layout(FillLayout::Island, cx)
         });
     });
     draw(cx);

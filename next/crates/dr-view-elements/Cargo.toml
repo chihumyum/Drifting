@@ -24,6 +24,7 @@ dr-shell.workspace = true
 dr-ui.workspace = true
 dr-view-module-look.workspace = true
 dr-view-page.workspace = true
+dr-view-peek.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true

@@ -5,7 +5,10 @@
 //! 都没有。」 r1205 (the author, 2026-12-05, 「都按推荐。左栏也按推荐。」): as
 //! it usually is, the column is the compact index alone, with 0.1's frames
 //! and VS Code's guides; the list and the grid went, and with them the
-//! switch.
+//! switch. 2026-12-06 作者定: 「恢复左栏的列表和紧凑索引两个布局。列表就类似
+//! vs code 那种。紧凑索引布局改为「紧凑」两个字。」 The switch is back with
+//! 「列表 | 紧凑」; an attached entry is marked under its name, with no dots
+//! and no dotted guide; a hung level is one tile or row, not opened there.
 use std::{
     cell::Cell,
     rc::Rc,
@@ -17,7 +20,11 @@ use dr_shell::{
     Services, SettingsFile, ShellInfo, Workspace as Shell,
     book::Book,
     pages::RunRow,
-    v3::{DisplaySurface, ROOT_LEVEL, card::EntryAction, tab_fill::FillLayout},
+    v3::{
+        DisplaySurface, ROOT_LEVEL,
+        card::EntryAction,
+        tab_fill::{FillLayout, UnfilledLayout},
+    },
     workspace::FillPlace,
 };
 use dr_view_elements::{
@@ -204,16 +211,18 @@ fn drawn(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
     cx.debug_bounds(name(id))
 }
 
-/// 2026-12-05, the author (r1205, 已定 1–3): unfilled, the column is the
-/// compact index and nothing else, with no switch in the line under the Tab
-/// row. A level the entries holding none live in directly is 0.1's sand
+/// 2026-12-05, the author (r1205, 已定 1–3), and 2026-12-06 作者定: unfilled,
+/// a Tab with nothing chosen opens on the compact index (「紧凑」), with the
+/// switch 「列表 | 紧凑」 in the line under the Tab row (2026-12-05 to 12-06
+/// it had no switch). A level the entries holding none live in directly is
+/// 0.1's sand
 /// frame, its name set into the frame's top edge, those entries name tiles
 /// inside; a level holding only levels is a row of the tree; a Tab's own
 /// entries are not framed. (Until then the line under the Tab row switched
 /// between the list, the compact index and the grid, and the compact index
 /// drew no frames.)
 #[gpui::test]
-fn the_unfilled_column_is_the_compact_index_with_frames(cx: &mut TestAppContext) {
+fn the_unfilled_column_opens_on_the_compact_index_with_frames(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     // Short names: the seed's chapter names come near a tile's widest, and
@@ -247,11 +256,11 @@ fn the_unfilled_column_is_the_compact_index_with_frames(cx: &mut TestAppContext)
     shown_as(&ws, cx, Display::Compact);
     assert_eq!(
         sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
-        Value::Null
+        json!("compact")
     );
     assert!(
-        cx.debug_bounds("v5-tab-unfilled-layout").is_none(),
-        "no switch in the line under the Tab row"
+        cx.debug_bounds("v5-tab-unfilled-layout").is_some(),
+        "the switch in the line under the Tab row"
     );
     let tree = tree_of(&ws, cx).unwrap();
     tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
@@ -550,12 +559,12 @@ fn a_frames_name_carries_the_rows_change_mark_after_it(cx: &mut TestAppContext) 
 }
 
 /// 2026-12-05, the author (r1205, 已定 4): VS Code's indent guides. Down
-/// from each level a thin line by the rows under it, a dotted one where a
-/// row is attached rather than living there. The lines under the Tab's
-/// first level always show; a deeper one comes in while the pointer is in
-/// its part of the tree, over 0.16s, the whole line at once, and goes when
-/// the pointer leaves. (Until then only an attached row had a column of
-/// dots, and no line ran down from a level.)
+/// from each level a thin line by the rows under it, the same thin line
+/// where a row is attached rather than living there (2026-12-06 作者定: no
+/// dotted guide; the mark under the name says it). The lines under the
+/// Tab's first level always show; a deeper one comes in while the pointer
+/// is in its part of the tree, over 0.16s, the whole line at once, and goes
+/// when the pointer leaves. Here in the list (「列表」).
 #[gpui::test]
 fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -563,6 +572,10 @@ fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut T
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
     shown_as(&ws, cx, Display::Compact);
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::List, cx)
+    });
+    shown_as(&ws, cx, Display::List);
     let tree = tree_of(&ws, cx).unwrap();
     tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
     if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
@@ -578,16 +591,16 @@ fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut T
             .unwrap_or_default()
     };
     // A chapter attached to a storyline: two levels down in 「全部」 (故事线,
-    // the storyline), its own guide dotted, the one by it under 故事线 a
-    // thin line that always shows.
+    // the storyline), its own guide the storyline's thin line, the one by
+    // it under 故事线 a thin line that always shows.
     let hung = rows
         .iter()
         .position(|r| matches!(r, Row::Member { depth: 2, .. }))
         .expect("a chapter attached to a storyline");
     let guides = &looks[hung].guides;
     assert_eq!(guides.len(), 2, "{guides:?}");
-    assert!(!guides[0].hung && guides[0].always);
-    assert!(guides[1].hung && !guides[1].always);
+    assert!(guides[0].always);
+    assert!(!guides[1].always);
     assert!(guides[0].x < guides[1].x);
     let storyline = key(hung).rsplit_once('/').unwrap().0.to_owned();
     assert_eq!(guides[1].under, storyline);
@@ -598,7 +611,8 @@ fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut T
         .enumerate()
         .position(|(i, r)| matches!(r, Row::Entry { depth: 1, .. }) && !looks[i].guides.is_empty())
         .expect("a row a level down");
-    assert!(looks[living].guides.iter().all(|g| !g.hung));
+    // Its guides are drawn as the attached row's are: no frames in the list.
+    assert!(looks[living].frames.is_empty() && looks[hung].frames.is_empty());
     // Every row under the storyline shows its guide as one line, at once.
     let under: Vec<usize> = (0..rows.len())
         .filter(|i| looks[*i].guides.iter().any(|g| g.under == storyline))
@@ -642,17 +656,19 @@ fn guides_run_down_the_tree_and_the_deeper_ones_come_with_the_pointer(cx: &mut T
         assert_eq!(first_level(t), 1.0);
     });
     dr_ui::anim::freeze(None);
-    // The attached chapter's dots are drawn down its row.
-    let Row::Member { id, host, .. } = &rows[hung] else {
+    // The attached chapter carries the mark under its name; no dots.
+    let Row::Member { id, .. } = &rows[hung] else {
         unreachable!()
     };
-    let dots: &'static str = Box::leak(format!("v3-hung-guide-{host}-{id}").into_boxed_str());
+    let level = tree.read_with(cx, |t, _| t.host.level.clone());
+    let mark: &'static str =
+        Box::leak(format!("g2-entry-{level}-row-{hung}-{id}-hung").into_boxed_str());
     tree.update(cx, |_, cx| cx.notify());
     wait_until(cx, "the attached row drawn", |cx| {
         tree.update(cx, |t, _| t.scroll_state().scroll_to_reveal_item(hung));
-        cx.debug_bounds(dots).is_some()
+        cx.debug_bounds(mark).is_some()
     });
-    assert!(cx.debug_bounds(dots).unwrap().size.height > px(20.0));
+    assert!(cx.debug_bounds(mark).unwrap().size.height < px(6.0));
 }
 
 /// 2026-12-04, the author (r1204 C's question 10, 乙): in the compact
@@ -1519,4 +1535,487 @@ fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
         pump(cx);
     }
     assert_eq!(asks.get(), second);
+}
+
+/// 2026-12-06 作者定 (「列表就类似 vs code 那种」): 「列表」 is a row for
+/// each entry, a level's arrow before its name, what lives under it a step
+/// further in, guides down the indent; no tile, no frame. The switch turns
+/// a Tab between it and 「紧凑」, and the Tab keeps what was chosen.
+#[gpui::test]
+fn the_list_is_vs_codes_tree_and_the_tab_keeps_the_choice(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::List, cx)
+    });
+    shown_as(&ws, cx, Display::List);
+    assert_eq!(
+        sb.read_with(cx, |s, cx| s.state(cx)["unfilledLayout"].clone()),
+        json!("list")
+    );
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    pump(cx);
+    let (rows, looks) = tree.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    assert!(
+        rows.iter().all(|r| !matches!(r, Row::Tiles { .. })),
+        "no tiles in the list: {rows:?}"
+    );
+    assert!(
+        looks.iter().all(|l| l.frames.is_empty() && !l.legend),
+        "no frames in the list"
+    );
+    let at = |want: &str| {
+        rows.iter()
+            .position(|r| matches!(r, Row::Entry { id, .. } if id == want))
+            .unwrap_or_else(|| panic!("no row {want}: {rows:?}"))
+    };
+    let (m, a, c) = (at(&ids.manuscript), at(&ids.act1), at(&ids.ch[0]));
+    assert!(m < a && a < c, "each under its level");
+    assert!(
+        looks[m].left < looks[a].left && looks[a].left < looks[c].left,
+        "each level a step further in"
+    );
+    assert_eq!(looks[c].guides.len(), 2, "a guide for each level above");
+    // A level's arrow before its name; a chapter has none.
+    let fold = |i: usize, id: &str| -> &'static str {
+        Box::leak(format!("g2-fold-row-{i}-{id}").into_boxed_str())
+    };
+    wait_until(cx, "the arrows", |cx| {
+        cx.debug_bounds(fold(m, &ids.manuscript)).is_some()
+    });
+    let arrow = cx
+        .debug_bounds(fold(a, &ids.act1))
+        .expect("the act's arrow");
+    let name = drawn_row(cx, &format!("{}/{}", ids.manuscript, ids.act1));
+    assert!(arrow.origin.x < name.origin.x + px(40.0));
+    assert!(cx.debug_bounds(fold(c, &ids.ch[0])).is_none());
+    // To 「紧凑」 and back to 「全部」 from another Tab: the Tab kept it.
+    // What one has open the other opens: the list folds 书稿 away, and
+    // 「紧凑」 comes up with it folded too.
+    assert!(tree.read_with(cx, |t, _| !t.folded.contains(&ids.manuscript)));
+    tree.update(cx, |t, cx| t.toggle(&ids.manuscript, cx));
+    pump(cx);
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    });
+    shown_as(&ws, cx, Display::Compact);
+    assert!(
+        tree_of(&ws, cx)
+            .unwrap()
+            .read_with(cx, |t, _| t.folded.contains(&ids.manuscript)),
+        "「紧凑」 opens what the list had open"
+    );
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::List, cx)
+    });
+    shown_as(&ws, cx, Display::List);
+    sb.update(cx, |s, cx| s.select(&ids.ideas, cx));
+    wait_until(cx, "the 构想 Tab", |cx| {
+        tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.host.level == ids.ideas))
+    });
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::List);
+    assert_eq!(
+        ws.read_with(cx, |w, _| w
+            .layout()
+            .tab_unfilled_layouts
+            .get("tab-all")
+            .copied()),
+        Some(UnfilledLayout::List)
+    );
+}
+
+fn drawn_row(cx: &mut VisualTestContext, key: &str) -> Bounds<Pixels> {
+    let selector: &'static str = Box::leak(format!("kb-row-{key}").into_boxed_str());
+    cx.debug_bounds(selector)
+        .unwrap_or_else(|| panic!("row {key} not drawn"))
+}
+
+/// A synthetic level holding what `make` puts there, taking entries from
+/// elsewhere (「收别处的条目」 on).
+fn host_level(lib: &Workspace, book: &str, title: &str, parent: Option<&str>) -> String {
+    let made = call(
+        lib,
+        "entry.create",
+        json!({"book": book, "template": "tpl-group", "title": title, "level": true, "parent": parent}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        lib,
+        "entry.update",
+        json!({"book": book, "id": made, "overrides": {"accept": true}}),
+    );
+    made
+}
+
+/// An entry holding none (`tpl-group` is a level template, so what it makes
+/// is a level even where none is asked for): a name tile in 「紧凑」.
+fn leaf(lib: &Workspace, book: &str, title: &str, parent: &str) -> String {
+    call(
+        lib,
+        "entry.create",
+        json!({"book": book, "template": "tpl-character", "title": title, "parent": parent}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+fn hang(lib: &Workspace, book: &str, host: &str, member: &str) {
+    call(
+        lib,
+        "membership.add",
+        json!({"book": book, "host": host, "member": member}),
+    );
+}
+
+/// 2026-12-06 作者定 (Q3, 照推荐): in 「紧凑」 what is attached to a level
+/// is a name tile in the level's own frame, after what lives there, on a
+/// line of its own, its mark under its name and as tall as a tile living
+/// there (1); a level holding only attached entries is framed too (2); an
+/// attached level is one tile, not opened there (3); what is attached to
+/// the Tab's own entry is tiles after every frame, in none (4). No dots.
+#[gpui::test]
+fn attached_entries_in_the_compact_index_keep_to_their_levels_frame(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let shelf = host_level(&lib, &book, "收纳甲", None);
+    let residents = [
+        leaf(&lib, &book, "住甲", &shelf),
+        leaf(&lib, &book, "住乙", &shelf),
+    ];
+    let inner = host_level(&lib, &book, "收纳内", Some(&shelf));
+    let inner_leaf = leaf(&lib, &book, "内住", &inner);
+    let only_hung = host_level(&lib, &book, "收纳乙", None);
+    let level = host_level(&lib, &book, "挂层", None);
+    let below_level = leaf(&lib, &book, "层下", &level);
+    hang(&lib, &book, &shelf, &ids.ch[0]);
+    hang(&lib, &book, &shelf, &level);
+    hang(&lib, &book, &only_hung, &ids.ch[1]);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    // Everything open but the seed's own levels, so the chapters are shown
+    // only where they hang here and the levels made here are in view.
+    pump(cx);
+    let others: Vec<String> = tree.read_with(cx, |t, _| {
+        t.rows
+            .iter()
+            .filter_map(|r| match r {
+                Row::Entry { id, depth: 0 } if ![&shelf, &only_hung, &level].contains(&id) => {
+                    Some(id.clone())
+                }
+                _ => None,
+            })
+            .collect()
+    });
+    for id in &others {
+        tree.update(cx, |t, cx| t.toggle(id, cx));
+    }
+    pump(cx);
+    let (rows, looks) = tree.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    let tiles_with = |want: &str| {
+        rows.iter()
+            .position(|r| matches!(r, Row::Tiles { ids, .. } if ids.iter().any(|i| i == want)))
+            .unwrap_or_else(|| panic!("no tile {want}: {rows:?}"))
+    };
+    // Where `want` hangs on `host` (it is shown where it lives as well).
+    let hung_on = |host: &str, want: &str| {
+        rows.iter()
+            .position(|r| {
+                matches!(r, Row::Tiles { ids, host: Some(h), .. }
+                    if h == host && ids.iter().any(|i| i == want))
+            })
+            .unwrap_or_else(|| panic!("{want} not hung on {host}: {rows:?}"))
+    };
+    let in_frame = |i: usize, level: &str| looks[i].frames.iter().any(|f| f.level == level);
+    // (1) The residents' line, then the attached line, both in the frame.
+    let living = tiles_with(&residents[0]);
+    let attached = hung_on(&shelf, &ids.ch[0]);
+    assert_eq!(living, tiles_with(&residents[1]));
+    assert!(living < attached, "after what lives there: {rows:?}");
+    assert!(
+        matches!(&rows[attached], Row::Tiles { host: Some(h), .. } if *h == shelf),
+        "a line of its own: {:?}",
+        rows[attached]
+    );
+    assert!(in_frame(living, &shelf) && in_frame(attached, &shelf));
+    let inner_at = rows
+        .iter()
+        .position(|r| matches!(r, Row::Entry { id, .. } if *id == inner))
+        .expect("the inner level's row");
+    assert!(
+        attached > inner_at && attached > tiles_with(&inner_leaf),
+        "after everything living in the level: {rows:?}"
+    );
+    // (3) The attached level: a tile after the chapter, on the attached
+    // lines (one line, or the next where the chapter's name leaves no room),
+    // nothing under it there; under it where it lives.
+    let level_at = hung_on(&shelf, &level);
+    assert!(
+        level_at >= attached
+            && rows[attached..=level_at]
+                .iter()
+                .all(|r| matches!(r, Row::Tiles { host: Some(h), .. } if *h == shelf)),
+        "on the attached lines: {rows:?}"
+    );
+    let under_level: Vec<usize> = rows
+        .iter()
+        .enumerate()
+        .filter(|(_, r)| matches!(r, Row::Tiles { ids, .. } if ids.contains(&below_level)))
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(under_level.len(), 1, "opened where it lives only");
+    assert!(in_frame(under_level[0], &level));
+    // (2) A level holding only attached entries: framed, the legend its name.
+    let legend_at = rows
+        .iter()
+        .position(|r| matches!(r, Row::Entry { id, .. } if *id == only_hung))
+        .unwrap();
+    assert!(looks[legend_at].legend);
+    assert!(in_frame(hung_on(&only_hung, &ids.ch[1]), &only_hung));
+    // The mark under an attached tile's name, none under a living one; the
+    // attached tile as tall as a living one.
+    let mark =
+        |id: &str| -> &'static str { Box::leak(format!("v3-hung-mark-{id}").into_boxed_str()) };
+    wait_until(cx, "the attached tiles", |cx| {
+        cx.debug_bounds(mark(&ids.ch[0])).is_some()
+    });
+    assert!(cx.debug_bounds(mark(&level)).is_some());
+    assert!(cx.debug_bounds(mark(&residents[0])).is_none());
+    let hung_tile = drawn_row(cx, &format!("{shelf}/~{}", ids.ch[0]));
+    let living_tile = drawn_row(cx, &format!("{shelf}/{}", residents[0]));
+    assert_eq!(hung_tile.size.height, living_tile.size.height);
+    let under = cx.debug_bounds(mark(&ids.ch[0])).unwrap();
+    assert!(under.origin.y + under.size.height <= hung_tile.origin.y + hung_tile.size.height);
+    let name = drawn(cx, &ids.ch[0]).unwrap();
+    assert!(
+        (under.origin.x - name.origin.x).abs() < px(0.5),
+        "under the name's first character: {under:?} {name:?}"
+    );
+    assert!(
+        cx.debug_bounds(Box::leak(
+            format!("v3-hung-guide-{shelf}-{}", ids.ch[0]).into_boxed_str()
+        ))
+        .is_none(),
+        "no dots"
+    );
+
+    // (4) A Tab on the level: what is attached to it comes after every
+    // frame, in none.
+    call(
+        &lib,
+        "tab.put",
+        json!({"book": book, "mount": {"kind": "entry", "entry": shelf}}),
+    );
+    // The new Tab has an id of its own; it is found by what it mounts.
+    let mount = dr_workspace::commands::v3::types::TabMount::Entry {
+        entry: shelf.clone(),
+    };
+    let mounted = |w: &Shell| {
+        w.book.v3().and_then(|v| {
+            v.project
+                .tabs
+                .iter()
+                .find(|t| t.mount == mount)
+                .map(|t| t.id.clone())
+        })
+    };
+    wait(&ws, cx, "the new Tab", |w, _| mounted(w).is_some());
+    let shelf_tab = ws.read_with(cx, |w, _| mounted(w).unwrap());
+    sb.update(cx, |s, cx| s.select(&shelf_tab, cx));
+    wait_until(cx, "the level's Tab", |cx| {
+        tree_of(&ws, cx).is_some_and(|t| t.read_with(cx, |t, _| t.host.level == shelf))
+    });
+    // A new Tab opens as its level's 「显示」 says; this part is about 「紧凑」.
+    sb.update(cx, |s, cx| {
+        s.choose_unfilled_layout(UnfilledLayout::Compact, cx)
+    });
+    shown_as(&ws, cx, Display::Compact);
+    let tab = tree_of(&ws, cx).unwrap();
+    let (rows, looks) = tab.read_with(cx, |t, _| (t.rows.clone(), t.looks()));
+    let hung_line = rows
+        .iter()
+        .position(|r| matches!(r, Row::Tiles { host: Some(h), .. } if *h == shelf))
+        .unwrap_or_else(|| panic!("the attached line: {rows:?}"));
+    assert!(
+        matches!(&rows[hung_line], Row::Tiles { depth: 0, .. })
+            && looks[hung_line].frames.is_empty(),
+        "top-level tiles, in no frame"
+    );
+    let last_framed = looks.iter().rposition(|l| !l.frames.is_empty()).unwrap();
+    assert!(hung_line > last_framed, "after every frame: {rows:?}");
+}
+
+/// 界面紧凑度 (r1206, Q3 第 2 题): 较密 makes the left column's rows,
+/// tiles and frames take less room, as the prototype's table says; the text
+/// keeps its size.
+#[gpui::test]
+fn the_denser_room_tightens_the_rows_and_tiles(cx: &mut TestAppContext) {
+    use dr_shell::settings::registry;
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if tree.read_with(cx, |t, _| !t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    let tile_key = format!("{}/{}/{}", ids.manuscript, ids.act1, ids.ch[0]);
+    let row_key = ids.manuscript.clone();
+    let measure = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            pump(cx);
+        }
+        let tile = drawn_row(cx, &tile_key).size.height;
+        let row = drawn_row(cx, &row_key).size.height;
+        let body = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale.body);
+        (tile, row, body)
+    };
+    let (tile, row, body) = measure(cx);
+    let set = |cx: &mut VisualTestContext, value: &str| {
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| f.set(registry::DENSITY, json!(value), None))
+                .unwrap();
+        });
+    };
+    set(cx, "dense");
+    let (dense_tile, dense_row, dense_body) = measure(cx);
+    let (standard, denser) = (
+        dr_ui::tokens::ColumnSpace::STANDARD,
+        dr_ui::tokens::ColumnSpace::DENSE,
+    );
+    assert_eq!(
+        tile - dense_tile,
+        px(2.0 * (standard.tile_pad_y - denser.tile_pad_y)),
+        "a tile: {tile:?} → {dense_tile:?}"
+    );
+    assert_eq!(
+        row - dense_row,
+        px(denser.row_less - standard.row_less),
+        "a level's row: {row:?} → {dense_row:?}"
+    );
+    assert_eq!(body, dense_body, "the text keeps its size");
+    set(cx, "standard");
+    let back = measure(cx);
+    assert_eq!((back.0, back.1), (tile, row));
+}
+
+/// r1206 (the author: 「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛
+/// 一样」): on the filled board a click on a card opens the shared detail
+/// card at the column's right, as a click on an island card does. The same
+/// click closes it; a click on blank board leaves it open; 「编辑」 grows it
+/// into the sheet with the entry's page; Esc takes away one layer, the sheet
+/// and then the card, before it leaves fill; the wheel over the card stays
+/// with it; a double click opens the entry in a tab. A drag is no click
+/// (`dragging_a_card_on_the_board_changes_the_trees_one_order`).
+#[gpui::test]
+fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppContext) {
+    use gpui::{MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase};
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = filled_board(cx, &lib, &book, &ids.ch[0]);
+    let click = |cx: &mut VisualTestContext, at: gpui::Point<Pixels>| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.simulate_click(at, Modifiers::none());
+        pump(cx);
+    };
+    let shows = |cx: &mut VisualTestContext, what: &'static str| cx.debug_bounds(what).is_some();
+    let one = card(cx, &ids.ch[0]).unwrap();
+    click(cx, one.center());
+    wait_until(cx, "the detail card", |cx| shows(cx, "peek-card"));
+    let at = cx.debug_bounds("peek-card").unwrap();
+    let column = cx.debug_bounds("v3-sidebar").unwrap();
+    assert!(
+        at.right() <= column.right() && at.left() > column.center().x,
+        "at the column's right: {at:?} in {column:?}"
+    );
+    // The same click closes it, another opens it again.
+    click(cx, one.center());
+    wait_until(cx, "the card closed", |cx| !shows(cx, "peek-card"));
+    click(cx, one.center());
+    wait_until(cx, "the card again", |cx| shows(cx, "peek-card"));
+    // Blank board leaves it open.
+    let ideas = section(cx, &ids.ideas).unwrap();
+    click(
+        cx,
+        point(ideas.left() + px(12.0), ideas.bottom() + px(40.0)),
+    );
+    for _ in 0..3 {
+        pump(cx);
+    }
+    assert!(shows(cx, "peek-card"), "blank board leaves the card open");
+    // The wheel over the card stays with it: the board does not move.
+    let card_at = cx.debug_bounds("peek-card").unwrap();
+    let before = card(cx, &ids.ch[0]).unwrap();
+    cx.simulate_mouse_move(card_at.center(), None, Modifiers::none());
+    cx.simulate_event(ScrollEvent {
+        position: card_at.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+        modifiers: Modifiers::none(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    pump(cx);
+    assert_eq!(card(cx, &ids.ch[0]).unwrap(), before, "the board stays");
+    // 「编辑」: the sheet. Esc: back to the card, then no card, still filled.
+    let edit = cx
+        .debug_bounds("se-detail-edit")
+        .expect("「编辑」 on the card");
+    click(cx, edit.center());
+    wait_until(cx, "the sheet", |cx| shows(cx, "peek-sheet"));
+    cx.simulate_keystrokes("escape");
+    wait_until(cx, "back to the card", |cx| {
+        !shows(cx, "peek-sheet") && shows(cx, "peek-card")
+    });
+    cx.simulate_keystrokes("escape");
+    wait_until(cx, "no card", |cx| !shows(cx, "peek-card"));
+    assert!(
+        ws.read_with(cx, |w, _| w.is_filled(FillPlace::Left)),
+        "Esc took the card's layers before the fill"
+    );
+    // A double click opens the entry in a tab.
+    let target = dr_shell::nav::Target::Entry {
+        id: ids.ch[1].parse().unwrap(),
+        module: None,
+    };
+    assert!(!ws.read_with(cx, |w, _| w.nav.is_open(&target)));
+    let two = card(cx, &ids.ch[1]).unwrap().center();
+    cx.simulate_mouse_move(two, None, Modifiers::none());
+    for count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: two,
+            modifiers: Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: two,
+            modifiers: Modifiers::none(),
+            click_count: count,
+        });
+        pump(cx);
+    }
+    wait(&ws, cx, "the entry in a tab", |w, _| w.nav.is_open(&target));
 }

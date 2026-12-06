@@ -1,63 +1,58 @@
-//! The left column's compact index laid out (r1205 L2; the author,
-//! 2026-12-05, on the r1205 prototype, 已定 1 and 4).
+//! The left column's two trees laid out: the compact index (「紧凑」) and
+//! the list (r1205 L2; the author, 2026-12-05, on the r1205 prototype, 已定
+//! 1 and 4; 2026-12-06 作者定, on the r1206 prototype).
 //!
-//! - **Frames.** A level the entries holding none live in directly is
-//!   0.1's sand frame: its row is the legend set into the frame's top edge,
-//!   everything under it (its tiles, what is attached to it, the levels
-//!   below it) inside, without the tree's indent; a level below that also
-//!   holds such entries is a frame inside the frame. A level with only
-//!   levels under it stays a row of the tree, and so do attached levels.
-//!   The Tab's own entries are not framed: the Tab is their group.
-//! - **Tiles.** Inside, the names are tiles as wide as their names (0.1:
-//!   `44 + units × 12.5`, here [`crate::panel::tile_basis`], at most 172),
-//!   as many to a line as fit; each line's tiles widen to fill it, the last
-//!   line's too. A name a tile's widest cannot hold has a line of its own
-//!   and wraps there, uncut.
-//! - **Guides.** VS Code's indent guides: down from each level, a thin
-//!   line by the rows under it, a dotted one where a row is attached there
-//!   rather than living there. The lines under the Tab's first level always
+//! - **Frames** (the compact index). A level that something is shown in as
+//!   a name tile is 0.1's sand frame: its row is the legend set into the
+//!   frame's top edge, everything under it (its tiles, what is attached to
+//!   it, the levels below it) inside, without the tree's indent; a level
+//!   below that also holds such entries is a frame inside the frame. A
+//!   level with only levels living under it and nothing attached to it
+//!   stays a row of the tree. The Tab's own entries are not framed: the Tab
+//!   is their group. There is one kind of frame (2026-12-06 作者定：「层级砂
+//!   笔框改为只有一种吧」): a level with only attached entries (a storyline)
+//!   is framed as any other.
+//! - **Tiles** (the compact index). Inside, the names are tiles as wide as
+//!   their names (0.1: `44 + units × 12.5`, here
+//!   [`crate::panel::tile_basis`], at most 172), as many to a line as fit;
+//!   each line's tiles widen to fill it, the last line's too. A name a
+//!   tile's widest cannot hold has a line of its own and wraps there,
+//!   uncut. What is attached to a level is a tile of its frame too, after
+//!   what lives there, from a new line; an attached level is one tile, not
+//!   opened there. What is attached to the Tab's own entry stands after
+//!   everything, from a new line, unframed.
+//! - **Guides** (both). VS Code's indent guides: down from each level, a
+//!   thin line by the rows under it, the same whether a row lives there or
+//!   is attached there (2026-12-06 作者定：「挂着的不加细点了，左边也不要细
+//!   点线」: an attached entry carries a mark under its name instead,
+//!   `dr_ui::sand::hung_mark`). The lines under the Tab's first level always
 //!   show; a deeper one shows while the pointer is in the part of the tree
-//!   it runs under. Frames are not entered: the guides of a frame's level go
-//!   by on the frame's left; inside, only an attached row keeps its dots.
+//!   it runs under. Frames are not entered: the guides of a frame's level
+//!   go by on the frame's left.
+//! - **Room.** Every distance here is the column's density's
+//!   ([`ColumnSpace`], 界面紧凑度).
 use std::collections::{BTreeSet, HashMap};
 
 use dr_shell::book::v3::BookV3;
+use dr_ui::tokens::ColumnSpace;
 
 use super::{FramePart, Guide, Row, RowLook, stop_key};
-use crate::panel::{MARK_ROOM, TILE_GAP, tile_basis, too_long};
+use crate::panel::{MARK_ROOM, tile_basis_in, too_long_in};
 
-/// One level of the tree's indent.
-pub(super) const STEP: f32 = 14.0;
-/// A guide's middle, left of the rows a level deeper than the one it runs
-/// under: below that level's fold arrow.
-const GUIDE_BACK: f32 = 8.0;
-/// A frame outside other frames starts this far right of its level's
-/// indent, and stops this far left of the column's edge.
-const FRAME_GAP: f32 = 8.0;
+/// A frame outside other frames stops this far left of the column's edge.
 const FRAME_RIGHT: f32 = 6.0;
-/// What is inside a frame stands this far in from its outer edges.
-const INSET: f32 = 8.0;
-/// A frame's bottom is this far under what is in it, and the next row
-/// this far under the frame.
-const FRAME_BOTTOM: f32 = 8.0;
-const FRAME_AFTER: f32 = 10.0;
 /// The legend starts this far into its frame, and leaves this much of the
 /// top edge showing on its right.
 pub(super) const LEGEND_AT: f32 = 5.0;
 pub(super) const LEGEND_CLEAR: f32 = 14.0;
-/// An attached row's dotted guide inside a frame, right of the frame's
-/// inside edge.
-const DOT_IN: f32 = 6.0;
-/// An attached row right under the Tab: its dots' middle, and where it
-/// starts (as before r1205).
-const TOP_DOT: f32 = 3.0;
-const TOP_DOT_ROOM: f32 = 10.0;
 
-/// Whether `id` is framed: a level the entries holding none live in.
+/// Whether `id` is framed in the compact index: a level something is shown
+/// in as a name tile, an entry holding none living there or anything
+/// attached there.
 pub(super) fn framed(v: &BookV3, id: &str) -> bool {
-    v.levels
-        .get(id)
-        .is_some_and(|l| l.children.iter().any(|c| !v.levels.contains_key(c)))
+    v.levels.get(id).is_some_and(|l| {
+        !l.members.is_empty() || l.children.iter().any(|c| !v.levels.contains_key(c))
+    })
 }
 
 /// A frame opened by a legend, while the rows inside it go by.
@@ -87,52 +82,52 @@ impl Open {
     }
 }
 
-/// The rows of the compact index, its tiles put in lines for the width
-/// the list has (`space`: its width and the body text size, once drawn),
-/// and how each is drawn round what it shows. `header` is the Tab's own
-/// entry (none for 「全部」); `marked`, the entries whose tiles carry an
-/// 「A」 or 「M」 after their names.
-pub(super) fn lay_out(
-    v: &BookV3,
-    header: Option<&str>,
-    raw: Vec<Row>,
-    space: Option<(f32, f32)>,
-    folded: &BTreeSet<String>,
-    marked: &BTreeSet<String>,
-) -> (Vec<Row>, Vec<RowLook>) {
-    // A row's height (`TypeScale::row_height`, the body size and 18), and
-    // a line of tiles' (their 4px above and below, each 28 at least, its
-    // name's line and 8).
-    let row_h = space.map_or(32.0, |(_, body)| body + 18.0);
-    let line_h = row_h + 4.0;
+/// How a tree is laid out: the compact index frames its levels and puts
+/// its tiles in lines; the list only stands its rows in the indent.
+pub(super) struct Layout<'a> {
+    /// The Tab's own entry (none for 「全部」).
+    pub header: Option<&'a str>,
+    /// The list's width and the body text size, once drawn.
+    pub space: Option<(f32, f32)>,
+    pub folded: &'a BTreeSet<String>,
+    /// The entries whose tiles carry an 「A」 or 「M」 after their names.
+    pub marked: &'a BTreeSet<String>,
+    /// The compact index (frames and tiles), or the list.
+    pub framing: bool,
+    pub room: ColumnSpace,
+}
+
+/// The rows of a tree, the compact index's tiles put in lines for the
+/// width the list has, and how each row is drawn round what it shows.
+pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<RowLook>) {
+    let room = at.room;
+    let (step, inset) = (room.step, room.frame_inset);
+    // A row's height (`TypeScale::row_height`, the body size and 18, less
+    // what the density takes), and a line of tiles' (each tile its name's
+    // line and its padding, the line's own room above and below).
+    let body = at.space.map_or(14.0, |(_, body)| body);
+    let row_h = body + 18.0 - room.row_less;
+    let line_h = body + 6.0 + 2.0 * room.tile_pad_y + 2.0 * room.line_pad_y;
     let mut rows = Vec::with_capacity(raw.len());
     let mut looks = Vec::with_capacity(raw.len());
-    // The row last met at each depth (its stop's key), and whether it is
-    // attached there: the way down to the row at hand.
-    let mut above: Vec<(String, bool)> = Vec::new();
+    // The row last met at each depth (its stop's key): the way down to the
+    // row at hand.
+    let mut above: Vec<String> = Vec::new();
     let mut open: Vec<Open> = Vec::new();
-    let parent_of = |above: &[(String, bool)], depth: usize| -> Option<String> {
+    let parent_of = |above: &[String], depth: usize| -> Option<String> {
         if depth == 0 {
-            header.map(str::to_owned)
+            at.header.map(str::to_owned)
         } else {
-            above.get(depth - 1).map(|(key, _)| key.clone())
+            above.get(depth - 1).cloned()
         }
     };
     // The guides of a row `depth` deep outside frames: one under each
-    // level above it, dotted where the way down is attached.
-    let path_guides = |above: &[(String, bool)], depth: usize, last_hung: bool| -> Vec<Guide> {
+    // level above it.
+    let path_guides = |above: &[String], depth: usize| -> Vec<Guide> {
         (1..=depth)
             .map(|k| Guide {
-                x: STEP * k as f32 - GUIDE_BACK,
-                hung: if k == depth {
-                    last_hung
-                } else {
-                    above.get(k).is_some_and(|(_, hung)| *hung)
-                },
-                under: above
-                    .get(k - 1)
-                    .map(|(key, _)| key.clone())
-                    .unwrap_or_default(),
+                x: step * k as f32 - room.guide_back,
+                under: above.get(k - 1).cloned().unwrap_or_default(),
                 always: k == 1,
             })
             .collect()
@@ -147,7 +142,7 @@ pub(super) fn lay_out(
                 let parent = parent_of(&above, depth);
                 let key = stop_key(parent.as_deref(), id, hung);
                 above.truncate(depth);
-                above.push((key.clone(), hung));
+                above.push(key.clone());
                 let is_level = v.levels.contains_key(id);
                 let mut look = RowLook {
                     frames: open.iter().map(Open::part).collect(),
@@ -155,38 +150,20 @@ pub(super) fn lay_out(
                     hover: Some(key),
                     ..RowLook::default()
                 };
-                let (body_left, body_right, mut guides) = match open.last() {
-                    Some(f) => (f.left + INSET, f.right + INSET, open[0].guides.clone()),
-                    None if hung && depth == 0 => (
-                        0.0,
-                        0.0,
-                        vec![Guide {
-                            x: TOP_DOT,
-                            hung: true,
-                            under: parent.clone().unwrap_or_default(),
-                            always: true,
-                        }],
-                    ),
-                    None => (STEP * depth as f32, 0.0, path_guides(&above, depth, hung)),
+                let (body_left, body_right, guides) = match open.last() {
+                    Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
+                    None => (step * depth as f32, 0.0, path_guides(&above, depth)),
                 };
                 let inside = !open.is_empty();
-                if inside && hung && !is_level {
-                    guides.push(Guide {
-                        x: body_left + DOT_IN,
-                        hung: true,
-                        under: parent.clone().unwrap_or_default(),
-                        always: depth == 1,
-                    });
-                }
-                if !hung && framed(v, id) {
+                if at.framing && !hung && framed(v, id) {
                     let (left, right) = if inside {
                         (body_left, body_right)
                     } else if depth == 0 {
                         (0.0, FRAME_RIGHT)
                     } else {
-                        (STEP * depth as f32 + FRAME_GAP, FRAME_RIGHT)
+                        (step * depth as f32 + room.frame_gap, FRAME_RIGHT)
                     };
-                    let is_open = !folded.contains(id);
+                    let is_open = !at.folded.contains(id);
                     look.frames.push(FramePart {
                         level: id.clone(),
                         from: rows.len(),
@@ -213,9 +190,7 @@ pub(super) fn lay_out(
                     }
                 } else {
                     look.left = if inside {
-                        body_left + if is_level { 0.0 } else { STEP }
-                    } else if hung && depth == 0 {
-                        TOP_DOT_ROOM
+                        body_left + if is_level { 0.0 } else { step }
                     } else {
                         body_left
                     };
@@ -225,20 +200,24 @@ pub(super) fn lay_out(
                 rows.push(row);
                 looks.push(look);
             }
-            Row::Tiles { ids, depth } => {
+            Row::Tiles { ids, depth, host } => {
                 while open.last().is_some_and(|f| f.depth >= depth) {
                     open.pop();
                 }
                 let parent = parent_of(&above, depth);
                 above.truncate(depth);
                 let (left, right, guides) = match open.last() {
-                    Some(f) => (f.left + INSET, f.right + INSET, open[0].guides.clone()),
-                    None => (STEP * depth as f32, 0.0, path_guides(&above, depth, false)),
+                    Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
+                    None => (step * depth as f32, 0.0, path_guides(&above, depth)),
                 };
                 let frames: Vec<FramePart> = open.iter().map(Open::part).collect();
-                let room = space.map(|(width, body)| (width - left - right, body));
-                for line in lines(v, ids, room, marked) {
-                    rows.push(Row::Tiles { ids: line, depth });
+                let width = at.space.map(|(width, body)| (width - left - right, body));
+                for line in lines(v, ids, width, at.marked, &room) {
+                    rows.push(Row::Tiles {
+                        ids: line,
+                        depth,
+                        host: host.clone(),
+                    });
                     looks.push(RowLook {
                         left,
                         right,
@@ -259,31 +238,33 @@ pub(super) fn lay_out(
             }
         }
     }
-    close(&mut looks, row_h);
+    close(&mut looks, row_h, &room);
     (rows, looks)
 }
 
 /// The names in lines (0.1's flow): each tile as wide as its name wants
 /// (and the 「A」 or 「M」 after it, for one in `marked`), as many as fit
-/// beside each other in `room` (its width and the body text size); a name
+/// beside each other in `width` (its width and the body text size); a name
 /// too long for a tile's widest on a line of its own. Before the list was
 /// measured, one to a line.
 pub(super) fn lines(
     v: &BookV3,
     ids: Vec<String>,
-    room: Option<(f32, f32)>,
+    width: Option<(f32, f32)>,
     marked: &BTreeSet<String>,
+    room: &ColumnSpace,
 ) -> Vec<Vec<String>> {
-    let Some((width, body)) = room else {
+    let Some((width, body)) = width else {
         return ids.into_iter().map(|id| vec![id]).collect();
     };
+    let chrome = room.tile_chrome();
     let title = |id: &str| v.entry(id).map(|e| e.title.as_str()).unwrap_or_default();
     let mut out: Vec<Vec<String>> = Vec::new();
     let mut line: Vec<String> = Vec::new();
     let mut used = 0.0;
     for id in ids {
         let mark = marked.contains(&id);
-        if too_long(title(&id), body, mark) {
+        if too_long_in(title(&id), body, mark, chrome) {
             if !line.is_empty() {
                 out.push(std::mem::take(&mut line));
             }
@@ -291,15 +272,15 @@ pub(super) fn lines(
             used = 0.0;
             continue;
         }
-        let basis = tile_basis(title(&id), body) + if mark { MARK_ROOM } else { 0.0 };
-        if !line.is_empty() && used + TILE_GAP + basis > width {
+        let basis = tile_basis_in(title(&id), body, chrome) + if mark { MARK_ROOM } else { 0.0 };
+        if !line.is_empty() && used + room.tile_gap + basis > width {
             out.push(std::mem::take(&mut line));
             used = 0.0;
         }
         used += if line.is_empty() {
             basis
         } else {
-            TILE_GAP + basis
+            room.tile_gap + basis
         };
         line.push(id);
     }
@@ -311,10 +292,11 @@ pub(super) fn lines(
 
 /// Where each frame ends, the room under the rows it ends at, and where
 /// each row stands in each frame it crosses (`row` is a legend's height).
-fn close(looks: &mut [RowLook], row: f32) {
+fn close(looks: &mut [RowLook], row: f32, room: &ColumnSpace) {
     // The legend's frame begins halfway down its row, the 12px band
     // centred on its middle.
     let top = row / 2.0 - dr_ui::sand::frame_box::BORDER / 2.0;
+    let (bottom, after) = (room.frame_bottom, room.frame_after);
     let mut at: HashMap<String, f32> = HashMap::new();
     for i in 0..looks.len() {
         let next: Vec<String> = looks
@@ -332,11 +314,11 @@ fn close(looks: &mut [RowLook], row: f32) {
         let mut ending = 0;
         for frame in look.frames.iter_mut().filter(|f| f.open) {
             if !next.contains(&frame.level) {
-                frame.bottom = Some(FRAME_AFTER + (FRAME_BOTTOM + FRAME_AFTER) * ending as f32);
+                frame.bottom = Some(after + (bottom + after) * ending as f32);
                 ending += 1;
             }
         }
-        look.below = (FRAME_BOTTOM + FRAME_AFTER) * ending as f32;
+        look.below = (bottom + after) * ending as f32;
         let height = look.height + look.below;
         for frame in look.frames.iter_mut() {
             frame.phase = if frame.top {

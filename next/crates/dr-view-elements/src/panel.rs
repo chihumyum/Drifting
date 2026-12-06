@@ -27,34 +27,34 @@ pub mod v3 {
     use dr_ui::{
         Theme,
         components::{
-            CardKeys, DraggedPill, PanelIconButton, Pill, SandCell, Segmented,
-            cell::{RING_RIM, ring_tone},
-            hover_card, overlay,
+            CardKeys, DraggedPill, PanelIconButton, Pill, SandCell, Segmented, hover_card, overlay,
         },
         fonts::Role,
-        glass,
         sand::{self, Icon, KindMark, SandFrame},
         style::DrStyled,
-        tokens::radius,
     };
     use gpui::{prelude::*, *};
     use std::{cell::RefCell, collections::HashMap};
 
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Display {
+        /// A list; in the left column (2026-12-06 作者定：「列表就类似vs code
+        /// 那种」) a row for each entry, its fold arrow, the indent, guides
+        /// down it ([`RowLook`]).
         List,
         Board,
         /// An entry page's grid: a level stays a row, the entries under it
         /// holding none are tiles.
         Grid,
         Islands,
-        /// The left column's compact index (`tab_fill::COMPACT_DISPLAY`), the
-        /// only way a Tab shows while the column is not filled (2026-12-05,
-        /// the author): 0.1's name tiles over the whole tree. A level the
-        /// entries holding none live in directly is a sand frame (0.1's
-        /// `frame-box`), its name set into the top edge, those entries name
-        /// tiles inside it, as wide as their names; the other levels are rows
-        /// of the tree. Guides run down the tree's left ([`RowLook`]).
+        /// The left column's compact index (`tab_fill::COMPACT_DISPLAY`,
+        /// 「紧凑」; with the list one of a Tab's two layouts while the
+        /// column is not filled, 2026-12-06): 0.1's name tiles over the
+        /// whole tree. A level something is shown in as a tile is a sand
+        /// frame (0.1's `frame-box`), its name set into the top edge, what
+        /// lives there and what is attached there name tiles inside it, as
+        /// wide as their names; the other levels are rows of the tree.
+        /// Guides run down the tree's left ([`RowLook`]).
         Compact,
     }
 
@@ -69,11 +69,12 @@ pub mod v3 {
         }
     }
 
-    /// How a row of the left column's compact index is drawn round what it
-    /// shows (r1205 L2; the author, 2026-12-05, on the r1205 prototype):
-    /// where its content stands, the guides at its left, and the parts of
-    /// the frames it crosses. Each row draws its own part, so the list stays
-    /// virtualized: a frame is drawn by every row inside it.
+    /// How a row of the left column's tree (the compact index or the list)
+    /// is drawn round what it shows (r1205 L2; the author, 2026-12-05, on
+    /// the r1205 prototype): where its content stands, the guides at its
+    /// left, and the parts of the frames it crosses. Each row draws its own
+    /// part, so the list stays virtualized: a frame is drawn by every row
+    /// inside it.
     #[derive(Clone, Debug, Default, PartialEq)]
     pub struct RowLook {
         /// Where its content starts, px from the row's left, and ends, px
@@ -81,10 +82,10 @@ pub mod v3 {
         pub left: f32,
         pub right: f32,
         /// The guides at its left (VS Code's indent guides): for each level
-        /// above it outside a frame, a thin line under that level, dotted
-        /// where the row's way down it is attached rather than living
-        /// there. Inside a frame, the guides of the frame's level go by on
-        /// its left, and an attached row has a dotted one of its own.
+        /// above it outside a frame, a thin line under that level, whether
+        /// the row lives there or is attached there (2026-12-06 作者定: no
+        /// dots). Inside a frame, the guides of the frame's level go by on
+        /// its left.
         pub guides: Vec<Guide>,
         /// The frames it is in, outermost first.
         pub frames: Vec<FramePart>,
@@ -106,8 +107,6 @@ pub mod v3 {
     pub struct Guide {
         /// Its middle, px from the row's left.
         pub x: f32,
-        /// Dotted: the row's way down it is attached, not living there.
-        pub hung: bool,
         /// The row it runs under (its stop's key).
         pub under: String,
         /// Shown all the time (the lines under the Tab's first level);
@@ -146,19 +145,22 @@ pub mod v3 {
             id: String,
             depth: usize,
         },
-        /// An entry attached to `host`: listed after what lives there, with a
-        /// dotted guide in the left sidebar (`W31Hung`); dragging moves the
-        /// hang to another accepting host without moving residence.
+        /// An entry attached to `host`: listed after what lives there, the
+        /// mark under its name in the left column (`W31Hung`; 2026-12-06 作者
+        /// 定, `dr_ui::sand::hung_mark`); dragging moves the hang to another
+        /// accepting host without moving residence.
         Member {
             id: String,
             depth: usize,
             host: String,
         },
         /// A line of name tiles: entries holding none, living where they
-        /// are shown.
+        /// are shown, or (`host`) entries attached to `host`, the compact
+        /// index's tiles after what lives there (2026-12-06).
         Tiles {
             ids: Vec<String>,
             depth: usize,
+            host: Option<String>,
         },
         Island {
             id: String,
@@ -244,6 +246,7 @@ pub mod v3 {
                 .map(|ids| Row::Tiles {
                     ids: ids.to_vec(),
                     depth: 0,
+                    host: None,
                 })
                 .collect();
         }
@@ -300,8 +303,18 @@ pub mod v3 {
                 continue;
             }
             let attached = hung_host.is_some();
-            let Some(child) = v.levels.get(&id) else {
-                if display == Display::List || attached {
+            // The left column: an attached level is one row, or one tile,
+            // not opened where it hangs (2026-12-06, the r1206 prototype:
+            // the same entries are not listed twice); in the compact index
+            // what is attached is a tile of where it hangs.
+            let leaf = !v.levels.contains_key(&id) || (attached && surface.is_sidebar());
+            let tiled = if attached {
+                display == Display::Compact
+            } else {
+                display != Display::List
+            };
+            if leaf {
+                if !tiled {
                     out.push(match hung_host {
                         Some(host) => Row::Member { id, depth, host },
                         None => Row::Entry { id, depth },
@@ -309,8 +322,10 @@ pub mod v3 {
                 } else if let Some(Row::Tiles {
                     ids,
                     depth: row_depth,
+                    host: row_host,
                 }) = out.last_mut()
                     && *row_depth == depth
+                    && *row_host == hung_host
                     && ids.len() < columns.max(1)
                 {
                     ids.push(id);
@@ -318,8 +333,12 @@ pub mod v3 {
                     out.push(Row::Tiles {
                         ids: vec![id],
                         depth,
+                        host: hung_host,
                     });
                 }
+                continue;
+            }
+            let Some(child) = v.levels.get(&id) else {
                 continue;
             };
             if display == Display::Islands && !attached {
@@ -384,6 +403,7 @@ pub mod v3 {
         BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, SECTION_INDENT, board_columns,
         board_drop, board_ids, board_sections, masonry,
     };
+    mod peek;
     mod preview;
     pub use preview::{
         CARD_CAP, CardPreviews, CustomPart, FADE, PART_GAP, PREVIEW_PAD, Part, Pic, Preview, Shown,
@@ -499,7 +519,7 @@ pub mod v3 {
         /// It holds entries: its fold opens and closes it.
         pub holds: bool,
         pub folded: bool,
-        /// Attached here rather than living here (the dotted guide).
+        /// Attached here rather than living here (the mark under its name).
         pub hung: bool,
         /// Its row in the list; `None` for the Tab's own entry above it.
         pub list_row: Option<usize>,
@@ -528,8 +548,6 @@ pub mod v3 {
     /// or go as the pointer moves in or out of its part of the tree (the
     /// r1205 prototype, 0.16s; the whole line at once).
     const GUIDE_FADE: std::time::Duration = std::time::Duration::from_millis(160);
-    /// About how far apart a dotted guide's dots are (the r1205 prototype).
-    const DOT_STEP: f32 = 4.5;
 
     /// What an entry is drawn as ([`LevelDisplay::entry_at`]).
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -611,6 +629,9 @@ pub mod v3 {
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
         laid_marks: BTreeSet<String>,
+        /// The column's room the tree was last laid out with (界面紧凑度,
+        /// r1206): when the density changes, it is laid out again.
+        room: dr_ui::tokens::ColumnSpace,
         /// The compact index's rows before its tiles were put in lines:
         /// a change of width lays them out again without reading the book.
         raw_rows: Rc<Vec<Row>>,
@@ -640,6 +661,8 @@ pub mod v3 {
         /// tree opens down to its row and scrolls it into view (its row
         /// flashes, `dr_shell::v3::trash::flashing`).
         reveal: Option<String>,
+        /// The detail card of a board in the filled left column (r1206).
+        board_peek: Option<peek::BoardPeek>,
     }
 
     /// Opt-in native draw timings for the G2 milestone. No prose, IDs, paths
@@ -718,6 +741,7 @@ pub mod v3 {
             let mut this = LevelDisplay::new(host, display);
             this.focus = Some(cx.focus_handle());
             this.me = cx.weak_entity();
+            this.board_peek = peek::BoardPeek::make(&this, cx);
             if this.walks() {
                 this.card_keys = Some(CardKeys::make(cx));
             }
@@ -753,19 +777,47 @@ pub mod v3 {
             });
         }
         let weak = view.downgrade();
-        let (walks, focus) = {
+        let (walks, focus, peeks) = {
             let this = view.read(cx);
-            (this.walks(), this.focus.clone())
+            (this.walks(), this.focus.clone(), this.board_peek.is_some())
         };
         let refresh = weak.clone();
         let collapse_all = weak.clone();
-        let part = Rendered::new(view)
+        let read_folds = weak.clone();
+        let write_folds = weak.clone();
+        let mut part = Rendered::new(view)
             .on_refresh(move |book, cx| {
                 let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
             })
             .on_toggle_collapse_all(move |cx| {
                 let _ = collapse_all.update(cx, |this, cx| this.collapse_or_expand_all(cx));
+            })
+            // Switching 「列表 | 紧凑」 makes the other display afresh
+            // (2026-12-06): it opens what this one had open.
+            .with_folds(
+                move |cx| {
+                    read_folds
+                        .upgrade()
+                        .map(|view| view.read(cx).folded.clone())
+                        .unwrap_or_default()
+                },
+                move |folded, cx| {
+                    let _ = write_folds.update(cx, |this, cx| {
+                        this.folded = folded;
+                        this.rebuild();
+                        cx.notify();
+                    });
+                },
+            );
+        if peeks {
+            // Esc on the filled board: the detail card's layers first.
+            let dismiss = weak.clone();
+            part = part.on_close_panel(move |cx| {
+                dismiss
+                    .update(cx, |this, cx| this.dismiss_peek(cx))
+                    .unwrap_or(false)
             });
+        }
         match focus.filter(|_| walks) {
             // A left-column Tab's compact index: the keyboard walks it (KB).
             Some(focus) => {
@@ -856,6 +908,7 @@ pub mod v3 {
                 card_sizes: RefCell::default(),
                 board_read: RefCell::default(),
                 laid_marks: BTreeSet::new(),
+                room: dr_ui::tokens::ColumnSpace::STANDARD,
                 raw_rows: Rc::default(),
                 looks: Rc::default(),
                 hover: None,
@@ -866,6 +919,7 @@ pub mod v3 {
                 trash_open: true,
                 trash_unfolded: BTreeSet::new(),
                 reveal: None,
+                board_peek: None,
             };
             this.rebuild();
             this
@@ -1087,12 +1141,13 @@ pub mod v3 {
                 .unwrap_or(0.0);
             rows.into_iter()
                 .flat_map(|row| match row {
-                    Row::Tiles { ids, depth } => {
+                    Row::Tiles { ids, depth, host } => {
                         let per_row = self.tiles_per_row(depth);
                         ids.chunks(per_row)
                             .map(|ids| Row::Tiles {
                                 ids: ids.to_vec(),
                                 depth,
+                                host: host.clone(),
                             })
                             .collect()
                     }
@@ -1121,16 +1176,20 @@ pub mod v3 {
         fn lay_out(&mut self, reveal: Option<String>) {
             let rows = self.raw_rows.as_ref().clone();
             let (mut rows, looks) = match self.host.page.book.v3() {
-                Some(v) if self.display == Display::Compact => {
+                Some(v) if self.dressed_tree() => {
                     let header =
                         (self.host.level != ROOT_LEVEL).then_some(self.host.level.as_str());
                     index::lay_out(
                         v,
-                        header,
                         rows,
-                        self.tile_space,
-                        &self.folded,
-                        &self.laid_marks,
+                        &index::Layout {
+                            header,
+                            space: self.tile_space,
+                            folded: &self.folded,
+                            marked: &self.laid_marks,
+                            framing: self.display == Display::Compact,
+                            room: self.room,
+                        },
                     )
                 }
                 _ => (self.grid_lines(rows), Vec::new()),
@@ -1155,12 +1214,17 @@ pub mod v3 {
                 if let Some(row) = self.rows.get(offset.item_ix)
                     && let Some(index) = rows.iter().position(|next| match (row, next) {
                         (
-                            Row::Tiles { ids, depth },
+                            Row::Tiles { ids, depth, host },
                             Row::Tiles {
                                 ids: next,
                                 depth: next_depth,
+                                host: next_host,
                             },
-                        ) => depth == next_depth && ids.first().is_some_and(|id| next.contains(id)),
+                        ) => {
+                            depth == next_depth
+                                && host == next_host
+                                && ids.first().is_some_and(|id| next.contains(id))
+                        }
                         _ => next == row,
                     })
                 {
@@ -1202,6 +1266,7 @@ pub mod v3 {
                 self.read_timestamps();
             }
             self.rebuild();
+            self.refresh_peek(true, cx);
             cx.notify();
         }
         pub fn toggle(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1359,6 +1424,21 @@ pub mod v3 {
         /// Whether the keyboard walks this list: a left-column Tab's compact
         /// index, its tiles by where they were drawn (not a board, islands,
         /// the book, an entry page's lists).
+        /// Whether the rows stand where a look says (`index`): a left-column
+        /// Tab's compact index, and its list (2026-12-06, VS Code's guides).
+        fn dressed_tree(&self) -> bool {
+            self.host.surface == DisplaySurface::Sidebar
+                && matches!(self.display, Display::List | Display::Compact)
+        }
+        /// The left column's room (界面紧凑度): the column's density in a
+        /// left-column Tab, the standard elsewhere.
+        fn room_in(&self, window: &Window, cx: &App) -> dr_ui::tokens::ColumnSpace {
+            if self.host.surface.is_sidebar() {
+                Theme::of(window, cx).density.column()
+            } else {
+                dr_ui::tokens::ColumnSpace::STANDARD
+            }
+        }
         pub fn walks(&self) -> bool {
             self.host.surface == DisplaySurface::Sidebar && self.display.ordered()
         }
@@ -1481,24 +1561,27 @@ pub mod v3 {
                             key,
                             id: id.clone(),
                             parent,
-                            holds: v.levels.contains_key(id),
+                            // An attached level is not opened where it
+                            // hangs (2026-12-06).
+                            holds: v.levels.contains_key(id) && !hung,
                             folded: self.folded.contains(id),
                             hung,
                             list_row: Some(i),
                             tile: false,
                         });
                     }
-                    Row::Tiles { ids, depth } => {
+                    Row::Tiles { ids, depth, host } => {
                         let parent = parent_at(&above, *depth);
                         above.truncate(*depth);
+                        let hung = host.is_some();
                         for id in ids {
                             out.push(KeyStop {
-                                key: stop_key(parent.as_deref(), id, false),
+                                key: stop_key(parent.as_deref(), id, hung),
                                 id: id.clone(),
                                 parent: parent.clone(),
                                 holds: false,
                                 folded: false,
-                                hung: false,
+                                hung,
                                 list_row: Some(i),
                                 tile: true,
                             });
@@ -2108,10 +2191,11 @@ pub mod v3 {
             // line to itself, the name wrapping there, uncut.
             let wide = tile
                 && self.display == Display::Compact
-                && super::too_long(
+                && super::too_long_in(
                     &entry.title,
                     Theme::of(window, cx).scale.body,
                     unread_kind.is_some(),
+                    self.room_in(window, cx).tile_chrome(),
                 );
             let row_can_reorder = self.can_reorder() && scope != "root" && !is_member;
             let hung_can_reorder = hung_host.is_some_and(|host| self.hung_can_reorder(host));
@@ -2178,37 +2262,9 @@ pub mod v3 {
                 }
             };
             let cell_id: SharedString = format!("g2-entry-{}-{scope}-{id}", self.host.level).into();
+            let room = self.room_in(window, cx);
             let cell = if tile || legend {
                 let theme = Theme::of(window, cx);
-                // The keyboard's still ring (KB): a tile shows no other, nor
-                // a frame's legend.
-                let ring = key
-                    .is_some()
-                    .then(|| {
-                        let state = glass::use_state(
-                            SharedString::from(format!("{cell_id}-keys")),
-                            glass::Kind::Hidden,
-                            glass::Mode::default(),
-                            lit,
-                            theme,
-                            window,
-                            cx,
-                        );
-                        let now = dr_ui::anim::now();
-                        let show = lit || state.read(cx).moving(now);
-                        show.then(|| {
-                            glass::layer(
-                                state,
-                                glass::Spec::new(
-                                    ring_tone(color, theme.palette.glass_clear),
-                                    radius::SM,
-                                )
-                                .rim(RING_RIM),
-                                theme,
-                            )
-                        })
-                    })
-                    .flatten();
                 let unread = unread_kind.map(|kind| {
                     unread_mark(
                         kind,
@@ -2219,72 +2275,98 @@ pub mod v3 {
                     )
                 });
                 let keyed_selector = cell_id.clone();
-                div()
+                let tile_cell = div()
                     .id(cell_id.clone())
                     .when(lit, |el| {
                         el.debug_selector(move || format!("{keyed_selector}-keyboard"))
                     })
-                    .relative()
-                    .children(ring)
-                    .when(!legend, |el| el.min_h(px(28.0)).py_1())
-                    // The legend: the level's name in its serif, on the
-                    // 26px plate of desk that hides the frame's top edge.
-                    .when(legend, |el| el.h(px(26.0)))
-                    .px_2()
-                    .flex()
-                    .items_center()
-                    .gap(px(6.0))
-                    .min_w_0()
-                    .cursor_pointer()
-                    .role(gpui::Role::Button)
-                    .aria_label(entry.title.clone())
-                    .aria_selected(selected)
-                    .font_role(if legend { Role::Structure } else { Role::Ui })
-                    .type_px(theme.scale.body, theme.scale.line_body)
-                    .text_color(theme.palette.ink(if selected { 1 } else { 2 }).solid())
-                    .on_click(on_click)
-                    .child(
-                        SandFrame::new(SharedString::from(format!("{cell_id}-frame")), selected)
-                            .when_some(color, |frame, color| frame.color(color)),
+                    .relative();
+                // A tile and a frame's name take a row's ring under the
+                // pointer, held still where the keyboard is (r1206: 「紧凑
+                // 索引砂笔框里面的cell没有hover效果」).
+                dr_ui::components::cell::with_ring(
+                    tile_cell,
+                    &ElementId::from(cell_id.clone()),
+                    color,
+                    selected,
+                    lit,
+                    true,
+                    window,
+                    cx,
+                )
+                .when(!legend, |el| {
+                    el.min_h(px(room.tile(&theme.scale)))
+                        .py(px(room.tile_pad_y))
+                })
+                // The legend: the level's name in its serif, on the plate
+                // of desk that hides the frame's top edge.
+                .when(legend, |el| el.h(px(room.plate)))
+                .px(px(room.tile_pad_x))
+                .flex()
+                .items_center()
+                .gap(px(6.0))
+                .min_w_0()
+                .cursor_pointer()
+                .role(gpui::Role::Button)
+                .aria_label(entry.title.clone())
+                .aria_selected(selected)
+                .font_role(if legend { Role::Structure } else { Role::Ui })
+                .type_px(theme.scale.body, theme.scale.line_body)
+                .text_color(theme.palette.ink(if selected { 1 } else { 2 }).solid())
+                .on_click(on_click)
+                .child(
+                    SandFrame::new(SharedString::from(format!("{cell_id}-frame")), selected)
+                        .when_some(color, |frame, color| frame.color(color)),
+                )
+                .child({
+                    let side = if legend { 14.0 } else { 10.0 };
+                    div().flex_none().size(px(side)).child(
+                        KindMark::new(SharedString::from(format!("{cell_id}-mark")), mark)
+                            .scale(side / 14.0)
+                            .when_some(color, |mark, color| mark.color(color)),
                     )
-                    .child({
-                        let side = if legend { 14.0 } else { 10.0 };
-                        div().flex_none().size(px(side)).child(
-                            KindMark::new(SharedString::from(format!("{cell_id}-mark")), mark)
-                                .scale(side / 14.0)
-                                .when_some(color, |mark, color| mark.color(color)),
-                        )
-                    })
-                    .child({
-                        let name_selector = format!(
-                            "{}-{id}",
-                            if legend {
-                                "v3-legend-name"
-                            } else {
-                                "g2-tile-name"
-                            }
-                        );
-                        let name = div().debug_selector(move || name_selector).min_w_0();
-                        // A legend is as wide as its name (the plate shows
-                        // the frame's top edge beside it), a tile as wide
-                        // as its line gives it.
-                        let name = if legend {
-                            name.flex_initial()
+                })
+                .child({
+                    let name_selector = format!(
+                        "{}-{id}",
+                        if legend {
+                            "v3-legend-name"
                         } else {
-                            name.flex_1()
-                        };
-                        if wide {
-                            // Wraps by the editor's rules, uncut.
-                            name.child(dr_ui::text::wrapped(entry.title.clone()))
-                        } else {
-                            name.truncate().child(entry.title.clone())
+                            "g2-tile-name"
                         }
-                    })
-                    // The row's 「A」/「M」 after the name, its words not
-                    // (2026-12-05, the author: 乙).
-                    .children(unread)
-                    .children(trail)
-                    .into_any_element()
+                    );
+                    let name = div().debug_selector(move || name_selector).min_w_0();
+                    // A legend is as wide as its name (the plate shows
+                    // the frame's top edge beside it), a tile as wide
+                    // as its line gives it.
+                    let name = if legend {
+                        name.flex_initial()
+                    } else {
+                        name.flex_1()
+                    };
+                    let name = if wide {
+                        // Wraps by the editor's rules, uncut.
+                        name.child(dr_ui::text::wrapped(entry.title.clone()))
+                    } else {
+                        name.truncate().child(entry.title.clone())
+                    };
+                    // An attached entry's tile: the mark under its name
+                    // (2026-12-06 作者定), beside the clipped name in a
+                    // box that does not clip.
+                    if is_member && tile {
+                        let mark_selector = format!("v3-hung-mark-{id}");
+                        div().relative().flex_1().min_w_0().child(name).child(
+                            sand::hung_mark(window, cx).debug_selector(move || mark_selector),
+                        )
+                    } else {
+                        name
+                    }
+                })
+                // The row's 「A」/「M」 after the name, its words not
+                // (2026-12-05, the author: 乙).
+                .children(unread)
+                .children(trail)
+                .into_any_element()
             } else {
                 let theme = Theme::of(window, cx);
                 let p = theme.palette;
@@ -2357,6 +2439,10 @@ pub mod v3 {
                     .selected(selected)
                     .keyboard(lit)
                     .font(if is_level { Role::Structure } else { Role::Ui })
+                    // An attached row in the left column: the mark under its
+                    // name (2026-12-06 作者定).
+                    .hung(is_member && self.host.surface.is_sidebar())
+                    .when(self.host.surface.is_sidebar(), |cell| cell.column(room))
                     .on_click(on_click)
                     // Where an attached entry lives, on the entry page's
                     // 「挂在这里的条目」.
@@ -2517,7 +2603,8 @@ pub mod v3 {
                     } else {
                         0.0
                     };
-                    el.flex_basis(px(super::tile_basis(&entry.title, body_px) + mark))
+                    let basis = super::tile_basis_in(&entry.title, body_px, room.tile_chrome());
+                    el.flex_basis(px(basis + mark))
                         .flex_grow_1()
                         .flex_shrink(1.0)
                 })
@@ -2631,10 +2718,11 @@ pub mod v3 {
             cx: &mut App,
         ) -> AnyElement {
             let theme = Theme::of(window, cx);
-            // The compact index: each row stands where its look says, in
-            // the frames it crosses, its guides at its left.
+            let room = self.room_in(window, cx);
+            // A left-column Tab's tree: each row stands where its look
+            // says, in the frames it crosses, its guides at its left.
             let look = list_row
-                .filter(|_| self.display == Display::Compact)
+                .filter(|_| self.dressed_tree())
                 .and_then(|i| self.looks.get(i).map(|look| (i, look.clone())));
             match row {
                 Row::Entry { id, depth } | Row::Member { id, depth, .. } => {
@@ -2657,6 +2745,10 @@ pub mod v3 {
                         .min_w_0()
                         .w_full();
                     let mut arrow = None;
+                    // An attached level is not opened where it hangs in the
+                    // left column (2026-12-06): no fold.
+                    let is_level_row =
+                        is_level_row && !(hung_host.is_some() && self.host.surface.is_sidebar());
                     if is_level_row {
                         let weak = entity.downgrade();
                         let id = id.clone();
@@ -2669,9 +2761,11 @@ pub mod v3 {
                             .and_then(|v| v.entry(&id))
                             .map(|e| e.title.clone())
                             .unwrap_or_default();
+                        let fold_selector = format!("g2-fold-{scope}-{id}");
                         arrow = Some(
                             div()
-                                .id(SharedString::from(format!("g2-fold-{scope}-{id}")))
+                                .id(SharedString::from(fold_selector.clone()))
+                                .debug_selector(move || fold_selector)
                                 .size(px(14.0))
                                 .flex_none()
                                 .flex()
@@ -2780,7 +2874,7 @@ pub mod v3 {
                             .min_w_0()
                             .max_w_full()
                             .overflow_hidden()
-                            .h(px(26.0))
+                            .h(px(room.plate))
                             .pl(px(4.0))
                             .rounded(px(2.0))
                             .bg(theme.palette.desk.solid())
@@ -2796,11 +2890,16 @@ pub mod v3 {
                                 window,
                                 cx,
                             ));
-                        row.h(px(theme.scale.row_height))
+                        row.h(px(room.row(&theme.scale)))
                             .child(plate)
                             .into_any_element()
                     } else {
+                        // The list (VS Code's explorer): a row without a
+                        // fold keeps its place, so names line up.
+                        let spacer = (arrow.is_none() && self.display == Display::List)
+                            .then(|| div().flex_none().w(px(14.0)));
                         row.children(arrow)
+                            .children(spacer)
                             .child(div().flex_1().min_w_0().child(self.entry_at(
                                 id,
                                 0,
@@ -2814,19 +2913,17 @@ pub mod v3 {
                             )))
                             .into_any_element()
                     };
-                    // An attached row's own dots (the last of its guides).
-                    let own_dots = hung_host.map(|host| format!("v3-hung-guide-{host}-{id}"));
-                    self.dressed(i, &look, content, own_dots, window, cx)
+                    self.dressed(i, &look, content, window, cx)
                 }
-                Row::Tiles { ids, depth } => {
+                Row::Tiles { ids, depth, host } => {
                     if let Some((i, look)) = look {
                         // One line of name tiles, each as wide as its name
                         // and then as much of the line as falls to it.
                         let line = div()
                             .w_full()
                             .flex()
-                            .gap(px(super::TILE_GAP))
-                            .py_1()
+                            .gap(px(room.tile_gap))
+                            .py(px(room.line_pad_y))
                             .children(ids.iter().map(|id| {
                                 let key = self.stop_of(i, id);
                                 self.entry_at(
@@ -2834,7 +2931,7 @@ pub mod v3 {
                                     0,
                                     Shape::Tile,
                                     scope,
-                                    None,
+                                    host.as_deref(),
                                     key.as_deref(),
                                     None,
                                     window,
@@ -2842,7 +2939,7 @@ pub mod v3 {
                                 )
                             }))
                             .into_any_element();
-                        return self.dressed(i, &look, line, None, window, cx);
+                        return self.dressed(i, &look, line, window, cx);
                     }
                     // An entry page's grid: equal columns.
                     let inset = *depth as f32 * 14.0;
@@ -2866,7 +2963,7 @@ pub mod v3 {
                                     0,
                                     Shape::Tile,
                                     scope,
-                                    None,
+                                    host.as_deref(),
                                     key.as_deref(),
                                     None,
                                     window,
@@ -2992,18 +3089,16 @@ pub mod v3 {
                 }
             }
         }
-        /// A compact index's row `i` as its look draws it: the parts of the
-        /// frames it crosses and its guides painted under it, its content
-        /// where the look stands it, the room under it where frames close.
-        /// The pointer over it shows the guides of its part of the tree.
-        /// `own_dots` names an attached row's own dotted guide (the last
-        /// of its guides) for the tests.
+        /// A left-column tree's row `i` as its look draws it: the parts of
+        /// the frames it crosses and its guides painted under it, its
+        /// content where the look stands it, the room under it where frames
+        /// close. The pointer over it shows the guides of its part of the
+        /// tree.
         fn dressed(
             &self,
             i: usize,
             look: &RowLook,
             content: AnyElement,
-            own_dots: Option<String>,
             window: &mut Window,
             cx: &mut App,
         ) -> AnyElement {
@@ -3034,7 +3129,7 @@ pub mod v3 {
                 .collect();
             let expected = look.height + look.below;
             // A legend's frame begins halfway down its row.
-            let top = theme.scale.row_height / 2.0 - BORDER / 2.0;
+            let top = self.room_in(window, cx).row(&theme.scale) / 2.0 - BORDER / 2.0;
             let drawn = self.drawn.clone();
             let paint = canvas(
                 |_, _, _| {},
@@ -3079,41 +3174,16 @@ pub mod v3 {
                     let (x0, y0) = (f32::from(bounds.origin.x), f32::from(bounds.origin.y));
                     for (guide, shown) in &guides {
                         let x = x0 + guide.x;
-                        if guide.hung {
-                            // 2px dots every 4.5px or so, a whole number
-                            // of them down the row, so rows meet evenly.
-                            let n = (height / DOT_STEP).round().max(1.0);
-                            let step = height / n;
-                            for k in 0..n as usize {
-                                let y = y0 + step * k as f32 + (step - 2.0) / 2.0;
-                                window.paint_quad(fill(
-                                    Bounds::new(point(px(x - 1.0), px(y)), size(px(2.0), px(2.0))),
-                                    ink.alpha(*shown),
-                                ));
-                            }
-                        } else {
-                            window.paint_quad(fill(
-                                Bounds::new(point(px(x - 0.5), px(y0)), size(px(1.0), px(height))),
-                                ink.alpha(0.7 * shown),
-                            ));
-                        }
+                        window.paint_quad(fill(
+                            Bounds::new(point(px(x - 0.5), px(y0)), size(px(1.0), px(height))),
+                            ink.alpha(0.7 * shown),
+                        ));
                     }
                     dr_ui::anim::keep_going(moving, window);
                 },
             )
             .absolute()
             .inset_0();
-            let own_dots = own_dots
-                .zip(look.guides.last().filter(|g| g.hung).map(|g| g.x))
-                .map(|(selector, x)| {
-                    div()
-                        .debug_selector(move || selector)
-                        .absolute()
-                        .top_0()
-                        .bottom_0()
-                        .left(px(x - 1.0))
-                        .w(px(2.0))
-                });
             let hover = look.hover.clone();
             let me = self.me.clone();
             div()
@@ -3127,7 +3197,6 @@ pub mod v3 {
                     }
                 })
                 .child(paint)
-                .children(own_dots)
                 .child(
                     div()
                         .w_full()
@@ -3217,6 +3286,14 @@ pub mod v3 {
                     .collect();
                 if marks != self.laid_marks {
                     self.laid_marks = marks;
+                    self.lay_out(None);
+                }
+            }
+            // The column's density changed (界面紧凑度): the tree again.
+            let room = self.room_in(window, cx);
+            if room != self.room {
+                self.room = room;
+                if self.dressed_tree() {
                     self.lay_out(None);
                 }
             }
@@ -3355,7 +3432,7 @@ pub mod v3 {
                         .unwrap_or_else(|| div().into_any_element())
                 })
                 .size_full();
-                if self.display == Display::Compact {
+                if self.dressed_tree() {
                     // The pointer gone from the tree: only the guides under
                     // the Tab's first level stay.
                     let me = cx.weak_entity();
@@ -3388,7 +3465,7 @@ pub mod v3 {
                     .h_full()
                     .min_h_0()
                     .overflow_hidden()
-                    .when(self.display.tiled(), |el| {
+                    .when(self.display.tiled() || self.dressed_tree(), |el| {
                         let weak = cx.weak_entity();
                         let previous = self.tile_space;
                         let body = Theme::of(window, cx).scale.body;
@@ -3457,7 +3534,23 @@ fn name_units(name: &str) -> f32 {
 
 /// A tile's least width for a name `units` ems wide.
 fn units_basis(units: f32, body_px: f32) -> f32 {
-    (TILE_CHROME + units * body_px).clamp(80.0, TILE_WIDEST)
+    units_basis_in(units, body_px, TILE_CHROME)
+}
+
+/// The same, a tile spending `chrome` round its name (the left column's
+/// density, `ColumnSpace::tile_chrome`).
+fn units_basis_in(units: f32, body_px: f32, chrome: f32) -> f32 {
+    (chrome + units * body_px).clamp(80.0, TILE_WIDEST)
+}
+
+/// [`tile_basis`] for a tile spending `chrome` round its name.
+pub fn tile_basis_in(name: &str, body_px: f32, chrome: f32) -> f32 {
+    units_basis_in(name_units(name), body_px, chrome)
+}
+
+/// [`too_long`] for a tile spending `chrome` round its name.
+pub fn too_long_in(name: &str, body_px: f32, mark: bool, chrome: f32) -> bool {
+    chrome + name_units(name) * body_px + if mark { MARK_ROOM } else { 0.0 } > TILE_WIDEST
 }
 
 /// Whether a tile's widest cannot hold `name` at the interface's body size.
@@ -3466,7 +3559,7 @@ fn units_basis(units: f32, body_px: f32) -> f32 {
 /// elsewhere it is cut. `mark`: the tile carries an 「A」 or 「M」 after
 /// the name (`MARK_ROOM`).
 pub fn too_long(name: &str, body_px: f32, mark: bool) -> bool {
-    TILE_CHROME + name_units(name) * body_px + if mark { MARK_ROOM } else { 0.0 } > TILE_WIDEST
+    too_long_in(name, body_px, mark, TILE_CHROME)
 }
 
 /// The room a compact index's tile gives the 「A」 or 「M」 after its name:

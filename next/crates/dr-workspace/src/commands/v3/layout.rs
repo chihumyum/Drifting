@@ -1,7 +1,7 @@
 //! Free-canvas positions (`layout:<book>`, `kernel-v5.md` §8 & §10).
 //!
 //! Coordinates live in the side document `layout:<book>` under `<scope>/<mode>`
-//! (`<entry_id>/board`, `<entry_id>/grid`, `root/relation_graph`, …). Reading
+//! (`<entry_id>/board`, `<entry_id>/grid`, …). Reading
 //! or writing them never touches `book:<id>`, never enters the undo journal,
 //! and never participates in book record write guards (`LAYOUT-DOC-QUIET`).
 use super::*;

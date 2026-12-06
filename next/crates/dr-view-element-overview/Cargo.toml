@@ -12,6 +12,7 @@ dr-model.workspace = true
 dr-shell.workspace = true
 dr-ui.workspace = true
 dr-view-elements.workspace = true
+dr-view-peek.workspace = true
 dr-view-relations.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true

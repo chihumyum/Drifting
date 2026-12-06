@@ -483,6 +483,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "Interface density",
+      "interface_density_dense": "Denser",
+      "interface_density_standard": "Standard",
       "reduce_motion": "Turn off animations"
     },
     "editor": {
@@ -733,6 +736,7 @@
     "changeTemplate": "Change template",
     "childrenEntries": "Entries below",
     "collapseTimeline": "Collapse Bottom Panel",
+    "compact": "Compact",
     "editTemplate": "Edit template",
     "entries": "Entries",
     "entryUntemplated": "Entry",

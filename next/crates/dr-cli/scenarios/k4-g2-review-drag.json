@@ -141,20 +141,6 @@
       }
     },
     {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "root",
-        "mode": "relation_graph",
-        "positions": {
-          "019a3f62-5400-73cf-9bf7-887287abd661": [
-            7.0,
-            8.0
-          ]
-        }
-      }
-    },
-    {
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
@@ -178,20 +164,6 @@
           "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
             2.0,
             3.0
-          ]
-        }
-      }
-    },
-    {
-      "call": "layout.put",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "root",
-        "mode": "relation_graph",
-        "positions": {
-          "019a3f62-57e8-79e7-b63f-bdcc1afbd49a": [
-            7.0,
-            8.0
           ]
         }
       }
@@ -1362,7 +1334,7 @@
       "expect": {
         "/parent": "${boardB.id}"
       },
-      "note": "The card let go in 构想组2's section moved house into 构想组2 (entry.move, undone as the tree's moves are); the grid and relation-graph places below are untouched, and no board place is written."
+      "note": "The card let go in 构想组2's section moved house into 构想组2 (entry.move, undone as the tree's moves are); the grid places below are untouched (the relation canvas went on 2026-12-06), and no board place is written."
     },
     {
       "call": "layout.get",
@@ -1375,20 +1347,6 @@
         "/${boardA.id}": [
           2.0,
           3.0
-        ]
-      }
-    },
-    {
-      "call": "layout.get",
-      "input": {
-        "book": "${books.0.id}",
-        "scope": "root",
-        "mode": "relation_graph"
-      },
-      "expect": {
-        "/${boardA.id}": [
-          7.0,
-          8.0
         ]
       }
     },

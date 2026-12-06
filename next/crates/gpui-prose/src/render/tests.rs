@@ -5,8 +5,8 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use gpui::{
-    Entity, EntityInputHandler, Modifiers, MouseButton, Pixels, Point, TestAppContext,
-    VisualTestContext, hsla, point, px, size,
+    AppContext as _, Entity, EntityInputHandler, Modifiers, MouseButton, Pixels, Point,
+    TestAppContext, VisualTestContext, hsla, point, px, size,
 };
 use loro::LoroValue;
 
@@ -483,6 +483,103 @@ fn resting_on_a_comment_points_at_it(cx: &mut TestAppContext) {
         seen.borrow().last(),
         Some(&DecorationEvent::Pointed { ids: vec![] })
     );
+}
+
+/// The editor under something that covers it (a column filled over the
+/// paper, `.occlude()`), for [`what_covers_the_prose_keeps_the_pointer_from_it`].
+struct Covered {
+    editor: Entity<ProseEditor>,
+    cover: bool,
+}
+
+impl gpui::Render for Covered {
+    fn render(
+        &mut self,
+        _window: &mut gpui::Window,
+        _cx: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        use gpui::{InteractiveElement as _, ParentElement as _, Styled as _, div};
+        div()
+            .relative()
+            .size_full()
+            .child(div().size_full().child(self.editor.clone()))
+            .children(
+                self.cover
+                    .then(|| div().id("cover").absolute().inset_0().occlude()),
+            )
+    }
+}
+
+/// r1206 (the author: 「左栏board模式hover 卡片时会穿透到底部的文本，导致
+/// entity link露出来」): the pointer over what lies on the paper does not
+/// touch or point at the words under it; uncovered, it does.
+#[gpui::test]
+fn what_covers_the_prose_keeps_the_pointer_from_it(cx: &mut TestAppContext) {
+    let (root, cx) = cx.add_window_view(|window, cx| {
+        let book = Book::new(vec![Chapter {
+            title: "第一章".into(),
+            doc: ProseDoc::from_paragraphs([
+                (BlockKind::Body, "甲乙丙丁戊己庚辛"),
+                (BlockKind::Body, "另一段"),
+            ]),
+        }]);
+        let editor = cx.new(|cx| ProseEditor::new(book, ProseStyle::default(), window, cx));
+        Covered {
+            editor,
+            cover: true,
+        }
+    });
+    cx.simulate_resize(size(px(900.), px(700.)));
+    draw(cx);
+    let editor = root.read_with(cx, |root, _| root.editor.clone());
+    let seen = events(&editor, cx);
+    set(
+        &editor,
+        cx,
+        "comments",
+        vec![comment("c1", 2..5).touch(Touch::POINT)],
+    );
+    set(
+        &editor,
+        cx,
+        "agent",
+        vec![Decoration::new("a1", 5..8, Look::Ink(hsla(0.41, 0.42, 0.34, 1.))).touch(Touch::Fade)],
+    );
+    advance(cx, motion::FADE);
+    let comment_at = painted(&editor, cx, "comments", "c1").unwrap().boxes[0];
+    let change_at = painted(&editor, cx, "agent", "a1").unwrap().boxes[0];
+    // Covered: resting on the comment and crossing the change do nothing.
+    cx.simulate_mouse_move(comment_at.center(), None, Modifiers::default());
+    advance(cx, motion::POINT_REST * 2);
+    cx.simulate_mouse_move(change_at.center(), None, Modifiers::default());
+    advance(cx, motion::POINT_REST * 2);
+    assert!(
+        seen.borrow().iter().all(|e| match e {
+            DecorationEvent::Pointed { ids } => ids.is_empty(),
+            DecorationEvent::Touched { .. } => false,
+            _ => true,
+        }),
+        "{:?}",
+        seen.borrow()
+    );
+    assert!(painted(&editor, cx, "agent", "a1").is_some());
+    // Uncovered, the same pointer reaches them.
+    root.update(cx, |root, cx| {
+        root.cover = false;
+        cx.notify();
+    });
+    draw(cx);
+    cx.simulate_mouse_move(comment_at.center(), None, Modifiers::default());
+    advance(cx, motion::POINT_REST * 2);
+    assert!(seen.borrow().contains(&DecorationEvent::Pointed {
+        ids: vec![(0, key("comments", "c1"))]
+    }));
+    cx.simulate_mouse_move(change_at.center(), None, Modifiers::default());
+    draw(cx);
+    assert!(seen.borrow().contains(&DecorationEvent::Touched {
+        chapter: 0,
+        key: key("agent", "a1"),
+    }));
 }
 
 // ----- block styles --------------------------------------------------------------------

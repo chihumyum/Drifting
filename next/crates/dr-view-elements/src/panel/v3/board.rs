@@ -584,6 +584,7 @@ impl LevelDisplay {
         let scroll = self.scroll.clone();
         let me = self.me.clone();
         let size = measured.clone();
+        let peek = self.board_peek().cloned();
         div()
             .relative()
             .size_full()
@@ -672,6 +673,9 @@ impl LevelDisplay {
                     .size_full()
                     .child(content),
             )
+            // The detail card a click on a card opens, over the board's
+            // right (r1206).
+            .children(peek)
             .into_any_element()
     }
 
@@ -1115,13 +1119,27 @@ impl LevelDisplay {
         let is_level = v.levels.contains_key(id);
         let (mark, color) = self.host.page.book.mark(&target);
         let card_ws = self.host.page.workspace.upgrade();
-        let selected = card_ws
-            .as_ref()
-            .is_some_and(|ws| ws.read(cx).nav.is_selected(&target));
+        let peeked = self
+            .board_peek()
+            .is_some_and(|peek| peek.read(cx).subject() == Some(id));
+        let selected = peeked
+            || card_ws
+                .as_ref()
+                .is_some_and(|ws| ws.read(cx).nav.is_selected(&target));
         let key = format!("{surface:?}-{}-{id}", self.host.level);
         let open = target.clone();
         let weak = self.host.page.workspace.clone();
+        // On the filled board a click opens the card's detail card, as on
+        // the islands; a double click opens the entry in a tab.
+        let peek = self.board_peek().is_some().then(|| self.me.clone());
+        let peek_id = card.id.clone();
         let on_click = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
+            if let Some(me) = &peek
+                && event.click_count() <= 1
+            {
+                let _ = me.update(cx, |this, cx| this.toggle_peek(&peek_id, cx));
+                return;
+            }
             let Some(ws) = weak.upgrade() else {
                 return;
             };

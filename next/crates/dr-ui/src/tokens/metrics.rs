@@ -93,6 +93,151 @@ impl TypeScale {
     }
 }
 
+/// The interface density setting (外观 → 界面紧凑度, r1206; the author:
+/// 「左栏各种cell整体spacing 有些宽松。出个设置选项，提供一档compact
+/// spacing让整体空白更少更紧凑」). It changes the room the left column
+/// leaves round its rows, tiles and frames ([`ColumnSpace`]); the text
+/// keeps its size. The default is Standard, as the column was.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum Density {
+    #[default]
+    Standard,
+    /// 「较密」.
+    Dense,
+}
+
+impl Density {
+    pub const ALL: [Density; 2] = [Density::Standard, Density::Dense];
+
+    /// The setting's value (`appearance.interface_density`).
+    pub const fn value(self) -> &'static str {
+        match self {
+            Density::Standard => "standard",
+            Density::Dense => "dense",
+        }
+    }
+
+    pub fn from_value(value: &str) -> Density {
+        match value {
+            "dense" => Density::Dense,
+            _ => Density::Standard,
+        }
+    }
+
+    /// The left column's room at this density.
+    pub const fn column(self) -> ColumnSpace {
+        match self {
+            Density::Standard => ColumnSpace::STANDARD,
+            Density::Dense => ColumnSpace::DENSE,
+        }
+    }
+}
+
+/// The left column's room at one [`Density`] (the r1206 prototype's table,
+/// Q3 第 2 题: Standard is what the column measured before, Dense the
+/// author's 「较密」). Only the left column takes it: its Tab row, the
+/// count row under it, and the list and the compact index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ColumnSpace {
+    /// How much shorter than [`TypeScale::row_height`] a row of the tree
+    /// is (34 → 28 at the standard text size).
+    pub row_less: f32,
+    /// A row's padding left and right, and from its mark to its name.
+    pub cell_pad: f32,
+    pub cell_gap: f32,
+    /// A name tile's padding above and below, and left and right; the
+    /// room between two tiles on a line.
+    pub tile_pad_y: f32,
+    pub tile_pad_x: f32,
+    pub tile_gap: f32,
+    /// A line of tiles' room above and below its tiles.
+    pub line_pad_y: f32,
+    /// One level of the tree's indent, and how far left of the rows a
+    /// level deeper a guide runs (under the level's fold arrow).
+    pub step: f32,
+    pub guide_back: f32,
+    /// A frame's distance from the guide it follows, its inside padding,
+    /// the room under what is in it, and the room after it.
+    pub frame_gap: f32,
+    pub frame_inset: f32,
+    pub frame_bottom: f32,
+    pub frame_after: f32,
+    /// The plate of desk a frame's name sits on.
+    pub plate: f32,
+    /// How much shorter than its standard height a Tab is (26 → 24 at
+    /// the standard text size), and its padding left and right.
+    pub tab_less: f32,
+    pub tab_pad: f32,
+    /// The room above the count row.
+    pub count_before: f32,
+    /// The tree's padding left and right, and above and below.
+    pub tree_pad_x: f32,
+    pub tree_pad_y: f32,
+}
+
+impl ColumnSpace {
+    pub const STANDARD: ColumnSpace = ColumnSpace {
+        row_less: 0.0,
+        cell_pad: 10.0,
+        cell_gap: 8.0,
+        tile_pad_y: 4.0,
+        tile_pad_x: 8.0,
+        tile_gap: 4.0,
+        line_pad_y: 4.0,
+        step: 14.0,
+        guide_back: 8.0,
+        frame_gap: 8.0,
+        frame_inset: 8.0,
+        frame_bottom: 8.0,
+        frame_after: 10.0,
+        plate: 26.0,
+        tab_less: 0.0,
+        tab_pad: 10.0,
+        count_before: 2.0,
+        tree_pad_x: 8.0,
+        tree_pad_y: 8.0,
+    };
+
+    pub const DENSE: ColumnSpace = ColumnSpace {
+        row_less: 6.0,
+        cell_pad: 8.0,
+        cell_gap: 6.0,
+        tile_pad_y: 2.0,
+        tile_pad_x: 6.0,
+        tile_gap: 3.0,
+        line_pad_y: 2.0,
+        step: 12.0,
+        guide_back: 6.0,
+        frame_gap: 4.0,
+        frame_inset: 6.0,
+        frame_bottom: 4.0,
+        frame_after: 6.0,
+        plate: 24.0,
+        tab_less: 2.0,
+        tab_pad: 8.0,
+        count_before: 0.0,
+        tree_pad_x: 6.0,
+        tree_pad_y: 4.0,
+    };
+
+    /// A row of the tree at text scale `s`.
+    pub fn row(&self, s: &TypeScale) -> f32 {
+        s.row_height - self.row_less
+    }
+
+    /// A name tile's least height at text scale `s` (its name's line and
+    /// its padding: 30 standard, 26 dense, at the standard text size).
+    pub fn tile(&self, s: &TypeScale) -> f32 {
+        s.line_body + 2.0 * self.tile_pad_y
+    }
+
+    /// What a tile spends round its name: its padding, its mark and the
+    /// gap to the name (36 standard, 32 dense).
+    pub fn tile_chrome(&self) -> f32 {
+        2.0 * self.tile_pad_x + 10.0 + 6.0 + 4.0
+    }
+}
+
 /// Corner radii (surfaces.md, 「形状语法」). Only 1–3px for ordinary things;
 /// 16px is for the sheet the author writes on, menus and hover cards.
 pub mod radius {
@@ -192,6 +337,26 @@ mod tests {
         assert_eq!(s.row_height, 34.0);
         assert_eq!(s.menu_row, 32.0);
         assert_eq!(TypeScale::at(TextSize::Small).menu_row, 30.0);
+    }
+
+    /// The r1206 prototype's table (Q3 第 2 题), at the standard text size.
+    #[test]
+    fn the_denser_column_matches_the_prototype() {
+        let s = TypeScale::STANDARD;
+        let (std, dense) = (Density::Standard.column(), Density::Dense.column());
+        assert_eq!((std.row(&s), dense.row(&s)), (34.0, 28.0));
+        assert_eq!((std.tile(&s), dense.tile(&s)), (30.0, 26.0));
+        assert_eq!(
+            (
+                std.tile(&s) + 2.0 * std.line_pad_y,
+                dense.tile(&s) + 2.0 * dense.line_pad_y
+            ),
+            (38.0, 30.0)
+        );
+        assert_eq!((std.tile_chrome(), dense.tile_chrome()), (36.0, 32.0));
+        assert_eq!(Density::default(), Density::Standard);
+        assert_eq!(Density::from_value("dense"), Density::Dense);
+        assert_eq!(Density::from_value("anything"), Density::Standard);
     }
 
     #[test]
