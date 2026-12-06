@@ -2325,6 +2325,14 @@ pub mod v3 {
                 } else {
                     (room.tile_pad_x, MARK_GAP)
                 };
+                // Folded, the name is the size of the rows' names round it;
+                // open, the frame's name, a size up; between, as the frame
+                // fades (r1206).
+                let name_px = if legend {
+                    between(theme.scale.secondary, theme.scale.body, legend_t)
+                } else {
+                    theme.scale.body
+                };
                 // A legend's cell begins clear of its fold's arrow.
                 let clear = if legend { ARROW_CLEAR } else { 0.0 };
                 let unread = unread_kind.map(|kind| {
@@ -2378,7 +2386,7 @@ pub mod v3 {
                 .aria_label(entry.title.clone())
                 .aria_selected(selected)
                 .font_role(if legend { Role::Structure } else { Role::Ui })
-                .type_px(theme.scale.body, theme.scale.line_body)
+                .type_px(name_px, theme.scale.line_body)
                 .text_color(theme.palette.ink(if selected { 1 } else { 2 }).solid())
                 .on_click(on_click)
                 .child(

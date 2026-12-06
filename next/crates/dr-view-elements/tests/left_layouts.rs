@@ -2179,6 +2179,29 @@ fn bounds(cx: &mut VisualTestContext, selector: String) -> Bounds<Pixels> {
         .unwrap_or_else(|| panic!("{selector} not drawn"))
 }
 
+/// r1206 (EG's report, 2): folded, a frame's name stands among the rows'
+/// names (r1206 E) and is their size; open, set into its frame's top edge,
+/// it is the frame's, a size up, as it was. (Until then it stayed a size
+/// up folded too.)
+#[gpui::test]
+fn a_folded_frames_name_is_the_size_of_the_rows_names(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    let scale = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale);
+    at.fold_to_framed(cx, "standard");
+    let folded = bounds(cx, format!("v3-legend-name-{framed}")).size.width;
+    at.tree.update(cx, |t, cx| t.toggle(&framed, cx));
+    settle(cx);
+    let open = bounds(cx, format!("v3-legend-name-{framed}")).size.width;
+    let ratio = f32::from(folded) / f32::from(open);
+    let want = scale.secondary / scale.body;
+    assert!(
+        (ratio - want).abs() < 0.02,
+        "folded {folded:?} / open {open:?} = {ratio}, the rows' size over the frame's {want}"
+    );
+}
+
 /// r1206 (EG's report, 3): a selected row keeps its mark and name where
 /// they stand at rest (the brush frame took a place in the row at rest and
 /// none drawn, so they moved a gap left), and the frame round it, which
