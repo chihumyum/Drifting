@@ -1815,9 +1815,22 @@ fn open_filled(
     VisualTestContext,
     Rc<std::cell::RefCell<Vec<String>>>,
 ) {
+    open_filled_at(cx, e, 980.0)
+}
+
+/// [`open_filled`] in a window (and a fill) `width` wide.
+fn open_filled_at(
+    cx: &mut TestAppContext,
+    e: &Env,
+    width: f32,
+) -> (
+    Entity<RelationsRail>,
+    VisualTestContext,
+    Rc<std::cell::RefCell<Vec<String>>>,
+) {
     let (rail, mut vcx, opened) = open(cx, e);
-    vcx.simulate_resize(size(px(980.), px(700.)));
-    rail.update(&mut vcx, |r, cx| r.set_fill_width(Some(980.0), cx));
+    vcx.simulate_resize(size(px(width), px(700.)));
+    rail.update(&mut vcx, |r, cx| r.set_fill_width(Some(width), cx));
     draw(&mut vcx);
     draw(&mut vcx);
     (rail, vcx, opened)
@@ -2310,6 +2323,23 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
             "{button} stays inside the sheet: {at:?} in {sheet:?}"
         );
     }
+    // Nor is the sheet ever narrower than `SHEET_MIN_WIDTH`: at its default
+    // share of this graph it would be, and the page in it would wrap the
+    // summary every few words (2026-12-06, the real window).
+    let ratio = rail.read_with(cx, |r, cx| r.peek().unwrap().read(cx).width_ratio());
+    let floor = px(dr_view_peek::SHEET_MIN_WIDTH);
+    assert!(
+        vp.size.width * ratio < floor,
+        "the share alone would be narrower: {vp:?} × {ratio}"
+    );
+    assert!(
+        sheet.size.width >= floor && sheet.right() <= vp.right(),
+        "the sheet keeps its floor, inside the graph's right edge: {sheet:?} in {vp:?}"
+    );
+    assert!(
+        sheet.left() - vp.left() >= px(dr_view_peek::SHEET_ROOM_LEFT),
+        "and leaves the graph room to its left: {sheet:?} in {vp:?}"
+    );
     assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
     draw(cx);
     assert!(
@@ -2407,6 +2437,62 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
         peeked(cx),
         Some(c.clone()),
         "a drag leaves the card as it was"
+    );
+}
+
+/// The sheet's floor gives way on a narrow graph (a narrow window with the
+/// left column open): it never reaches past the graph's left edge, and
+/// leaves `SHEET_ROOM_LEFT` of the graph to its left.
+#[gpui::test]
+fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 窄", "directed");
+    let (rail, mut cx, _) = open_filled_at(cx, &e, 820.0);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    until_still(&rail, cx);
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let room = px(dr_view_peek::SHEET_ROOM_LEFT);
+    assert!(
+        vp.size.width < px(dr_view_peek::SHEET_MIN_WIDTH) + room + px(12.0),
+        "a graph too narrow for the floor: {vp:?}"
+    );
+    let at = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
+    cx.simulate_mouse_move(at, None::<gpui::MouseButton>, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    draw(cx);
+    let edit = cx.debug_bounds("se-detail-edit").expect("the card");
+    cx.simulate_mouse_move(
+        edit.center(),
+        None::<gpui::MouseButton>,
+        Modifiers::default(),
+    );
+    cx.simulate_click(edit.center(), Modifiers::default());
+    draw(cx);
+    wait_for(cx, "the sheet", |cx| {
+        cx.debug_bounds("peek-sheet").is_some()
+    });
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let ratio = rail.read_with(cx, |r, cx| r.peek().unwrap().read(cx).width_ratio());
+    assert!(
+        sheet.left() - vp.left() >= room - px(0.5) && sheet.right() <= vp.right(),
+        "inside the graph, room to its left: {sheet:?} in {vp:?}"
+    );
+    assert!(
+        sheet.size.width > vp.size.width * ratio,
+        "still wider than its share alone: {sheet:?}, {ratio} of {vp:?}"
+    );
+    let expected = rail.read_with(cx, |r, cx| {
+        r.peek()
+            .unwrap()
+            .read(cx)
+            .sheet_width(f32::from(vp.size.width))
+    });
+    assert!(
+        (f32::from(sheet.size.width) - expected).abs() < 0.5,
+        "`sheet_width` says what is drawn: {sheet:?} vs {expected}"
     );
 }
 

@@ -91,6 +91,21 @@ impl EventEmitter<PeekEvent> for EntryPeek {}
 /// longest action past the card's edge.
 pub const CARD_WIDTH: f32 = 300.0;
 
+/// The sheet is never narrower than this, whatever its share of the canvas.
+/// The entry's page inside keeps the main editor's gutters and its slips
+/// their share of the page column (`SLIP_SHARE`), so at the share alone a
+/// narrow canvas (the right column's filled relation graph, beside its
+/// column of cards) left the 「基本属性」 slip about 280 wide and 「摘要」
+/// wrapping every two or three words (r1206). The edge still drags the
+/// sheet wider; below this it stays put.
+pub const SHEET_MIN_WIDTH: f32 = 560.0;
+
+/// How much of the canvas the sheet always leaves to its left. On a canvas
+/// too narrow for [`SHEET_MIN_WIDTH`] (a narrow window with the left column
+/// open, beside the relation graph's column of cards) the floor gives way to
+/// this, rather than the sheet reaching past the canvas's left edge.
+pub const SHEET_ROOM_LEFT: f32 = 24.0;
+
 pub const WIDTH_MIN: f32 = 0.26;
 pub const WIDTH_MAX: f32 = 0.62;
 
@@ -289,6 +304,14 @@ impl EntryPeek {
     /// The sheet's width as a share of the canvas's.
     pub fn width_ratio(&self) -> f32 {
         self.width_ratio
+    }
+
+    /// The sheet's width on a canvas `canvas` wide: its share, never less
+    /// than [`SHEET_MIN_WIDTH`], and that floor never more than leaves
+    /// [`SHEET_ROOM_LEFT`] to its left and 12 to its right.
+    pub fn sheet_width(&self, canvas: f32) -> f32 {
+        let floor = SHEET_MIN_WIDTH.min(canvas - SHEET_ROOM_LEFT - 12.0);
+        (canvas * self.width_ratio).max(floor)
     }
 
     /// Whether the card or the sheet covers its top-right corner of the canvas.

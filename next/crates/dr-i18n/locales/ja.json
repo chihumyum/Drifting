@@ -1872,10 +1872,8 @@
       },
       "find": "要素を検索",
       "island": {
-        "category": "カテゴリ",
         "categoryMeta": "{{count}}要素",
         "collapse": "カードに戻す",
-        "element": "要素",
         "mentions": "{{count}}件の言及",
         "openInTab": "タブで開く",
         "resize": "ドラッグして島のサイズを変更",

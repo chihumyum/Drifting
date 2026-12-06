@@ -1880,10 +1880,8 @@
       },
       "find": "Element suchen",
       "island": {
-        "category": "Kategorie",
         "categoryMeta": "{{count}} Elemente",
         "collapse": "Zurück zur Karte",
-        "element": "Element",
         "mentions": "{{count}} Erwähnungen",
         "openInTab": "In Tab öffnen",
         "resize": "Ziehen, um die Inselgröße zu ändern",

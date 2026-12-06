@@ -1018,6 +1018,45 @@ fn the_card_gives_the_name_its_row_and_keeps_its_actions_inside(cx: &mut TestApp
     }
 }
 
+/// r1206 R2b (the real window): the legend of lines stands beside the card
+/// and beside the sheet, never under them. It stood at fixed offsets from
+/// the canvas's right edge, which the 300 wide card overlapped by 16 and
+/// the sheet's 560 floor by far more, leaving a sliver of the legend
+/// sticking out at the sheet's left.
+#[gpui::test]
+fn the_legend_stands_beside_the_card_and_the_sheet(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+    });
+    let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
+    let card = vcx.debug_bounds("peek-card").unwrap();
+    let legend = vcx.debug_bounds("islands-legend").expect("the legend");
+    assert!(
+        legend.right() <= card.left(),
+        "the legend beside the card: {legend:?} {card:?}"
+    );
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.grow_island(window, cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let sheet = vcx.debug_bounds("peek-sheet").unwrap();
+    let legend = vcx.debug_bounds("islands-legend").expect("the legend");
+    assert!(
+        legend.right() <= sheet.left(),
+        "the legend beside the sheet: {legend:?} {sheet:?}"
+    );
+}
+
 /// r1206 (the author: the islands' 「Find element」 field sat askew): the
 /// field is one frame of its own, level with the buttons beside it and no
 /// taller than they are — before, a 26px bordered wrapper held a 30px

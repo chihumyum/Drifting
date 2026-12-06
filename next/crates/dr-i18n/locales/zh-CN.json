@@ -1865,10 +1865,8 @@
       },
       "find": "找要素",
       "island": {
-        "category": "类目",
         "categoryMeta": "{{count}} 个要素",
         "collapse": "收成小卡",
-        "element": "要素",
         "mentions": "{{count}} 处",
         "openInTab": "在标签页中打开",
         "resize": "拖动调整浮岛宽度",

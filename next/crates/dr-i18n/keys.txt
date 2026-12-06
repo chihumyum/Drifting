@@ -963,10 +963,8 @@ superElement.isles.detail.companions
 superElement.isles.detail.edit
 superElement.isles.detail.times
 superElement.isles.find
-superElement.isles.island.category
 superElement.isles.island.categoryMeta
 superElement.isles.island.collapse
-superElement.isles.island.element
 superElement.isles.island.mentions
 superElement.isles.island.openInTab
 superElement.isles.island.resize

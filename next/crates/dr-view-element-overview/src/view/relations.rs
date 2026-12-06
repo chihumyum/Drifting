@@ -168,15 +168,24 @@ impl ElementOverview {
             cx,
         );
 
+        // Beside the card or the sheet, never under it: the card stands 16
+        // from the right edge and the sheet 12, and the legend keeps 12
+        // more. The sheet's width comes from the peek itself, so its 560
+        // floor moves the legend with it.
         let peek = self.peek.read(cx);
         let right_offset = match (self.island_subject().is_some(), peek.mode()) {
             (false, _) => px(16.0),
-            (true, PeekMode::Peek) => px(296.0),
-            (true, PeekMode::Sheet) => px(436.0),
+            (true, PeekMode::Peek) => px(dr_view_peek::CARD_WIDTH + 28.0),
+            (true, PeekMode::Sheet) => px(self
+                .viewport_bounds
+                .map(|b| peek.sheet_width(f32::from(b.size.width)))
+                .unwrap_or(dr_view_peek::SHEET_MIN_WIDTH)
+                + 24.0),
         };
 
         div()
             .id("se-relation-legend-wrap")
+            .debug_selector(|| "islands-legend".into())
             .absolute()
             .top(px(16.0))
             .right(right_offset)

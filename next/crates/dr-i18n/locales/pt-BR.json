@@ -1890,10 +1890,8 @@
       },
       "find": "Encontrar elemento",
       "island": {
-        "category": "Categoria",
         "categoryMeta": "{{count}} elementos",
         "collapse": "Voltar ao cartão",
-        "element": "Elemento",
         "mentions": "{{count}} menções",
         "openInTab": "Abrir em uma aba",
         "resize": "Arraste para redimensionar a ilha",

@@ -808,18 +808,14 @@ impl ElementOverview {
     }
 
     pub(crate) fn reveal_beside_island(&mut self, cx: &gpui::App) {
-        let (mode, ratio) = {
-            let peek = self.peek.read(cx);
-            (peek.mode(), peek.width_ratio())
-        };
-        if mode != PeekMode::Sheet {
+        if self.peek.read(cx).mode() != PeekMode::Sheet {
             return;
         }
         let Some(bounds) = self.viewport_bounds else {
             return;
         };
         let vw = f32::from(bounds.size.width).max(320.0);
-        let sheet_w = vw * ratio + 24.0;
+        let sheet_w = self.peek.read(cx).sheet_width(vw) + 24.0;
         let visible_right = (vw - sheet_w).max(160.0);
         let world_x = if let Some(eid) = &self.isle_focus {
             self.element_centers.get(eid).map(|c| c.x)
@@ -924,7 +920,7 @@ impl ElementOverview {
         self.isle_island = id.clone();
         self.isle_focus = None;
         let sheet = self.peek.read(cx).mode() == PeekMode::Sheet;
-        match id.as_deref().and_then(|id| self.island_facts(id, cx)) {
+        match id.as_deref().and_then(|id| self.island_facts(id)) {
             // An open sheet stays open and shows the island's own entry.
             Some(facts) if sheet => self.peek.update(cx, |peek, cx| peek.show(facts, cx)),
             _ => self.peek.update(cx, |peek, cx| peek.close(cx)),
@@ -950,7 +946,7 @@ impl ElementOverview {
         match self.island_subject() {
             Some(IslandSubject::Element(_)) => self.peek.update(cx, |peek, cx| peek.grow(cx)),
             Some(IslandSubject::Island(id)) => {
-                let Some(facts) = self.island_facts(&id, cx) else {
+                let Some(facts) = self.island_facts(&id) else {
                     return;
                 };
                 self.peek.update(cx, |peek, cx| peek.show_sheet(facts, cx));
