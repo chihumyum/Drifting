@@ -41,6 +41,8 @@ const _: () = assert!(
 );
 
 mod a11y;
+#[cfg(feature = "frame-probe")]
+pub mod frames;
 mod methods;
 mod panel;
 
@@ -61,6 +63,8 @@ impl Global for Running {}
 /// Starts the bridge for this build's instance (`DRIFTING_PROFILE`). Logs
 /// and carries on if it cannot listen: the app runs without it.
 pub fn start(cx: &mut App) {
+    #[cfg(feature = "frame-probe")]
+    frames::start(cx);
     let instance = dr_platform::Identity::current().instance_name();
     match Paths::for_instance(&instance).and_then(|paths| start_at(&paths, &instance, cx)) {
         Ok(c) => log::warn!(

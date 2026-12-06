@@ -14,21 +14,84 @@
 //! `div().line_clamp(2).text_ellipsis().child(text)` becomes
 //! `div().line_clamp(2).text_ellipsis().child(wrapped(text))`.
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::ops::Range;
+use std::rc::Rc;
 
 use gpui::{
-    App, AvailableSpace, Bounds, ElementId, GlobalElementId, InspectorElementId, LayoutId, Pixels,
-    ShapedLine, SharedString, Style, TextAlign, TextOverflow, TextRun, WhiteSpace, Window, point,
-    px, relative, size,
+    App, AvailableSpace, Bounds, ElementId, Font, GlobalElementId, InspectorElementId, LayoutId,
+    Pixels, ShapedLine, SharedString, Style, TextAlign, TextOverflow, TextRun, WhiteSpace, Window,
+    point, px, relative, size,
 };
 use prose_linebreak as linebreak;
 
-/// One paragraph shaped as a single line, and the rows it breaks into
-/// (paragraph-relative byte ranges, each with the x it starts at).
+/// A paragraph's rows: paragraph-relative byte ranges, each with the x it
+/// starts at.
+pub(crate) type Breaks = Rc<[(Range<usize>, Pixels)]>;
+
+/// One paragraph shaped as a single line, and the rows it breaks into.
 pub(crate) struct Paragraph {
     pub start: usize,
     pub line: ShapedLine,
-    pub breaks: Vec<(Range<usize>, Pixels)>,
+    pub breaks: Breaks,
+}
+
+/// Everything that decides where a paragraph breaks: its text, the fonts
+/// of its runs, the size, the width it wraps at, what a mark that does not
+/// fit does, and (standing in for the glyphs' advances, in case a font's
+/// data changes under the same name) how wide the unbroken line is.
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct BreakKey {
+    text: SharedString,
+    fonts: Vec<(usize, Font)>,
+    font_size: u32,
+    wrap: u32,
+    line_width: u32,
+    overflow: u8,
+}
+
+/// How many paragraphs' rows are kept, twice over (r1206 P): the ones
+/// broken since the last turn-over, and the ones before it.
+const BREAKS_KEPT: usize = 2048;
+
+/// Rows already broken (r1206 P). GPUI keeps a shaped line from one frame to
+/// the next, but `prose-linebreak` went through every paragraph again in
+/// each layout pass and again in prepaint, and a layout pass can measure the
+/// same text more than once: on the filled left column's board, whose cards
+/// carry their pages' words, that was about a fifth of a frame
+/// (`f5-ui.md`, 「界面文字的折行缓存」).
+#[derive(Default)]
+struct BrokenRows {
+    current: HashMap<BreakKey, Breaks>,
+    previous: HashMap<BreakKey, Breaks>,
+}
+
+thread_local! {
+    static BROKEN: RefCell<BrokenRows> = RefCell::default();
+}
+
+/// The rows `key` breaks into: as broken before, or `break_now`'s.
+fn rows_for(key: BreakKey, break_now: impl FnOnce() -> Vec<(Range<usize>, Pixels)>) -> Breaks {
+    let kept = BROKEN.with_borrow_mut(|kept| {
+        if let Some(rows) = kept.current.get(&key) {
+            return Some(rows.clone());
+        }
+        let rows = kept.previous.remove(&key)?;
+        kept.current.insert(key.clone(), rows.clone());
+        Some(rows)
+    });
+    if let Some(rows) = kept {
+        return rows;
+    }
+    let rows: Breaks = break_now().into();
+    BROKEN.with_borrow_mut(|kept| {
+        if kept.current.len() >= BREAKS_KEPT {
+            kept.previous = std::mem::take(&mut kept.current);
+        }
+        kept.current.insert(key, rows.clone());
+    });
+    rows
 }
 
 /// The part of `runs` (covering the whole text) that falls in `range`.
@@ -68,36 +131,46 @@ pub(crate) fn shape(
         .zip(ends)
         .map(|(start, end)| {
             let para = &text[start..end];
-            let line = window.text_system().shape_line(
-                SharedString::from(para.to_string()),
-                font_size,
-                &runs_in(runs, start..end),
-                None,
-            );
-            let breaks = match wrap {
+            let para_text = SharedString::from(para.to_string());
+            let para_runs = runs_in(runs, start..end);
+            let line =
+                window
+                    .text_system()
+                    .shape_line(para_text.clone(), font_size, &para_runs, None);
+            let breaks: Breaks = match wrap {
                 Some(wrap) => {
-                    // One (byte, x) per cluster, in byte order.
-                    let mut glyphs: Vec<(usize, f32)> = line
-                        .runs
-                        .iter()
-                        .flat_map(|r| r.glyphs.iter())
-                        .map(|g| (g.index, f32::from(g.position.x)))
-                        .collect();
-                    glyphs.sort_by_key(|g| g.0);
-                    glyphs.dedup_by_key(|g| g.0);
-                    linebreak::break_rows(
-                        para,
-                        &glyphs,
-                        f32::from(line.width()),
-                        f32::from(wrap),
-                        f32::from(font_size),
-                        overflow,
-                    )
-                    .into_iter()
-                    .map(|row| (row.range, px(row.start_x)))
-                    .collect()
+                    let key = BreakKey {
+                        text: para_text,
+                        fonts: para_runs.iter().map(|r| (r.len, r.font.clone())).collect(),
+                        font_size: f32::from(font_size).to_bits(),
+                        wrap: f32::from(wrap).to_bits(),
+                        line_width: f32::from(line.width()).to_bits(),
+                        overflow: overflow as u8,
+                    };
+                    rows_for(key, || {
+                        // One (byte, x) per cluster, in byte order.
+                        let mut glyphs: Vec<(usize, f32)> = line
+                            .runs
+                            .iter()
+                            .flat_map(|r| r.glyphs.iter())
+                            .map(|g| (g.index, f32::from(g.position.x)))
+                            .collect();
+                        glyphs.sort_by_key(|g| g.0);
+                        glyphs.dedup_by_key(|g| g.0);
+                        linebreak::break_rows(
+                            para,
+                            &glyphs,
+                            f32::from(line.width()),
+                            f32::from(wrap),
+                            f32::from(font_size),
+                            overflow,
+                        )
+                        .into_iter()
+                        .map(|row| (row.range, px(row.start_x)))
+                        .collect()
+                    })
                 }
-                None => vec![(0..para.len(), px(0.0))],
+                None => Rc::from([(0..para.len(), px(0.0))]),
             };
             Paragraph {
                 start,
@@ -248,6 +321,13 @@ impl gpui::Element for Wrapped {
     ) -> Rows {
         let look = self.look(window);
         let width = bounds.size.width;
+        // r1206 P: only the rows the content mask lets through are cut out
+        // of the shaped lines and painted; a board card's preview holds a
+        // paragraph far longer than the card shows.
+        let seen = window.content_mask().bounds;
+        if bounds.size.height > px(0.0) && !bounds.intersects(&seen) {
+            return Rows(Vec::new());
+        }
         let paragraphs = shape(
             &self.text,
             std::slice::from_ref(&look.run),
@@ -262,13 +342,32 @@ impl gpui::Element for Wrapped {
         // past the width.
         let mut out = Vec::new();
         let mut y = px(0.0);
+        // Rows gone through, painted or above the mask.
+        let mut taken = 0;
         'paragraphs: for (pi, para) in paragraphs.iter().enumerate() {
             let mut cursor = para.line.cursor();
+            // Where this paragraph's rows above the mask end: the cursor
+            // jumps there before the first row painted.
+            let mut skipped = None;
             for (ri, (range, x0)) in para.breaks.iter().enumerate() {
-                if out.len() == keep {
+                if taken == keep {
                     break 'paragraphs;
                 }
-                let last_kept = out.len() + 1 == keep;
+                let top = bounds.origin.y + y;
+                if top >= seen.bottom() {
+                    break 'paragraphs;
+                }
+                if top + look.line_height <= seen.top() {
+                    skipped = Some(range.end);
+                    taken += 1;
+                    y += look.line_height;
+                    continue;
+                }
+                if let Some(end) = skipped.take() {
+                    cursor.take_until(end);
+                }
+                taken += 1;
+                let last_kept = taken == keep;
                 let more = ri + 1 < para.breaks.len() || pi + 1 < paragraphs.len();
                 let overflows = para.line.x_for_index(range.end) - *x0 > width + px(0.5);
                 let cut = look
@@ -355,5 +454,51 @@ impl gpui::Element for Wrapped {
                 );
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn key(text: &'static str, wrap: f32) -> BreakKey {
+        BreakKey {
+            text: SharedString::new_static(text),
+            fonts: vec![(text.len(), gpui::font("Test"))],
+            font_size: 14.0f32.to_bits(),
+            wrap: wrap.to_bits(),
+            line_width: 300.0f32.to_bits(),
+            overflow: linebreak::Overflow::Hang as u8,
+        }
+    }
+
+    /// A paragraph is broken once for what decides its rows; another width
+    /// (or another text) is broken again, and a turn-over keeps the rows
+    /// broken just before it.
+    #[test]
+    fn rows_are_broken_once_for_what_decides_them() {
+        let broken = std::cell::Cell::new(0);
+        let rows = |k: BreakKey| {
+            rows_for(k, || {
+                broken.set(broken.get() + 1);
+                vec![(0..3, px(0.0)), (3..6, px(42.0))]
+            })
+        };
+        let first = rows(key("kept-a", 100.0));
+        let again = rows(key("kept-a", 100.0));
+        assert_eq!(broken.get(), 1);
+        assert!(Rc::ptr_eq(&first, &again));
+        rows(key("kept-a", 120.0));
+        rows(key("kept-b", 100.0));
+        assert_eq!(broken.get(), 3);
+        // Past the size of a generation the older rows move to the
+        // previous one, and are still found there.
+        for i in 0..BREAKS_KEPT {
+            let text: &'static str = Box::leak(format!("filler-{i}").into_boxed_str());
+            rows(key(text, 100.0));
+        }
+        let before = broken.get();
+        rows(key("kept-a", 100.0));
+        assert_eq!(broken.get(), before);
     }
 }

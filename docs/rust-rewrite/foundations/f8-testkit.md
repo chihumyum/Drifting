@@ -459,7 +459,7 @@ cargo drifting app quit
 | `input.type` | 逐字打字，走 GPUI 的输入路径到有焦点的输入框；换行是回车；没人接就报 `no_input` |
 | `input.key` | 按键，空格隔开可以连按：`secondary-z`、`enter escape`；`times` 把整串按几遍 |
 | `input.click` | 在窗口坐标（逻辑像素）上点一下，可以连点 |
-| `input.move` / `input.drag` / `input.scroll` | 指针移过去（悬停）；按住左键从一点拖到另一点再松开（用鼠标选字），`alt: true` 时一路按着 ⌥（只在事件里，不按系统的键；r1205 B 为看板的「按住 ⌥ 放下=挂上去」加）；在某处滚动若干像素 |
+| `input.move` / `input.drag` / `input.scroll` | 指针移过去（悬停）；按住左键从一点拖到另一点再松开（用鼠标选字），`alt: true` 时一路按着 ⌥（只在事件里，不按系统的键；r1205 B 为看板的「按住 ⌥ 放下=挂上去」加）；在某处滚动若干像素，`cmd: true` 时滚轮带着 ⌘（同样只在事件里；画布上是缩放，r1206 P 为量群岛缩放加） |
 | `ui.find` | 窗口无障碍树里的节点：角色、名字、值、位置、中心点。按 `label`（名字全等）、`contains`（名字、值、说明里含）、`role`（去掉 AX 前缀：Button、RadioButton、Slider、PopUpButton、MenuItem、TextArea…）挑；`within`（同样几个键）只要落在第一个符合它的节点里面的（中心点在它的框里）：比如某一张书卡上的导出箭头。等到有一个（`count` 等到正好几个，`absent` 等到一个都没有）。只在 macOS |
 | `ui.press` | 按第几个（`nth`）符合的节点：默认指针移到它中心（`dx`、`dy` 可以挪开一点），停 120 ms 再点，和手一样，只在悬停时才出现的按钮（别名的 ×）也点得到；中心在窗口外、但节点有一部分在窗口里（随页铺开的正文，几千像素高），点它在窗口里那部分的中心（2026-11-13 起；中心在窗口里的照旧点中心）；整个在窗口外就报错，叫先滚进来。`via: "a11y"` 改让 AccessKit 按，`increment` / `decrement` 拨滑杆 |
 | `ui.hover` | 指针停到符合的节点上 |
@@ -513,6 +513,7 @@ cargo drifting app quit
   - 读的都是应用自己的对象，在它的主线程上，不需要系统的辅助功能权限。只做了 macOS；Windows 要读 UI Automation，等需要时再做；
   - **还不在树里的**：dr-ui 的输入框（`TextField`、`TextArea`）、开关（`Switch`）、对话框右上角的 ×、几处列表行（历史点、导入时找到的库、审阅卡）。输入框由 `ui.focus` 按页面去拿（`dr_view_page::page_views`、`dr_view_elements::element_page` 本来就为测试和调试桥留着），其余按旁边按钮的位置挪 `dx`、`dy` 点，或点雾面关掉。这一轮给 dr-ui 的菜单行（`MenuItem` 角色、名字是行上的字）和下拉框（`ComboBox` 角色、名字是当前选项；macOS 上叫 PopUpButton）补了角色，⋯ 菜单和设置里的语言下拉才点得到。
 - **还没做的**：**组字**（`input.ime`）：真实窗口的输入处理器握在平台窗口手里，GPUI 只对测试窗口开放 `replace_and_mark_text_in_range`，要 gpui-ime 给调试构建开一个口子。写进了「待协调」。
+- **量帧（r1206 P）**：App 的 `frame-probe` 特性（带上调试桥，再打开 GPUI 的 `profiler`）让优化编译也能记每一帧花了多少：`cargo build --release -p drifting -p dr-cli --features drifting/frame-probe`，启动时环境变量 `DRIFTING_FRAME_LOG` 给一个**还不存在**的文件，每画一帧写一行 JSON（开始的时刻、整帧、GPUI 的排版 / 预绘 / 绘制三段，微秒）；某个视图自己在某一段花了 0.5 ms 以上时另写一行（视图的类型名、哪一段、多久）。只记时间，不记正文、id、路径和输入。和调试桥一样只给开发和量测用，门禁和 `check-binary` 照样把它挡在正式包外。量的是主线程 CPU 做一帧的时间（不含 GPU）。用法见 `benchmarks.md`「设置页与铺满左栏的滑动帧时间」。
 
 ### 不进正式包
 

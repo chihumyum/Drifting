@@ -622,6 +622,9 @@ pub mod v3 {
         /// measured again only when its width, its name, its preview or the
         /// type size changed.
         card_sizes: RefCell<HashMap<String, board::CardSize>>,
+        /// The board's sections for the book snapshot they were read from
+        /// (r1206 P): a scroll's frames read them from here.
+        board_read: RefCell<board::SectionsRead>,
         /// The entries whose tiles the compact index's lines last gave room
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
@@ -903,6 +906,7 @@ pub mod v3 {
                 tile_units: 0.0,
                 tile_space: None,
                 card_sizes: RefCell::default(),
+                board_read: RefCell::default(),
                 laid_marks: BTreeSet::new(),
                 room: dr_ui::tokens::ColumnSpace::STANDARD,
                 raw_rows: Rc::default(),
