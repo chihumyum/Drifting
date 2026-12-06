@@ -1920,6 +1920,155 @@ fn the_denser_room_tightens_the_rows_and_tiles(cx: &mut TestAppContext) {
     assert_eq!((back.0, back.1), (tile, row));
 }
 
+/// r1206 E (the author, 2026-12-06, 「都修」): a folded level holding
+/// entries itself has no frame to set its name into; it stands in the
+/// column of the tree's rows, its fold, its mark and its name where a
+/// level's row has them at its depth, at either density. Unfolded, its name
+/// goes back into the frame's top edge, where it was. (Until then a folded
+/// frame's name kept its frame's inset, about ten points right of the rows
+/// round it.) A name is measured with its entry's page open (`…-selected`
+/// says where a row's name is drawn), each in turn.
+#[gpui::test]
+fn a_folded_frames_name_stands_in_the_rows_column(cx: &mut TestAppContext) {
+    use dr_shell::{nav::Open, settings::registry, v3::entry_target};
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    let level = tree.read_with(cx, |t, _| t.host.level.clone());
+    let show = |cx: &mut VisualTestContext, id: &str| {
+        let target = entry_target(id).unwrap();
+        ws.update(cx, |w, cx| w.open(target, Open::PREVIEW, cx));
+    };
+    // Waits out a frame's fade (0.3s), then where things are drawn.
+    let settle = |cx: &mut VisualTestContext| {
+        std::thread::sleep(Duration::from_millis(400));
+        for _ in 0..4 {
+            pump(cx);
+        }
+    };
+    let x = |cx: &mut VisualTestContext, selector: String| -> f32 {
+        f32::from(
+            cx.debug_bounds(leak(selector.clone()))
+                .unwrap_or_else(|| panic!("{selector} not drawn"))
+                .origin
+                .x,
+        )
+    };
+    // The row of `id` in the tree as it is now.
+    let row_of = |cx: &mut VisualTestContext, id: &str| -> usize {
+        tree.read_with(cx, |t, _| {
+            t.rows
+                .iter()
+                .position(|r| matches!(r, Row::Entry { id: e, .. } if e == id))
+                .unwrap_or_else(|| panic!("no row for {id}"))
+        })
+    };
+    let all = |cx: &mut VisualTestContext, folded: bool| {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        if tree.read_with(cx, |t, _| t.folded.is_empty()) == folded {
+            tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        }
+        settle(cx);
+    };
+
+    // Open: a level holding entries itself is a frame, its name set in.
+    all(cx, false);
+    let (framed, depth) = tree.read_with(cx, |t, _| {
+        let looks = t.looks();
+        t.rows
+            .iter()
+            .zip(looks.iter())
+            .filter_map(|(r, l)| match r {
+                Row::Entry { id, depth } if l.legend => Some((id.clone(), *depth)),
+                _ => None,
+            })
+            .min_by_key(|(_, depth)| *depth)
+            .expect("a framed level")
+    });
+    show(cx, &framed);
+    settle(cx);
+    let open_name = x(cx, format!("v3-legend-name-{framed}"));
+    // The levels it lives under: open, so it shows while folded itself.
+    let above: Vec<String> = {
+        let snapshot = Book::load(&lib, &book).unwrap();
+        let v = snapshot.v3().unwrap();
+        let mut out = Vec::new();
+        let mut at = v.entry(&framed).and_then(|e| e.parent.clone());
+        while let Some(id) = at {
+            at = v.entry(&id).and_then(|e| e.parent.clone());
+            out.push(id);
+        }
+        out
+    };
+    assert_eq!(above.len(), depth, "{framed} under {above:?}");
+
+    for density in ["standard", "dense"] {
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| f.set(registry::DENSITY, json!(density), None))
+                .unwrap();
+        });
+        all(cx, true);
+        for id in &above {
+            tree.update(cx, |t, cx| t.toggle(id, cx));
+        }
+        settle(cx);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        let indent = room.step * depth as f32;
+        // 书稿 holds only acts: a level's row.
+        show(cx, &ids.manuscript);
+        settle(cx);
+        let (m, f) = (row_of(cx, &ids.manuscript), row_of(cx, &framed));
+        assert!(
+            tree.read_with(cx, |t, _| !t.looks()[m].legend && t.looks()[f].legend),
+            "书稿 a row, {framed} a frame's name"
+        );
+        let row_fold = x(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let row_name = x(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-selected", ids.manuscript),
+        );
+        show(cx, &framed);
+        settle(cx);
+        assert!(
+            tree.read_with(cx, |t, _| t.folded.contains(&framed)),
+            "{framed} still folded"
+        );
+        let fold = x(cx, format!("g2-fold-row-{f}-{framed}"));
+        let name = x(cx, format!("v3-legend-name-{framed}"));
+        assert!(
+            (fold - (row_fold + indent)).abs() < 0.5,
+            "{density}: the fold in the rows' column: {fold} vs {row_fold} + {indent}"
+        );
+        assert!(
+            (name - (row_name + indent)).abs() < 0.5,
+            "{density}: the name in the rows' column: {name} vs {row_name} + {indent}"
+        );
+
+        // Unfolded, the name goes back into its frame's top edge.
+        tree.update(cx, |t, cx| t.toggle(&framed, cx));
+        settle(cx);
+        let back = x(cx, format!("v3-legend-name-{framed}"));
+        assert!(
+            back > name + 4.0,
+            "{density}: set into the frame again: {back} vs {name}"
+        );
+        if density == "standard" {
+            assert!(
+                (back - open_name).abs() < 0.5,
+                "where it was: {back} vs {open_name}"
+            );
+        }
+    }
+}
+
 /// r1206 (the author: 「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛
 /// 一样」): on the filled board a click on a card opens the shared detail
 /// card at the column's right, as a click on an island card does. The same

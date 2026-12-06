@@ -92,6 +92,11 @@ pub mod v3 {
         /// Its row is the legend of the last of `frames`: the framed level's
         /// row, set into the frame's top edge.
         pub legend: bool,
+        /// A legend's place as a row of the tree (`left`, `right`): where
+        /// the rows round it stand theirs. Folded, its frame gone, the
+        /// legend stands there, its fold, mark and name in their column;
+        /// it goes between the two as its frame fades (r1206 E: 「都修」).
+        pub row_at: Option<(f32, f32)>,
         /// How tall its content is drawn (a long name's tile that wraps is
         /// taller: the frames' sides go by the height drawn).
         pub height: f32,
@@ -559,6 +564,18 @@ pub mod v3 {
         /// A framed level's name, set into its frame's top edge on the
         /// desk: as wide as its name, no wider than its row.
         Legend,
+    }
+
+    /// A legend's padding before its fold, inside its plate of desk, while
+    /// it is set into its frame's top edge (a row has none).
+    const LEGEND_PLATE_PAD: f32 = 4.0;
+    /// Between a name tile's mark and its name, and a legend's while it is
+    /// set into its frame's top edge (a row's is the column's `cell_gap`).
+    const MARK_GAP: f32 = 6.0;
+
+    /// `a` when `t` is 0, `b` when it is 1, and as far between.
+    fn between(a: f32, b: f32, t: f32) -> f32 {
+        a + (b - a) * t
     }
 
     fn stop_key(parent: Option<&str>, id: &str, hung: bool) -> String {
@@ -1309,6 +1326,22 @@ pub mod v3 {
             match self.frame_fades.get(level) {
                 Some(fade) => (fade.value(now), !fade.settled(now)),
                 None => (if open { 1.0 } else { 0.0 }, false),
+            }
+        }
+        /// How far the legend of framed level `level` stands in its frame:
+        /// 1 open, set into the frame's top edge; 0 folded, its frame gone,
+        /// in the column of the tree's rows (r1206 E); between, as its
+        /// frame fades. A fade going the other way than the level now is
+        /// (one a fold did not start) does not move it.
+        fn legend_in(&self, level: &str) -> f32 {
+            let open = if self.folded.contains(level) {
+                0.0
+            } else {
+                1.0
+            };
+            match self.frame_fades.get(level) {
+                Some(fade) if fade.to == open => fade.value(dr_ui::anim::now()).clamp(0.0, 1.0),
+                _ => open,
             }
         }
         /// The pointer moved onto the row `key` (none: off the tree): the
@@ -2265,6 +2298,17 @@ pub mod v3 {
             let room = self.room_in(window, cx);
             let cell = if tile || legend {
                 let theme = Theme::of(window, cx);
+                // A folded level's legend, its frame gone, spaces its mark
+                // and name as the rows round it do (r1206 E).
+                let (pad_x, gap) = if legend {
+                    let t = self.legend_in(id);
+                    (
+                        between(room.cell_pad, room.tile_pad_x, t),
+                        between(room.cell_gap, MARK_GAP, t),
+                    )
+                } else {
+                    (room.tile_pad_x, MARK_GAP)
+                };
                 let unread = unread_kind.map(|kind| {
                     unread_mark(
                         kind,
@@ -2301,10 +2345,10 @@ pub mod v3 {
                 // The legend: the level's name in its serif, on the plate
                 // of desk that hides the frame's top edge.
                 .when(legend, |el| el.h(px(room.plate)))
-                .px(px(room.tile_pad_x))
+                .px(px(pad_x))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(gap))
                 .min_w_0()
                 .cursor_pointer()
                 .role(gpui::Role::Button)
@@ -2862,7 +2906,9 @@ pub mod v3 {
                     let content = if legend {
                         // The framed level's name on its plate of desk, set
                         // into the frame's top edge: its fold, its mark and
-                        // name, no wider than the row.
+                        // name, no wider than the row. Folded, its frame
+                        // gone, its fold stands where a row's does (r1206 E).
+                        let plate_pad = LEGEND_PLATE_PAD * self.legend_in(id);
                         let plate = div()
                             .debug_selector({
                                 let id = id.clone();
@@ -2875,7 +2921,7 @@ pub mod v3 {
                             .max_w_full()
                             .overflow_hidden()
                             .h(px(room.plate))
-                            .pl(px(4.0))
+                            .pl(px(plate_pad))
                             .rounded(px(2.0))
                             .bg(theme.palette.desk.solid())
                             .children(arrow)
@@ -3184,6 +3230,18 @@ pub mod v3 {
             )
             .absolute()
             .inset_0();
+            // A legend stands in its frame as far as its frame shows: folded,
+            // its frame gone, where a row stands (r1206 E).
+            let (left, right) = match (look.legend, look.row_at, look.frames.last()) {
+                (true, Some((row_left, row_right)), Some(frame)) => {
+                    let t = self.legend_in(&frame.level);
+                    (
+                        between(row_left, look.left, t),
+                        between(row_right, look.right, t),
+                    )
+                }
+                _ => (look.left, look.right),
+            };
             let hover = look.hover.clone();
             let me = self.me.clone();
             div()
@@ -3197,13 +3255,7 @@ pub mod v3 {
                     }
                 })
                 .child(paint)
-                .child(
-                    div()
-                        .w_full()
-                        .pl(px(look.left))
-                        .pr(px(look.right))
-                        .child(content),
-                )
+                .child(div().w_full().pl(px(left)).pr(px(right)).child(content))
                 .into_any_element()
         }
         /// The 「A」 or 「M」 of entry `id`: the Agent or the Markdown folder
