@@ -28,7 +28,10 @@
 //!   once at its width and kept until its name, its preview, its width or
 //!   the type size changes; a frame measures for a few milliseconds at
 //!   most, drawing the rest at the height last measured (the cap, for a
-//!   card never measured) until a later frame gets to them. Cards further
+//!   card never measured) until a later frame gets to them. No card is
+//!   drawn before the board's width is known and the book's previews were
+//!   first read; then they fade in as one, and prose that was still
+//!   waiting fades in when it comes (r1206 G). Cards further
 //!   than [`NEAR_ROOM`] from the board's window keep their heights and
 //!   nothing of them is built: a run of them down a column is one blank as
 //!   tall as they are (r1206 P: 「全部」 of a heavy book was seven hundred
@@ -83,6 +86,31 @@ pub(super) struct CardSize {
 
 /// A board's sections and the book snapshot they were read from.
 pub(super) type SectionsRead = Option<(Rc<Book>, Rc<[BoardSection]>)>;
+
+/// How a board's cards come in (r1206 G).
+#[derive(Default)]
+pub(super) struct Arrival {
+    /// A frame held the cards back: the book's first read was not in yet.
+    held: bool,
+    /// The cards coming in as one after that.
+    board: Option<dr_ui::anim::Tween>,
+    /// Each card drawn while prose of it was waiting: the prose modules.
+    waiting: HashMap<String, Vec<String>>,
+    /// Each card whose waiting prose came: the modules, fading in.
+    came: HashMap<String, (Vec<String>, dr_ui::anim::Tween)>,
+}
+
+/// A fade in, from now.
+fn fade_in() -> dr_ui::anim::Tween {
+    let blend = dr_ui::tokens::motion::PAGE_BLEND;
+    dr_ui::anim::Tween {
+        from: 0.0,
+        to: 1.0,
+        start: dr_ui::anim::now(),
+        duration: blend.duration,
+        easing: blend.easing,
+    }
+}
 
 /// One card as its section lays it out.
 struct CardLayout {
@@ -517,6 +545,29 @@ impl LevelDisplay {
         let drawn = *measured.read(cx);
         let inner = drawn.unwrap_or(UNMEASURED) - 2.0 * PAD_X;
         let shown = preview::card_previews(&self.host.page, cx);
+        // No card is drawn before the board's width is known (a frame) and
+        // the book's cards were first read: a card drawn then would be drawn
+        // at a height and in a column it does not keep. Held back for the
+        // read, they fade in as one when it is in (r1206 G).
+        let read = preview::CardPreviews::read_once(cx, &self.host.page.book_id);
+        let held = drawn.is_none() || !read;
+        let coming = {
+            let mut arrival = self.board_arrival.borrow_mut();
+            if held {
+                arrival.held |= !read;
+            } else if std::mem::take(&mut arrival.held) {
+                arrival.board = Some(fade_in());
+            }
+            let now = dr_ui::anim::now();
+            match arrival.board {
+                Some(fade) if !fade.settled(now) => Some(fade.value(now)),
+                _ => {
+                    arrival.board = None;
+                    None
+                }
+            }
+        };
+        dr_ui::anim::keep_going(coming.is_some(), window);
         let theme = Theme::of(window, cx);
         // The board's window, from the scroll's last frame (the window's
         // height before there was one), and a card's room round it.
@@ -536,9 +587,10 @@ impl LevelDisplay {
             .w_full()
             .pt(px(PAD_TOP))
             .pb(px(PAD_BOTTOM))
-            .px(px(PAD_X));
+            .px(px(PAD_X))
+            .when_some(coming, |el, level| el.opacity(level));
         let mut y = PAD_TOP;
-        for (index, section) in sections.iter().enumerate() {
+        for (index, section) in sections.iter().enumerate().filter(|_| !held) {
             let gap = match (index, section.depth) {
                 (0, _) => 0.0,
                 (_, 0) => SECTION_GAP,
@@ -875,12 +927,62 @@ impl LevelDisplay {
                     None,
                     pv,
                     width,
+                    None,
                     marks,
                     theme,
                     window,
                     cx,
                 ))
             })
+    }
+
+    /// The prose of card `id` that was waiting when it was drawn last and
+    /// has come since, and how far in it has faded (r1206 G); `None` when
+    /// nothing of it is coming in.
+    fn arriving(&self, id: &str, preview: Option<&Preview>) -> Option<(Vec<String>, f32)> {
+        // Collected into nothing (no allocation) when nothing is waiting.
+        let now_waiting = preview
+            .map(|p| {
+                p.parts
+                    .iter()
+                    .filter_map(|part| match part {
+                        preview::Part::Prose {
+                            module,
+                            waiting: true,
+                            ..
+                        } => Some(module.clone()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>()
+            })
+            .filter(|modules| !modules.is_empty());
+        let mut arrival = self.board_arrival.borrow_mut();
+        if arrival.waiting.is_empty() && arrival.came.is_empty() && now_waiting.is_none() {
+            return None;
+        }
+        let was = match now_waiting {
+            Some(modules) => arrival.waiting.insert(id.to_owned(), modules),
+            None => arrival.waiting.remove(id),
+        };
+        if let Some(was) = was {
+            let still = arrival.waiting.get(id);
+            let came: Vec<String> = was
+                .into_iter()
+                .filter(|m| still.is_none_or(|s| !s.contains(m)))
+                .collect();
+            if !came.is_empty() {
+                arrival.came.insert(id.to_owned(), (came, fade_in()));
+            }
+        }
+        let now = dr_ui::anim::now();
+        match arrival.came.get(id) {
+            Some((modules, fade)) if !fade.settled(now) => Some((modules.clone(), fade.value(now))),
+            Some(_) => {
+                arrival.came.remove(id);
+                None
+            }
+            None => None,
+        }
     }
 
     /// One section: its head (but the Tab's own), its cards in the columns
@@ -1214,6 +1316,8 @@ impl LevelDisplay {
         }];
         let card_sel = format!("v3-board-card-{id}");
         let title: SharedString = entry.title.clone().into();
+        let arriving = self.arriving(id, layout.preview.as_deref());
+        dr_ui::anim::keep_going(arriving.is_some(), window);
         let body = layout.preview.as_ref().map(|pv| {
             let key = format!("v3-board-preview-{key}");
             let sel = format!("v3-board-preview-{id}");
@@ -1229,6 +1333,9 @@ impl LevelDisplay {
                     Some(&of),
                     pv,
                     layout.width,
+                    arriving
+                        .as_ref()
+                        .map(|(modules, level)| (&modules[..], *level)),
                     &Marks::Drawn(&self.host.page.book),
                     &theme,
                     window,

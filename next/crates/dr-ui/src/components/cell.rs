@@ -69,6 +69,7 @@ pub struct SandCell {
     on_click: Option<OnClick>,
     hung: bool,
     column: Option<ColumnSpace>,
+    clear: f32,
 }
 
 impl SandCell {
@@ -92,6 +93,7 @@ impl SandCell {
             on_click: None,
             hung: false,
             column: None,
+            clear: 0.0,
         }
     }
 
@@ -198,6 +200,15 @@ impl SandCell {
     /// standard room.
     pub fn column(mut self, space: ColumnSpace) -> Self {
         self.column = Some(space);
+        self
+    }
+
+    /// Something stands just before the cell (a fold's arrow): the cell,
+    /// its ring and its frame begin `clear` further in, so the frame's
+    /// side does not cross it, and what the cell holds stays where it was
+    /// (r1206).
+    pub fn clear_left(mut self, clear: f32) -> Self {
+        self.clear = clear.max(0.0);
         self
     }
 }
@@ -371,6 +382,11 @@ impl RenderOnce for SandCell {
         // The left column's room (界面紧凑度), else the standard.
         let room = self.column.unwrap_or(ColumnSpace::STANDARD);
         let row = room.row(&s);
+        let (pad, gap) = if dense {
+            (8.0, 6.0)
+        } else {
+            (room.cell_pad, room.cell_gap)
+        };
         let cell = div()
             .id(self.id.clone())
             .when(keyboard, |el| {
@@ -379,11 +395,16 @@ impl RenderOnce for SandCell {
             .relative()
             .when(!two_lines, |el| el.h(px(if dense { 22.0 } else { row })))
             .when(two_lines, |el| el.min_h(px(row)).py(px(5.0)))
-            .px(px(if dense { 8.0 } else { room.cell_pad }))
+            // What the cell holds begins a gap further in than its padding
+            // (where it stood while the frame at rest took a place among
+            // its children; the frame takes none now, r1206).
+            .ml(px(self.clear))
+            .pl(px(pad + gap - self.clear))
+            .pr(px(pad))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(if dense { 6.0 } else { room.cell_gap }))
+            .gap(px(gap))
             .rounded(px(radius::SM))
             .font_role(if dense { Role::Index } else { self.font })
             .type_px(s.secondary, if dense { 18.0 } else { s.line_body })
