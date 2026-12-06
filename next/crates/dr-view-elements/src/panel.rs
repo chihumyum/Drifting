@@ -642,6 +642,10 @@ pub mod v3 {
         /// The board's sections for the book snapshot they were read from
         /// (r1206 P): a scroll's frames read them from here.
         board_read: RefCell<board::SectionsRead>,
+        /// How the board's cards come in (r1206 G): held back until the
+        /// book's first read is in, then faded in as one; a card's prose
+        /// that was waiting fades in when it comes.
+        board_arrival: RefCell<board::Arrival>,
         /// The entries whose tiles the compact index's lines last gave room
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
@@ -924,6 +928,7 @@ pub mod v3 {
                 tile_space: None,
                 card_sizes: RefCell::default(),
                 board_read: RefCell::default(),
+                board_arrival: RefCell::default(),
                 laid_marks: BTreeSet::new(),
                 room: dr_ui::tokens::ColumnSpace::STANDARD,
                 raw_rows: Rc::default(),
