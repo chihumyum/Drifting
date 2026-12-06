@@ -867,7 +867,7 @@ impl PanelTab for RightTab {
     }
 }
 
-fn pane_slug(pane: PaneId) -> &'static str {
+pub(super) fn pane_slug(pane: PaneId) -> &'static str {
     match pane {
         PaneId::Primary => "primary",
         PaneId::Secondary => "secondary",

@@ -183,8 +183,7 @@ impl Render for RelationsRail {
         let p = theme.palette;
         let cards_data = self.cards();
         let graph_fill = self
-            .fill_width
-            .is_some_and(|w| w >= 620.0)
+            .shows_graph()
             .then(|| self.render_graph_fill(&cards_data, window, cx));
 
         let visible_row_ids: HashSet<&str> = cards_data

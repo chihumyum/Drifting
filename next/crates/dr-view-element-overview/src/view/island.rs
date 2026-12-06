@@ -115,7 +115,6 @@ impl ElementOverview {
             name: element.name.clone(),
             mark: element.sand_kind,
             color: self.element_color(element),
-            sheet_label: format!("{} · {}", t(cx, k_island::ELEMENT), cat_name),
             home: Some(cat_name),
             summary: element.summary.clone(),
             mentions: self
@@ -133,7 +132,7 @@ impl ElementOverview {
 
     /// The sheet's facts for island `island_id`: its entry's page, under
     /// the islands' own small card.
-    pub(crate) fn island_facts(&self, island_id: &str, cx: &gpui::App) -> Option<Facts> {
+    pub(crate) fn island_facts(&self, island_id: &str) -> Option<Facts> {
         let model = self
             .island_models
             .iter()
@@ -147,7 +146,6 @@ impl ElementOverview {
             mark: model.sand_kind,
             color: model.color.as_deref().and_then(color_of),
             home: None,
-            sheet_label: t(cx, k_island::CATEGORY).to_string(),
             summary: String::new(),
             mentions: 0,
             relations: Vec::new(),
@@ -162,7 +160,7 @@ impl ElementOverview {
         let facts = match self.island_subject() {
             Some(IslandSubject::Element(id)) => self.element_facts(&id, cx),
             Some(IslandSubject::Island(id)) if self.peek.read(cx).is_open() => {
-                self.island_facts(&id, cx)
+                self.island_facts(&id)
             }
             Some(IslandSubject::Island(_)) => return,
             None => None,

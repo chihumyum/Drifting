@@ -1872,10 +1872,8 @@
       },
       "find": "요소 찾기",
       "island": {
-        "category": "분류",
         "categoryMeta": "요소 {{count}}개",
         "collapse": "카드로 돌아가기",
-        "element": "요소",
         "mentions": "언급 {{count}}개",
         "openInTab": "탭에서 열기",
         "resize": "드래그하여 섬 크기 조절",

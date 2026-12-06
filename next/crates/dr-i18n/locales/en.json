@@ -1880,10 +1880,8 @@
       },
       "find": "Find element",
       "island": {
-        "category": "Category",
         "categoryMeta": "{{count}} elements",
         "collapse": "Back to card",
-        "element": "Element",
         "mentions": "{{count}} mentions",
         "openInTab": "Open in a tab",
         "resize": "Drag to resize the island",

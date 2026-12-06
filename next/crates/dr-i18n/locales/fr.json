@@ -1890,10 +1890,8 @@
       },
       "find": "Trouver un élément",
       "island": {
-        "category": "Catégorie",
         "categoryMeta": "{{count}} éléments",
         "collapse": "Revenir à la fiche",
-        "element": "Élément",
         "mentions": "{{count}} mentions",
         "openInTab": "Ouvrir dans un onglet",
         "resize": "Faites glisser pour redimensionner l’île",

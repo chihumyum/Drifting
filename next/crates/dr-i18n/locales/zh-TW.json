@@ -1872,10 +1872,8 @@
       },
       "find": "尋找要素",
       "island": {
-        "category": "類目",
         "categoryMeta": "{{count}} 個要素",
         "collapse": "收回卡片",
-        "element": "要素",
         "mentions": "{{count}} 處提及",
         "openInTab": "在分頁開啟",
         "resize": "拖曳以調整島嶼大小",
