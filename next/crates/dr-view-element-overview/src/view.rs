@@ -1591,7 +1591,7 @@ impl ElementOverview {
                             .scale(mark_sz / 14.0);
                     let name = (lod != IslesLod::Far).then(|| {
                         div()
-                            .text_size(px((11.5 * self.zoom).clamp(10.0, 14.0)))
+                            .text_size(px(card_name_size(self.zoom)))
                             .text_color(p.ink(1).solid())
                             .truncate()
                             .child(SharedString::from(el_name))
@@ -1948,6 +1948,15 @@ impl ElementOverview {
 /// ([`IslesLod::Near`]); with no summary the column held the row alone, one
 /// box more for each of the three hundred cards a heavy book shows, laid
 /// out and painted every frame of a pan or a zoom, for the same places.
+/// The size of a card's name at `zoom`: `11.5 × zoom` within 10–14, to the
+/// nearest half pixel (r1206 P2). Each wheel step of a zoom made every name
+/// a size never laid out before, so the frames of a zoom with names in
+/// sight laid them all out and drew their glyphs afresh; in half-pixel
+/// steps the sizes come round again (a heavy book's zoom p95 8.6 → 7.6 ms).
+fn card_name_size(zoom: f32) -> f32 {
+    ((11.5 * zoom).clamp(10.0, 14.0) * 2.0).round() / 2.0
+}
+
 fn row_face(mark: impl IntoElement, name: Option<gpui::Div>) -> gpui::Div {
     div()
         .size_full()
@@ -2156,7 +2165,26 @@ mod tests {
         Styled as _, TestAppContext, Window, div, px,
     };
 
-    use super::{layer::Layer, row_face};
+    use super::{card_name_size, layer::Layer, row_face};
+
+    /// r1206 P2: a card's name takes its size in half-pixel steps, so that a
+    /// zoom (each wheel step ×1.036) lands on a size already laid out more
+    /// often; it stays within a quarter pixel of `11.5 × zoom` and inside
+    /// 10–14 as before.
+    #[test]
+    fn a_name_is_sized_in_half_pixel_steps() {
+        for step in 0..=400 {
+            let zoom = 0.4 + step as f32 * 0.004;
+            let size = card_name_size(zoom);
+            let exact = (11.5 * zoom).clamp(10.0, 14.0);
+            assert_eq!((size * 2.0).fract(), 0.0, "zoom {zoom}: {size}");
+            assert!(
+                (size - exact).abs() <= 0.25,
+                "zoom {zoom}: {size} for {exact}"
+            );
+            assert!((10.0..=14.0).contains(&size), "zoom {zoom}: {size}");
+        }
+    }
 
     /// Two islands as `render_isles_canvas` builds them, the cards straight
     /// in the island's box and in their layer.
