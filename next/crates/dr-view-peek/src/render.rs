@@ -186,7 +186,7 @@ impl EntryPeek {
             .absolute()
             .top(px(16.0))
             .right(px(16.0))
-            .w(px(268.0))
+            .w(px(crate::CARD_WIDTH))
             .p(px(12.0))
             .rounded(px(radius::MD))
             .bg(p.paper.solid())
@@ -221,6 +221,7 @@ impl EntryPeek {
                             )
                             .child(
                                 div()
+                                    .debug_selector(|| "peek-name".into())
                                     .truncate()
                                     .text_size(px(13.5))
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
@@ -229,49 +230,57 @@ impl EntryPeek {
                             ),
                     )
                     .child(
+                        div().flex_none().child(
+                            Button::new("se-peek-close", t(cx, k_detail::CLOSE))
+                                .text()
+                                .small()
+                                .icon(Icon::Close)
+                                .on_click(cx.listener(|this, _, _, cx| this.close_by_author(cx))),
+                        ),
+                    ),
+            )
+            // The count goes on the line under the name, beside where the
+            // entry lives, so the name has the whole first row (r1206: a
+            // name like 「Charles Darwin」 showed as 「Charles…」).
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
                         div()
                             .flex()
                             .flex_row()
-                            .flex_none()
+                            .min_w_0()
+                            .flex_shrink_1()
                             .items_center()
                             .gap(px(6.0))
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(p.ink(3).solid())
-                                    .child(mentions_label),
-                            )
-                            .child(
-                                Button::new("se-peek-close", t(cx, k_detail::CLOSE))
-                                    .text()
-                                    .small()
-                                    .icon(Icon::Close)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.close_by_author(cx)),
-                                    ),
-                            ),
+                            .when_some(facts.home.clone(), |d, home| {
+                                d.child(
+                                    KindMark::new("se-peek-cat-mark", sand::Kind::Category)
+                                        .color(color)
+                                        .scale(10.0 / 14.0),
+                                )
+                                .child(
+                                    div()
+                                        .truncate()
+                                        .text_size(px(11.0))
+                                        .text_color(p.ink(2).solid())
+                                        .child(SharedString::from(home)),
+                                )
+                            }),
+                    )
+                    .child(
+                        div()
+                            .debug_selector(|| "peek-mentions".into())
+                            .flex_none()
+                            .text_size(px(11.0))
+                            .text_color(p.ink(3).solid())
+                            .child(mentions_label),
                     ),
             )
-            .when_some(facts.home.clone(), |d, home| {
-                d.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(6.0))
-                        .child(
-                            KindMark::new("se-peek-cat-mark", sand::Kind::Category)
-                                .color(color)
-                                .scale(10.0 / 14.0),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(p.ink(2).solid())
-                                .child(SharedString::from(home)),
-                        ),
-                )
-            })
             .when(!facts.summary.trim().is_empty(), |d| {
                 d.child(
                     div()
