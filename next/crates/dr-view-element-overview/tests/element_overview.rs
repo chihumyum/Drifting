@@ -1594,3 +1594,85 @@ fn zoomed_far_out_a_group_name_keeps_off_the_legend_and_its_cards(cx: &mut TestA
         }
     }
 }
+
+/// r1206 IX: prose written after the islands read their counts (an Agent's
+/// edit, an automatic-link backfill, the samples' bodies indexed in the
+/// background) moves the shared paragraphs and mentions while the book's
+/// snapshot stays as it was. Once the index has the change the islands read
+/// their counts again, by themselves, and agree with a fresh read.
+#[gpui::test]
+fn the_islands_read_their_counts_again_when_the_index_moves(cx: &mut TestAppContext) {
+    use dr_workspace::commands::prose::{ProseReplace, ProseReplaceIn};
+
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Lite);
+    let book_id = books[0].clone();
+
+    init_test_shell(lib.clone(), book_id.clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let ov = mount_overview(&shell, vcx);
+    let before = vcx.update(|_, cx| ov.read(cx).cooccurrences().clone());
+    assert!(!before.mentions.is_empty());
+    let snapshot = vcx.update(|_, cx| shell.read(cx).book.clone());
+
+    // A paragraph in a body that mentions an element the islands count.
+    let (doc, block, text) = lib
+        .library()
+        .entry_module_references_in_book(&book_id)
+        .expect("references")
+        .into_iter()
+        .filter(|r| {
+            r.target_kind == "entry"
+                && r.count > 0
+                && r.source_entry != r.target_id
+                && before.mentions.contains_key(&r.target_id)
+        })
+        .find_map(|r| {
+            let block = r.source_block.filter(|b| !b.is_empty())?;
+            let (_, text) = lib
+                .library()
+                .paragraphs_by_block(&r.source_doc, &[block.as_str()])
+                .expect("paragraph")
+                .pop()
+                .flatten()?;
+            (!text.is_empty() && !text.contains('\u{FFFC}')).then_some((r.source_doc, block, text))
+        })
+        .expect("a paragraph that mentions a counted element");
+
+    // The paragraph is emptied; nothing but its prose changes.
+    lib.run::<ProseReplace>(
+        &Actor::User,
+        ProseReplaceIn {
+            doc,
+            find: text,
+            replace: String::new(),
+            block_id: Some(block),
+        },
+    )
+    .expect("empty the paragraph");
+
+    let until = Instant::now() + Duration::from_secs(15);
+    loop {
+        vcx.executor().advance_clock(Duration::from_millis(400));
+        vcx.run_until_parked();
+        if vcx.update(|_, cx| ov.read(cx).cooccurrences() != &before) {
+            break;
+        }
+        assert!(
+            Instant::now() < until,
+            "the islands never read their counts again after the index moved"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    vcx.update(|_, cx| {
+        assert!(
+            std::rc::Rc::ptr_eq(&shell.read(cx).book, &snapshot),
+            "the book's snapshot did not move: the islands followed the index"
+        );
+    });
+    let fresh = lib.entry_cooccurrences(&book_id).expect("fresh counts");
+    vcx.update(|_, cx| assert_eq!(ov.read(cx).cooccurrences(), &fresh));
+}

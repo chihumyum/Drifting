@@ -9,9 +9,18 @@
 //! diffs that accumulated since the last derivation when it is idle, and
 //! stores the result. The rows and the seq they reflect (`index_state`) are
 //! written in one transaction, and a write never moves a document's index
-//! backwards. When a library opens, every document whose head is beyond its
-//! `indexed_seq` is rebuilt (P0-E found 0.1's caches falling behind the text;
+//! backwards. A document whose holder closed before it derived (or that was
+//! written with no holder) is derived in the background, in the next quiet
+//! moment, while the library stays open (`crate::catch_up`, r1206 IX); when a
+//! library opens, every document whose head is beyond its `indexed_seq` is
+//! caught up the same way (P0-E found 0.1's caches falling behind the text;
 //! this is the cure).
+//!
+//! Every index write announces itself on the library's bus: a
+//! [`crate::LocalChange`] in table `index`, keyed by the document. Readers of
+//! derived data listen for it (dr-workspace's `is_text_index`). When the
+//! background catch-up has finished a run that wrote something, it also
+//! announces [`INDEX_CAUGHT_UP`] once per book.
 //!
 //! Search uses FTS5 with the trigram tokenizer, which needs at least three
 //! characters per query. Chinese searches are often one or two characters
@@ -274,6 +283,14 @@ pub struct DocIndex<'a> {
     pub frontiers: &'a Frontiers,
     pub derived: &'a Derived,
 }
+
+/// The [`crate::LocalChange`] table the background catch-up announces at
+/// the end of a run that indexed something: one change per book whose
+/// documents it indexed, keyed by the book id (empty for documents of no
+/// book). Each document's own `index` change came before it; this one is
+/// for readers that read a whole book's derived data and would rather read
+/// it once.
+pub const INDEX_CAUGHT_UP: &str = "index_caught_up";
 
 /// Known `loro_doc.kind` values across schema v3 and v2.2.
 pub const DOC_KIND_BOOK: &str = "book";

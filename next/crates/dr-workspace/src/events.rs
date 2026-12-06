@@ -217,6 +217,18 @@ pub fn is_text_index(change: &LocalChange) -> bool {
         }
 }
 
+/// The book whose documents dr-store's background catch-up has just indexed
+/// ([`dr_store::index::INDEX_CAUGHT_UP`], r1206 IX): documents written
+/// while nobody held them open (the samples, an imported project, a
+/// restore, a Markdown file written back) now count in the book's words,
+/// search, mentions and shared paragraphs. Each document's own index change
+/// ([`is_text_index`]) came before it; this comes once a run, for a reader
+/// that reads a whole book and would rather read it once. `Some("")` for
+/// documents of no book.
+pub fn caught_up_book(change: &LocalChange) -> Option<&str> {
+    (change.table == dr_store::index::INDEX_CAUGHT_UP).then_some(change.key.as_str())
+}
+
 fn root_name(id: &ContainerID) -> Option<&str> {
     match id {
         ContainerID::Root { name, .. } => Some(name.as_str()),

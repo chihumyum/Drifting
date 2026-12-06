@@ -43,7 +43,7 @@
 ## 结构与职责划分
 
 - **`next/crates/dr-workspace/src/cooccurrence.rs`（v3 同段共现与提及查询）**
-  - `Workspace::entry_cooccurrences(book)` 先通过 `flush_book_prose_indices` 刷入当前书打开中或待更新的 `body:<entry>/<module>` 正文派生索引，再读取 `Library::entry_module_references_in_book`。
+  - `Workspace::entry_cooccurrences(book)` 先通过 `flush_book_prose_indices` 刷入当前书打开中或待更新的 `body:<entry>/<module>` 正文派生索引，再读取 `Library::entry_module_references_in_book`。它只在被调用的那一刻是新的；群岛之后怎么跟上见下文「同段和提及跟着正文走」。
   - 仅统计源条目与目标条目均存活（未进回收站）且 `target_kind == "entry"` 的 `Link | Mention` 引用：引用次数计入目标条目的总提及数；当两个不同存活条目在同一 `(source_doc, source_block)` 非空段落块内同时出现时，记一次真实同段共现；`source_block == None` 的记录只计提及次数，绝不拼凑伪同段。
 - **`next/crates/dr-view-relations/src/legend.rs`（共享关系图例）**
   - 提供无状态共享组件 `Legend` / `Row` / `render`，在内容区右上角统一绘制「正文同段」砂线开关、各 `RelationType` 颜色图例与计数显隐开关、「编辑类型」与「新建手动关联」入口，供全景视图复用。
@@ -60,6 +60,7 @@
 - 注册 `dr_shell::release` 释放钩子：`before_release` 同步置位冻结门（拦截拖动固定、跨岛拖放、建边与展开编辑器），卸载内嵌 `EntryPage`、取消过渡动画并释放 `Workspace` 引用，确保换库或退出时 `try_shutdown` 零泄漏通过；`after_release` 从当前 `Services` 重新绑定并恢复交互。
 
 - **只在显示时跟着书变（2026-11-13）**：全景经 `dr_shell::pages::follow_super_view` 跟工作区。以前舞台关掉以后，每次书目变动它仍在主线程整份重读（岛屿、布局、关系、全书共现查询）；现在关着时什么都不读，再显示时一次补齐。切到另一本书时，给上一本书留着的全景不再跟过去，新书的全景由舞台另做。测试 `a_closed_overview_does_not_follow_the_book_and_catches_up_when_shown`。
+- **同段和提及跟着正文走（r1206 IX，2026-12-07）**：FH 那一路报：新 profile 写完样书马上开群岛，图例「正文同段」的数有时 221、有时 239，之后也不变。原因是群岛只在打开、换书、书目变了的时候读一次 `entry_cooccurrences`；正文变了书目不变（Agent 改了一段、自动链接把样书的名字一篇篇补上链接、样书正文在后台补上索引），群岛就一直拿着打开那一刻的数。现在群岛听 dr-store 的索引事件（正文的 `index`，和一轮补完时的 `index_caught_up`，见 dr-text-index「库开着时补的索引谁会知道」）：一阵事件停 300 ms 后在后台线程读一次，数变了才重算线和小卡（`view/index_watch.rs`）；不在屏幕上（左栏没铺满、换到看板）只记下「落后了」，露出来再读；换库时随库一起放手。测试 `the_islands_read_their_counts_again_when_the_index_moves`：清空一段提到条目的正文，书快照不动，群岛的数自己变、等于重新读的；去掉监听这项就失败。
 
 ## `showcase` 样书实拍（《慢钟》）
 

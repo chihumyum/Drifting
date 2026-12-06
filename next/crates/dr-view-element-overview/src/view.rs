@@ -1,6 +1,7 @@
 //! Main canvas, header slots, and state machine for M22 Element Overview (`ElementOverview`).
 
 mod compose;
+mod index_watch;
 mod island;
 mod layer;
 mod legend;
@@ -331,6 +332,9 @@ pub struct ElementOverview {
     // True v3 mentions & shared-paragraph co-occurrence sand lines
     pub(crate) loaded_lib_ptr: usize,
     pub(crate) cooccurrences: EntryCooccurrenceGraph,
+    /// The index moved since `cooccurrences` were read (`index_watch`).
+    cooccurrences_stale: bool,
+    index_watch: Option<index_watch::IndexWatch>,
     pub(crate) lines_on: bool,
     pub(crate) line_threshold: u32,
     pub(crate) find_query: String,
@@ -425,6 +429,8 @@ impl ElementOverview {
             hovered_element: None,
             loaded_lib_ptr: 0,
             cooccurrences: EntryCooccurrenceGraph::default(),
+            cooccurrences_stale: false,
+            index_watch: None,
             lines_on: true,
             line_threshold: 2,
             find_query: String::new(),
@@ -448,6 +454,7 @@ impl ElementOverview {
 
         view.reload_all_headless(cx);
         view.reset_view(cx);
+        view.watch_index(cx);
 
         // Mounting happens inside the shell's render. Observe the workspace
         // after that update, and refresh only the canvas currently on screen.
@@ -456,15 +463,9 @@ impl ElementOverview {
             let _ = this.update(cx, |v, cx| {
                 if let Some(ws) = ws_weak.upgrade() {
                     let sub = cx.observe(&ws, |this, ws, cx| {
-                        let shell = ws.read(cx);
-                        if shell.is_filled(FillPlace::Left)
-                            && shell.v3_sidebar.as_ref().is_none_or(|sidebar| {
-                                sidebar
-                                    .read(cx)
-                                    .shows_canvas(&this.tab_id, this.fill_layout)
-                            })
-                        {
+                        if this.on_screen(&ws, cx) {
                             this.sync_from_workspace(ws, cx);
+                            this.catch_up_counts();
                         }
                     });
                     v._subs.push(sub);
@@ -477,17 +478,30 @@ impl ElementOverview {
         view
     }
 
+    /// The left column is filled and shows this canvas.
+    pub(crate) fn on_screen(&self, ws: &Entity<Workspace>, cx: &gpui::App) -> bool {
+        let shell = ws.read(cx);
+        shell.is_filled(FillPlace::Left)
+            && shell.v3_sidebar.as_ref().is_none_or(|sidebar| {
+                sidebar
+                    .read(cx)
+                    .shows_canvas(&self.tab_id, self.fill_layout)
+            })
+    }
+
     pub(crate) fn drop_library_handles(&mut self, cx: &mut Context<Self>) {
         self.cancel_relation(cx);
         self.hovered_element = None;
         self.peek.update(cx, |peek, cx| peek.set_host(None, cx));
         self.lib = None;
+        self.index_watch = None;
         self.loaded_lib_ptr = 0;
         cx.notify();
     }
 
     pub(crate) fn rebind_library(&mut self, lib: Option<Library>, cx: &mut Context<Self>) {
         self.lib = lib;
+        self.watch_index(cx);
         if let Some(ws) = self.ws.upgrade() {
             self.sync_from_workspace(ws, cx);
         } else {
@@ -740,6 +754,7 @@ impl ElementOverview {
         }
         if let Ok(graph) = lib.entry_cooccurrences(&self.book_id) {
             self.cooccurrences = graph;
+            self.cooccurrences_stale = false;
         }
         self.rebuild_derived_caches();
     }

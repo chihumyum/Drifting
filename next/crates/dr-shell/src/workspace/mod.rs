@@ -1073,8 +1073,11 @@ impl Workspace {
             if matches!(
                 event,
                 WsEvent::Book(_) | WsEvent::Removed(_) | WsEvent::Prose(_) | WsEvent::Layout(_)
-            ) || matches!(event, WsEvent::Local(c) if undo::is_journal_row(c))
-            {
+            ) || matches!(
+                event,
+                WsEvent::Local(c)
+                    if undo::is_journal_row(c) || dr_workspace::caught_up_book(c).is_some()
+            ) {
                 let _ = tx.unbounded_send(event.clone());
             }
         }));
@@ -1108,6 +1111,16 @@ impl Workspace {
             match event {
                 WsEvent::Local(c) if undo::is_journal_row(&c) => {
                     journal.extend(c.key.parse::<i64>().ok());
+                }
+                // dr-store's background catch-up indexed documents of the
+                // book that nobody held open (the samples, an imported
+                // project, a restore, a Markdown file written back): the
+                // words the snapshot read from the index are read again,
+                // once a run (r1206 IX). A keystroke's own index is not this.
+                WsEvent::Local(c)
+                    if dr_workspace::caught_up_book(&c) == Some(self.book_id.as_str()) =>
+                {
+                    reload_book = true;
                 }
                 // The lists are the book's content. Writing days and saved
                 // checkpoints live in their own documents (`Stats`,

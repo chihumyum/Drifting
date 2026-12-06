@@ -55,7 +55,7 @@ pub use editor::ProseSession;
 pub use error::{Result, WsError};
 pub use events::{
     BookChanged, CheckpointsChanged, EntityChange, LayoutChanged, ProseChanged, Removed,
-    RemovedEntity, StatsChanged, Subscription, WsEvent, is_text_index,
+    RemovedEntity, StatsChanged, Subscription, WsEvent, caught_up_book, is_text_index,
 };
 pub use guard::{
     Expected, Observation, RecordKey, RecordObservation, RecordPrecondition, WritePreconditions,
