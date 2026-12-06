@@ -2158,6 +2158,13 @@ impl Compact {
                 .unwrap_or_else(|| panic!("no row for {id}"))
         })
     }
+    fn folded(&self, cx: &mut VisualTestContext, id: &str) -> bool {
+        self.tree.read_with(cx, |t, _| t.folded.contains(id))
+    }
+    fn opened(&self, cx: &mut VisualTestContext, id: &str) -> bool {
+        let target = dr_shell::v3::entry_target(id).unwrap();
+        self.ws.read_with(cx, |w, _| w.nav.is_selected(&target))
+    }
     fn show(&self, cx: &mut VisualTestContext, id: &str) {
         let target = dr_shell::v3::entry_target(id).unwrap();
         self.ws
@@ -2177,6 +2184,82 @@ fn settle(cx: &mut VisualTestContext) {
 fn bounds(cx: &mut VisualTestContext, selector: String) -> Bounds<Pixels> {
     cx.debug_bounds(leak(selector.clone()))
         .unwrap_or_else(|| panic!("{selector} not drawn"))
+}
+
+/// A press with the pointer at `at`, as a hand makes it.
+fn press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx);
+}
+
+/// r1206 (the author, 「都修」; EG's report, 1): a press anywhere from a
+/// level's row's left edge up to its mark folds or unfolds it, folded or
+/// open. A frame's name moves with its frame (r1206 E), so its arrow leaves
+/// the pointer when it folds; three presses where the folded arrow is go
+/// open, folded, open, at either density, and open no page. A level's row
+/// that is not a frame's (书稿) answers the same just before its mark. A
+/// press on the name still opens the level's page. (Until then the second
+/// press found nothing under the pointer, and a press before a row's mark
+/// opened the page.)
+#[gpui::test]
+fn a_press_where_the_fold_was_folds_and_unfolds_it_again(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    for density in ["standard", "dense"] {
+        at.fold_to_framed(cx, density);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        // Another entry's page open: a press that opened one would show.
+        at.show(cx, &ids.ch[0]);
+        let f = at.row_of(cx, &framed);
+        assert!(at.folded(cx, &framed), "{density}: {framed} folded");
+        let spot = bounds(cx, format!("g2-fold-row-{f}-{framed}")).center();
+        for (n, folded) in [(1, false), (2, true), (3, false)] {
+            press(cx, spot);
+            assert_eq!(
+                at.folded(cx, &framed),
+                folded,
+                "{density}: press {n} at {spot:?}: {framed} folded {folded}"
+            );
+        }
+        assert!(
+            !at.opened(cx, &framed) && at.opened(cx, &ids.ch[0]),
+            "{density}: no page opened"
+        );
+
+        // 书稿, a level's row: just before its mark.
+        let m = at.row_of(cx, &ids.manuscript);
+        let arrow = bounds(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let before_mark = point(
+            arrow.right() + px(room.cell_pad + room.cell_gap - 1.0),
+            arrow.center().y,
+        );
+        let was = at.folded(cx, &ids.manuscript);
+        press(cx, before_mark);
+        assert_eq!(
+            at.folded(cx, &ids.manuscript),
+            !was,
+            "{density}: 书稿 folds from before its mark"
+        );
+        press(cx, before_mark);
+        assert_eq!(at.folded(cx, &ids.manuscript), was, "{density}: and back");
+        assert!(
+            !at.opened(cx, &ids.manuscript) && at.opened(cx, &ids.ch[0]),
+            "{density}: no page opened"
+        );
+
+        // The name opens the level's page, its fold as it was.
+        let name = bounds(cx, format!("v3-legend-name-{framed}")).center();
+        press(cx, name);
+        assert!(at.opened(cx, &framed), "{density}: the name opens its page");
+        assert!(!at.folded(cx, &framed), "{density}: still open");
+    }
 }
 
 /// r1206 (EG's report, 2): folded, a frame's name stands among the rows'

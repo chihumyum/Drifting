@@ -2817,6 +2817,7 @@ pub mod v3 {
                     let row = div()
                         .id(row_group.clone())
                         .group(row_group.clone())
+                        .relative()
                         .flex()
                         .items_center()
                         .min_w_0()
@@ -2881,6 +2882,44 @@ pub mod v3 {
                         );
                     }
                     let legend = look.as_ref().is_some_and(|(_, look)| look.legend);
+                    // Where a press folds or unfolds the level: from the
+                    // row's left edge up to its mark, the arrow and the room
+                    // before the mark alike, folded or open (r1206: 「从这
+                    // 一行左边缘一直到记号之前那整段都算箭头」). An open
+                    // frame's name, set further in, answers from where its
+                    // row stands folded, so a press that folded it unfolds it
+                    // again where the pointer still is. `from` is the zone's
+                    // left in the row, `to` its right (the mark).
+                    let fold_zone = |from: f32, to: f32| {
+                        let weak = entity.downgrade();
+                        let id = id.clone();
+                        let walks = self.walks();
+                        let zone_selector = format!("g2-fold-zone-{scope}-{id}");
+                        div()
+                            .id(SharedString::from(zone_selector.clone()))
+                            .debug_selector(move || zone_selector)
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(from))
+                            .w(px((to - from).max(0.0)))
+                            .cursor_pointer()
+                            // Not the cell's press: no drag, no opening the
+                            // entry; the keyboard stays where it was.
+                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                if walks {
+                                    window.prevent_default();
+                                }
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                let _ = weak.update(cx, |this, cx| this.toggle(&id, cx));
+                            })
+                    };
+                    // A row's mark stands its cell's padding and a gap
+                    // after the arrow.
+                    let cell_lead = room.cell_pad + room.cell_gap;
                     // The row's 「＋」, at its end inside the cell: the ring
                     // the pointer lights goes round it too, and the hover
                     // card, beside the cell, stands clear of it. A press on
@@ -2921,6 +2960,12 @@ pub mod v3 {
                         .map(IntoElement::into_any_element);
                     let key = list_row.and_then(|i| self.stop_of(i, id));
                     let Some((i, look)) = look else {
+                        // The row's depth stands between its arrow and its
+                        // cell here.
+                        let indent = (*depth).min(20) as f32 * 14.0;
+                        let zone = arrow
+                            .is_some()
+                            .then(|| fold_zone(0.0, ARROW_W + indent + cell_lead));
                         let shape = if arrow.is_some() && *depth == 0 {
                             Shape::FoldRow
                         } else {
@@ -2939,6 +2984,7 @@ pub mod v3 {
                                 window,
                                 cx,
                             )))
+                            .children(zone)
                             .into_any_element();
                     };
                     let content = if legend {
@@ -2946,7 +2992,20 @@ pub mod v3 {
                         // into the frame's top edge: its fold, its mark and
                         // name, no wider than the row. Folded, its frame
                         // gone, its fold stands where a row's does (r1206 E).
-                        let plate_pad = LEGEND_PLATE_PAD * self.legend_in(id);
+                        let t = self.legend_in(id);
+                        let plate_pad = LEGEND_PLATE_PAD * t;
+                        // How far in from where its row stands folded the
+                        // name stands now (`dressed` sets it there).
+                        let set_in = look
+                            .row_at
+                            .map_or(0.0, |(row_left, _)| (look.left - row_left) * t);
+                        let (pad_x, gap) = (
+                            between(room.cell_pad, room.tile_pad_x, t),
+                            between(room.cell_gap, MARK_GAP, t),
+                        );
+                        let zone = arrow
+                            .is_some()
+                            .then(|| fold_zone(-set_in, plate_pad + ARROW_W + pad_x + gap));
                         let plate = div()
                             .debug_selector({
                                 let id = id.clone();
@@ -2976,6 +3035,7 @@ pub mod v3 {
                             ));
                         row.h(px(room.row(&theme.scale)))
                             .child(plate)
+                            .children(zone)
                             .into_any_element()
                     } else {
                         // The list (VS Code's explorer): a row without a
@@ -2987,6 +3047,7 @@ pub mod v3 {
                         } else {
                             Shape::Row
                         };
+                        let zone = arrow.is_some().then(|| fold_zone(0.0, ARROW_W + cell_lead));
                         row.children(arrow)
                             .children(spacer)
                             .child(div().flex_1().min_w_0().child(self.entry_at(
@@ -3000,6 +3061,7 @@ pub mod v3 {
                                 window,
                                 cx,
                             )))
+                            .children(zone)
                             .into_any_element()
                     };
                     self.dressed(i, &look, content, window, cx)
