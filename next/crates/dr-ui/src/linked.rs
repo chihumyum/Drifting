@@ -449,7 +449,7 @@ impl gpui::Element for LinkedText {
         let mut y = px(0.0);
         for para in &paragraphs {
             let mut cursor = para.line.cursor();
-            for (range, x0) in &para.breaks {
+            for (range, x0) in para.breaks.iter() {
                 let (row_start, row_end) = (para.start + range.start, para.start + range.end);
                 for (ix, link) in self.links.iter().enumerate() {
                     let (a, b) = (link.range.start.max(row_start), link.range.end.min(row_end));
