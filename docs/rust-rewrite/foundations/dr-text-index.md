@@ -143,7 +143,7 @@ dr_index::derive_view(&prose_view) -> Derived; // 不经存储，整篇算一遍
 
 **打开库时重建：** dr-store 打开库时在后台把 `loro_head.seq > index_state.indexed_seq` 的文档全部交给派生器重算（这时没有差异，整篇读、整篇替换）。M10 导入的书一开始没有索引，第一次打开就全部建好。
 
-**库开着时补（r1206 IX，2026-12-07）：** 持有者没等到空闲就关了的、原子事务里新建没有持有者的文档，也由同一条后台线程在别人停手时补上，不再等下次打开库（规则见 F2「派生索引」）。新 profile 写完样书不重开，以前约 140 篇样书正文一直没有索引，现在几秒内补完。
+**库开着时补（r1206 IX，2026-12-07）：** 持有者没等到空闲就关了的、原子事务里新建没有持有者的文档，也由同一条后台线程在别人停手时补上，不再等下次打开库（规则见 F2「派生索引」）。新 profile 写完样书不重开，以前 164 篇样书正文和描述一直没有索引（书架、主页、卡片上的字数不算它们），现在几秒内补完。
 
 **库开着时补的索引谁会知道（2026-12-07 查过）：** 补的线程每写一篇照常发 dr-store 的本机事件 `index`（`Library::notify_local` 那条总线，经 dr-workspace 变成 `WsEvent::Local`，用 `is_text_index` 认）；一轮结束时每本书再发一次 `index_caught_up`（`caught_up_book` 认）。读派生数据的地方：
 
@@ -154,9 +154,9 @@ dr_index::derive_view(&prose_view) -> Derived; // 不经存储，整篇算一遍
 | 作品主页（`dr-view-home`） | 字数 | 听 `index`（原来就有） |
 | 统计（`dr-view-stats`） | 字数、写作日 | 听 `index`（原来就有） |
 | 右栏关系（`dr-view-relations` `rail.rs`） | 提及、同段 | 听正文的 `index`（原来就有） |
-| 左栏铺满的群岛（`dr-view-element-overview`） | 「正文同段」砂线、提及次数（`Workspace::entry_cooccurrences`） | **原来只在打开、换书、书目变了时读一次**，正文变了（Agent 改的、自动链接补的、样书后台补上的）不再读，图例的数停在打开那一刻（FH 报的 221／239）。现在听正文的 `index` 和 `index_caught_up`，一阵事件停 300 ms 后在后台线程读一次；不在屏幕上时只记下「落后了」，露出来再读（`view/index_watch.rs`） |
+| 左栏铺满的群岛（`dr-view-element-overview`） | 「正文同段」砂线、提及次数（`Workspace::entry_cooccurrences`） | **原来只在打开、换书、书目变了时读一次**，正文变了（Agent 改的、自动链接补的、开群岛时样书正文还没写完的）不再读，图例的数停在打开那一刻（FH 报的 221／239；读的那一刻 `entry_cooccurrences` 会先把落后的正文当场补上，所以停住的是「那一刻写完了多少」）。现在听正文的 `index` 和 `index_caught_up`，一阵事件停 300 ms 后在后台线程读一次；不在屏幕上时只记下「落后了」，露出来再读（`view/index_watch.rs`） |
 | 外壳的书快照（`dr-shell` `book/v3.rs` 的 `entry_words`：卡片、底栏、左栏网格上的字数） | 每个条目的字数 | 只在书目变了时重读。现在当前这本书收到 `index_caught_up` 也重读一次（一轮一次，不跟每篇）；持有者自己派生的（Agent 写进一篇没在编辑器里开着的正文）仍要等书目下次变，见 [F6](f6-shell.md) |
-| 左栏预览（`dr-view-elements` `panel/v3/preview.rs`） | 字数、提及 | 听 `index`（原来就有，不归这一路改） |
+| 左栏看板卡片的开头（`dr-view-elements` `panel/v3/preview.rs`） | 正文开头几段 | 听 `index`，重读那几张卡（原来就有）；读卡时某篇正文的索引还落后，当场补，一次读最多 300 ms，剩下的读完再补（`opening`，r1206 EG）。后台补完以后它那段检查直接返回；样书刚写完、后台还没轮到的头一两秒里，它让卡片第一次画出来就有开头。不归这一路改 |
 
 ### 实时字数（`dr_text::live`，给 M07）
 
