@@ -39,7 +39,10 @@
 //! ([`dr_store::Library::opening`]); patches, plot grids and the author's
 //! modules from one read of the book document; pictures from the asset
 //! library. It is read again when the book's snapshot moves on, and for an
-//! entry whose prose was indexed again.
+//! entry whose prose was indexed again. Prose the index has nothing of yet
+//! while it is behind on its document is indexed by the read first, for a
+//! few hundred milliseconds a read; what is left after that waits at the
+//! card's cap and is read again once indexed (r1206 G, `opening`).
 use super::*;
 use dr_model::custom_module::{
     LookSize, ModuleValue,
@@ -49,7 +52,10 @@ use dr_shell::{book::v3::BookV3, pages::PageViewHost};
 use dr_ui::{components::color::parse_hex, sand::SandMask, tokens::Rgb};
 use dr_view_module_look::{self as look, Names, Picture, Plan, Scope};
 use dr_workspace::commands::v3::types;
-use std::path::PathBuf;
+use std::{
+    path::PathBuf,
+    time::{Duration, Instant},
+};
 
 /// The tallest a card is, its title line included (Q2: at least 216 wide,
 /// capped it is a standing index card; a 900-high window shows two and a
@@ -94,10 +100,15 @@ impl Preview {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
     /// A prose module's opening: each paragraph's heading level (0 for a
-    /// body paragraph) and its words.
+    /// body paragraph) and its words. `waiting`: the module has a document
+    /// the text index has not caught up with yet (a book just written, the
+    /// samples on the first start), so its opening is still to come; the
+    /// card keeps the room for it, down to its cap, and the opening fades
+    /// in when it is read (r1206 G).
     Prose {
         module: String,
         paragraphs: Vec<(u8, String)>,
+        waiting: bool,
     },
     /// A fields or key/value module: a row an item with a value.
     Rows(Vec<(String, Value)>),
@@ -226,6 +237,14 @@ impl CardPreviews {
         cx.try_global::<CardPreviews>()
             .is_some_and(|state| state.reading)
     }
+
+    /// Whether `book`'s cards were read at all yet. Until they are, a
+    /// board draws none of them: a card drawn before its preview is there
+    /// would be drawn at a height it does not keep (r1206 G).
+    pub fn read_once(cx: &App, book: &str) -> bool {
+        cx.try_global::<CardPreviews>()
+            .is_some_and(|state| state.book == book && state.revision.is_some())
+    }
 }
 
 /// The previews of `page`'s book as last read: when they are behind the
@@ -339,13 +358,36 @@ fn read(page: PageViewHost, cx: &mut App) {
     let lib = page.library.clone();
     let book = page.book_id.clone();
     let job = cx.background_spawn({
-        let book = book.clone();
+        let (lib, book) = (lib.clone(), book.clone());
         async move { fill(&lib, &book, asks) }
     });
     let snapshot = page.book.clone();
     cx.spawn(async move |cx| {
-        let read = job.await;
+        let (read, later) = job.await;
         cx.update(|cx| finish(&book, revision, &snapshot, read, only.is_none(), cx));
+        if later.is_empty() {
+            return;
+        }
+        // The prose the read left waiting: indexed now, then read again.
+        let entries = cx
+            .background_spawn(async move {
+                later
+                    .into_iter()
+                    .map(|(entry, doc)| {
+                        let _ = lib.library().reindex_doc(&doc);
+                        entry
+                    })
+                    .collect::<BTreeSet<_>>()
+            })
+            .await;
+        cx.update(|cx| {
+            if cx
+                .try_global::<CardPreviews>()
+                .is_some_and(|s| s.book == book)
+            {
+                cx.update_global::<CardPreviews, _>(|s, _| s.stale.extend(entries));
+            }
+        });
     })
     .detach();
 }
@@ -371,6 +413,7 @@ fn page_parts(v: &BookV3, e: &types::Entry, cx: &App) -> Vec<Part> {
             "prose" => parts.push(Part::Prose {
                 module: spec.id.clone(),
                 paragraphs: Vec::new(),
+                waiting: false,
             }),
             "fields" => parts.push(Part::Rows(field_rows(v, e, spec))),
             "kv" => parts.push(Part::Rows(
@@ -528,13 +571,73 @@ fn entries_part(v: &BookV3, e: &types::Entry, hung: bool, cx: &App) -> Option<Pa
     Some(Part::Entries { count, tiles })
 }
 
-/// What the snapshot does not hold, read off the UI thread.
+/// How long one read spends indexing prose the text index has nothing of
+/// yet before it leaves the rest waiting (r1206 G): a board draws no card
+/// before the book's first read is in.
+const INDEX_ROOM: Duration = Duration::from_millis(300);
+
+/// The prose documents a read left waiting: (entry, document).
+type Waiting = Vec<(String, String)>;
+
+/// A prose module's opening as the text index has it. When the index has
+/// nothing of it and is behind on its document (one written since the
+/// library opened and its rebuild ran -- the samples on the first start --
+/// or one come in by sync), the document is indexed first, as long as
+/// `until` lasts, so the card has its opening from the first time it is
+/// drawn; after that its opening is left waiting and the document put in
+/// `later`, to be indexed once the read is in (r1206 G).
+fn opening(
+    lib: &dr_workspace::Workspace,
+    entry: &str,
+    module: &str,
+    until: Instant,
+    later: &mut Waiting,
+) -> (Vec<(u8, String)>, bool) {
+    let library = lib.library();
+    let read = || {
+        library
+            .entry_module_opening(entry, module, PROSE_PARAGRAPHS, PROSE_CHARS)
+            .unwrap_or_default()
+    };
+    let paragraphs = read();
+    if !paragraphs.is_empty() {
+        return (paragraphs, false);
+    }
+    let (Ok(eid), Ok(mid)) = (
+        dr_model::id::EntryId::parse(entry),
+        dr_model::id::ModuleId::parse(module),
+    ) else {
+        return (paragraphs, false);
+    };
+    let doc = dr_model::DocId::Body(dr_model::id::BodyDocId::new(eid, mid)).to_string();
+    let behind = match library.head(&doc) {
+        Ok(Some(head)) => match library.doc_stats(&doc) {
+            Ok(Some(stats)) => stats.indexed_seq < head.seq,
+            Ok(None) => true,
+            Err(_) => false,
+        },
+        _ => false,
+    };
+    if !behind {
+        return (paragraphs, false);
+    }
+    if Instant::now() < until {
+        let _ = library.reindex_doc(&doc);
+        return (read(), false);
+    }
+    later.push((entry.to_owned(), doc));
+    (paragraphs, true)
+}
+
+/// What the snapshot does not hold, read off the UI thread; and the prose
+/// documents [`opening`] left waiting, by entry.
 fn fill(
     lib: &dr_workspace::Workspace,
     book: &str,
     mut asks: Vec<(String, Vec<Part>)>,
-) -> Vec<(String, Vec<Part>)> {
-    let library = lib.library();
+) -> (Vec<(String, Vec<Part>)>, Waiting) {
+    let until = Instant::now() + INDEX_ROOM;
+    let mut later = Vec::new();
     let mut patches: BTreeSet<(String, String)> = BTreeSet::new();
     let mut plots: BTreeSet<(String, String)> = BTreeSet::new();
     let mut customs: Vec<(String, String, String)> = Vec::new();
@@ -542,10 +645,12 @@ fn fill(
     for (entry, parts) in &mut asks {
         for part in parts.iter_mut() {
             match part {
-                Part::Prose { module, paragraphs } => {
-                    *paragraphs = library
-                        .entry_module_opening(entry, module, PROSE_PARAGRAPHS, PROSE_CHARS)
-                        .unwrap_or_default();
+                Part::Prose {
+                    module,
+                    paragraphs,
+                    waiting,
+                } => {
+                    (*paragraphs, *waiting) = opening(lib, entry, module, until, &mut later);
                 }
                 Part::Patches { module, .. } => {
                     patches.insert((entry.clone(), module.clone()));
@@ -563,7 +668,7 @@ fn fill(
         }
     }
     if patches.is_empty() && plots.is_empty() && customs.is_empty() && !pictures {
-        return asks;
+        return (asks, later);
     }
     let read = dr_editor::v3::read(lib, book, move |v| {
         let mut out = BookRead::default();
@@ -640,7 +745,7 @@ fn fill(
         out
     });
     let Ok(read) = read else {
-        return asks;
+        return (asks, later);
     };
     let picture = |asset: &str| -> Option<Pic> {
         let known = read.assets.get(asset).filter(|a| a.picture)?;
@@ -706,7 +811,7 @@ fn fill(
             }
         }
     }
-    asks
+    (asks, later)
 }
 
 /// A plot grid's rows with something in them, as [`Part::Plot`] holds
@@ -817,7 +922,11 @@ fn finish(
 /// `part` as a card keeps it, `None` when nothing in it is filled.
 fn settled(part: Part, snapshot: &Rc<Book>, cx: &App) -> Option<Part> {
     let filled = match &part {
-        Part::Prose { paragraphs, .. } => !paragraphs.is_empty(),
+        Part::Prose {
+            paragraphs,
+            waiting,
+            ..
+        } => *waiting || !paragraphs.is_empty(),
         Part::Rows(rows) => !rows.is_empty(),
         Part::Patches { items, .. } => !items.is_empty(),
         Part::Plot { rows, .. } => !rows.is_empty(),
@@ -906,13 +1015,15 @@ impl Marks<'_> {
 
 /// A card's preview: its modules one after another, `id` naming it, as
 /// wide as the card (`width`). `of` is the entry a test names its blocks
-/// by; none of it when measuring.
+/// by; none of it when measuring. `arriving`: the prose modules whose
+/// openings were waiting and have come, and how far in they have faded.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn preview(
     id: &str,
     of: Option<&str>,
     preview: &Preview,
     width: f32,
+    arriving: Option<(&[String], f32)>,
     marks: &Marks<'_>,
     theme: &Theme,
     window: &mut Window,
@@ -940,6 +1051,10 @@ pub(super) fn preview(
         // than it shows, so it is cut paragraph by paragraph; the rest go
         // in whole.
         let take = match part {
+            Part::Prose { waiting: true, .. } => {
+                least += CARD_CAP;
+                None
+            }
             Part::Prose { paragraphs, .. } => {
                 let line = z.prose.1.min(z.strong.1);
                 let mut take = 0;
@@ -960,11 +1075,18 @@ pub(super) fn preview(
         };
         let sel = of.map(|of| format!("v3-board-part-{of}-{i}-{}", part.kind()));
         let id = format!("{id}-{i}");
+        let faded = match (part, arriving) {
+            (Part::Prose { module, .. }, Some((modules, level))) if modules.contains(module) => {
+                Some(level)
+            }
+            _ => None,
+        };
         col = col.child(
             div()
                 .flex_none()
                 .min_w_0()
                 .when_some(sel, |el, sel| el.debug_selector(move || sel.clone()))
+                .when_some(faded, |el, level| el.opacity(level))
                 .child(draw_part(&id, part, take, marks, z, theme, window, cx)),
         );
     }
@@ -1004,6 +1126,7 @@ fn least_lines(words: &str, width: f32, size: f32) -> f32 {
 /// than it had to.
 fn least_height(part: &Part, width: f32, z: Sizes) -> f32 {
     match part {
+        Part::Prose { waiting: true, .. } => CARD_CAP,
         Part::Prose { paragraphs, .. } => {
             let line = z.prose.1.min(z.strong.1);
             paragraphs
@@ -1062,6 +1185,9 @@ fn draw_part(
     cx: &mut App,
 ) -> AnyElement {
     match part {
+        // Its opening still to come: the card keeps the room for it, down
+        // to its cap, so it stays as tall when it comes.
+        Part::Prose { waiting: true, .. } => div().h(px(CARD_CAP)).into_any_element(),
         Part::Prose { paragraphs, .. } => {
             div()
                 .flex()

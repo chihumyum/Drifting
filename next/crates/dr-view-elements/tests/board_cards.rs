@@ -263,6 +263,14 @@ fn sample() -> Sample {
 }
 
 fn open<'a>(cx: &'a mut TestAppContext, s: &Sample) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    open_book(cx, &s.lib, &s.book)
+}
+
+fn open_book<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
     cx.executor().allow_parking();
     cx.update(|cx| {
         dr_shell::init(
@@ -274,8 +282,8 @@ fn open<'a>(cx: &'a mut TestAppContext, s: &Sample) -> (Entity<Shell>, &'a mut V
                 forced_appearance: Some(dr_ui::Appearance::Light),
             },
             Services {
-                library: Some(s.lib.clone()),
-                book: Some(s.book.clone()),
+                library: Some(lib.clone()),
+                book: Some(book.to_owned()),
                 ..Services::default()
             },
             SettingsFile::in_memory(),
@@ -365,17 +373,12 @@ fn parts(cx: &mut VisualTestContext, id: &str) -> Vec<Part> {
     })
 }
 
-/// The 「样张」 level filled as its board, every card laid out and its
-/// preview read.
-fn filled<'a>(
-    cx: &'a mut TestAppContext,
-    s: &Sample,
-) -> (Entity<Shell>, &'a mut VisualTestContext) {
-    let (ws, cx) = open(cx, s);
+/// The left column on 「全部」, filled: its board.
+fn fill_all(ws: &Entity<Shell>, cx: &mut VisualTestContext) {
     if !ws.read_with(cx, |w, _| w.left.open) {
         ws.update_in(cx, |w, window, cx| w.toggle_left(window, cx));
     }
-    wait(&ws, cx, "the left column", |w, _| {
+    wait(ws, cx, "the left column", |w, _| {
         w.v3_sidebar.is_some() && w.left.shown() >= 1.0
     });
     let sb = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
@@ -383,7 +386,7 @@ fn filled<'a>(
     ws.update_in(cx, |w, window, cx| {
         w.enter_fill(FillPlace::Left, window, cx)
     });
-    wait(&ws, cx, "filled", |w, _| {
+    wait(ws, cx, "filled", |w, _| {
         w.is_filled(FillPlace::Left) && w.fill_progress(FillPlace::Left) >= 1.0
     });
     assert_eq!(
@@ -391,6 +394,16 @@ fn filled<'a>(
         json!(FillLayout::Board),
         "「全部」 fills as its board"
     );
+}
+
+/// The 「样张」 level filled as its board, every card laid out and its
+/// preview read.
+fn filled<'a>(
+    cx: &'a mut TestAppContext,
+    s: &Sample,
+) -> (Entity<Shell>, &'a mut VisualTestContext) {
+    let (ws, cx) = open(cx, s);
+    fill_all(&ws, cx);
     let (rich, long, level) = (s.rich.clone(), s.long.clone(), s.level.clone());
     let short = [s.bare.clone(), s.blank.clone(), s.wordy.clone()];
     wait_until(cx, "the cards laid out at their own heights", |cx| {
@@ -598,4 +611,134 @@ fn a_card_draws_my_own_module_and_the_entries_hung_on_it(cx: &mut TestAppContext
         ["挂着的那一章"]
     );
     assert!(block(cx, &s.host, 0, "entries").is_some());
+}
+
+/// r1206 G: prose the text index has nothing of yet -- a book written since
+/// the library opened and its rebuild ran, as the built-in samples are on
+/// the first start -- is on its card the first time the card is drawn: the
+/// read indexes it before it is in, and no card is drawn before the read
+/// is. Once drawn, a card does not grow when the index catches up.
+#[gpui::test]
+fn prose_the_index_is_behind_on_is_on_its_card_the_first_time_it_is_drawn(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let store =
+        dr_store::Library::open(dir.path().join("lib"), library_options("0.2.0-dev")).unwrap();
+    let lib = Workspace::open(store, WorkspaceOptions::default()).unwrap();
+    let made = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = made.books[0].book_id().to_string();
+    made.write_to(lib.library()).unwrap();
+    let stale = lib.library().stale_index_docs().unwrap();
+    let behind: Vec<(String, String)> = made.books[0]
+        .prose
+        .iter()
+        .filter_map(|p| {
+            let doc = p.doc_id().to_string();
+            let (entry, module) = doc.strip_prefix("body:")?.split_once('/')?;
+            stale
+                .contains(&doc)
+                .then(|| (entry.to_owned(), module.to_owned()))
+        })
+        .collect();
+    assert!(
+        behind.len() > 3,
+        "the index has none of the book's prose yet: {stale:?}"
+    );
+    let mut entries: Vec<String> = behind.iter().map(|(e, _)| e.clone()).collect();
+    entries.dedup();
+
+    let (ws, cx) = open_book(cx, &lib, &book);
+    if !ws.read_with(cx, |w, _| w.left.open) {
+        ws.update_in(cx, |w, window, cx| w.toggle_left(window, cx));
+    }
+    wait(&ws, cx, "the left column", |w, _| {
+        w.v3_sidebar.is_some() && w.left.shown() >= 1.0
+    });
+    let sb = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    ws.update_in(cx, |w, window, cx| {
+        w.enter_fill(FillPlace::Left, window, cx)
+    });
+    // Each card as it is first drawn, and whether its prose is drawn in it.
+    let prose_drawn = |cx: &mut VisualTestContext, id: &str| {
+        let opening = parts(cx, id)
+            .iter()
+            .any(|part| matches!(part, Part::Prose { paragraphs, .. } if !paragraphs.is_empty()));
+        opening
+            && (0..8).any(|n| block(cx, id, n, "prose").is_some_and(|b| b.size.height > px(0.0)))
+    };
+    let mut first: Vec<(String, bool)> = Vec::new();
+    wait_until(cx, "filled, its cards drawn", |cx| {
+        for id in &entries {
+            if card(cx, id).is_some() && first.iter().all(|(seen, _)| seen != id) {
+                let drawn = prose_drawn(cx, id);
+                first.push((id.clone(), drawn));
+            }
+        }
+        let filled = ws.read_with(cx, |w, _| {
+            w.is_filled(FillPlace::Left) && w.fill_progress(FillPlace::Left) >= 1.0
+        });
+        filled && !first.is_empty()
+    });
+    assert_eq!(
+        sb.read_with(cx, |s, cx| s.state(cx)["fillLayout"].clone()),
+        json!(FillLayout::Board),
+        "「全部」 fills as its board"
+    );
+    let heights: Vec<(String, Pixels)> = first
+        .iter()
+        .filter_map(|(id, _)| Some((id.clone(), card(cx, id)?.size.height)))
+        .collect();
+
+    // The index caught up behind it (what the read indexed, and whatever
+    // else indexes the book), and the board read again what it marks.
+    for _ in 0..8 {
+        std::thread::sleep(Duration::from_millis(60));
+        pump(cx);
+    }
+    let heights: Vec<(String, Pixels, Pixels)> = heights
+        .into_iter()
+        .map(|(id, was)| {
+            let now = card(cx, &id).expect("still drawn").size.height;
+            (id, was, now)
+        })
+        .collect();
+    // Which of them have prose at all, as the index has it once it caught
+    // up.
+    for (entry, module) in &behind {
+        lib.library()
+            .reindex_doc(&format!("body:{entry}/{module}"))
+            .unwrap();
+    }
+    let mut with_prose = 0;
+    for (id, drawn) in &first {
+        let has = behind.iter().any(|(entry, module)| {
+            entry == id
+                && !lib
+                    .library()
+                    .entry_module_opening(entry, module, 1, 40)
+                    .unwrap()
+                    .is_empty()
+        });
+        if has {
+            with_prose += 1;
+            assert!(
+                drawn,
+                "{id}: its opening was drawn the first time the card was"
+            );
+        }
+    }
+    assert!(
+        with_prose > 0,
+        "some of the cards drawn have prose: {first:?}"
+    );
+    for (id, was, now) in heights {
+        assert!(
+            (f32::from(now - was)).abs() < 0.5,
+            "{id} kept its height: {was:?} -> {now:?}"
+        );
+    }
 }

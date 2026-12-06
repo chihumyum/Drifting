@@ -11,7 +11,10 @@
 //!   stays a row of the tree. The Tab's own entries are not framed: the Tab
 //!   is their group. There is one kind of frame (2026-12-06 作者定：「层级砂
 //!   笔框改为只有一种吧」): a level with only attached entries (a storyline)
-//!   is framed as any other.
+//!   is framed as any other. A folded level's frame fades away and its
+//!   name goes back into the column of the tree's rows, its fold, mark and
+//!   name where theirs are (r1206 E, 「都修」); unfolding, it goes back into
+//!   the frame's top edge as the frame comes.
 //! - **Tiles** (the compact index). Inside, the names are tiles as wide as
 //!   their names (0.1: `44 + units × 12.5`, here
 //!   [`crate::panel::tile_basis`], at most 172), as many to a line as fit;
@@ -177,6 +180,8 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                     look.legend = true;
                     look.left = left + LEGEND_AT;
                     look.right = right + LEGEND_CLEAR;
+                    // Folded, it stands as a level's row would here.
+                    look.row_at = Some((body_left, body_right));
                     look.guides = guides.clone();
                     if is_open {
                         open.push(Open {
@@ -224,6 +229,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                         guides: guides.clone(),
                         frames: frames.clone(),
                         legend: false,
+                        row_at: None,
                         height: line_h,
                         below: 0.0,
                         hover: parent.clone(),

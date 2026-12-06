@@ -92,6 +92,11 @@ pub mod v3 {
         /// Its row is the legend of the last of `frames`: the framed level's
         /// row, set into the frame's top edge.
         pub legend: bool,
+        /// A legend's place as a row of the tree (`left`, `right`): where
+        /// the rows round it stand theirs. Folded, its frame gone, the
+        /// legend stands there, its fold, mark and name in their column;
+        /// it goes between the two as its frame fades (r1206 E: 「都修」).
+        pub row_at: Option<(f32, f32)>,
         /// How tall its content is drawn (a long name's tile that wraps is
         /// taller: the frames' sides go by the height drawn).
         pub height: f32,
@@ -554,11 +559,34 @@ pub mod v3 {
     enum Shape {
         /// A row of a list.
         Row,
+        /// A row of a list after its fold's arrow (or the room of one):
+        /// the cell begins [`ARROW_CLEAR`] further in.
+        FoldRow,
         /// A name tile.
         Tile,
         /// A framed level's name, set into its frame's top edge on the
         /// desk: as wide as its name, no wider than its row.
         Legend,
+    }
+
+    /// A legend's padding before its fold, inside its plate of desk, while
+    /// it is set into its frame's top edge (a row has none).
+    const LEGEND_PLATE_PAD: f32 = 4.0;
+    /// Between a name tile's mark and its name, and a legend's while it is
+    /// set into its frame's top edge (a row's is the column's `cell_gap`).
+    const MARK_GAP: f32 = 6.0;
+
+    /// A level's fold arrow: its box, before the row's cell.
+    const ARROW_W: f32 = 14.0;
+    /// How much further in than the arrow's box a cell after it begins: a
+    /// selected cell's brush frame reaches 7 px out of the cell, and
+    /// without this its side crossed the arrow's tip (r1206: 「箭头还压在
+    /// 砂笔框左边线上」). What the cell holds stays where it was.
+    const ARROW_CLEAR: f32 = 4.0;
+
+    /// `a` when `t` is 0, `b` when it is 1, and as far between.
+    fn between(a: f32, b: f32, t: f32) -> f32 {
+        a + (b - a) * t
     }
 
     fn stop_key(parent: Option<&str>, id: &str, hung: bool) -> String {
@@ -625,6 +653,10 @@ pub mod v3 {
         /// The board's sections for the book snapshot they were read from
         /// (r1206 P): a scroll's frames read them from here.
         board_read: RefCell<board::SectionsRead>,
+        /// How the board's cards come in (r1206 G): held back until the
+        /// book's first read is in, then faded in as one; a card's prose
+        /// that was waiting fades in when it comes.
+        board_arrival: RefCell<board::Arrival>,
         /// The entries whose tiles the compact index's lines last gave room
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
@@ -907,6 +939,7 @@ pub mod v3 {
                 tile_space: None,
                 card_sizes: RefCell::default(),
                 board_read: RefCell::default(),
+                board_arrival: RefCell::default(),
                 laid_marks: BTreeSet::new(),
                 room: dr_ui::tokens::ColumnSpace::STANDARD,
                 raw_rows: Rc::default(),
@@ -1309,6 +1342,22 @@ pub mod v3 {
             match self.frame_fades.get(level) {
                 Some(fade) => (fade.value(now), !fade.settled(now)),
                 None => (if open { 1.0 } else { 0.0 }, false),
+            }
+        }
+        /// How far the legend of framed level `level` stands in its frame:
+        /// 1 open, set into the frame's top edge; 0 folded, its frame gone,
+        /// in the column of the tree's rows (r1206 E); between, as its
+        /// frame fades. A fade going the other way than the level now is
+        /// (one a fold did not start) does not move it.
+        fn legend_in(&self, level: &str) -> f32 {
+            let open = if self.folded.contains(level) {
+                0.0
+            } else {
+                1.0
+            };
+            match self.frame_fades.get(level) {
+                Some(fade) if fade.to == open => fade.value(dr_ui::anim::now()).clamp(0.0, 1.0),
+                _ => open,
             }
         }
         /// The pointer moved onto the row `key` (none: off the tree): the
@@ -2265,6 +2314,27 @@ pub mod v3 {
             let room = self.room_in(window, cx);
             let cell = if tile || legend {
                 let theme = Theme::of(window, cx);
+                // A folded level's legend, its frame gone, spaces its mark
+                // and name as the rows round it do (r1206 E).
+                let legend_t = if legend { self.legend_in(id) } else { 1.0 };
+                let (pad_x, gap) = if legend {
+                    (
+                        between(room.cell_pad, room.tile_pad_x, legend_t),
+                        between(room.cell_gap, MARK_GAP, legend_t),
+                    )
+                } else {
+                    (room.tile_pad_x, MARK_GAP)
+                };
+                // Folded, the name is the size of the rows' names round it;
+                // open, the frame's name, a size up; between, as the frame
+                // fades (r1206).
+                let name_px = if legend {
+                    between(theme.scale.secondary, theme.scale.body, legend_t)
+                } else {
+                    theme.scale.body
+                };
+                // A legend's cell begins clear of its fold's arrow.
+                let clear = if legend { ARROW_CLEAR } else { 0.0 };
                 let unread = unread_kind.map(|kind| {
                     unread_mark(
                         kind,
@@ -2301,17 +2371,22 @@ pub mod v3 {
                 // The legend: the level's name in its serif, on the plate
                 // of desk that hides the frame's top edge.
                 .when(legend, |el| el.h(px(room.plate)))
-                .px(px(room.tile_pad_x))
+                // What it holds begins a gap further in than its padding,
+                // where it stood while the frame at rest took a place among
+                // its children (it takes none now, r1206).
+                .ml(px(clear))
+                .pl(px(pad_x + gap - clear))
+                .pr(px(pad_x))
                 .flex()
                 .items_center()
-                .gap(px(6.0))
+                .gap(px(gap))
                 .min_w_0()
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .aria_label(entry.title.clone())
                 .aria_selected(selected)
                 .font_role(if legend { Role::Structure } else { Role::Ui })
-                .type_px(theme.scale.body, theme.scale.line_body)
+                .type_px(name_px, theme.scale.line_body)
                 .text_color(theme.palette.ink(if selected { 1 } else { 2 }).solid())
                 .on_click(on_click)
                 .child(
@@ -2443,6 +2518,8 @@ pub mod v3 {
                     // name (2026-12-06 作者定).
                     .hung(is_member && self.host.surface.is_sidebar())
                     .when(self.host.surface.is_sidebar(), |cell| cell.column(room))
+                    // After a fold's arrow, clear of it (r1206).
+                    .when(shape == Shape::FoldRow, |cell| cell.clear_left(ARROW_CLEAR))
                     .on_click(on_click)
                     // Where an attached entry lives, on the entry page's
                     // 「挂在这里的条目」.
@@ -2740,6 +2817,7 @@ pub mod v3 {
                     let row = div()
                         .id(row_group.clone())
                         .group(row_group.clone())
+                        .relative()
                         .flex()
                         .items_center()
                         .min_w_0()
@@ -2766,7 +2844,7 @@ pub mod v3 {
                             div()
                                 .id(SharedString::from(fold_selector.clone()))
                                 .debug_selector(move || fold_selector)
-                                .size(px(14.0))
+                                .size(px(ARROW_W))
                                 .flex_none()
                                 .flex()
                                 .items_center()
@@ -2804,6 +2882,44 @@ pub mod v3 {
                         );
                     }
                     let legend = look.as_ref().is_some_and(|(_, look)| look.legend);
+                    // Where a press folds or unfolds the level: from the
+                    // row's left edge up to its mark, the arrow and the room
+                    // before the mark alike, folded or open (r1206: 「从这
+                    // 一行左边缘一直到记号之前那整段都算箭头」). An open
+                    // frame's name, set further in, answers from where its
+                    // row stands folded, so a press that folded it unfolds it
+                    // again where the pointer still is. `from` is the zone's
+                    // left in the row, `to` its right (the mark).
+                    let fold_zone = |from: f32, to: f32| {
+                        let weak = entity.downgrade();
+                        let id = id.clone();
+                        let walks = self.walks();
+                        let zone_selector = format!("g2-fold-zone-{scope}-{id}");
+                        div()
+                            .id(SharedString::from(zone_selector.clone()))
+                            .debug_selector(move || zone_selector)
+                            .absolute()
+                            .top_0()
+                            .bottom_0()
+                            .left(px(from))
+                            .w(px((to - from).max(0.0)))
+                            .cursor_pointer()
+                            // Not the cell's press: no drag, no opening the
+                            // entry; the keyboard stays where it was.
+                            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                if walks {
+                                    window.prevent_default();
+                                }
+                                cx.stop_propagation();
+                            })
+                            .on_click(move |_, _, cx| {
+                                cx.stop_propagation();
+                                let _ = weak.update(cx, |this, cx| this.toggle(&id, cx));
+                            })
+                    };
+                    // A row's mark stands its cell's padding and a gap
+                    // after the arrow.
+                    let cell_lead = room.cell_pad + room.cell_gap;
                     // The row's 「＋」, at its end inside the cell: the ring
                     // the pointer lights goes round it too, and the hover
                     // card, beside the cell, stands clear of it. A press on
@@ -2844,12 +2960,23 @@ pub mod v3 {
                         .map(IntoElement::into_any_element);
                     let key = list_row.and_then(|i| self.stop_of(i, id));
                     let Some((i, look)) = look else {
+                        // The row's depth stands between its arrow and its
+                        // cell here.
+                        let indent = (*depth).min(20) as f32 * 14.0;
+                        let zone = arrow
+                            .is_some()
+                            .then(|| fold_zone(0.0, ARROW_W + indent + cell_lead));
+                        let shape = if arrow.is_some() && *depth == 0 {
+                            Shape::FoldRow
+                        } else {
+                            Shape::Row
+                        };
                         return row
                             .children(arrow)
                             .child(div().flex_1().min_w_0().child(self.entry_at(
                                 id,
                                 *depth,
-                                Shape::Row,
+                                shape,
                                 scope,
                                 hung_host,
                                 key.as_deref(),
@@ -2857,12 +2984,28 @@ pub mod v3 {
                                 window,
                                 cx,
                             )))
+                            .children(zone)
                             .into_any_element();
                     };
                     let content = if legend {
                         // The framed level's name on its plate of desk, set
                         // into the frame's top edge: its fold, its mark and
-                        // name, no wider than the row.
+                        // name, no wider than the row. Folded, its frame
+                        // gone, its fold stands where a row's does (r1206 E).
+                        let t = self.legend_in(id);
+                        let plate_pad = LEGEND_PLATE_PAD * t;
+                        // How far in from where its row stands folded the
+                        // name stands now (`dressed` sets it there).
+                        let set_in = look
+                            .row_at
+                            .map_or(0.0, |(row_left, _)| (look.left - row_left) * t);
+                        let (pad_x, gap) = (
+                            between(room.cell_pad, room.tile_pad_x, t),
+                            between(room.cell_gap, MARK_GAP, t),
+                        );
+                        let zone = arrow
+                            .is_some()
+                            .then(|| fold_zone(-set_in, plate_pad + ARROW_W + pad_x + gap));
                         let plate = div()
                             .debug_selector({
                                 let id = id.clone();
@@ -2875,7 +3018,7 @@ pub mod v3 {
                             .max_w_full()
                             .overflow_hidden()
                             .h(px(room.plate))
-                            .pl(px(4.0))
+                            .pl(px(plate_pad))
                             .rounded(px(2.0))
                             .bg(theme.palette.desk.solid())
                             .children(arrow)
@@ -2892,18 +3035,25 @@ pub mod v3 {
                             ));
                         row.h(px(room.row(&theme.scale)))
                             .child(plate)
+                            .children(zone)
                             .into_any_element()
                     } else {
                         // The list (VS Code's explorer): a row without a
                         // fold keeps its place, so names line up.
                         let spacer = (arrow.is_none() && self.display == Display::List)
-                            .then(|| div().flex_none().w(px(14.0)));
+                            .then(|| div().flex_none().w(px(ARROW_W)));
+                        let shape = if arrow.is_some() || spacer.is_some() {
+                            Shape::FoldRow
+                        } else {
+                            Shape::Row
+                        };
+                        let zone = arrow.is_some().then(|| fold_zone(0.0, ARROW_W + cell_lead));
                         row.children(arrow)
                             .children(spacer)
                             .child(div().flex_1().min_w_0().child(self.entry_at(
                                 id,
                                 0,
-                                Shape::Row,
+                                shape,
                                 scope,
                                 hung_host,
                                 key.as_deref(),
@@ -2911,6 +3061,7 @@ pub mod v3 {
                                 window,
                                 cx,
                             )))
+                            .children(zone)
                             .into_any_element()
                     };
                     self.dressed(i, &look, content, window, cx)
@@ -3184,6 +3335,18 @@ pub mod v3 {
             )
             .absolute()
             .inset_0();
+            // A legend stands in its frame as far as its frame shows: folded,
+            // its frame gone, where a row stands (r1206 E).
+            let (left, right) = match (look.legend, look.row_at, look.frames.last()) {
+                (true, Some((row_left, row_right)), Some(frame)) => {
+                    let t = self.legend_in(&frame.level);
+                    (
+                        between(row_left, look.left, t),
+                        between(row_right, look.right, t),
+                    )
+                }
+                _ => (look.left, look.right),
+            };
             let hover = look.hover.clone();
             let me = self.me.clone();
             div()
@@ -3197,13 +3360,7 @@ pub mod v3 {
                     }
                 })
                 .child(paint)
-                .child(
-                    div()
-                        .w_full()
-                        .pl(px(look.left))
-                        .pr(px(look.right))
-                        .child(content),
-                )
+                .child(div().w_full().pl(px(left)).pr(px(right)).child(content))
                 .into_any_element()
         }
         /// The 「A」 or 「M」 of entry `id`: the Agent or the Markdown folder

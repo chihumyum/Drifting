@@ -23,8 +23,8 @@ use std::{
 };
 
 use gpui::{
-    App, Bounds, Div, ElementId, Entity, Hsla, IntoElement, ParentElement, Pixels, RenderImage,
-    RenderOnce, SharedString, Styled, Svg, TextAlign, TextRun, Transformation,
+    App, Bounds, Div, ElementId, Entity, Hsla, InteractiveElement, IntoElement, ParentElement,
+    Pixels, RenderImage, RenderOnce, SharedString, Styled, Svg, TextAlign, TextRun, Transformation,
     TransformationMatrix, Window, canvas, div, point, prelude::FluentBuilder, px, radians, size,
     svg,
 };
@@ -801,6 +801,12 @@ pub fn paint_mask(
 /// region comment on a picture, M19: [`SandFrame::rest`]), and keep one
 /// stroke for good ([`SandFrame::seed`]); it fades between its rest
 /// levels and is drawn round again each time it is selected.
+///
+/// Drawn or not, it takes no place among its cell's children: a row's gap
+/// does not count it, so what the cell holds stands still when it is
+/// selected (r1206: 「选中一行时，记号和名字往左挪一格」). A cell that
+/// stood its contents one gap further in while the frame at rest took a
+/// place gives that gap as padding instead.
 #[derive(IntoElement)]
 pub struct SandFrame {
     id: ElementId,
@@ -942,11 +948,15 @@ impl RenderOnce for SandFrame {
                 && s.cache.is_none()
         };
         if idle_invisible {
-            return div();
+            // Out of the row as when it is drawn (r1206).
+            return div().absolute();
         }
         let color = self.color.unwrap_or(palette.ink(3));
         let (ox, oy) = FRAME_OUT;
+        let drawn = self.id.clone();
         div()
+            // Where the frame reaches, for tests: `{id}-drawn`.
+            .debug_selector(move || format!("{drawn}-drawn"))
             .absolute()
             .top(px(-oy))
             .left(px(-ox))

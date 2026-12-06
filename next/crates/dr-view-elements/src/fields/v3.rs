@@ -1403,6 +1403,9 @@ impl Render for TypedFields {
                     .flex()
                     .flex_row()
                     .gap(px(KEY_GAP))
+                    // The room the flash's frame at rest took after the
+                    // comment button (it takes none now, r1206).
+                    .pr(px(KEY_GAP))
                     .items_start()
                     .child(
                         div()

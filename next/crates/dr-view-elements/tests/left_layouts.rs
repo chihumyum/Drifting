@@ -1920,6 +1920,439 @@ fn the_denser_room_tightens_the_rows_and_tiles(cx: &mut TestAppContext) {
     assert_eq!((back.0, back.1), (tile, row));
 }
 
+/// r1206 E (the author, 2026-12-06, 「都修」): a folded level holding
+/// entries itself has no frame to set its name into; it stands in the
+/// column of the tree's rows, its fold, its mark and its name where a
+/// level's row has them at its depth, at either density. Unfolded, its name
+/// goes back into the frame's top edge, where it was. (Until then a folded
+/// frame's name kept its frame's inset, about ten points right of the rows
+/// round it.) A name is measured with its entry's page open (`…-selected`
+/// says where a row's name is drawn), each in turn.
+#[gpui::test]
+fn a_folded_frames_name_stands_in_the_rows_column(cx: &mut TestAppContext) {
+    use dr_shell::{nav::Open, settings::registry, v3::entry_target};
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    let level = tree.read_with(cx, |t, _| t.host.level.clone());
+    let show = |cx: &mut VisualTestContext, id: &str| {
+        let target = entry_target(id).unwrap();
+        ws.update(cx, |w, cx| w.open(target, Open::PREVIEW, cx));
+    };
+    // Waits out a frame's fade (0.3s), then where things are drawn.
+    let settle = |cx: &mut VisualTestContext| {
+        std::thread::sleep(Duration::from_millis(400));
+        for _ in 0..4 {
+            pump(cx);
+        }
+    };
+    let x = |cx: &mut VisualTestContext, selector: String| -> f32 {
+        f32::from(
+            cx.debug_bounds(leak(selector.clone()))
+                .unwrap_or_else(|| panic!("{selector} not drawn"))
+                .origin
+                .x,
+        )
+    };
+    // The row of `id` in the tree as it is now.
+    let row_of = |cx: &mut VisualTestContext, id: &str| -> usize {
+        tree.read_with(cx, |t, _| {
+            t.rows
+                .iter()
+                .position(|r| matches!(r, Row::Entry { id: e, .. } if e == id))
+                .unwrap_or_else(|| panic!("no row for {id}"))
+        })
+    };
+    let all = |cx: &mut VisualTestContext, folded: bool| {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        if tree.read_with(cx, |t, _| t.folded.is_empty()) == folded {
+            tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        }
+        settle(cx);
+    };
+
+    // Open: a level holding entries itself is a frame, its name set in.
+    all(cx, false);
+    let (framed, depth) = tree.read_with(cx, |t, _| {
+        let looks = t.looks();
+        t.rows
+            .iter()
+            .zip(looks.iter())
+            .filter_map(|(r, l)| match r {
+                Row::Entry { id, depth } if l.legend => Some((id.clone(), *depth)),
+                _ => None,
+            })
+            .min_by_key(|(_, depth)| *depth)
+            .expect("a framed level")
+    });
+    show(cx, &framed);
+    settle(cx);
+    let open_name = x(cx, format!("v3-legend-name-{framed}"));
+    // The levels it lives under: open, so it shows while folded itself.
+    let above: Vec<String> = {
+        let snapshot = Book::load(&lib, &book).unwrap();
+        let v = snapshot.v3().unwrap();
+        let mut out = Vec::new();
+        let mut at = v.entry(&framed).and_then(|e| e.parent.clone());
+        while let Some(id) = at {
+            at = v.entry(&id).and_then(|e| e.parent.clone());
+            out.push(id);
+        }
+        out
+    };
+    assert_eq!(above.len(), depth, "{framed} under {above:?}");
+
+    for density in ["standard", "dense"] {
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| f.set(registry::DENSITY, json!(density), None))
+                .unwrap();
+        });
+        all(cx, true);
+        for id in &above {
+            tree.update(cx, |t, cx| t.toggle(id, cx));
+        }
+        settle(cx);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        let indent = room.step * depth as f32;
+        // 书稿 holds only acts: a level's row.
+        show(cx, &ids.manuscript);
+        settle(cx);
+        let (m, f) = (row_of(cx, &ids.manuscript), row_of(cx, &framed));
+        assert!(
+            tree.read_with(cx, |t, _| !t.looks()[m].legend && t.looks()[f].legend),
+            "书稿 a row, {framed} a frame's name"
+        );
+        let row_fold = x(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let row_name = x(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-selected", ids.manuscript),
+        );
+        show(cx, &framed);
+        settle(cx);
+        assert!(
+            tree.read_with(cx, |t, _| t.folded.contains(&framed)),
+            "{framed} still folded"
+        );
+        let fold = x(cx, format!("g2-fold-row-{f}-{framed}"));
+        let name = x(cx, format!("v3-legend-name-{framed}"));
+        assert!(
+            (fold - (row_fold + indent)).abs() < 0.5,
+            "{density}: the fold in the rows' column: {fold} vs {row_fold} + {indent}"
+        );
+        assert!(
+            (name - (row_name + indent)).abs() < 0.5,
+            "{density}: the name in the rows' column: {name} vs {row_name} + {indent}"
+        );
+
+        // Unfolded, the name goes back into its frame's top edge.
+        tree.update(cx, |t, cx| t.toggle(&framed, cx));
+        settle(cx);
+        let back = x(cx, format!("v3-legend-name-{framed}"));
+        assert!(
+            back > name + 4.0,
+            "{density}: set into the frame again: {back} vs {name}"
+        );
+        if density == "standard" {
+            assert!(
+                (back - open_name).abs() < 0.5,
+                "where it was: {back} vs {open_name}"
+            );
+        }
+    }
+}
+
+/// A left-column tree in the compact index on 「全部」, for the r1206 EG
+/// tests below: the tree, its level's name, and the framed level nearest
+/// the top with the levels it lives under (open, so it shows folded).
+struct Compact {
+    ws: Entity<Shell>,
+    tree: Entity<LevelDisplay>,
+    level: String,
+    framed: String,
+    above: Vec<String>,
+}
+
+fn compact<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+) -> (Compact, &'a mut VisualTestContext) {
+    let (ws, cx) = open(cx, lib, book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    let level = tree.read_with(cx, |t, _| t.host.level.clone());
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if !tree.read_with(cx, |t, _| t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    settle(cx);
+    let framed = tree.read_with(cx, |t, _| {
+        let looks = t.looks();
+        t.rows
+            .iter()
+            .zip(looks.iter())
+            .filter_map(|(r, l)| match r {
+                Row::Entry { id, depth } if l.legend => Some((id.clone(), *depth)),
+                _ => None,
+            })
+            .min_by_key(|(_, depth)| *depth)
+            .expect("a framed level")
+            .0
+    });
+    let above: Vec<String> = {
+        let snapshot = Book::load(lib, book).unwrap();
+        let v = snapshot.v3().unwrap();
+        let mut out = Vec::new();
+        let mut at = v.entry(&framed).and_then(|e| e.parent.clone());
+        while let Some(id) = at {
+            at = v.entry(&id).and_then(|e| e.parent.clone());
+            out.push(id);
+        }
+        out
+    };
+    (
+        Compact {
+            ws,
+            tree,
+            level,
+            framed,
+            above,
+        },
+        cx,
+    )
+}
+
+impl Compact {
+    /// Everything folded but the levels the framed one lives under, at
+    /// `density`.
+    fn fold_to_framed(&self, cx: &mut VisualTestContext, density: &str) {
+        use dr_shell::settings::registry;
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| f.set(registry::DENSITY, json!(density), None))
+                .unwrap();
+        });
+        self.tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        if self.tree.read_with(cx, |t, _| t.folded.is_empty()) {
+            self.tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        }
+        for id in &self.above {
+            self.tree.update(cx, |t, cx| t.toggle(id, cx));
+        }
+        settle(cx);
+    }
+    fn row_of(&self, cx: &mut VisualTestContext, id: &str) -> usize {
+        self.tree.read_with(cx, |t, _| {
+            t.rows
+                .iter()
+                .position(|r| matches!(r, Row::Entry { id: e, .. } if e == id))
+                .unwrap_or_else(|| panic!("no row for {id}"))
+        })
+    }
+    fn folded(&self, cx: &mut VisualTestContext, id: &str) -> bool {
+        self.tree.read_with(cx, |t, _| t.folded.contains(id))
+    }
+    fn opened(&self, cx: &mut VisualTestContext, id: &str) -> bool {
+        let target = dr_shell::v3::entry_target(id).unwrap();
+        self.ws.read_with(cx, |w, _| w.nav.is_selected(&target))
+    }
+    fn show(&self, cx: &mut VisualTestContext, id: &str) {
+        let target = dr_shell::v3::entry_target(id).unwrap();
+        self.ws
+            .update(cx, |w, cx| w.open(target, dr_shell::nav::Open::PREVIEW, cx));
+        settle(cx);
+    }
+}
+
+/// Waits out a frame's fade (0.3s), then where things are drawn.
+fn settle(cx: &mut VisualTestContext) {
+    std::thread::sleep(Duration::from_millis(400));
+    for _ in 0..4 {
+        pump(cx);
+    }
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: String) -> Bounds<Pixels> {
+    cx.debug_bounds(leak(selector.clone()))
+        .unwrap_or_else(|| panic!("{selector} not drawn"))
+}
+
+/// A press with the pointer at `at`, as a hand makes it.
+fn press(cx: &mut VisualTestContext, at: gpui::Point<Pixels>) {
+    cx.simulate_mouse_move(at, None, Modifiers::none());
+    cx.simulate_click(at, Modifiers::none());
+    settle(cx);
+}
+
+/// r1206 (the author, 「都修」; EG's report, 1): a press anywhere from a
+/// level's row's left edge up to its mark folds or unfolds it, folded or
+/// open. A frame's name moves with its frame (r1206 E), so its arrow leaves
+/// the pointer when it folds; three presses where the folded arrow is go
+/// open, folded, open, at either density, and open no page. A level's row
+/// that is not a frame's (书稿) answers the same just before its mark. A
+/// press on the name still opens the level's page. (Until then the second
+/// press found nothing under the pointer, and a press before a row's mark
+/// opened the page.)
+#[gpui::test]
+fn a_press_where_the_fold_was_folds_and_unfolds_it_again(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    for density in ["standard", "dense"] {
+        at.fold_to_framed(cx, density);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        // Another entry's page open: a press that opened one would show.
+        at.show(cx, &ids.ch[0]);
+        let f = at.row_of(cx, &framed);
+        assert!(at.folded(cx, &framed), "{density}: {framed} folded");
+        let spot = bounds(cx, format!("g2-fold-row-{f}-{framed}")).center();
+        for (n, folded) in [(1, false), (2, true), (3, false)] {
+            press(cx, spot);
+            assert_eq!(
+                at.folded(cx, &framed),
+                folded,
+                "{density}: press {n} at {spot:?}: {framed} folded {folded}"
+            );
+        }
+        assert!(
+            !at.opened(cx, &framed) && at.opened(cx, &ids.ch[0]),
+            "{density}: no page opened"
+        );
+
+        // 书稿, a level's row: just before its mark.
+        let m = at.row_of(cx, &ids.manuscript);
+        let arrow = bounds(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let before_mark = point(
+            arrow.right() + px(room.cell_pad + room.cell_gap - 1.0),
+            arrow.center().y,
+        );
+        let was = at.folded(cx, &ids.manuscript);
+        press(cx, before_mark);
+        assert_eq!(
+            at.folded(cx, &ids.manuscript),
+            !was,
+            "{density}: 书稿 folds from before its mark"
+        );
+        press(cx, before_mark);
+        assert_eq!(at.folded(cx, &ids.manuscript), was, "{density}: and back");
+        assert!(
+            !at.opened(cx, &ids.manuscript) && at.opened(cx, &ids.ch[0]),
+            "{density}: no page opened"
+        );
+
+        // The name opens the level's page, its fold as it was.
+        let name = bounds(cx, format!("v3-legend-name-{framed}")).center();
+        press(cx, name);
+        assert!(at.opened(cx, &framed), "{density}: the name opens its page");
+        assert!(!at.folded(cx, &framed), "{density}: still open");
+    }
+}
+
+/// r1206 (EG's report, 2): folded, a frame's name stands among the rows'
+/// names (r1206 E) and is their size; open, set into its frame's top edge,
+/// it is the frame's, a size up, as it was. (Until then it stayed a size
+/// up folded too.)
+#[gpui::test]
+fn a_folded_frames_name_is_the_size_of_the_rows_names(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    let scale = cx.update(|window, cx| dr_ui::Theme::of(window, cx).scale);
+    at.fold_to_framed(cx, "standard");
+    let folded = bounds(cx, format!("v3-legend-name-{framed}")).size.width;
+    at.tree.update(cx, |t, cx| t.toggle(&framed, cx));
+    settle(cx);
+    let open = bounds(cx, format!("v3-legend-name-{framed}")).size.width;
+    let ratio = f32::from(folded) / f32::from(open);
+    let want = scale.secondary / scale.body;
+    assert!(
+        (ratio - want).abs() < 0.02,
+        "folded {folded:?} / open {open:?} = {ratio}, the rows' size over the frame's {want}"
+    );
+}
+
+/// r1206 (EG's report, 3): a selected row keeps its mark and name where
+/// they stand at rest (the brush frame took a place in the row at rest and
+/// none drawn, so they moved a gap left), and the frame round it, which
+/// reaches 7 px out of the cell, begins clear of the fold's arrow (it
+/// crossed the arrow's tip). Both for a frame's name and for a level's row.
+#[gpui::test]
+fn a_selected_row_stays_put_and_its_frame_clears_the_arrow(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    let level = at.level.clone();
+    for density in ["standard", "dense"] {
+        at.fold_to_framed(cx, density);
+        at.show(cx, &ids.ch[0]);
+        let f = at.row_of(cx, &framed);
+        // A frame's name: at rest, then its page open.
+        let rest = bounds(cx, format!("v3-legend-name-{framed}")).origin.x;
+        at.show(cx, &framed);
+        let selected = bounds(cx, format!("v3-legend-name-{framed}")).origin.x;
+        assert!(
+            (f32::from(selected) - f32::from(rest)).abs() < 0.5,
+            "{density}: {framed}'s name stays: {rest:?} → {selected:?}"
+        );
+        let arrow = bounds(cx, format!("g2-fold-row-{f}-{framed}"));
+        let frame = bounds(cx, format!("g2-entry-{level}-row-{f}-{framed}-frame-drawn"));
+        assert!(
+            frame.left() >= arrow.center().x + px(3.5),
+            "{density}: {framed}'s frame from {:?}, the arrow's middle at {:?}",
+            frame.left(),
+            arrow.center().x
+        );
+
+        // 书稿's row: its mark and name where a level's row has them at
+        // rest (a gap after its padding), its frame clear of its arrow.
+        let m = at.row_of(cx, &ids.manuscript);
+        at.show(cx, &ids.manuscript);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        let arrow = bounds(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let name = bounds(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-selected", ids.manuscript),
+        );
+        let mark_side = 14.0;
+        let want =
+            f32::from(arrow.right()) + room.cell_pad + room.cell_gap + mark_side + room.cell_gap;
+        assert!(
+            (f32::from(name.origin.x) - want).abs() < 0.5,
+            "{density}: 书稿's name at {:?}, at rest {want}",
+            name.origin.x
+        );
+        let frame = bounds(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-frame-drawn", ids.manuscript),
+        );
+        assert!(
+            frame.left() >= arrow.center().x + px(3.5),
+            "{density}: 书稿's frame from {:?}, the arrow's middle at {:?}",
+            frame.left(),
+            arrow.center().x
+        );
+    }
+}
+
 /// r1206 (the author: 「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛
 /// 一样」): on the filled board a click on a card opens the shared detail
 /// card at the column's right, as a click on an island card does. The same
