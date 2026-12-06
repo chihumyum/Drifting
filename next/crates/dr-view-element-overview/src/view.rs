@@ -2,6 +2,7 @@
 
 mod compose;
 mod island;
+mod layer;
 mod relations;
 mod strokes;
 
@@ -1518,6 +1519,8 @@ impl ElementOverview {
                 }
             }
 
+            // The island's cards, painted as one layer (`view/layer.rs`).
+            let mut cards: Vec<AnyElement> = Vec::new();
             for (g_idx, g) in model.groups.iter().enumerate() {
                 for (idx, element) in g.items.iter().enumerate() {
                     let col = idx % model.width_cells;
@@ -1688,8 +1691,21 @@ impl ElementOverview {
                         )
                         .child(card_hover)
                         .into_any_element();
-                    children.push(card);
+                    cards.push(card);
                 }
+            }
+            if !cards.is_empty() {
+                // Placed as the cards were: inside the island's border.
+                children.push(
+                    layer::Layer(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .children(cards)
+                            .into_any_element(),
+                    )
+                    .into_any_element(),
+                );
             }
 
             if model.total_elements == 0 {
@@ -1895,42 +1911,29 @@ impl ElementOverview {
                     }
                 }
 
-                // 2. Canonical relation arcs. r1206 P2: arcs drawn alike one
-                //    after another are one stroke (one path, the same
-                //    triangles in the same order): four hundred paths each
-                //    went through the scene's bounds tree on their own.
-                let arcs: Vec<_> = curves
-                    .iter()
-                    .map(|edge| {
-                        let is_selected = active_id
-                            .as_deref()
-                            .is_some_and(|aid| edge.from_id == aid || edge.to_id == aid);
-                        let alpha = if is_selected {
-                            0.96
-                        } else if active_id.is_some() {
-                            0.18
-                        } else {
-                            0.80
-                        };
-                        let stroke_w = if is_selected { 2.2 } else { 1.5 };
-                        let from = to_screen(edge.p0.x_f32(), edge.p0.y_f32());
-                        let ctrl = to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32());
-                        let to = to_screen(edge.p2.x_f32(), edge.p2.y_f32());
-                        (edge.color.alpha(alpha), stroke_w, from, ctrl, to)
-                    })
-                    .collect();
-                for run in arcs.chunk_by(|a, b| a.0 == b.0 && a.1 == b.1) {
-                    let (color, stroke_w, ..) = run[0];
-                    let room = run
-                        .iter()
-                        .map(|(_, _, from, ctrl, to)| strokes::pieces(*from, *ctrl, *to))
-                        .sum();
-                    let mut builder = strokes::Strokes::with_room(px(stroke_w), room);
-                    for (_, _, from, ctrl, to) in run {
-                        builder.curve(*from, *ctrl, *to);
-                    }
+                // 2. Canonical relation arcs, each its own path: drawn as
+                //    one, overlapping arcs came out a few levels different
+                //    where they cross (r1206 P2 tried it).
+                for edge in curves.iter() {
+                    let is_selected = active_id
+                        .as_deref()
+                        .is_some_and(|aid| edge.from_id == aid || edge.to_id == aid);
+                    let alpha = if is_selected {
+                        0.96
+                    } else if active_id.is_some() {
+                        0.18
+                    } else {
+                        0.80
+                    };
+                    let stroke_w = if is_selected { 2.2 } else { 1.5 };
+                    let from = to_screen(edge.p0.x_f32(), edge.p0.y_f32());
+                    let ctrl = to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32());
+                    let to = to_screen(edge.p2.x_f32(), edge.p2.y_f32());
+                    let mut builder =
+                        strokes::Strokes::with_room(px(stroke_w), strokes::pieces(from, ctrl, to));
+                    builder.curve(from, ctrl, to);
                     if let Some(path) = builder.into_path() {
-                        window.paint_path(path, color);
+                        window.paint_path(path, edge.color.alpha(alpha));
                     }
                 }
             },
@@ -2153,7 +2156,72 @@ mod tests {
         Styled as _, TestAppContext, Window, div, px,
     };
 
-    use super::row_face;
+    use super::{layer::Layer, row_face};
+
+    /// Two islands as `render_isles_canvas` builds them, the cards straight
+    /// in the island's box and in their layer.
+    struct Islands;
+
+    impl Render for Islands {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cards = |tag: &'static str| {
+                [(3.0, 30.0), (93.0, 30.0), (3.0, 64.0)]
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(n, (left, top))| {
+                        div()
+                            .debug_selector(move || format!("{tag}-{n}"))
+                            .absolute()
+                            .left(px(left))
+                            .top(px(top))
+                            .w(px(84.0))
+                            .h(px(28.0))
+                            .border_1()
+                            .into_any_element()
+                    })
+            };
+            let island = |left: f32| {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(12.0))
+                    .w(px(190.0))
+                    .h(px(110.0))
+                    .border_1()
+                    .child(div().px(px(6.0)).py(px(2.0)).child("岛"))
+            };
+            div()
+                .size_full()
+                .relative()
+                .child(island(0.0).children(cards("before")))
+                .child(
+                    island(300.0).child(Layer(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .children(cards("after"))
+                            .into_any_element(),
+                    )),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn cards_in_their_layer_sit_where_they_did(cx: &mut TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, _| Islands);
+        vcx.run_until_parked();
+        for (was, is) in [
+            ("before-0", "after-0"),
+            ("before-1", "after-1"),
+            ("before-2", "after-2"),
+        ] {
+            let before = vcx.debug_bounds(was).expect("drawn");
+            let after = vcx.debug_bounds(is).expect("drawn");
+            assert_eq!(before.size, after.size, "{is}");
+            assert_eq!(before.origin.y, after.origin.y, "{is}");
+            assert_eq!(before.origin.x + px(300.0), after.origin.x, "{is}");
+        }
+    }
 
     /// A card's face with no summary as it was before r1206 P2: a column
     /// centring a row that holds the mark and (but at Far) the name.
