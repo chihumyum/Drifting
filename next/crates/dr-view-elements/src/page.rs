@@ -35,14 +35,35 @@ pub fn look(cx: &App) -> Look {
 }
 
 /// `content` over the text: the paper's gutter on both sides, at most the
-/// text's width, centred.
-pub fn column(look: Look, content: impl IntoElement) -> Div {
+/// text's width, centred. Where the column is narrower than `least` and the
+/// two gutters (a slip in the detail sheet beside a filled canvas, a narrow
+/// page), the gutters give way first, down to nothing, and only then the
+/// content (r1206 FH: on the sheet's slip they left the 「字段」 rows 276
+/// of its 356 px).
+pub fn column(look: Look, least: f32, content: impl IntoElement) -> Div {
+    let gutter = || {
+        div()
+            .flex_basis(px(PAGE_GUTTER))
+            .flex_grow(0.0)
+            .flex_shrink(crate::fields::GIVES_WAY_FIRST)
+            .min_w_0()
+    };
     div()
         .w_full()
-        .px(px(PAGE_GUTTER))
         .flex()
+        .flex_row()
         .justify_center()
-        .child(div().w_full().max_w(px(look.width)).child(content))
+        .child(gutter())
+        .child(
+            div()
+                .flex_basis(px(least))
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .min_w_0()
+                .max_w(px(look.width))
+                .child(content),
+        )
+        .child(gutter())
 }
 
 /// A small word for a dangerous action in a row's title line (a patch's
