@@ -8,9 +8,19 @@
 //!
 //! | Role | Family | Built from | Faces |
 //! | --- | --- | --- | --- |
-//! | Interface, entities | Drifting Sans | Source Sans 3 + Noto Sans SC | 400 500 600 |
+//! | Interface, entities | Drifting Sans | Inter 14pt + Noto Sans SC | 400 500 600 |
 //! | Structure, prose | Drifting Serif | Newsreader 16pt + Noto Serif SC | 400 700 |
 //! | Index | Sarasa Mono SC | unchanged | 400 |
+//!
+//! Drifting Sans' Latin was Source Sans 3 until 2026-12-06, when the author
+//! chose a face like the system's own interface font (SF Pro, which no app
+//! may ship) that draws the same on macOS and Windows: Inter. Its line box
+//! is still the one Source Sans 3 gave, so no line moved
+//! ([`tests::the_sans_line_box_stayed_put`]).
+//!
+//! Text that names no role is drawn in Drifting Sans because every root GPUI
+//! draws under names it ([`crate::style::DrStyled::ui_root`]); GPUI's own
+//! default is the system's interface font.
 //!
 //! The fonts are a build product and never in git: `script/build-fonts.py`
 //! downloads the pinned sources in `assets/fonts/provenance.json`, checks
@@ -406,6 +416,47 @@ mod tests {
                     "{name}: {c:?} is {advance} em in a Chinese run"
                 );
             }
+        }
+    }
+
+    /// Drifting Sans draws its Latin in Inter (2026-12-06) on the line box
+    /// Source Sans 3 and Noto Sans SC made: `hhea` 1160 / −400 / 0, which
+    /// Core Text lays a line out on, and the typo metrics 1024 / −400 / 0,
+    /// which DirectWrite does (USE_TYPO_METRICS). Merged as they came, Inter
+    /// and Noto give 1160 / −288 and 969 / −241, and GPUI, which centres
+    /// that box on the line height, would set every line of the interface
+    /// about 0.056 em lower (`build-fonts.py`, `keep_line_box`).
+    #[test]
+    fn the_sans_line_box_stayed_put() {
+        let dir = match locate() {
+            Ok(dir) => dir,
+            Err(missing) if std::env::var_os("DR_UI_REQUIRE_FONTS").is_some() => {
+                panic!("{missing}")
+            }
+            Err(_) => return eprintln!("fonts not built here; skipped (run {BUILD_COMMAND})"),
+        };
+        let i16_at = |t: &[u8], at: usize| i16::from_be_bytes([t[at], t[at + 1]]);
+        for face in FACES.iter().filter(|f| f.starts_with("DriftingSans")) {
+            let bytes = std::fs::read(dir.join(face)).expect("readable");
+            let name = table(&bytes, b"name").expect("a name table");
+            assert!(
+                name.windows(25).any(|w| w == b"The Inter Project Authors"),
+                "{face}: its Latin is not Inter's"
+            );
+            let hhea = table(&bytes, b"hhea").expect("an hhea table");
+            assert_eq!(
+                [i16_at(hhea, 4), i16_at(hhea, 6), i16_at(hhea, 8)],
+                [1160, -400, 0],
+                "{face}: hhea ascender, descender, line gap"
+            );
+            let os2 = table(&bytes, b"OS/2").expect("an OS/2 table");
+            assert_eq!(
+                [i16_at(os2, 68), i16_at(os2, 70), i16_at(os2, 72)],
+                [1024, -400, 0],
+                "{face}: typo ascender, descender, line gap"
+            );
+            let fs_selection = u16::from_be_bytes([os2[62], os2[63]]);
+            assert_ne!(fs_selection & 0x0080, 0, "{face}: USE_TYPO_METRICS");
         }
     }
 

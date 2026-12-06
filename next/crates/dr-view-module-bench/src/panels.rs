@@ -50,6 +50,7 @@ impl Render for Ghost {
             .bg(p.page.solid())
             .border(px(0.5))
             .border_color(p.hairline())
+            .ui_root()
             .child(self.0.clone())
     }
 }

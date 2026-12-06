@@ -1851,6 +1851,7 @@ impl Render for Ghost {
         .px_2()
         .rounded(px(5.))
         .bg(p.paper.solid())
+        .ui_root()
         .text_color(p.ink(2).solid())
         .child(self.title.clone())
         .into_any_element()

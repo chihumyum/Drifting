@@ -13,9 +13,14 @@ list only sees registered fonts), and it picks weights among static faces
 only: a variable font always draws its default instance. So every face
 carries both its Latin and its Chinese glyphs and nothing relies on fallback.
 
-    Drifting Sans   Source Sans 3 (Latin) + Noto Sans SC     400 500 600
+    Drifting Sans   Inter 14pt (Latin) + Noto Sans SC         400 500 600
     Drifting Serif  Newsreader 16pt (Latin) + Noto Serif SC   400 700
     Sarasa Mono SC  unchanged                                400
+
+Drifting Sans' Latin was Source Sans 3 until 2026-12-06; the author chose a
+face close to the system's own interface font that ships on every platform.
+Its line box (`line_box` in provenance.json) stays the one Source Sans 3 and
+Noto Sans SC made, so no text in the interface moves up or down.
 
 The merged families are Modified Versions under the SIL OFL 1.1: a new name
 (no Reserved Font Name), every upstream copyright notice kept, still OFL.
@@ -128,7 +133,8 @@ def static(path, location, scratch):
     for tag in ("STAT", "BASE", "vhea", "vmtx", "VORG"):
         if tag in font:
             del font[tag]
-    # Newsreader is drawn on 2000 units per em, the Noto faces on 1000.
+    # Newsreader is drawn on 2000 units per em and Inter on 2048, the Noto
+    # faces on 1000.
     if font["head"].unitsPerEm != 1000:
         scale_upem(font, 1000)
     name = "-".join(f"{k}{int(v)}" for k, v in sorted(full.items()))
@@ -184,7 +190,7 @@ def latin_stays_latin(font, latin_glyphs):
     face's one and adds a `locl` lookup swapping the first for the second
     under every script the Chinese face declares. Noto declares `latn`,
     `cyrl` and `grek` too, so every Latin run was drawn in Noto's Latin, not
-    Newsreader's or Source Sans 3's, and its full-width ’ showed as
+    Newsreader's or Source Sans 3's (Inter's now), and its full-width ’ showed as
     「Darcy’ s」 (2026-12-06). The swap stays for Chinese and Japanese runs,
     where the quotes are full-width; elsewhere it is taken out of `locl`.
     """
@@ -246,6 +252,23 @@ def latin_stays_latin(font, latin_glyphs):
                 system.ReqFeatureIndex = moved[system.ReqFeatureIndex]
 
 
+def keep_line_box(font, box):
+    """Sets the ascent, descent and line gap a line of the face is laid out on.
+
+    fontTools.merge takes the larger ascent and the deeper descent of the two
+    faces. GPUI centres that box on the line height (CoreText reads `hhea`,
+    DirectWrite `OS/2`'s typo metrics: USE_TYPO_METRICS is set), so a new
+    Latin face with another descent would move every line of the interface
+    up or down. `box` holds the values the face keeps: `hhea` and `typo`,
+    each [ascender, descender, line gap]. The Windows clipping box (usWin*)
+    stays the merged one, which covers both faces' glyphs.
+    """
+    hhea = font["hhea"]
+    hhea.ascent, hhea.descent, hhea.lineGap = box["hhea"]
+    os2 = font["OS/2"]
+    os2.sTypoAscender, os2.sTypoDescender, os2.sTypoLineGap = box["typo"]
+
+
 def notice(path):
     return TTFont(path, lazy=True)["name"].getDebugName(0)
 
@@ -258,6 +281,8 @@ def merged(spec, sources, out_dir, scratch):
     parts = [static(latin, location, scratch), static(cjk, {"wght": weight}, scratch)]
     font = Merger().merge([str(p) for p in parts])
     latin_stays_latin(font, set(TTFont(parts[0]).getGlyphOrder()))
+    if "line_box" in spec:
+        keep_line_box(font, spec["line_box"])
     # The Chinese face's baselines (BASE) align its ideographs with the
     # Latin; same units per em, so they carry over as they are.
     cjk_face = TTFont(cjk)

@@ -81,7 +81,8 @@ impl Render for ElementCarryDrag {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::of(window, cx).palette;
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
-        div()
+        // A drag's preview is a root of its own (`DrStyled::ui_root`).
+        dr_ui::style::DrStyled::ui_root(div())
             .px(px(10.0))
             .py(px(5.0))
             .rounded(px(radius::SM))
@@ -119,7 +120,7 @@ impl Render for IslandCarryDrag {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::of(window, cx).palette;
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
-        div()
+        dr_ui::style::DrStyled::ui_root(div())
             .px(px(10.0))
             .py(px(5.0))
             .rounded(px(radius::SM))
