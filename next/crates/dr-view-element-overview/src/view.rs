@@ -3,6 +3,7 @@
 mod compose;
 mod island;
 mod layer;
+mod legend;
 mod relations;
 mod strokes;
 
@@ -1375,6 +1376,19 @@ impl ElementOverview {
             })
         };
 
+        // r1206 FH: what a legend holds, measured, so that it keeps to its
+        // island's column (`view/legend.rs`).
+        let normal = gpui::FontWeight::NORMAL;
+        let plus_w = legend::PLUS_MARGIN
+            + 2.0 * legend::CONTROL_PAD_X
+            + legend::text_width(window, &SharedString::from("+"), legend::PLUS_SIZE, normal);
+        let unpin_w = 2.0 * legend::CONTROL_PAD_X
+            + legend::text_width(window, &SharedString::from("×"), legend::UNPIN_SIZE, normal);
+        let name_line = legend::line_height(window, legend::NAME_SIZE);
+        let empty_text = t(cx, k_empty::CATEGORY_NO_ELEMENTS);
+        let empty_w = legend::text_width(window, &empty_text, legend::EMPTY_SIZE, normal);
+        let empty_line = legend::line_height(window, legend::EMPTY_SIZE);
+
         for model in &self.island_models {
             let Some(placement) = by_id.get(model.island_id.as_str()) else {
                 continue;
@@ -1423,14 +1437,44 @@ impl ElementOverview {
                     f64::from(placement.grid_y as f32 * CELL_H),
                 ),
             };
+            let count_text = SharedString::from(model.total_elements.to_string());
+            let fit = {
+                let controls = if is_island_pinned {
+                    legend::GAP + unpin_w
+                } else {
+                    0.0
+                } + if create_level_opt.is_some() {
+                    legend::GAP + plus_w
+                } else {
+                    0.0
+                };
+                legend::fit(
+                    legend::room(model.width_cells as f32 * CELL_W * self.zoom),
+                    legend::Parts {
+                        name: legend::text_width(
+                            window,
+                            &isl_name,
+                            legend::NAME_SIZE,
+                            gpui::FontWeight::MEDIUM,
+                        ),
+                        count: legend::text_width(window, &count_text, legend::COUNT_SIZE, normal),
+                        controls,
+                    },
+                )
+            };
+            let create_level_opt = create_level_opt.filter(|_| fit.controls);
             let legend = div()
                 .id(ElementId::Name(format!("se-cat-legend-{isl_id}").into()))
-                .px(px(6.0))
-                .py(px(2.0))
+                .debug_selector({
+                    let isl_id = isl_id.clone();
+                    move || format!("se-cat-legend-{isl_id}")
+                })
+                .px(px(legend::PAD_X))
+                .py(px(legend::PAD_Y))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(5.0))
+                .gap(px(legend::GAP))
                 .cursor_grab()
                 .on_drag(island_drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
                 .on_click(cx.listener(move |this, _, window, cx| {
@@ -1450,29 +1494,52 @@ impl ElementOverview {
                         model.sand_kind,
                     )
                     .color(isl_color)
-                    .scale(11.0 / 14.0),
+                    .scale(legend::MARK / 14.0),
                 )
-                .child(
-                    div()
-                        .text_size(px(11.5))
-                        .font_weight(gpui::FontWeight::MEDIUM)
-                        .text_color(p.ink(1).solid())
-                        .child(isl_name.clone()),
-                )
-                .child(
-                    div()
-                        .text_size(px(10.5))
-                        .text_color(p.ink(3).solid())
-                        .child(SharedString::from(model.total_elements.to_string())),
-                )
-                .when(is_island_pinned, |el| {
+                .when(fit.name != legend::Name::Hidden, |el| {
+                    el.child(
+                        div()
+                            .debug_selector({
+                                let isl_id = isl_id.clone();
+                                move || format!("se-cat-name-{isl_id}")
+                            })
+                            .flex_none()
+                            .text_size(px(legend::NAME_SIZE))
+                            .font_weight(gpui::FontWeight::MEDIUM)
+                            .text_color(p.ink(1).solid())
+                            .map(|el| match fit.name {
+                                legend::Name::Cut(w) => el.w(px(w)).truncate(),
+                                _ => el,
+                            })
+                            .child(isl_name.clone()),
+                    )
+                })
+                .when(fit.count, |el| {
+                    el.child(
+                        div()
+                            .debug_selector({
+                                let isl_id = isl_id.clone();
+                                move || format!("se-cat-count-{isl_id}")
+                            })
+                            .flex_none()
+                            .text_size(px(legend::COUNT_SIZE))
+                            .text_color(p.ink(3).solid())
+                            .child(count_text),
+                    )
+                })
+                .when(is_island_pinned && fit.controls, |el| {
                     let unpin_tip = t(cx, keys::shell_ui::UNPIN_ISLAND);
                     el.child(
                         div()
                             .id(ElementId::Name(format!("se-cat-unpin-{isl_id}").into()))
-                            .px(px(4.0))
+                            .debug_selector({
+                                let isl_id = isl_id.clone();
+                                move || format!("se-cat-unpin-{isl_id}")
+                            })
+                            .flex_none()
+                            .px(px(legend::CONTROL_PAD_X))
                             .rounded(px(radius::SM))
-                            .text_size(px(10.0))
+                            .text_size(px(legend::UNPIN_SIZE))
                             .text_color(p.accent.solid())
                             .cursor_pointer()
                             .aria_label(unpin_tip.clone())
@@ -1488,10 +1555,15 @@ impl ElementOverview {
                     el.child(
                         div()
                             .id(ElementId::Name(format!("se-cat-new-el-{isl_id}").into()))
-                            .ml(px(4.0))
-                            .px(px(4.0))
+                            .debug_selector({
+                                let isl_id = isl_id.clone();
+                                move || format!("se-cat-new-el-{isl_id}")
+                            })
+                            .flex_none()
+                            .ml(px(legend::PLUS_MARGIN))
+                            .px(px(legend::CONTROL_PAD_X))
                             .rounded(px(radius::SM))
-                            .text_size(px(10.5))
+                            .text_size(px(legend::PLUS_SIZE))
                             .text_color(p.ink(3).solid())
                             .hover(|s| s.text_color(p.ink(1).solid()))
                             .on_click(cx.listener(move |this, _, window, cx| {
@@ -1708,14 +1780,28 @@ impl ElementOverview {
                 );
             }
 
-            if model.total_elements == 0 {
+            // r1206 FH: one line, and only where the box holds it.
+            if model.total_elements == 0
+                && legend::empty_fits(
+                    box_w.max(64.0),
+                    box_h.max(36.0),
+                    empty_w,
+                    legend::legend_height(fit, name_line),
+                    empty_line,
+                )
+            {
                 children.push(
                     div()
-                        .mt(px(6.0))
-                        .px(px(6.0))
-                        .text_size(px(11.0))
+                        .debug_selector({
+                            let isl_id = isl_id.clone();
+                            move || format!("se-cat-empty-{isl_id}")
+                        })
+                        .mt(px(legend::EMPTY_TOP))
+                        .px(px(legend::PAD_X))
+                        .text_size(px(legend::EMPTY_SIZE))
                         .text_color(p.ink(3).solid())
-                        .child(t(cx, k_empty::CATEGORY_NO_ELEMENTS))
+                        .whitespace_nowrap()
+                        .child(empty_text.clone())
                         .into_any_element(),
                 );
             }
@@ -1723,6 +1809,10 @@ impl ElementOverview {
             let target_level_drop = model.creation_level_id.clone();
             let island_box = div()
                 .id(ElementId::Name(format!("se-category-box-{isl_id}").into()))
+                .debug_selector({
+                    let isl_id = isl_id.clone();
+                    move || format!("se-category-box-{isl_id}")
+                })
                 .absolute()
                 .left(px(box_x))
                 .top(px(box_y))

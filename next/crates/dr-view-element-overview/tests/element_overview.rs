@@ -1101,3 +1101,310 @@ fn the_find_field_sits_level_with_the_buttons_beside_it(cx: &mut TestAppContext)
         "no taller than the buttons: {find:?} {reset:?}"
     );
 }
+
+/// The islands of the tiny seed and empty ones of ours, named `titles`,
+/// drawn on the filled left column.
+fn islands_with<'a>(
+    titles: &[&str],
+    cx: &'a mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<ElementOverview>,
+    &'a mut VisualTestContext,
+) {
+    cx.executor().allow_parking();
+    let (dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    let book_id = books[0].clone();
+    init_test_shell(lib.clone(), book_id.clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let (root, template) = vcx.update(|_, cx| {
+        let v3 = shell.read(cx).book.v3().expect("v3 book");
+        let root = v3
+            .entries
+            .iter()
+            .find(|e| {
+                e.deleted_at.is_none()
+                    && v3
+                        .levels
+                        .get(&e.id)
+                        .is_some_and(|l| l.settings.display == "island")
+            })
+            .map(|e| e.id.clone())
+            .expect("island display root");
+        let template = v3
+            .entries
+            .iter()
+            .find(|e| {
+                e.deleted_at.is_none()
+                    && e.parent.as_deref() == Some(root.as_str())
+                    && v3.levels.contains_key(&e.id)
+            })
+            .expect("a category level under the root")
+            .template
+            .clone();
+        (root, template)
+    });
+    for title in titles {
+        lib.run::<EntryCreate>(
+            &Actor::User,
+            EntryCreateIn {
+                book: book_id.clone(),
+                title: (*title).into(),
+                mark: None,
+                parent: Some(root.clone()),
+                host: None,
+                template: template.clone(),
+                level: None,
+                bodies: BTreeMap::new(),
+                auto_link: None,
+            },
+        )
+        .expect("an empty island");
+    }
+    let ov = mount_overview(&shell, vcx);
+    let wanted: Vec<String> = titles.iter().map(|t| (*t).to_owned()).collect();
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+            && cx.update(|_, cx| {
+                let v = ov.read(cx);
+                wanted
+                    .iter()
+                    .all(|t| v.island_models().iter().any(|m| &m.title == t))
+            })
+    });
+    (dir, ov, vcx)
+}
+
+/// An island's box and its legend's parts as drawn at the overview's zoom.
+struct Drawn {
+    id: String,
+    name: String,
+    width_cells: usize,
+    total: usize,
+    boxed: gpui::Bounds<gpui::Pixels>,
+    legend: gpui::Bounds<gpui::Pixels>,
+    parts: Vec<(&'static str, gpui::Bounds<gpui::Pixels>)>,
+    empty: Option<gpui::Bounds<gpui::Pixels>>,
+}
+
+/// The bounds drawn under a debug selector made at run time (the test
+/// context takes only `'static` ones).
+fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<gpui::Bounds<gpui::Pixels>> {
+    cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+}
+
+fn drawn_at(ov: &Entity<ElementOverview>, zoom: f32, cx: &mut VisualTestContext) -> Vec<Drawn> {
+    cx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(zoom, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let models: Vec<(String, String, usize, usize)> = cx.update(|_, cx| {
+        ov.read(cx)
+            .island_models()
+            .iter()
+            .map(|m| {
+                (
+                    m.island_id.clone(),
+                    m.title.clone(),
+                    m.width_cells,
+                    m.total_elements,
+                )
+            })
+            .collect()
+    });
+    models
+        .into_iter()
+        .filter_map(|(id, name, width_cells, total)| {
+            let boxed = bounds(cx, format!("se-category-box-{id}"))?;
+            let legend = bounds(cx, format!("se-cat-legend-{id}"))?;
+            let parts = [
+                ("name", "se-cat-name"),
+                ("count", "se-cat-count"),
+                ("unpin", "se-cat-unpin"),
+                ("new", "se-cat-new-el"),
+            ]
+            .into_iter()
+            .filter_map(|(what, tag)| Some((what, bounds(cx, format!("{tag}-{id}"))?)))
+            .collect();
+            let empty = bounds(cx, format!("se-cat-empty-{id}"));
+            Some(Drawn {
+                id,
+                name,
+                width_cells,
+                total,
+                boxed,
+                legend,
+                parts,
+                empty,
+            })
+        })
+        .collect()
+}
+
+/// The name, the count, the × and the + of a legend: where the last ends.
+fn legend_end(d: &Drawn) -> Option<f32> {
+    d.parts
+        .iter()
+        .map(|(_, b)| f32::from(b.right()))
+        .reduce(f32::max)
+}
+
+const FAR_NAMES: [&str; 3] = ["文本素材与旁注", "Supporting characters", "故事线"];
+
+/// r1206 FH (the author, 2026-12-06, 「都修」): zoomed far out, an island's
+/// legend (its name, count, × and +, drawn at one size at any zoom) ran
+/// into the next island, so two names lay one on the other. It keeps to its
+/// own island's column now: what does not fit gives way, the + and × first,
+/// then the count, then the name is cut, and never past the next island.
+#[gpui::test]
+fn zoomed_far_out_an_islands_legend_keeps_off_its_neighbours(cx: &mut TestAppContext) {
+    let (_dir, ov, vcx) = islands_with(&FAR_NAMES, cx);
+    let mut beside = 0;
+    for zoom in [0.4, 0.45, 0.5, 0.6] {
+        let drawn = drawn_at(&ov, zoom, vcx);
+        assert!(
+            FAR_NAMES.iter().all(|t| drawn.iter().any(|d| d.name == *t)),
+            "{zoom}: our islands are drawn"
+        );
+        for a in &drawn {
+            let Some(end) = legend_end(a) else {
+                continue;
+            };
+            let column = f32::from(a.boxed.left())
+                + a.width_cells as f32 * dr_view_element_overview::CELL_W * zoom;
+            assert!(
+                end <= column - 2.5,
+                "{zoom}: 「{}」's legend ends inside its column: {end} past {column} ({:?})",
+                a.name,
+                a.parts
+            );
+            for b in &drawn {
+                if a.id == b.id {
+                    continue;
+                }
+                let level = b.boxed.top() < a.legend.bottom() && b.boxed.bottom() > a.legend.top();
+                if level && b.boxed.left() > a.boxed.left() {
+                    beside += 1;
+                    assert!(
+                        end <= f32::from(b.boxed.left()),
+                        "{zoom}: 「{}」's legend runs into 「{}」: {end} past {:?}",
+                        a.name,
+                        b.name,
+                        b.boxed
+                    );
+                }
+                for (_, pa) in &a.parts {
+                    for (_, pb) in &b.parts {
+                        assert!(
+                            !pa.intersects(pb),
+                            "{zoom}: 「{}」 and 「{}」 lie one on the other: {pa:?} {pb:?}",
+                            a.name,
+                            b.name
+                        );
+                    }
+                }
+            }
+        }
+    }
+    assert!(beside > 0, "some islands stand side by side");
+}
+
+/// r1206 FH: at the islands' usual zoom (`reset` caps it at 0.9) every
+/// name is whole, and a legend with a name of a usual length is as it was:
+/// its count and its + (as at the largest zoom) beside it. Only a name as
+/// long as 「Supporting characters」 on a two-cell island lets them go.
+#[gpui::test]
+fn at_the_usual_zoom_an_islands_name_is_whole(cx: &mut TestAppContext) {
+    let (_dir, ov, vcx) = islands_with(&FAR_NAMES, cx);
+    let long = "Supporting characters";
+    let with_plus: Vec<String> = drawn_at(&ov, 2.0, vcx)
+        .into_iter()
+        .filter(|d| d.parts.iter().any(|(what, _)| *what == "new"))
+        .map(|d| d.id)
+        .collect();
+    assert!(!with_plus.is_empty(), "some islands take a new element");
+    let drawn = drawn_at(&ov, 0.9, vcx);
+    assert!(!drawn.is_empty());
+    for d in &drawn {
+        let name = d
+            .parts
+            .iter()
+            .find(|(what, _)| *what == "name")
+            .unwrap_or_else(|| panic!("「{}」 shows its name", d.name))
+            .1;
+        let whole = vcx.update(|window, _| {
+            let text = gpui::SharedString::from(d.name.clone());
+            let run = gpui::TextRun {
+                len: text.len(),
+                font: dr_ui::fonts::Role::Ui.font(gpui::FontWeight::MEDIUM),
+                color: gpui::black(),
+                background_color: None,
+                underline: None,
+                strikethrough: None,
+            };
+            f32::from(
+                window
+                    .text_system()
+                    .shape_line(text, gpui::px(11.5), &[run], None)
+                    .width,
+            )
+        });
+        assert!(
+            f32::from(name.size.width) >= whole - 0.5,
+            "「{}」 whole: {name:?}, {whole}",
+            d.name
+        );
+        if d.name == long {
+            continue;
+        }
+        assert!(
+            d.parts.iter().any(|(what, _)| *what == "count"),
+            "「{}」 shows its count",
+            d.name
+        );
+        assert!(
+            !with_plus.contains(&d.id) || d.parts.iter().any(|(what, _)| *what == "new"),
+            "「{}」 shows its +: {:?}",
+            d.name,
+            d.parts
+        );
+    }
+}
+
+/// r1206 FH (the author, 2026-12-06, 「都修」): an empty island's
+/// 「还没有要素」 ran out of its box. It is one line inside the box, and
+/// where the box cannot hold it, it is not drawn.
+#[gpui::test]
+fn an_empty_islands_line_stays_inside_its_box(cx: &mut TestAppContext) {
+    let (_dir, ov, vcx) = islands_with(&FAR_NAMES, cx);
+    let mut shown = 0;
+    for zoom in [0.4, 0.5, 0.65, 0.8, 0.9, 1.25, 2.0] {
+        for d in drawn_at(&ov, zoom, vcx).iter().filter(|d| d.total == 0) {
+            let Some(line) = d.empty else {
+                continue;
+            };
+            shown += 1;
+            assert!(
+                line.left() >= d.boxed.left()
+                    && line.right() <= d.boxed.right()
+                    && line.top() >= d.legend.bottom()
+                    && line.bottom() <= d.boxed.bottom(),
+                "{zoom}: 「{}」's empty line inside its box: {line:?} in {:?}",
+                d.name,
+                d.boxed
+            );
+            assert!(
+                line.size.height < gpui::px(11.0 * 2.5),
+                "{zoom}: one line: {line:?}"
+            );
+        }
+    }
+    let at_usual = drawn_at(&ov, 0.9, vcx);
+    assert!(
+        at_usual.iter().any(|d| d.total == 0 && d.empty.is_some()),
+        "at the usual zoom the empty line is there"
+    );
+    assert!(shown > 0);
+}
