@@ -292,7 +292,7 @@ impl ElementOverview {
             .absolute()
             .top(px(16.0))
             .right(px(16.0))
-            .w(px(268.0))
+            .w(px(dr_view_peek::CARD_WIDTH))
             .p(px(12.0))
             .rounded(px(radius::MD))
             .bg(p.paper.solid())
