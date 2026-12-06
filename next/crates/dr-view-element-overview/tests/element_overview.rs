@@ -973,6 +973,51 @@ fn the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas(cx: &mut TestAp
     );
 }
 
+/// r1206 (the supervisor's look at the merged main): with Inter the card's
+/// head crushed 「Charles Bingley」 to 「Charles…」 beside its count and
+/// 「Close」, and 「Create relation from this element」 ran past the card's
+/// right edge. The name now has its row to itself, the count sits on the
+/// line below, the action reads 「New relation」 and every action stays
+/// inside the card.
+#[gpui::test]
+fn the_card_gives_the_name_its_row_and_keeps_its_actions_inside(cx: &mut TestAppContext) {
+    use gpui::px;
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+    });
+    let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
+    let card = vcx.debug_bounds("peek-card").unwrap();
+    let name = vcx.debug_bounds("peek-name").expect("the name");
+    let count = vcx.debug_bounds("peek-mentions").expect("the count");
+    assert!(
+        count.origin.y >= name.origin.y + name.size.height,
+        "the count is on the line below the name: {name:?} {count:?}"
+    );
+    for id in [
+        "se-detail-start-edge",
+        "se-detail-open-tab",
+        "se-detail-edit",
+    ] {
+        let at = vcx
+            .debug_bounds(id)
+            .unwrap_or_else(|| panic!("the action {id}"));
+        assert!(
+            at.origin.x + at.size.width <= card.origin.x + card.size.width - px(11.0),
+            "{id} stays inside the card: {at:?} in {card:?}"
+        );
+    }
+}
+
 /// r1206 (the author: the islands' 「Find element」 field sat askew): the
 /// field is one frame of its own, level with the buttons beside it and no
 /// taller than they are — before, a 26px bordered wrapper held a 30px

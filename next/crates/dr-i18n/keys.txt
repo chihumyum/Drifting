@@ -977,7 +977,6 @@ superElement.isles.newElement
 superElement.isles.thresholdLabel
 superElement.relate.relayout
 superElement.reset
-superElement.startEdgeFromElement
 superElement.uncategorized
 superElement.unnamedCategory
 topTimeline.closeTab

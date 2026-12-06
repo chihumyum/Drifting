@@ -85,6 +85,11 @@ pub struct EntryPeek {
 
 impl EventEmitter<PeekEvent> for EntryPeek {}
 
+/// The small card's width. Inter, the interface's Latin face since r1206,
+/// runs wider than the face before it, so 268 cut names and pushed the
+/// longest action past the card's edge.
+pub const CARD_WIDTH: f32 = 300.0;
+
 pub const WIDTH_MIN: f32 = 0.26;
 pub const WIDTH_MAX: f32 = 0.62;
 
