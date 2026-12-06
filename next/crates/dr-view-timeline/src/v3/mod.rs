@@ -31,10 +31,6 @@ enum MenuOf {
     /// there (2026-12-04 作者定：视图绑一个层级).
     LaneLevel,
     Entries(String),
-    Clip {
-        entry: String,
-        lane: String,
-    },
     Pin(String),
     Bind(String),
 }
@@ -101,6 +97,12 @@ pub struct Timeline {
     pin_resize: Option<interaction::PinResizing>,
     /// Which way the wheel gesture going on scrolls (2026-12-04).
     wheel_lock: interaction::WheelLock,
+    /// The lane-name column's width in the bar and in the filled panel,
+    /// dragged by its right edge (2026-12-06), kept with the zoom.
+    bar_rail: f32,
+    fill_rail: f32,
+    /// The lane-name column's edge in the hand.
+    rail_resize: Option<interaction::RailResizing>,
 }
 
 pub fn init(cx: &mut App) {
@@ -148,6 +150,9 @@ impl Timeline {
             pin_draw: None,
             pin_resize: None,
             wheel_lock: Default::default(),
+            bar_rail: model::RAIL,
+            fill_rail: model::FILLED_RAIL,
+            rail_resize: None,
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {
@@ -162,6 +167,7 @@ impl Timeline {
             self.pin_drag_x = None;
             self.pin_draw = None;
             self.pin_resize = None;
+            self.rail_resize = None;
         }
         self.book = host.book.clone();
         self.reconcile_pending();
@@ -228,6 +234,13 @@ impl Timeline {
                         band: kept("fillZoomY", model::FILLED.band),
                     }
                     .clamped();
+                    let rail = |key: &str, of: f32| {
+                        v[key]
+                            .as_f64()
+                            .map_or(of, |w| (w as f32).clamp(model::RAIL_MIN, model::RAIL_MAX))
+                    };
+                    self.bar_rail = rail("rail", model::RAIL);
+                    self.fill_rail = rail("fillRail", model::FILLED_RAIL);
                     self.scroll.set_offset(point(
                         px(-v["scroll"].as_f64().unwrap_or(0.0).max(0.0) as f32),
                         px(0.0),
@@ -340,9 +353,10 @@ impl Timeline {
         self.bar.toward(self.filled_scale, self.fill_t)
     }
     /// The lane-name column's width now (`W9Bottom`: 96 in the bar, 140
-    /// filled).
+    /// filled, at first; the author drags it, 2026-12-06), between the two
+    /// while the panel grows or shrinks.
     pub fn rail_width(&self) -> f32 {
-        model::RAIL + (model::FILLED_RAIL - model::RAIL) * self.fill_t
+        self.bar_rail + (self.fill_rail - self.bar_rail) * self.fill_t
     }
     pub fn min_height(&self) -> f32 {
         (model::HEAD + model::RULER + model::ROW * self.lanes().len().min(4) as f32).max(180.0)
@@ -360,6 +374,8 @@ impl Timeline {
             "zoomY": self.bar.band / model::BAR.band,
             "fillZoom": self.filled_scale.step / model::FILLED.step,
             "fillZoomY": self.filled_scale.band / model::FILLED.band,
+            "rail": self.bar_rail,
+            "fillRail": self.fill_rail,
             "scroll": -f32::from(self.scroll.offset().x),
         });
         let filled = self.filled;

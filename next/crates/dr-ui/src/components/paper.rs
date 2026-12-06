@@ -30,11 +30,14 @@ use crate::{
 /// share of the column, centred; the sheet is all of it.
 pub const SLIP_SHARE: f32 = 0.8;
 
-/// The sheet's padding round what is written on it: 40 px at the sides and
-/// the top, 44 px under it.
-pub const SHEET_PAD_X: f32 = 40.0;
-pub const SHEET_PAD_TOP: f32 = 40.0;
-pub const SHEET_PAD_BOTTOM: f32 = 44.0;
+/// The sheet's padding round what is written on it: none at the sides (the
+/// editor's own gutter, 40 px, is the text's margin there), 32 px above and
+/// under it. 2026-12-06, the author: 「内部和文字的Padding也很大。减少内部的
+/// Padding」; it was 40 at the sides and the top and 44 under, the text
+/// 104 px in from the sheet's edges.
+pub const SHEET_PAD_X: f32 = 0.0;
+pub const SHEET_PAD_TOP: f32 = 32.0;
+pub const SHEET_PAD_BOTTOM: f32 = 32.0;
 
 /// A slip's padding (16 px above and under, 18 px at the sides) and the gap
 /// between what it holds.

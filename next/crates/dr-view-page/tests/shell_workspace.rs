@@ -3115,3 +3115,82 @@ fn the_books_structure_undoes_from_the_notice_and_outside_the_prose(cx: &mut Tes
     view.update(cx, |ws, cx| ws.press_toast_offer(cx));
     wait_for(&view, cx, |ws| children(ws) == Some(vec![below[0].clone()]));
 }
+
+/// 2026-12-06, the author: 「现在entry 编辑器里面的右下三点按钮怎么只有一个操
+/// 作？删除都不行了？」 An entry page's ⋯ (the paper's corner) lists what the
+/// entry's hover card does, each once, 「打开」 aside (this is its page),
+/// with 「写批注」 first and 「放进最近删除」 last, as the 0.1 client's ⋯ and
+/// hover cards read one list. Its 「放进最近删除」 puts the entry there.
+/// Before, it held 「写批注」 alone (since a273a8957, 2026-11-15).
+#[gpui::test]
+fn an_entry_pages_more_menu_lists_what_its_hover_card_does(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let (book, target) = view.read_with(cx, |ws, _| (ws.book_id.clone(), chapter_of(ws, 1)));
+    let Target::Entry { id, .. } = &target else {
+        unreachable!()
+    };
+    let id = id.to_string();
+    let host = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |w, _| dr_shell::pages::PageMenuHost {
+            workspace: view.downgrade(),
+            library: w.library.clone(),
+            book_id: w.book_id.clone(),
+            book: w.book.clone(),
+        })
+    };
+    let host = host(cx);
+    let (menu, card) = cx.update(|_, cx| {
+        let menu: Vec<(String, bool)> =
+            dr_shell::workspace::page_actions::page_actions(&view, &host, &target, cx)
+                .into_iter()
+                .flat_map(|s| s.items)
+                .map(|i| (i.id.to_string(), i.danger))
+                .collect();
+        let card: Vec<String> = dr_shell::v3::card::rows(&target, &host, &Default::default(), cx)
+            .into_iter()
+            .filter(|r| r.run.is_some())
+            .map(|r| r.id.to_string())
+            .collect();
+        (menu, card)
+    });
+    let ids: Vec<&str> = menu.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(ids.first(), Some(&"page-write-comment"), "{ids:?}");
+    assert_eq!(ids.last(), Some(&dr_shell::v3::card::TRASH), "{ids:?}");
+    assert!(
+        menu.iter().filter(|(_, danger)| *danger).count() == 1 && menu.last().unwrap().1,
+        "what deletes is last: {menu:?}"
+    );
+    for row in &card {
+        // The card's 「打开」 (`dr_shell::v3::card::OPEN`).
+        if row == "entry-open" {
+            assert!(!ids.contains(&row.as_str()), "no 「打开」 on its own page");
+        } else if !row.contains("comment") {
+            assert!(ids.contains(&row.as_str()), "{row} on the ⋯: {ids:?}");
+        }
+    }
+    // 「新建」「换模板」「归属到」 come with the left column's pickers
+    // (dr-view-elements), not drawn here; these are.
+    for row in ["entry-edit-template", "entry-snapshot-history"] {
+        assert!(ids.contains(&row), "{row}: {ids:?}");
+    }
+    let mut once = ids.clone();
+    once.sort();
+    once.dedup();
+    assert_eq!(once.len(), ids.len(), "each once: {ids:?}");
+
+    // 「放进最近删除」 from the ⋯.
+    let trash = cx.update(|_, cx| {
+        dr_shell::workspace::page_actions::page_actions(&view, &host, &target, cx)
+            .into_iter()
+            .flat_map(|s| s.items)
+            .find(|i| i.id.as_ref() == dr_shell::v3::card::TRASH)
+            .unwrap()
+            .run
+    });
+    cx.update(|window, cx| trash(window, cx));
+    wait_for(&view, cx, |ws| {
+        ws.book_id == book && ws.book.v3().is_some_and(|v| v.entry(&id).is_none())
+    });
+}

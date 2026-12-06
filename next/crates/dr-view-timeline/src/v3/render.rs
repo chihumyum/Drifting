@@ -1,4 +1,4 @@
-use super::interaction::{PinDrag, PinEdit, PinEnd, Resizing};
+use super::interaction::{MIN_SPAN, PinDrag, PinEdit, PinEnd, Resizing};
 use super::*;
 use dr_shell::{book::color_of, workspace::FillPlace};
 use dr_ui::{
@@ -283,19 +283,6 @@ impl Timeline {
                     menu = menu.child(row);
                 }
             }
-            MenuOf::Clip { entry, lane } => {
-                let (entry, lane) = (entry.clone(), lane.clone());
-                menu = menu.child(
-                    MenuItem::new(
-                        "v3-remove-entry",
-                        Icon::Minus,
-                        t(cx, keys::v3_timeline::REMOVE_ENTRY),
-                    )
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.remove_entry(entry.clone(), lane.clone(), cx)
-                    })),
-                );
-            }
             MenuOf::Pin(id) => {
                 let pin_id = id.clone();
                 menu = menu.child(
@@ -561,9 +548,10 @@ impl Timeline {
         lanes: &[model::Lane],
         lane_h: f32,
         ruler_h: f32,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let palette = Theme::of(window, cx).palette;
         // Nothing is dropped on the name column any more: the lanes are
         // what lives in the level the view binds, and an entry joins them
         // by moving there in the left column (2026-12-04 作者定).
@@ -576,7 +564,18 @@ impl Timeline {
             .flex()
             .flex_col()
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
-            .child(div().h(px(ruler_h)).flex_none());
+            // The ruler's axis runs on under the name column's head.
+            .child(
+                div().h(px(ruler_h)).flex_none().relative().child(
+                    div()
+                        .absolute()
+                        .left_0()
+                        .right_0()
+                        .bottom_0()
+                        .h(px(RULER_AXIS))
+                        .bg(palette.ink(3).alpha(RULER_INK)),
+                ),
+            );
         let mut rail_rows = div()
             .id("v3-lane-rail-scroll")
             // Named for the accessibility tree: a lane's name is pointed at
@@ -669,6 +668,8 @@ impl Timeline {
                         div()
                             .id(SharedString::from(format!("v3-lane-count-{}", lane.id)))
                             .flex_none()
+                            // Clear of the track's edge (it stood against it).
+                            .pr_2()
                             .text_xs()
                             .opacity(self.fill_t)
                             .role(gpui::Role::Label)
@@ -688,7 +689,31 @@ impl Timeline {
                 .items_start()
                 .pt(px(2.0)),
         );
-        rail.child(rail_rows).into_any_element()
+        // Its right edge widens and narrows it, as the side columns' inner
+        // edges do (2026-12-06, the author: 「底栏lane开头的lane Label应该也
+        // 允许左右调宽度。」).
+        let edge = div()
+            .id("v3-lane-rail-edge")
+            .debug_selector(|| "v3-lane-rail-edge".into())
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .right(px(-3.0))
+            .w(px(6.0))
+            .cursor_col_resize()
+            .role(gpui::Role::Slider)
+            .aria_label(t(cx, keys::v3_timeline::LANE_NAMES))
+            .on_mouse_down(
+                MouseButton::Left,
+                cx.listener(|this, e: &MouseDownEvent, _, cx| {
+                    cx.stop_propagation();
+                    this.start_rail_resize(e.position.x, cx);
+                }),
+            );
+        rail.relative()
+            .child(rail_rows)
+            .child(edge)
+            .into_any_element()
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -750,6 +775,48 @@ impl Timeline {
                     this.edit_pin(drag.pin.clone(), PinEdit::At(at), cx);
                 }
             }));
+        // The ruler reads as one (2026-12-06, the author: 「底栏现在刻度尺根本
+        // 看不出在那里。没有任何特殊样式。就像背景一样。」): its axis runs
+        // along its foot the whole length of the scale, and a tick stands on
+        // it at every `格`, where a number stood until 2026-11-26; pinched in
+        // so far that ticks would crowd, on every other one and so on. The
+        // ink is the tree guides' (no new colour, no shadow); the ruler
+        // stays on the desk, the lanes on their paper under it.
+        let axis_ink = palette.ink(3).alpha(RULER_INK);
+        ruler = ruler.child(
+            div()
+                .debug_selector(|| "v3-ruler-axis".into())
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(RULER_AXIS))
+                .bg(axis_ink),
+        );
+        let every = model::TICK
+            * f64::from(
+                (RULER_TICK_GAP / (unit * model::TICK as f32))
+                    .ceil()
+                    .max(1.0),
+            );
+        let first = ((min + f64::from(left / unit)) / every).floor() * every;
+        for step in 0..(f64::from(visible / unit) / every).ceil() as usize + 2 {
+            let tick = first + step as f64 * every;
+            let x = (tick - min) as f32 * unit;
+            if x < 0.0 || x > width {
+                continue;
+            }
+            ruler = ruler.child(
+                div()
+                    .debug_selector(move || format!("v3-ruler-tick-{tick}"))
+                    .absolute()
+                    .left(px(x))
+                    .bottom_0()
+                    .w(px(RULER_AXIS))
+                    .h(px(RULER_TICK))
+                    .bg(axis_ink),
+            );
+        }
         if let Some(guide_x) = self.pin_drag_x {
             ruler = ruler.child(
                 div()
@@ -1216,33 +1283,19 @@ impl Timeline {
                     drag.span = clip.span;
                     drag
                 });
-                let resize = Resizing {
+                // Either edge of a card makes it longer or shorter, the
+                // other edge staying put (2026-12-06, the author: 「底栏里面
+                // 的node左侧不能resize了，补回去。」).
+                let resize = |side: PinEnd| Resizing {
                     book: self.book.id.clone(),
                     guard: self.book.v3().unwrap().guard(),
                     entry: id.clone(),
+                    side,
                     at: clip.at,
                     view: view.id.clone(),
                     end: clip.at + effective_span,
                 };
-                let entry = id.clone();
-                let lane_id = lane.id.clone();
-                let show_more = w > 48. && can_edit_placement;
-                let more = PanelIconButton::new(
-                    SharedString::from(format!("v3-clip-menu-{}-{id}", lane.id)),
-                    Icon::More,
-                )
-                .label(t(cx, keys::v3_timeline::PLACEMENT_ACTIONS))
-                .on_click(cx.listener(move |this, e: &ClickEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.popup = Some(Popup::new(
-                        MenuOf::Clip {
-                            entry: entry.clone(),
-                            lane: lane_id.clone(),
-                        },
-                        e.position(),
-                    ));
-                    cx.notify();
-                }));
+                let resizes = [resize(PinEnd::Start), resize(PinEnd::End)];
                 let drop_lane = lane.id.clone();
                 let can_drop_clip_lane = lane.id.clone();
                 let page = self.page_host();
@@ -1254,7 +1307,7 @@ impl Timeline {
                 } else {
                     theme.scale.secondary
                 };
-                let avail_title_w = (w - pad_x * 2.0 - if show_more { 20.0 } else { 0.0 }).max(0.0);
+                let avail_title_w = (w - pad_x * 2.0).max(0.0);
                 let shown_title = model::slice_whole_chars(
                     &title,
                     avail_title_w,
@@ -1362,58 +1415,74 @@ impl Timeline {
                         })
                     })
                 });
-                let resize_selector = format!("v3-resize-{}-{}", lane.id, clip.entry);
-                let resize_focus = window
-                    .use_keyed_state(
-                        SharedString::from(format!("v3-resize-focus-{}-{}", lane.id, clip.entry)),
-                        cx,
-                        |_, cx| cx.focus_handle(),
-                    )
-                    .read(cx)
-                    .clone();
-                let nudge_entry = id.clone();
-                let nudge_at = clip.at;
-                let nudge_cur_span = effective_span;
-                let handle = div()
-                    .id(SharedString::from(resize_selector.clone()))
-                    .debug_selector(move || resize_selector.clone())
-                    .track_focus(&resize_focus)
-                    .tab_index(0)
-                    .absolute()
-                    .right_0()
-                    .top_0()
-                    .bottom_0()
-                    .w(px(6.))
-                    .cursor_col_resize()
-                    .role(gpui::Role::Slider)
-                    .aria_label(t(cx, keys::v3_timeline::RESIZE))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, _, cx| {
-                            this.resize = Some(resize.clone());
-                            cx.stop_propagation();
-                            cx.notify();
-                        }),
-                    )
-                    .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
-                        let step = if e.keystroke.modifiers.shift {
-                            2.0
-                        } else {
-                            0.5
-                        };
-                        let delta = match e.keystroke.key.as_str() {
-                            "left" => -step,
-                            "right" => step,
-                            _ => return,
-                        };
-                        cx.stop_propagation();
-                        this.nudge_span(
-                            nudge_entry.clone(),
-                            nudge_at,
-                            (nudge_cur_span + delta).max(0.25),
-                            cx,
-                        );
-                    }));
+                // The right edge keeps the selector it always had; the
+                // left one is `v3-resize-start-…`.
+                let handles: Vec<AnyElement> = resizes
+                    .into_iter()
+                    .map(|resize| {
+                        let side = resize.side;
+                        let which = if side == PinEnd::Start { "start-" } else { "" };
+                        let resize_selector =
+                            format!("v3-resize-{which}{}-{}", lane.id, clip.entry);
+                        let resize_focus = window
+                            .use_keyed_state(
+                                SharedString::from(format!(
+                                    "v3-resize-focus-{which}{}-{}",
+                                    lane.id, clip.entry
+                                )),
+                                cx,
+                                |_, cx| cx.focus_handle(),
+                            )
+                            .read(cx)
+                            .clone();
+                        let nudge_entry = id.clone();
+                        let (nudge_at, nudge_end) = (clip.at, clip.at + effective_span);
+                        div()
+                            .id(SharedString::from(resize_selector.clone()))
+                            .debug_selector(move || resize_selector.clone())
+                            .track_focus(&resize_focus)
+                            .tab_index(0)
+                            .absolute()
+                            .when(side == PinEnd::Start, |el| el.left_0())
+                            .when(side == PinEnd::End, |el| el.right_0())
+                            .top_0()
+                            .bottom_0()
+                            .w(px(6.))
+                            .cursor_col_resize()
+                            .role(gpui::Role::Slider)
+                            .aria_label(t(cx, keys::v3_timeline::RESIZE))
+                            .on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |this, _, _, cx| {
+                                    this.resize = Some(resize.clone());
+                                    cx.stop_propagation();
+                                    cx.notify();
+                                }),
+                            )
+                            .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, cx| {
+                                let step = if e.keystroke.modifiers.shift {
+                                    2.0
+                                } else {
+                                    0.5
+                                };
+                                let delta = match e.keystroke.key.as_str() {
+                                    "left" => -step,
+                                    "right" => step,
+                                    _ => return,
+                                };
+                                cx.stop_propagation();
+                                // The arrows move the edge they are on.
+                                let (at, end) = match side {
+                                    PinEnd::Start => {
+                                        ((nudge_at + delta).min(nudge_end - MIN_SPAN), nudge_end)
+                                    }
+                                    PinEnd::End => (nudge_at, nudge_end + delta),
+                                };
+                                this.nudge_span(nudge_entry.clone(), at, end - at, cx);
+                            }))
+                            .into_any_element()
+                    })
+                    .collect();
                 let weak_clip = cx.weak_entity();
                 let hc_entry = id.clone();
                 let hc_lane = lane.id.clone();
@@ -1499,19 +1568,10 @@ impl Timeline {
                     .role(gpui::Role::Group)
                     .aria_label(title)
                     .child(div().relative().size_full().child(clip_hover));
-                if show_more {
-                    slab = slab.child(
-                        div()
-                            .absolute()
-                            .right(px(6.))
-                            .top_0()
-                            .bottom_0()
-                            .flex()
-                            .items_center()
-                            .child(more),
-                    );
+                if can_edit_placement {
+                    slab = slab.children(handles);
                 }
-                row = row.child(slab.children(can_edit_placement.then_some(handle)));
+                row = row.child(slab);
             }
             tracks_col = tracks_col.child(row);
         }
@@ -1547,6 +1607,13 @@ struct LaneCard {
     scope: Option<write::ViewScope>,
 }
 
+/// The ruler's axis along its foot and its ticks (2026-12-06): how thick,
+/// how tall a tick stands, how close two ticks may come before every other
+/// one is left out, and how strong their ink is.
+const RULER_AXIS: f32 = 1.0;
+const RULER_TICK: f32 = 6.0;
+const RULER_TICK_GAP: f32 = 8.0;
+const RULER_INK: f32 = 0.8;
 /// Air between the end of a pin's label and the next pin.
 const PIN_LABEL_GAP: f32 = 2.0;
 /// How thick the line of a stretch 标尺钉 is drawn, and how far under the
@@ -1655,7 +1722,17 @@ impl Render for Timeline {
                                                 .update(cx, |this, cx| {
                                                     let held = event.pressed_button
                                                         == Some(MouseButton::Left);
-                                                    if this.resize.is_some() {
+                                                    if this.rail_resize.is_some() {
+                                                        if held {
+                                                            this.rail_resize_moved(
+                                                                event.position.x,
+                                                                cx,
+                                                            );
+                                                            cx.stop_propagation();
+                                                        } else {
+                                                            this.rail_resize_ended(cx);
+                                                        }
+                                                    } else if this.resize.is_some() {
                                                         if held {
                                                             this.resize_moved(event.position, cx);
                                                             cx.stop_propagation();
@@ -1694,7 +1771,10 @@ impl Render for Timeline {
                                     {
                                         ended
                                             .update(cx, |this, cx| {
-                                                if this.resize.is_some() {
+                                                if this.rail_resize.is_some() {
+                                                    this.rail_resize_ended(cx);
+                                                    cx.stop_propagation();
+                                                } else if this.resize.is_some() {
                                                     this.resize_ended(event.position, cx);
                                                     cx.stop_propagation();
                                                 } else if this.pin_resize.is_some() {

@@ -1019,7 +1019,9 @@ pub static REGISTRY: &[SettingDef] = &[
         key: PAGE_WIDTH,
         kind: Kind::Number {
             min: 480.0,
-            max: 1280.0,
+            // dr-editor's `PAGE_WIDTH_MAX`: a big screen's middle column
+            // (2026-12-06; it was 1280).
+            max: 3840.0,
             step: 10.0,
             unit: "px",
         },

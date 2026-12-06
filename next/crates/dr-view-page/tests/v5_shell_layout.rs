@@ -10,7 +10,10 @@
 //! was, under it; the wheel over the desk beside the paper's column scrolls
 //! the page (2026-12-05), a template's page too, and a sideways swipe or a
 //! mouse wheel there does what it does over the paper, while the pills, the
-//! columns, the bottom panel and a fill keep a sideways swipe (r1205 F2).
+//! columns, the bottom panel and a fill keep a sideways swipe (r1205 F2);
+//! immersive writing slides the columns and the bottom panel away and back
+//! (2026-12-06); an entry's sheet widens with 「纸张宽度」 until it touches
+//! the columns (2026-12-06).
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -716,7 +719,8 @@ fn wheel_with(cx: &mut VisualTestContext, at: gpui::Point<Pixels>, delta: Scroll
 }
 
 /// The paper's column for the page `target` shows (the stage's `paper-<key>`):
-/// on an entry's page the sheet and its shadow's room at each side.
+/// on an entry's page as wide as its sheet (2026-12-06; its page scrolls in
+/// a layer reaching past it by the shadow's room).
 fn column(cx: &mut VisualTestContext, target: &Target) -> Bounds<Pixels> {
     bounds(cx, leak(format!("paper-{}", target.key())))
 }
@@ -965,11 +969,13 @@ fn a_sideways_swipe_over_the_desk_scrolls_an_entry_page_as_over_its_paper(cx: &m
     settle(&view, cx, &target, body);
     let paper = column(cx, &target);
     let text = bounds(cx, body);
-    // On the sheet, beside the text.
-    let on_sheet = point(text.left() - px(20.0), px(400.0));
+    // On the sheet, beside the text: in the editor's margin, the sheet
+    // having no padding of its own at its sides (2026-12-06).
+    let gutter = px(dr_shell::workspace::editors::PAGE_GUTTER);
+    let on_sheet = point(paper.left() + px(20.0), px(400.0));
     assert!(
-        on_sheet.x > paper.left() + px(32.0),
-        "{on_sheet:?} on the sheet in {paper:?}"
+        on_sheet.x >= text.left() && on_sheet.x < text.left() + gutter,
+        "{on_sheet:?} on the sheet beside the text in {paper:?}"
     );
     swipe_at(cx, on_sheet, -240.0);
     let swiped = bounds(cx, body);
@@ -1283,4 +1289,219 @@ fn a_side_fill_leaves_the_bottom_panel_where_it_was_under_it(cx: &mut TestAppCon
         assert_eq!(bounds(cx, body), paper, "{place:?}: the fill went");
         assert_eq!(view.read_with(cx, |ws, _| ws.bottom_height()), height);
     }
+}
+
+/// 2026-12-06, the author: 「沉浸写作模式的动画没了。应该让左右下有正常的退场
+/// 进场动画。」 Immersive writing slides the side columns and the Bottom Panel
+/// out on the structural motion (420 ms), the paper's room opening as they
+/// go, and back as it ends; the buttons by the traffic lights fade on the
+/// glass bleed meanwhile. Before, the columns and the buttons were gone or
+/// back in one frame (only the Bottom Panel slid).
+#[gpui::test]
+fn immersive_writing_slides_the_columns_and_the_bottom_panel_away_and_back(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, view, cx) = setup_with(cx, |cx| {
+        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, |_, _, cx| {
+            Some(BottomPanel::new(
+                cx.new(|_| BottomProbe(Rc::new(Cell::new(0)))),
+            ))
+        });
+    });
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+    });
+    let body = open_long_chapter(&lib, &view, cx);
+    wait_drawn(cx, "bottom-probe");
+    let (left, right, grip) = (
+        bounds(cx, "column-left"),
+        bounds(cx, "column-right"),
+        bounds(cx, "bottom-panel-grip"),
+    );
+    let paper = bounds(cx, body);
+    // Motion as the app has it.
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(false), None)).unwrap()
+    });
+    draw(cx);
+    let at = |cx: &mut VisualTestContext, t: Instant| {
+        dr_ui::anim::freeze(Some(t));
+        draw(cx);
+    };
+    let t0 = Instant::now();
+    at(cx, t0);
+    view.update(cx, |ws, cx| ws.set_immersive(true, cx));
+    at(cx, t0 + Duration::from_millis(150));
+    let (l, r, g) = (
+        bounds(cx, "column-left"),
+        bounds(cx, "column-right"),
+        bounds(cx, "bottom-panel-grip"),
+    );
+    assert!(
+        l.size.width > px(0.0) && l.size.width < left.size.width - px(20.0),
+        "the left column partway out: {left:?} → {l:?}"
+    );
+    assert!(
+        r.size.width > px(0.0) && r.size.width < right.size.width - px(20.0),
+        "the right column partway out: {right:?} → {r:?}"
+    );
+    assert!(
+        g.top() > grip.top() + px(10.0),
+        "the bottom panel partway down: {grip:?} → {g:?}"
+    );
+    assert!(
+        cx.debug_bounds("immersion-toggles-fading").is_some(),
+        "the buttons by the traffic lights fading"
+    );
+    at(cx, t0 + Duration::from_millis(500));
+    for gone in [
+        "column-left",
+        "column-right",
+        "bottom-panel-grip",
+        "immersion-toggles-fading",
+    ] {
+        assert!(cx.debug_bounds(gone).is_none(), "{gone} is away");
+    }
+    // The paper stands in the middle of the window now.
+    let alone = bounds(cx, body);
+    assert!(
+        (alone.center().x - px(720.0)).abs() < px(1.0),
+        "the paper's room opened: {paper:?} → {alone:?}"
+    );
+
+    // And back.
+    let t1 = t0 + Duration::from_millis(600);
+    at(cx, t1);
+    view.update(cx, |ws, cx| ws.set_immersive(false, cx));
+    at(cx, t1 + Duration::from_millis(150));
+    let (l, r) = (bounds(cx, "column-left"), bounds(cx, "column-right"));
+    assert!(
+        l.size.width > px(0.0) && l.size.width < left.size.width,
+        "the left column partway back: {l:?}"
+    );
+    assert!(
+        r.size.width > px(0.0) && r.size.width < right.size.width,
+        "the right column partway back: {r:?}"
+    );
+    assert!(cx.debug_bounds("immersion-toggles-fading").is_some());
+    at(cx, t1 + Duration::from_millis(500));
+    assert_eq!(bounds(cx, "column-left"), left);
+    assert_eq!(bounds(cx, "column-right"), right);
+    assert_eq!(bounds(cx, "bottom-panel-grip"), grip);
+    assert!(cx.debug_bounds("immersion-toggles-fading").is_none());
+    assert!(view.read_with(cx, |ws, _| ws.left.open && ws.right.open));
+    dr_ui::anim::freeze(None);
+}
+
+/// The outline rail by the window's left edge goes and comes back with the
+/// buttons by the traffic lights, fading on the glass bleed as immersive
+/// writing begins and ends (2026-12-06, the author's 「左右下有正常的退场进场
+/// 动画」). Before, it was gone and back in one frame.
+#[gpui::test]
+fn immersive_writing_fades_the_outline_rail_out_and_back(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    let rail = leak(format!("outline-rail-{}", target.key()));
+    assert!(
+        cx.debug_bounds(rail).is_some(),
+        "the rail beside the chapter"
+    );
+    // Motion as the app has it.
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(false), None)).unwrap()
+    });
+    draw(cx);
+    let at = |cx: &mut VisualTestContext, t: Instant| {
+        dr_ui::anim::freeze(Some(t));
+        draw(cx);
+    };
+    let t0 = Instant::now();
+    at(cx, t0);
+    view.update(cx, |ws, cx| ws.set_immersive(true, cx));
+    at(cx, t0 + Duration::from_millis(100));
+    assert!(cx.debug_bounds(rail).is_some(), "the rail fading out");
+    at(cx, t0 + Duration::from_millis(500));
+    assert!(cx.debug_bounds(rail).is_none(), "the rail gone");
+    let t1 = t0 + Duration::from_millis(600);
+    at(cx, t1);
+    view.update(cx, |ws, cx| ws.set_immersive(false, cx));
+    at(cx, t1 + Duration::from_millis(100));
+    assert!(cx.debug_bounds(rail).is_some(), "the rail fading back");
+    at(cx, t1 + Duration::from_millis(500));
+    assert!(cx.debug_bounds(rail).is_some(), "the rail back");
+    dr_ui::anim::freeze(None);
+}
+
+/// 2026-12-06 作者定：「稿纸外边距可以是0，因为稿纸宽度可以调啊？……肯定不是
+/// 总是铺在左右之间。设置里可以改啊？」 An entry's sheet is as wide as
+/// 「纸张宽度」 asks while the middle column has the room, centred on the
+/// desk; set wider than the room, it is as wide as the room, touching the
+/// side columns (or the window's edges) with no margin. The setting goes to
+/// a big screen's width. Before, the column kept the sheet 32 px in from
+/// each side however wide it was set, and the setting stopped at 1280.
+#[gpui::test]
+fn an_entry_sheet_widens_until_it_touches_the_columns(cx: &mut TestAppContext) {
+    let (_dir, lib, view, cx) = setup(cx);
+    cx.simulate_resize(size(px(1600.0), px(900.0)));
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+        ws.left.width = 300.0;
+        ws.right.width = 300.0;
+    });
+    let (target, body) = long_chapter(&lib, &view, cx);
+    view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx));
+    settle(&view, cx, &target, body);
+    let sheet = "v3-sheet-mod-prose";
+    let set_width = |cx: &mut VisualTestContext, w: f64| {
+        cx.update(|_, cx| {
+            Settings::update(cx, |f| f.set(registry::PAGE_WIDTH, json!(w), None)).unwrap()
+        });
+        draw(cx);
+        draw(cx);
+    };
+    // As wide as it is set, centred between the columns.
+    let s = bounds(cx, sheet);
+    let (left, right) = (bounds(cx, "column-left"), bounds(cx, "column-right"));
+    assert_eq!(s.size.width, px(720.0));
+    assert!(
+        ((s.left() - left.right()) - (right.left() - s.right())).abs() < px(1.0),
+        "centred: {left:?} {s:?} {right:?}"
+    );
+    // The text stands 40 px in at its sides (the editor's gutter; the
+    // sheet's own padding is none there) and 32 under its top.
+    let text = bounds(cx, body);
+    assert_eq!(
+        dr_shell::workspace::editors::PAGE_GUTTER + dr_ui::components::paper::SHEET_PAD_X,
+        40.0
+    );
+    assert_eq!(
+        text.left() - s.left(),
+        px(dr_ui::components::paper::SHEET_PAD_X)
+    );
+    assert_eq!(text.top() - s.top(), px(32.0));
+
+    // Wider than the room: the room, touching the columns.
+    set_width(cx, 3840.0);
+    let s = bounds(cx, sheet);
+    assert!(
+        (s.left() - left.right()).abs() <= px(1.0) && (right.left() - s.right()).abs() <= px(1.0),
+        "touching both columns: {left:?} {s:?} {right:?}"
+    );
+    // The columns shut: the window's edges.
+    view.update_in(cx, |ws, window, cx| {
+        ws.toggle_left(window, cx);
+        ws.toggle_right(window, cx);
+    });
+    let s = bounds(cx, sheet);
+    assert_eq!((s.left(), s.right()), (px(0.0), px(1600.0)), "{s:?}");
+
+    // Between: as wide as it is set, the margins what is left.
+    set_width(cx, 1560.0);
+    let s = bounds(cx, sheet);
+    assert_eq!(s.size.width, px(1560.0));
+    assert_eq!(s.left(), px(20.0));
 }

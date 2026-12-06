@@ -51,6 +51,15 @@
 
 **F6 第十轮接上了**（`dr-shell/src/workspace/immersive.rs`，见 f6-shell.md「第十轮」）：1–7 都做了；8 里控件的淡出没做（出口悬停时直接出来）。同步云还没有，所以「不呼吸」这一条无从谈起。
 
+> 2026-12-06（r1206 W 路）：作者「沉浸写作模式的动画没了。应该让左右下有正常的退场进场动画。」查过：next/ 的左右栏进出沉浸从来没有动画（`d321b19f6`、`468c56bab` 起就是沉浸时整栏不画、`1d253a09c` 照旧），只有 Bottom Panel 一直是滑走的（它自己的 `reveal`）。现在照旧版设计（`docs/editor/immersive-writing.md`：侧栏 420 ms 滑出、控件按玻璃渗出淡出）补上：
+>
+> - 左右栏各多一个「收起」的量（`Sidebar::away`，0–1，走 `motion::STRUCTURAL` 420 ms），进沉浸时往外滑、让出的地方同时合上，稿纸跟着回到正中；出沉浸时滑回来、地方跟着让出。栏自己开没开（`open`）不动，所以出沉浸时开着的栏回来、关着的不回来。栏滑完才不画。
+> - Bottom Panel 照旧滑走滑回（420 ms），没改。
+> - 两栏都关着时，左边看得见的是条目页旁边那列页内目录（大纲侧栏）；它原来也是一下没、一下回，现在跟着下面那几颗按钮一起淡（同一个 `ControlsFade`），淡完才不画。
+> - 红绿灯旁边那几颗按钮、右边的月亮、稿纸角落的按钮整块一起淡出淡入（`ControlsFade`，`motion::glass::BLEED` 240 ms，`Easing::EASE_OUT`），旧版这几样也是一起淡的；没有新加时长。标签坞和标签行没动（同一轮 S 路在改它们）。
+> - 「减少动效」开着时都一下到位（第 8 条）。
+> - 测试：`dr-view-page/tests/v5_shell_layout.rs` 的 `immersive_writing_slides_the_columns_and_the_bottom_panel_away_and_back`（冻住时间：进沉浸 150 ms 时两栏只剩一部分、Bottom Panel 下去一截、按钮在淡；500 ms 时都不在了、稿纸在窗口正中；出沉浸 150 ms 时回来一部分，500 ms 时和进之前一模一样）；`immersive_writing_fades_the_outline_rail_out_and_back`（进沉浸 100 ms 时页内目录还在、500 ms 时不在了，出沉浸 100 ms 时已回来）。
+
 F6 已有：一炷香按钮和 ⌘⇧↩ 进出；Esc 退出；两侧栏、标签坞、侧栏开关、角落收起，只剩稿纸；右下角浮出的出口；只淡拿着键盘的编辑器（`dim_for_immersive`）；设置里「打字时自动沉浸」（`editor.auto_immersive`）、「打字机模式」「输入行位置」三行。下面是还要接的，规则照旧版设计文档：
 
 1. **进出时调编辑器**：进入、退出沉浸时，对所有打开着的 `ChapterEditor` / `BookEditor`（分栏的两页都算）调 `set_immersive(on, cx)`；新打开的编辑器按当时是否沉浸设一次。段落淡出照现在的 `dim_for_immersive`，只给拿着键盘的那个。
