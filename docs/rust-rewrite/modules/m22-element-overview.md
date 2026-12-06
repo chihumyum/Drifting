@@ -13,6 +13,7 @@
 - 小卡和浮岛抽屉挡住指针：指着、点、滚轮都不落到下面的画布上。测试 `the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas`。
 - 小卡和抽屉抽成共用的 `dr-view-peek`，左栏铺满的看板点卡片也用它（见下面「共用详情卡」）；右栏「关系」铺满时点图上的名字也用它（同日 R2b，见 [m17](m17-relations.md) 最后一节）。
 - **岛名一行和空岛那句话收在岛里**（r1206 FH，作者回「都修」）：岛名一行（记号、名字、个数、×、+）字号不跟缩放走，缩得很远时伸进右边那座岛，两个名字叠在一起；空岛的「还没有要素」折成几行掉出框。现在岛名一行只用本岛这一列（本岛加上后面的空隙，离下一座岛的框线留 3 px，`view/legend.rs`）：放不下时先让 × 和 +，再让个数，再把名字截成省略号，连一个字带省略号都放不下才藏名字、只留记号。空岛那句话只排一行，框装得下才画（两格宽一行高的空岛要缩放约 0.88 以上）。默认缩放 0.9 下名字都是整的；样本书铺满时重置到 0.5 左右，最窄的两格岛（「文本素材」）的 + 让掉了，它原来压在右边「要素」的框线上。回退：`legend::fit` 一律回 `Fit::ALL`、`empty_fits` 一律 `true`。测试 `zoomed_far_out_an_islands_legend_keeps_off_its_neighbours`、`an_empty_islands_line_stays_inside_its_box`（改前都红：0.4 时「地点」的个数压在「Supporting characters」上，空岛那句话 54 高伸出 36 高的框）、`at_the_usual_zoom_an_islands_name_is_whole`，和 `view/legend.rs` 的四条。
+- **岛里的分组名让着岛名一行**（r1206 FH 补，协调者看截图提出）：分组名（Characters、Places、Volume I 这种）字号最小 9 px 不再缩，卡片却跟着缩，缩得很远时分组名压在岛名一行上。现在分组名的字（按字形上下沿，不按整行行高）既不碰岛名一行、也不碰本组第一排卡片才画，放不下就藏，岛名一行优先（`legend::group_fits`）。缩放约 0.7 以下藏起来；0.9 和滚轮中间那档（约 0.76）照旧。回退：`group_fits` 一律 `true`。测试 `zoomed_far_out_a_group_name_keeps_off_the_legend_and_its_cards`（改前红：0.4 时「Volume I」压在「书稿」那一行上）和 `view/legend.rs` 的 `a_group_name_keeps_off_the_legend_and_its_cards`。
 
 ### 共用详情卡（`dr-view-peek`，2026-12-06）
 

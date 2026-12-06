@@ -8,7 +8,10 @@
 //! island's border can stand): the × and + give way first, then the count,
 //! then the name is cut with an ellipsis, and only when not even a letter
 //! and the ellipsis fit is it hidden, leaving the mark. The empty line is
-//! one line, drawn only when it fits inside the box.
+//! one line, drawn only when it fits inside the box. A group's name inside
+//! an island (Characters, Places) likewise keeps its size while the cards
+//! shrink: it is drawn only where its letters keep off the legend and off
+//! its group's first row of cards.
 
 use dr_ui::fonts::Role;
 use gpui::{FontWeight, SharedString, TextRun, Window, px};
@@ -131,6 +134,29 @@ pub(super) fn legend_height(fit: Fit, name_line: f32) -> f32 {
     2.0 * PAD_Y + tallest
 }
 
+/// Whether a group's name (Characters, Places, …) is drawn: its line starts
+/// `top` px down its island, its letters from `ink.0` to `ink.1` px below
+/// that (see [`ink`]); they keep below a legend `legend` px high and above
+/// the group's first row of cards at `cards` px. The legend comes first:
+/// zoomed far out, where the islands' cards shrink and the two lines do
+/// not, the name is hidden.
+pub(super) fn group_fits(top: f32, ink: (f32, f32), legend: f32, cards: f32) -> bool {
+    top + ink.0 >= legend && top + ink.1 <= cards
+}
+
+/// Where `text`'s letters sit in a line `line` px high at `size` px: their
+/// top and bottom, px below the line's top (a line centres its text).
+pub(super) fn ink(window: &Window, text: &SharedString, size: f32, line: f32) -> (f32, f32) {
+    let Some(shaped) = shape(window, text, size, FontWeight::NORMAL) else {
+        return (0.0, line);
+    };
+    // The text systems differ in the descent's sign: the app's is below the
+    // baseline as a positive length, the tests' is the font's own negative.
+    let tall = f32::from(shaped.ascent) + f32::from(shaped.descent).abs();
+    let top = (line - tall) / 2.0;
+    (top, top + tall)
+}
+
 /// `text`'s width, px, in the interface face at `size` and `weight`,
 /// rounded up to a whole pixel (the layout rounds what it draws to the
 /// pixel; a legend measured a hair short ran that hair past its column).
@@ -140,8 +166,18 @@ pub(super) fn text_width(
     size: f32,
     weight: FontWeight,
 ) -> f32 {
+    shape(window, text, size, weight).map_or(0.0, |shaped| f32::from(shaped.width).ceil())
+}
+
+/// `text` shaped in the interface face at `size` and `weight`.
+fn shape(
+    window: &Window,
+    text: &SharedString,
+    size: f32,
+    weight: FontWeight,
+) -> Option<gpui::ShapedLine> {
     if text.is_empty() {
-        return 0.0;
+        return None;
     }
     let run = TextRun {
         len: text.len(),
@@ -151,13 +187,11 @@ pub(super) fn text_width(
         underline: None,
         strikethrough: None,
     };
-    f32::from(
+    Some(
         window
             .text_system()
-            .shape_line(text.clone(), px(size), &[run], None)
-            .width,
+            .shape_line(text.clone(), px(size), &[run], None),
     )
-    .ceil()
 }
 
 /// A line's height, px, for type `size` px under the window's text style.
@@ -212,5 +246,27 @@ mod tests {
         assert!(empty_fits(162.0, 50.4, 78.0, 22.6, 17.8));
         assert!(!empty_fits(90.0, 36.0, 78.0, 22.6, 17.8));
         assert!(!empty_fits(90.0, 120.0, 78.0, 22.6, 17.8));
+    }
+
+    #[test]
+    fn a_group_name_keeps_off_the_legend_and_its_cards() {
+        // Letters about 1.4 to 13.1 px into a 14.6 px line (9 px type, 1.3
+        // of it from ascent to descent), under a legend 22.6 high. An
+        // island's first group: its name at 30, its cards at 49, times the
+        // zoom; a later group's cards 19 below its name.
+        let ink = (1.4, 13.1);
+        let first = |z: f32| group_fits(30.0 * z, ink, 22.6, 49.0 * z);
+        let later = |z: f32| group_fits(214.0 * z, ink, 22.6, 233.0 * z);
+        assert!(first(0.9) && later(0.9), "the usual zoom");
+        assert!(
+            first(0.76) && later(0.76),
+            "the middle of the wheel's steps"
+        );
+        for z in [0.4, 0.5, 0.6] {
+            assert!(!first(z), "{z}: on the legend");
+            assert!(!later(z), "{z}: on its cards");
+        }
+        // The legend comes first, whatever the room above the cards.
+        assert!(!group_fits(20.0, ink, 22.6, 200.0));
     }
 }

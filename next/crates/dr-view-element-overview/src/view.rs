@@ -1388,6 +1388,9 @@ impl ElementOverview {
         let empty_text = t(cx, k_empty::CATEGORY_NO_ELEMENTS);
         let empty_w = legend::text_width(window, &empty_text, legend::EMPTY_SIZE, normal);
         let empty_line = legend::line_height(window, legend::EMPTY_SIZE);
+        // A group's name: its type follows the zoom no lower than 9 px.
+        let group_size = (10.0 * self.zoom).clamp(9.0, 12.0);
+        let group_line = legend::line_height(window, group_size);
 
         for model in &self.island_models {
             let Some(placement) = by_id.get(model.island_id.as_str()) else {
@@ -1576,16 +1579,30 @@ impl ElementOverview {
                 .into_any_element();
             children.push(legend);
 
-            for g in &model.groups {
+            // r1206 FH: a group's name keeps between the legend and its
+            // first row of cards; zoomed far out it is hidden.
+            let legend_h = legend::legend_height(fit, name_line);
+            for (g_idx, g) in model.groups.iter().enumerate() {
                 if let (Some(top_px), Some(gname)) = (g.header_top_px, &g.group_name) {
+                    let gname = SharedString::from(gname.clone());
+                    let top = top_px * self.zoom;
+                    let cards = (g.card_rows_top_px + 3.0) * self.zoom;
+                    let ink = legend::ink(window, &gname, group_size, group_line);
+                    if !legend::group_fits(top, ink, legend_h, cards) {
+                        continue;
+                    }
                     children.push(
                         div()
+                            .debug_selector({
+                                let isl_id = isl_id.clone();
+                                move || format!("se-cat-group-{isl_id}-{g_idx}")
+                            })
                             .absolute()
                             .left(px(6.0))
-                            .top(px(top_px * self.zoom))
-                            .text_size(px((10.0 * self.zoom).clamp(9.0, 12.0)))
+                            .top(px(top))
+                            .text_size(px(group_size))
                             .text_color(p.ink(3).solid())
-                            .child(SharedString::from(gname.clone()))
+                            .child(gname)
                             .into_any_element(),
                     );
                 }
@@ -1786,7 +1803,7 @@ impl ElementOverview {
                     box_w.max(64.0),
                     box_h.max(36.0),
                     empty_w,
-                    legend::legend_height(fit, name_line),
+                    legend_h,
                     empty_line,
                 )
             {

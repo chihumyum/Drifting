@@ -1102,6 +1102,60 @@ fn the_find_field_sits_level_with_the_buttons_beside_it(cx: &mut TestAppContext)
     );
 }
 
+/// The built-in *Pride and Prejudice* sample's 「全部」 Tab drawn as islands
+/// on the filled left column, as the app shows it: its 「要素」 island has
+/// its elements in named groups (Characters, Places, …).
+fn sample_islands(
+    cx: &mut TestAppContext,
+) -> (
+    tempfile::TempDir,
+    Entity<ElementOverview>,
+    &mut VisualTestContext,
+) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store =
+        dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).expect("store");
+    let book = dr_testkit::samples::pride_and_prejudice_v3().expect("sample");
+    dr_testkit::seed::write_book_v3(&store, &book).expect("write sample");
+    store.rebuild_stale_indexes().expect("rebuild indexes");
+    let lib = Library::open(store, WorkspaceOptions::default()).expect("open workspace");
+    init_test_shell(lib, book.book_id().to_string(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    vcx.update(|window, cx| shell.update(cx, |ws, cx| ws.enter_fill(FillPlace::Left, window, cx)));
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.v3_sidebar.is_some())
+    });
+    vcx.update(|_, cx| {
+        let ws = shell.read(cx);
+        let v = ws.book.v3().expect("v3 book");
+        let all = v
+            .project
+            .tabs
+            .iter()
+            .find(|tab| matches!(tab.mount, dr_workspace::commands::v3::types::TabMount::Root))
+            .expect("the 「全部」 Tab")
+            .id
+            .clone();
+        let sidebar = ws.v3_sidebar.clone().expect("left sidebar");
+        sidebar.update(cx, |sidebar, cx| {
+            sidebar.choose(&all, cx);
+            sidebar.choose_fill_layout(dr_shell::v3::tab_fill::FillLayout::Island, cx);
+        });
+    });
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+            && cx.update(|_, cx| {
+                dr_view_element_overview::current(cx).is_some_and(|ov| ov.read(cx).is_ready())
+            })
+    });
+    let ov = vcx.update(|_, cx| dr_view_element_overview::current(cx).expect("the islands"));
+    (dir, ov, vcx)
+}
+
 /// The islands of the tiny seed and empty ones of ours, named `titles`,
 /// drawn on the filled left column.
 fn islands_with<'a>(
@@ -1407,4 +1461,136 @@ fn an_empty_islands_line_stays_inside_its_box(cx: &mut TestAppContext) {
         "at the usual zoom the empty line is there"
     );
     assert!(shown > 0);
+}
+
+/// A group's name in an island (Characters, Places, …) as drawn: the
+/// island's legend, the name if it is drawn, and where the group's first
+/// row of cards begins, px.
+struct GroupDrawn {
+    island: String,
+    group: String,
+    legend: gpui::Bounds<gpui::Pixels>,
+    label: Option<gpui::Bounds<gpui::Pixels>>,
+    cards_top: f32,
+}
+
+/// The island box's border: the island's cards stand inside it.
+const ISLAND_BORDER: f32 = 1.0;
+/// How far in from its cell a card is drawn, px at zoom 1.
+const CARD_INSET: f32 = 3.0;
+
+/// An island's named groups: their index, name, and where their first row
+/// of cards begins, px at zoom 1.
+type NamedGroups = Vec<(usize, String, f32)>;
+
+fn groups_at(
+    ov: &Entity<ElementOverview>,
+    zoom: f32,
+    cx: &mut VisualTestContext,
+) -> Vec<GroupDrawn> {
+    cx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(zoom, cx)));
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let models: Vec<(String, NamedGroups)> = cx.update(|_, cx| {
+        ov.read(cx)
+            .island_models()
+            .iter()
+            .map(|m| {
+                let named = m
+                    .groups
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, g)| g.header_top_px.is_some())
+                    .filter_map(|(ix, g)| Some((ix, g.group_name.clone()?, g.card_rows_top_px)))
+                    .collect();
+                (m.island_id.clone(), named)
+            })
+            .collect()
+    });
+    let mut out = Vec::new();
+    for (id, groups) in models {
+        let (Some(boxed), Some(legend)) = (
+            bounds(cx, format!("se-category-box-{id}")),
+            bounds(cx, format!("se-cat-legend-{id}")),
+        ) else {
+            continue;
+        };
+        for (ix, group, rows_top) in groups {
+            out.push(GroupDrawn {
+                island: id.clone(),
+                group,
+                legend,
+                label: bounds(cx, format!("se-cat-group-{id}-{ix}")),
+                cards_top: f32::from(boxed.top()) + ISLAND_BORDER + (rows_top + CARD_INSET) * zoom,
+            });
+        }
+    }
+    out
+}
+
+/// r1206 FH (the coordinator, 2026-12-07, after the first handback): a
+/// group's name in an island (Characters, Places), drawn at 9 px or more at
+/// any zoom, lay on the island's legend zoomed far out, the two lines one on
+/// the other, while the island's cards shrank. A group's name is drawn only
+/// where its letters keep off the legend and off its own first row of
+/// cards; at the islands' usual zoom every one is drawn as it was, and at
+/// the wheel's middle step (about 0.76, where nothing touched) still drawn.
+#[gpui::test]
+fn zoomed_far_out_a_group_name_keeps_off_the_legend_and_its_cards(cx: &mut TestAppContext) {
+    let (_dir, ov, cx) = sample_islands(cx);
+    let usual = groups_at(&ov, 0.9, cx);
+    assert!(
+        usual.len() >= 2,
+        "the sample has an island whose groups are named: {}",
+        usual.len()
+    );
+    for g in &usual {
+        let label = g.label.unwrap_or_else(|| {
+            panic!(
+                "0.9: {}'s group 「{}」 is drawn at the usual zoom",
+                g.island, g.group
+            )
+        });
+        assert!(
+            !label.intersects(&g.legend),
+            "0.9: 「{}」 keeps off the legend: {label:?} {:?}",
+            g.group,
+            g.legend
+        );
+        assert!(
+            f32::from(label.bottom()) <= g.cards_top + 0.5,
+            "0.9: 「{}」 keeps off its first row of cards at {}: {label:?}",
+            g.group,
+            g.cards_top
+        );
+    }
+    for g in groups_at(&ov, 0.76, cx) {
+        assert!(
+            g.label.is_some(),
+            "0.76: {}'s group 「{}」 is still drawn",
+            g.island,
+            g.group
+        );
+    }
+    for zoom in [0.4, 0.45, 0.5, 0.55, 0.6] {
+        for g in groups_at(&ov, zoom, cx) {
+            let Some(label) = g.label else {
+                continue;
+            };
+            assert!(
+                !label.intersects(&g.legend),
+                "{zoom}: {}'s group 「{}」 lies on the legend: {label:?} {:?}",
+                g.island,
+                g.group,
+                g.legend
+            );
+            assert!(
+                f32::from(label.bottom()) <= g.cards_top + 0.5,
+                "{zoom}: {}'s group 「{}」 runs into its first row of cards at {}: {label:?}",
+                g.island,
+                g.group,
+                g.cards_top
+            );
+        }
+    }
 }
