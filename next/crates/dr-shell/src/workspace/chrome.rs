@@ -234,9 +234,8 @@ pub fn sidebar_toggles(
 /// Tabs push the pair along as they slide in and out with the column (the
 /// structural motion).
 pub fn right_moons_inset(ws: &Workspace, window: &Window, cx: &App) -> f32 {
-    if ws.immersive {
-        return TRAILING_INSET;
-    }
+    // Immersed, the pair rides out with the column as both go
+    // (2026-12-06); the column's drawn width says how far it has gone.
     let window_w = f32::from(window.viewport_size().width);
     let (laid_out, visible) = ws.sidebar_drawn_widths(Side::Right, window_w);
     if visible <= 0.0 {

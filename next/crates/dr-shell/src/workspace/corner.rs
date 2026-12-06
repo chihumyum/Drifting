@@ -104,7 +104,9 @@ pub fn corner(
     let p = theme.palette;
     // A filled panel covers the paper: the corner would stand on the
     // filled panel's own foot (the left column's 进模板结构 and 新建模板).
-    if w.immersive || w.fill_covers_paper() {
+    // Immersed, it fades away with the other floating controls (2026-12-06).
+    let kept = w.immersion.controls.shown();
+    if kept <= 0.0 || w.fill_covers_paper() {
         return div().into_any_element();
     }
     // A page that has none (the module workbench, CW).
@@ -364,6 +366,7 @@ pub fn corner(
         .children(tray)
         .children(incense)
         .children(menu)
+        .when(kept < 1.0, |el| el.opacity(kept))
         .into_any_element()
 }
 

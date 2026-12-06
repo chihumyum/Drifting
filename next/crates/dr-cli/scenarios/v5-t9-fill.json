@@ -390,8 +390,8 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "Placement actions",
-        "role": "Button",
+        "label": "Adjust length",
+        "role": "Slider",
         "within": {
           "label": "${roots.1.title}",
           "role": "Group",
@@ -401,7 +401,7 @@
           }
         }
       },
-      "note": "Wait for the persisted placement to become editable before dragging it back."
+      "note": "Wait for the persisted placement to become editable before dragging it back: its edges' handles show then (its ⋯ went on 2026-12-06)."
     },
     {
       "call": "entry.get",
