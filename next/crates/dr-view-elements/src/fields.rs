@@ -45,6 +45,31 @@ pub mod v3;
 
 use crate::page;
 
+/// A row's key column, px: this wide while the row has room for it and
+/// [`VALUE_ROOM`] beside it. On a narrower slip (the detail sheet beside a
+/// filled canvas, a narrow page) the key gives way first, down to
+/// [`KEY_LEAST`] (the typed fields' key column, `v3::KEY_WIDTH`), and only
+/// then the value (r1206 FH: in the sheet the value was some 54 px, one
+/// word a line).
+pub const KEY_WIDTH: f32 = 140.0;
+pub const KEY_LEAST: f32 = v3::KEY_WIDTH;
+/// The value's room before the key gives any of its own.
+pub const VALUE_ROOM: f32 = 200.0;
+/// The row's padding at its sides, and the gap between what it holds.
+const ROW_PAD_LEFT: f32 = 10.0;
+const ROW_PAD_RIGHT: f32 = 6.0;
+const ROW_GAP: f32 = 10.0;
+/// The comment button and the ×, each this wide.
+const ROW_BUTTON: f32 = 18.0;
+/// A row with all it holds at their widths ([`KEY_WIDTH`], [`VALUE_ROOM`]):
+/// below this the column's gutters give way before the row does.
+pub const ROW_ROOM: f32 =
+    ROW_PAD_LEFT + KEY_WIDTH + VALUE_ROOM + 2.0 * ROW_BUTTON + 3.0 * ROW_GAP + ROW_PAD_RIGHT;
+/// A flex shrink factor that makes an item give its room before its
+/// neighbours give any of theirs (theirs is 1, and the share each gives is
+/// its factor times its basis).
+pub(crate) const GIVES_WAY_FIRST: f32 = 1000.0;
+
 struct Row {
     /// Made `n`-th: its element ids carry it.
     n: usize,
@@ -395,6 +420,8 @@ impl Render for Fields {
             let focused = Self::row_focused(row, window, cx);
             let retry_n = row.n;
             let group: SharedString = format!("field-row-{}", row.n).into();
+            let Owner::Module { module, .. } = &self.owner;
+            let selector = format!("kv-{module}-{ix}");
             let remove = {
                 let entity = entity.clone();
                 move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut gpui::App| {
@@ -427,7 +454,7 @@ impl Render for Fields {
                 let label = t(cx, keys::v3_review::WRITE_COMMENT);
                 div()
                     .id(ElementId::Name(format!("{group}-comment").into()))
-                    .size(px(18.0))
+                    .size(px(ROW_BUTTON))
                     .flex_none()
                     .flex()
                     .items_center()
@@ -470,7 +497,7 @@ impl Render for Fields {
             let focus_action = value_focus;
             let x = div()
                 .id(ElementId::Name(format!("{group}-remove").into()))
-                .size(px(18.0))
+                .size(px(ROW_BUTTON))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -520,19 +547,32 @@ impl Render for Fields {
                         }
                     }
                 })
-                .pl(px(10.0))
-                .pr(px(6.0))
+                .debug_selector({
+                    let selector = format!("{selector}-row");
+                    move || selector
+                })
+                .pl(px(ROW_PAD_LEFT))
+                .pr(px(ROW_PAD_RIGHT))
                 .py(px(5.0))
                 .rounded(px(3.0))
                 .flex()
                 .flex_row()
                 .items_start()
-                .gap(px(10.0))
+                .gap(px(ROW_GAP))
                 .child(
+                    // The key column gives way before the value does
+                    // (r1206 FH): KEY_WIDTH while the row has room for both,
+                    // down to KEY_LEAST on a narrow slip.
                     div()
                         .id(ElementId::Name(format!("field-key-group-{}", row.n).into()))
-                        .w(px(140.0))
-                        .flex_none()
+                        .debug_selector({
+                            let selector = format!("{selector}-key");
+                            move || selector
+                        })
+                        .flex_basis(px(KEY_WIDTH))
+                        .flex_grow(0.0)
+                        .flex_shrink(GIVES_WAY_FIRST)
+                        .min_w(px(KEY_LEAST))
                         .pt(px(2.0))
                         .font_role(Role::Index)
                         .type_px(12.0, 18.0)
@@ -548,7 +588,13 @@ impl Render for Fields {
                         .id(ElementId::Name(
                             format!("field-value-group-{}", row.n).into(),
                         ))
-                        .flex_1()
+                        .debug_selector({
+                            let selector = format!("{selector}-value");
+                            move || selector
+                        })
+                        .flex_basis(px(VALUE_ROOM))
+                        .flex_grow(1.0)
+                        .flex_shrink(1.0)
                         .min_w_0()
                         .font_role(Role::Prose)
                         .type_px(14.0, 14.0 * 1.6)
@@ -574,7 +620,7 @@ impl Render for Fields {
                 .child(x),
             );
         }
-        page::column(look, div().flex().flex_col().child(list))
+        page::column(look, ROW_ROOM, div().flex().flex_col().child(list))
             .when(self.last, |el| el.pb(px(80.0)))
     }
 }
