@@ -324,7 +324,10 @@ impl ElementOverview {
             let weak = weak_self.clone();
             peek.set_actions(vec![PeekAction {
                 id: "se-detail-start-edge".into(),
-                label: t(cx, k_se::START_EDGE_FROM_ELEMENT),
+                // The card says which element; 「Create relation from this
+                // element」 ran past its edge (r1206). Same words as the
+                // relations rail's own 「New relation」.
+                label: t(cx, dr_i18n::keys::v5_relations::NEW_RELATION),
                 icon: Some(Icon::KnotLinks),
                 run: Rc::new(move |id, window, cx| {
                     let _ = weak.update(cx, |this, cx| this.start_relation_from(id, window, cx));
