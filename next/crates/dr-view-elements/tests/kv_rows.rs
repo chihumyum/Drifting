@@ -37,6 +37,11 @@ struct Sample {
 
 /// A book with one entry whose 「字段」 holds 「Home」: 「Rosings Park, Kent」.
 fn sample() -> Sample {
+    sample_with(&[("Home", VALUE)])
+}
+
+/// A book with one entry whose 「字段」 holds `rows`, keys and values.
+fn sample_with(rows: &[(&str, &str)]) -> Sample {
     let dir = tempfile::tempdir().unwrap();
     let lib =
         dr_store::Library::open(dir.path().join("lib"), library_options("0.2.0-dev")).unwrap();
@@ -61,12 +66,14 @@ fn sample() -> Sample {
         .as_str()
         .unwrap()
         .to_owned();
-    call(
-        &lib,
-        "module.put_kv",
-        json!({"book": book, "entry": entry, "module": "mod-kv",
-               "row": {"id": "kv-home", "key": "Home", "value": VALUE}}),
-    );
+    for (ix, (key, value)) in rows.iter().enumerate() {
+        call(
+            &lib,
+            "module.put_kv",
+            json!({"book": book, "entry": entry, "module": "mod-kv",
+                   "row": {"id": format!("kv-{ix}"), "key": key, "value": value}}),
+        );
+    }
     Sample {
         _dir: dir,
         lib,
@@ -162,6 +169,33 @@ fn near(a: Pixels, b: f32) -> bool {
 const SLIP_PAD: f32 = dr_ui::tokens::surface::HAIRLINE + dr_ui::components::paper::SLIP_PAD_X;
 const GUTTER: f32 = dr_shell::workspace::editors::PAGE_GUTTER;
 
+/// The page's width setting, `w`, drawn.
+fn set_width(cx: &mut VisualTestContext, w: f64) {
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::PAGE_WIDTH, json!(w), None)).unwrap()
+    });
+    pump(cx);
+    pump(cx);
+}
+
+/// `text`'s width, px, as a key's field draws it: the index face at 12 px.
+fn key_text(cx: &mut VisualTestContext, text: &str) -> f32 {
+    cx.update(|window, _| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: dr_ui::fonts::Role::Index.font(gpui::FontWeight::NORMAL),
+            color: gpui::black(),
+            background_color: None,
+            underline: None,
+            strikethrough: None,
+        };
+        let line = window
+            .text_system()
+            .shape_line(text.to_owned().into(), px(12.0), &[run], None);
+        f32::from(line.width)
+    })
+}
+
 #[gpui::test]
 fn on_the_page_at_the_usual_widths_a_kv_row_is_as_it_was(cx: &mut TestAppContext) {
     let s = sample();
@@ -172,13 +206,6 @@ fn on_the_page_at_the_usual_widths_a_kv_row_is_as_it_was(cx: &mut TestAppContext
     };
     ws.update(cx, |w, cx| w.open(target, Open::KEEP, cx));
     wait(cx, "the 「字段」 row", |cx| row(cx).is_some());
-    let set_width = |cx: &mut VisualTestContext, w: f64| {
-        cx.update(|_, cx| {
-            Settings::update(cx, |f| f.set(registry::PAGE_WIDTH, json!(w), None)).unwrap()
-        });
-        pump(cx);
-        pump(cx);
-    };
     // The default page (720) and a wider one: the slip's gutter inside its
     // padding, the key column 140 wide, the value the rest. These are the
     // places the row had before r1206 FH.
@@ -250,10 +277,13 @@ impl Render for Canvas {
     }
 }
 
-#[gpui::test]
-fn on_the_detail_sheet_a_kv_value_keeps_to_one_line(cx: &mut TestAppContext) {
-    let s = sample();
-    let (ws, shell_cx) = open(cx, &s);
+/// What the entry's detail sheet is made from: the page host and the
+/// entry's facts in the shell `ws` that `s`'s book is open in.
+fn sheet_of(
+    shell_cx: &mut VisualTestContext,
+    ws: &Entity<Shell>,
+    s: &Sample,
+) -> (PageViewHost, Facts) {
     let host = shell_cx.update(|_, cx: &mut App| {
         let w = ws.read(cx);
         PageViewHost {
@@ -267,6 +297,15 @@ fn on_the_detail_sheet_a_kv_value_keeps_to_one_line(cx: &mut TestAppContext) {
         let book = ws.read(cx).book.clone();
         Facts::of(&book, &s.entry, &Graph::default(), &|_| true).expect("the entry's facts")
     });
+    (host, facts)
+}
+
+/// The entry's detail sheet in a filled canvas of a window of its own,
+/// drawn with its 「字段」 row.
+fn open_sheet(
+    cx: &mut TestAppContext,
+    (host, facts): (PageViewHost, Facts),
+) -> &mut VisualTestContext {
     let (canvas, cx) = cx.add_window_view(|_, cx| Canvas {
         peek: cx.new(|cx| EntryPeek::new(Some(host), cx)),
     });
@@ -276,6 +315,15 @@ fn on_the_detail_sheet_a_kv_value_keeps_to_one_line(cx: &mut TestAppContext) {
     let peek = canvas.read_with(cx, |c, _| c.peek.clone());
     peek.update(cx, |p, cx| p.show_sheet(facts, cx));
     wait(cx, "the sheet's 「字段」 row", |cx| row(cx).is_some());
+    cx
+}
+
+#[gpui::test]
+fn on_the_detail_sheet_a_kv_value_keeps_to_one_line(cx: &mut TestAppContext) {
+    let s = sample();
+    let (ws, shell_cx) = open(cx, &s);
+    let parts = sheet_of(shell_cx, &ws, &s);
+    let cx = open_sheet(cx, parts);
     let sheet = cx.debug_bounds("peek-sheet").expect("the sheet");
     assert!(
         near(sheet.size.width, dr_view_peek::SHEET_MIN_WIDTH),
@@ -311,4 +359,63 @@ fn on_the_detail_sheet_a_kv_value_keeps_to_one_line(cx: &mut TestAppContext) {
         "「{VALUE}」 on one line: {:?}",
         r.value
     );
+}
+
+/// A key longer than [`KEY_LEAST`] and shorter than [`KEY_WIDTH`].
+const LONG_KEY: &str = "First mentioned";
+
+/// Every row's key column, as drawn: each at least `least` wide (the
+/// widest key's text and the 2 px a field keeps its caret in from its
+/// end), and narrower than [`KEY_WIDTH`] (it gave way); the first row's
+/// value on one line.
+fn keys_show_from_their_head(cx: &mut VisualTestContext, rows: usize, least: f32, at: &str) {
+    for ix in 0..rows {
+        let selector: &'static str = Box::leak(format!("kv-mod-kv-{ix}-key").into_boxed_str());
+        let key = cx.debug_bounds(selector).expect("the key drawn");
+        assert!(
+            key.size.width >= px(least) && key.size.width < px(KEY_WIDTH),
+            "{at}: row {ix}'s key column holds 「{LONG_KEY}」 ({least} px with its caret) \
+             and gave way: {key:?}"
+        );
+    }
+    let r = row(cx).expect("drawn");
+    assert!(
+        r.value.size.height < px(ONE_LINE),
+        "{at}: 「{VALUE}」 on one line: {:?}",
+        r.value
+    );
+}
+
+/// A key field keeps its caret, at the key's end, in view: in a key
+/// column narrower than the key it showed the key's tail, 「irst
+/// mentioned」 (r1206 FH, the sheet's screenshot after the first change).
+/// The key column gives way no further than its widest key.
+#[gpui::test]
+fn a_long_key_shows_from_its_head(cx: &mut TestAppContext) {
+    let s = sample_with(&[("Home", VALUE), (LONG_KEY, "Chapter XIII")]);
+    let (ws, shell_cx) = open(cx, &s);
+    let long = key_text(shell_cx, LONG_KEY);
+    // The case is one the column can hold: past the least, short of 140.
+    assert!(
+        long > KEY_LEAST && long + 2.0 < KEY_WIDTH,
+        "「{LONG_KEY}」 is {long} px"
+    );
+    let least = long + 2.0;
+    let target = Target::Entry {
+        id: s.entry.parse().unwrap(),
+        module: None,
+    };
+    ws.update(shell_cx, |w, cx| w.open(target, Open::KEEP, cx));
+    wait(shell_cx, "the 「字段」 row", |cx| row(cx).is_some());
+    // The default page: the key column as it was.
+    set_width(shell_cx, 720.0);
+    let r = row(shell_cx).expect("drawn");
+    assert!(near(r.key.size.width, KEY_WIDTH), "720: {:?}", r.key);
+    // The narrowest page and the detail sheet: the key gave way, as far as
+    // the long key.
+    set_width(shell_cx, 480.0);
+    keys_show_from_their_head(shell_cx, 2, least, "480");
+    let parts = sheet_of(shell_cx, &ws, &s);
+    let cx = open_sheet(cx, parts);
+    keys_show_from_their_head(cx, 2, least, "the sheet");
 }

@@ -48,11 +48,16 @@ use crate::page;
 /// A row's key column, px: this wide while the row has room for it and
 /// [`VALUE_ROOM`] beside it. On a narrower slip (the detail sheet beside a
 /// filled canvas, a narrow page) the key gives way first, down to
-/// [`KEY_LEAST`] (the typed fields' key column, `v3::KEY_WIDTH`), and only
-/// then the value (r1206 FH: in the sheet the value was some 54 px, one
-/// word a line).
+/// [`KEY_LEAST`] (the typed fields' key column, `v3::KEY_WIDTH`) or the
+/// widest key's text, whichever is wider, and only then the value (r1206
+/// FH: in the sheet the value was some 54 px, one word a line).
 pub const KEY_WIDTH: f32 = 140.0;
 pub const KEY_LEAST: f32 = v3::KEY_WIDTH;
+/// A key's type, px: the index face at this size, on an 18 px line.
+const KEY_TYPE: f32 = 12.0;
+/// What a key column keeps past its widest key's text: the 2 px a field
+/// keeps its caret in from its end, and a pixel for the layout's rounding.
+const KEY_CARET: f32 = 3.0;
 /// The value's room before the key gives any of its own.
 pub const VALUE_ROOM: f32 = 200.0;
 /// The row's padding at its sides, and the gap between what it holds.
@@ -199,6 +204,43 @@ impl Fields {
 
     fn row_focused(row: &Row, window: &Window, cx: &gpui::App) -> bool {
         row.key.focus_handle(cx).is_focused(window) || row.value.focus_handle(cx).is_focused(window)
+    }
+
+    /// The narrowest the key column gives way to, px: the widest key's
+    /// text (a key not written yet, its hint) and [`KEY_CARET`], between
+    /// [`KEY_LEAST`] and [`KEY_WIDTH`]. A key's field keeps its caret, at
+    /// the key's end, in view, so a column narrower than its key showed
+    /// the key's tail (r1206 FH: 「irst mentioned」 in the sheet). Measured
+    /// as the rows are drawn, so it is never a frame late.
+    fn key_least(&self, window: &Window, cx: &gpui::App) -> f32 {
+        let font = Role::Index.font(gpui::FontWeight::NORMAL);
+        let widest = self
+            .rows
+            .iter()
+            .map(|row| {
+                let field = row.key.read(cx);
+                let text: SharedString = match field.display_text() {
+                    text if text.is_empty() => field.placeholder_text().clone(),
+                    text => text.into(),
+                };
+                if text.is_empty() {
+                    return 0.0;
+                }
+                let run = gpui::TextRun {
+                    len: text.len(),
+                    font: font.clone(),
+                    color: gpui::black(),
+                    background_color: None,
+                    underline: None,
+                    strikethrough: None,
+                };
+                let line = window
+                    .text_system()
+                    .shape_line(text, px(KEY_TYPE), &[run], None);
+                f32::from(line.width)
+            })
+            .fold(0.0, f32::max);
+        (widest.ceil() + KEY_CARET).clamp(KEY_LEAST, KEY_WIDTH)
     }
 
     fn make_row(
@@ -415,6 +457,7 @@ impl Render for Fields {
         let look = page::look(cx);
         let entity = cx.entity();
         let remove_label = t(cx, keys::kv_editor::REMOVE_ROW);
+        let key_least = self.key_least(window, cx);
         let mut list = div().flex().flex_col().gap(px(6.0));
         for (ix, row) in self.rows.iter().enumerate() {
             let focused = Self::row_focused(row, window, cx);
@@ -562,7 +605,7 @@ impl Render for Fields {
                 .child(
                     // The key column gives way before the value does
                     // (r1206 FH): KEY_WIDTH while the row has room for both,
-                    // down to KEY_LEAST on a narrow slip.
+                    // down to `key_least` on a narrow slip.
                     div()
                         .id(ElementId::Name(format!("field-key-group-{}", row.n).into()))
                         .debug_selector({
@@ -572,10 +615,10 @@ impl Render for Fields {
                         .flex_basis(px(KEY_WIDTH))
                         .flex_grow(0.0)
                         .flex_shrink(GIVES_WAY_FIRST)
-                        .min_w(px(KEY_LEAST))
+                        .min_w(px(key_least))
                         .pt(px(2.0))
                         .font_role(Role::Index)
-                        .type_px(12.0, 18.0)
+                        .type_px(KEY_TYPE, 18.0)
                         .text_color(p.ink(3).solid())
                         .when(matches!(self.owner, Owner::Module { .. }), |d| {
                             d.role(gpui::Role::Group)
