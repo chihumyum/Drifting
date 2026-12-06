@@ -58,6 +58,7 @@ use gpui::{
 use serde_json::json;
 
 mod guarded;
+mod peek;
 
 /// Logical identity of one virtualized item in the Relations rail list.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -193,6 +194,8 @@ pub struct RelationsRail {
     pub(crate) fill_width: Option<f32>,
     /// The force-directed graph shown beside the cards in Fill mode.
     pub(crate) graph: Entity<crate::graph_fill::RelationGraph>,
+    /// The detail card a click on a name in the graph opens (r1206).
+    pub(crate) peek: Option<peek::RailPeek>,
     _subs: Vec<Subscription>,
 }
 
@@ -369,8 +372,10 @@ impl RelationsRail {
             filter_query: String::new(),
             fill_width: None,
             graph: cx.new(|_| crate::graph_fill::RelationGraph::new()),
+            peek: None,
             _subs: subs,
         };
+        rail.peek = rail.make_peek(cx);
         if !book.id.is_empty() {
             rail.set_book(book, cx);
         }
@@ -434,7 +439,15 @@ impl RelationsRail {
             return;
         }
         self.fill_width = width;
+        if !self.shows_graph() {
+            self.close_peek(cx);
+        }
         cx.notify();
+    }
+
+    /// Whether the rail fills wide enough to show the graph beside the cards.
+    pub(crate) fn shows_graph(&self) -> bool {
+        self.fill_width.is_some_and(|w| w >= 620.0)
     }
 
     pub fn fill_width(&self) -> Option<f32> {
@@ -486,6 +499,7 @@ impl RelationsRail {
             self.book = book;
             self.reload_page(cx);
         }
+        self.refresh_peek(true, cx);
         cx.notify();
     }
 

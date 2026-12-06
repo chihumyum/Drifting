@@ -11,7 +11,7 @@
 - 岛屿小卡去掉「只看它」（作者：「群岛的 card 不需要 only this」），状态和文案一起删。
 - 页眉右边的「找要素」搜索框只剩输入框自己那一层框，和旁边按钮一样高、同一条中线（以前外面又套了一层 26 px 的框，里面的输入框比它高，看着歪）。测试 `the_find_field_sits_level_with_the_buttons_beside_it`。
 - 小卡和浮岛抽屉挡住指针：指着、点、滚轮都不落到下面的画布上。测试 `the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas`。
-- 小卡和抽屉抽成共用的 `dr-view-peek`，左栏铺满的看板点卡片也用它（见下面「共用详情卡」）。
+- 小卡和抽屉抽成共用的 `dr-view-peek`，左栏铺满的看板点卡片也用它（见下面「共用详情卡」）；右栏「关系」铺满时点图上的名字也用它（同日 R2b，见 [m17](m17-relations.md) 最后一节）。
 
 ### 共用详情卡（`dr-view-peek`，2026-12-06）
 

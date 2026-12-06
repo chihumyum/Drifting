@@ -749,13 +749,26 @@ impl Workspace {
         cx.notify();
     }
 
-    /// Esc over a filled left column: closes the structure's floating
-    /// panel, when one is open. Whether there was one.
+    /// Esc over a filled column: closes what lies over the fill first (the
+    /// structure's floating panel or a canvas's detail card on the left,
+    /// the relation graph's detail card on the right). Whether there was
+    /// one.
     pub(super) fn close_fill_panel(&mut self, cx: &mut Context<Self>) -> bool {
-        self.is_filled(FillPlace::Left)
-            && self
+        if self.is_filled(FillPlace::Left) {
+            return self
                 .left_fill_sidebar()
-                .is_some_and(|sb| sb.update(cx, |s, cx| s.close_structure_panel(cx)))
+                .is_some_and(|sb| sb.update(cx, |s, cx| s.close_structure_panel(cx)));
+        }
+        if !self.is_filled(FillPlace::Right) || self.right_fill_tab() != RightTab::Relations {
+            return false;
+        }
+        let key = super::sidebar::pane_slug(self.right_fill_pane_id());
+        let body = self
+            .relations_panel
+            .borrow()
+            .get(key)
+            .and_then(|made| made.as_ref().map(|panel| panel.body.clone()));
+        body.is_some_and(|body| crate::pages::close_relations_panel(&body, cx))
     }
 
     /// Opens `target` on the paper beside a narrowed Left fill (`完整编辑`,

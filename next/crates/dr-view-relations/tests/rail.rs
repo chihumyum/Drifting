@@ -2052,7 +2052,8 @@ fn the_filled_graph_keeps_every_name_in_view_until_the_author_moves_it(cx: &mut 
 /// out from the middle and slow to a stop, after which frames move
 /// nothing; a name pressed and moved follows the pointer and pulls its
 /// neighbours, and let go it is free again; the paper pressed and moved
-/// pans; a press that does not move opens the entry.
+/// pans; a press that does not move is a click, which opens the name's
+/// detail card (r1206 R2b; it opened the entry until then).
 #[gpui::test]
 fn the_filled_graph_settles_and_its_names_can_be_dragged(cx: &mut TestAppContext) {
     use gpui::{Modifiers, MouseButton, point};
@@ -2157,10 +2158,275 @@ fn the_filled_graph_settles_and_its_names_can_be_dragged(cx: &mut TestAppContext
         "panning does not stir the names"
     );
 
-    // A press that does not move opens the entry.
+    // A press that does not move is a click: the detail card opens on the
+    // name (`a_name_in_the_filled_graph_opens_the_shared_detail_card`).
     let at = graph.read_with(cx, |g, _| g.node_bounds(c).unwrap().center());
     cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
     cx.simulate_click(at, Modifiers::default());
     draw(cx);
+    assert!(opened.borrow().is_empty());
+    assert_eq!(rail.read_with(cx, |r, cx| r.peeked(cx)), Some(c.clone()));
+}
+
+/// 2026-12-06 author (r1206, the fifth point): 「右栏关系铺满时，点图上的名字，
+/// 右侧弹出同一张详情卡、能按「编辑」展开成 sheet 快速编辑，和左栏白板、群岛
+/// 一致」. A click on a name opens the shared detail card over the graph's top
+/// right and draws the name selected; the same click closes it, another name
+/// moves it, blank paper leaves it. The wheel (⌘ or not), the pointer and a
+/// click over the card stay with it. 「编辑」 grows it into the sheet; Esc
+/// takes away the sheet, then the card. A double click opens the entry in a
+/// tab, as on the board; a drag is no click, and a held name follows the
+/// pointer under the card too.
+#[gpui::test]
+fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppContext) {
+    use gpui::{
+        Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, ScrollDelta, ScrollEvent, point,
+    };
+    let e = env();
+    let [a, b, c] = [&e.entries[0].0, &e.entries[1].0, &e.entries[2].0];
+    pair(&e, a, b, "RL 详情", "directed");
+    pair(&e, b, c, "RL 详情", "directed");
+    let (rail, mut cx, opened) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    until_still(&rail, cx);
+    let shows = |cx: &mut VisualTestContext, what: &'static str| cx.debug_bounds(what).is_some();
+    let peeked = |cx: &mut VisualTestContext| rail.read_with(cx, |r, cx| r.peeked(cx));
+    let center = |cx: &mut VisualTestContext, id: &str| {
+        graph.read_with(cx, |g, _| g.node_bounds(id).unwrap().center())
+    };
+    let click = |cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+    };
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let blank = point(vp.left() + px(6.0), vp.bottom() - px(6.0));
+    assert!(graph.read_with(cx, |g, _| {
+        g.simulation()
+            .nodes()
+            .iter()
+            .all(|n| g.node_bounds(&n.id).is_none_or(|b| !b.contains(&blank)))
+    }));
+
+    // One click: the card at the graph's top right, nothing opened.
+    let at = center(cx, a);
+    click(cx, at);
+    assert_eq!(peeked(cx), Some(a.clone()));
+    assert!(shows(cx, "peek-card"), "the detail card");
+    assert!(opened.borrow().is_empty(), "a click opens no tab");
+    let card = cx.debug_bounds("peek-card").unwrap();
+    assert!(
+        vp.contains(&card.origin) && card.right() <= vp.right() && card.left() > vp.center().x,
+        "over the graph's top right: {card:?} in {vp:?}"
+    );
+    // The name is drawn selected with the pointer off it.
+    cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned)),
+        None
+    );
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.lit_names().to_vec()),
+        vec![a.clone()],
+        "the peeked name is drawn selected"
+    );
+    // The same name closes it; a click opens it again; another name moves it.
+    let at = center(cx, a);
+    click(cx, at);
+    assert_eq!(peeked(cx), None);
+    assert!(!shows(cx, "peek-card"));
+    let at = center(cx, a);
+    click(cx, at);
+    assert_eq!(peeked(cx), Some(a.clone()));
+    let at = center(cx, b);
+    click(cx, at);
+    assert_eq!(peeked(cx), Some(b.clone()));
+    cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.lit_names().to_vec()),
+        vec![b.clone()]
+    );
+    // Blank paper leaves it open.
+    click(cx, blank);
+    assert_eq!(peeked(cx), Some(b.clone()), "blank paper leaves the card");
+
+    // The card keeps the pointer: no hover, no pan or zoom, no click through.
+    let card = cx.debug_bounds("peek-card").unwrap();
+    let inside = card.center();
+    let view = |cx: &mut VisualTestContext| graph.read_with(cx, |g, _| (g.pan(), g.zoom()));
+    let before = view(cx);
+    cx.simulate_mouse_move(inside, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned)),
+        None
+    );
+    for modifiers in [
+        Modifiers::default(),
+        Modifiers {
+            platform: true,
+            ..Default::default()
+        },
+    ] {
+        cx.simulate_event(ScrollEvent {
+            position: inside,
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+            modifiers,
+            ..Default::default()
+        });
+        draw(cx);
+        assert_eq!(view(cx), before, "the wheel over the card leaves the graph");
+    }
+    click(cx, inside);
+    assert_eq!(
+        peeked(cx),
+        Some(b.clone()),
+        "a click on the card stays on it"
+    );
+    assert!(opened.borrow().is_empty());
+
+    // 「编辑」: the sheet. Esc: back to the card, then no card.
+    let edit = cx
+        .debug_bounds("se-detail-edit")
+        .expect("「编辑」 on the card");
+    click(cx, edit.center());
+    wait_for(cx, "the sheet", |cx| {
+        cx.debug_bounds("peek-sheet").is_some()
+    });
+    assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
+    draw(cx);
+    assert!(
+        !shows(cx, "peek-sheet") && shows(cx, "peek-card"),
+        "back to the card"
+    );
+    assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
+    draw(cx);
+    assert!(!shows(cx, "peek-card"));
+    assert_eq!(peeked(cx), None);
+    assert!(
+        !rail.update(cx, |r, cx| r.dismiss_peek(cx)),
+        "nothing left for Esc to take: the fill goes next"
+    );
+    cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert!(graph.read_with(cx, |g, _| g.lit_names().is_empty()));
+
+    // A double click opens the entry in a tab (its first click, the card).
+    let at = center(cx, c);
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    for count in [1, 2] {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::default(),
+            click_count: count,
+        });
+        draw(cx);
+    }
     assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(c));
+    assert_eq!(peeked(cx), Some(c.clone()));
+
+    // A drag is no click; the held name follows the pointer under the card.
+    let card = cx.debug_bounds("peek-card").unwrap();
+    let from = center(cx, a);
+    let to = card.center();
+    cx.simulate_mouse_move(from, None::<MouseButton>, Modifiers::default());
+    cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    for k in 1..=20 {
+        let f = k as f32 / 20.0;
+        let step = point(from.x + (to.x - from.x) * f, from.y + (to.y - from.y) * f);
+        cx.simulate_mouse_move(step, MouseButton::Left, Modifiers::default());
+        draw(cx);
+    }
+    let held = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
+    assert!(
+        (held.x - to.x).abs() < px(0.6) && (held.y - to.y).abs() < px(0.6),
+        "the held name stays under the pointer over the card: {held:?} {to:?}"
+    );
+    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    draw(cx);
+    assert!(graph.read_with(cx, |g, _| g.simulation().held().is_none()));
+    assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(c));
+    assert_eq!(
+        peeked(cx),
+        Some(c.clone()),
+        "a drag leaves the card as it was"
+    );
+}
+
+/// The fifth point in the real workspace: with 「关系」 filling it, Esc takes
+/// away the graph's sheet, then its card, and only then the fill.
+#[gpui::test]
+fn esc_takes_the_graphs_detail_card_before_the_right_fill(cx: &mut TestAppContext) {
+    use dr_shell::workspace::{FillPlace, RightTab};
+    use gpui::{Modifiers, MouseButton};
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 退层", "directed");
+    init(
+        cx,
+        Services {
+            library: Some(e.ws.clone()),
+            book: Some(e.book.clone()),
+            ..Default::default()
+        },
+    );
+    cx.update(dr_view_relations::init);
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    wait_for(cx, "the book", |cx| {
+        shell.read_with(cx, |ws, _| ws.book.id == e.book)
+    });
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.reveal.set(1.0);
+        ws.right.panes.reveal(RightTab::Relations);
+        assert!(ws.enter_fill(FillPlace::Right, window, cx));
+    });
+    let node = format!("relations-graph-node-{a}");
+    wait_for(cx, "the graph", |cx| shown_at(cx, &node).is_some());
+    let rail = cx
+        .update(|_, cx| open_rails(cx))
+        .into_iter()
+        .next()
+        .unwrap();
+    until_still(&rail, cx);
+    let at = shown_at(cx, &node).unwrap().center();
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+    cx.simulate_click(at, Modifiers::default());
+    wait_for(cx, "the card", |cx| cx.debug_bounds("peek-card").is_some());
+    let edit = cx.debug_bounds("se-detail-edit").unwrap();
+    cx.simulate_mouse_move(edit.center(), None::<MouseButton>, Modifiers::default());
+    cx.simulate_click(edit.center(), Modifiers::default());
+    wait_for(cx, "the sheet", |cx| {
+        cx.debug_bounds("peek-sheet").is_some()
+    });
+    let filled = |cx: &mut VisualTestContext| shell.read_with(cx, |ws, _| ws.filled());
+    cx.simulate_keystrokes("escape");
+    wait_for(cx, "back to the card", |cx| {
+        cx.debug_bounds("peek-sheet").is_none() && cx.debug_bounds("peek-card").is_some()
+    });
+    assert_eq!(filled(cx), Some(FillPlace::Right));
+    cx.simulate_keystrokes("escape");
+    wait_for(cx, "no card", |cx| cx.debug_bounds("peek-card").is_none());
+    assert_eq!(
+        filled(cx),
+        Some(FillPlace::Right),
+        "the card went before the fill"
+    );
+    cx.simulate_keystrokes("escape");
+    wait_for(cx, "the fill gone", |cx| filled(cx).is_none());
 }

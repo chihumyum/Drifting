@@ -9,7 +9,12 @@
 //!
 //! - Pressing a name and moving holds it under the pointer (its neighbours
 //!   come along); let go, it is free again and the graph settles. Pressing
-//!   the paper and moving pans. A press that does not move opens the entry.
+//!   the paper and moving pans. A held name or pan follows the pointer over
+//!   the detail card too.
+//! - A click on a name opens the shared detail card over the graph's top
+//!   right and draws the name selected (`crate::rail::peek`); a double
+//!   click opens the entry in a tab. The card keeps the pointer: the
+//!   wheel, hover and clicks over it never reach the graph.
 //! - Scrolling pans; ⌘ (Ctrl elsewhere) with the wheel, or a pinch, zooms
 //!   about the pointer: as the left column's islands do.
 //! - Hovering a name lights it and its links and fades the rest; the chips
@@ -35,12 +40,13 @@ use dr_ui::{
     style::DrStyled as _,
     tokens::{Rgb, radius},
 };
+use dr_view_peek::EntryPeek;
 use gpui::{
-    AnyElement, Bounds, Context, ElementId, FontWeight, Hsla, InteractiveElement as _, IntoElement,
-    MouseButton, MouseDownEvent, MouseMoveEvent, ParentElement as _, PathBuilder, PinchEvent,
-    Pixels, Point, Render, ScrollDelta, ScrollEvent, SharedString, StatefulInteractiveElement as _,
-    Styled as _, TextAlign, TextRun, Window, canvas, div, point, prelude::FluentBuilder as _, px,
-    size,
+    AnyElement, Bounds, Context, DispatchPhase, ElementId, Entity, FontWeight, Hsla,
+    InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
+    ParentElement as _, PathBuilder, PinchEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
+    SharedString, StatefulInteractiveElement as _, Styled as _, TextAlign, TextRun, Window, canvas,
+    div, point, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::force::{Node, NodeSpec, Simulation};
@@ -221,7 +227,15 @@ pub struct RelationGraph {
     viewport: Rc<Cell<Bounds<Pixels>>>,
     /// Each drawn name's box in window coordinates, in paint order.
     hits: Vec<(String, Bounds<Pixels>)>,
+    /// What a double click on a name does: the entry in a tab.
     open: OpenEntry,
+    /// What a single click on a name does: the detail card, or the entry
+    /// when there is no card.
+    pick: OpenEntry,
+    /// The detail card, drawn over the graph's top right.
+    peek: Option<Entity<EntryPeek>>,
+    /// The names the last frame drew lit.
+    lit: Vec<String>,
 }
 
 impl RelationGraph {
@@ -244,6 +258,9 @@ impl RelationGraph {
             ))),
             hits: Vec::new(),
             open: Rc::new(|_, _, _| {}),
+            pick: Rc::new(|_, _, _| {}),
+            peek: None,
+            lit: Vec::new(),
         }
     }
 
@@ -282,6 +299,18 @@ impl RelationGraph {
 
     pub fn hovered(&self) -> Option<&str> {
         self.hover.as_deref()
+    }
+
+    /// The names the last frame drew lit (hovered, or the detail card's).
+    pub fn lit_names(&self) -> &[String] {
+        &self.lit
+    }
+
+    /// The detail card a click on a name opens and what that click does;
+    /// without a card a click opens the entry.
+    pub fn set_peek(&mut self, peek: Option<Entity<EntryPeek>>, pick: OpenEntry) {
+        self.peek = peek;
+        self.pick = pick;
     }
 
     /// Whether the simulation still moves (and frames are still asked for).
@@ -837,6 +866,10 @@ impl Render for RelationGraph {
             .flat_map(|e| [e.from.as_str(), e.to.as_str()])
             .collect();
         let hover = self.hover.clone();
+        let peeked = self
+            .peek
+            .as_ref()
+            .and_then(|p| p.read(cx).subject().map(str::to_owned));
         let mut near: HashSet<&str> = HashSet::new();
         if let Some(h) = hover.as_deref() {
             near.insert(h);
@@ -924,7 +957,8 @@ impl Render for RelationGraph {
             }
         }
 
-        // Names: drawn in id order, the hovered one last (on top).
+        // Names: drawn in id order, the card's and then the hovered one
+        // last (on top).
         let font_size = (NAME_SIZE * zoom * 2.0).round() / 2.0;
         let mut order: Vec<&GraphNode> = self
             .input
@@ -932,20 +966,30 @@ impl Render for RelationGraph {
             .iter()
             .filter(|n| shown_nodes.is_empty() || shown_nodes.contains(n.id.as_str()))
             .collect();
-        if let Some(h) = hover.as_deref() {
-            order.sort_by_key(|n| n.id == h);
-        }
+        order.sort_by_key(|n| {
+            (
+                hover.as_deref() == Some(n.id.as_str()),
+                peeked.as_deref() == Some(n.id.as_str()),
+            )
+        });
         let origin = vb.origin;
         let mut nodes = Vec::with_capacity(order.len());
         let mut hits = Vec::with_capacity(order.len());
         let mut overlays = Vec::with_capacity(order.len());
+        let mut lit_names = Vec::new();
         for n in order {
             let (Some(window_box), Some(m)) = (self.name_box(&n.id), self.names.get(&n.id)) else {
                 continue;
             };
             let local = Bounds::new(window_box.origin - origin, window_box.size);
-            let lit = hover.as_deref() == Some(n.id.as_str());
-            let dim = hover.is_some() && !near.contains(n.id.as_str());
+            // The name the card is open on is drawn selected, as the hovered
+            // one is, and never fades.
+            let selected = peeked.as_deref() == Some(n.id.as_str());
+            let lit = selected || hover.as_deref() == Some(n.id.as_str());
+            let dim = hover.is_some() && !near.contains(n.id.as_str()) && !selected;
+            if lit {
+                lit_names.push(n.id.clone());
+            }
             nodes.push(PaintNode {
                 bounds: local,
                 text: m.shown.clone(),
@@ -979,12 +1023,17 @@ impl Render for RelationGraph {
             );
         }
         self.hits = hits;
+        self.lit = lit_names;
 
         let dot = p.ink(4).alpha(0.18);
         let paper = p.paper;
         let palette = p;
         let viewport = self.viewport.clone();
         let me = cx.weak_entity();
+        let pressing = self.press.is_some();
+        // A press follows the pointer wherever it goes, over the detail card
+        // too (which keeps the viewport's own move listener from hearing it).
+        let held = pressing.then(|| cx.weak_entity());
         let painter = canvas(
             move |bounds, window, cx| {
                 let old = viewport.get();
@@ -999,6 +1048,13 @@ impl Render for RelationGraph {
                 }
             },
             move |bounds, _, window, cx| {
+                if let Some(me) = held.clone() {
+                    window.on_mouse_event(move |e: &MouseMoveEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            me.update(cx, |graph, cx| graph.on_move(e, cx)).ok();
+                        }
+                    });
+                }
                 let o = bounds.origin;
                 let (bw, bh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
                 // The paper's sand dots.
@@ -1104,7 +1160,6 @@ impl Render for RelationGraph {
         .inset_0()
         .size_full();
 
-        let pressing = self.press.is_some();
         let dragging = matches!(self.press, Some(Press::Node { moved: true, .. }))
             || matches!(self.press, Some(Press::Pan { .. }));
         let on_name = hover.is_some();
@@ -1131,13 +1186,24 @@ impl Render for RelationGraph {
                 MouseButton::Left,
                 cx.listener(|graph, e: &MouseDownEvent, _, cx| graph.on_down(e, cx)),
             )
-            .on_mouse_move(cx.listener(|graph, e: &MouseMoveEvent, _, cx| graph.on_move(e, cx)))
+            // While pressed the canvas's window listener follows the pointer.
+            .on_mouse_move(cx.listener(|graph, e: &MouseMoveEvent, _, cx| {
+                if graph.press.is_none() {
+                    graph.on_move(e, cx);
+                }
+            }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(|graph, e: &gpui::MouseUpEvent, window, cx| {
                     if let Some(id) = graph.finish(Some(e.position), cx) {
-                        let open = graph.open.clone();
-                        open(&id, window, cx);
+                        // A double click opens the entry in a tab; a click,
+                        // the card (as on the board and the islands).
+                        let run = if e.click_count > 1 {
+                            graph.open.clone()
+                        } else {
+                            graph.pick.clone()
+                        };
+                        run(&id, window, cx);
                     }
                 }),
             )
@@ -1186,7 +1252,9 @@ impl Render for RelationGraph {
                             t(cx, keys::v5_relations::NEW_RELATION)
                         ))),
                 )
-            });
+            })
+            // The detail card last, over everything the graph draws.
+            .children(self.peek.clone());
 
         div()
             .id("relations-graph-fill")
@@ -1300,8 +1368,12 @@ impl RelationsRail {
             self.entry_look(id).map(|look| (look.title, look.mark))
         });
         let open = self.entry_opener(cx);
-        self.graph
-            .update(cx, |graph, cx| graph.set_input(input, open, cx));
+        let pick = self.name_picker(cx);
+        let peek = self.peek().cloned();
+        self.graph.update(cx, |graph, cx| {
+            graph.set_input(input, open, cx);
+            graph.set_peek(peek, pick);
+        });
         self.graph.clone().into_any_element()
     }
 }
