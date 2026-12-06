@@ -575,6 +575,9 @@ impl LibraryPanel {
         .relative()
         .w_full()
         .p(px(6.0))
+        // The picture begins a gap down, where it stood while the frame at
+        // rest took a place above it (it takes none now, r1206).
+        .pt(px(6.0 + 5.0))
         .flex()
         .flex_col()
         .gap(px(5.0))

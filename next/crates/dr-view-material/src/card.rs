@@ -201,6 +201,9 @@ impl RenderOnce for MaterialCard {
         .relative()
         .w(px(self.width))
         .p(px(8.0))
+        // The face begins a gap down, where it stood while the frame at
+        // rest took a place above it (it takes none now, r1206).
+        .pt(px(8.0 + 6.0))
         .flex()
         .flex_col()
         .gap(px(6.0))

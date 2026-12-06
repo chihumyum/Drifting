@@ -2069,6 +2069,184 @@ fn a_folded_frames_name_stands_in_the_rows_column(cx: &mut TestAppContext) {
     }
 }
 
+/// A left-column tree in the compact index on 「全部」, for the r1206 EG
+/// tests below: the tree, its level's name, and the framed level nearest
+/// the top with the levels it lives under (open, so it shows folded).
+struct Compact {
+    ws: Entity<Shell>,
+    tree: Entity<LevelDisplay>,
+    level: String,
+    framed: String,
+    above: Vec<String>,
+}
+
+fn compact<'a>(
+    cx: &'a mut TestAppContext,
+    lib: &Workspace,
+    book: &str,
+) -> (Compact, &'a mut VisualTestContext) {
+    let (ws, cx) = open(cx, lib, book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    shown_as(&ws, cx, Display::Compact);
+    let tree = tree_of(&ws, cx).unwrap();
+    let level = tree.read_with(cx, |t, _| t.host.level.clone());
+    tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    if !tree.read_with(cx, |t, _| t.folded.is_empty()) {
+        tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+    }
+    settle(cx);
+    let framed = tree.read_with(cx, |t, _| {
+        let looks = t.looks();
+        t.rows
+            .iter()
+            .zip(looks.iter())
+            .filter_map(|(r, l)| match r {
+                Row::Entry { id, depth } if l.legend => Some((id.clone(), *depth)),
+                _ => None,
+            })
+            .min_by_key(|(_, depth)| *depth)
+            .expect("a framed level")
+            .0
+    });
+    let above: Vec<String> = {
+        let snapshot = Book::load(lib, book).unwrap();
+        let v = snapshot.v3().unwrap();
+        let mut out = Vec::new();
+        let mut at = v.entry(&framed).and_then(|e| e.parent.clone());
+        while let Some(id) = at {
+            at = v.entry(&id).and_then(|e| e.parent.clone());
+            out.push(id);
+        }
+        out
+    };
+    (
+        Compact {
+            ws,
+            tree,
+            level,
+            framed,
+            above,
+        },
+        cx,
+    )
+}
+
+impl Compact {
+    /// Everything folded but the levels the framed one lives under, at
+    /// `density`.
+    fn fold_to_framed(&self, cx: &mut VisualTestContext, density: &str) {
+        use dr_shell::settings::registry;
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| f.set(registry::DENSITY, json!(density), None))
+                .unwrap();
+        });
+        self.tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        if self.tree.read_with(cx, |t, _| t.folded.is_empty()) {
+            self.tree.update(cx, |t, cx| t.collapse_or_expand_all(cx));
+        }
+        for id in &self.above {
+            self.tree.update(cx, |t, cx| t.toggle(id, cx));
+        }
+        settle(cx);
+    }
+    fn row_of(&self, cx: &mut VisualTestContext, id: &str) -> usize {
+        self.tree.read_with(cx, |t, _| {
+            t.rows
+                .iter()
+                .position(|r| matches!(r, Row::Entry { id: e, .. } if e == id))
+                .unwrap_or_else(|| panic!("no row for {id}"))
+        })
+    }
+    fn show(&self, cx: &mut VisualTestContext, id: &str) {
+        let target = dr_shell::v3::entry_target(id).unwrap();
+        self.ws
+            .update(cx, |w, cx| w.open(target, dr_shell::nav::Open::PREVIEW, cx));
+        settle(cx);
+    }
+}
+
+/// Waits out a frame's fade (0.3s), then where things are drawn.
+fn settle(cx: &mut VisualTestContext) {
+    std::thread::sleep(Duration::from_millis(400));
+    for _ in 0..4 {
+        pump(cx);
+    }
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: String) -> Bounds<Pixels> {
+    cx.debug_bounds(leak(selector.clone()))
+        .unwrap_or_else(|| panic!("{selector} not drawn"))
+}
+
+/// r1206 (EG's report, 3): a selected row keeps its mark and name where
+/// they stand at rest (the brush frame took a place in the row at rest and
+/// none drawn, so they moved a gap left), and the frame round it, which
+/// reaches 7 px out of the cell, begins clear of the fold's arrow (it
+/// crossed the arrow's tip). Both for a frame's name and for a level's row.
+#[gpui::test]
+fn a_selected_row_stays_put_and_its_frame_clears_the_arrow(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let (at, cx) = compact(cx, &lib, &book);
+    let framed = at.framed.clone();
+    let level = at.level.clone();
+    for density in ["standard", "dense"] {
+        at.fold_to_framed(cx, density);
+        at.show(cx, &ids.ch[0]);
+        let f = at.row_of(cx, &framed);
+        // A frame's name: at rest, then its page open.
+        let rest = bounds(cx, format!("v3-legend-name-{framed}")).origin.x;
+        at.show(cx, &framed);
+        let selected = bounds(cx, format!("v3-legend-name-{framed}")).origin.x;
+        assert!(
+            (f32::from(selected) - f32::from(rest)).abs() < 0.5,
+            "{density}: {framed}'s name stays: {rest:?} → {selected:?}"
+        );
+        let arrow = bounds(cx, format!("g2-fold-row-{f}-{framed}"));
+        let frame = bounds(cx, format!("g2-entry-{level}-row-{f}-{framed}-frame-drawn"));
+        assert!(
+            frame.left() >= arrow.center().x + px(3.5),
+            "{density}: {framed}'s frame from {:?}, the arrow's middle at {:?}",
+            frame.left(),
+            arrow.center().x
+        );
+
+        // 书稿's row: its mark and name where a level's row has them at
+        // rest (a gap after its padding), its frame clear of its arrow.
+        let m = at.row_of(cx, &ids.manuscript);
+        at.show(cx, &ids.manuscript);
+        let room = if density == "dense" {
+            dr_ui::tokens::ColumnSpace::DENSE
+        } else {
+            dr_ui::tokens::ColumnSpace::STANDARD
+        };
+        let arrow = bounds(cx, format!("g2-fold-row-{m}-{}", ids.manuscript));
+        let name = bounds(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-selected", ids.manuscript),
+        );
+        let mark_side = 14.0;
+        let want =
+            f32::from(arrow.right()) + room.cell_pad + room.cell_gap + mark_side + room.cell_gap;
+        assert!(
+            (f32::from(name.origin.x) - want).abs() < 0.5,
+            "{density}: 书稿's name at {:?}, at rest {want}",
+            name.origin.x
+        );
+        let frame = bounds(
+            cx,
+            format!("g2-entry-{level}-row-{m}-{}-frame-drawn", ids.manuscript),
+        );
+        assert!(
+            frame.left() >= arrow.center().x + px(3.5),
+            "{density}: 书稿's frame from {:?}, the arrow's middle at {:?}",
+            frame.left(),
+            arrow.center().x
+        );
+    }
+}
+
 /// r1206 (the author: 「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛
 /// 一样」): on the filled board a click on a card opens the shared detail
 /// card at the column's right, as a click on an island card does. The same
