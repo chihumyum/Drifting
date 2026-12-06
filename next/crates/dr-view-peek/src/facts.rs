@@ -265,8 +265,6 @@ pub struct Facts {
     pub color: Option<Rgb>,
     /// Where it lives, under the name. `None` hides the row.
     pub home: Option<String>,
-    /// What the sheet's head says after the name.
-    pub sheet_label: String,
     pub summary: String,
     pub mentions: u32,
     pub relations: Vec<Relation>,
@@ -325,7 +323,6 @@ impl Facts {
             name: entry.title.clone(),
             mark,
             color,
-            sheet_label: home.clone().unwrap_or_default(),
             home,
             summary,
             mentions: graph.mentions(id),

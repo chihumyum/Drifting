@@ -19,4 +19,10 @@ pub fn init(cx: &mut gpui::App) {
             rail.update(cx, |rail, cx| rail.set_fill_width(width, cx));
         }
     });
+    // Esc over the filled graph: its detail card's layers before the fill.
+    dr_shell::pages::set_relations_close_panel(cx, |body, cx| {
+        body.clone()
+            .downcast::<RelationsRail>()
+            .is_ok_and(|rail| rail.update(cx, |rail, cx| rail.dismiss_peek(cx)))
+    });
 }

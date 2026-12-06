@@ -438,6 +438,9 @@ impl AgentImages {
 type TakeImages = Rc<dyn Fn(&AnyView, AgentImages, &mut App)>;
 /// Notifies a right-sidebar panel body of its current Fill width (`None` when narrow).
 type SetFillWidth = Rc<dyn Fn(&AnyView, Option<f32>, &mut App)>;
+/// Asks a right-sidebar panel body to take away a layer of its own on Esc;
+/// whether it had one.
+type ClosePanel = Rc<dyn Fn(&AnyView, &mut App) -> bool>;
 
 type LocateAsset = Rc<dyn Fn(&WeakEntity<Workspace>, &str, &mut Window, &mut App)>;
 type CanDropFiles = Rc<dyn Fn(&[std::path::PathBuf], &App) -> bool>;
@@ -462,6 +465,7 @@ struct Pages {
     library: Option<MakeCompanion>,
     relations: Option<MakeCompanion>,
     relations_fill_width: Option<SetFillWidth>,
+    relations_close_panel: Option<ClosePanel>,
     locate_asset: Option<LocateAsset>,
     pending_locate_asset: Option<String>,
     file_drop: Option<(CanDropFiles, OnDropFiles)>,
@@ -870,6 +874,23 @@ pub(crate) fn notify_relations_fill_width(body: &AnyView, width: Option<f32>, cx
     {
         cb(body, width, cx);
     }
+}
+
+/// Registers what Esc asks of the 「关系」 tab's body while the right
+/// column fills the workspace (r1206): the graph's detail card takes away
+/// its sheet, then itself, before the fill goes. `close` says whether it
+/// took a layer away.
+pub fn set_relations_close_panel(
+    cx: &mut App,
+    close: impl Fn(&AnyView, &mut App) -> bool + 'static,
+) {
+    cx.default_global::<Pages>().relations_close_panel = Some(Rc::new(close));
+}
+
+pub(crate) fn close_relations_panel(body: &AnyView, cx: &mut App) -> bool {
+    cx.try_global::<Pages>()
+        .and_then(|p| p.relations_close_panel.clone())
+        .is_some_and(|close| close(body, cx))
 }
 
 /// Registers a Fill-width listener for the 「Agent」 tab's body.

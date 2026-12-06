@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "An entry's detail card beside a filled canvas: the card a click opens (its relations, what it is often named with), growing into a sheet with the entry's page for a quick edit; the islands and the board share it"
+description = "An entry's detail card beside a filled canvas: the card a click opens (its relations, what it is often named with), growing into a sheet with the entry's page for a quick edit; the islands, the board and the right column's relation graph share it"
 
 [dependencies]
 dr-i18n.workspace = true

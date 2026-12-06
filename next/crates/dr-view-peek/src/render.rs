@@ -37,10 +37,22 @@ impl Render for EntryPeek {
         match self.mode {
             PeekMode::Peek if facts.card => self.card(&facts, window, cx),
             PeekMode::Peek => div().into_any_element(),
+            // The sheet sits at the area's right, 12 in from its edges. Its
+            // width is its share of the area, never under `SHEET_MIN_WIDTH`,
+            // and that floor gives way where the area is too narrow for it
+            // and `SHEET_ROOM_LEFT` beside it: the floor is the sheet's flex
+            // basis, which shrinks, the share its minimum, which does not
+            // (taffy lets a minimum beat a maximum, so a capped minimum is
+            // laid out this way rather than as `min_w` and `max_w`).
+            // `EntryPeek::sheet_width` works out the same.
             PeekMode::Sheet => div()
                 .id("peek-sheet-area")
                 .absolute()
                 .inset_0()
+                .flex()
+                .flex_row()
+                .justify_end()
+                .py(px(12.0))
                 .on_drag_move(
                     cx.listener(|this, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
                         let width = f32::from(event.bounds.size.width).max(320.0);
@@ -420,11 +432,12 @@ impl EntryPeek {
         div()
             .id("se-island-sheet")
             .debug_selector(|| "peek-sheet".into())
-            .absolute()
-            .top(px(12.0))
-            .bottom(px(12.0))
-            .right(px(12.0))
-            .w(relative(self.width_ratio))
+            .h_full()
+            .flex_basis(px(crate::SHEET_MIN_WIDTH))
+            .flex_shrink_1()
+            .min_w(relative(self.width_ratio))
+            .ml(px(crate::SHEET_ROOM_LEFT))
+            .mr(px(12.0))
             .rounded(px(radius::MD))
             .bg(p.paper.solid())
             .border_1()
@@ -463,44 +476,70 @@ impl EntryPeek {
                             .flex_row()
                             .items_center()
                             .gap(px(8.0))
+                            // The mark and the name, then the buttons. The
+                            // name gives way when it must; the buttons stay
+                            // whole and inside (r1206: 「返回卡片」 was cut
+                            // off in the relation graph's sheet). No
+                            // category here: the page right below shows the
+                            // name large with its category under it.
                             .child(
-                                KindMark::new("se-sheet-head-mark", facts.mark)
-                                    .color(color)
-                                    .scale(13.0 / 14.0),
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        KindMark::new("se-sheet-head-mark", facts.mark)
+                                            .color(color)
+                                            .scale(13.0 / 14.0),
+                                    )
+                                    .child(
+                                        div()
+                                            .min_w_0()
+                                            .flex_shrink_1()
+                                            .truncate()
+                                            .text_size(px(13.0))
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
+                                            .text_color(p.ink(1).solid())
+                                            .child(SharedString::from(facts.name.clone())),
+                                    ),
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.0))
-                                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                                    .text_color(p.ink(1).solid())
-                                    .child(SharedString::from(facts.name.clone())),
-                            )
-                            .child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(p.ink(3).solid())
-                                    .child(SharedString::from(facts.sheet_label.clone())),
-                            )
-                            .child(div().flex_1())
-                            .child(
-                                Button::new("se-sheet-open-tab", t(cx, k_island::OPEN_IN_TAB))
-                                    .text()
-                                    .small()
-                                    .on_click(cx.listener(|this, _, _, cx| this.open_in_tab(cx))),
-                            )
-                            .child(
-                                Button::new("se-sheet-collapse", t(cx, k_island::COLLAPSE))
-                                    .text()
-                                    .small()
-                                    .on_click(cx.listener(|this, _, _, cx| this.collapse(cx))),
-                            )
-                            .child(
-                                Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
-                                    .text()
-                                    .small()
-                                    .icon(Icon::Close)
-                                    .on_click(
-                                        cx.listener(|this, _, _, cx| this.close_by_author(cx)),
+                                    .flex_none()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .child(
+                                        Button::new(
+                                            "se-sheet-open-tab",
+                                            t(cx, k_island::OPEN_IN_TAB),
+                                        )
+                                        .text()
+                                        .small()
+                                        .on_click(
+                                            cx.listener(|this, _, _, cx| this.open_in_tab(cx)),
+                                        ),
+                                    )
+                                    .child(
+                                        Button::new("se-sheet-collapse", t(cx, k_island::COLLAPSE))
+                                            .text()
+                                            .small()
+                                            .on_click(
+                                                cx.listener(|this, _, _, cx| this.collapse(cx)),
+                                            ),
+                                    )
+                                    .child(
+                                        Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
+                                            .text()
+                                            .small()
+                                            .icon(Icon::Close)
+                                            .on_click(cx.listener(|this, _, _, cx| {
+                                                this.close_by_author(cx)
+                                            })),
                                     ),
                             ),
                     )
