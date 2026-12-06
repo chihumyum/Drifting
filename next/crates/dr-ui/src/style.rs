@@ -16,6 +16,19 @@ pub trait DrStyled: Styled + Sized {
         self.font_family(role.family())
     }
 
+    /// What every root GPUI draws text under sets: a window's root view,
+    /// and the views it draws apart from the window's tree (a drag's
+    /// preview). Text under it that names no role is drawn in the interface
+    /// face, Drifting Sans; without it GPUI draws such text in its default,
+    /// the system's interface font (`.SystemUIFont`: SF Pro on macOS, Segoe
+    /// UI on Windows), which the app does not ship (r1206: the island
+    /// card's notes, its 「Relations」 and 「Often together」 rows). Floating
+    /// cards (`deferred`, `anchored`) are laid out inside the tree and
+    /// inherit it.
+    fn ui_root(self) -> Self {
+        self.font_role(Role::Ui)
+    }
+
     /// A font size on a line height, px.
     fn type_px(self, size: f32, line: f32) -> Self {
         self.text_size(px(size)).line_height(px(line))

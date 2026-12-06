@@ -49,6 +49,7 @@ use dr_ui::{
     Theme,
     anim::Tween,
     glass::{self, Ground},
+    style::DrStyled as _,
     tokens::motion,
 };
 use gpui::{
@@ -2209,6 +2210,7 @@ impl Render for Workspace {
                 .track_focus(&self.focus)
                 .relative()
                 .size_full()
+                .ui_root()
                 .children(Self::backdrop(window, cx))
                 .child(chrome::windows_caption(window, cx))
                 .children(crate::release::curtain(window, cx));
@@ -2295,6 +2297,7 @@ impl Render for Workspace {
             // saw Ebb. Keep an opaque ground under it in that last frame.
             .bg(p.desk.solid())
             .text_color(p.ink(1).solid())
+            .ui_root()
             .on_drag_move::<sidebar::ResizeDrag>(cx.listener(sidebar::on_resize))
             .on_drag_move::<sidebar::SidebarSplitDrag>(cx.listener(sidebar::on_split_drag))
             .on_drag_move::<stage::SplitResizeDrag>(cx.listener(stage::on_split_resize))
@@ -2451,6 +2454,7 @@ impl Workspace {
             .size_full()
             .bg(p.desk.solid())
             .text_color(p.ink(1).solid())
+            .ui_root()
             .child(page)
             .child(strip)
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
@@ -2502,6 +2506,7 @@ impl Workspace {
             .size_full()
             .bg(p.desk.solid())
             .text_color(p.ink(1).solid())
+            .ui_root()
             .children(Self::backdrop(window, cx))
             .when(shelf_shows, |el| el.child(shelf.view))
             .children(first_run.map(|(view, _)| view))

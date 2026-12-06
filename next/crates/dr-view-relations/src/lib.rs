@@ -1,11 +1,13 @@
 //! The relation graph's legend (shared by the canvases that draw
 //! relations) and the right sidebar's 「关系」 (RL, `kernel-v5.md` §19).
-mod graph_fill;
+pub mod force;
+pub mod graph_fill;
 pub mod legend;
 mod look;
 pub mod rail;
 mod rail_view;
 
+pub use graph_fill::RelationGraph;
 pub use rail::RelationsRail;
 pub use rail_view::RailHead;
 
