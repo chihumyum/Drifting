@@ -522,34 +522,50 @@ impl RenderOnce for HoverCard {
         {
             sidebar.cards.show(&state, cx);
         }
-        state.update(cx, |s, _| {
-            if keyed {
-                s.keyed = true;
-                if s.phase != Phase::Open {
-                    s.open_now();
-                }
-            } else if s.keyed {
-                s.keyed = false;
-                s.dismiss();
-            }
-        });
-        let hold = self.hold || keyed;
-        state.update(cx, |s, cx| {
-            let was_held = s.hold;
-            s.hold = hold;
-            if hold && s.phase == Phase::Leaving {
-                s.phase = Phase::Open;
-                s.task = None;
-            } else if was_held && !hold && s.phase == Phase::Open && !s.over_target && !s.over_card
-            {
-                s.phase = Phase::Leaving;
-                s.task = Some(after(&cx.entity(), dwell::HOVER_CARD_GRACE, cx, |s| {
-                    if s.phase == Phase::Leaving && !s.over_card && !s.over_target && !s.hold {
-                        s.dismiss();
+        // r1206 P2: the state is written only when this frame changes it.
+        // Every thing with a card (three hundred cards on a heavy book's
+        // islands) went through both writes below every frame, for nothing
+        // while the keyboard is elsewhere and the hold is as it was.
+        if keyed || state.read(cx).keyed {
+            state.update(cx, |s, _| {
+                if keyed {
+                    s.keyed = true;
+                    if s.phase != Phase::Open {
+                        s.open_now();
                     }
-                }));
-            }
-        });
+                } else if s.keyed {
+                    s.keyed = false;
+                    s.dismiss();
+                }
+            });
+        }
+        let hold = self.hold || keyed;
+        let rehold = {
+            let s = state.read(cx);
+            s.hold != hold || (hold && s.phase == Phase::Leaving)
+        };
+        if rehold {
+            state.update(cx, |s, cx| {
+                let was_held = s.hold;
+                s.hold = hold;
+                if hold && s.phase == Phase::Leaving {
+                    s.phase = Phase::Open;
+                    s.task = None;
+                } else if was_held
+                    && !hold
+                    && s.phase == Phase::Open
+                    && !s.over_target
+                    && !s.over_card
+                {
+                    s.phase = Phase::Leaving;
+                    s.task = Some(after(&cx.entity(), dwell::HOVER_CARD_GRACE, cx, |s| {
+                        if s.phase == Phase::Leaving && !s.over_card && !s.over_target && !s.hold {
+                            s.dismiss();
+                        }
+                    }));
+                }
+            });
+        }
         if let Some(open) = self.open {
             state.update(cx, |s, _| {
                 if open && s.phase != Phase::Open {

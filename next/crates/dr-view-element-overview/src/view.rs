@@ -2,6 +2,7 @@
 
 mod compose;
 mod island;
+mod layer;
 mod relations;
 mod strokes;
 
@@ -254,6 +255,39 @@ impl Render for OverviewHeadEnd {
 /// whether a new entry can be made there.
 type Creatable = (Rc<Book>, HashMap<String, bool>);
 
+/// One 「正文同段」 pair's curve in the world, worked out once for the
+/// pairs and the cards' places it was drawn from (r1206 P2): every frame of
+/// a pan or a zoom only moves it onto the screen. `pair` is its place in
+/// those pairs, `bucket` its strength's (of [`SAND_BUCKETS`]).
+#[derive(Clone, Copy, Debug)]
+struct SandCurve {
+    from: (f32, f32),
+    ctrl: (f32, f32),
+    to: (f32, f32),
+    pair: usize,
+    bucket: usize,
+}
+
+/// The sand curves of one set of pairs at one set of card places.
+struct SandCurves {
+    pairs: Rc<[IslePair]>,
+    centers: u64,
+    curves: Rc<[SandCurve]>,
+}
+
+/// The relation curves as last worked out, and from what (r1206 P2): they
+/// were built afresh every frame, every relation looked up a dozen times.
+struct RelationCurves {
+    relations: u64,
+    centers: u64,
+    ink: Rgb,
+    curves: Rc<[RelationCurve]>,
+}
+
+/// How many strengths the 「正文同段」 lines are drawn in: each is one
+/// stroke (with its pairs that touch the card in focus, two).
+const SAND_BUCKETS: usize = 16;
+
 pub struct ElementOverview {
     pub(crate) ws: WeakEntity<Workspace>,
     pub(crate) lib: Option<Library>,
@@ -280,6 +314,15 @@ pub struct ElementOverview {
     pub(crate) placements: Vec<LayoutPlacement>,
     pub(crate) layout_bounds: LayoutBounds,
     pub(crate) element_centers: HashMap<String, ElementCenter>,
+    /// Counts each new `element_centers` (r1206 P2: the sand curves are
+    /// worked out again only when the cards move or the pairs change).
+    centers_generation: u64,
+    sand_curves: RefCell<Option<SandCurves>>,
+    /// Counts each change to what the relation curves are drawn from
+    /// besides the cards' places: the relations, the hidden kinds, the
+    /// entries on the canvas (r1206 P2).
+    relations_generation: u64,
+    relation_curves: RefCell<Option<RelationCurves>>,
     pub(crate) drop_island_id: Option<String>,
     pub(crate) pinned_islands: BTreeMap<String, PinnedGrid>,
     pub(crate) hovered_element: Option<String>,
@@ -372,6 +415,10 @@ impl ElementOverview {
                 max_y: 1,
             },
             element_centers: HashMap::new(),
+            centers_generation: 0,
+            sand_curves: RefCell::default(),
+            relations_generation: 0,
+            relation_curves: RefCell::default(),
             drop_island_id: None,
             pinned_islands: BTreeMap::new(),
             hovered_element: None,
@@ -523,6 +570,7 @@ impl ElementOverview {
             }
             if !parsed.hidden_relation_types.is_empty() {
                 self.hidden_relation_type_ids = parsed.hidden_relation_types.into_iter().collect();
+                self.relations_generation += 1;
             }
             if !parsed.pinned_islands.is_empty() {
                 self.pinned_islands = parsed
@@ -643,6 +691,7 @@ impl ElementOverview {
         self.placements = solved.placements;
         self.layout_bounds = solved.bounds;
         self.element_centers = compute_element_centers(&self.island_models, &self.placements);
+        self.centers_generation += 1;
     }
 
     pub fn pin_island(&mut self, island_id: &str, grid: PinnedGrid, cx: &mut Context<Self>) {
@@ -714,6 +763,9 @@ impl ElementOverview {
         self.cached_present_ids = present;
         self.cached_threshold_pairs = pairs.into();
         self.cached_mark_weights = weights;
+        // The relations (`reload_relations` comes through here) or the
+        // entries on the canvas may have changed.
+        self.relations_generation += 1;
     }
 
     pub(crate) fn present_element_ids(&self) -> &HashSet<String> {
@@ -1123,6 +1175,7 @@ impl ElementOverview {
         if !self.hidden_relation_type_ids.remove(type_id) {
             self.hidden_relation_type_ids.insert(type_id.to_owned());
         }
+        self.relations_generation += 1;
         self.persist_overview_memory(cx);
         cx.notify();
     }
@@ -1466,6 +1519,8 @@ impl ElementOverview {
                 }
             }
 
+            // The island's cards, painted as one layer (`view/layer.rs`).
+            let mut cards: Vec<AnyElement> = Vec::new();
             for (g_idx, g) in model.groups.iter().enumerate() {
                 for (idx, element) in g.items.iter().enumerate() {
                     let col = idx % model.width_cells;
@@ -1530,49 +1585,44 @@ impl ElementOverview {
                         .get(&el_id)
                         .copied()
                         .unwrap_or(0);
-                    let card_inner = div()
-                        .size_full()
-                        .overflow_hidden()
-                        .flex()
-                        .flex_col()
-                        .justify_center()
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(4.0))
-                                .child(
-                                    KindMark::new(
-                                        ElementId::Name(card_mark_id.into()),
-                                        element.sand_kind,
-                                    )
-                                    .color(card_color)
-                                    .scale(mark_sz / 14.0),
-                                )
-                                .when(lod != IslesLod::Far, |d| {
-                                    d.child(
-                                        div()
-                                            .text_size(px((11.5 * self.zoom).clamp(10.0, 14.0)))
-                                            .text_color(p.ink(1).solid())
-                                            .truncate()
-                                            .child(SharedString::from(el_name)),
-                                    )
-                                }),
-                        )
-                        .when(
-                            lod == IslesLod::Near && !el_summary.trim().is_empty(),
-                            |d| {
-                                d.child(
-                                    div()
-                                        .mt(px(2.0))
-                                        .text_size(px(10.0))
-                                        .text_color(p.ink(3).solid())
-                                        .truncate()
-                                        .child(SharedString::from(el_summary)),
-                                )
-                            },
-                        );
+                    let mark =
+                        KindMark::new(ElementId::Name(card_mark_id.into()), element.sand_kind)
+                            .color(card_color)
+                            .scale(mark_sz / 14.0);
+                    let name = (lod != IslesLod::Far).then(|| {
+                        div()
+                            .text_size(px(card_name_size(self.zoom)))
+                            .text_color(p.ink(1).solid())
+                            .truncate()
+                            .child(SharedString::from(el_name))
+                    });
+                    let card_inner = if lod == IslesLod::Near && !el_summary.trim().is_empty() {
+                        div()
+                            .size_full()
+                            .overflow_hidden()
+                            .flex()
+                            .flex_col()
+                            .justify_center()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .items_center()
+                                    .gap(px(4.0))
+                                    .child(mark)
+                                    .children(name),
+                            )
+                            .child(
+                                div()
+                                    .mt(px(2.0))
+                                    .text_size(px(10.0))
+                                    .text_color(p.ink(3).solid())
+                                    .truncate()
+                                    .child(SharedString::from(el_summary)),
+                            )
+                    } else {
+                        row_face(mark, name)
+                    };
                     let card_hover = HoverCard::new(
                         ElementId::Name(format!("se-isles-hc-{isl_id}-{g_idx}-{el_id}").into()),
                         card_inner,
@@ -1641,8 +1691,21 @@ impl ElementOverview {
                         )
                         .child(card_hover)
                         .into_any_element();
-                    children.push(card);
+                    cards.push(card);
                 }
+            }
+            if !cards.is_empty() {
+                // Placed as the cards were: inside the island's border.
+                children.push(
+                    layer::Layer(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .children(cards)
+                            .into_any_element(),
+                    )
+                    .into_any_element(),
+                );
             }
 
             if model.total_elements == 0 {
@@ -1699,6 +1762,68 @@ impl ElementOverview {
         out
     }
 
+    /// The relation curves the canvas draws, in `ink`: worked out again
+    /// only when the relations, the hidden kinds, the entries on the
+    /// canvas, the cards' places or the ink changed (r1206 P2).
+    pub fn relation_curves(&self, ink: Rgb) -> Rc<[RelationCurve]> {
+        let mut cache = self.relation_curves.borrow_mut();
+        if let Some(known) = cache.as_ref()
+            && known.relations == self.relations_generation
+            && known.centers == self.centers_generation
+            && known.ink == ink
+        {
+            return known.curves.clone();
+        }
+        let curves: Rc<[RelationCurve]> = self.build_relation_curves(ink).into();
+        *cache = Some(RelationCurves {
+            relations: self.relations_generation,
+            centers: self.centers_generation,
+            ink,
+            curves: curves.clone(),
+        });
+        curves
+    }
+
+    /// The 「正文同段」 curves of `pairs` in the world, at the cards'
+    /// places now: worked out again only when either changed (r1206 P2).
+    fn sand_curves(&self, pairs: &Rc<[IslePair]>) -> Rc<[SandCurve]> {
+        let mut cache = self.sand_curves.borrow_mut();
+        if let Some(known) = cache.as_ref()
+            && Rc::ptr_eq(&known.pairs, pairs)
+            && known.centers == self.centers_generation
+        {
+            return known.curves.clone();
+        }
+        let most = pairs.iter().map(|sp| sp.count).max().unwrap_or(1).max(1);
+        let curves: Rc<[SandCurve]> = pairs
+            .iter()
+            .enumerate()
+            .filter_map(|(at, pair)| {
+                let a = self.element_centers.get(&pair.a)?;
+                let b = self.element_centers.get(&pair.b)?;
+                let ((x0, y0), (x2, y2)) = ((a.x, a.y), (b.x, b.y));
+                let dx = x2 - x0;
+                let dy = y2 - y0;
+                let raw_strength = ((pair.count as f32) / (most as f32)).clamp(0.0, 1.0);
+                let bucket = ((raw_strength * ((SAND_BUCKETS - 1) as f32)).round() as usize)
+                    .min(SAND_BUCKETS - 1);
+                Some(SandCurve {
+                    from: (x0, y0),
+                    ctrl: ((x0 + x2) * 0.5 - dy * 0.08, (y0 + y2) * 0.5 + dx * 0.08),
+                    to: (x2, y2),
+                    pair: at,
+                    bucket,
+                })
+            })
+            .collect();
+        *cache = Some(SandCurves {
+            pairs: pairs.clone(),
+            centers: self.centers_generation,
+            curves: curves.clone(),
+        });
+        curves
+    }
+
     fn render_lines_canvas(
         &self,
         sand_pairs: Rc<[IslePair]>,
@@ -1710,11 +1835,7 @@ impl ElementOverview {
         let sand_color = p.ink(3).solid();
         let zoom = self.zoom;
         let pan = self.pan;
-        let centers: HashMap<String, (f32, f32)> = self
-            .element_centers
-            .iter()
-            .map(|(id, c)| (id.clone(), (c.x, c.y)))
-            .collect();
+        let sand = self.sand_curves(&sand_pairs);
         let active_id = self
             .isle_focus
             .clone()
@@ -1734,52 +1855,42 @@ impl ElementOverview {
                         origin.y + px(wy * zoom + pan.y),
                     )
                 };
-
-                // 1. Prose shared-paragraph sand lines (`正文同段`), batched into quantized
-                //    `(strength_bucket, touches_active)` strokes to avoid per-pair tessellation.
-                const SAND_BUCKETS: usize = 16;
-                let most = sand_pairs
-                    .iter()
-                    .map(|sp| sp.count)
-                    .max()
-                    .unwrap_or(1)
-                    .max(1);
-                let has_active = active_id.is_some();
-                let mut sand_batches: [Option<(strokes::Strokes, f32)>; SAND_BUCKETS * 2] =
-                    std::array::from_fn(|_| None);
-
-                for pair in sand_pairs.iter() {
-                    let Some(&(x0, y0)) = centers.get(&pair.a) else {
-                        continue;
-                    };
-                    let Some(&(x2, y2)) = centers.get(&pair.b) else {
-                        continue;
-                    };
-                    let dx = x2 - x0;
-                    let dy = y2 - y0;
-                    let cx_pt = (x0 + x2) * 0.5 - dy * 0.08;
-                    let cy_pt = (y0 + y2) * 0.5 + dx * 0.08;
-                    let p0 = to_screen(x0, y0);
-                    let p2 = to_screen(x2, y2);
-                    let ctrl = to_screen(cx_pt, cy_pt);
+                let off_screen = |p0: Point<Pixels>, ctrl: Point<Pixels>, p2: Point<Pixels>| {
                     let p_min_x = f32::from(p0.x).min(f32::from(p2.x)).min(f32::from(ctrl.x));
                     let p_max_x = f32::from(p0.x).max(f32::from(p2.x)).max(f32::from(ctrl.x));
                     let p_min_y = f32::from(p0.y).min(f32::from(p2.y)).min(f32::from(ctrl.y));
                     let p_max_y = f32::from(p0.y).max(f32::from(p2.y)).max(f32::from(ctrl.y));
-                    if p_max_x < min_sx || p_min_x > max_sx || p_max_y < min_sy || p_min_y > max_sy
-                    {
+                    p_max_x < min_sx || p_min_x > max_sx || p_max_y < min_sy || p_min_y > max_sy
+                };
+
+                // 1. Prose shared-paragraph sand lines (`正文同段`), batched into quantized
+                //    `(strength_bucket, touches_active)` strokes to avoid per-pair tessellation.
+                //    r1206 P2: the curves in sight and their strokes first, so that each
+                //    stroke is made with room for all its pieces.
+                let has_active = active_id.is_some();
+                let mut in_sight = Vec::with_capacity(sand.len());
+                let mut room = [0usize; SAND_BUCKETS * 2];
+                for curve in sand.iter() {
+                    let p0 = to_screen(curve.from.0, curve.from.1);
+                    let p2 = to_screen(curve.to.0, curve.to.1);
+                    let ctrl = to_screen(curve.ctrl.0, curve.ctrl.1);
+                    if off_screen(p0, ctrl, p2) {
                         continue;
                     }
-
-                    let raw_strength = ((pair.count as f32) / (most as f32)).clamp(0.0, 1.0);
-                    let q_idx = ((raw_strength * ((SAND_BUCKETS - 1) as f32)).round() as usize)
-                        .min(SAND_BUCKETS - 1);
-                    let strength = (q_idx as f32) / ((SAND_BUCKETS - 1) as f32);
-                    let touches = active_id
-                        .as_deref()
-                        .is_some_and(|aid| pair.a == aid || pair.b == aid);
-                    let slot = q_idx * 2 + usize::from(touches);
+                    let touches = active_id.as_deref().is_some_and(|aid| {
+                        let pair = &sand_pairs[curve.pair];
+                        pair.a == aid || pair.b == aid
+                    });
+                    let slot = curve.bucket * 2 + usize::from(touches);
+                    room[slot] += strokes::pieces(p0, ctrl, p2);
+                    in_sight.push((slot, p0, ctrl, p2));
+                }
+                let mut sand_batches: [Option<(strokes::Strokes, f32)>; SAND_BUCKETS * 2] =
+                    std::array::from_fn(|_| None);
+                for (slot, p0, ctrl, p2) in in_sight {
                     let (builder, _) = sand_batches[slot].get_or_insert_with(|| {
+                        let strength = ((slot / 2) as f32) / ((SAND_BUCKETS - 1) as f32);
+                        let touches = slot % 2 == 1;
                         let mut alpha = 0.18 + strength * 0.42;
                         if has_active {
                             alpha = if touches {
@@ -1789,7 +1900,7 @@ impl ElementOverview {
                             };
                         }
                         let stroke_w = (1.2 + strength * 2.0).clamp(1.0, 3.2);
-                        (strokes::Strokes::new(px(stroke_w)), alpha)
+                        (strokes::Strokes::with_room(px(stroke_w), room[slot]), alpha)
                     });
                     builder.curve(p0, ctrl, p2);
                 }
@@ -1800,7 +1911,9 @@ impl ElementOverview {
                     }
                 }
 
-                // 2. Canonical relation arcs
+                // 2. Canonical relation arcs, each its own path: drawn as
+                //    one, overlapping arcs came out a few levels different
+                //    where they cross (r1206 P2 tried it).
                 for edge in curves.iter() {
                     let is_selected = active_id
                         .as_deref()
@@ -1813,12 +1926,12 @@ impl ElementOverview {
                         0.80
                     };
                     let stroke_w = if is_selected { 2.2 } else { 1.5 };
-                    let mut builder = strokes::Strokes::new(px(stroke_w));
-                    builder.curve(
-                        to_screen(edge.p0.x_f32(), edge.p0.y_f32()),
-                        to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32()),
-                        to_screen(edge.p2.x_f32(), edge.p2.y_f32()),
-                    );
+                    let from = to_screen(edge.p0.x_f32(), edge.p0.y_f32());
+                    let ctrl = to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32());
+                    let to = to_screen(edge.p2.x_f32(), edge.p2.y_f32());
+                    let mut builder =
+                        strokes::Strokes::with_room(px(stroke_w), strokes::pieces(from, ctrl, to));
+                    builder.curve(from, ctrl, to);
                     if let Some(path) = builder.into_path() {
                         window.paint_path(path, edge.color.alpha(alpha));
                     }
@@ -1827,6 +1940,33 @@ impl ElementOverview {
         )
         .size_full()
     }
+}
+
+/// A card's face when it shows no summary (r1206 P2): one box holding the
+/// kind mark and (but at [`IslesLod::Far`]) the name after it, in a row
+/// halfway down. It was a column centring that row over the summary
+/// ([`IslesLod::Near`]); with no summary the column held the row alone, one
+/// box more for each of the three hundred cards a heavy book shows, laid
+/// out and painted every frame of a pan or a zoom, for the same places.
+/// The size of a card's name at `zoom`: `11.5 × zoom` within 10–14, to the
+/// nearest half pixel (r1206 P2). Each wheel step of a zoom made every name
+/// a size never laid out before, so the frames of a zoom with names in
+/// sight laid them all out and drew their glyphs afresh; in half-pixel
+/// steps the sizes come round again (a heavy book's zoom p95 8.6 → 7.6 ms).
+fn card_name_size(zoom: f32) -> f32 {
+    ((11.5 * zoom).clamp(10.0, 14.0) * 2.0).round() / 2.0
+}
+
+fn row_face(mark: impl IntoElement, name: Option<gpui::Div>) -> gpui::Div {
+    div()
+        .size_full()
+        .overflow_hidden()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(4.0))
+        .child(mark)
+        .children(name)
 }
 
 impl Render for ElementOverview {
@@ -1844,7 +1984,7 @@ impl Render for ElementOverview {
                 .collect()
         });
         let sand_pairs = self.active_sand_pairs_rc();
-        let curves: Rc<[RelationCurve]> = self.build_relation_curves(p.ink(2)).into();
+        let curves = self.relation_curves(p.ink(2));
         let world_items = self.render_isles_canvas(
             lod,
             &self.cached_mark_weights,
@@ -2014,5 +2154,212 @@ impl Render for ElementOverview {
             .children(island)
             .child(self.peek.clone())
             .children(relation_composer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dr_ui::components::HoverCard;
+    use gpui::{
+        AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+        Styled as _, TestAppContext, Window, div, px,
+    };
+
+    use super::{card_name_size, layer::Layer, row_face};
+
+    /// r1206 P2: a card's name takes its size in half-pixel steps, so that a
+    /// zoom (each wheel step ×1.036) lands on a size already laid out more
+    /// often; it stays within a quarter pixel of `11.5 × zoom` and inside
+    /// 10–14 as before.
+    #[test]
+    fn a_name_is_sized_in_half_pixel_steps() {
+        for step in 0..=400 {
+            let zoom = 0.4 + step as f32 * 0.004;
+            let size = card_name_size(zoom);
+            let exact = (11.5 * zoom).clamp(10.0, 14.0);
+            assert_eq!((size * 2.0).fract(), 0.0, "zoom {zoom}: {size}");
+            assert!(
+                (size - exact).abs() <= 0.25,
+                "zoom {zoom}: {size} for {exact}"
+            );
+            assert!((10.0..=14.0).contains(&size), "zoom {zoom}: {size}");
+        }
+    }
+
+    /// Two islands as `render_isles_canvas` builds them, the cards straight
+    /// in the island's box and in their layer.
+    struct Islands;
+
+    impl Render for Islands {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let cards = |tag: &'static str| {
+                [(3.0, 30.0), (93.0, 30.0), (3.0, 64.0)]
+                    .into_iter()
+                    .enumerate()
+                    .map(move |(n, (left, top))| {
+                        div()
+                            .debug_selector(move || format!("{tag}-{n}"))
+                            .absolute()
+                            .left(px(left))
+                            .top(px(top))
+                            .w(px(84.0))
+                            .h(px(28.0))
+                            .border_1()
+                            .into_any_element()
+                    })
+            };
+            let island = |left: f32| {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(12.0))
+                    .w(px(190.0))
+                    .h(px(110.0))
+                    .border_1()
+                    .child(div().px(px(6.0)).py(px(2.0)).child("岛"))
+            };
+            div()
+                .size_full()
+                .relative()
+                .child(island(0.0).children(cards("before")))
+                .child(
+                    island(300.0).child(Layer(
+                        div()
+                            .absolute()
+                            .inset_0()
+                            .children(cards("after"))
+                            .into_any_element(),
+                    )),
+                )
+        }
+    }
+
+    #[gpui::test]
+    fn cards_in_their_layer_sit_where_they_did(cx: &mut TestAppContext) {
+        let (_, vcx) = cx.add_window_view(|_, _| Islands);
+        vcx.run_until_parked();
+        for (was, is) in [
+            ("before-0", "after-0"),
+            ("before-1", "after-1"),
+            ("before-2", "after-2"),
+        ] {
+            let before = vcx.debug_bounds(was).expect("drawn");
+            let after = vcx.debug_bounds(is).expect("drawn");
+            assert_eq!(before.size, after.size, "{is}");
+            assert_eq!(before.origin.y, after.origin.y, "{is}");
+            assert_eq!(before.origin.x + px(300.0), after.origin.x, "{is}");
+        }
+    }
+
+    /// A card's face with no summary as it was before r1206 P2: a column
+    /// centring a row that holds the mark and (but at Far) the name.
+    fn as_before(mark: AnyElement, name: Option<gpui::Div>) -> gpui::Div {
+        div()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .justify_center()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(4.0))
+                    .child(mark)
+                    .children(name),
+            )
+    }
+
+    /// Two island cards framed as `render_isles_canvas` frames them, one
+    /// with each face; a box the mark's size stands in for the mark (a
+    /// mark takes its slot's room: `dr-ui`'s `tests/kind_mark.rs`).
+    struct Cards {
+        cell_h: f32,
+        slot: f32,
+        /// The name's text size, or none (Far: the mark alone).
+        named: Option<f32>,
+    }
+
+    impl Render for Cards {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let (cell_h, slot, named) = (self.cell_h, self.slot, self.named);
+            let mark = move |tag: &'static str| {
+                div()
+                    .debug_selector(move || tag.into())
+                    .size(px(slot))
+                    .flex_none()
+                    .into_any_element()
+            };
+            // Long enough to be cut on every card.
+            let name = move |tag: &'static str| {
+                named.map(|size| {
+                    div()
+                        .debug_selector(move || tag.into())
+                        .text_size(px(size))
+                        .truncate()
+                        .child("一个很长很长很长很长的名字")
+                })
+            };
+            let card = move |tag: &'static str, face: gpui::Div, left: f32| {
+                div()
+                    .absolute()
+                    .left(px(left))
+                    .top(px(10.0))
+                    .w(px(84.0))
+                    .h(px(cell_h))
+                    .px(px(5.0))
+                    .py(px(3.0))
+                    .rounded(px(dr_ui::tokens::radius::SM))
+                    .border_1()
+                    .overflow_hidden()
+                    .child(HoverCard::new(tag, face, |_, _| div().into_any_element()))
+            };
+            div()
+                .size_full()
+                .relative()
+                .child(card(
+                    "before",
+                    as_before(mark("before-mark"), name("before-name")),
+                    0.0,
+                ))
+                .child(card(
+                    "after",
+                    row_face(mark("after-mark"), name("after-name")),
+                    200.0,
+                ))
+        }
+    }
+
+    #[gpui::test]
+    fn a_card_holds_its_mark_and_name_where_the_column_did(cx: &mut TestAppContext) {
+        // Cards from the smallest (18px at the least zoom) to Near's, marks
+        // from the faintest (7px) to the heaviest (15px), taller than the
+        // face on the smallest cards; names from Mid's least size to its
+        // greatest, and none (Far).
+        for cell_h in [18.0, 20.0, 25.0, 31.5, 50.0, 63.0] {
+            for slot in [7.0, 11.0, 12.0, 15.0] {
+                for named in [None, Some(10.0), Some(11.5), Some(14.0)] {
+                    let (_, vcx) = cx.add_window_view(move |_, _| Cards {
+                        cell_h,
+                        slot,
+                        named,
+                    });
+                    vcx.run_until_parked();
+                    let at = format!("{cell_h} / {slot} / {named:?}");
+                    let mut pairs = vec![("before-mark", "after-mark")];
+                    if named.is_some() {
+                        pairs.push(("before-name", "after-name"));
+                    }
+                    for (was, is) in pairs {
+                        let before = vcx.debug_bounds(was).expect("drawn");
+                        let after = vcx.debug_bounds(is).expect("drawn");
+                        assert_eq!(before.size, after.size, "{is}: {at}");
+                        assert_eq!(before.origin.y, after.origin.y, "{is}: {at}");
+                        assert_eq!(before.origin.x + px(200.0), after.origin.x, "{is}: {at}");
+                    }
+                }
+            }
+        }
     }
 }
