@@ -1298,6 +1298,16 @@ impl Holder {
     }
 
     fn on_close(&mut self) {
+        self.close_work();
+        // Closed before its idle spell came, with the index behind what is
+        // stored: the library's catch-up derives it from SQLite in a quiet
+        // moment (`crate::catch_up`), instead of the next time it opens.
+        if self.index_dirty && self.lib.options.deriver.is_some() {
+            self.lib.catch_up([self.doc_id.to_string()]);
+        }
+    }
+
+    fn close_work(&mut self) {
         if let Err(e) = self.settle() {
             log::error!(
                 "{}: final append failed; edits since are lost: {e}",

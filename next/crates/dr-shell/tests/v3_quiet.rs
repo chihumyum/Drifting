@@ -309,3 +309,117 @@ fn a_day_of_writing_reads_the_book_once_for_each_change_to_its_content(
         "95 writes, 17 of them to the book's content"
     );
 }
+
+/// r1206 IX: words written while nobody held the chapter open (the samples,
+/// an imported project, a Markdown file written back) are indexed by
+/// dr-store's background catch-up. The book document does not change; the
+/// window reads the book again once the catch-up announces it, once for the
+/// run, and takes it although its revision is the same: the chapter's words
+/// on the cards are the new ones.
+#[gpui::test]
+fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let doc = format!("book:{id}");
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(id.clone()),
+                ..Default::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let (view, cx) = cx.add_window_view(Shell::new);
+    let wait = |cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&Shell) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.run_until_parked();
+            if view.read_with(cx, |ws, _| done(ws)) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait(cx, "the book is read when the window opens", &|ws| {
+        ws.book.v3().is_some()
+    });
+    // A chapter's body that nothing has open.
+    let body = lib
+        .library()
+        .docs(Some(&id), Some("body"))
+        .unwrap()
+        .into_iter()
+        .map(|d| d.doc_id)
+        .next_back()
+        .expect("a body");
+    let entry = body["body:".len()..].split_once('/').unwrap().0.to_owned();
+    // What the index holds for the entry's bodies.
+    let indexed = |entry: &str| -> u64 {
+        let prefix = format!("body:{entry}/");
+        lib.library()
+            .docs(Some(&id), Some("body"))
+            .unwrap()
+            .into_iter()
+            .filter(|d| d.doc_id.starts_with(&prefix))
+            .filter_map(|d| lib.library().doc_stats(&d.doc_id).unwrap())
+            .map(|s| s.words)
+            .sum()
+    };
+    // The seed is written without its index: the catch-up that starts with
+    // the library indexes it first and the window takes the words it
+    // announces. Measured from there.
+    wait(
+        cx,
+        "the seed is indexed and its words reach the window",
+        &|ws| {
+            lib.library().stale_index_docs().unwrap().is_empty()
+                && ws.book.v3().unwrap().entry_words(&entry) == indexed(&entry)
+        },
+    );
+    settle(cx);
+    let (reads, words, revision) = view.read_with(cx, |ws, _| {
+        let b = ws.book.v3().unwrap();
+        (ws.book_reads, b.entry_words(&entry), b.revision.clone())
+    });
+
+    let parsed: dr_model::DocId = body.parse().unwrap();
+    let handle = lib
+        .library()
+        .open_doc(&body, dr_store::OpenDoc::Existing)
+        .unwrap();
+    handle
+        .write(dr_store::Origin::Import, move |raw| {
+            let prose = dr_doc::prose::BorrowedProse::new(raw, &parsed).unwrap();
+            prose.txn().insert_text(0, "一二三四五六七八九十").unwrap();
+        })
+        .unwrap();
+    // Let go before its holder's idle spell came: nobody derives it but
+    // the catch-up.
+    handle.close();
+
+    wait(cx, "the chapter's new words reach the window", &|ws| {
+        ws.book.v3().unwrap().entry_words(&entry) > words
+    });
+    settle(cx);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(ws.book_reads, reads + 1, "read again once for the run");
+        assert_eq!(ws.book.v3().unwrap().revision, revision);
+        assert_eq!(ws.book.v3().unwrap().entry_words(&entry), indexed(&entry));
+    });
+    assert_eq!(
+        lib.version(&doc).unwrap(),
+        revision,
+        "the book document did not move"
+    );
+}

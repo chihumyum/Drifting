@@ -131,6 +131,46 @@ fn para_text(p: &dr_doc::prose::Paragraph) -> String {
 /// plates are in 0.1's folder, each plate's note is a resolved note on the
 /// file, and the two letters break the line before the signature inside
 /// their last paragraph.
+/// The samples are written through holders that close right after their
+/// import, before they would have derived their index: the library's
+/// background catch-up indexes every one of them while the library stays
+/// open, so search, word counts and mentions have the samples without a
+/// restart (r1206 IX; the first launch's 140 bodies stayed out of the index
+/// until the app was next opened).
+#[test]
+fn the_samples_are_indexed_without_reopening_the_library() {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = open(dir.path());
+    assert!(matches!(ensure_built_in(&ws), Outcome::Created { .. }));
+    let lib = ws.library();
+    let bodies = lib.docs(None, Some("body")).unwrap();
+    assert!(bodies.len() > 100, "{} bodies", bodies.len());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        let stale = lib.stale_index_docs().unwrap();
+        if stale.is_empty() {
+            break;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "{} documents still behind, e.g. {:?}",
+            stale.len(),
+            &stale[..stale.len().min(5)]
+        );
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
+    for body in &bodies {
+        let head = lib.head(&body.doc_id).unwrap().unwrap().seq;
+        let stats = lib.doc_stats(&body.doc_id).unwrap().expect("indexed");
+        assert_eq!(stats.indexed_seq, head, "{}", body.doc_id);
+    }
+    // Read through the index, as the shelf does: no rebuild asked for.
+    let shelf = out(&ws, "book.shelf", json!({}));
+    for book in shelf.as_array().unwrap() {
+        assert!(book["words"].as_u64().unwrap() > 0, "{book}");
+    }
+}
+
 #[test]
 fn pride_and_prejudice_has_the_portraits_plate_notes_folder_and_letters_of_0_1() {
     use dr_doc::peer::random_device_peer;

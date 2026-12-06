@@ -382,6 +382,9 @@ impl DocHandle {
             tx.commit().map_err(StoreError::from)?;
         }
         drop(slots);
+        // The new documents have no holder to derive their index: the
+        // library's catch-up does, in a quiet moment (`crate::catch_up`).
+        lib.catch_up(new_documents.iter().map(|n| n.id.clone()));
         // The updates have been tested on identical copies. After this point
         // a crash is recovered by loading the already-committed SQLite rows.
         let after_install = installed;

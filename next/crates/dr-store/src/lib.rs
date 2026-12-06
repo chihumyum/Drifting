@@ -45,6 +45,7 @@ pub mod agent;
 pub mod archive;
 pub mod asset;
 pub mod backup;
+mod catch_up;
 pub mod digest;
 pub mod error;
 pub mod events;

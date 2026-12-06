@@ -14,6 +14,7 @@ use std::time::{Duration, Instant};
 use loro::{ExportMode, Frontiers, LoroDoc, VersionVector};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::catch_up::CatchUp;
 use crate::error::{Result, StoreError};
 use crate::events::{
     self, LibrarySubscription, LocalChange, LocalChangeKind, SharedBus, StoreEvent,
@@ -320,7 +321,7 @@ pub struct CompactStats {
 
 /// What a background reindex did.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Reindexed {
+pub(crate) enum Reindexed {
     Written,
     Unchanged,
     /// Not a quiet moment when it came to writing: try again.
@@ -414,12 +415,15 @@ pub(crate) struct Inner {
     pub docs: Mutex<HashMap<String, Slot>>,
     pub docs_changed: Condvar,
     /// Holder threads whose last handle is gone (and the background index
-    /// rebuild), joined by `Library::close`.
+    /// catch-up), joined by `Library::close`.
     pub closing: Closing,
+    /// What the background index catch-up has still to do
+    /// ([`crate::catch_up`]).
+    catch_up: Mutex<CatchUp>,
     pub bus: SharedBus,
     pub library_id: String,
     pub epoch_change: Option<EpochChange>,
-    /// Asks background work (index rebuilds) to stop.
+    /// Asks background work (the index catch-up) to stop.
     pub stopping: AtomicBool,
     /// Identifies this process's asset imports for garbage collection.
     pub session: String,
@@ -467,6 +471,10 @@ impl Inner {
 
     pub fn reader(&self) -> MutexGuard<'_, Connection> {
         self.reader.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn catch_up_state(&self) -> MutexGuard<'_, CatchUp> {
+        self.catch_up.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub fn new_doc(&self) -> LoroDoc {
@@ -614,6 +622,7 @@ impl Library {
                 docs: Mutex::new(HashMap::new()),
                 docs_changed: Condvar::new(),
                 closing: Closing::default(),
+                catch_up: Mutex::default(),
                 bus: SharedBus::default(),
                 library_id,
                 epoch_change: None,
@@ -704,6 +713,7 @@ impl Library {
                 docs: Mutex::new(HashMap::new()),
                 docs_changed: Condvar::new(),
                 closing: Closing::default(),
+                catch_up: Mutex::default(),
                 bus: SharedBus::default(),
                 library_id,
                 epoch_change,
@@ -713,9 +723,8 @@ impl Library {
                 _lock: Some(lock),
             }),
         };
-        if library.inner.options.deriver.is_some() && library.inner.options.rebuild_indexes_on_open
-        {
-            library.spawn_index_rebuild();
+        if library.inner.options.rebuild_indexes_on_open {
+            library.inner.catch_up_stale();
         }
         Ok(library)
     }
@@ -1130,8 +1139,9 @@ impl Library {
                     .unwrap_or_else(|e| e.into_inner());
             }
         }
-        // Stop background work (index rebuilds) and wait for it.
-        self.inner.stopping.store(true, Ordering::Relaxed);
+        // Stop background work (the index catch-up) and wait for it: at
+        // most the document it has in hand.
+        self.inner.stop_background();
         let threads =
             std::mem::take(&mut *self.inner.closing.lock().unwrap_or_else(|e| e.into_inner()));
         for thread in threads {
@@ -1140,6 +1150,8 @@ impl Library {
             }
         }
         if Arc::strong_count(&self.inner) > 1 {
+            // Still in use: so is background work.
+            self.inner.resume_background();
             return Err(CloseRefused {
                 error: StoreError::invalid(
                     "library",
@@ -1148,11 +1160,14 @@ impl Library {
                 library: self,
             });
         }
-        if !self.inner.read_only {
-            self.raise_watermark().map_err(|error| CloseRefused {
+        if !self.inner.read_only
+            && let Err(error) = self.raise_watermark()
+        {
+            self.inner.resume_background();
+            return Err(CloseRefused {
                 error,
-                library: self.clone(),
-            })?;
+                library: self,
+            });
         }
         Ok(())
     }
@@ -1303,6 +1318,23 @@ pub(crate) fn load_into(
     doc_id: &str,
     doc: &LoroDoc,
 ) -> Result<Option<LoadStats>> {
+    match read_stored(conn, doc_id)? {
+        Some(stored) => apply_stored(doc_id, doc, stored).map(Some),
+        None => Ok(None),
+    }
+}
+
+/// A document's stored snapshot and updates, as [`load_into`] reads them.
+pub(crate) struct Stored {
+    stats: LoadStats,
+    batch: Vec<Vec<u8>>,
+}
+
+/// The first half of [`load_into`]: read the rows (`None` when there are
+/// none). The connection is free again before anything is imported, which
+/// is what background work wants: a large document's import does not keep
+/// the reader from the window.
+pub(crate) fn read_stored(conn: &Connection, doc_id: &str) -> Result<Option<Stored>> {
     // One read transaction: a holder compacting between the two reads would
     // otherwise delete updates the snapshot read had not covered yet.
     let tx = conn.unchecked_transaction()?;
@@ -1338,6 +1370,12 @@ pub(crate) fn load_into(
     if batch.is_empty() {
         return Ok(None);
     }
+    Ok(Some(Stored { stats, batch }))
+}
+
+/// The second half of [`load_into`]: import what [`read_stored`] read.
+pub(crate) fn apply_stored(doc_id: &str, doc: &LoroDoc, stored: Stored) -> Result<LoadStats> {
+    let Stored { stats, batch } = stored;
     // An import reports what of its own bytes still waits; what an earlier
     // import left waiting may be applied by a later one.
     let mut waited = false;
@@ -1350,7 +1388,7 @@ pub(crate) fn load_into(
             format!("{doc_id}: stored updates depend on operations that are not stored"),
         ));
     }
-    Ok(Some(stats))
+    Ok(stats)
 }
 
 /// A full snapshot of a document, encoded (outside any SQLite lock).
@@ -1855,15 +1893,15 @@ impl Library {
         self.reindex(doc_id, false)
     }
 
-    /// [`Self::reindex_doc`]; `background` (the rebuild when the library
-    /// opens) leaves an open document to its holder, which derives it when
-    /// idle anyway, instead of taking a handle on it: a handle held there
-    /// would make a `close` at that moment refuse.
+    /// [`Self::reindex_doc`]; `background` (the catch-up, [`crate::catch_up`])
+    /// leaves an open document to its holder, which derives it when idle
+    /// anyway, instead of taking a handle on it: a handle held there would
+    /// make a `close` at that moment refuse.
     fn reindex(&self, doc_id: &str, background: bool) -> Result<bool> {
         Ok(self.reindex_as(doc_id, background)? == Reindexed::Written)
     }
 
-    fn reindex_as(&self, doc_id: &str, background: bool) -> Result<Reindexed> {
+    pub(crate) fn reindex_as(&self, doc_id: &str, background: bool) -> Result<Reindexed> {
         let unchanged = |written: bool| {
             if written {
                 Reindexed::Written
@@ -1884,10 +1922,18 @@ impl Library {
         let Some(info) = self.doc_info(doc_id)? else {
             return Err(StoreError::NotFound(doc_id.into()));
         };
-        let doc = self.inner.new_doc();
-        let Some(stats) = load_into(&self.inner.reader(), doc_id, &doc)? else {
+        // Indexed meanwhile (sync and the 0.1 import index what they wrote
+        // themselves; a holder may have come and gone): nothing to load.
+        if self.index_is_current(doc_id)? {
+            return Ok(Reindexed::Unchanged);
+        }
+        // The rows are read with the reader held, the copy is built without
+        // it: a large document's import keeps nobody from reading.
+        let Some(stored) = read_stored(&self.inner.reader(), doc_id)? else {
             return Ok(Reindexed::Unchanged);
         };
+        let doc = self.inner.new_doc();
+        let stats = apply_stored(doc_id, &doc, stored)?;
         let input = DeriveInput {
             doc_id,
             kind: &info.kind,
@@ -1939,6 +1985,19 @@ impl Library {
         Ok(unchanged(written))
     }
 
+    /// Whether the stored index already reflects the document's stored head.
+    fn index_is_current(&self, doc_id: &str) -> Result<bool> {
+        let conn = self.inner.reader();
+        let row: Option<(i64, Option<i64>)> = conn
+            .prepare_cached(
+                "SELECT h.seq, i.indexed_seq FROM loro_head h
+                 LEFT JOIN index_state i ON i.doc_id = h.doc_id WHERE h.doc_id = ?1",
+            )?
+            .query_row([doc_id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .optional()?;
+        Ok(matches!(row, Some((head, Some(indexed))) if indexed >= head))
+    }
+
     /// Rebuild every stale index now (see [`Self::stale_index_docs`]).
     /// Returns how many were written.
     pub fn rebuild_stale_indexes(&self) -> Result<usize> {
@@ -1952,55 +2011,5 @@ impl Library {
             }
         }
         Ok(n)
-    }
-
-    /// Rebuild stale indexes on a thread of its own, writing only in quiet
-    /// moments. Between documents, and while it waits for a quiet moment, it
-    /// keeps no hold on the library: dropping the last handle ends it.
-    fn spawn_index_rebuild(&self) {
-        let weak = Arc::downgrade(&self.inner);
-        let spawned = std::thread::Builder::new()
-            .name("dr-store:index-rebuild".into())
-            .spawn(move || {
-                let live = |weak: &Weak<Inner>| {
-                    weak.upgrade()
-                        .filter(|inner| !inner.stopping.load(Ordering::Relaxed))
-                        .map(|inner| Library { inner })
-                };
-                let Some(docs) = live(&weak).map(|lib| lib.stale_index_docs()) else {
-                    return;
-                };
-                let docs = match docs {
-                    Ok(d) => d,
-                    Err(e) => return log::warn!("listing stale indexes failed: {e}"),
-                };
-                for doc_id in docs {
-                    loop {
-                        let wait = match live(&weak) {
-                            Some(lib) => lib.inner.quiet_remaining(),
-                            None => return,
-                        };
-                        if !wait.is_zero() {
-                            std::thread::sleep(wait.min(Duration::from_millis(25)));
-                            continue;
-                        }
-                        let Some(lib) = live(&weak) else { return };
-                        match lib.reindex_as(&doc_id, true) {
-                            Ok(Reindexed::Deferred) => continue,
-                            Ok(_) => break,
-                            Err(e) => return log::warn!("rebuilding stale indexes failed: {e}"),
-                        }
-                    }
-                }
-            });
-        match spawned {
-            Ok(thread) => self
-                .inner
-                .closing
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(thread),
-            Err(e) => log::warn!("could not start the index rebuild: {e}"),
-        }
     }
 }
