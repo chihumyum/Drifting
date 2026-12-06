@@ -314,7 +314,8 @@ fn a_day_of_writing_reads_the_book_once_for_each_change_to_its_content(
 /// an imported project, a Markdown file written back) are indexed by
 /// dr-store's background catch-up. The book document does not change; the
 /// window reads the book again once the catch-up announces it, once for the
-/// run, and the chapter's words on the cards are the new ones.
+/// run, and takes it although its revision is the same: the chapter's words
+/// on the cards are the new ones.
 #[gpui::test]
 fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -353,7 +354,6 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
     wait(cx, "the book is read when the window opens", &|ws| {
         ws.book.v3().is_some()
     });
-    settle(cx);
     // A chapter's body that nothing has open.
     let body = lib
         .library()
@@ -364,6 +364,30 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
         .next_back()
         .expect("a body");
     let entry = body["body:".len()..].split_once('/').unwrap().0.to_owned();
+    // What the index holds for the entry's bodies.
+    let indexed = |entry: &str| -> u64 {
+        let prefix = format!("body:{entry}/");
+        lib.library()
+            .docs(Some(&id), Some("body"))
+            .unwrap()
+            .into_iter()
+            .filter(|d| d.doc_id.starts_with(&prefix))
+            .filter_map(|d| lib.library().doc_stats(&d.doc_id).unwrap())
+            .map(|s| s.words)
+            .sum()
+    };
+    // The seed is written without its index: the catch-up that starts with
+    // the library indexes it first and the window takes the words it
+    // announces. Measured from there.
+    wait(
+        cx,
+        "the seed is indexed and its words reach the window",
+        &|ws| {
+            lib.library().stale_index_docs().unwrap().is_empty()
+                && ws.book.v3().unwrap().entry_words(&entry) == indexed(&entry)
+        },
+    );
+    settle(cx);
     let (reads, words, revision) = view.read_with(cx, |ws, _| {
         let b = ws.book.v3().unwrap();
         (ws.book_reads, b.entry_words(&entry), b.revision.clone())
@@ -391,6 +415,7 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
     view.read_with(cx, |ws, _| {
         assert_eq!(ws.book_reads, reads + 1, "read again once for the run");
         assert_eq!(ws.book.v3().unwrap().revision, revision);
+        assert_eq!(ws.book.v3().unwrap().entry_words(&entry), indexed(&entry));
     });
     assert_eq!(
         lib.version(&doc).unwrap(),

@@ -987,10 +987,15 @@ impl Workspace {
                         cur_rev
                     );
                 } else {
+                    // The entries' words come from the derived index, not
+                    // the book document: a background catch-up moves them
+                    // at the same revision (r1206 IX).
                     let same_revision = same_book
                         && cur_rev.is_some()
                         && cur_rev == new_rev
-                        && self.book.v3().map(|v| &v.layouts) == book.v3().map(|v| &v.layouts);
+                        && self.book.v3().map(|v| &v.layouts) == book.v3().map(|v| &v.layouts)
+                        && self.book.v3().map(|v| &v.entry_words)
+                            == book.v3().map(|v| &v.entry_words);
                     if book.id != self.book_id {
                         self.book_id = book.id.clone();
                         self.restore_layout(cx);
