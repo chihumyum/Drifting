@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace, workspace::FillPlace};
 use dr_ui::Appearance;
-use dr_view_element_overview::{ElementLayoutMode, ElementOverview, IslandMode, RelatePoint};
+use dr_view_element_overview::{ElementOverview, PeekMode};
 use dr_view_elements::data::v3 as g2_data;
 use dr_workspace::{
     Actor, Workspace as Library, WorkspaceOptions,
@@ -25,23 +25,20 @@ fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> boo
     }
 }
 
-fn assert_graph_stays_open(
+fn assert_islands_stay_open(
     shell: &Entity<Workspace>,
     overview: &Entity<ElementOverview>,
     cx: &mut VisualTestContext,
 ) {
     // Run deferred shell actions before checking the real host, not just the
-    // graph entity which can stay alive after its filled sidebar is closed.
+    // islands' entity which can stay alive after its filled column is closed.
     cx.run_until_parked();
     cx.update(|window, cx| window.draw(cx).clear(cx));
     assert!(
         shell.read_with(cx, |ws, _| ws.is_filled(FillPlace::Left)),
-        "creating a graph relation must keep the graph's filled sidebar open"
+        "naming a relation must keep the islands' filled column open"
     );
-    assert_eq!(
-        overview.read_with(cx, |view, _| view.layout_mode()),
-        ElementLayoutMode::Relate
-    );
+    assert!(overview.read_with(cx, |view, _| view.is_ready()));
     assert!(cx.debug_bounds("se-viewport").is_some());
 }
 
@@ -121,14 +118,26 @@ fn mount_overview(
     cx.update(|_, cx| dr_view_element_overview::current(cx).expect("mounted ElementOverview"))
 }
 
-fn position_bits(map: &BTreeMap<String, RelatePoint>) -> BTreeMap<String, (u64, u64)> {
-    map.iter()
-        .map(|(k, p)| (k.clone(), (p.x.to_bits(), p.y.to_bits())))
+/// The islands as laid out: which, in what order, how large.
+fn island_shapes(view: &ElementOverview) -> Vec<(String, usize, usize, usize)> {
+    view.island_models()
+        .iter()
+        .map(|m| {
+            (
+                m.island_id.clone(),
+                m.width_cells,
+                m.height_cells,
+                m.total_elements,
+            )
+        })
         .collect()
 }
 
+/// 2026-12-06 作者定: the filled left column's 「关系」 is gone; an element
+/// Tab fills with the islands, laid out alike on two identical stores, and
+/// each book keeps its own.
 #[gpui::test]
-fn default_relate_determinism_mode_memory_and_two_book_isolation(
+fn islands_open_by_default_alike_and_each_book_keeps_its_own(
     cx_a: &mut TestAppContext,
     cx_b: &mut TestAppContext,
 ) {
@@ -150,13 +159,14 @@ fn default_relate_determinism_mode_memory_and_two_book_isolation(
     });
     let ov_a = mount_overview(&shell_a, vcx_a);
 
-    // 1. Default open uses `Relate` (`关系`) and settles non-empty canonical elements + co-occurrences.
-    let bits_a = vcx_a.update(|_, cx| {
+    // 1. The filled Tab opens on the islands with the elements and their
+    //    co-occurrences.
+    let shapes_a = vcx_a.update(|_, cx| {
         let v = ov_a.read(cx);
-        assert_eq!(v.layout_mode(), ElementLayoutMode::Relate);
         assert!(!v.elements().is_empty());
+        assert!(!v.island_models().is_empty());
         assert!(!v.cooccurrences().mentions.is_empty());
-        position_bits(v.relate_positions())
+        island_shapes(v)
     });
 
     // 2. Fresh open on an independent identical store yields bitwise-identical settled coordinates.
@@ -166,8 +176,8 @@ fn default_relate_determinism_mode_memory_and_two_book_isolation(
         shell_b.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
     });
     let ov_b = mount_overview(&shell_b, vcx_b);
-    let bits_b = vcx_b.update(|_, cx| position_bits(ov_b.read(cx).relate_positions()));
-    assert_eq!(bits_a, bits_b);
+    let shapes_b = vcx_b.update(|_, cx| island_shapes(ov_b.read(cx)));
+    assert_eq!(shapes_a, shapes_b);
 
     // 3. The left Tab's Island choice is in local layout and survives a reopen.
     vcx_a.update(|_, cx| {
@@ -189,15 +199,10 @@ fn default_relate_determinism_mode_memory_and_two_book_isolation(
         });
     });
     let ov_a_reopened = mount_overview(&shell_a, vcx_a);
-    vcx_a.update(|_, cx| {
-        assert_eq!(
-            ov_a_reopened.read(cx).layout_mode(),
-            ElementLayoutMode::Isles
-        )
-    });
+    vcx_a.update(|_, cx| assert!(ov_a_reopened.read(cx).is_ready()));
 
     // 4. Switching to Book 1 isolates memory: the filled Tab for
-    // Book 1 starts in Book 1's default `Relate` with nothing focused. Opening
+    // Book 1 starts on Book 1's islands with nothing focused. Opening
     // a book exits fill, and the overview kept for Book 0 follows
     // nothing while it is not shown, so Book 1 gets one of its own.
     let book_1 = books_a[1].clone();
@@ -216,13 +221,14 @@ fn default_relate_determinism_mode_memory_and_two_book_isolation(
     let ov_book_1 = mount_overview(&shell_a, vcx_a);
     assert_ne!(ov_book_1, ov_a_reopened);
     vcx_a.update(|_, cx| {
-        assert_eq!(ov_book_1.read(cx).layout_mode(), ElementLayoutMode::Relate);
+        assert!(!ov_book_1.read(cx).island_models().is_empty());
         assert_eq!(ov_book_1.read(cx).focused_element(), None);
+        assert!(!ov_book_1.read(cx).peek().read(cx).is_open());
     });
 }
 
 #[gpui::test]
-fn focus_peek_isolate_sheet_entry_page_and_release_barrier(cx: &mut TestAppContext) {
+fn focus_peek_sheet_entry_page_and_release_barrier(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
     let book_id = books[0].clone();
@@ -239,25 +245,25 @@ fn focus_peek_isolate_sheet_entry_page_and_release_barrier(cx: &mut TestAppConte
     vcx.update(|window, cx| {
         ov.update(cx, |v, cx| {
             v.focus_element(Some(target_el.clone()), window, cx);
-            v.toggle_isolated(cx);
         });
     });
     vcx.update(|_, cx| {
         let v = ov.read(cx);
         assert_eq!(v.focused_element(), Some(target_el.as_str()));
-        assert_eq!(v.island_mode(), IslandMode::Peek);
-        assert!(v.isolated());
-        assert!(!v.island_sheet_active());
+        assert_eq!(v.island_mode(cx), PeekMode::Peek);
+        assert!(!v.island_sheet_active(cx));
     });
 
     // Expand Peek into Sheet mounting real G1 `EntryPage`.
     vcx.update(|window, cx| {
         ov.update(cx, |v, cx| v.grow_island(window, cx));
     });
-    wait(vcx, |cx| ov.read_with(cx, |v, _| v.island_sheet_active()));
+    wait(vcx, |cx| {
+        ov.read_with(cx, |v, cx| v.island_sheet_active(cx))
+    });
     vcx.update(|_, cx| {
-        assert_eq!(ov.read(cx).island_mode(), IslandMode::Sheet);
-        assert!(ov.read(cx).island_sheet_active());
+        assert_eq!(ov.read(cx).island_mode(cx), PeekMode::Sheet);
+        assert!(ov.read(cx).island_sheet_active(cx));
     });
 
     // Run `dr_shell::library::replace`: `before_release` drops `island_sheet` so no open
@@ -387,10 +393,7 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
     });
     wait(vcx, |cx| {
         cx.update(|_, cx| {
-            dr_view_element_overview::current(cx).is_some_and(|view| {
-                let view = view.read(cx);
-                view.layout_mode() == ElementLayoutMode::Isles && view.is_ready()
-            })
+            dr_view_element_overview::current(cx).is_some_and(|view| view.read(cx).is_ready())
         })
     });
     let ov =
@@ -473,97 +476,7 @@ fn drag_drop_onto_island_reuses_g2_prepare_drop_and_supports_undo(cx: &mut TestA
 }
 
 #[gpui::test]
-fn pin_and_unpin_preserve_board_and_grid_and_survive_relayout(cx: &mut TestAppContext) {
-    cx.executor().allow_parking();
-    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
-    let book_id = books[0].clone();
-
-    init_test_shell(lib.clone(), book_id.clone(), cx);
-    let (shell, vcx) = cx.add_window_view(Workspace::new);
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
-    });
-
-    let ov = mount_overview(&shell, vcx);
-    let el_id = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
-
-    // Pre-seed `board` and `grid` layout coordinates on the same entry.
-    let el_scope = vcx.update(|_, cx| {
-        let book = shell.read(cx).book.clone();
-        let scope = book
-            .v3()
-            .and_then(|v| v.entry(&el_id))
-            .and_then(|e| e.parent.clone())
-            .unwrap_or_else(|| "root".to_owned());
-        lib.call(
-            &Actor::User,
-            "layout.put",
-            json!({ "book": book_id, "scope": scope, "mode": "board", "positions": { &el_id: [42.5, -18.0] } }),
-        )
-        .expect("seed board");
-        lib.call(
-            &Actor::User,
-            "layout.put",
-            json!({ "book": book_id, "scope": scope, "mode": "grid", "positions": { &el_id: [3.0, 7.0] } }),
-        )
-        .expect("seed grid");
-        scope
-    });
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| v.sync_workspace_book(cx));
-    });
-
-    // Pin in `Relate`: writes `root/relation_graph` while preserving `board` and `grid`.
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| {
-            v.pin_element_in_relate(&el_id, RelatePoint::new(312.4, -148.6), cx);
-        });
-    });
-
-    let after_pin = dr_shell::book::Book::load(&lib, &book_id).expect("load book");
-    let after_pin_v3 = after_pin.v3().expect("v3");
-    assert_eq!(
-        after_pin_v3.layout_position(&el_scope, "board", &el_id),
-        Some((42.5, -18.0))
-    );
-    assert_eq!(
-        after_pin_v3.layout_position(&el_scope, "grid", &el_id),
-        Some((3.0, 7.0))
-    );
-    assert_eq!(
-        after_pin_v3.layout_position("root", "relation_graph", &el_id),
-        Some((312.4, -148.6))
-    );
-
-    // `relayout_relate` keeps author-pinned element fixed at `(312.4, -148.6)`.
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| v.relayout_relate(cx));
-        let pos = ov.read(cx).relate_positions()[&el_id];
-        assert_eq!((pos.x, pos.y), (312.4, -148.6));
-    });
-
-    // `unpin_element_in_relate` clears `root/relation_graph` while keeping `board` and `grid` intact.
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| v.unpin_element_in_relate(&el_id, cx));
-    });
-    let after_unpin = dr_shell::book::Book::load(&lib, &book_id).expect("load book");
-    let after_unpin_v3 = after_unpin.v3().expect("v3");
-    assert_eq!(
-        after_unpin_v3.layout_position(&el_scope, "board", &el_id),
-        Some((42.5, -18.0))
-    );
-    assert_eq!(
-        after_unpin_v3.layout_position(&el_scope, "grid", &el_id),
-        Some((3.0, 7.0))
-    );
-    assert_eq!(
-        after_unpin_v3.layout_position("root", "relation_graph", &el_id),
-        None
-    );
-}
-
-#[gpui::test]
-fn graph_expands_a_relation_row_to_one_edge_per_pair(cx: &mut TestAppContext) {
+fn islands_expand_a_relation_row_to_one_curve_per_pair(cx: &mut TestAppContext) {
     cx.executor().allow_parking();
     let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
     let book_id = books[0].clone();
@@ -735,16 +648,17 @@ fn heavy_seed_reference_timings(cx: &mut TestAppContext) {
     let p50_draw_ms = frame_ms[frame_ms.len() / 2];
     let p95_draw_ms = frame_ms[(frame_ms.len() * 95) / 100];
 
-    let t_pin = Instant::now();
-    vcx.update(|_, cx| {
+    let t_card = Instant::now();
+    vcx.update(|window, cx| {
         ov.update(cx, |v, cx| {
-            v.pin_element_in_relate(&first_id, RelatePoint::new(220.0, -90.0), cx);
+            v.focus_element(Some(first_id.clone()), window, cx)
         });
+        window.draw(cx).clear(cx);
     });
-    let pin_settle_ms = t_pin.elapsed().as_secs_f64() * 1000.0;
+    let card_ms = t_card.elapsed().as_secs_f64() * 1000.0;
 
     eprintln!(
-        "[m22-heavy-reference] elements={el_count} cooccurrence_pairs={pair_count} first_frame_ms={first_frame_ms:.2} open_first_frame_ms={open_ms:.2} draw_p50_ms={p50_draw_ms:.2} draw_p95_ms={p95_draw_ms:.2} pin_reheat_settle_ms={pin_settle_ms:.2}"
+        "[m22-heavy-reference] elements={el_count} cooccurrence_pairs={pair_count} first_frame_ms={first_frame_ms:.2} open_first_frame_ms={open_ms:.2} draw_p50_ms={p50_draw_ms:.2} draw_p95_ms={p95_draw_ms:.2} card_first_frame_ms={card_ms:.2}"
     );
 }
 
@@ -764,24 +678,14 @@ fn shift_pair_reuses_the_named_row_and_duplicate_adds_no_undo_step(cx: &mut Test
         shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
     });
     let ov = mount_overview(&shell, vcx);
-    // A mouse test must wait for fill to finish: during the opening animation
-    // graph cells can be laid out beyond the moving viewport's clipping edge.
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
-    });
-    vcx.update(|_, cx| ov.update(cx, |v, cx| v.reset_view(cx)));
     for _ in 0..2 {
-        for id in [&a, &c] {
-            let selector: &'static str = Box::leak(format!("se-relate-card-{id}").into_boxed_str());
-            wait(vcx, |cx| cx.debug_bounds(selector).is_some());
-            let at = vcx.debug_bounds(selector).unwrap().center();
-            let modifiers = gpui::Modifiers {
-                shift: true,
-                ..Default::default()
-            };
-            vcx.simulate_mouse_move(at, None, modifiers);
-            vcx.simulate_click(at, modifiers);
-        }
+        // ⇧ and a click on two island cards, as the cards' own click does.
+        vcx.update(|window, cx| {
+            ov.update(cx, |v, cx| {
+                v.click_entity("entry", &a, true, window, cx);
+                v.click_entity("entry", &c, true, window, cx);
+            })
+        });
         let row = vcx.update(|window, cx| {
             ov.update(cx, |v, cx| {
                 assert_eq!(v.relation_draft().unwrap().target, c);
@@ -796,20 +700,13 @@ fn shift_pair_reuses_the_named_row_and_duplicate_adds_no_undo_step(cx: &mut Test
             })
         });
         assert_eq!(row, original["id"].as_str().unwrap());
-        assert_graph_stays_open(&shell, &ov, vcx);
-        for id in [&a, &c] {
-            let selector: &'static str = Box::leak(format!("se-relate-card-{id}").into_boxed_str());
-            assert!(
-                vcx.debug_bounds(selector).is_some(),
-                "the paired card stays visible"
-            );
-        }
+        assert_islands_stay_open(&shell, &ov, vcx);
         wait(vcx, |cx| {
             ov.read_with(cx, |view, _| {
-                view.painted_relation_arrows().iter().any(|arrow| {
-                    arrow.relation_type == original["relation_type"].as_str().unwrap()
-                        && arrow.from == a
-                        && arrow.to == c
+                view.relations().iter().any(|r| {
+                    r.relation_type == original["relation_type"].as_str().unwrap()
+                        && r.from == a
+                        && r.to == c
                 })
             })
         });
@@ -890,7 +787,7 @@ fn shift_pair_direction_enter_submits_and_failed_write_keeps_draft(cx: &mut Test
     wait(vcx, |cx| {
         ov.read_with(cx, |v, _| v.relation_draft().is_none())
     });
-    assert_graph_stays_open(&shell, &ov, vcx);
+    assert_islands_stay_open(&shell, &ov, vcx);
     let rows = list();
     let made = rows.iter().find(|r| r["name"] == "Graph Reversed").unwrap();
     assert_eq!(made["direction"], "directed");
@@ -972,16 +869,24 @@ fn symmetric_reuse_locks_direction_and_peek_excludes_same_side_members(cx: &mut 
     });
     let ov = mount_overview(&shell, vcx);
     vcx.update(|window, cx| {
+        ov.update(cx, |v, cx| v.focus_element(Some(b.clone()), window, cx));
+        let peers = ov
+            .read(cx)
+            .peek()
+            .read(cx)
+            .facts()
+            .expect("the card is open")
+            .relations
+            .clone();
+        let own: Vec<_> = peers
+            .iter()
+            .filter(|r| r.relation == made["relation_type"].as_str().unwrap())
+            .collect();
+        assert_eq!(own.len(), 1);
+        assert_eq!(own[0].other, a);
+        assert_eq!(own[0].name, "Graph Allies");
+        assert_eq!(own[0].direction, PairDirection::Both);
         ov.update(cx, |v, cx| {
-            let peers = v.peek_relations(&b);
-            let own: Vec<_> = peers
-                .iter()
-                .filter(|r| r.relation == made["relation_type"].as_str().unwrap())
-                .collect();
-            assert_eq!(own.len(), 1);
-            assert_eq!(own[0].other, a);
-            assert_eq!(own[0].name, "Graph Allies");
-            assert_eq!(own[0].direction, PairDirection::Both);
             v.click_entity("entry", &b, true, window, cx);
             v.click_entity("entry", &a, true, window, cx);
             v.set_relation_name("Graph Allies", cx);
@@ -994,36 +899,20 @@ fn symmetric_reuse_locks_direction_and_peek_excludes_same_side_members(cx: &mut 
             v.focus_element(Some(b.clone()), window, cx);
         })
     });
-    assert_graph_stays_open(&shell, &ov, vcx);
+    assert_islands_stay_open(&shell, &ov, vcx);
     wait(vcx, |cx| cx.debug_bounds("se-peek-relations").is_some());
 }
 
-/// Inspect the actual canvas paint after direction, zoom and pan. Merely
-/// checking GraphRelation::directed would miss an omitted arrow draw call.
+/// r1206 (the author: the islands' card needs no 「Only this」, and the
+/// wheel in the card passed through to the canvas): the shared card has no
+/// 「Only this」, and the wheel over the card or the sheet stays with them,
+/// while over the canvas it pans.
 #[gpui::test]
-fn directed_graph_arrows_are_painted_towards_both_targets_after_zoom_and_pan(
-    cx: &mut TestAppContext,
-) {
-    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px};
+fn the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px};
     cx.executor().allow_parking();
     let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
-    let book = books[0].clone();
-    let entries = dr_testkit::seed::acceptance::entries_by_template(&lib, &book, "tpl-character");
-    let mut pair = [0, 1].map(|i| entries[i]["id"].as_str().unwrap().to_owned());
-    pair.sort();
-    let [a, b] = pair;
-    let a_selector: &'static str = Box::leak(format!("se-relate-card-{a}").into_boxed_str());
-    let b_selector: &'static str = Box::leak(format!("se-relate-card-{b}").into_boxed_str());
-    let create =
-        |name, left: &str, right: &str, direction| {
-            lib.call(&Actor::User, "relation_row.create_pair", json!({
-            "book":book,"left":left,"right":right,"new_type":{"name":name,"direction":direction}
-        })).unwrap()["output"]["relation_type"].as_str().unwrap().to_owned()
-        };
-    let forward = create("Graph Arrow Forward", &a, &b, "directed");
-    let reverse = create("Graph Arrow Reverse", &b, &a, "directed");
-    let symmetric = create("Graph Arrow Symmetric", &a, &b, "symmetric");
-    init_test_shell(lib, book, cx);
+    init_test_shell(lib, books[0].clone(), cx);
     let (shell, vcx) = cx.add_window_view(Workspace::new);
     wait(vcx, |cx| {
         shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
@@ -1032,268 +921,86 @@ fn directed_graph_arrows_are_painted_towards_both_targets_after_zoom_and_pan(
     wait(vcx, |cx| {
         shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
     });
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| {
-            v.pin_element_in_relate(&a, RelatePoint::new(-120.0, 0.0), cx);
-            v.pin_element_in_relate(&b, RelatePoint::new(120.0, 0.0), cx);
-            v.reset_view(cx);
-        })
-    });
-    let assert_frame = |vcx: &mut VisualTestContext| {
-        wait(vcx, |cx| {
-            cx.debug_bounds(a_selector).is_some() && cx.debug_bounds(b_selector).is_some()
-        });
-        let arrows = ov.read_with(vcx, |v, _| v.painted_relation_arrows());
-        assert!(
-            !arrows.iter().any(|x| x.relation_type == symmetric),
-            "symmetric relation has no painted arrow"
-        );
-        let viewport = vcx.debug_bounds("se-viewport").unwrap();
-        let ink = vcx.update(|window, cx| dr_ui::Theme::of(window, cx).palette.ink(2));
-        let mut tips = Vec::new();
-        for (relation, from, to) in [(&forward, &a, &b), (&reverse, &b, &a)] {
-            let found: Vec<_> = arrows
-                .iter()
-                .filter(|x| &x.relation_type == relation)
-                .collect();
-            assert_eq!(
-                found.len(),
-                1,
-                "exactly one arrow actually painted for this directed pair"
-            );
-            let arrow = found[0];
-            assert_eq!((&arrow.from, &arrow.to), (from, to));
-            assert_eq!(arrow.color, ink, "arrow uses the relation line's ink");
-            let target = vcx
-                .debug_bounds(if to == &a { a_selector } else { b_selector })
-                .unwrap();
-            let center = target.center();
-            assert!(
-                viewport.contains(&arrow.tip),
-                "arrow is in the visible graph viewport"
-            );
-            assert!(
-                !target.contains(&arrow.tip),
-                "tip is outside the target card, not hidden beneath it"
-            );
-            let gap_x = (f32::from(arrow.tip.x - center.x).abs()
-                - f32::from(target.size.width) * 0.5)
-                .max(0.0);
-            let gap_y = (f32::from(arrow.tip.y - center.y).abs()
-                - f32::from(target.size.height) * 0.5)
-                .max(0.0);
-            assert!(
-                gap_x.max(gap_y) < 2.05,
-                "arrow hugs the target card boundary: {gap_x}, {gap_y}"
-            );
-            let back = point(
-                (arrow.wings[0].x + arrow.wings[1].x) * 0.5,
-                (arrow.wings[0].y + arrow.wings[1].y) * 0.5,
-            );
-            let dot = f32::from(center.x - arrow.tip.x) * f32::from(arrow.tip.x - back.x)
-                + f32::from(center.y - arrow.tip.y) * f32::from(arrow.tip.y - back.y);
-            assert!(
-                dot > 0.0,
-                "triangle points at the target, regardless of sorted curve direction"
-            );
-            let length = f32::from(arrow.tip.x - back.x).hypot(f32::from(arrow.tip.y - back.y));
-            let width = f32::from(arrow.wings[0].x - arrow.wings[1].x)
-                .hypot(f32::from(arrow.wings[0].y - arrow.wings[1].y));
-            assert!(
-                (length - 9.0).abs() < 0.01 && (width - 8.0).abs() < 0.01,
-                "9 x 8 screen pixel arrow stays readable when zoomed"
-            );
-            tips.push(arrow.tip);
-        }
-        tips
-    };
-    let first = assert_frame(vcx);
-    vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(v.zoom() * 0.7, cx)));
-    vcx.update(|window, cx| window.draw(cx).clear(cx));
-    let zoomed = assert_frame(vcx);
-    assert_ne!(first, zoomed, "arrow follows the scaled target");
-    let viewport = vcx.debug_bounds("se-viewport").unwrap();
-    let at = point(viewport.left() + px(8.0), viewport.bottom() - px(8.0));
-    vcx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
-    vcx.simulate_event(ScrollEvent {
-        position: at,
-        delta: ScrollDelta::Pixels(point(px(25.0), px(15.0))),
-        ..Default::default()
-    });
-    vcx.update(|window, cx| window.draw(cx).clear(cx));
-    let panned = assert_frame(vcx);
-    for (before, after) in zoomed.iter().zip(panned.iter()) {
-        assert!((f32::from(after.x - before.x) - 25.0).abs() < 0.01);
-        assert!((f32::from(after.y - before.y) - 15.0).abs() < 0.01);
-    }
-}
-
-/// The sample's short names must fit in the actual text layout at the
-/// existing Find-to-focus zoom, including its largest mention-weight mark.
-#[gpui::test]
-fn graph_short_names_keep_their_glyph_width_when_zoomed_out(cx: &mut TestAppContext) {
-    use dr_ui::fonts::{Role, weight};
-    use gpui::{TextRun, px};
-    cx.executor().allow_parking();
-    let dir = tempfile::tempdir().unwrap();
-    let store = dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).unwrap();
-    let seed = dr_testkit::samples::a_q_v3().unwrap();
-    let book = seed.book_id().to_string();
-    dr_testkit::seed::write_book_v3(&store, &seed).unwrap();
-    store.rebuild_stale_indexes().unwrap();
-    let lib = Library::open(store, WorkspaceOptions::default()).unwrap();
-    let entries = lib
-        .call(&Actor::User, "entry.list", json!({"book":book,"all":true}))
-        .unwrap()["output"]
-        .as_array()
-        .unwrap()
-        .clone();
-    let [a, b] = ["阿Q", "赵太爷"].map(|title| {
-        entries.iter().find(|e| e["title"] == title).unwrap()["id"]
-            .as_str()
-            .unwrap()
-            .to_owned()
-    });
-    lib.call(&Actor::User,"relation_row.create_pair",json!({"book":book,"left":a,"right":b,"new_type":{"name":"Graph legibility","direction":"directed"}})).unwrap();
-    init_test_shell(lib, book, cx);
-    let (shell, vcx) = cx.add_window_view(Workspace::new);
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
-    });
-    vcx.update(|window, cx| shell.update(cx, |ws, cx| ws.enter_fill(FillPlace::Left, window, cx)));
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.v3_sidebar.is_some())
-    });
-    vcx.update(|_, cx| {
-        let ws = shell.read(cx);
-        let root = ws
-            .book
-            .v3()
-            .unwrap()
-            .project
-            .tabs
-            .iter()
-            .find(|t| t.mount == dr_workspace::commands::v3::types::TabMount::Root)
-            .unwrap()
-            .id
-            .clone();
-        ws.v3_sidebar.clone().unwrap().update(cx, |side, cx| {
-            side.choose(&root, cx);
-            side.choose_fill_layout(dr_shell::v3::tab_fill::FillLayout::Relation, cx);
-        });
-    });
-    wait(vcx, |cx| {
-        cx.update(|_, cx| {
-            dr_view_element_overview::current(cx).is_some_and(|v| v.read(cx).is_ready())
-        })
-    });
-    let ov = vcx.update(|_, cx| dr_view_element_overview::current(cx).unwrap());
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
-    });
-    vcx.update(|window, cx| ov.update(cx, |v, cx| v.fly_to_element(&a, window, cx)));
-    let selectors: Vec<(&'static str, &'static str, &str)> = [(&a, "阿Q"), (&b, "赵太爷")]
-        .into_iter()
-        .map(|(id, name)| {
-            let card: &'static str = Box::leak(format!("se-relate-card-{id}").into_boxed_str());
-            let label: &'static str = Box::leak(format!("se-relate-name-{id}").into_boxed_str());
-            (card, label, name)
-        })
-        .collect();
-    for zoom in [0.9, 0.65, 0.4, 1.25] {
-        let positions = ov.read_with(vcx, |v, _| position_bits(v.relate_positions()));
-        vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(zoom, cx)));
-        wait(vcx, |cx| {
-            selectors
-                .iter()
-                .all(|(_, label, _)| cx.debug_bounds(label).is_some())
-        });
-        assert_eq!(
-            ov.read_with(vcx, |v, _| position_bits(v.relate_positions())),
-            positions,
-            "zoom must not rerun layout"
-        );
-        for (card, label, name) in &selectors {
-            let card = vcx.debug_bounds(card).unwrap();
-            let label = vcx.debug_bounds(label).unwrap();
-            let width = vcx.update(|window, _| {
-                let run = TextRun {
-                    len: name.len(),
-                    font: Role::Ui.font(weight::REGULAR),
-                    color: gpui::black(),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                window
-                    .text_system()
-                    .shape_line((*name).into(), px(11.5), &[run], None)
-                    .width()
-            });
-            assert!(
-                label.size.width + px(0.01) >= width,
-                "{name} needs {width:?}, actual label {label:?} at zoom {zoom}"
-            );
-            assert!(
-                card.contains(&label.origin) && card.contains(&label.bottom_right()),
-                "the full name stays inside its card"
-            );
-        }
-    }
-}
-
-#[gpui::test]
-fn graph_opens_a_legal_multiline_title_without_changing_its_stored_text(cx: &mut TestAppContext) {
-    use dr_ui::fonts::{Role, weight};
-    use gpui::{TextRun, px};
-    cx.executor().allow_parking();
-    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
-    let book = books[0].clone();
-    let entries = dr_testkit::seed::acceptance::entries_by_template(&lib, &book, "tpl-character");
-    let id = entries[0]["id"].as_str().unwrap().to_owned();
-    let title = "阿Q\n赵太爷";
-    lib.call(
-        &Actor::User,
-        "entry.update",
-        json!({"book":book,"id":id,"title":title}),
-    )
-    .unwrap();
-    init_test_shell(lib, book, cx);
-    let (shell, vcx) = cx.add_window_view(Workspace::new);
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
-    });
-    let ov = mount_overview(&shell, vcx);
-    wait(vcx, |cx| {
-        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
-    });
-    vcx.update(|window, cx| ov.update(cx, |v, cx| v.fly_to_element(&id, window, cx)));
-    let selector: &'static str = Box::leak(format!("se-relate-name-{id}").into_boxed_str());
-    wait(vcx, |cx| cx.debug_bounds(selector).is_some());
-    assert_eq!(
-        ov.read_with(vcx, |v, _| v
-            .elements()
-            .iter()
-            .find(|e| e.id == id)
-            .unwrap()
-            .name
-            .clone()),
-        title
+    let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
+    assert!(
+        vcx.debug_bounds("se-detail-isolate").is_none(),
+        "the card has no 「Only this」"
     );
-    let width = vcx.update(|window, _| {
-        let text = "阿Q 赵太爷";
-        let run = TextRun {
-            len: text.len(),
-            font: Role::Ui.font(weight::REGULAR),
-            color: gpui::black(),
-            background_color: None,
-            underline: None,
-            strikethrough: None,
-        };
-        window
-            .text_system()
-            .shape_line(text.into(), px(11.5), &[run], None)
-            .width()
+    let wheel = |vcx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>| {
+        vcx.simulate_mouse_move(at, None, Modifiers::default());
+        vcx.simulate_event(ScrollEvent {
+            position: at,
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-90.0))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        vcx.run_until_parked();
+        vcx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let before = ov.read_with(vcx, |v, _| v.pan());
+    let card = vcx.debug_bounds("peek-card").unwrap();
+    wheel(vcx, card.center());
+    assert_eq!(
+        ov.read_with(vcx, |v, _| v.pan()),
+        before,
+        "the card keeps the wheel"
+    );
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.grow_island(window, cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    // Opening the sheet may move the canvas aside for it.
+    let before = ov.read_with(vcx, |v, _| v.pan());
+    let sheet = vcx.debug_bounds("peek-sheet").unwrap();
+    wheel(vcx, sheet.center());
+    assert_eq!(
+        ov.read_with(vcx, |v, _| v.pan()),
+        before,
+        "the sheet keeps the wheel"
+    );
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.close_island(cx)));
+    vcx.run_until_parked();
+    let viewport = vcx.debug_bounds("se-viewport").unwrap();
+    wheel(
+        vcx,
+        point(viewport.origin.x + px(12.0), viewport.center().y),
+    );
+    assert_ne!(
+        ov.read_with(vcx, |v, _| v.pan()),
+        before,
+        "off the card the canvas pans"
+    );
+}
+
+/// r1206 (the author: the islands' 「Find element」 field sat askew): the
+/// field is one frame of its own, level with the buttons beside it and no
+/// taller than they are — before, a 26px bordered wrapper held a 30px
+/// field, so the field stuck out of its own frame.
+#[gpui::test]
+fn the_find_field_sits_level_with_the_buttons_beside_it(cx: &mut TestAppContext) {
+    use gpui::px;
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
     });
-    assert!(vcx.debug_bounds(selector).unwrap().size.width + px(0.01) >= width);
+    mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+            && cx.debug_bounds("se-find").is_some()
+            && cx.debug_bounds("se-reset-btn").is_some()
+    });
+    let find = vcx.debug_bounds("se-find").unwrap();
+    let reset = vcx.debug_bounds("se-reset-btn").unwrap();
+    assert!(
+        (find.center().y - reset.center().y).abs() <= px(0.5),
+        "level: {find:?} {reset:?}"
+    );
+    assert!(
+        find.size.height <= reset.size.height,
+        "no taller than the buttons: {find:?} {reset:?}"
+    );
 }

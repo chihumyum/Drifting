@@ -1410,6 +1410,9 @@
       "animations": "动效与过渡",
       "dark": "深色",
       "guides": "引导",
+      "interface_density": "界面紧凑度",
+      "interface_density_dense": "较密",
+      "interface_density_standard": "标准",
       "interface_text_large": "较大",
       "interface_text_largest": "最大",
       "interface_text_size": "界面字号",
@@ -1858,8 +1861,6 @@
         "close": "关闭",
         "companions": "常同段",
         "edit": "编辑",
-        "isolate": "只看它",
-        "showAll": "看全部",
         "times": "× {{count}}"
       },
       "find": "找要素",
@@ -1876,12 +1877,7 @@
       "lines": "正文同段",
       "linesTitle": "两个要素在同一章的同一段里都被提到，就连一条砂线",
       "newElement": "在这里新建要素",
-      "pinned": "已固定",
-      "thresholdLabel": "同段连线",
-      "unpin": "恢复自动排布"
-    },
-    "layout": {
-      "relate": "关系"
+      "thresholdLabel": "同段连线"
     },
     "relate": {
       "relayout": "重新排布"
@@ -2080,6 +2076,7 @@
     "changeTemplate": "换模板",
     "childrenEntries": "下面的条目",
     "collapseTimeline": "收起底栏",
+    "compact": "紧凑",
     "editTemplate": "编辑模板",
     "entries": "条目",
     "entryUntemplated": "条目",

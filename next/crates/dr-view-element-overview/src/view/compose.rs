@@ -18,22 +18,7 @@ use gpui::{prelude::*, *};
 
 use super::ElementOverview;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PairDirection {
-    Forward,
-    Reverse,
-    Both,
-}
-
-impl PairDirection {
-    pub fn glyph(self) -> &'static str {
-        match self {
-            Self::Forward => "→",
-            Self::Reverse => "←",
-            Self::Both => "↔",
-        }
-    }
-}
+pub use dr_view_peek::PairDirection;
 
 #[derive(Clone, Debug)]
 pub struct RelationDraft {

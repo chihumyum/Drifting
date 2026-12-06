@@ -336,6 +336,7 @@ pub struct Segmented {
     text_size: Option<f32>,
     faint: Vec<usize>,
     pad_x: f32,
+    less: f32,
     keyboard: Option<usize>,
     wrap: Option<(usize, WrapOption)>,
     reveal_in: Option<gpui::ScrollHandle>,
@@ -362,6 +363,7 @@ impl Segmented {
             text_size: None,
             faint: Vec::new(),
             pad_x: 10.0,
+            less: 0.0,
             keyboard: None,
             wrap: None,
             reveal_in: None,
@@ -455,6 +457,13 @@ impl Segmented {
         self
     }
 
+    /// Drawn `px` shorter than a control (the left column's Tabs at the
+    /// denser 界面紧凑度, r1206).
+    pub fn shorter(mut self, px: f32) -> Self {
+        self.less = px;
+        self
+    }
+
     /// The options lie in a row that scrolls sideways under `scroll` (a
     /// left-column Tab row too long for the column): the chosen one is
     /// brought into view when first drawn and whenever the choice changes,
@@ -517,7 +526,7 @@ impl RenderOnce for Segmented {
                 st.reveal = true;
             }
         });
-        let height = s.control_height - 4.0;
+        let height = s.control_height - 4.0 - self.less;
         let block_state = state.clone();
         let block = canvas(
             |_, _, _| (),

@@ -1417,6 +1417,9 @@
       "animations": "애니메이션 및 전환",
       "dark": "어둡게",
       "guides": "가이드",
+      "interface_density": "인터페이스 밀도",
+      "interface_density_dense": "촘촘하게",
+      "interface_density_standard": "표준",
       "interface_text_large": "크게",
       "interface_text_largest": "가장 크게",
       "interface_text_size": "인터페이스 글자 크기",
@@ -1865,8 +1868,6 @@
         "close": "닫기",
         "companions": "자주 함께 등장",
         "edit": "편집",
-        "isolate": "이 항목만",
-        "showAll": "모두 표시",
         "times": "× {{count}}"
       },
       "find": "요소 찾기",
@@ -1883,12 +1884,7 @@
       "lines": "같은 문단",
       "linesTitle": "같은 장의 동일한 문단에서 언급된 두 요소를 모래색 선으로 연결합니다",
       "newElement": "여기에 새 요소 만들기",
-      "pinned": "고정됨",
-      "thresholdLabel": "문단 연결",
-      "unpin": "자동 배치로 돌아가기"
-    },
-    "layout": {
-      "relate": "관계"
+      "thresholdLabel": "문단 연결"
     },
     "relate": {
       "relayout": "재배치"
@@ -2087,6 +2083,7 @@
     "changeTemplate": "템플릿 변경",
     "childrenEntries": "아래 항목",
     "collapseTimeline": "하단 패널 접기",
+    "compact": "컴팩트",
     "editTemplate": "템플릿 편집",
     "entries": "항목",
     "entryUntemplated": "항목",

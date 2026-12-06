@@ -1417,6 +1417,9 @@
       "animations": "アニメーションと画面遷移",
       "dark": "ダーク",
       "guides": "ガイド",
+      "interface_density": "画面の密度",
+      "interface_density_dense": "高め",
+      "interface_density_standard": "標準",
       "interface_text_large": "大きめ",
       "interface_text_largest": "最大",
       "interface_text_size": "画面の文字サイズ",
@@ -1865,8 +1868,6 @@
         "close": "閉じる",
         "companions": "よく一緒に登場",
         "edit": "編集",
-        "isolate": "これだけ表示",
-        "showAll": "すべて表示",
         "times": "× {{count}}"
       },
       "find": "要素を検索",
@@ -1883,12 +1884,7 @@
       "lines": "同じ段落",
       "linesTitle": "同じ章の段落内で言及された2つの要素を砂色の線で結びます",
       "newElement": "ここに要素を作成",
-      "pinned": "固定済み",
-      "thresholdLabel": "段落のつながり",
-      "unpin": "自動配置に戻す"
-    },
-    "layout": {
-      "relate": "関係"
+      "thresholdLabel": "段落のつながり"
     },
     "relate": {
       "relayout": "再配置"
@@ -2087,6 +2083,7 @@
     "changeTemplate": "テンプレートを変更",
     "childrenEntries": "下の項目",
     "collapseTimeline": "下部パネルを折りたたむ",
+    "compact": "コンパクト",
     "editTemplate": "テンプレートを編集",
     "entries": "項目",
     "entryUntemplated": "項目",

@@ -1417,6 +1417,9 @@
       "animations": "動畫與轉場",
       "dark": "深色",
       "guides": "導覽",
+      "interface_density": "介面緊湊度",
+      "interface_density_dense": "較密",
+      "interface_density_standard": "標準",
       "interface_text_large": "較大",
       "interface_text_largest": "最大",
       "interface_text_size": "介面文字大小",
@@ -1865,8 +1868,6 @@
         "close": "關閉",
         "companions": "經常共同出現",
         "edit": "編輯",
-        "isolate": "僅顯示此項",
-        "showAll": "顯示全部",
         "times": "× {{count}}"
       },
       "find": "尋找要素",
@@ -1883,12 +1884,7 @@
       "lines": "同一段落",
       "linesTitle": "沙色線會連接在同一章節段落中提及的兩個要素",
       "newElement": "在此新增要素",
-      "pinned": "已固定",
-      "thresholdLabel": "段落連線",
-      "unpin": "恢復自動排列"
-    },
-    "layout": {
-      "relate": "關係"
+      "thresholdLabel": "段落連線"
     },
     "relate": {
       "relayout": "重新排列"
@@ -2087,6 +2083,7 @@
     "changeTemplate": "更換範本",
     "childrenEntries": "下面的條目",
     "collapseTimeline": "收合底欄",
+    "compact": "緊湊",
     "editTemplate": "編輯範本",
     "entries": "條目",
     "entryUntemplated": "條目",

@@ -40,7 +40,6 @@ fn islands(ws: &Workspace, book: &str) -> ExtractedIslands {
         &dr_workspace::commands::v3::types::TabMount::Entry {
             entry: wrapper.id.clone(),
         },
-        false,
         "Residents",
         "Members",
         "Uncategorized",

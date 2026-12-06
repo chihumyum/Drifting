@@ -475,6 +475,9 @@
   },
   "settings": {
     "appearance": {
+      "interface_density": "介面緊湊度",
+      "interface_density_dense": "較密",
+      "interface_density_standard": "標準",
       "reduce_motion": "關閉動態效果"
     },
     "editor": {
@@ -725,6 +728,7 @@
     "changeTemplate": "更換範本",
     "childrenEntries": "下面的條目",
     "collapseTimeline": "收合底欄",
+    "compact": "緊湊",
     "editTemplate": "編輯範本",
     "entries": "條目",
     "entryUntemplated": "條目",

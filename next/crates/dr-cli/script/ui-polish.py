@@ -197,15 +197,15 @@ def inspect(w):
     w.shot("13-compact-narrow.png")
 
     saved_display = w.state()["v3Sidebar"]["display"]
-    # The filled column's three (r1204: the list and the grid are the
-    # unfilled column's).
-    for label, slug in [("Board", "board"), ("Islands", "island"), ("Relations", "relation")]:
+    # The filled column's two (r1204: the list and the grid are the
+    # unfilled column's; 2026-12-06: the relations went).
+    for label, slug in [("Board", "board"), ("Islands", "island")]:
         w.press("Fill left sidebar")
         w.ready(**{"/fill": "left"})
         w.press(label, role="RadioButton")
         w.ready(**{"/v3Sidebar/fillLayout": slug})
-        if slug == "relation":
-            w.shot("14a-filled-relations.png")
+        if slug == "island":
+            w.shot("14a-filled-islands.png")
         w.press("Exit fill")
         w.ready(**{"/fill": None})
         assert w.state()["v3Sidebar"]["display"] == saved_display

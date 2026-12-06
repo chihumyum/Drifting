@@ -2242,6 +2242,7 @@ dependencies = [
  "dr-ui",
  "dr-view-elements",
  "dr-view-page",
+ "dr-view-peek",
  "dr-view-relations",
  "dr-workspace",
  "futures",
@@ -2269,6 +2270,7 @@ dependencies = [
  "dr-ui",
  "dr-view-module-look",
  "dr-view-page",
+ "dr-view-peek",
  "dr-view-plot",
  "dr-workspace",
  "futures",
@@ -2498,6 +2500,20 @@ dependencies = [
  "loro",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "dr-view-peek"
+version = "0.0.0"
+dependencies = [
+ "dr-i18n",
+ "dr-model",
+ "dr-shell",
+ "dr-ui",
+ "dr-workspace",
+ "futures",
+ "gpui",
+ "log",
 ]
 
 [[package]]
