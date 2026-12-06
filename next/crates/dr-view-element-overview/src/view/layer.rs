@@ -13,6 +13,13 @@
 //! the cards from outside (the island's box and name, a group's heading at
 //! the least zoom) was painted before them and stays under them: the layer
 //! is placed above all of it, as each card's frame was.
+//!
+//! One thing it moves that is not a card: how the renderer groups the lines
+//! under the cards into batches, which follows the order of everything
+//! painted. A batch's lines are laid on one intermediate image before it is
+//! copied out, so where a thick bundle of lines crosses, a dozen pixels of a
+//! heavy book's islands come out up to 8/255 apart (r1206 P2 compared the
+//! screenshots; without the layer they are identical to before it).
 
 use gpui::{
     AnyElement, App, Bounds, Element, ElementId, GlobalElementId, InspectorElementId, LayoutId,
