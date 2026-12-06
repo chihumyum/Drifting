@@ -145,16 +145,38 @@ pub(super) fn group_fits(top: f32, ink: (f32, f32), legend: f32, cards: f32) -> 
 }
 
 /// Where `text`'s letters sit in a line `line` px high at `size` px: their
-/// top and bottom, px below the line's top (a line centres its text).
+/// top and bottom, px below the line's top (see [`letters`]).
 pub(super) fn ink(window: &Window, text: &SharedString, size: f32, line: f32) -> (f32, f32) {
     let Some(shaped) = shape(window, text, size, FontWeight::NORMAL) else {
         return (0.0, line);
     };
     // The text systems differ in the descent's sign: the app's is below the
     // baseline as a positive length, the tests' is the font's own negative.
-    let tall = f32::from(shaped.ascent) + f32::from(shaped.descent).abs();
-    let top = (line - tall) / 2.0;
-    (top, top + tall)
+    letters(
+        f32::from(shaped.ascent),
+        f32::from(shaped.descent).abs(),
+        size,
+        line,
+    )
+}
+
+/// The letters of type `size` px in a line `line` px high, of a font whose
+/// ascent and descent are `ascent` and `descent` px: the em square they are
+/// drawn in, standing on the baseline in the font's own proportion of
+/// ascent to descent; its top and bottom, px below the line's top. A line
+/// centres its ascent and descent. These two leave room for accents and
+/// are taller than the letters: by them a name at the wheel's middle step
+/// (about 0.74), its letters clear of the legend and its cards, was hidden.
+fn letters(ascent: f32, descent: f32, size: f32, line: f32) -> (f32, f32) {
+    let tall = ascent + descent;
+    if tall <= 0.0 {
+        return (0.0, line);
+    }
+    let baseline = (line - tall) / 2.0 + ascent;
+    (
+        baseline - size * ascent / tall,
+        baseline + size * descent / tall,
+    )
 }
 
 /// `text`'s width, px, in the interface face at `size` and `weight`,
@@ -248,18 +270,35 @@ mod tests {
         assert!(!empty_fits(90.0, 120.0, 78.0, 22.6, 17.8));
     }
 
+    /// 9 px type in a 14.56 px line, of a face whose ascent and descent are
+    /// 1.16 and 0.288 of its size (the app's interface face is about that).
+    const NINE: (f32, f32, f32, f32) = (10.44, 2.592, 9.0, 14.56);
+
+    #[test]
+    fn the_letters_are_the_em_square_on_the_baseline() {
+        let (ascent, descent, size, line) = NINE;
+        let (top, bottom) = letters(ascent, descent, size, line);
+        // The baseline 11.20 down; the square 9 tall, 7.21 of it above.
+        assert!((bottom - top - 9.0).abs() < 1e-4);
+        assert!((top - 3.994).abs() < 0.01, "{top}");
+        assert!((bottom - 12.994).abs() < 0.01, "{bottom}");
+        // Inside the ascent and descent, which the line centres.
+        let pad = (line - ascent - descent) / 2.0;
+        assert!(top > pad && bottom < line - pad);
+    }
+
     #[test]
     fn a_group_name_keeps_off_the_legend_and_its_cards() {
-        // Letters about 1.4 to 13.1 px into a 14.6 px line (9 px type, 1.3
-        // of it from ascent to descent), under a legend 22.6 high. An
-        // island's first group: its name at 30, its cards at 49, times the
-        // zoom; a later group's cards 19 below its name.
-        let ink = (1.4, 13.1);
+        // Under a legend 22.6 high: an island's first group has its name at
+        // 30 and its cards at 49, times the zoom; a later group's cards are
+        // 19 below its name.
+        let (ascent, descent, size, line) = NINE;
+        let ink = letters(ascent, descent, size, line);
         let first = |z: f32| group_fits(30.0 * z, ink, 22.6, 49.0 * z);
         let later = |z: f32| group_fits(214.0 * z, ink, 22.6, 233.0 * z);
         assert!(first(0.9) && later(0.9), "the usual zoom");
         assert!(
-            first(0.76) && later(0.76),
+            first(0.74) && later(0.74),
             "the middle of the wheel's steps"
         );
         for z in [0.4, 0.5, 0.6] {
@@ -267,6 +306,6 @@ mod tests {
             assert!(!later(z), "{z}: on its cards");
         }
         // The legend comes first, whatever the room above the cards.
-        assert!(!group_fits(20.0, ink, 22.6, 200.0));
+        assert!(!group_fits(18.0, ink, 22.6, 200.0));
     }
 }

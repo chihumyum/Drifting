@@ -1534,7 +1534,7 @@ fn groups_at(
 /// the other, while the island's cards shrank. A group's name is drawn only
 /// where its letters keep off the legend and off its own first row of
 /// cards; at the islands' usual zoom every one is drawn as it was, and at
-/// the wheel's middle step (about 0.76, where nothing touched) still drawn.
+/// the wheel's middle step (about 0.74, where nothing touched) still drawn.
 #[gpui::test]
 fn zoomed_far_out_a_group_name_keeps_off_the_legend_and_its_cards(cx: &mut TestAppContext) {
     let (_dir, ov, cx) = sample_islands(cx);
@@ -1564,10 +1564,10 @@ fn zoomed_far_out_a_group_name_keeps_off_the_legend_and_its_cards(cx: &mut TestA
             g.cards_top
         );
     }
-    for g in groups_at(&ov, 0.76, cx) {
+    for g in groups_at(&ov, 0.74, cx) {
         assert!(
             g.label.is_some(),
-            "0.76: {}'s group 「{}」 is still drawn",
+            "0.74: {}'s group 「{}」 is still drawn",
             g.island,
             g.group
         );
