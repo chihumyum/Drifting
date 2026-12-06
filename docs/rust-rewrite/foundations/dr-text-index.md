@@ -155,7 +155,7 @@ dr_index::derive_view(&prose_view) -> Derived; // 不经存储，整篇算一遍
 | 统计（`dr-view-stats`） | 字数、写作日 | 听 `index`（原来就有） |
 | 右栏关系（`dr-view-relations` `rail.rs`） | 提及、同段 | 听正文的 `index`（原来就有） |
 | 左栏铺满的群岛（`dr-view-element-overview`） | 「正文同段」砂线、提及次数（`Workspace::entry_cooccurrences`） | **原来只在打开、换书、书目变了时读一次**，正文变了（Agent 改的、自动链接补的、开群岛时样书正文还没写完的）不再读，图例的数停在打开那一刻（FH 报的 221／239；读的那一刻 `entry_cooccurrences` 会先把落后的正文当场补上，所以停住的是「那一刻写完了多少」）。现在听正文的 `index` 和 `index_caught_up`，一阵事件停 300 ms 后在后台线程读一次；不在屏幕上时只记下「落后了」，露出来再读（`view/index_watch.rs`） |
-| 外壳的书快照（`dr-shell` `book/v3.rs` 的 `entry_words`：卡片、底栏、左栏网格上的字数） | 每个条目的字数 | 只在书目变了时重读。现在当前这本书收到 `index_caught_up` 也重读一次（一轮一次，不跟每篇）；持有者自己派生的（Agent 写进一篇没在编辑器里开着的正文）仍要等书目下次变，见 [F6](f6-shell.md) |
+| 外壳的书快照（`dr-shell` `book/v3.rs` 的 `entry_words`：卡片、底栏、左栏网格上的字数） | 每个条目的字数 | 只在书目变了时重读。现在当前这本书收到 `index_caught_up` 也重读一次（一轮一次，不跟每篇），书目版本没变也换上（`book_loaded` 原来版本没变就扔掉重读的，现在也比字数）；持有者自己派生的（Agent 写进一篇没在编辑器里开着的正文）仍要等书目下次变，见 [F6](f6-shell.md) |
 | 左栏看板卡片的开头（`dr-view-elements` `panel/v3/preview.rs`） | 正文开头几段 | 听 `index`，重读那几张卡（原来就有）；读卡时某篇正文的索引还落后，当场补，一次读最多 300 ms，剩下的读完再补（`opening`，r1206 EG）。后台补完以后它那段检查直接返回；样书刚写完、后台还没轮到的头一两秒里，它让卡片第一次画出来就有开头。不归这一路改 |
 
 ### 实时字数（`dr_text::live`，给 M07）
