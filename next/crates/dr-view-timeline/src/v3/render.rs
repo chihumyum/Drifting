@@ -1369,9 +1369,10 @@ impl Timeline {
                             .min_w_0()
                             .overflow_hidden()
                             .line_clamp(2)
+                            .text_ellipsis()
                             .type_px(theme.scale.caption, theme.scale.line_caption)
                             .text_color(palette.ink(3).solid())
-                            .child(sum),
+                            .child(dr_ui::text::wrapped(sum)),
                     )
                 })
                 .on_click(cx.listener({
