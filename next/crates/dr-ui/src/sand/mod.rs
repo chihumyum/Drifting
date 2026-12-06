@@ -549,7 +549,12 @@ fn use_presence(
     cx: &mut App,
 ) -> Entity<Presence> {
     let presence = window.use_keyed_state(id, cx, |_, _| Presence::new());
-    presence.update(cx, |p, _| p.aim(level, theme.reduce_motion));
+    // Aiming where it already aims changes nothing (`Tween::retarget`), so
+    // a mark that stays as it was is only read (r1206 P2: a heavy book's
+    // islands drew three hundred marks a frame).
+    if presence.read(cx).level.to != level {
+        presence.update(cx, |p, _| p.aim(level, theme.reduce_motion));
+    }
     presence
 }
 
@@ -635,31 +640,30 @@ impl RenderOnce for KindMark {
         let color = self.color;
         let hollow = self.hollow;
         let slot = MARK_SLOT * k;
-        div().size(px(slot)).flex_none().relative().child(
-            canvas(
-                |_, _, _| (),
-                move |bounds, _, window, cx| {
-                    let now = anim::now();
-                    let p = presence.read(cx);
-                    let level = p.level.value(now);
-                    anim::keep_going(!p.level.settled(now), window);
-                    // Arriving sand grows from 0.8× as it fades in (sand-arrive).
-                    let grow = 0.8 + 0.2 * level.min(1.0);
-                    let look = MarkLook {
-                        kind,
-                        color,
-                        hollow,
-                        level,
-                        stretch: (grow, grow),
-                    };
-                    paint_kind_mark(bounds, k, look, palette, window, cx);
-                },
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full(),
+        // The slot is the canvas itself (r1206 P2): it was a box of the
+        // slot's size holding a canvas as large, one element more for every
+        // mark in a list or on the islands, laid out and painted every frame.
+        canvas(
+            |_, _, _| (),
+            move |bounds, _, window, cx| {
+                let now = anim::now();
+                let p = presence.read(cx);
+                let level = p.level.value(now);
+                anim::keep_going(!p.level.settled(now), window);
+                // Arriving sand grows from 0.8× as it fades in (sand-arrive).
+                let grow = 0.8 + 0.2 * level.min(1.0);
+                let look = MarkLook {
+                    kind,
+                    color,
+                    hollow,
+                    level,
+                    stretch: (grow, grow),
+                };
+                paint_kind_mark(bounds, k, look, palette, window, cx);
+            },
         )
+        .size(px(slot))
+        .flex_none()
     }
 }
 

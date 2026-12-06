@@ -588,6 +588,11 @@ impl LevelDisplay {
         div()
             .relative()
             .size_full()
+            // Its height is the column's (`size_full`): what the board holds
+            // never changes it, so the column's flex layout need not lay the
+            // whole board out once more to find its least height (r1206 P2:
+            // that was half a heavy book's layout every frame of a scroll).
+            .min_h_0()
             .child(
                 canvas(
                     move |bounds, _, cx| {
@@ -935,12 +940,17 @@ impl LevelDisplay {
             .debug_selector(move || sel.clone())
             .ml(px(section.depth as f32 * SECTION_INDENT))
             .mt(px(gap))
+            // The board's column is as tall as what it holds: nothing in it
+            // is ever shrunk, so a section, its row of columns and a card
+            // are never measured for their least height (r1206 P2).
+            .min_h_0()
             .rounded(px(4.0))
             .flex()
             .flex_col()
             .children(head)
             .child(
                 div()
+                    .min_h_0()
                     .flex()
                     .flex_row()
                     .items_start()
@@ -965,9 +975,12 @@ impl LevelDisplay {
                         if away > 0.0 {
                             out.push(blank(away));
                         }
+                        // As wide as `card_w`, whatever its cards hold:
+                        // not measured for its least width (r1206 P2).
                         div()
                             .flex_none()
                             .w(px(card_w))
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .children(out)
@@ -1333,6 +1346,7 @@ impl LevelDisplay {
             .id(SharedString::from(format!("v3-board-drag-{key}")))
             .relative()
             .w_full()
+            .min_h_0()
             .pt(px(half))
             .pb(px(half))
             .on_mouse_down(MouseButton::Left, move |event, _, cx| {

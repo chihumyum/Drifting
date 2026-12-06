@@ -254,6 +254,17 @@ struct Painted {
     y: Pixels,
 }
 
+/// The paragraphs a [`Wrapped`]'s layout shaped last, and how: prepaint
+/// takes them when it would shape the same text the same way (r1206 P2: a
+/// board card's title and preview were shaped twice a frame, once to be
+/// measured and once to be drawn).
+pub struct Shaped {
+    wrap: Option<Pixels>,
+    font_size: Pixels,
+    run: TextRun,
+    paragraphs: Vec<Paragraph>,
+}
+
 /// How many rows the paragraphs take, clamped.
 fn row_count(paragraphs: &[Paragraph], clamp: Option<usize>) -> usize {
     let rows: usize = paragraphs.iter().map(|p| p.breaks.len()).sum();
@@ -261,7 +272,7 @@ fn row_count(paragraphs: &[Paragraph], clamp: Option<usize>) -> usize {
 }
 
 impl gpui::Element for Wrapped {
-    type RequestLayoutState = ();
+    type RequestLayoutState = Rc<RefCell<Option<Shaped>>>;
     type PrepaintState = Rows;
 
     fn id(&self) -> Option<ElementId> {
@@ -278,21 +289,24 @@ impl gpui::Element for Wrapped {
         _: Option<&InspectorElementId>,
         window: &mut Window,
         _: &mut App,
-    ) -> (LayoutId, ()) {
+    ) -> (LayoutId, Rc<RefCell<Option<Shaped>>>) {
         let look = self.look(window);
         let text = self.text.clone();
         let mut style = Style::default();
         style.size.width = relative(1.).into();
+        let shaped = Rc::new(RefCell::new(None));
+        let last = shaped.clone();
         let id = window.request_measured_layout(style, move |known, available, window, _| {
             let wrap = known.width.or(match available.width {
                 AvailableSpace::Definite(w) => Some(w),
                 _ => None,
             });
+            let wrap_at = wrap.filter(|_| look.wraps);
             let paragraphs = shape(
                 &text,
                 std::slice::from_ref(&look.run),
                 look.font_size,
-                wrap.filter(|_| look.wraps),
+                wrap_at,
                 linebreak::Overflow::Hang,
                 window,
             );
@@ -302,12 +316,19 @@ impl gpui::Element for Wrapped {
                     .map(|p| p.line.width())
                     .fold(px(0.0), |a, b| a.max(b))
             });
-            size(
+            let measured = size(
                 width,
                 look.line_height * row_count(&paragraphs, look.clamp) as f32,
-            )
+            );
+            *last.borrow_mut() = Some(Shaped {
+                wrap: wrap_at,
+                font_size: look.font_size,
+                run: look.run.clone(),
+                paragraphs,
+            });
+            measured
         });
-        (id, ())
+        (id, shaped)
     }
 
     fn prepaint(
@@ -315,7 +336,7 @@ impl gpui::Element for Wrapped {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut (),
+        shaped: &mut Rc<RefCell<Option<Shaped>>>,
         window: &mut Window,
         _: &mut App,
     ) -> Rows {
@@ -328,14 +349,22 @@ impl gpui::Element for Wrapped {
         if bounds.size.height > px(0.0) && !bounds.intersects(&seen) {
             return Rows(Vec::new());
         }
-        let paragraphs = shape(
-            &self.text,
-            std::slice::from_ref(&look.run),
-            look.font_size,
-            look.wraps.then_some(width),
-            linebreak::Overflow::Hang,
-            window,
-        );
+        let wrap = look.wraps.then_some(width);
+        let measured = shaped
+            .borrow_mut()
+            .take()
+            .filter(|s| s.wrap == wrap && s.font_size == look.font_size && s.run == look.run);
+        let paragraphs = match measured {
+            Some(s) => s.paragraphs,
+            None => shape(
+                &self.text,
+                std::slice::from_ref(&look.run),
+                look.font_size,
+                wrap,
+                linebreak::Overflow::Hang,
+                window,
+            ),
+        };
         let total: usize = paragraphs.iter().map(|p| p.breaks.len()).sum();
         let keep = look.clamp.map_or(total, |c| total.min(c));
         // Cut where rows are dropped, or (not wrapping) where a row runs
@@ -426,7 +455,7 @@ impl gpui::Element for Wrapped {
         _: Option<&GlobalElementId>,
         _: Option<&InspectorElementId>,
         bounds: Bounds<Pixels>,
-        _: &mut (),
+        _: &mut Rc<RefCell<Option<Shaped>>>,
         rows: &mut Rows,
         window: &mut Window,
         cx: &mut App,

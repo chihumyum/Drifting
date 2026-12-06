@@ -516,11 +516,24 @@ fn islands_expand_a_relation_row_to_one_curve_per_pair(cx: &mut TestAppContext) 
         assert!(pairs.contains(&(a.as_str(), b.as_str())));
         assert!(pairs.contains(&(a.as_str(), c.as_str())));
     });
-    vcx.update(|_, cx| {
-        ov.update(cx, |v, cx| {
-            v.toggle_relation_type(made["relation_type"].as_str().unwrap(), cx)
+    // The curves drawn follow the kind being hidden and shown again, though
+    // they are kept from frame to frame (r1206 P2).
+    let kind = made["relation_type"].as_str().unwrap().to_owned();
+    let drawn = |vcx: &mut VisualTestContext| {
+        vcx.update(|_, cx| {
+            let ink = dr_ui::tokens::Palette::LIGHT.ink(2);
+            ov.read(cx)
+                .relation_curves(ink)
+                .iter()
+                .filter(|c| c.relation_type_id == kind)
+                .count()
         })
-    });
+    };
+    assert_eq!(drawn(vcx), 2);
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.toggle_relation_type(&kind, cx)));
+    assert_eq!(drawn(vcx), 0, "hidden");
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.toggle_relation_type(&kind, cx)));
+    assert_eq!(drawn(vcx), 2, "shown again");
 }
 
 /// A Tab keeps its canvas while fill is closed. A kept canvas
