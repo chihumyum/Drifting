@@ -202,6 +202,9 @@ struct RailState {
     key: String,
     ws: WeakEntity<Workspace>,
     handle: ScrollHandle,
+    /// How much it shows: it fades with the floating controls as immersive
+    /// writing begins and ends (2026-12-06), 1 otherwise.
+    shown: f32,
 }
 
 struct OutlineRailView {
@@ -1060,6 +1063,7 @@ impl Render for OutlineRailView {
             .top(px(state.top))
             .bottom_0()
             .w(px(state.width))
+            .when(state.shown < 1.0, |rail| rail.opacity(state.shown))
             .role(gpui::Role::Navigation)
             .aria_label(crate::t(cx, keys::editor_outline::ARIA))
             .when(state.scrolls, |rail| {
@@ -1112,13 +1116,22 @@ pub fn rail(
     let keep = target.map(rail_key);
     w.outline_rails
         .retain(|k, _| keep.as_deref() == Some(k.as_str()) || open.contains(k));
-    if w.outline_hidden || w.immersive || w.covered() || w.fill_covers_paper() {
+    // Immersive writing takes it with the floating controls, fading out and
+    // back on their glass bleed (2026-12-06, the author: 「沉浸写作模式的动
+    // 画没了。应该让左右下有正常的退场进场动画。」); it was gone at once.
+    let shown = w.immersion.controls.shown();
+    let immersed = w.immersive && shown <= 0.0;
+    if w.outline_hidden || immersed || w.covered() || w.fill_covers_paper() {
         return None;
     }
     let target = target?;
-    let page_w = w.editor_settings.page_width;
-    let sheet = page_w.min(column_w);
-    let gutter = (column_w - sheet) / 2.0 + PAGE_GUTTER;
+    // The room left of the text: the desk beside the paper, as wide as the
+    // setting asks or the column, and the paper's margin (the editor's
+    // settings hold the text's width, the paper less its margins). It
+    // counted the margin twice, the rail reaching into the text, until the
+    // margins narrowed (2026-12-06).
+    let paper = (w.editor_settings.page_width + 2.0 * PAGE_GUTTER).min(column_w);
+    let gutter = (column_w - paper) / 2.0 + PAGE_GUTTER;
     if gutter < MIN_GUTTER {
         return None;
     }
@@ -1262,6 +1275,7 @@ pub fn rail(
         key,
         ws: ws.downgrade(),
         handle,
+        shown,
     };
     rail_view.update(cx, |v, _| {
         v.state = Some(next_state);

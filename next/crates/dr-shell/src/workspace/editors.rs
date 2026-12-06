@@ -52,8 +52,12 @@ use crate::actions as edit;
 use crate::book;
 use crate::nav::{Target, location};
 
-/// The paper's side margins around the text (as the read-only page had them).
-pub const PAGE_GUTTER: f32 = 64.0;
+/// The paper's side margins around the text: the text stands this far in
+/// from the paper's edges, on an entry's sheet (whose own padding is none
+/// at the sides) and on the stage's paper alike. 2026-12-06, the author:
+/// 「内部和文字的Padding也很大。减少内部的Padding」; it was 64 (as the
+/// read-only page had them), 104 on an entry's sheet.
+pub const PAGE_GUTTER: f32 = 40.0;
 /// The 0.1 client's page title (`.page__title`: 42 px).
 pub const TITLE_SIZE: f32 = 42.0;
 

@@ -10,6 +10,10 @@ use dr_workspace::{
     },
 };
 
+/// A card being made longer or shorter by one of its edges: the right one
+/// moves where it ends, the left one where it starts, the other edge
+/// staying put (2026-12-06, the author: 「底栏里面的node左侧不能resize了，
+/// 补回去。」).
 #[derive(Clone)]
 pub(super) struct Resizing {
     pub book: String,
@@ -17,8 +21,32 @@ pub(super) struct Resizing {
     /// The guard of the snapshot the drag started from.
     pub guard: WritePreconditions,
     pub entry: String,
+    /// Which edge the hand has.
+    pub side: PinEnd,
     pub at: f64,
     pub end: f64,
+}
+
+/// The shortest a card is made by either of its edges, in units.
+pub(super) const MIN_SPAN: f64 = 0.25;
+
+impl Resizing {
+    /// Where the card starts and ends with the edge in the hand at `x`.
+    pub fn moved_to(&self, x: f64) -> (f64, f64) {
+        match self.side {
+            PinEnd::Start => (x.min(self.end - MIN_SPAN), self.end),
+            PinEnd::End => (self.at, x.max(self.at + MIN_SPAN)),
+        }
+    }
+}
+
+/// The lane-name column's right edge in the hand (2026-12-06, the author:
+/// 「底栏lane开头的lane Label应该也允许左右调宽度。」): where the pointer
+/// went down and how wide the column was then.
+#[derive(Clone, Copy)]
+pub(super) struct RailResizing {
+    pub from_x: f32,
+    pub from_w: f32,
 }
 pub(super) struct ClipSpringDrag {
     pub entry: String,
@@ -50,8 +78,9 @@ impl PinDraw {
     }
 }
 
-/// Which end of a stretch pin the hand has (2026-12-04).
-#[derive(Clone, Copy, PartialEq)]
+/// Which end of a stretch pin (2026-12-04) or of a card (2026-12-06) the
+/// hand has.
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PinEnd {
     Start,
     End,
@@ -625,33 +654,80 @@ impl Timeline {
     }
     pub(super) fn resize_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         self.auto_scroll_edge(position.x, cx);
-        let Some(end) = self.order_at(position.x) else {
+        let Some(x) = self.order_at(position.x) else {
             return;
         };
         if let Some(resize) = &mut self.resize {
-            resize.end = end.max(resize.at + 0.25);
+            (resize.at, resize.end) = resize.moved_to(x);
             cx.notify();
         }
     }
     pub(super) fn resize_ended(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let end = self.order_at(position.x);
+        let x = self.order_at(position.x);
         if let Some(resize) = self.resize.take()
             && resize.book == self.book.id
             && self.view().is_some_and(|v| v.id == resize.view)
             && self.bounds.get().is_some_and(|b| b.contains(&position))
-            && let Some(end) = end
+            && let Some(x) = x
         {
+            let (at, end) = resize.moved_to(x);
             self.place_at(
                 resize.entry,
                 None,
                 None,
-                resize.at,
-                Some((end - resize.at).max(0.25)),
+                at,
+                Some((end - at).max(MIN_SPAN)),
                 resize.guard,
                 cx,
             );
         }
         cx.notify();
+    }
+    /// The hand took the lane-name column's right edge.
+    pub(super) fn start_rail_resize(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        self.rail_resize = Some(RailResizing {
+            from_x: f32::from(x),
+            from_w: self.rail_width(),
+        });
+        cx.notify();
+    }
+    /// The column follows the hand, kept between its narrowest and its
+    /// widest ([`Self::rail_bounds`]); the bar and the filled panel each
+    /// keep their own width.
+    pub(super) fn rail_resize_moved(&mut self, x: Pixels, cx: &mut Context<Self>) {
+        let Some(resize) = self.rail_resize else {
+            return;
+        };
+        let (least, most) = self.rail_bounds();
+        let w = (resize.from_w + f32::from(x) - resize.from_x)
+            .clamp(least, most)
+            .round();
+        if self.filled {
+            self.fill_rail = w;
+        } else {
+            self.bar_rail = w;
+        }
+        cx.notify();
+    }
+    pub(super) fn rail_resize_ended(&mut self, cx: &mut Context<Self>) {
+        if self.rail_resize.take().is_some() {
+            self.remember(cx);
+        }
+        cx.notify();
+    }
+    /// The narrowest and the widest the lane-name column may be: room for
+    /// the mark and two or three characters; at most [`model::RAIL_MAX`],
+    /// and never so wide that less than [`model::TRACKS_MIN`] of the scale
+    /// is left beside it.
+    pub(super) fn rail_bounds(&self) -> (f32, f32) {
+        let panel = self
+            .bounds
+            .get()
+            .map_or(f32::MAX, |b| f32::from(b.size.width));
+        let most = model::RAIL_MAX
+            .min(panel - model::TRACKS_MIN)
+            .max(model::RAIL_MIN);
+        (model::RAIL_MIN, most)
     }
     /// The wheel anywhere over the panel's body. ⌘ or Ctrl over the tracks
     /// zooms (and scrolls nothing). Otherwise one gesture scrolls one way

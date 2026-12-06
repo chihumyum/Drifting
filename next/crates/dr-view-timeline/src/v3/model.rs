@@ -11,6 +11,14 @@ pub const DEFAULT_SPAN: f64 = dr_model::v3::DEFAULT_PLACEMENT_SPAN;
 pub const RAIL: f32 = 96.0;
 /// The lane-name column while the bottom panel fills (`W9Bottom`: 140).
 pub const FILLED_RAIL: f32 = 140.0;
+/// The narrowest the author can drag the lane-name column (2026-12-06):
+/// the lane's mark and two or three characters of its name.
+pub const RAIL_MIN: f32 = 72.0;
+/// The widest it can be dragged.
+pub const RAIL_MAX: f32 = 320.0;
+/// How much of the scale stays beside the column however wide it is
+/// dragged, so the ruler is never squeezed out of sight.
+pub const TRACKS_MIN: f32 = 240.0;
 pub const HEAD: f32 = 30.0;
 pub const RULER: f32 = 40.0;
 /// A lane in the bar at first. `W9Bottom` drew 36; the author found lanes

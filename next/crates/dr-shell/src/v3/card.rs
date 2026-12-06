@@ -49,6 +49,8 @@ pub struct Row {
 pub const STAYS_OPEN: &[&str] = &["entry-toggle-level"];
 /// The row that puts the entry into Recently Deleted.
 pub const TRASH: &str = "entry-trash";
+/// The row that opens the entry (not on its own page's ⋯ menu).
+pub const OPEN: &str = "entry-open";
 impl From<PageMenuItem> for Row {
     fn from(row: PageMenuItem) -> Self {
         let stays_open = STAYS_OPEN.contains(&row.id.as_ref());
@@ -104,7 +106,7 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
         .map(Into::into)
         .collect();
     out.push(row(
-        "entry-open",
+        OPEN,
         keys::v3_shell::OPEN,
         Icon::ArrowIn,
         Some(open(host, target.clone())),
