@@ -41,7 +41,7 @@
 | — | 第五轮：作者命令的来源 `user:command`、本机小状态表（`0004`）、彻底删除的记录（`0005`）、整库备份与恢复 | 完成 | `tests/holder.rs`、`tests/local.rs`（4 项）、`tests/backup.rs`、`backup.rs` 的单测；见「第五轮」 |
 | — | 第六轮：审 M10 的认领身份（库里加记机器）、后台补建索引给打字让路、`reference` 按书的索引（`0006`）、备份的进度和取消 | 完成 | `tests/device.rs`、`dr-testkit/tests/store_rebuild.rs`（3 项，另有 1 项手动测量）、`tests/index.rs`、`tests/backup.rs`（共 8 项）；见「第六轮」 |
 | — | 第七轮：审 M27 的帮手日志（`0007`）、写入前设好提交选项 | 完成 | `tests/agent.rs`（10 项，另有 1 项手动测量）、`tests/holder.rs`（21 项）；见「第七轮」 |
-| — | r1206 IX（2026-12-07）：库开着时补落后的索引（持有者关了还没派生的、原子事务新建的），一轮补完按书通告一次 | 完成 | `tests/catch_up.rs`（6 项）、`dr-samples/tests/built_in.rs`；见「派生索引」 |
+| — | r1206 IX（2026-12-07）：库开着时补落后的索引（持有者关了还没派生的、原子事务新建的），一轮补完按书通告一次 | 完成 | `tests/catch_up.rs`（7 项）、`dr-samples/tests/built_in.rs`；见「派生索引」 |
 | — | 第七轮：几百 MB 的备份测量 | 没做完：测量程序写好了，没等到机器空闲（见「下一步」） | `dr-testkit/tests/store_backup.rs` 里默认不跑的 `measure_a_few_hundred_megabyte_backup` |
 
 按 F2 功能合计（含已移到 dr-testkit 的测试）154 项测试（macOS：34 项单测、120 项集成测试，其中 6 项是 M27 写的帮手日志测试），另有 4 项手动测量默认不跑。按平台条件算，Windows 上是 147 项：少了只在 Unix/macOS 上有意义的 8 项（符号链接、目录同步、`IOPlatformUUID`、子进程拿着锁文件），多 1 项写穿改名；没在 Windows 上跑过。
@@ -329,8 +329,8 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
   - 现在两处都交给同一条后台线程（`catch_up.rs`，取代原来打开库时那一次性的重建线程）：持有者关时索引还落后就交过来，原子事务提交后把新建的交过来，打开库时把落后的全部交过来。线程有事才起、做完就走，规矩和原来的重建一样：一篇一篇从 SQLite 另载副本派生；别人停手 `background_quiet` 才写、有人等锁就让；打开着的文档留给它的持有者、不拿句柄；等空闲时和两篇之间不握着库。
   - 轮到一篇时它已经是最新的（同步、0.1 导入自己建了索引，或者另一个持有者来过又走了），就跳过、不载入：一篇最多派生两次（正好撞上前台同时补的那一次）。
   - 关库（`close`/`try_close`，删书、清空最近删除照常）先让它停下，最多等手上那一篇；剩下的在 SQLite 里还是落后的，下次打开库补。关库被拒、库还回来时它接着补。一篇在补的途中被彻底删了，那一篇算了，接着补别的。
-  - 每写一篇照旧发 `index` 事件；一轮里写过东西，结束时每本书再发一次 `index_caught_up`（`dr_store::index::INDEX_CAUGHT_UP`，键是书的 id），给整本书读一次就好、不想每篇都读的地方用（dr-workspace 的 `caught_up_book`）。谁在听哪一个见 dr-text-index 的「库开着时补的索引谁会知道」。
-  - 测试 `tests/catch_up.rs`（关了还没派生的、原子事务新建的不重开就补上、打开着的留给持有者；作者一直在写时一篇不写、停手后补完；关库不等队列；补的时候彻底删一篇不被拒、别的照补；已经是最新的不再派生），`dr-samples/tests/built_in.rs` 的 `the_samples_are_indexed_without_reopening_the_library`。改前前五项和样书那一项都失败。
+  - 每写一篇照旧发 `index` 事件；一轮里补过正文（派生器的 `Deriver::holds_text`：写作日、对话、书目文档这些索引永远是空的不算），结束时每本书再发一次 `index_caught_up`（`dr_store::index::INDEX_CAUGHT_UP`，键是书的 id），给整本书读一次就好、不想每篇都读的地方用（dr-workspace 的 `caught_up_book`）。谁在听哪一个见 dr-text-index 的「库开着时补的索引谁会知道」。
+  - 测试 `tests/catch_up.rs`（关了还没派生的、原子事务新建的不重开就补上、打开着的留给持有者；作者一直在写时一篇不写、停手后补完；关库不等队列；补的时候彻底删一篇不被拒、别的照补；已经是最新的不再派生；只有正文才通告它的书），`dr-samples/tests/built_in.rs` 的 `the_samples_are_indexed_without_reopening_the_library`。改前前五项和样书那一项都失败。
 - **后台补建给打字让路**（第六轮）：派生在锁外做，写一篇的索引要拿写锁、一个事务；作者的每次按键提交也要这把锁，以前就排在重建的事务后面。现在：
   - 除了后台重建，谁拿写锁都算「前台」：从开始等锁到放开，都记着；
   - 后台重建每写一篇之前，先等前台已经停手 `background_quiet`（默认 500 ms）、而且没人在等锁。派生完要写时如果又有人写了，这一篇放回去，等下一个空闲再来；拿到锁以后发现有人排队，也先放开；

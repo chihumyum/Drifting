@@ -29,10 +29,11 @@
 //! passed over without being loaded.
 //!
 //! Every index write announces itself (`LocalChange` table `index`, key the
-//! document) as any index write does. When a run has indexed something, it
-//! also announces, once per book, [`crate::index::INDEX_CAUGHT_UP`]: for
-//! readers that read a whole book's derived data and would rather read it
-//! once than after every document.
+//! document) as any index write does. When a run has indexed text (the
+//! deriver's [`crate::index::Deriver::holds_text`]: not a writing day or a
+//! conversation), it also announces, once per book,
+//! [`crate::index::INDEX_CAUGHT_UP`]: for readers that read a whole book's
+//! derived data and would rather read it once than after every document.
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use std::sync::atomic::Ordering;
@@ -237,8 +238,11 @@ fn catch_up_one(weak: &Weak<Inner>, doc: &str) -> Option<Option<String>> {
         let lib = live(weak)?;
         match lib.reindex_as(doc, true) {
             Ok(Reindexed::Deferred) => continue,
+            // Only text moves what a book's readers read: a writing day or
+            // a conversation closing early announces nothing.
             Ok(Reindexed::Written) => {
-                return Some(lib.doc_info(doc).ok().flatten().and_then(|i| i.book_id));
+                let text = (lib.inner.options.deriver.as_ref()).is_some_and(|d| d.holds_text(doc));
+                return text.then(|| lib.doc_info(doc).ok().flatten().and_then(|i| i.book_id));
             }
             Ok(Reindexed::Unchanged) => return None,
             // Purged meanwhile.

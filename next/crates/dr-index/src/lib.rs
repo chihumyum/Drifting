@@ -249,6 +249,12 @@ impl Deriver for TextDeriver {
         }
         self.derive_prose(&doc_id, input)
     }
+
+    /// The book's text: what [`Self::derive`] derives from rather than
+    /// recording as empty (dr-workspace's `is_text_index` reads it alike).
+    fn holds_text(&self, doc_id: &str) -> bool {
+        DocId::parse(doc_id).is_ok_and(|d| d.kind().is_book_text())
+    }
 }
 
 /// Register dr-doc's style configuration and a [`TextDeriver`] on `options`.

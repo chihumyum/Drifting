@@ -15,7 +15,8 @@ use common::synthetic::{self, LinesDeriver};
 use common::*;
 use dr_store::index::{DeriveInput, DerivedUpdate, Deriver};
 use dr_store::{
-    AtomicNewDocument, AtomicScope, DocHandle, Library, Origin, StoreError, StoreEvent,
+    AtomicNewDocument, AtomicScope, DocHandle, Library, LibrarySubscription, Origin, StoreError,
+    StoreEvent,
 };
 
 fn wait_until(what: &str, mut f: impl FnMut() -> bool) {
@@ -37,6 +38,22 @@ fn open_with(dir: &std::path::Path, deriver: Arc<dyn Deriver>, quiet_ms: u64) ->
     o.compaction.idle = Duration::from_secs(60);
     o.background_quiet = Duration::from_millis(quiet_ms);
     Library::open(dir, o).unwrap()
+}
+
+/// The books catch-up runs announced at their end, as they come.
+fn announced(lib: &Library) -> (Arc<Mutex<Vec<String>>>, LibrarySubscription) {
+    let caught_up = Arc::new(Mutex::new(Vec::<String>::new()));
+    let events = {
+        let caught_up = caught_up.clone();
+        lib.subscribe(move |e| {
+            if let StoreEvent::Local(c) = e
+                && c.table == dr_store::index::INDEX_CAUGHT_UP
+            {
+                caught_up.lock().unwrap().push(c.key.clone());
+            }
+        })
+    };
+    (caught_up, events)
 }
 
 fn indexed_seq(lib: &Library, doc: &str) -> Option<i64> {
@@ -69,6 +86,12 @@ impl Deriver for Recording {
             std::thread::sleep(pause);
         }
         self.inner.derive(input)
+    }
+
+    /// `side:` documents stand for those whose index is always empty (a
+    /// writing day, a conversation).
+    fn holds_text(&self, doc_id: &str) -> bool {
+        !doc_id.starts_with("side:")
     }
 }
 
@@ -105,18 +128,7 @@ fn documents_written_with_no_holder_are_indexed_and_open_ones_left_to_theirs() {
     let dir = tempfile::tempdir().unwrap();
     let deriver = Arc::new(Recording::default());
     let lib = open_with(dir.path(), deriver.clone(), 50);
-    // The books a run caught up, as its end announces them.
-    let caught_up = Arc::new(Mutex::new(Vec::<String>::new()));
-    let _events = {
-        let caught_up = caught_up.clone();
-        lib.subscribe(move |e| {
-            if let StoreEvent::Local(c) = e
-                && c.table == dr_store::index::INDEX_CAUGHT_UP
-            {
-                caught_up.lock().unwrap().push(c.key.clone());
-            }
-        })
-    };
+    let (caught_up, _events) = announced(&lib);
     let a = create(&lib, "node:a");
     let new_doc = |id: &str| {
         let d = loro::LoroDoc::new();
@@ -162,6 +174,31 @@ fn documents_written_with_no_holder_are_indexed_and_open_ones_left_to_theirs() {
     // Once it closes with its index behind, it is caught up too.
     a.close();
     wait_until("node:a indexed after closing", || current(&lib, "node:a"));
+    lib.close().unwrap();
+}
+
+/// A document whose index is always empty (a writing day, a conversation)
+/// is caught up without announcing its book: nothing a reader of the book
+/// reads has moved. A document of text announces it.
+#[test]
+fn only_text_announces_its_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let deriver = Arc::new(Recording::default());
+    let lib = open_with(dir.path(), deriver.clone(), 50);
+    let (caught_up, _events) = announced(&lib);
+    let s = create(&lib, "side:day");
+    insert(&s, Origin::Import, 0, "写作日");
+    s.close();
+    wait_until("side:day indexed", || current(&lib, "side:day"));
+    // The run that indexed it has ended (it ends with its last document).
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(caught_up.lock().unwrap().is_empty());
+    let a = create(&lib, "node:a");
+    insert(&a, Origin::Import, 0, "正文");
+    a.close();
+    wait_until("node:a announced", || !caught_up.lock().unwrap().is_empty());
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(*caught_up.lock().unwrap(), ["book-1"]);
     lib.close().unwrap();
 }
 

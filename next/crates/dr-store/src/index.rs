@@ -19,7 +19,7 @@
 //! Every index write announces itself on the library's bus: a
 //! [`crate::LocalChange`] in table `index`, keyed by the document. Readers of
 //! derived data listen for it (dr-workspace's `is_text_index`). When the
-//! background catch-up has finished a run that wrote something, it also
+//! background catch-up has finished a run that indexed text, it also
 //! announces [`INDEX_CAUGHT_UP`] once per book.
 //!
 //! Search uses FTS5 with the trigram tokenizer, which needs at least three
@@ -257,6 +257,17 @@ pub struct DeriveInput<'a> {
 /// for this kind of document".
 pub trait Deriver: Send + Sync {
     fn derive(&self, input: &DeriveInput<'_>) -> Option<DerivedUpdate>;
+
+    /// Whether `doc_id`'s index rows are text its book's readers count
+    /// (words, search, references), as opposed to an always-empty row that
+    /// only records the document was looked at (a book document, the
+    /// documents beside a book, a conversation). The background catch-up
+    /// announces a book ([`INDEX_CAUGHT_UP`]) only for documents that are.
+    /// Every document is, unless the deriver says otherwise.
+    fn holds_text(&self, doc_id: &str) -> bool {
+        let _ = doc_id;
+        true
+    }
 }
 
 /// A patch to write with [`crate::Library::patch_index`].
@@ -285,9 +296,9 @@ pub struct DocIndex<'a> {
 }
 
 /// The [`crate::LocalChange`] table the background catch-up announces at
-/// the end of a run that indexed something: one change per book whose
-/// documents it indexed, keyed by the book id (empty for documents of no
-/// book). Each document's own `index` change came before it; this one is
+/// the end of a run that indexed text ([`Deriver::holds_text`]): one change
+/// per book whose text it indexed, keyed by the book id (empty for documents
+/// of no book). Each document's own `index` change came before it; this one is
 /// for readers that read a whole book's derived data and would rather read
 /// it once.
 pub const INDEX_CAUGHT_UP: &str = "index_caught_up";
