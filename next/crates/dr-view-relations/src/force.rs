@@ -54,6 +54,13 @@ const GRAVITY: f32 = 0.045;
 const COLLIDE_MARGIN: (f32, f32) = (10.0, 8.0);
 /// How many times a step overlapping boxes are moved apart.
 const COLLIDE_PASSES: usize = 3;
+/// The most times the last step, the one that comes to rest, moves boxes
+/// that still overlap (margin left out) apart: until none does. In a crowd
+/// round a name everyone is related to, a few passes a step can leave a
+/// pair overlapping once the forces have faded (2026-12-07: 39 of 60
+/// seeds). Leaving the margin out keeps it to those few pairs: insisting
+/// on the margin too would push the whole crowd outward at the last step.
+const REST_PASSES: usize = 400;
 /// The spacing of the starting spiral (d3's `initialRadius`, scaled to
 /// names rather than dots).
 const START_RADIUS: f32 = 14.0;
@@ -393,7 +400,12 @@ impl Simulation {
                 }
             }
         }
-        self.separate();
+        self.separate(COLLIDE_MARGIN, COLLIDE_PASSES);
+        // The step that comes to rest moves boxes that still overlap apart
+        // until none does; a hand still holding a node keeps it running.
+        if self.alpha < ALPHA_MIN && self.alpha_target < ALPHA_MIN {
+            self.separate((0.0, 0.0), REST_PASSES);
+        }
         self.steps += 1;
     }
 
@@ -481,16 +493,17 @@ impl Simulation {
         }
     }
 
-    /// Boxes (with their margin) that overlap after the step are moved
-    /// apart along the axis they overlap least on, a few passes a step (a
-    /// box version of d3's collide, acting on positions so that a crowd
-    /// cannot squeeze names together); a held node does not give way, the
-    /// other takes all of it. The forces fade with the heat and this does
-    /// not, so at rest no two names overlap.
-    fn separate(&mut self) {
+    /// Boxes (with `margin`) that overlap after the step are moved apart
+    /// along the axis they overlap least on, up to `passes` times (a box
+    /// version of d3's collide, acting on positions so that a crowd cannot
+    /// squeeze names together); a held node does not give way, the other
+    /// takes all of it. The forces fade with the heat and this does not,
+    /// and the step that comes to rest goes on until no boxes overlap
+    /// ([`REST_PASSES`]), so at rest no two names overlap.
+    fn separate(&mut self, margin: (f32, f32), passes: usize) {
         let n = self.nodes.len();
         let mut order: Vec<usize> = (0..n).collect();
-        for _ in 0..COLLIDE_PASSES {
+        for _ in 0..passes {
             // Sweep along x: only boxes whose spans meet are compared.
             let left = |n: &Node| n.x - n.half.0;
             order.sort_by(|&a, &b| left(&self.nodes[a]).total_cmp(&left(&self.nodes[b])));
@@ -498,12 +511,12 @@ impl Simulation {
             for (k, &i) in order.iter().enumerate() {
                 for &j in &order[k + 1..] {
                     let (a, b) = (&self.nodes[i], &self.nodes[j]);
-                    if left(b) >= a.x + a.half.0 + COLLIDE_MARGIN.0 {
+                    if left(b) >= a.x + a.half.0 + margin.0 {
                         break;
                     }
                     let (dx, dy) = (b.x - a.x, b.y - a.y);
-                    let ox = a.half.0 + b.half.0 + COLLIDE_MARGIN.0 - dx.abs();
-                    let oy = a.half.1 + b.half.1 + COLLIDE_MARGIN.1 - dy.abs();
+                    let ox = a.half.0 + b.half.0 + margin.0 - dx.abs();
+                    let oy = a.half.1 + b.half.1 + margin.1 - dy.abs();
                     if ox <= 0.0 || oy <= 0.0 {
                         continue;
                     }
