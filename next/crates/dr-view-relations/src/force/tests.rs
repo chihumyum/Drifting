@@ -147,8 +147,8 @@ fn two_hundred_names_spread_out_without_overlapping() {
     assert!(cx.abs() < 120.0 && cy.abs() < 120.0, "centre ({cx}, {cy})");
 }
 
-#[test]
-fn a_name_everyone_is_related_to_does_not_bury_them() {
+/// A name 150 others are related to.
+fn hub() -> (Vec<NodeSpec>, Vec<(String, String)>) {
     let mut nodes = vec![spec("hub", 90.0)];
     let mut links = Vec::new();
     for i in 0..150 {
@@ -156,14 +156,55 @@ fn a_name_everyone_is_related_to_does_not_bury_them() {
         nodes.push(spec(&id, 48.0 + ((i * 53) % 120) as f32));
         links.push(link("hub", &id));
     }
-    let mut sim = Simulation::new(1);
-    sim.set_graph(&nodes, &links);
-    settle(&mut sim);
-    let bad = overlaps(&sim, 1.0);
-    assert!(bad.is_empty(), "boxes overlap at rest: {bad:?}");
-    // The hub stays in the middle of its names.
-    let (x, y) = sim.position("hub").unwrap();
-    assert!(x.hypot(y) < 80.0, "hub at ({x}, {y})");
+    (nodes, links)
+}
+
+#[test]
+fn a_name_everyone_is_related_to_does_not_bury_them() {
+    // Several seeds: the crowd round the hub is where a few passes a step
+    // used to leave a pair overlapping at rest, on one platform's floating
+    // point and not another's (2026-12-07, Windows arm64 only at seed 1;
+    // 39 of 60 seeds everywhere).
+    let (nodes, links) = hub();
+    for seed in 1..=8 {
+        let mut sim = Simulation::new(seed);
+        sim.set_graph(&nodes, &links);
+        settle(&mut sim);
+        let bad = overlaps(&sim, 1.0);
+        assert!(
+            bad.is_empty(),
+            "seed {seed}: boxes overlap at rest: {bad:?}"
+        );
+        // The hub stays in the middle of its names.
+        let (x, y) = sim.position("hub").unwrap();
+        assert!(x.hypot(y) < 80.0, "seed {seed}: hub at ({x}, {y})");
+    }
+}
+
+#[test]
+fn coming_to_rest_does_not_make_the_names_jump() {
+    // The last step moves only the boxes that still overlap, and only
+    // apart: the crowd is not pushed outward to make room for the margin.
+    let (nodes, links) = hub();
+    for seed in 1..=8 {
+        let mut sim = Simulation::new(seed);
+        sim.set_graph(&nodes, &links);
+        let mut before = sim.clone();
+        while sim.running() {
+            before = sim.clone();
+            sim.tick();
+        }
+        let jump = sim
+            .nodes()
+            .iter()
+            .zip(before.nodes())
+            .map(|(a, b)| (a.x - b.x).hypot(a.y - b.y))
+            .fold(0.0f32, f32::max);
+        assert!(
+            jump < 8.0,
+            "seed {seed}: the last step moved a name {jump}px"
+        );
+    }
 }
 
 #[test]
