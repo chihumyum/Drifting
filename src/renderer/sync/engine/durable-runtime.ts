@@ -314,6 +314,15 @@ function validatedTransferredBytes(
 
 const BACKLOG_OBJECT_KINDS = ['segment', 'genesis', 'checkpoint', 'snapshot-commit'] as const;
 
+/**
+ * Local-object states whose verified bytes this installation already holds.
+ * `publishing` counts: an upload that reached the provider before its receipt
+ * was cut off (a cancelled cycle, a lost response) keeps that state until the
+ * publisher stats the object again. `staged` bytes are an unfinished or
+ * unverified download, and `quarantined` bytes are never trusted.
+ */
+const LOCAL_BYTES_STATES: ReadonlySet<string> = new Set(['verified', 'publishing', 'published']);
+
 function isRemoteObjectMissing(error: unknown): boolean {
   return Boolean(
     error && typeof error === 'object' && 'code' in error &&
@@ -1623,7 +1632,12 @@ export class SqliteSyncGenerationRuntime {
       logical.storedSha256 === sha256Hex(remote.storedSha256) &&
       logical.sizeBytes === remote.sizeBytes;
     const nowIso = this.clock.nowIso();
-    if (identityMatches && logical && ['verified', 'published'].includes(logical.state)) {
+    // The unique index allows one row per (SyncGeneration, logical key),
+    // whichever path wrote it. Identical local bytes are reused, including an
+    // upload still `publishing`, whose receipt the publisher settles by stat.
+    // (Until 2026-12-08 a `publishing` row fell through to the insert below,
+    // which the index refused on every cycle: the project never synced again.)
+    if (identityMatches && logical && LOCAL_BYTES_STATES.has(logical.state)) {
       const storedRemoteId = await this.upsertRemoteObject(remote, remoteId, nowIso, this.db, observedCursor);
       return {
         remoteId: storedRemoteId,
@@ -1635,11 +1649,17 @@ export class SqliteSyncGenerationRuntime {
       };
     }
 
+    // Different bytes under this logical key never overwrite the local row:
+    // the provider copy goes to its own quarantine row and the binding blocks.
     const quarantineCollision = Boolean(logical && !identityMatches);
     const durableLogicalKey = quarantineCollision
       ? opaqueId(['quarantine', remote.objectId, remote.storedSha256])
       : remote.logicalKeyId;
-    const durableLocalId = localObjectId(this.syncGenerationId, durableLogicalKey);
+    // Identical bytes that are not usable yet download into the row that
+    // already holds the key, never beside it.
+    const durableLocalId = identityMatches && logical
+      ? logical.id
+      : localObjectId(this.syncGenerationId, durableLogicalKey);
     const priorTransfer = await this.db
       .select({
         state: SyncTransferTable.state,
