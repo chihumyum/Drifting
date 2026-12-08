@@ -8,7 +8,7 @@ import { AgentChatSyncRuntime } from './agent-chat/runtime';
 import { getDb, type DbClient } from '../lib/db';
 import { flushLocalSyncDurability } from '../lib/persistence-lifecycle';
 import { reconcileOpenYjsDocumentSessions } from '../services/yjs-document-session';
-import { platform } from '../platform';
+import { platform, type SyncObjectGcResult } from '../platform';
 import {
   nativeSnapshotAssetCapturePort,
   nativeSyncAssetBlobPort,
@@ -40,7 +40,7 @@ import type { ObjectLogProvider } from './protocol';
 import { productionSyncDomainMaterializationKernel } from './reducer';
 import { SyncGenerationTable } from '../schema/drizzle';
 import { productSyncRuntimeControl } from './product-runtime-control';
-import { reportDiagnosticLog, reportIntegrityEvent } from '../services/diagnostics/crash-reporter';
+import { reportCrash, reportDiagnosticLog, reportIntegrityEvent } from '../services/diagnostics/crash-reporter';
 import { repairLibraryItemOrderAuthority } from '../usecase/library-item-order-repair';
 
 const log = loglevel.getLogger('SyncEngineProductionRuntime');
@@ -145,6 +145,24 @@ function reportStorageReconcileError(error: unknown): void {
 }
 
 /**
+ * Entries the native sweep left in place, reported once per sweep. A warning,
+ * not an integrity event: the sweep finished, nothing was lost, and a stray
+ * file such as `.DS_Store` would otherwise alert on every launch.
+ */
+function reportStorageCleanupSkipped(result: SyncObjectGcResult): void {
+  const reason = result.skippedReason ?? 'unknown';
+  log.warn(`Local sync storage cleanup left ${result.skippedEntries} entries in place (${reason})`);
+  reportCrash({
+    kind: 'integrity',
+    severity: 'warning',
+    code: 'sync-storage-cleanup-skipped',
+    name: 'IntegrityEvent',
+    message: 'sync-storage-cleanup-skipped',
+    context: { skippedEntries: result.skippedEntries, reason },
+  });
+}
+
+/**
  * Hosted log truncation. Off until lagging-device catch-up from a snapshot
  * ships; until then a device offline past the grace window would wait on
  * pruned history instead of fast-forwarding.
@@ -173,6 +191,7 @@ const defaultDependencies: ProductionSyncRuntimeDependencies = {
     await reconcileNativeSyncObjects({
       db: database,
       native: platform.syncObjectStore,
+      onSkipped: reportStorageCleanupSkipped,
     });
   },
   writerIdentity: getSyncInstallationIdentity,

@@ -22,7 +22,7 @@
       "drizzle/0005_agent_conversation_source.sql": "25b99bdfaf7e002c8601cf6106999d549a2b74727ad4b94aa71fbff4ca00e5b0",
       "scripts/generate-agent-conversation-sync.ts": "578ae6d7535f45f903ddc4ab162d5b8e80d82a3e35d849f0d95c19c89722848d",
       "src-tauri/src/database.rs": "a783d6eeb88a7028fa64beb502aeec4fa9449afee680e5159c7bfe6eec662f6e",
-      "src-tauri/src/hosted_sync.rs": "5c1efbb1b4dad248404a7a9d7863352826ff686875dbbb4c40e7d2dff1ee7a07",
+      "src-tauri/src/hosted_sync.rs": "4056fb99d3509124c9051e30354b458bdbd876623f126444884bbbc754fa014c",
       "src-tauri/src/mcp_stdio.rs": "b1d8015502206fd816583d0fac6e9e77bd92a6a8927674c380fd8fd3088defe7",
       "src/renderer/domain/agent-conversation-source.ts": "37a221e11da9ed0a625e8b36c3b0e4b6399f6a4fdbd289bc5e8ce426cf4534c0",
       "src/renderer/features/agent/chat-display-projection.test.ts": "eee1f278530a4db6eb502acacb6ac1efbb6aa0875fdafb12ca5319a21e254b22",
@@ -36,7 +36,7 @@
       "src/renderer/lib/agent/runtime/recovered-transcript.ts": "0891a2e3e4b22a2a1edf7c4450ef00908595fa62df224f366814b97ade9e7120",
       "src/renderer/lib/agent/runtime/repository-transport-persistence.ts": "825e88b4dad3891e79bd64ee865adcd06355a5488471da7c2857ee1540f416f5",
       "src/renderer/lib/events.ts": "cc11b9cea027dd186fca3e54a288ec2a0fd523c97652b948238ee12db6d2048e",
-      "src/renderer/platform/contracts.ts": "db3547a9693594a2fad3f1f3b8b98f5080263f0ab732b1ce4bb0b77da2e818a0",
+      "src/renderer/platform/contracts.ts": "7dd673eb297cad5133a7aac582b4417e43d62963192ea3a9f6b8fadcfc5cbe92",
       "src/renderer/platform/types.ts": "d7867dfbeea1b14de9f5a613226b0f67538a9cc60ff0efa1434437fa742730a4",
       "src/renderer/schema/drizzle.ts": "3704030b185fec75f292638b558a2da17711bf511eeebdc1c9df603a53b1549a",
       "src/renderer/shells/mobile/workspace/MobileAgentPanel.tsx": "5b17bc11cad80ce485f86d620ce34b479d1f33a92d7a8be0705e5bd35b530f66",
@@ -56,7 +56,7 @@
       "src/renderer/sync/agent-chat/runtime.ts": "950bc9fe7b65a078de65761d4baa47cfc7bfb54307ea5315aa38410b4713eac7",
       "src/renderer/sync/agent-chat/seed.ts": "8efc900a0c3c44135d3600c0c7e5e72bfa31ae86d028802ed1bf5e1514d9af45",
       "src/renderer/sync/production-runtime.test.ts": "d336c793719417920fe674aa9b714c95bc29233392877aa500b9b9ce0516aa48",
-      "src/renderer/sync/production-runtime.ts": "835923c6c58a7425598a75337e32f82b25980b2de5109660a5c44fd7aeb8827c",
+      "src/renderer/sync/production-runtime.ts": "c5a7d44d92fef2cfd5bc50160328ccf47ceb782d0485c47f8503bbedd37edb8c",
       "src/renderer/sync/protocol/domain-manifest.ts": "dcdf118ad7e7ad169e4c221f3dba85adefae7b8aca7a311f1015074f15be89a4",
       "src/renderer/sync/providers/hosted/provider.ts": "47bc31084fb90ab174fc5fd3b7b93df16d849ace0afe0d62dc6dba66e0898746",
       "src/renderer/sync/providers/hosted/tauri-transport.ts": "096ba686027e285b03cd83cdd5cf7eec4592f8df5f740afcaac9311414ed58f3"
@@ -342,7 +342,7 @@
       "command": "cargo test --manifest-path crates/drifting-core/Cargo.toml --locked --lib"
     },
     "native": {
-      "passed": 211,
+      "passed": 215,
       "failed": 0,
       "ignored": 2,
       "command": "cargo test --manifest-path src-tauri/Cargo.toml --lib --no-default-features"

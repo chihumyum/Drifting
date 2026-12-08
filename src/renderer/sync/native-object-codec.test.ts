@@ -18,7 +18,12 @@ function native(overrides: Partial<SyncObjectStorePlatformApi> = {}): SyncObject
       storedSha256: SHA,
     })),
     readProtocolBytes: vi.fn(async () => Uint8Array.of(1, 2, 3)),
-    gcOrphans: vi.fn(async () => ({ removedObjects: 0, removedTemporaryFiles: 0 })),
+    gcOrphans: vi.fn(async () => ({
+      removedObjects: 0,
+      removedTemporaryFiles: 0,
+      skippedEntries: 0,
+      skippedReason: null,
+    })),
     ...overrides,
   };
 }
