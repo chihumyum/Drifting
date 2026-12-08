@@ -20,7 +20,7 @@
       "PRIVACY.md": "sha256:74b33f6371630b54806167043a201f64efd8a4bf7df5743d1c7d1ce2fdb9d51b",
       "docs/acceptance/sentry-cloud.json": "sha256:06f5ed0d0186a8c69850583ac2ddc2f46b1638d3abd144e7ce07cee8306502c3",
       "docs/acceptance/sentry-packaged.json": "sha256:b53fe1a1bd6697290542a1b532fb522fea1c36e06cb92a3701e27251f0546f77",
-      "docs/crash-reports.md": "sha256:a84e73654da02dc8b3f7fc22954caf19dce869a62684ba1ec13a4ff0864526ed",
+      "docs/crash-reports.md": "sha256:073e2ec895d4b37e1703941d06647f518a3b797f35dd847b33869efbe590efff",
       "docs/sentry-observability.md": "sha256:7db4efb710a24ae6888e36eb0dd60b88978ca0e574f5df414dd3fd5cf4dd5a84",
       "docs/worktree-development.md": "sha256:c3956b7f24fbcfe7c07231d61b2dbeb81333bdda40441cd60be207a356b68fae",
       "package.json": "sha256:318147b2d22225ec0ed9d6feed2a3f9146900307672e864dc1168f5ae14d99fc",
@@ -54,7 +54,7 @@
       "src/renderer/services/diagnostics/sentry-reporter.ts": "sha256:772ad6d19fade1352eec03d5e9fc6615609bac1bbe220e53897da98cfe13535e",
       "src/renderer/services/update/update-service.test.ts": "sha256:c441981f216dded5dc872de779f02c94f324ebdcd2a67ebcffd00c0d836a9f3a",
       "src/renderer/services/update/update-service.ts": "sha256:82d8a7380b4563c46a9c50c6b7c20367310a6f73651b8a80c70c66e95b182313",
-      "src/renderer/sync/production-runtime.ts": "sha256:c5a7d44d92fef2cfd5bc50160328ccf47ceb782d0485c47f8503bbedd37edb8c",
+      "src/renderer/sync/production-runtime.ts": "sha256:e06f6aa0574de9e64b6a2b70a7e5704a1df4c3a91d42580443aff910c77300d1",
       "src/renderer/vite-env.d.ts": "sha256:705b961416ffd1b5038e5de8d3fb6c188cdd8ee731943a6b464cf20dbb961525",
       "vite.renderer.config.ts": "sha256:c218bac28de6c325f50c15a3a3a51bb91cf5858ee6bce12976f7db3c08d56afa"
     }
