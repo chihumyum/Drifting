@@ -161,6 +161,18 @@ The file-backed SQLite integration suite proves:
   own, never-written id, so a checkpoint that re-published an image already
   uploaded with a segment failed on every attempt and the project never
   converged.)
+- a local object is likewise one row per `(SyncGeneration, logical key)`,
+  whichever path wrote it. A pull that lists an object whose identical bytes
+  are local reuses that row when it is `verified`, `published` or still
+  `publishing`: a snapshot or blob upload that reached the provider before the
+  cycle was cancelled or its response was lost. The checkpoint step of the same
+  cycle finds the object by stat and marks it `published`. Different bytes
+  under that key never overwrite the row; they are quarantined beside it and
+  the binding becomes `blocked-corrupt`. (Until 2026-12-08 the pull inserted a
+  second row for a `publishing` snapshot object, which the unique index refused
+  on every cycle, and it staged a download over a `publishing` blob row, which
+  the checkpoint then refused to publish; either way the project's sync stopped
+  for good. Affected installs recover on their own after updating.)
 - an upload whose success response is lost is reconciled by logical key, hash
   and size without a second remote object;
 - structured SyncGeneration/object identities are hashed into stable
