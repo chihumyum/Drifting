@@ -101,7 +101,8 @@ domain + journal transaction back.
 - Remote materialization is incremental too. With a cached predecessor the
   kernel receives the IDs of effects whose content changed. It re-applies every
   effect of each affected entity, each affected order list, and the KV, alias
-  and Plot Grid projections of affected owners only. After a rebuild it
+  and Plot Grid projections of affected owners only, plus any comment action or
+  element patch of an affected parent whose row is absent. After a rebuild it
   re-applies everything. Derived `updated_at` columns may differ from a full
   re-application; authored values and membership do not.
 
@@ -145,7 +146,8 @@ composition and future test dependency injection.
 The kernel uses explicit kind/field/tuple/set/order codecs. It never chooses a
 column from untrusted wire text without first passing the frozen allowlist. It
 materializes lifecycle seeds (categories and nodes first, so a row that names
-one created in the same change-set keeps the reference), then OR-set
+one created in the same change-set keeps the reference, then comments and
+elements, the parents of cascade children), then OR-set
 membership rows, then the independent primary-storyline LWW register and other
 fields. An element's `categoryId` and an element patch's `sourceNodeId` are
 foreign keys declared `ON DELETE SET NULL`: a seed keeps the value it was
@@ -153,7 +155,23 @@ created with, and a register may name a target purged here since, so either
 lands as null when that category or node no longer exists, as the purge left
 the rows already present. Until 2026-11-19 an element created in a category
 that was later purged failed the foreign key on the next remote edit to it and
-stopped that project's sync on the receiving device. Act and timeline-marker
+stopped that project's sync on the receiving device. A comment action's
+`commentId` and an element patch's `elementId` are required foreign keys
+declared `ON DELETE CASCADE`. Deleting the parent takes those rows with it on
+the deleting device, and the same change-set purges their lifecycles
+(`usecase/comment-deletion.ts`, `usecase/element-deletion.ts`). A child whose
+lifecycle is still live while its parent row is absent (a journal written
+before 2026-12-08, which purged a deleted comment or element alone, or a child
+another device added concurrently with the purge) does not land, as the
+deleting device has no such row either; it lands once the parent row exists
+again. Until 2026-12-08 such a child failed the foreign key, and stopped that
+project's sync, wherever it was inserted: on arrival when it raced the purge,
+and whenever a device re-materialized every live lifecycle (a fresh device, a
+checkpoint restore, or the first remote apply after a restart).
+Plot grid rows, columns and cells check their parents the same way. Node
+content, plot grid documents, prose and storyline memberships materialize only
+while their owning lifecycles are live, and a relation whose type is gone is
+held as a conflict. Act and timeline-marker
 drift bindings are validated instead and held as conflicts. Purges run after
 scalar/set/order effects, then KV, aliases and Plot Grid JSON projections are
 rebuilt. A SyncGeneration purge is different: it suppresses every non-purge effect,

@@ -11,9 +11,13 @@ import { createYjsProseSeedState } from '../../lib/agent/runtime/yjs-prose-comma
 import { legacyUrlNoteBodyJson, type LibraryItem } from '../../domain/library-item';
 import { cellKey, diffPlotGrid, type PlotGrid } from '../../domain/plot-grid';
 import type { ProjectAsset } from '../../domain/project-asset';
+import type { Comment, CommentAction } from '../../domain/comment';
+import { createCommentActionRepository, createCommentRepository } from '../../sqlite-repo/comment-repo';
 import { createLibraryItemSqliteRepository } from '../../sqlite-repo/library-item-repo';
 import { createPlotGridRepository } from '../../sqlite-repo/plot-grid-repo';
 import { createProjectAssetSqliteRepository } from '../../sqlite-repo/project-asset-repo';
+import { deleteCommentForGoodInTransaction } from '../../usecase/comment-deletion';
+import { deleteElementForGoodInTransaction } from '../../usecase/element-deletion';
 import { deleteLibraryItemInTransaction } from '../../usecase/library-item-deletion';
 import { applyPlotGridMutationsInTransaction } from '../../usecase/plot-grid-write';
 import type { AtomicSyncWriter } from '../../usecase/sync-helpers';
@@ -48,6 +52,7 @@ import {
 } from '../../schema/drizzle';
 import {
   appendAuthoredDomainMutation,
+  appendAuthoredProseSeedInTransaction,
   appendProjectAssetBindMutation,
   appendProjectAssetUnbindMutation,
   recordAuthoredChangeSetInTransaction,
@@ -2200,5 +2205,258 @@ describe('set-null references across devices', () => {
       { id: 'patch-kept', sourceNodeId: NODE_ID },
       { id: 'patch-orphan', sourceNodeId: null },
     ]);
+  });
+});
+
+describe('cascade children of a purged parent across devices', () => {
+  const deviceA: SyncWriterIdentitySource = {
+    installationId: 'device-a-installation',
+    createWriterIdentity: () => ({ writerId: 'device-a', writerEpoch: 'epoch-a' }),
+  };
+  const deviceB: SyncWriterIdentitySource = {
+    installationId: 'device-b-installation',
+    createWriterIdentity: () => ({ writerId: 'device-b', writerEpoch: 'epoch-b' }),
+  };
+  const emptyBody = '{"type":"doc","content":[]}';
+  const commentSeed = (id: string) => ({
+    action: 'entity.create' as const, kind: 'comment', id,
+    payload: { seed: { kind: 'todo', targetKind: 'node', targetId: NODE_ID, targetBlockId: null, anchorJson: '{}', authorKind: 'user', authorId: null, authorName: null, bodyJson: emptyBody, status: 'open', priority: null, source: 'manual', metadataJson: null, targetBlockIdsJson: '[]', resolvedAt: null } },
+  });
+  const actionSeed = (id: string, commentId: string) => ({
+    action: 'entity.create' as const, kind: 'comment-action', id,
+    payload: { seed: { commentId, kind: 'start_agent_task', label: 'Start Agent task', payloadJson: '{}', status: 'applied', resultJson: '{"conversationId":"conversation-1"}', createdByKind: 'user', createdById: null, appliedAt: NOW } },
+  });
+  const elementSeed = async (id: string): Promise<Parameters<typeof changeSet>[1][number][]> => [
+    { action: 'entity.create' as const, kind: 'element', id, payload: { seed: { name: 'Anna', summary: '', categoryId: null, groupName: null } } },
+    { action: 'yjs.update' as const, kind: 'prose-document', id: `element:${id}`, payload: { update: await createYjsProseSeedState(emptyBody) } },
+  ];
+  const patchSeed = (id: string, elementId: string) => ({
+    action: 'entity.create' as const, kind: 'element-patch', id,
+    payload: { seed: { elementId, sourceNodeId: null, sourceBlockId: null, sourceBlockText: null, textAnchorJson: null, invalidatedAt: null, title: 'Patch', contentJson: '{}' } },
+  });
+  const commentIds = async (db: DbClient) => (await db.select({ id: CommentTable.id }).from(CommentTable)).map(({ id }) => id).sort();
+  const actionIds = async (db: DbClient) => (await db.select({ id: CommentActionTable.id }).from(CommentActionTable)).map(({ id }) => id).sort();
+  const patchIds = async (db: DbClient) => (await db.select({ id: ElementPatchTable.id }).from(ElementPatchTable)).map(({ id }) => id).sort();
+  const lifecycleStates = async (db: DbClient, kind: string) =>
+    (await db.select({ id: SyncEntityLifecycleTable.entityId, state: SyncEntityLifecycleTable.state })
+      .from(SyncEntityLifecycleTable).where(eq(SyncEntityLifecycleTable.entityKind, kind)))
+      .sort((left, right) => left.id.localeCompare(right.id));
+  /** A restart or a fresh device: the next apply re-materializes every live entity. */
+  async function applyFromScratch(db: DbClient, value: SyncChangeSetV1, device = deviceB) {
+    invalidateSqliteReducerStateCache();
+    return apply(db, value, device);
+  }
+  const unrelated = (sequence: number, title: string) => changeSet(sequence, [
+    { action: 'field.set', kind: 'node', id: NODE_ID, payload: { field: 'title', value: title } },
+  ], { writerId: 'device-c', writerEpoch: 'epoch-c', wallMs: 1_700_000_100_000 + sequence });
+
+  it('materializes a journal whose comment was purged without its actions', async () => {
+    // Builds before 2026-12-08 purged a deleted comment alone; its Agent task
+    // action stayed live in the journal.
+    const history = [
+      await changeSet(1, [commentSeed('comment-1'), actionSeed('action-1', 'comment-1')], { writerId: 'device-a', writerEpoch: 'epoch-a' }),
+      await changeSet(2, [{ action: 'entity.purge', kind: 'comment', id: 'comment-1', payload: {} }], { writerId: 'device-a', writerEpoch: 'epoch-a' }),
+      // The action's status changes on a device that has not seen the purge.
+      await changeSet(1, [{ action: 'field.set', kind: 'comment-action', id: 'action-1', payload: { field: 'status', value: 'failed' } }], { writerId: 'device-d', writerEpoch: 'epoch-d' }),
+    ];
+    const fresh = await createDatabase();
+    for (const value of history) {
+      expect((await applyFromScratch(fresh, value)).conflicts).toEqual([]);
+    }
+    expect(await commentIds(fresh)).toEqual([]);
+    expect(await actionIds(fresh)).toEqual([]);
+
+    // The device keeps syncing, after a restart too.
+    expect((await applyFromScratch(fresh, await unrelated(1, 'Still syncing'))).conflicts).toEqual([]);
+    expect((await apply(fresh, await unrelated(2, 'Still syncing twice'), deviceB)).conflicts).toEqual([]);
+    expect((await fresh.select({ title: BookNodeTable.title }).from(BookNodeTable))[0]?.title).toBe('Still syncing twice');
+    expect(await actionIds(fresh)).toEqual([]);
+  });
+
+  it('materializes a journal whose element was purged without its patches', async () => {
+    const history = [
+      await changeSet(1, [...await elementSeed('element-1'), patchSeed('patch-1', 'element-1')], { writerId: 'device-a', writerEpoch: 'epoch-a' }),
+      await changeSet(2, [{ action: 'entity.purge', kind: 'element', id: 'element-1', payload: {} }], { writerId: 'device-a', writerEpoch: 'epoch-a' }),
+    ];
+    const fresh = await createDatabase();
+    for (const value of history) {
+      expect((await applyFromScratch(fresh, value)).conflicts).toEqual([]);
+    }
+    expect(await fresh.select().from(BookElementTable)).toEqual([]);
+    expect(await patchIds(fresh)).toEqual([]);
+    expect((await applyFromScratch(fresh, await unrelated(1, 'Still syncing'))).conflicts).toEqual([]);
+  });
+
+  it('does not land an action or patch another device added concurrently with the purge of its parent', async () => {
+    const db = await createDatabase();
+    const writerA = { writerId: 'device-a', writerEpoch: 'epoch-a' };
+    const writerD = { writerId: 'device-d', writerEpoch: 'epoch-d' };
+    await apply(db, await changeSet(1, [commentSeed('comment-1'), ...await elementSeed('element-1')], writerA), deviceB);
+    await apply(db, await changeSet(2, [
+      { action: 'entity.purge', kind: 'comment', id: 'comment-1', payload: {} },
+      { action: 'entity.purge', kind: 'element', id: 'element-1', payload: {} },
+    ], writerA), deviceB);
+    // Applied with a warm reducer cache: only the new lifecycles materialize.
+    const late = await apply(db, await changeSet(1, [actionSeed('action-late', 'comment-1'), patchSeed('patch-late', 'element-1')], writerD), deviceB);
+    expect(late.conflicts).toEqual([]);
+    expect(await actionIds(db)).toEqual([]);
+    expect(await patchIds(db)).toEqual([]);
+  });
+
+  it('lands a waiting action once its comment comes back, with or without a warm reducer cache', async () => {
+    const writerA = { writerId: 'device-a', writerEpoch: 'epoch-a' };
+    const writerD = { writerId: 'device-d', writerEpoch: 'epoch-d' };
+    const restored = commentSeed('comment-1');
+    const history = [
+      await changeSet(1, [commentSeed('comment-1')], writerA),
+      await changeSet(2, [{ action: 'entity.trash', kind: 'comment', id: 'comment-1', payload: {} }], writerA),
+      // Added on another device before it saw the comment go to the trash.
+      await changeSet(1, [actionSeed('action-1', 'comment-1')], writerD),
+      await changeSet(3, [{ ...restored, action: 'entity.restore' as const, incarnation: 1 }], writerA),
+      // A patch that arrives before the element it belongs to.
+      await changeSet(2, [patchSeed('patch-1', 'element-1')], writerD),
+      await changeSet(4, await elementSeed('element-1'), writerA),
+    ];
+    const steps = async (fromScratch: boolean) => {
+      const db = await createDatabase();
+      invalidateSqliteReducerStateCache();
+      const seen: { actions: string[]; patches: string[] }[] = [];
+      for (const value of history) {
+        const result = fromScratch ? await applyFromScratch(db, value) : await apply(db, value, deviceB);
+        expect(result.conflicts).toEqual([]);
+        seen.push({ actions: await actionIds(db), patches: await patchIds(db) });
+      }
+      return seen;
+    };
+    const incremental = await steps(false);
+    const full = await steps(true);
+    expect(incremental).toEqual(full);
+    expect(full.map(({ actions }) => actions)).toEqual([[], [], [], ['action-1'], ['action-1'], ['action-1']]);
+    expect(full.map(({ patches }) => patches)).toEqual([[], [], [], [], [], ['patch-1']]);
+  });
+
+  /** The authored writer the deletion use cases journal through. */
+  function journal(changes: SyncChangeBuilder): AtomicSyncWriter {
+    return async (entityType, mutationType, entityId, projectId, payload, parentId) => {
+      appendAuthoredDomainMutation(changes, { entityType, mutationType, entityId, projectId, payload, parentId });
+    };
+  }
+  const comment = (id: string, target: Pick<Comment, 'targetKind' | 'targetId'>): Comment => ({
+    id, projectId: PROJECT_ID, kind: 'todo', ...target, targetBlockId: null, anchorJson: '{}',
+    authorKind: 'user', authorId: null, authorName: null, bodyJson: emptyBody, status: 'open', priority: null,
+    source: 'manual', metadataJson: null, targetBlockIdsJson: '[]', resolvedAt: null, createdAt: NOW, updatedAt: NOW,
+  });
+  const agentTask = (id: string, commentId: string): CommentAction => ({
+    id, projectId: PROJECT_ID, commentId, kind: 'start_agent_task', label: 'Start Agent task', payloadJson: '{}',
+    status: 'applied', resultJson: '{"conversationId":"conversation-1"}', createdByKind: 'user', createdById: null,
+    createdAt: NOW, updatedAt: NOW, appliedAt: NOW,
+  });
+  /** Device A writes a TODO and dispatches it to the Agent, as useComment does. */
+  async function writeTodoWithAgentTask(tx: DbTransaction, changes: SyncChangeBuilder, todo: Comment, action: CommentAction) {
+    await createCommentRepository(PROJECT_ID, tx).create(todo);
+    await journal(changes)('comment', 'create', todo.id, PROJECT_ID, { ...todo });
+    await createCommentActionRepository(PROJECT_ID, tx).create(action);
+    await journal(changes)('commentAction', 'create', action.id, PROJECT_ID, { ...action });
+  }
+  const purges = (value: SyncChangeSetV1) => value.mutations
+    .filter(({ action }) => action === 'entity.purge')
+    .map(({ target }) => `${target.kind}:${target.id}`)
+    .sort();
+
+  it('purges a deleted comment\'s actions with it, so a fresh device materializes the journal', async () => {
+    const a = await createDatabase();
+    const created = await author(a, 1_700_000_000_010, async (tx, changes) => {
+      await writeTodoWithAgentTask(tx, changes, comment('todo-deleted', { targetKind: 'node', targetId: NODE_ID }), agentTask('task-deleted', 'todo-deleted'));
+      await writeTodoWithAgentTask(tx, changes, comment('todo-kept', { targetKind: 'node', targetId: NODE_ID }), agentTask('task-kept', 'todo-kept'));
+    }, deviceA);
+    const deleted = await author(a, 1_700_000_000_020, async (tx, changes) => {
+      expect(await deleteCommentForGoodInTransaction(tx, journal(changes), PROJECT_ID, 'todo-deleted'))
+        .toEqual({ relationIds: [], actionIds: ['task-deleted'] });
+    }, deviceA);
+    expect(purges(deleted)).toEqual(['comment-action:task-deleted', 'comment:todo-deleted']);
+    expect(await actionIds(a)).toEqual(['task-kept']);
+
+    const fresh = await createDatabase();
+    for (const value of [created, deleted]) {
+      expect((await applyFromScratch(fresh, value)).conflicts).toEqual([]);
+    }
+    expect(await commentIds(fresh)).toEqual(['todo-kept']);
+    expect(await actionIds(fresh)).toEqual(['task-kept']);
+    expect(await lifecycleStates(fresh, 'comment-action')).toEqual([
+      { id: 'task-deleted', state: 'purged' },
+      { id: 'task-kept', state: 'live' },
+    ]);
+    // Device A itself after a restart, on its next remote change.
+    expect((await applyFromScratch(a, await unrelated(1, 'After restart'), deviceA)).conflicts).toEqual([]);
+    expect(await actionIds(a)).toEqual(['task-kept']);
+  });
+
+  it('purges the actions of a material\'s region comments with the material', async () => {
+    const a = await createDatabase();
+    const material: LibraryItem = {
+      id: 'note-material', projectId: PROJECT_ID, title: 'Notes', kind: 'text', assetId: null, externalUrl: null,
+      previewImageUrl: null, bodyJson: emptyBody, notesJson: null, provenanceJson: null, orderKey: 0, folderId: null,
+      taskTodos: true, createdAt: NOW, updatedAt: NOW,
+    };
+    const created = await author(a, 1_700_000_000_010, async (tx, changes) => {
+      await createLibraryItemSqliteRepository(PROJECT_ID, tx).create(material);
+      await journal(changes)('libraryItem', 'create', material.id, PROJECT_ID, libraryMutationPayload(material));
+      await writeTodoWithAgentTask(tx, changes, comment('note-todo', { targetKind: 'library_item', targetId: material.id }), agentTask('note-task', 'note-todo'));
+    }, deviceA);
+    const deleted = await author(a, 1_700_000_000_020, async (tx, changes) => {
+      await deleteLibraryItemInTransaction(tx, journal(changes), changes, PROJECT_ID, material);
+    }, deviceA);
+    expect(purges(deleted)).toEqual(['comment-action:note-task', 'comment:note-todo', 'library-item:note-material']);
+
+    const fresh = await createDatabase();
+    for (const value of [created, deleted]) {
+      expect((await applyFromScratch(fresh, value)).conflicts).toEqual([]);
+    }
+    expect(await commentIds(fresh)).toEqual([]);
+    expect(await actionIds(fresh)).toEqual([]);
+  });
+
+  it('purges a deleted element\'s patches with it, so a fresh device materializes the journal', async () => {
+    const a = await createDatabase();
+    const created = await author(a, 1_700_000_000_010, async (tx, changes) => {
+      await tx.insert(BookElementTable).values({ id: 'element-1', projectId: PROJECT_ID, categoryId: null, name: 'Anna', summary: '', contentJson: '{}', createdAt: NOW, updatedAt: NOW });
+      await journal(changes)('element', 'create', 'element-1', PROJECT_ID, { name: 'Anna', summary: '', categoryId: null, groupName: null });
+      await appendAuthoredProseSeedInTransaction(tx, changes, { entityType: 'element', entityId: 'element-1', stateUpdate: await createYjsProseSeedState(emptyBody) });
+      for (const id of ['patch-1', 'patch-2']) {
+        const patch = { elementId: 'element-1', sourceNodeId: NODE_ID, sourceBlockId: null, sourceBlockText: null, textAnchorJson: null, invalidatedAt: null, title: id, contentJson: '{}' };
+        await tx.insert(ElementPatchTable).values({ id, projectId: PROJECT_ID, ...patch, orderKey: 0, createdAt: NOW, updatedAt: NOW });
+        await journal(changes)('elementPatch', 'create', id, PROJECT_ID, patch);
+      }
+    }, deviceA);
+    const deleted = await author(a, 1_700_000_000_020, async (tx, changes) => {
+      const receipt = await deleteElementForGoodInTransaction(tx, journal(changes), changes, { projectId: PROJECT_ID, elementId: 'element-1' });
+      expect(receipt).toMatchObject({ deleted: true, patchIds: ['patch-1', 'patch-2'] });
+    }, deviceA);
+    expect(purges(deleted)).toEqual(['element-patch:patch-1', 'element-patch:patch-2', 'element:element-1']);
+    expect(await patchIds(a)).toEqual([]);
+
+    const fresh = await createDatabase();
+    for (const value of [created, deleted]) {
+      expect((await applyFromScratch(fresh, value)).conflicts).toEqual([]);
+    }
+    expect(await fresh.select().from(BookElementTable)).toEqual([]);
+    expect(await patchIds(fresh)).toEqual([]);
+    expect(await lifecycleStates(fresh, 'element-patch')).toEqual([
+      { id: 'patch-1', state: 'purged' },
+      { id: 'patch-2', state: 'purged' },
+    ]);
+  });
+
+  it('lands an action and a patch created in one change-set with their parents', async () => {
+    const db = await createDatabase();
+    // Effect-id order alone would not decide which of them lands first.
+    expect((await applyFromScratch(db, await changeSet(1, [
+      actionSeed('action-1', 'comment-1'),
+      patchSeed('patch-1', 'element-1'),
+      commentSeed('comment-1'),
+      ...await elementSeed('element-1'),
+    ]))).conflicts).toEqual([]);
+    expect(await actionIds(db)).toEqual(['action-1']);
+    expect(await patchIds(db)).toEqual(['patch-1']);
   });
 });

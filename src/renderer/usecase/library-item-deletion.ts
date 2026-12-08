@@ -3,6 +3,7 @@ import type { DbTransaction } from '../lib/db';
 import { createLibraryItemSqliteRepository } from '../sqlite-repo/library-item-repo';
 import { createProjectAssetSqliteRepository } from '../sqlite-repo/project-asset-repo';
 import { createCommentRepository } from '../sqlite-repo/comment-repo';
+import { deleteCommentForGoodInTransaction } from './comment-deletion';
 import { deleteEntityRelationsInTransaction } from './entity-relation-cleanup';
 import type { AtomicSyncWriter } from './sync-helpers';
 import {
@@ -18,8 +19,9 @@ export interface LibraryItemDeletionReceipt {
 
 /**
  * Delete one library owner, its curated relations, the comments that target
- * it, and local asset metadata atomically. A comment left behind would point
- * at nothing and make checkpoint restore fail its target check.
+ * it (with their actions), and local asset metadata atomically. A comment left
+ * behind would point at nothing and make checkpoint restore fail its target
+ * check.
  */
 export async function deleteLibraryItemInTransaction(
   tx: DbTransaction,
@@ -39,14 +41,11 @@ export async function deleteLibraryItemInTransaction(
     'library_item',
     item.id,
   );
-  const commentRepository = createCommentRepository(projectId, tx);
-  const comments = (await commentRepository.findAll()).filter(
+  const comments = (await createCommentRepository(projectId, tx).findAll()).filter(
     (comment) => comment.targetKind === 'library_item' && comment.targetId === item.id,
   );
   for (const comment of comments) {
-    relationIds.push(...(await deleteEntityRelationsInTransaction(tx, sync, projectId, 'comment', comment.id)));
-    await commentRepository.delete(comment.id);
-    await sync('comment', 'delete', comment.id, projectId);
+    relationIds.push(...(await deleteCommentForGoodInTransaction(tx, sync, projectId, comment.id)).relationIds);
   }
   const deleted = await createLibraryItemSqliteRepository(projectId, tx).delete(item.id);
   if (!deleted) throw new Error(`Library item with id ${item.id} not found`);

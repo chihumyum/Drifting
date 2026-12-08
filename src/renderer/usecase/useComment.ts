@@ -24,10 +24,8 @@ import { createEntityRelationRepository } from '../sqlite-repo/entity-relation-r
 import { useDataStore } from '../store/data-store';
 import { withOptimisticUpdate } from './optimistic';
 import { withAtomicSyncTransaction } from './sync-helpers';
-import {
-  deleteEntityRelationsInTransaction,
-  withoutRelationsForEntity,
-} from './entity-relation-cleanup';
+import { withoutRelationsForEntity } from './entity-relation-cleanup';
+import { deleteCommentForGoodInTransaction } from './comment-deletion';
 
 export interface UseCommentContext {
   projectId: string;
@@ -346,10 +344,8 @@ export function useComment({ projectId, userId }: UseCommentContext) {
         },
         effect: () =>
           withAtomicSyncTransaction(projectId, async (tx, sync) => {
-            await deleteEntityRelationsInTransaction(tx, sync, projectId, 'comment', id);
-            const result = await createCommentRepository(projectId, tx).delete(id);
-            await sync('comment', 'delete', id, projectId);
-            return result;
+            await deleteCommentForGoodInTransaction(tx, sync, projectId, id);
+            return true;
           }),
       });
       events.emit('comment:deleted', { commentId: id });

@@ -956,6 +956,57 @@ const SET_NULL_REFERENCES: Readonly<Record<string, Readonly<Record<string, 'elem
 /** Lifecycle kinds a set-null reference may name, upserted before the rest. */
 const REFERENCED_LIFECYCLE_KINDS = new Set(['element-category', 'node']);
 
+/**
+ * Required references whose foreign key is `ON DELETE CASCADE`, by the kind
+ * of the child. Deleting the parent takes the child rows with it on the
+ * device that deletes it, but a child's lifecycle stays live unless the same
+ * change-set ends it too: builds before 2026-12-08 purged a comment without
+ * its actions and an element without its patches, and another device can
+ * add a child concurrently with the purge. Such a child does not land while
+ * its parent row is absent, as the device that deleted the parent has no such
+ * row either. Inserting it failed the foreign key, and a fresh device, or any
+ * device after a restart, re-materializes every live lifecycle on its next
+ * apply: that stopped the project's sync there.
+ */
+const CASCADE_PARENTS: Readonly<Record<string, { readonly field: string; readonly parent: 'comment' | 'element' }>> = {
+  'comment-action': { field: 'commentId', parent: 'comment' },
+  'element-patch': { field: 'elementId', parent: 'element' },
+  // Plot grid rows, columns and cells check their document, row and column in
+  // plotGridParentsExist. Node content, a plot grid's document, prose and
+  // storyline memberships materialize only while the node (and storyline)
+  // they belong to is live. A relation whose type is gone is held as a
+  // conflict by validation.
+};
+
+/** Lifecycle kinds a cascade child names, upserted after set-null targets (an element names its category). */
+const CASCADE_PARENT_KINDS = new Set<string>(Object.values(CASCADE_PARENTS).map(({ parent }) => parent));
+
+/** The parent a live cascade child's seed names, or null for any other effect. */
+function cascadeParentId(effect: ReducerEffect): string | null {
+  if (effect.type !== 'entity.lifecycle' || effect.status !== 'live' || !effect.seed) return null;
+  const reference = CASCADE_PARENTS[effect.target.kind];
+  const parentId = reference ? effect.seed[reference.field] : undefined;
+  return typeof parentId === 'string' ? parentId : null;
+}
+
+async function cascadeParentExists(context: SyncDomainMaterializationContext, effect: LifecycleEffect): Promise<boolean> {
+  const parentId = cascadeParentId(effect);
+  if (parentId === null) return true;
+  const projectId = context.changeSet.projectId;
+  const rows = CASCADE_PARENTS[effect.target.kind]!.parent === 'comment'
+    ? await context.tx.select({ id: CommentTable.id }).from(CommentTable)
+      .where(and(eq(CommentTable.id, parentId), eq(CommentTable.projectId, projectId))).limit(1)
+    : await context.tx.select({ id: BookElementTable.id }).from(BookElementTable)
+      .where(and(eq(BookElementTable.id, parentId), eq(BookElementTable.projectId, projectId))).limit(1);
+  return rows.length === 1;
+}
+
+/** Order in which live lifecycles are upserted: what a row names lands before it. */
+function lifecycleLandingRank(kind: string): number {
+  if (REFERENCED_LIFECYCLE_KINDS.has(kind)) return 0;
+  return CASCADE_PARENT_KINDS.has(kind) ? 1 : 2;
+}
+
 async function landedReference(
   context: SyncDomainMaterializationContext,
   kind: string,
@@ -977,6 +1028,7 @@ async function upsertLifecycleLive(
   context: SyncDomainMaterializationContext,
   effect: LifecycleEffect,
 ): Promise<void> {
+  if (!(await cascadeParentExists(context, effect))) return;
   const seed = baseSeed(context, effect);
   for (const field of Object.keys(SET_NULL_REFERENCES[effect.target.kind] ?? {})) {
     seed[field] = await landedReference(context, effect.target.kind, field, seed[field]);
@@ -2042,6 +2094,28 @@ async function materializationScope(
   for (const effect of context.effects) {
     if (changed.has(effect.effectId)) for (const id of effectEntityIds(effect)) dirty.add(id);
   }
+  // A cascade child that did not land while its parent row was absent lands
+  // once the parent does (a comment restored from the trash, or a parent that
+  // arrives after its child), as on a full re-materialization. Children whose
+  // row is present are left as they are.
+  const waiting = new Map<string, string[]>();
+  for (const effect of context.effects) {
+    const parentId = cascadeParentId(effect);
+    if (parentId === null || !dirty.has(parentId) || dirty.has(effect.target.id)) continue;
+    const ids = waiting.get(effect.target.kind);
+    if (ids) ids.push(effect.target.id);
+    else waiting.set(effect.target.kind, [effect.target.id]);
+  }
+  for (const [kind, ids] of waiting) {
+    for (let offset = 0; offset < ids.length; offset += 500) {
+      const batch = ids.slice(offset, offset + 500);
+      const rows = kind === 'comment-action'
+        ? await context.tx.select({ id: CommentActionTable.id }).from(CommentActionTable).where(inArray(CommentActionTable.id, batch))
+        : await context.tx.select({ id: ElementPatchTable.id }).from(ElementPatchTable).where(inArray(ElementPatchTable.id, batch));
+      const present = new Set(rows.map(({ id }) => id));
+      for (const id of batch) if (!present.has(id)) dirty.add(id);
+    }
+  }
   const touches = (effect: ReducerEffect) => effectEntityIds(effect).some((id) => dirty.has(id));
   const listKey = (effect: OrderEffect) => JSON.stringify([effect.target.kind, effect.scope]);
   const lists = new Set<string>();
@@ -2122,11 +2196,11 @@ export function createProductionSyncDomainMaterializationKernel(): SyncDomainMat
         (effect): effect is LifecycleEffect => effect.type === 'entity.lifecycle' && effect.status === 'live',
       );
       // Effect-id order puts an element before its category and a patch before
-      // its source node; a target must land first for the reference to stay.
-      const live = [
-        ...lifecycles.filter((effect) => REFERENCED_LIFECYCLE_KINDS.has(effect.target.kind)),
-        ...lifecycles.filter((effect) => !REFERENCED_LIFECYCLE_KINDS.has(effect.target.kind)),
-      ];
+      // its source node; a target must land first for the reference to stay,
+      // and a parent first for its cascade children to land at all.
+      const live = [0, 1, 2].flatMap((rank) =>
+        lifecycles.filter((effect) => lifecycleLandingRank(effect.target.kind) === rank),
+      );
       for (const effect of live) {
         if (!effect.target.kind.startsWith('plot-grid-')) await upsertLifecycleLive(context, effect);
       }
