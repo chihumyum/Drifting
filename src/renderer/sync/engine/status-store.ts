@@ -1,4 +1,8 @@
-import type { SyncGenerationCyclePhase, SyncGenerationCycleStatus } from './cycle';
+import type {
+  SyncGenerationCyclePhase,
+  SyncGenerationCycleStatus,
+  SyncSnapshotCaptureError,
+} from './cycle';
 
 export interface SyncGenerationPendingDiagnostics {
   readonly pendingChangeSets: number;
@@ -33,6 +37,13 @@ export interface SyncGenerationRuntimeStatus {
   readonly lastOutcome: SyncGenerationCycleStatus['lastOutcome'];
   readonly lastFailedPhase: SyncGenerationCycleStatus['lastFailedPhase'];
   readonly lastErrorCode: string | null;
+  /**
+   * A checkpoint that keeps failing to capture while every cycle succeeds;
+   * null once one is created. Absent for legacy/test runtimes.
+   */
+  readonly checkpointErrorCode?: string | null;
+  /** Checkpoint attempts in a row that met a capture failure. */
+  readonly checkpointFailures?: number;
   readonly transferProgress: SyncGenerationTransferProgress | null;
   readonly pending: SyncGenerationPendingDiagnostics;
 }
@@ -53,6 +64,13 @@ function errorCode(error: unknown): string | null {
   if (typeof candidate.code === 'string' && candidate.code.length <= 128) return candidate.code;
   if (typeof candidate.name === 'string' && candidate.name.length <= 128) return candidate.name;
   return 'SYNC_CYCLE_FAILED';
+}
+
+/** What stopped the capture (`ORDER_AUTHORITY_MISSING`), else the capture's own code. */
+function checkpointErrorCode(error: SyncSnapshotCaptureError | null | undefined): string | null {
+  if (!error) return null;
+  const cause = error.cause as { code?: unknown } | null | undefined;
+  return typeof cause?.code === 'string' && cause.code.length <= 128 ? cause.code : error.code;
 }
 
 const emptyPending: SyncGenerationPendingDiagnostics = Object.freeze({
@@ -96,6 +114,8 @@ export class SyncEngineStatusStore {
       lastOutcome: status.lastOutcome,
       lastFailedPhase: status.lastFailedPhase,
       lastErrorCode: errorCode(status.lastError),
+      checkpointErrorCode: checkpointErrorCode(status.lastCheckpointError),
+      checkpointFailures: status.checkpointFailures ?? 0,
       transferProgress: transferProgress ? Object.freeze({ ...transferProgress }) : null,
       pending: previous?.pending ?? emptyPending,
     }));
@@ -119,6 +139,8 @@ export class SyncEngineStatusStore {
       lastOutcome: previous?.lastOutcome ?? null,
       lastFailedPhase: previous?.lastFailedPhase ?? null,
       lastErrorCode: previous?.lastErrorCode ?? null,
+      checkpointErrorCode: previous?.checkpointErrorCode ?? null,
+      checkpointFailures: previous?.checkpointFailures ?? 0,
       transferProgress: previous?.transferProgress ?? null,
       pending: Object.freeze({ ...pending }),
     }));

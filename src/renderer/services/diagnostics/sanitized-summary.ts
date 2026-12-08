@@ -31,9 +31,11 @@ export function createSanitizedDiagnosticSummary(input: {
   ) ?? { changeSets: 0, segments: 0, transfers: 0, gaps: 0, conflicts: 0, quarantined: 0, failed: 0 };
   const errorCodes = [
     sanitizedCode(input.authority.errorCode),
-    ...(input.sync.diagnostics?.generations.map((generation) =>
+    ...(input.sync.diagnostics?.generations.flatMap((generation) => [
       sanitizedCode(generation.lastErrorCode),
-    ) ?? []),
+      // A checkpoint that keeps failing leaves every cycle successful.
+      sanitizedCode(generation.checkpointErrorCode ?? null),
+    ]) ?? []),
   ].filter((value): value is string => Boolean(value));
 
   return `${JSON.stringify(

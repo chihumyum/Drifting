@@ -411,6 +411,23 @@ async function restoredOrders(
   return selected;
 }
 
+/**
+ * An ordered row has no current-incarnation order register in its scope, so
+ * a snapshot could not rebuild its place. Capture and restore both refuse it.
+ */
+export class NormalizedOrderAuthorityMissingError extends Error {
+  readonly code = 'ORDER_AUTHORITY_MISSING';
+
+  constructor(
+    readonly listKind: string,
+    readonly entityId: string,
+    readonly ownerId: string,
+  ) {
+    super(`Normalized order authority is missing for ${listKind}:${entityId} in ${ownerId}`);
+    this.name = 'NormalizedOrderAuthorityMissingError';
+  }
+}
+
 function requireRestoredOrder(
   orders: ReadonlyMap<string, RestoredOrderRegister>,
   listKind: string,
@@ -419,9 +436,7 @@ function requireRestoredOrder(
 ): RestoredOrderRegister {
   const row = orders.get(restoredOrderKey(listKind, entityId));
   if (!row || row.ownerId !== ownerId) {
-    throw new Error(
-      `Normalized order authority is missing for ${listKind}:${entityId} in ${ownerId}`,
-    );
+    throw new NormalizedOrderAuthorityMissingError(listKind, entityId, ownerId);
   }
   return row;
 }
