@@ -175,9 +175,23 @@ fn a_name_everyone_is_related_to_does_not_bury_them() {
             bad.is_empty(),
             "seed {seed}: boxes overlap at rest: {bad:?}"
         );
-        // The hub stays in the middle of its names.
+        // The hub stays in the middle of its names: near where they are
+        // gathered, not near the world's (0, 0), which the whole crowd,
+        // some 600 across, settles a little off from by up to about 150
+        // depending on the seed and the platform's floating point
+        // (2026-12-08, Windows arm64 at seed 1). Over 60 seeds the hub
+        // ends at most 28 from the middle of its names.
         let (x, y) = sim.position("hub").unwrap();
-        assert!(x.hypot(y) < 80.0, "seed {seed}: hub at ({x}, {y})");
+        let names: Vec<&Node> = sim.nodes().iter().filter(|n| n.id != "hub").collect();
+        let (cx, cy) = (
+            names.iter().map(|n| n.x).sum::<f32>() / names.len() as f32,
+            names.iter().map(|n| n.y).sum::<f32>() / names.len() as f32,
+        );
+        let off = (x - cx).hypot(y - cy);
+        assert!(
+            off < 60.0,
+            "seed {seed}: hub at ({x}, {y}), its names gathered round ({cx}, {cy})"
+        );
     }
 }
 
