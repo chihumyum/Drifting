@@ -54,7 +54,7 @@
       "src/renderer/services/diagnostics/sentry-reporter.ts": "sha256:772ad6d19fade1352eec03d5e9fc6615609bac1bbe220e53897da98cfe13535e",
       "src/renderer/services/update/update-service.test.ts": "sha256:c441981f216dded5dc872de779f02c94f324ebdcd2a67ebcffd00c0d836a9f3a",
       "src/renderer/services/update/update-service.ts": "sha256:82d8a7380b4563c46a9c50c6b7c20367310a6f73651b8a80c70c66e95b182313",
-      "src/renderer/sync/production-runtime.ts": "sha256:a753d899c601bee12844bae7f37fa1d8343e1505a0d95e119a90aeead99104b2",
+      "src/renderer/sync/production-runtime.ts": "sha256:c5a7d44d92fef2cfd5bc50160328ccf47ceb782d0485c47f8503bbedd37edb8c",
       "src/renderer/vite-env.d.ts": "sha256:705b961416ffd1b5038e5de8d3fb6c188cdd8ee731943a6b464cf20dbb961525",
       "vite.renderer.config.ts": "sha256:c218bac28de6c325f50c15a3a3a51bb91cf5858ee6bce12976f7db3c08d56afa"
     }

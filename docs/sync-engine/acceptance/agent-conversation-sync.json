@@ -56,7 +56,7 @@
       "src/renderer/sync/agent-chat/runtime.ts": "950bc9fe7b65a078de65761d4baa47cfc7bfb54307ea5315aa38410b4713eac7",
       "src/renderer/sync/agent-chat/seed.ts": "8efc900a0c3c44135d3600c0c7e5e72bfa31ae86d028802ed1bf5e1514d9af45",
       "src/renderer/sync/production-runtime.test.ts": "d336c793719417920fe674aa9b714c95bc29233392877aa500b9b9ce0516aa48",
-      "src/renderer/sync/production-runtime.ts": "a753d899c601bee12844bae7f37fa1d8343e1505a0d95e119a90aeead99104b2",
+      "src/renderer/sync/production-runtime.ts": "c5a7d44d92fef2cfd5bc50160328ccf47ceb782d0485c47f8503bbedd37edb8c",
       "src/renderer/sync/protocol/domain-manifest.ts": "dcdf118ad7e7ad169e4c221f3dba85adefae7b8aca7a311f1015074f15be89a4",
       "src/renderer/sync/providers/hosted/provider.ts": "47bc31084fb90ab174fc5fd3b7b93df16d849ace0afe0d62dc6dba66e0898746",
       "src/renderer/sync/providers/hosted/tauri-transport.ts": "096ba686027e285b03cd83cdd5cf7eec4592f8df5f740afcaac9311414ed58f3"

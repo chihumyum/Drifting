@@ -38,7 +38,7 @@ import type { ObjectLogProvider } from './protocol';
 import { productionSyncDomainMaterializationKernel } from './reducer';
 import { SyncGenerationTable } from '../schema/drizzle';
 import { productSyncRuntimeControl } from './product-runtime-control';
-import { reportDiagnosticLog, reportIntegrityEvent } from '../services/diagnostics/crash-reporter';
+import { reportCrash, reportDiagnosticLog, reportIntegrityEvent } from '../services/diagnostics/crash-reporter';
 
 const log = loglevel.getLogger('SyncEngineProductionRuntime');
 log.setLevel(import.meta.env.DEV ? loglevel.levels.TRACE : loglevel.levels.WARN);
@@ -121,13 +121,21 @@ function reportStorageReconcileError(error: unknown): void {
   reportIntegrityEvent('sync-storage-cleanup-failed', error);
 }
 
-/** Entries the native sweep left in place, reported once per sweep. */
+/**
+ * Entries the native sweep left in place, reported once per sweep. A warning,
+ * not an integrity event: the sweep finished, nothing was lost, and a stray
+ * file such as `.DS_Store` would otherwise alert on every launch.
+ */
 function reportStorageCleanupSkipped(result: SyncObjectGcResult): void {
   const reason = result.skippedReason ?? 'unknown';
   log.warn(`Local sync storage cleanup left ${result.skippedEntries} entries in place (${reason})`);
-  reportIntegrityEvent('sync-storage-cleanup-skipped', undefined, {
-    skippedEntries: result.skippedEntries,
-    reason,
+  reportCrash({
+    kind: 'integrity',
+    severity: 'warning',
+    code: 'sync-storage-cleanup-skipped',
+    name: 'IntegrityEvent',
+    message: 'sync-storage-cleanup-skipped',
+    context: { skippedEntries: result.skippedEntries, reason },
   });
 }
 

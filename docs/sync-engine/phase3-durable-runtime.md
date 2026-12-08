@@ -79,8 +79,8 @@ when it fails or is cancelled. A bucket is the first two bytes of any valid
 token, so prefixed tokens such as Agent chat's `agent-chat.<uuid>` live in
 `ag/`. Unknown entries, symlinks, misplaced names and orphans that cannot be
 removed are left in place and counted; they never stop the sweep, and the
-renderer reports them once per sweep as `sync-storage-cleanup-skipped` with
-the first one's reason code. Repeated restart reconciliation is idempotent.
+renderer reports them once per sweep as a `sync-storage-cleanup-skipped`
+warning (stored, never alerting) with the first one's reason code. Repeated restart reconciliation is idempotent.
 Reconciliation is housekeeping: a failure of the whole sweep (an unusable root
 or a malformed retention set) is reported as `sync-storage-cleanup-failed` and
 never keeps the runtime from mounting. (Until 2026-11-02 the collector accepted
