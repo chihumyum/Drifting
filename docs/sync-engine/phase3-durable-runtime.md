@@ -70,14 +70,24 @@ make the stored objects opaque to Google.
 Production startup reconciles the native opaque-object directory against all
 SQLite-retained `storageRef` values even when there is no active provider
 binding. Native GC recognizes only the current canonical `.object` layout and
-atomic `.part` residue older than the safety TTL. A bucket is the first two
-bytes of any valid token, so prefixed tokens such as Agent chat's
-`agent-chat.<uuid>` live in `ag/`. Unknown entries and symlinks fail closed;
-repeated restart reconciliation is idempotent. Reconciliation is housekeeping:
-a failure is reported as `sync-storage-cleanup-failed` and never keeps the
-runtime from mounting. (Until 2026-11-02 the collector accepted only hex
-buckets, so the first Agent chat transfer made every later activation fail and
-sync silently stopped after the first launch.)
+the `.part` residue of its two staging writers older than the safety TTL:
+`.<token>.object.<unique>.part` from atomic copies, and
+`<token>.<transferId>.part` from Hosted downloads. A staging file is never
+removed younger than one hour, whatever TTL the caller passes; a Hosted
+download lives at most its 180-second request timeout and removes its own file
+when it fails or is cancelled. A bucket is the first two bytes of any valid
+token, so prefixed tokens such as Agent chat's `agent-chat.<uuid>` live in
+`ag/`. Unknown entries, symlinks, misplaced names and orphans that cannot be
+removed are left in place and counted; they never stop the sweep, and the
+renderer reports them once per sweep as `sync-storage-cleanup-skipped` with
+the first one's reason code. Repeated restart reconciliation is idempotent.
+Reconciliation is housekeeping: a failure of the whole sweep (an unusable root
+or a malformed retention set) is reported as `sync-storage-cleanup-failed` and
+never keeps the runtime from mounting. (Until 2026-11-02 the collector accepted
+only hex buckets, so the first Agent chat transfer made every later activation
+fail and sync silently stopped after the first launch. From 2026-10-01 until
+2026-12-08 it did not know the Hosted download staging name, so one download
+interrupted by a quit made every later sweep fail and nothing was collected.)
 
 ## Scheduler and lifecycle
 

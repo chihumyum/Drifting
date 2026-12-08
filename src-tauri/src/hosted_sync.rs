@@ -1,5 +1,7 @@
 //! Hosted object transport. Streams native staging files without exposing paths or bytes to JS.
-use crate::sync_object_store::{resolve_download_destination_ref, validate_upload_ref};
+use crate::sync_object_store::{
+    download_staging_path, resolve_download_destination_ref, validate_upload_ref,
+};
 use futures_util::{stream, StreamExt};
 use reqwest::{Client, Url};
 use serde::Deserialize;
@@ -331,7 +333,7 @@ async fn transfer(app: &AppHandle, input: &HostedRequest) -> Result<Value, Strin
         tokio::fs::create_dir_all(parent)
             .await
             .map_err(|_| "LOCAL_OBJECT_MISSING")?;
-        let temporary = path.with_extension(format!("{}.part", input.transfer_id));
+        let temporary = download_staging_path(&path, &input.transfer_id);
         // Drop removes an uncommitted temporary even when cancellation drops this future.
         struct Temporary(std::path::PathBuf);
         impl Drop for Temporary {

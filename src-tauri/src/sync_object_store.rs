@@ -25,6 +25,13 @@ const OBJECT_ROOT: &str = "sync-objects";
 const REF_PREFIX: &str = "syncobj:";
 const MAX_STAGED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PROTOCOL_CHUNK_BYTES: u64 = 2 * 1024 * 1024;
+/// A staging file is never removed younger than this, whatever age the caller
+/// asks for. A Hosted download writes its staging file for at most its
+/// 180-second total request timeout (`hosted_sync.rs`) and removes the file
+/// itself when it fails or is cancelled, so only a process that died in the
+/// middle of a transfer leaves one behind. An hour keeps a live writer's file
+/// out of reach with a wide margin.
+const MIN_STAGING_AGE: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Debug, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -47,12 +54,125 @@ pub(crate) struct ProtocolChunkResult {
 pub(crate) struct SyncObjectGcResult {
     removed_objects: u64,
     removed_temporary_files: u64,
+    /// Entries left in place: the sweep does not manage them, or could not
+    /// inspect or remove them. They never stop the sweep.
+    skipped_entries: u64,
+    /// Why the first of them was left, as a stable content-free code.
+    skipped_reason: Option<&'static str>,
+}
+
+/// Why the sweep left an entry in place. Nothing it does not recognize is
+/// ever deleted.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum SkipReason {
+    /// The name matches no layout this store writes.
+    UnrecognizedName,
+    /// A symlink, which the sweep never follows.
+    Symlink,
+    /// A file where a bucket belongs, or anything but a file inside a bucket.
+    WrongType,
+    /// A recognized name in a bucket other than its token's own.
+    OutsideBucket,
+    /// Its metadata or bucket listing could not be read.
+    Uninspectable,
+    /// An orphan whose removal failed, for example while another process
+    /// holds it open on Windows. The next sweep tries again.
+    NotRemovable,
+}
+
+impl SkipReason {
+    fn code(self) -> &'static str {
+        match self {
+            Self::UnrecognizedName => "unrecognized-name",
+            Self::Symlink => "symlink",
+            Self::WrongType => "wrong-type",
+            Self::OutsideBucket => "outside-bucket",
+            Self::Uninspectable => "uninspectable",
+            Self::NotRemovable => "not-removable",
+        }
+    }
 }
 
 #[derive(Debug, Default, Eq, PartialEq)]
 struct SyncObjectGcCounts {
     removed_objects: u64,
     removed_temporary_files: u64,
+    skipped_entries: u64,
+    first_skip: Option<SkipReason>,
+}
+
+impl SyncObjectGcCounts {
+    fn skip(&mut self, reason: SkipReason) {
+        self.skipped_entries = self.skipped_entries.saturating_add(1);
+        self.first_skip.get_or_insert(reason);
+    }
+}
+
+impl From<SyncObjectGcCounts> for SyncObjectGcResult {
+    fn from(counts: SyncObjectGcCounts) -> Self {
+        Self {
+            removed_objects: counts.removed_objects,
+            removed_temporary_files: counts.removed_temporary_files,
+            skipped_entries: counts.skipped_entries,
+            skipped_reason: counts.first_skip.map(SkipReason::code),
+        }
+    }
+}
+
+/// An entry name inside a bucket, by the layouts this store writes.
+#[derive(Debug, Eq, PartialEq)]
+enum ObjectEntry<'a> {
+    /// `<token>.object`, a committed object.
+    Object(&'a str),
+    /// A staging sibling of `<token>.object`, written before an atomic rename.
+    Staging(&'a str),
+}
+
+/// Where a Hosted download stages its destination `<token>.object` until the
+/// bytes verify: `<token>.<transfer id>.part` beside it. The orphan sweep
+/// recognizes exactly this name, so a download interrupted by a quit or crash
+/// leaves nothing the sweep cannot collect.
+pub(crate) fn download_staging_path(destination: &Path, transfer_id: &str) -> PathBuf {
+    destination.with_extension(format!("{transfer_id}.part"))
+}
+
+/// Hosted transfer ids as `hosted_sync_request` accepts them.
+fn is_transfer_id(value: &str) -> bool {
+    !value.is_empty()
+        && value.len() <= 100
+        && value
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-')
+}
+
+fn classify_object_entry(name: &str) -> Option<ObjectEntry<'_>> {
+    if let Some(token) = name.strip_suffix(".object") {
+        return validate_token(token)
+            .is_ok()
+            .then_some(ObjectEntry::Object(token));
+    }
+    let staged = name.strip_suffix(".part")?;
+    // `.<token>.object.<unique>.part` from `drifting_core::file_io::
+    // temporary_sibling`: asset staging and restores (`atomic_copy_capped`).
+    if let Some((token, unique)) = staged
+        .strip_prefix('.')
+        .and_then(|value| value.rsplit_once('.'))
+        .and_then(|(destination, unique)| Some((destination.strip_suffix(".object")?, unique)))
+    {
+        if !unique.is_empty()
+            && unique
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+            && validate_token(token).is_ok()
+        {
+            return Some(ObjectEntry::Staging(token));
+        }
+    }
+    // `<token>.<transfer id>.part` from a Hosted download
+    // (`download_staging_path`).
+    let (token, transfer_id) = staged.rsplit_once('.')?;
+    (is_transfer_id(transfer_id) && validate_token(token).is_ok())
+        .then_some(ObjectEntry::Staging(token))
 }
 
 fn sha256_id(bytes: &[u8]) -> String {
@@ -190,95 +310,117 @@ fn gc_orphan_objects_at(
         return Err("local sync object root is not a real directory".into());
     }
 
+    // Everything below the root is judged entry by entry: an entry the sweep
+    // does not manage is left in place and counted, and the sweep goes on.
+    let staging_older_than = older_than.max(MIN_STAGING_AGE);
     let mut counts = SyncObjectGcCounts::default();
     for bucket_entry in fs::read_dir(object_root)
         .map_err(|_| "local sync object root could not be enumerated".to_string())?
     {
-        let bucket_entry = bucket_entry
-            .map_err(|_| "local sync object bucket could not be inspected".to_string())?;
+        let Ok(bucket_entry) = bucket_entry else {
+            counts.skip(SkipReason::Uninspectable);
+            continue;
+        };
         let bucket_path = bucket_entry.path();
-        let bucket_metadata = fs::symlink_metadata(&bucket_path)
-            .map_err(|_| "local sync object bucket could not be inspected".to_string())?;
-        let bucket_name = bucket_entry
-            .file_name()
-            .into_string()
-            .map_err(|_| "local sync object bucket name is invalid".to_string())?;
+        let bucket_metadata = match fs::symlink_metadata(&bucket_path) {
+            Ok(metadata) => metadata,
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(_) => {
+                counts.skip(SkipReason::Uninspectable);
+                continue;
+            }
+        };
         // A bucket is the first two bytes of any valid token, so prefixed
         // tokens such as `agent-chat.…` live in `ag`, not only hex buckets.
-        if bucket_metadata.file_type().is_symlink()
-            || !bucket_metadata.is_dir()
-            || bucket_name.len() != 2
-            || validate_token(&bucket_name).is_err()
+        let bucket_name = bucket_entry.file_name();
+        let skip = if bucket_metadata.file_type().is_symlink() {
+            Some(SkipReason::Symlink)
+        } else if !bucket_name
+            .to_str()
+            .is_some_and(|name| name.len() == 2 && validate_token(name).is_ok())
         {
-            return Err("local sync object bucket is invalid".into());
+            Some(SkipReason::UnrecognizedName)
+        } else if !bucket_metadata.is_dir() {
+            Some(SkipReason::WrongType)
+        } else {
+            None
+        };
+        if let Some(reason) = skip {
+            counts.skip(reason);
+            continue;
         }
-
-        for object_entry in fs::read_dir(&bucket_path)
-            .map_err(|_| "local sync object bucket could not be enumerated".to_string())?
-        {
-            let object_entry = object_entry
-                .map_err(|_| "local sync object entry could not be inspected".to_string())?;
-            let object_path = object_entry.path();
-            let metadata = fs::symlink_metadata(&object_path)
-                .map_err(|_| "local sync object entry could not be inspected".to_string())?;
-            if metadata.file_type().is_symlink() || !metadata.is_file() {
-                return Err("local sync object entry is not a real file".into());
-            }
-            let file_name = object_entry
-                .file_name()
-                .into_string()
-                .map_err(|_| "local sync object entry name is invalid".to_string())?;
-            let (token, temporary) = if let Some(token) = file_name.strip_suffix(".object") {
-                (token, false)
-            } else {
-                let staged_name = file_name
-                    .strip_prefix('.')
-                    .and_then(|value| value.strip_suffix(".part"))
-                    .ok_or_else(|| "local sync object entry name is invalid".to_string())?;
-                let (destination_name, staging_token) = staged_name
-                    .rsplit_once('.')
-                    .ok_or_else(|| "local sync object entry name is invalid".to_string())?;
-                if staging_token.is_empty()
-                    || !staging_token
-                        .bytes()
-                        .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
-                {
-                    return Err("local sync object staging entry name is invalid".into());
-                }
-                let token = destination_name
-                    .strip_suffix(".object")
-                    .ok_or_else(|| "local sync object staging entry name is invalid".to_string())?;
-                (token, true)
+        let Ok(object_entries) = fs::read_dir(&bucket_path) else {
+            counts.skip(SkipReason::Uninspectable);
+            continue;
+        };
+        for object_entry in object_entries {
+            let Ok(object_entry) = object_entry else {
+                counts.skip(SkipReason::Uninspectable);
+                continue;
             };
-            validate_token(token)?;
-            let canonical_path = path_for_token(object_root, token)?;
+            let object_path = object_entry.path();
+            let metadata = match fs::symlink_metadata(&object_path) {
+                Ok(metadata) => metadata,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    counts.skip(SkipReason::Uninspectable);
+                    continue;
+                }
+            };
+            if metadata.file_type().is_symlink() {
+                counts.skip(SkipReason::Symlink);
+                continue;
+            }
+            if !metadata.is_file() {
+                counts.skip(SkipReason::WrongType);
+                continue;
+            }
+            let file_name = object_entry.file_name();
+            let Some(entry) = file_name.to_str().and_then(classify_object_entry) else {
+                counts.skip(SkipReason::UnrecognizedName);
+                continue;
+            };
+            let (token, temporary, min_age) = match entry {
+                ObjectEntry::Object(token) => (token, false, older_than),
+                ObjectEntry::Staging(token) => (token, true, staging_older_than),
+            };
+            let Ok(canonical_path) = path_for_token(object_root, token) else {
+                counts.skip(SkipReason::UnrecognizedName);
+                continue;
+            };
             if (!temporary && canonical_path != object_path)
                 || (temporary && canonical_path.parent() != object_path.parent())
             {
-                return Err("local sync object entry escaped its canonical bucket".into());
+                counts.skip(SkipReason::OutsideBucket);
+                continue;
             }
             if !temporary && retained.contains(token) {
                 continue;
             }
-            let modified = metadata
-                .modified()
-                .map_err(|_| "local sync object age could not be inspected".to_string())?;
+            let Ok(modified) = metadata.modified() else {
+                counts.skip(SkipReason::Uninspectable);
+                continue;
+            };
             let Ok(age) = now.duration_since(modified) else {
                 continue;
             };
-            if age < older_than {
+            if age < min_age {
                 continue;
             }
-            fs::remove_file(&object_path)
-                .map_err(|_| "orphan local sync object could not be removed".to_string())?;
+            match fs::remove_file(&object_path) {
+                Ok(()) => {}
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                Err(_) => {
+                    counts.skip(SkipReason::NotRemovable);
+                    continue;
+                }
+            }
             let count = if temporary {
                 &mut counts.removed_temporary_files
             } else {
                 &mut counts.removed_objects
             };
-            *count = count
-                .checked_add(1)
-                .ok_or_else(|| "local sync object cleanup count overflowed".to_string())?;
+            *count = count.saturating_add(1);
         }
     }
     Ok(counts)
@@ -524,16 +666,13 @@ pub(crate) async fn sync_object_gc_orphans(
 ) -> Result<SyncObjectGcResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let retained = retained_tokens(&retained_source_refs)?;
-        let counts = gc_orphan_objects_at(
+        gc_orphan_objects_at(
             &root(&app)?,
             &retained,
             Duration::from_millis(older_than_ms),
             SystemTime::now(),
-        )?;
-        Ok(SyncObjectGcResult {
-            removed_objects: counts.removed_objects,
-            removed_temporary_files: counts.removed_temporary_files,
-        })
+        )
+        .map(SyncObjectGcResult::from)
     })
     .await
     .map_err(|_| "local sync object cleanup worker failed".to_string())?
@@ -619,6 +758,38 @@ mod tests {
         assert!(validate_upload_file(&object, "sha512:invalid", 21).is_err());
     }
 
+    const DAY: Duration = Duration::from_secs(24 * 60 * 60);
+
+    /// Writes `path` with its modification time `age` in the past.
+    fn write_aged(path: &Path, age: Duration) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, b"bytes").unwrap();
+        File::options()
+            .write(true)
+            .open(path)
+            .unwrap()
+            .set_modified(SystemTime::now() - age)
+            .unwrap();
+    }
+
+    /// The staging file a Hosted download writes.
+    fn hosted_staging(root: &Path, token: &str, transfer_id: &str) -> PathBuf {
+        download_staging_path(&path_for_token(root, token).unwrap(), transfer_id)
+    }
+
+    /// The staging sibling `atomic_copy_capped` writes.
+    fn atomic_staging(root: &Path, token: &str) -> PathBuf {
+        drifting_core::file_io::temporary_sibling(&path_for_token(root, token).unwrap()).unwrap()
+    }
+
+    fn removed(objects: u64, temporary_files: u64) -> SyncObjectGcCounts {
+        SyncObjectGcCounts {
+            removed_objects: objects,
+            removed_temporary_files: temporary_files,
+            ..SyncObjectGcCounts::default()
+        }
+    }
+
     #[test]
     fn orphan_gc_preserves_sqlite_references_and_is_restart_idempotent() {
         let directory = tempfile::tempdir().unwrap();
@@ -644,10 +815,7 @@ mod tests {
         );
         assert_eq!(
             gc_orphan_objects_at(root, &retained, Duration::ZERO, SystemTime::now()).unwrap(),
-            SyncObjectGcCounts {
-                removed_objects: 2,
-                removed_temporary_files: 0,
-            }
+            removed(2, 0)
         );
         assert!(path_for_token(root, retained_token).unwrap().exists());
         assert!(!path_for_token(root, orphan_token).unwrap().exists());
@@ -672,79 +840,270 @@ mod tests {
 
         assert_eq!(
             gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now()).unwrap(),
-            SyncObjectGcCounts {
-                removed_objects: 1,
-                removed_temporary_files: 0,
-            }
+            removed(1, 0)
         );
         assert!(!path.exists());
         assert!(root.join("ag").is_dir());
     }
 
     #[test]
-    fn orphan_gc_removes_only_canonical_atomic_staging_siblings_after_the_ttl() {
-        let directory = tempfile::tempdir().unwrap();
-        let root = directory.path();
-        let token = "dd-interrupted-staging";
-        let canonical = path_for_token(root, token).unwrap();
-        fs::create_dir_all(canonical.parent().unwrap()).unwrap();
-        let temporary = canonical
-            .parent()
-            .unwrap()
-            .join(format!(".{token}.object.abc-123.part"));
-        fs::write(&temporary, b"partial object").unwrap();
-
+    fn entry_names_follow_the_layouts_both_staging_writers_use() {
+        let root = Path::new("/Users/example/sync-objects");
+        let name = |path: PathBuf| path.file_name().unwrap().to_str().unwrap().to_owned();
         assert_eq!(
-            gc_orphan_objects_at(
-                root,
-                &HashSet::new(),
-                Duration::from_secs(60 * 60),
-                SystemTime::now(),
-            )
-            .unwrap(),
-            SyncObjectGcCounts::default()
+            classify_object_entry("aa-token.object"),
+            Some(ObjectEntry::Object("aa-token"))
         );
-        assert!(temporary.exists());
-
+        let atomic = name(atomic_staging(root, "aa-token"));
         assert_eq!(
-            gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now()).unwrap(),
-            SyncObjectGcCounts {
-                removed_objects: 0,
-                removed_temporary_files: 1,
-            }
+            classify_object_entry(&atomic),
+            Some(ObjectEntry::Staging("aa-token"))
         );
-        assert!(!temporary.exists());
+        let hosted = name(hosted_staging(
+            root,
+            "aa-token",
+            "6c1f3b2e-0d4a-4c8e-9a51-2f7d8e9b0c13",
+        ));
+        assert_eq!(hosted, "aa-token.6c1f3b2e-0d4a-4c8e-9a51-2f7d8e9b0c13.part");
+        assert_eq!(
+            classify_object_entry(&hosted),
+            Some(ObjectEntry::Staging("aa-token"))
+        );
+        let chat = "agent-chat.01a19874-5469-746f-b0cf-f73cbf16e0a9";
+        let hosted_chat = name(hosted_staging(root, chat, "transfer-1"));
+        assert_eq!(
+            classify_object_entry(&hosted_chat),
+            Some(ObjectEntry::Staging(chat))
+        );
+        for unknown in [
+            "notes.txt",
+            "desktop.ini",
+            ".DS_Store",
+            "aa-token.object.bak",
+            "aa-token.part",
+            "x.object",
+            ".aa-token.object.zz~.part",
+            "aa-token.a b.part",
+            &format!("aa-token.{}.part", "a".repeat(101)),
+        ] {
+            assert_eq!(classify_object_entry(unknown), None, "{unknown}");
+        }
     }
 
     #[test]
-    fn orphan_gc_fails_closed_on_malformed_refs_and_unmanaged_entries() {
+    fn orphan_gc_sweeps_past_unknown_entries_and_removes_only_stale_staging() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let retained_object = path_for_token(root, "aa-retained-object").unwrap();
+        let orphan_object = path_for_token(root, "bb-orphan-object").unwrap();
+        // An interrupted download of an Agent chat object; dotted tokens
+        // keep their dots in the staging name.
+        let old_hosted = hosted_staging(
+            root,
+            "agent-chat.01a19874-5469-746f-b0cf-f73cbf16e0a9",
+            "6c1f3b2e-0d4a-4c8e-9a51-2f7d8e9b0c13",
+        );
+        let fresh_hosted = hosted_staging(
+            root,
+            "cc-downloading",
+            "0e8d4c2a-7b1f-4e3d-9c6a-5f2b8a1d3e70",
+        );
+        let old_atomic = atomic_staging(root, "dd-interrupted-staging");
+        let fresh_atomic = atomic_staging(root, "ee-staging-in-flight");
+        let unknown = root.join("ff").join("notes.txt");
+        for path in [
+            &retained_object,
+            &orphan_object,
+            &old_hosted,
+            &old_atomic,
+            &unknown,
+        ] {
+            write_aged(path, 2 * DAY);
+        }
+        for path in [&fresh_hosted, &fresh_atomic] {
+            write_aged(path, Duration::ZERO);
+        }
+        let retained = HashSet::from(["aa-retained-object".to_string()]);
+        let unknown_left = |removed_objects, removed_temporary_files| SyncObjectGcCounts {
+            removed_objects,
+            removed_temporary_files,
+            skipped_entries: 1,
+            first_skip: Some(SkipReason::UnrecognizedName),
+        };
+
+        assert_eq!(
+            gc_orphan_objects_at(root, &retained, DAY, SystemTime::now()).unwrap(),
+            unknown_left(1, 2)
+        );
+        assert!(retained_object.exists());
+        assert!(!orphan_object.exists());
+        assert!(!old_hosted.exists());
+        assert!(fresh_hosted.exists());
+        assert!(!old_atomic.exists());
+        assert!(fresh_atomic.exists());
+        assert!(unknown.exists());
+
+        // Every later sweep completes too, and reports the entry again.
+        assert_eq!(
+            gc_orphan_objects_at(root, &retained, DAY, SystemTime::now()).unwrap(),
+            unknown_left(0, 0)
+        );
+        assert!(unknown.exists());
+    }
+
+    #[test]
+    fn orphan_gc_never_removes_staging_younger_than_the_staging_floor() {
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let downloading = hosted_staging(
+            root,
+            "aa-downloading",
+            "6c1f3b2e-0d4a-4c8e-9a51-2f7d8e9b0c13",
+        );
+        let copying = atomic_staging(root, "bb-copying");
+        for path in [&downloading, &copying] {
+            write_aged(path, Duration::ZERO);
+        }
+
+        // A caller asking for no minimum age still leaves live writers alone.
+        assert_eq!(
+            gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now()).unwrap(),
+            SyncObjectGcCounts::default()
+        );
+        assert!(downloading.exists());
+        assert!(copying.exists());
+
+        // Past the floor, they are leftovers of a process that died mid-write.
+        let later = SystemTime::now() + MIN_STAGING_AGE + Duration::from_secs(1);
+        assert_eq!(
+            gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, later).unwrap(),
+            removed(0, 2)
+        );
+        assert!(!downloading.exists());
+        assert!(!copying.exists());
+    }
+
+    #[test]
+    fn orphan_gc_leaves_unmanaged_entries_in_place_and_rejects_malformed_refs() {
         assert!(retained_tokens(&["file:///tmp/not-opaque".into()]).is_err());
 
         let directory = tempfile::tempdir().unwrap();
         let root = directory.path();
-        fs::write(root.join("unexpected-file"), b"do not delete").unwrap();
-        assert!(
-            gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now()).is_err()
+        let unmanaged = [
+            root.join("unexpected-file"),
+            root.join("not-a-bucket").join("aa-token.object"),
+            // A file where a bucket belongs.
+            root.join("ab"),
+            // A valid object name in another token's bucket.
+            root.join("cc").join("dd-misplaced.object"),
+        ];
+        for path in &unmanaged {
+            write_aged(path, 2 * DAY);
+        }
+        fs::create_dir_all(root.join("cc").join("ee-directory.object")).unwrap();
+        let orphan = path_for_token(root, "ff-orphan").unwrap();
+        write_aged(&orphan, 2 * DAY);
+
+        let counts =
+            gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now()).unwrap();
+        assert_eq!(counts.removed_objects, 1);
+        assert_eq!(counts.removed_temporary_files, 0);
+        assert_eq!(counts.skipped_entries, 5);
+        assert!(counts.first_skip.is_some());
+        assert!(!orphan.exists());
+        for path in &unmanaged {
+            assert!(path.exists(), "{}", path.display());
+        }
+        assert!(root.join("cc").join("ee-directory.object").is_dir());
+    }
+
+    #[test]
+    fn gc_result_reports_the_skipped_entries_with_a_stable_code() {
+        let result = SyncObjectGcResult::from(SyncObjectGcCounts {
+            removed_objects: 1,
+            removed_temporary_files: 2,
+            skipped_entries: 3,
+            first_skip: Some(SkipReason::UnrecognizedName),
+        });
+        assert_eq!(
+            serde_json::to_value(result).unwrap(),
+            serde_json::json!({
+                "removedObjects": 1,
+                "removedTemporaryFiles": 2,
+                "skippedEntries": 3,
+                "skippedReason": "unrecognized-name",
+            })
         );
-        assert!(root.join("unexpected-file").exists());
+        assert_eq!(
+            serde_json::to_value(SyncObjectGcResult::from(SyncObjectGcCounts::default())).unwrap()
+                ["skippedReason"],
+            serde_json::Value::Null
+        );
     }
 
     #[cfg(unix)]
     #[test]
-    fn orphan_gc_rejects_symlinked_buckets_without_following_them() {
+    fn orphan_gc_skips_symlinks_without_following_them() {
         use std::os::unix::fs::symlink;
 
         let directory = tempfile::tempdir().unwrap();
         let outside = tempfile::tempdir().unwrap();
-        fs::write(outside.path().join("outside.object"), b"keep").unwrap();
+        let outside_object = outside.path().join("outside.object");
+        write_aged(&outside_object, 2 * DAY);
         symlink(outside.path(), directory.path().join("aa")).unwrap();
-        assert!(gc_orphan_objects_at(
-            directory.path(),
-            &HashSet::new(),
-            Duration::ZERO,
-            SystemTime::now(),
-        )
-        .is_err());
-        assert!(outside.path().join("outside.object").exists());
+        let linked_object = path_for_token(directory.path(), "bb-linked").unwrap();
+        fs::create_dir_all(linked_object.parent().unwrap()).unwrap();
+        symlink(&outside_object, &linked_object).unwrap();
+
+        assert_eq!(
+            gc_orphan_objects_at(
+                directory.path(),
+                &HashSet::new(),
+                Duration::ZERO,
+                SystemTime::now(),
+            )
+            .unwrap(),
+            SyncObjectGcCounts {
+                skipped_entries: 2,
+                first_skip: Some(SkipReason::Symlink),
+                ..SyncObjectGcCounts::default()
+            }
+        );
+        assert!(outside_object.exists());
+        assert!(fs::symlink_metadata(&linked_object).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn orphan_gc_keeps_going_past_an_orphan_it_cannot_remove() {
+        use std::os::unix::fs::PermissionsExt;
+
+        let directory = tempfile::tempdir().unwrap();
+        let root = directory.path();
+        let stuck = path_for_token(root, "aa-held-open").unwrap();
+        let orphan = path_for_token(root, "bb-orphan").unwrap();
+        write_aged(&stuck, 2 * DAY);
+        write_aged(&orphan, 2 * DAY);
+        let bucket = stuck.parent().unwrap();
+        fs::set_permissions(bucket, fs::Permissions::from_mode(0o555)).unwrap();
+        // A superuser removes files from a read-only directory anyway.
+        let enforced = fs::write(bucket.join("probe"), b"").is_err();
+
+        let counts = gc_orphan_objects_at(root, &HashSet::new(), Duration::ZERO, SystemTime::now());
+        fs::set_permissions(bucket, fs::Permissions::from_mode(0o755)).unwrap();
+        if !enforced {
+            return;
+        }
+        assert_eq!(
+            counts.unwrap(),
+            SyncObjectGcCounts {
+                removed_objects: 1,
+                skipped_entries: 1,
+                first_skip: Some(SkipReason::NotRemovable),
+                ..SyncObjectGcCounts::default()
+            }
+        );
+        assert!(stuck.exists());
+        assert!(!orphan.exists());
     }
 }

@@ -159,7 +159,12 @@ describe('tauri native OpenAI and Keychain status transport', () => {
         return { offset: 0, totalSizeBytes: 3, bytes: [1, 2, 3] };
       }
       if (command === 'sync_object_gc_orphans') {
-        return { removedObjects: 2, removedTemporaryFiles: 1 };
+        return {
+          removedObjects: 2,
+          removedTemporaryFiles: 1,
+          skippedEntries: 1,
+          skippedReason: 'unrecognized-name',
+        };
       }
       throw new Error(`unexpected command: ${command}`);
     });
@@ -178,7 +183,12 @@ describe('tauri native OpenAI and Keychain status transport', () => {
         retainedSourceRefs: ['syncobj:plaintext-object'],
         olderThanMs: 86_400_000,
       }),
-    ).resolves.toEqual({ removedObjects: 2, removedTemporaryFiles: 1 });
+    ).resolves.toEqual({
+      removedObjects: 2,
+      removedTemporaryFiles: 1,
+      skippedEntries: 1,
+      skippedReason: 'unrecognized-name',
+    });
 
     expect(tauriMocks.invoke).toHaveBeenCalledWith('sync_object_append_protocol_chunk', {
       sourceRef: 'syncobj:plaintext-object',

@@ -8,7 +8,7 @@ import { AgentChatSyncRuntime } from './agent-chat/runtime';
 import { getDb, type DbClient } from '../lib/db';
 import { flushLocalSyncDurability } from '../lib/persistence-lifecycle';
 import { reconcileOpenYjsDocumentSessions } from '../services/yjs-document-session';
-import { platform } from '../platform';
+import { platform, type SyncObjectGcResult } from '../platform';
 import {
   nativeSnapshotAssetCapturePort,
   nativeSyncAssetBlobPort,
@@ -121,6 +121,16 @@ function reportStorageReconcileError(error: unknown): void {
   reportIntegrityEvent('sync-storage-cleanup-failed', error);
 }
 
+/** Entries the native sweep left in place, reported once per sweep. */
+function reportStorageCleanupSkipped(result: SyncObjectGcResult): void {
+  const reason = result.skippedReason ?? 'unknown';
+  log.warn(`Local sync storage cleanup left ${result.skippedEntries} entries in place (${reason})`);
+  reportIntegrityEvent('sync-storage-cleanup-skipped', undefined, {
+    skippedEntries: result.skippedEntries,
+    reason,
+  });
+}
+
 /**
  * Hosted log truncation. Off until lagging-device catch-up from a snapshot
  * ships; until then a device offline past the grace window would wait on
@@ -150,6 +160,7 @@ const defaultDependencies: ProductionSyncRuntimeDependencies = {
     await reconcileNativeSyncObjects({
       db: database,
       native: platform.syncObjectStore,
+      onSkipped: reportStorageCleanupSkipped,
     });
   },
   writerIdentity: getSyncInstallationIdentity,

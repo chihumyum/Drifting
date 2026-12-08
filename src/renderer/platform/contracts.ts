@@ -172,6 +172,10 @@ export interface SyncLocalObjectResult {
 export interface SyncObjectGcResult {
   removedObjects: number;
   removedTemporaryFiles: number;
+  /** Entries left in place without stopping the sweep: ones it does not manage, or could not inspect or remove. */
+  skippedEntries: number;
+  /** Stable code for why the first of them was left; `null` when none was. */
+  skippedReason: string | null;
 }
 
 export interface SyncProtocolChunkResult {
