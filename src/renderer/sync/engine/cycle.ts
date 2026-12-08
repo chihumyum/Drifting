@@ -15,6 +15,26 @@ export interface CycleClock {
   nowMs(): number;
 }
 
+/**
+ * A snapshot could not be captured from local state: the package would not
+ * prove an authored invariant (a missing order register, an unreadable asset
+ * source). By the checkpoint step, pull, apply and publish have committed, so
+ * a cycle that meets one still succeeds and keeps it in its status instead
+ * (`lastCheckpointError`). Anywhere else, such as genesis, it fails as before.
+ * The message is the cause's, so callers that show it read what they did.
+ */
+export class SyncSnapshotCaptureError extends Error {
+  readonly code = 'SNAPSHOT_CAPTURE_FAILED';
+  readonly retryable = false;
+  readonly cause: unknown;
+
+  constructor(cause: unknown) {
+    super(cause instanceof Error ? cause.message : String(cause));
+    this.name = 'SyncSnapshotCaptureError';
+    this.cause = cause;
+  }
+}
+
 export interface DurableCycleOperations {
   /** Local durability barrier and bounded segment sealing. */
   prepare(signal: AbortSignal): Promise<void>;
@@ -22,7 +42,10 @@ export interface DurableCycleOperations {
   ingest(signal: AbortSignal): Promise<void>;
   /** Applies decoded change sets and receipts atomically in the durable adapter. */
   apply(signal: AbortSignal): Promise<void>;
-  /** Captures a checkpoint only when durable frontier policy permits it. */
+  /**
+   * Captures a checkpoint only when durable frontier policy permits it. A
+   * SyncSnapshotCaptureError leaves the cycle's result standing.
+   */
   checkpoint(signal: AbortSignal): Promise<boolean>;
   /** Reads durable pending/gap/conflict/quarantine state after all writes commit. */
   inspectPending(signal: AbortSignal): Promise<{
@@ -49,6 +72,14 @@ export interface SyncGenerationCycleStatus {
   readonly lastOutcome: 'success' | 'cancelled' | 'failed' | null;
   readonly lastFailedPhase: Exclude<SyncGenerationCyclePhase, 'idle'> | null;
   readonly lastError: unknown | null;
+  /**
+   * The capture failure of the latest checkpoint attempt in an otherwise
+   * successful cycle. It stays until a checkpoint is created, so a checkpoint
+   * that keeps failing stays visible while every cycle succeeds.
+   */
+  readonly lastCheckpointError?: SyncSnapshotCaptureError | null;
+  /** Checkpoint attempts in a row that met a capture failure. */
+  readonly checkpointFailures?: number;
 }
 
 export interface SyncGenerationCycleResult {
@@ -92,6 +123,8 @@ export class SyncGenerationCycleLane {
     lastOutcome: null,
     lastFailedPhase: null,
     lastError: null,
+    lastCheckpointError: null,
+    checkpointFailures: 0,
   });
 
   constructor(options: SyncGenerationCycleLaneOptions) {
@@ -149,7 +182,16 @@ export class SyncGenerationCycleLane {
 
       this.transition('checkpointing');
       this.throwIfAborted(signal);
-      const checkpointCreated = await this.durable.checkpoint(signal);
+      let checkpointCreated = false;
+      let checkpointError: SyncSnapshotCaptureError | null = null;
+      try {
+        checkpointCreated = await this.durable.checkpoint(signal);
+      } catch (error) {
+        // Only a capture failure is the checkpoint's own: a provider, flush
+        // or cancellation failure still fails the cycle and is retried.
+        if (!(error instanceof SyncSnapshotCaptureError) || signal.aborted) throw error;
+        checkpointError = error;
+      }
       const pending = await this.durable.inspectPending(signal);
       const converged =
         !pending.hasPending &&
@@ -160,6 +202,14 @@ export class SyncGenerationCycleLane {
         ...this.current,
         ...(converged ? { lastConvergedAtMs: this.clock.nowMs() } : {}),
         lastOutcome: 'success',
+        ...(checkpointError
+          ? {
+              lastCheckpointError: checkpointError,
+              checkpointFailures: (this.current.checkpointFailures ?? 0) + 1,
+            }
+          : checkpointCreated
+            ? { lastCheckpointError: null, checkpointFailures: 0 }
+            : {}),
       });
       return Object.freeze({
         pulledObjects: pulled.objectCount,

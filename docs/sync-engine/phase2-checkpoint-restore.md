@@ -76,7 +76,10 @@ back to a JSON or numeric projection.
   upconverts one version into the other.
 - Capture detects any missing KV/alias/Plot Grid/order authority and rejects
   the package. This is a corruption/data-loss guard, not a legacy
-  compatibility path.
+  compatibility path. In a sync cycle the rejection fails only the checkpoint,
+  and a library item without an order register is given one through the
+  authored write path (see
+  [phase 3 production runtime](phase3-production-runtime.md#checkpoint-capture-failures)).
 
 ## Payload versions
 

@@ -1,4 +1,5 @@
 export * from './capture';
+export * from './capture-recovery';
 export * from './domain-catalog';
 export * from './publish';
 export * from './provider-publisher';

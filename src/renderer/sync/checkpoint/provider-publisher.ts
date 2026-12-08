@@ -19,6 +19,7 @@ import {
   SyncGenerationTable,
 } from '../../schema/drizzle';
 import type { SyncEngineBlobPort } from '../engine';
+import { SyncSnapshotCaptureError } from '../engine/cycle';
 import type { SyncEngineObjectCodec } from '../engine/object-codec';
 import {
   createLocalObjectRef,
@@ -462,17 +463,24 @@ export class ProviderSnapshotPublisher {
 
     await this.options.flushLocalDurability?.();
     const capturedMs = this.nowMs();
-    const captured = await captureSnapshot({
-      db: this.options.db,
-      projectId: this.options.projectId,
-      syncGenerationId: this.options.syncGenerationId,
-      snapshotId,
-      snapshotKind,
-      packageLogicalKeyId: 'pending-package-logical-key',
-      capturedAt: { wallMs: capturedMs, counter: 0 },
-      committedAt: { wallMs: capturedMs, counter: 1 },
-      assetPort: this.options.assetCapturePort,
-    });
+    let captured: Awaited<ReturnType<typeof captureSnapshot>>;
+    try {
+      captured = await captureSnapshot({
+        db: this.options.db,
+        projectId: this.options.projectId,
+        syncGenerationId: this.options.syncGenerationId,
+        snapshotId,
+        snapshotKind,
+        packageLogicalKeyId: 'pending-package-logical-key',
+        capturedAt: { wallMs: capturedMs, counter: 0 },
+        committedAt: { wallMs: capturedMs, counter: 1 },
+        assetPort: this.options.assetCapturePort,
+      });
+    } catch (error) {
+      // Only the read-and-build step: a failed flush, staging write or upload
+      // keeps its own error and stays a cycle failure.
+      throw new SyncSnapshotCaptureError(error);
+    }
     const packagePrepared = await this.options.objectCodec.prepareOutbound({
       syncGenerationId: this.options.syncGenerationId,
       objectKind: snapshotKind,

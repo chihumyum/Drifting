@@ -145,7 +145,9 @@ identity and merge behavior.
 
 Capture first checks that every normalized KV, authored discrete list, and Plot
 Grid axis has its required order authority, so an incomplete checkpoint cannot
-be published. Restore validation checks normalized KV ownership and Plot Grid
+be published. A material whose writer journaled no order (`drifting-core`'s
+library writer journals none) is placed at the end of the library, in id
+order, by the periodic checkpoint's repair (`library.order-repair`). Restore validation checks normalized KV ownership and Plot Grid
 document/axis/cell reachability. Restore loads authored tables and reducer
 metadata, rebuilds excluded projections using the staged `syncGenerationId`,
 and sets the SyncGeneration to `active` only at the end of the same activation

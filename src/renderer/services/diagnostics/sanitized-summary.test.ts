@@ -54,6 +54,8 @@ describe('sanitized diagnostic summary', () => {
             lastOutcome: 'failed',
             lastFailedPhase: 'pulling',
             lastErrorCode: 'rate-limited',
+            checkpointErrorCode: 'ORDER_AUTHORITY_MISSING',
+            checkpointFailures: 2,
             transferProgress: null,
             pending: {
               pendingChangeSets: 1,
@@ -77,6 +79,8 @@ describe('sanitized diagnostic summary', () => {
 
     expect(summary).toContain('"formatVersion": 2');
     expect(summary).toContain('"rate-limited"');
+    // A checkpoint that keeps failing while every cycle succeeds.
+    expect(summary).toContain('"ORDER_AUTHORITY_MISSING"');
     expect(summary).toContain('"redacted-error"');
     expect(summary).toContain('"transfers": 3');
     expect(summary).not.toContain('private-generation-id');

@@ -79,6 +79,48 @@ retries the cycle with backoff and it is reported as `local-flush-failed` with
 `reason: sync-cycle` rather than as `sync-blocked`. Only non-retryable stops
 other than sign-out, cancellation and project deletion are `sync-blocked:<code>`.
 
+## Checkpoint capture failures
+
+By the checkpoint step a cycle has pulled, applied and published, so a
+checkpoint that cannot be captured does not undo that. The publisher wraps a
+failure of the capture step alone (reading and building the package, not the
+flush before it, staging or upload) as `SyncSnapshotCaptureError`
+(`SNAPSHOT_CAPTURE_FAILED`, not retryable, message of its cause). The cycle
+lane keeps such a failure as `lastCheckpointError` with a count of
+`checkpointFailures` and finishes the cycle as a success; any other error at
+checkpointing, or one met while cancelling, still fails the cycle. Genesis
+provisioning, which captures through the same publisher, and book export,
+which captures directly, still fail on it.
+
+The failure stays visible while it lasts. The runtime diagnostics carry
+`checkpointErrorCode` (the cause's code, such as `ORDER_AUTHORITY_MISSING`)
+and `checkpointFailures` until a checkpoint is created; the sanitized
+diagnostic summary lists that code beside the cycles' own. Each failed capture
+is reported as `sync-checkpoint-failed:<code>`, at most once an hour per code
+by the crash reporter's own throttle.
+
+When the cause is a missing order register (`NormalizedOrderAuthorityMissingError`),
+the production checkpoint hook (`withCheckpointCaptureRecovery`) first repairs
+it: `repairLibraryItemOrderAuthority` gives every live
+library item without a current-incarnation register one, after the last placed
+item and in UTF-8 id order, as one ordinary `library.order-repair` change set
+through the authored runner, and ranks the local `orderKey` projection the way a
+remote apply of it would. The next cycle seals and publishes the repair, and
+that cycle's checkpoint is captured. A repair that cannot commit is reported as
+`sync-order-repair-failed`.
+
+Several devices may repair at once and still converge. Each order register is
+a last-writer-wins register per item under the total sync order, so every
+replica keeps the same winner whatever the arrival order. Which items are
+missing, and the keys they get, depend only on replicated state (rows,
+lifecycles, registers), so devices that have seen the same history write the
+same keys; devices that have not still agree on the winner, and equal keys are
+ordered by id as any tie is. A placed item is never written again, so once a
+repair has arrived no device repairs that item a second time. Only library
+items are repaired; a missing register in another list is reported and left as
+it is. The sync-health model, which only shows problems the author can act on,
+does not show it.
+
 ## Machine acceptance
 
 ```bash
@@ -87,7 +129,11 @@ pnpm exec vitest run \
   src/renderer/sync/production-runtime-failures.test.ts \
   src/renderer/sync/product-runtime-control.test.ts \
   src/renderer/sync/app-authority-repository.integration.test.ts \
-  src/renderer/sync/checkpoint/provider-publisher.integration.test.ts
+  src/renderer/sync/checkpoint/provider-publisher.integration.test.ts \
+  src/renderer/sync/checkpoint/capture-recovery.test.ts \
+  src/renderer/sync/checkpoint/order-authority-repair.integration.test.ts \
+  src/renderer/sync/engine/cycle.test.ts \
+  src/renderer/sync/engine/status-store.test.ts
 pnpm exec eslint \
   src/renderer/sync/production-runtime.ts \
   src/renderer/sync/production-runtime.test.ts \

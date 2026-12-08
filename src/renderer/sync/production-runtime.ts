@@ -17,6 +17,8 @@ import {
 import {
   createProviderCheckpointHook,
   ProviderSnapshotPublisher,
+  withCheckpointCaptureRecovery,
+  type CheckpointCaptureFailure,
 } from './checkpoint';
 import {
   createSyncAppAuthorityRepository,
@@ -39,6 +41,7 @@ import { productionSyncDomainMaterializationKernel } from './reducer';
 import { SyncGenerationTable } from '../schema/drizzle';
 import { productSyncRuntimeControl } from './product-runtime-control';
 import { reportDiagnosticLog, reportIntegrityEvent } from '../services/diagnostics/crash-reporter';
+import { repairLibraryItemOrderAuthority } from '../usecase/library-item-order-repair';
 
 const log = loglevel.getLogger('SyncEngineProductionRuntime');
 log.setLevel(import.meta.env.DEV ? loglevel.levels.TRACE : loglevel.levels.WARN);
@@ -84,6 +87,26 @@ export function reportSyncCycleFailure(error: unknown) {
   const code = typeof failure.code === 'string' ? failure.code : 'unknown';
   if (EXPECTED_SYNC_STOPS.has(code)) return;
   reportIntegrityEvent(`sync-blocked:${code}`, error);
+}
+
+/**
+ * A checkpoint that cannot be captured does not fail its cycle: pull, apply
+ * and upload already committed, and the lane keeps the failure in its status.
+ * It is reported under its own code, built like `sync-blocked:<code>` from
+ * the cause's code, with the cause itself so the report names what was
+ * missing. The reporter's repeat window keeps a failure that persists from
+ * flooding, while it still comes back once that window has passed.
+ */
+export function reportCheckpointCaptureFailure(failure: CheckpointCaptureFailure): void {
+  const cause = failure.error.cause as { code?: unknown; listKind?: unknown } | null;
+  const code = typeof cause?.code === 'string' ? cause.code : 'unknown';
+  const context: Record<string, string | number> = {};
+  if (typeof cause?.listKind === 'string') context.listKind = cause.listKind;
+  if (failure.repair && 'placed' in failure.repair) context.repaired = failure.repair.placed;
+  reportIntegrityEvent(`sync-checkpoint-failed:${code}`, failure.error.cause, context);
+  if (failure.repair && 'failed' in failure.repair) {
+    reportIntegrityEvent('sync-order-repair-failed', failure.repair.failed);
+  }
 }
 
 export interface ProductionSyncRuntimeDependencies {
@@ -195,7 +218,8 @@ const defaultDependencies: ProductionSyncRuntimeDependencies = {
             flushLocalDurability: flushLocalDurabilityForSync,
           });
           const prunesHistory = typeof provider.pruneObjects === 'function';
-          return createProviderCheckpointHook({
+          const projectId = generation.projectId;
+          return withCheckpointCaptureRecovery(createProviderCheckpointHook({
             db: database,
             syncGenerationId: binding.binding.syncGenerationId,
             publisher,
@@ -212,6 +236,14 @@ const defaultDependencies: ProductionSyncRuntimeDependencies = {
                   }),
                 }
               : {}),
+          }), {
+            async repairOrderAuthority() {
+              const placed = await repairLibraryItemOrderAuthority({ db: database, projectId });
+              // The library list reads order from its projection.
+              if (placed > 0) events.emit('sync:project-changed', { projectId, projectionImpact: 'workspace' });
+              return placed;
+            },
+            report: reportCheckpointCaptureFailure,
           });
         })();
         return (await delegate).captureIfDue(input);

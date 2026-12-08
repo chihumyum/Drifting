@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { SyncGenerationCycleLane, type DurableCycleOperations } from './cycle';
+import {
+  SyncGenerationCycleLane,
+  SyncSnapshotCaptureError,
+  type DurableCycleOperations,
+  type ProviderCycleOperations,
+} from './cycle';
 
 function deferred<T>() {
   let resolve!: (value: T) => void;
@@ -8,6 +13,14 @@ function deferred<T>() {
     resolve = next;
   });
   return { promise, resolve };
+}
+
+function provider(): ProviderCycleOperations {
+  return {
+    pull: async () => ({ objectCount: 1 }),
+    publishBlobs: async () => ({ objectCount: 0 }),
+    publishSegments: async () => ({ objectCount: 1 }),
+  };
 }
 
 function durable(overrides: Partial<DurableCycleOperations> = {}): DurableCycleOperations {
@@ -104,5 +117,90 @@ describe('SyncGenerationCycleLane', () => {
       lastFailedPhase: 'pulling',
       lastError: failure,
     });
+  });
+
+  it('keeps a successful cycle when only the checkpoint capture fails, until a checkpoint is created', async () => {
+    const capture = new SyncSnapshotCaptureError(new Error('order authority is missing'));
+    const checkpoint = vi
+      .fn<DurableCycleOperations['checkpoint']>()
+      .mockRejectedValueOnce(capture)
+      .mockRejectedValueOnce(capture)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(true);
+    const lane = new SyncGenerationCycleLane({
+      syncGenerationId: 'sync-generation-a',
+      durable: durable({ checkpoint }),
+      provider: provider(),
+      clock: { nowMs: () => 5 },
+    });
+
+    const first = await lane.run(new AbortController().signal);
+    expect(first).toEqual({
+      pulledObjects: 1,
+      publishedBlobs: 0,
+      publishedSegments: 1,
+      checkpointCreated: false,
+      converged: true,
+      requiresRepull: true,
+    });
+    expect(lane.status).toMatchObject({
+      lastOutcome: 'success',
+      lastError: null,
+      lastFailedPhase: null,
+      lastPullSuccessAtMs: 5,
+      lastPublishSuccessAtMs: 5,
+      lastConvergedAtMs: 5,
+      lastCheckpointError: capture,
+      checkpointFailures: 1,
+    });
+
+    await lane.run(new AbortController().signal);
+    expect(lane.status).toMatchObject({ lastOutcome: 'success', checkpointFailures: 2 });
+    // A checkpoint that is not due proves nothing either way.
+    await lane.run(new AbortController().signal);
+    expect(lane.status).toMatchObject({ lastCheckpointError: capture, checkpointFailures: 2 });
+    const created = await lane.run(new AbortController().signal);
+    expect(created.checkpointCreated).toBe(true);
+    expect(lane.status).toMatchObject({ lastOutcome: 'success', lastCheckpointError: null, checkpointFailures: 0 });
+  });
+
+  it('still fails the cycle at checkpointing for anything but a capture failure', async () => {
+    const failure = new Error('checkpoint upload unavailable');
+    const lane = new SyncGenerationCycleLane({
+      syncGenerationId: 'sync-generation-a',
+      durable: durable({
+        checkpoint: async () => {
+          throw failure;
+        },
+      }),
+      provider: provider(),
+      clock: { nowMs: () => 0 },
+    });
+    await expect(lane.run(new AbortController().signal)).rejects.toBe(failure);
+    expect(lane.status).toMatchObject({
+      lastOutcome: 'failed',
+      lastFailedPhase: 'checkpointing',
+      lastError: failure,
+      lastCheckpointError: null,
+      checkpointFailures: 0,
+    });
+  });
+
+  it('reports a capture failure met while cancelling as a cancelled cycle', async () => {
+    const controller = new AbortController();
+    const capture = new SyncSnapshotCaptureError(new Error('order authority is missing'));
+    const lane = new SyncGenerationCycleLane({
+      syncGenerationId: 'sync-generation-a',
+      durable: durable({
+        checkpoint: async () => {
+          controller.abort();
+          throw capture;
+        },
+      }),
+      provider: provider(),
+      clock: { nowMs: () => 0 },
+    });
+    await expect(lane.run(controller.signal)).rejects.toBe(capture);
+    expect(lane.status).toMatchObject({ lastOutcome: 'cancelled', lastFailedPhase: 'checkpointing' });
   });
 });

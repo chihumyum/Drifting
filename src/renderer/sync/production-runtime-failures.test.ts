@@ -13,9 +13,12 @@ vi.mock('../services/diagnostics/crash-reporter', () => ({
   reportIntegrityEvent: mocks.reportIntegrityEvent,
 }));
 
+import { NormalizedOrderAuthorityMissingError } from './checkpoint';
 import { SyncEngineCoordinator } from './engine';
+import { SyncSnapshotCaptureError } from './engine/cycle';
 import {
   flushLocalDurabilityForSync,
+  reportCheckpointCaptureFailure,
   reportSyncCycleFailure,
   SyncLocalFlushError,
 } from './production-runtime';
@@ -95,4 +98,31 @@ it('lets the coordinator retry a cycle whose local writes were not durable', asy
   } finally {
     vi.useRealTimers();
   }
+});
+
+it('reports a checkpoint capture failure under its own code, with what the repair placed', () => {
+  const missing = new NormalizedOrderAuthorityMissingError(
+    'library-item',
+    '00000000-0000-4000-8000-00000000000a',
+    'project-synthetic',
+  );
+  reportCheckpointCaptureFailure({ error: new SyncSnapshotCaptureError(missing), repair: { placed: 2 } });
+  const unreadable = new Error('synthetic asset source is unreadable');
+  reportCheckpointCaptureFailure({ error: new SyncSnapshotCaptureError(unreadable), repair: null });
+
+  expect(mocks.reportIntegrityEvent.mock.calls).toEqual([
+    ['sync-checkpoint-failed:ORDER_AUTHORITY_MISSING', missing, { listKind: 'library-item', repaired: 2 }],
+    ['sync-checkpoint-failed:unknown', unreadable, {}],
+  ]);
+});
+
+it('reports a repair that failed on its own as well', () => {
+  const missing = new NormalizedOrderAuthorityMissingError('library-item', 'item-synthetic', 'project-synthetic');
+  const failed = new Error('synthetic write failure');
+  reportCheckpointCaptureFailure({ error: new SyncSnapshotCaptureError(missing), repair: { failed } });
+
+  expect(mocks.reportIntegrityEvent.mock.calls).toEqual([
+    ['sync-checkpoint-failed:ORDER_AUTHORITY_MISSING', missing, { listKind: 'library-item' }],
+    ['sync-order-repair-failed', failed],
+  ]);
 });
