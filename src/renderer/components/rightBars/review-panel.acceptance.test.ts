@@ -115,20 +115,23 @@ describe('unified Review surface acceptance', () => {
     expect(unifiedSurface).not.toContain('box-shadow: 0 12px');
   });
 
-  it('deletes a review item and its generic relations in one optimistic transaction', () => {
+  it('deletes a review item, its generic relations and its actions in one optimistic transaction', () => {
     const useComment = source('src/renderer/usecase/useComment.ts');
     const deleteStart = useComment.indexOf('const deleteComment = useCallback');
     const deleteEnd = useComment.indexOf('const convertToTodo = useCallback', deleteStart);
     const deletion = useComment.slice(deleteStart, deleteEnd);
+    const forGood = source('src/renderer/usecase/comment-deletion.ts');
 
     expect(deletion).toContain("withoutRelationsForEntity(");
     expect(deletion).toContain("'comment',");
     expect(deletion).toContain('state.setEntityRelations(remainingRelations)');
     expect(deletion).toContain('setEntityRelations(relations)');
-    expect(deletion).toContain('deleteEntityRelationsInTransaction');
-    expect(deletion.indexOf('deleteEntityRelationsInTransaction')).toBeLessThan(
-      deletion.indexOf('createCommentRepository(projectId, tx).delete(id)'),
+    expect(deletion).toContain('deleteCommentForGoodInTransaction(tx, sync, projectId, id)');
+    expect(forGood.indexOf('deleteEntityRelationsInTransaction(tx')).toBeGreaterThan(-1);
+    expect(forGood.indexOf('deleteEntityRelationsInTransaction(tx')).toBeLessThan(
+      forGood.indexOf('createCommentRepository(projectId, tx).delete(commentId)'),
     );
+    expect(forGood).toContain("sync('commentAction', 'delete', action.id, projectId)");
     expect(deletion).toContain("events.emit('comment:deleted', { commentId: id })");
   });
 

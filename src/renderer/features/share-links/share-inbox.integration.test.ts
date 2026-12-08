@@ -2,7 +2,7 @@ import { eq } from 'drizzle-orm';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { getDb } from '../../lib/db';
 import { events } from '../../lib/events';
-import { CommentTable } from '../../schema/drizzle';
+import { CommentActionTable, CommentTable } from '../../schema/drizzle';
 import {
   createWorkspaceProjectionFixture,
   WORKSPACE_TEST_INPUT as INPUT,
@@ -118,5 +118,25 @@ describe('share link inbox', () => {
 
     await applyShareInbox(inbox({ imported: [{ id: 'resolved', projectId: INPUT.projectId, status: 'resolved' }] }));
     expect(mocks.statuses).toHaveLength(2);
+  });
+
+  it('purges the actions recorded on a withdrawn comment with it', async () => {
+    const fixture = await createWorkspaceProjectionFixture();
+    cleanups.push(fixture.close);
+    await applyShareInbox(inbox({ comments: [remote('withdrawn')] }));
+    // The owner handed the reader's note to the Agent before it was withdrawn.
+    await getDb().insert(CommentActionTable).values({
+      id: 'withdrawn-task', projectId: INPUT.projectId, commentId: 'withdrawn', kind: 'start_agent_task',
+      status: 'applied', createdAt: NOW, updatedAt: NOW,
+    });
+    mocks.sync.length = 0;
+
+    await applyShareInbox(inbox({ withdrawals: [{ id: 'withdrawn', shareId: 'share-1', projectId: INPUT.projectId }] }));
+    expect(await row('withdrawn')).toBeUndefined();
+    expect(await getDb().select().from(CommentActionTable).where(eq(CommentActionTable.commentId, 'withdrawn'))).toEqual([]);
+    expect(mocks.sync).toEqual([
+      [INPUT.projectId, 'comment', 'delete', 'withdrawn', INPUT.projectId],
+      [INPUT.projectId, 'commentAction', 'delete', 'withdrawn-task', INPUT.projectId],
+    ]);
   });
 });

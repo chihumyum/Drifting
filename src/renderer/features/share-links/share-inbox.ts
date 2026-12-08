@@ -9,7 +9,7 @@ import { getDb } from '../../lib/db';
 import { events } from '../../lib/events';
 import { CommentTable, ProjectTable } from '../../schema/drizzle';
 import { createCommentRepository } from '../../sqlite-repo/comment-repo';
-import { deleteEntityRelationsInTransaction } from '../../usecase/entity-relation-cleanup';
+import { deleteCommentForGoodInTransaction } from '../../usecase/comment-deletion';
 import { withAtomicSyncTransaction } from '../../usecase/sync-helpers';
 import { shareLinkApi, type ShareInbox, type ShareInboxComment } from './share-link-api';
 import { useShareLinkStore } from './share-link-store';
@@ -135,11 +135,8 @@ export async function applyShareInbox(inbox: ShareInbox): Promise<ShareInboxResu
     const present = items.filter(item => existing.has(item.id));
     if (present.length) {
       await withAtomicSyncTransaction(projectId, async (tx, sync) => {
-        const repository = createCommentRepository(projectId, tx);
         for (const item of present) {
-          await deleteEntityRelationsInTransaction(tx, sync, projectId, 'comment', item.id);
-          await repository.delete(item.id);
-          await sync('comment', 'delete', item.id, projectId);
+          await deleteCommentForGoodInTransaction(tx, sync, projectId, item.id);
         }
       });
       changed.add(projectId);

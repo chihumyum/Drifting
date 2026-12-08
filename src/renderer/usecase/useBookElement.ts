@@ -1,5 +1,4 @@
 import { useCallback, useMemo } from 'react';
-import { and, eq } from 'drizzle-orm';
 import { v7 as uuidv7 } from 'uuid';
 import { useDataStore } from '../store/data-store';
 import { useUiStore } from '../store/ui-store';
@@ -22,7 +21,7 @@ import {
   deleteEntityRelationsInTransaction,
   withoutRelationsForEntity,
 } from './entity-relation-cleanup';
-import { BookElementTable } from '../schema/drizzle';
+import { deleteElementForGoodInTransaction } from './element-deletion';
 import { assetStoreService } from '../services/asset-store.service';
 import {
   prepareLocalProjectAsset,
@@ -357,8 +356,8 @@ export function useBookElement({ projectId, userId }: UseBookElementContext) {
   // Full association teardown for a PERMANENT delete (hard delete / purge).
   // Curated relations are already removed when an element enters trash; this
   // repeats the sweep defensively and also removes derived mention rows. The
-  // element row, any remaining relations, mentions, and outbox mutations
-  // commit together.
+  // element row, its patches, any remaining relations, mentions, and outbox
+  // mutations commit together (element-deletion.ts).
   // Afterwards:
   //   • 解链保留文字 — strip the dangling entityLink marks from each chapter's prose
   //     so the link doesn't re-project into inline_mention on the next save
@@ -376,58 +375,11 @@ export function useBookElement({ projectId, userId }: UseBookElementContext) {
         /* best-effort — fall through with whatever we have */
       }
 
-      const result = await withAtomicSyncTransaction(
-        activeProjectId,
-        async (tx, sync, changes) => {
-        const [elementSnapshot] = await tx
-          .select({ portraitAssetId: BookElementTable.portraitAssetId })
-          .from(BookElementTable)
-          .where(
-            and(
-              eq(BookElementTable.id, id),
-              eq(BookElementTable.projectId, activeProjectId),
-            ),
-          )
-          .limit(1);
-        const relationIds = await deleteEntityRelationsInTransaction(
-          tx,
-          sync,
-          activeProjectId,
-          'element',
-          id,
-        );
-        await replaceEntityKvEntriesInTransaction(tx, changes, {
-          projectId: activeProjectId,
-          ownerKind: 'element',
-          ownerId: id,
-          namespace: 'facts',
-          nextJson: '[]',
-        });
-        await replaceElementAliasesInTransaction(tx, changes, {
+      const result = await withAtomicSyncTransaction(activeProjectId, (tx, sync, changes) =>
+        deleteElementForGoodInTransaction(tx, sync, changes, {
           projectId: activeProjectId,
           elementId: id,
-          aliases: [],
-        });
-        const deleted = await createBookElementSqliteRepository(activeProjectId, tx).delete(id);
-        if (elementSnapshot?.portraitAssetId) {
-          appendProjectAssetUnbindMutation(changes, elementSnapshot.portraitAssetId, {
-            kind: 'element-portrait',
-            id,
-          });
-          await createProjectAssetSqliteRepository(activeProjectId, tx).delete(
-            elementSnapshot.portraitAssetId,
-          );
-        }
-        const txMentionRepo = createInlineMentionRepository(tx);
-        await txMentionRepo.deleteAllForTarget('element', id);
-        await txMentionRepo.deleteAllForSource('element', id);
-        await sync('element', 'delete', id, activeProjectId);
-        return {
-          deleted,
-          relationIds,
-          portraitAssetId: elementSnapshot?.portraitAssetId ?? null,
-        };
-        },
+        }),
       );
 
       if (result.portraitAssetId) {
