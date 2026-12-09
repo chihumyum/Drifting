@@ -104,10 +104,11 @@ fn a_level_lists_its_tree_and_what_is_attached_after_what_lives_under_it() {
     // The entry page's two blocks.
     assert_eq!(list(DisplaySurface::Page), vec![entry(child, 0)]);
     assert_eq!(list(DisplaySurface::Members), vec![member(&foreign, 0)]);
-    // A Tab: what lives here, then what is attached here.
+    // A Tab: embeds the Tab's root level at depth 0 (matching 「全部」), with
+    // what lives here then what is attached here indented to depth 1.
     assert_eq!(
         list(DisplaySurface::Sidebar),
-        vec![entry(child, 0), member(&foreign, 0)]
+        vec![entry(group, 0), entry(child, 1), member(&foreign, 1)]
     );
     assert_eq!(
         snapshot.v3().unwrap().entry(&foreign).unwrap().parent,
@@ -168,7 +169,11 @@ fn the_manuscript_list_is_only_its_tree() {
         let top: Vec<&str> = shown
             .iter()
             .filter_map(|r| match r {
-                Row::Entry { id, depth: 0 } => Some(id.as_str()),
+                Row::Entry { id, depth }
+                    if *depth == usize::from(surface == DisplaySurface::Sidebar) =>
+                {
+                    Some(id.as_str())
+                }
                 _ => None,
             })
             .collect();
@@ -177,6 +182,15 @@ fn the_manuscript_list_is_only_its_tree() {
             .iter()
             .map(String::as_str)
             .collect();
+        if surface == DisplaySurface::Sidebar {
+            assert_eq!(
+                shown.first(),
+                Some(&Row::Entry {
+                    id: manuscript.clone(),
+                    depth: 0
+                })
+            );
+        }
         assert_eq!(top, children);
         let lanes: Vec<&str> = ids(&shown).into_iter().filter(|id| v.is_lane(id)).collect();
         assert!(
@@ -219,16 +233,23 @@ fn a_storyline_opens_to_its_chapters_and_a_chapter_on_two_shows_under_both() {
         &BTreeSet::new(),
         2,
     );
+    assert_eq!(
+        shown.first(),
+        Some(&Row::Entry {
+            id: list.clone(),
+            depth: 0
+        })
+    );
     for line in &lines {
         let at = shown
             .iter()
-            .position(|r| matches!(r, Row::Entry { id, depth: 0 } if id == line))
+            .position(|r| matches!(r, Row::Entry { id, depth: 1 } if id == line))
             .unwrap();
         let under: Vec<&str> = shown[at + 1..]
             .iter()
-            .take_while(|r| !matches!(r, Row::Entry { depth: 0, .. }))
+            .take_while(|r| !matches!(r, Row::Entry { depth: 0 | 1, .. }))
             .filter_map(|r| match r {
-                Row::Member { id, depth: 1, host } if host == line => Some(id.as_str()),
+                Row::Member { id, depth: 2, host } if host == line => Some(id.as_str()),
                 _ => None,
             })
             .collect();

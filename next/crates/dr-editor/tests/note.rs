@@ -1347,3 +1347,48 @@ fn template_initial_prose_copies_all_formats_into_new_entry(cx: &mut TestAppCont
         );
     }
 }
+
+/// 2026-12-09: Inline note tables adopt the Plot Grid slip look with right-edge
+/// and bottom-edge `+` strips that append columns and rows on click.
+#[gpui::test]
+fn table_edge_plus_buttons_add_columns_and_rows(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = note(&e, "");
+    let mut o = open(cx, &e, &doc);
+    o.slash_table();
+    o.cx.update(|window, cx| window.draw(cx).clear(cx));
+    o.cx.run_until_parked();
+
+    let embed_id = o.editor.read_with(o.cx, |ed, _| {
+        ed.book().chapters[0]
+            .doc
+            .line(0)
+            .embed()
+            .unwrap()
+            .to_owned()
+    });
+    let dims = |o: &Open<'_>| -> (usize, usize) {
+        let (cells, _) = o.view.read_with(o.cx, |v, _| {
+            v.note_embeds().unwrap().table_grid(&embed_id).unwrap()
+        });
+        (cells.len(), cells[0].len())
+    };
+    let (rows0, cols0) = dims(&o);
+    assert_eq!((rows0, cols0), (3, 3));
+
+    let col_btn =
+        o.cx.debug_bounds("dr-editor-table-edge-add-col")
+            .expect("right-edge add-column strip is drawn");
+    o.cx.simulate_click(col_btn.center(), gpui::Modifiers::none());
+    o.cx.run_until_parked();
+    o.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(dims(&o), (rows0, cols0 + 1));
+
+    let row_btn =
+        o.cx.debug_bounds("dr-editor-table-edge-add-row")
+            .expect("bottom-edge add-row strip is drawn");
+    o.cx.simulate_click(row_btn.center(), gpui::Modifiers::none());
+    o.cx.run_until_parked();
+    o.cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert_eq!(dims(&o), (rows0 + 1, cols0 + 1));
+}

@@ -1656,6 +1656,11 @@ impl PlotPlanner {
             .flex_1()
             .min_h_0()
             .w_full()
+            // The wheel over the grid belongs to the grid: `plot-scroll` (and
+            // any scrollable cell inside it) handles the scroll first during
+            // bubble phase, and stopping propagation here keeps the scroll from
+            // bleeding through to an enclosing page (2026-12-09).
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(overlay::probe(self.body.clone()))
             .child(
                 div()

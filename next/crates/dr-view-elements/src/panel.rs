@@ -286,6 +286,18 @@ pub mod v3 {
         // (id, depth, hung_host, the entries above it), last first. An
         // attached entry shows under each entry it is attached to, as well
         // as where it lives; only an entry above itself is cut.
+        let embeds_root =
+            surface == DisplaySurface::Sidebar && display == Display::List && level != ROOT_LEVEL;
+        let child_depth = usize::from(embeds_root);
+        if embeds_root {
+            out.push(Row::Entry {
+                id: level.to_owned(),
+                depth: 0,
+            });
+            if folded.contains(level) {
+                return out;
+            }
+        }
         type Path = Rc<Vec<String>>;
         let top: Path = Rc::new(vec![level.to_owned()]);
         let mut pending: Vec<(String, usize, Option<String>, Path)> = Vec::new();
@@ -294,14 +306,14 @@ pub mod v3 {
                 ordered_ids(v, &members, member_sort(level), updated)
                     .into_iter()
                     .rev()
-                    .map(|id| (id, 0, Some(level.to_owned()), top.clone())),
+                    .map(|id| (id, child_depth, Some(level.to_owned()), top.clone())),
             );
         }
         pending.extend(
             ordered_ids(v, &children, active_sort, updated)
                 .into_iter()
                 .rev()
-                .map(|id| (id, 0, None, top.clone())),
+                .map(|id| (id, child_depth, None, top.clone())),
         );
         while let Some((id, depth, hung_host, path)) = pending.pop() {
             if path.contains(&id) {
@@ -612,6 +624,10 @@ pub mod v3 {
         /// nothing), with the row the keyboard is on.
         stops: Rc<Vec<KeyStop>>,
         keys_row: Option<String>,
+        /// Whether the resting glass ring shows on `keys_row`: on when entered
+        /// or moved by keyboard (⌘⇧L, arrows, Space, Enter), off after
+        /// pointer-only clicks so no permanent box lingers on row 0 (2026-12-09).
+        keys_ring: bool,
         /// A press on a row began: the press is not on blank space.
         pressing_row: bool,
         /// The row whose card the keyboard opened, and the keyboard in it.
@@ -853,10 +869,13 @@ pub mod v3 {
         match focus.filter(|_| walks) {
             // A left-column Tab's compact index: the keyboard walks it (KB).
             Some(focus) => {
-                let (land, probe) = (weak.clone(), weak.clone());
+                let (land, land_quiet, probe) = (weak.clone(), weak.clone(), weak.clone());
                 part.focus(focus)
                     .on_land(move |window, cx| {
                         let _ = land.update(cx, |this, cx| this.land(window, cx));
+                    })
+                    .on_land_quiet(move |window, cx| {
+                        let _ = land_quiet.update(cx, |this, cx| this.land_quiet(window, cx));
                     })
                     .on_keyboard_state(move |window, cx| {
                         probe
@@ -921,6 +940,7 @@ pub mod v3 {
                 focus: None,
                 stops: Rc::default(),
                 keys_row: None,
+                keys_ring: false,
                 pressing_row: false,
                 card_row: None,
                 switch_wait: None,
@@ -1210,8 +1230,8 @@ pub mod v3 {
             let rows = self.raw_rows.as_ref().clone();
             let (mut rows, looks) = match self.host.page.book.v3() {
                 Some(v) if self.dressed_tree() => {
-                    let header =
-                        (self.host.level != ROOT_LEVEL).then_some(self.host.level.as_str());
+                    let header = (self.host.level != ROOT_LEVEL && !self.list_embeds_root())
+                        .then_some(self.host.level.as_str());
                     index::lay_out(
                         v,
                         rows,
@@ -1479,6 +1499,15 @@ pub mod v3 {
             self.host.surface == DisplaySurface::Sidebar
                 && matches!(self.display, Display::List | Display::Compact)
         }
+        /// In left-column List mode, a non-「全部」 Tab includes its own root
+        /// entry as row 0 inside the tree list so it matches 「全部」 (no
+        /// standalone pinned cell above the list, and its direct children get
+        /// depth 1 with an indent guide line; 2026-12-09).
+        fn list_embeds_root(&self) -> bool {
+            self.host.surface == DisplaySurface::Sidebar
+                && self.host.level != ROOT_LEVEL
+                && self.display == Display::List
+        }
         /// The left column's room (界面紧凑度): the column's density in a
         /// left-column Tab, the standard elsewhere.
         fn room_in(&self, window: &Window, cx: &App) -> dr_ui::tokens::ColumnSpace {
@@ -1575,7 +1604,8 @@ pub mod v3 {
                 return Vec::new();
             };
             let mut out = Vec::new();
-            let header = (self.host.level != ROOT_LEVEL).then(|| self.host.level.clone());
+            let header = (self.host.level != ROOT_LEVEL && !self.list_embeds_root())
+                .then(|| self.host.level.clone());
             if let Some(level) = &header {
                 out.push(KeyStop {
                     key: stop_key(None, level, false),
@@ -1721,10 +1751,22 @@ pub mod v3 {
         /// The keyboard comes into the tree (⌘⇧L, ↓ from the Tab row, a
         /// click on a Tab from the tree): it lands, and the tree has it.
         pub fn land(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            self.land_inner(true, window, cx);
+        }
+
+        /// Pointer press on the tree's blank space: gives the tree focus on
+        /// the landing stop so arrow keys work next, without painting a
+        /// resting keyboard glass box on mouse interaction.
+        fn land_quiet(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            self.land_inner(false, window, cx);
+        }
+
+        fn land_inner(&mut self, show_ring: bool, window: &mut Window, cx: &mut Context<Self>) {
             if !self.keys_live(cx) {
                 return;
             }
             let key = self.landing(cx);
+            self.keys_ring = show_ring;
             self.card_row = None;
             self.switch_wait = None;
             if let Some(keys) = &self.card_keys {
@@ -1769,6 +1811,7 @@ pub mod v3 {
                 cx.propagate();
                 return None;
             }
+            self.keys_ring = true;
             match self.at() {
                 Some(at) => Some(at),
                 None => {
@@ -2246,7 +2289,8 @@ pub mod v3 {
                     unread_kind.is_some(),
                     self.room_in(window, cx).tile_chrome(),
                 );
-            let row_can_reorder = self.can_reorder() && scope != "root" && !is_member;
+            let row_can_reorder =
+                self.can_reorder() && scope != "root" && id != self.host.level && !is_member;
             let hung_can_reorder = hung_host.is_some_and(|host| self.hung_can_reorder(host));
             let (mark, color) = self.host.page.book.mark(&target);
             let weak = self.host.page.workspace.clone();
@@ -2261,6 +2305,7 @@ pub mod v3 {
             let key = key.filter(|_| self.walks()).map(str::to_owned);
             let lit = key.is_some()
                 && key == self.keys_row
+                && self.keys_ring
                 && self.keys_live(cx)
                 && self.has_keyboard(window, cx);
             let card_keys = self
@@ -2303,6 +2348,7 @@ pub mod v3 {
                         this.card_row = None;
                         this.switch_wait = None;
                         this.keys_row = row_key.clone();
+                        this.keys_ring = false;
                         cx.notify();
                     });
                     if let Some(focus) = &tree_focus {
@@ -3506,7 +3552,7 @@ pub mod v3 {
                                     return;
                                 }
                                 if !blank.contains_focused(window, cx) {
-                                    this.land(window, cx);
+                                    this.land_quiet(window, cx);
                                     window.prevent_default();
                                 }
                             }),
@@ -3532,7 +3578,12 @@ pub mod v3 {
                 }
                 // The selected root is itself an entry: open its level page
                 // and use exactly the same common card as its descendants.
-                root = root.child(self.entry(&self.host.level, 0, false, window, cx));
+                // In List mode the root entry is embedded at row 0 inside the
+                // tree list so its children indent with vertical guides like
+                // 「全部」 (2026-12-09).
+                if !self.list_embeds_root() {
+                    root = root.child(self.entry(&self.host.level, 0, false, window, cx));
+                }
             }
             if matches!(self.display, Display::List | Display::Grid)
                 && !matches!(

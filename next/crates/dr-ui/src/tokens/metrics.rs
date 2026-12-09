@@ -131,6 +131,60 @@ impl Density {
             Density::Dense => ColumnSpace::DENSE,
         }
     }
+
+    /// Standalone pages' (Settings, All Projects, etc.) spacing at this density
+    /// (2026-12-09: interface density applies beyond the left column).
+    pub const fn page(self) -> PageSpace {
+        match self {
+            Density::Standard => PageSpace::STANDARD,
+            Density::Dense => PageSpace::DENSE,
+        }
+    }
+}
+
+/// Spacing for standalone pages (Settings, All Projects, etc.) at one [`Density`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PageSpace {
+    /// Vertical padding of a settings / form row (11 standard, 7 dense).
+    pub row_pad_y: f32,
+    /// Space above each section heading (26 standard, 16 dense).
+    pub section_gap: f32,
+    /// Space above a subsection heading inside a slip (14 standard, 9 dense).
+    pub sub_heading_top: f32,
+    /// How much shorter a standalone rail row is (0 standard, 5 dense).
+    pub rail_row_less: f32,
+    /// Horizontal padding inside a section slip (18 standard, 14 dense).
+    pub slip_pad_x: f32,
+    /// Top padding inside a section slip (4 standard, 2 dense; bottom is +2).
+    pub slip_pad_top: f32,
+    /// Minimum horizontal margin around the content column (40 standard, 28 dense).
+    pub page_inset: f32,
+    /// Gap between cards on standalone shelf / project grids (14 standard, 10 dense).
+    pub card_gap: f32,
+}
+
+impl PageSpace {
+    pub const STANDARD: PageSpace = PageSpace {
+        row_pad_y: 11.0,
+        section_gap: 26.0,
+        sub_heading_top: 14.0,
+        rail_row_less: 0.0,
+        slip_pad_x: 18.0,
+        slip_pad_top: 4.0,
+        page_inset: 40.0,
+        card_gap: 14.0,
+    };
+
+    pub const DENSE: PageSpace = PageSpace {
+        row_pad_y: 7.0,
+        section_gap: 16.0,
+        sub_heading_top: 9.0,
+        rail_row_less: 5.0,
+        slip_pad_x: 14.0,
+        slip_pad_top: 2.0,
+        page_inset: 28.0,
+        card_gap: 10.0,
+    };
 }
 
 /// The left column's room at one [`Density`] (the r1206 prototype's table,
@@ -357,6 +411,11 @@ mod tests {
         assert_eq!(Density::default(), Density::Standard);
         assert_eq!(Density::from_value("dense"), Density::Dense);
         assert_eq!(Density::from_value("anything"), Density::Standard);
+        let (p_std, p_dense) = (Density::Standard.page(), Density::Dense.page());
+        assert!(p_dense.row_pad_y < p_std.row_pad_y);
+        assert!(p_dense.section_gap < p_std.section_gap);
+        assert!(p_dense.rail_row_less > p_std.rail_row_less);
+        assert!(p_dense.card_gap < p_std.card_gap);
     }
 
     #[test]

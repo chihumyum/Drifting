@@ -82,6 +82,7 @@ fn open_workspace<'a>(
             )
             .unwrap();
         });
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         clear_save_project_template(cx);
         dr_view_home::init(cx);
         dr_view_home::set_today(day, cx);

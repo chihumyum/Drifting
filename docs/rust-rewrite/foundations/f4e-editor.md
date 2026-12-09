@@ -6,6 +6,12 @@
 - **`gpui-prose` 的改动**：只加了挂钩，见「对 `gpui-prose` 的改动」。
 - **截图**：在 [f4e/](f4e/)，由 `cargo run -p dr-editor --example page-capture -- docs/rust-rewrite/foundations/f4e` 不开窗口画出来。
 
+## 2026-12-09：正文链接手形光标、内嵌表格对齐情节规划器与斜杠菜单即时切换（r1209）
+
+- **实体链接悬停手形光标**：`ProseEditor` 新增 `set_pointer_cursor(bool)`；正文悬停到可点击实体链接（`DecorationEvent::Pointed` `Touch::HOVER`）时立即切换光标为 `CursorStyle::PointingHand`，离开后恢复 `IBeam`。
+- **正文内嵌表格样式与交互对齐情节规划器**：`dr-editor/src/table/mod.rs` 改用情节规划器同款桌面圆角外框 + `glass::glass_box` 稿纸小片单元格（`0.5 px` 桌面色缝线分隔），顶部列头与左侧行头新增悬停 `⋯` 菜单把手与左上角表菜单，右边缘与底边缘新增 `+` 快捷加列/加行条，并保留浮动操作条（补齐图标）与既有键盘/框选/剪贴板语义。
+- **斜杠菜单 / `@` 菜单键盘切换即时响应**：`dr_ui::glass::glass_box_snap_selected` 跳过 `selected` 状态的缓慢透明度补间，`MenuItem` 键盘上下切换高亮单帧直达。
+
 ## PF 从 Word 和网页粘贴带格式（2026-11-24）
 
 **大白话**：从 Word、Pages、浏览器、Google 文档或别的编辑器复制一段带格式的字，在正文里 ⌘V，新版正文本来就有的格式跟着进来（标题、列表、引文、粗体、链接……），正文没有的（字体、字号、颜色……）只留字。以前只进纯文字。一次粘贴是一步撤销，粘进来的人名照常自动链上。粘进表格格子、标题、输入框，或者光标在代码行里，仍然只进字；从 Drifting 自己复制的照旧走带元数据的那条路，不受影响。

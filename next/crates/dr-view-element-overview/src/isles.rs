@@ -89,6 +89,8 @@ pub struct IslandItem {
 #[derive(Clone, Debug, PartialEq)]
 pub struct IslandGroupLayout {
     pub group_name: Option<String>,
+    /// Canonical v3 level entry ID when this group comes from a nested level.
+    pub group_level_id: Option<String>,
     pub is_members: bool,
     pub items: Vec<IslandItem>,
     pub card_rows_top_px: f32,
@@ -152,13 +154,16 @@ fn collect_content(
     }
 }
 
+/// `(group_name, group_level_id, is_members, items)` before grid packing.
+pub type RawGroup<T> = (Option<String>, Option<String>, bool, Vec<T>);
+
 /// One group per content entry in `named`, titled with its name and holding
 /// what lives under it; nested ones follow their parent's group.
 fn named_groups(
     v3: &BookV3,
     mut named: Vec<String>,
     seen: &mut HashSet<String>,
-) -> Vec<(Option<String>, bool, Vec<String>)> {
+) -> Vec<RawGroup<String>> {
     let mut out = Vec::new();
     let mut i = 0;
     while i < named.len() {
@@ -166,7 +171,7 @@ fn named_groups(
         let mut items = Vec::new();
         let mut below = Vec::new();
         collect_content(v3, &id, &mut items, &mut below, seen);
-        out.push((Some(title_of(v3, &id)), false, items));
+        out.push((Some(title_of(v3, &id)), Some(id), false, items));
         named.splice(i + 1..i + 1, below);
         i += 1;
     }
@@ -181,13 +186,16 @@ pub fn build_island_model(
     title: String,
     color: Option<String>,
     sand_kind: sand::Kind,
-    ordered_groups: Vec<(Option<String>, bool, Vec<IslandItem>)>,
+    ordered_groups: Vec<RawGroup<IslandItem>>,
     padding_top: f32,
 ) -> IslandModel {
-    let total_elements: usize = ordered_groups.iter().map(|(_, _, items)| items.len()).sum();
-    let non_empty_groups: Vec<(Option<String>, bool, Vec<IslandItem>)> = ordered_groups
+    let total_elements: usize = ordered_groups
+        .iter()
+        .map(|(_, _, _, items)| items.len())
+        .sum();
+    let non_empty_groups: Vec<RawGroup<IslandItem>> = ordered_groups
         .into_iter()
-        .filter(|(_, _, items)| !items.is_empty())
+        .filter(|(_, _, _, items)| !items.is_empty())
         .collect();
 
     if total_elements == 0 {
@@ -210,11 +218,13 @@ pub fn build_island_model(
     let sqrt_n = (total_elements as f32).sqrt().ceil() as usize;
     let width_cells = sqrt_n.clamp(minimum_width, 6);
     let show_group_headers =
-        non_empty_groups.len() > 1 || non_empty_groups.iter().any(|(_, is_m, _)| *is_m);
+        non_empty_groups.len() > 1 || non_empty_groups.iter().any(|(_, _, is_m, _)| *is_m);
     let mut cursor = padding_top;
     let mut groups = Vec::with_capacity(non_empty_groups.len());
 
-    for (index, (group_name, is_members, items)) in non_empty_groups.into_iter().enumerate() {
+    for (index, (group_name, group_level_id, is_members, items)) in
+        non_empty_groups.into_iter().enumerate()
+    {
         let mut header_top_px = None;
         if show_group_headers && group_name.is_some() {
             header_top_px = Some(cursor);
@@ -227,6 +237,7 @@ pub fn build_island_model(
         cursor += card_rows as f32 * CELL_H;
         groups.push(IslandGroupLayout {
             group_name,
+            group_level_id,
             is_members,
             items,
             card_rows_top_px,
@@ -260,7 +271,7 @@ struct RawIsland {
     title: String,
     color: Option<String>,
     sand_kind: sand::Kind,
-    groups: Vec<(Option<String>, bool, Vec<String>)>,
+    groups: Vec<RawGroup<String>>,
 }
 
 /// The Tab's groups form islands. Its other entries share the loose island.
@@ -298,7 +309,7 @@ pub fn extract_v3_islands(
             title: uncategorized_label.to_owned(),
             color: None,
             sand_kind: sand::Kind::Category,
-            groups: vec![(None, false, loose)],
+            groups: vec![(None, None, false, loose)],
         });
     }
 
@@ -309,7 +320,7 @@ pub fn extract_v3_islands(
 
     for raw in &raw_islands {
         island_colors.insert(raw.island_id.clone(), raw.color.clone());
-        for (_, is_members, ids) in &raw.groups {
+        for (_, _, is_members, ids) in &raw.groups {
             for id in ids {
                 if *is_members {
                     member_islands_of
@@ -327,7 +338,7 @@ pub fn extract_v3_islands(
 
     let mut items_by_id: HashMap<String, IslandItem> = HashMap::new();
     for raw in &raw_islands {
-        for (_, _, ids) in &raw.groups {
+        for (_, _, _, ids) in &raw.groups {
             for id in ids {
                 if items_by_id.contains_key(id) {
                     continue;
@@ -373,15 +384,15 @@ pub fn extract_v3_islands(
 
     let mut islands = Vec::with_capacity(raw_islands.len());
     for raw in raw_islands {
-        let hydrated_groups: Vec<(Option<String>, bool, Vec<IslandItem>)> = raw
+        let hydrated_groups: Vec<RawGroup<IslandItem>> = raw
             .groups
             .into_iter()
-            .map(|(gname, is_m, ids)| {
+            .map(|(gname, glevel, is_m, ids)| {
                 let items = ids
                     .into_iter()
                     .filter_map(|id| items_by_id.get(&id).cloned())
                     .collect();
-                (gname, is_m, items)
+                (gname, glevel, is_m, items)
             })
             .collect();
         islands.push(build_island_model(
@@ -422,7 +433,7 @@ fn extract_one_level_island(
     let color = app.as_ref().and_then(|a| a.color.clone());
     let sand_kind = app.map_or(sand::Kind::Category, |a| a.sand);
 
-    let mut sub_groups: Vec<(Option<String>, bool, Vec<String>)> = Vec::new();
+    let mut sub_groups: Vec<RawGroup<String>> = Vec::new();
 
     if let Some(level) = v3.levels.get(island_id) {
         let mut seen = HashSet::from([island_id.to_owned()]);
@@ -441,7 +452,7 @@ fn extract_one_level_island(
                 let mut items = Vec::new();
                 collect_content(v3, cid, &mut items, &mut named, &mut seen);
                 if !items.is_empty() {
-                    sub_groups.push((Some(title_of(v3, cid)), false, items));
+                    sub_groups.push((Some(title_of(v3, cid)), Some(cid.clone()), false, items));
                 }
             }
         }
@@ -449,7 +460,7 @@ fn extract_one_level_island(
         let resident_ids: HashSet<&str> = sub_groups
             .iter()
             .chain(&named)
-            .flat_map(|(_, _, ids)| ids)
+            .flat_map(|(_, _, _, ids)| ids)
             .chain(&direct)
             .map(String::as_str)
             .collect();
@@ -463,11 +474,11 @@ fn extract_one_level_island(
         if !direct.is_empty() {
             let direct_header = (!members.is_empty() && sub_groups.is_empty() && named.is_empty())
                 .then(|| residents_label.to_owned());
-            sub_groups.push((direct_header, false, direct));
+            sub_groups.push((direct_header, None, false, direct));
         }
         sub_groups.extend(named);
         if !members.is_empty() {
-            sub_groups.push((Some(members_label.to_owned()), true, members));
+            sub_groups.push((Some(members_label.to_owned()), None, true, members));
         }
     }
 

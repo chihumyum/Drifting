@@ -3171,10 +3171,16 @@ fn an_entry_pages_more_menu_lists_what_its_hover_card_does(cx: &mut TestAppConte
         }
     }
     // 「新建」「换模板」「归属到」 come with the left column's pickers
-    // (dr-view-elements), not drawn here; these are.
-    for row in ["entry-edit-template", "entry-snapshot-history"] {
-        assert!(ids.contains(&row), "{row}: {ids:?}");
-    }
+    // (dr-view-elements), not drawn here; `entry-edit-template` is hidden by
+    // default in v1 (2026-12-09) while `entry-snapshot-history` stays.
+    assert!(
+        !ids.contains(&"entry-edit-template"),
+        "entry-edit-template hidden by default: {ids:?}"
+    );
+    assert!(
+        ids.contains(&"entry-snapshot-history"),
+        "entry-snapshot-history: {ids:?}"
+    );
     let mut once = ids.clone();
     once.sort();
     once.dedup();

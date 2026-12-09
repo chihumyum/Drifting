@@ -576,7 +576,10 @@ fn cmd_bracket_first_leaves_the_fill_then_goes_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_new_template_from_the_left_foot_opens_the_full_editor_in_a_new_pill(cx: &mut TestAppContext) {
     let (_dir, lib) = slow_clock();
-    let (view, cx) = setup(cx, Some(lib), dr_view_templates::init);
+    let (view, cx) = setup(cx, Some(lib), |cx| {
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
+        dr_view_templates::init(cx);
+    });
     wait_for(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
     view.update_in(cx, |ws, window, cx| {
         if !ws.left.open {

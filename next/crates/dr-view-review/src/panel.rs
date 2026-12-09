@@ -1634,17 +1634,58 @@ impl ReviewView {
             .map(|i| matches!(i.place, crate::v3::Place::On(_)) && i.target.is_some())
             .unwrap_or(item.target.is_some() && !item.unlocated);
 
-        let mut head = div().flex().flex_row().items_center().gap(px(6.0));
-        if let Some(word) = self.origin_word(item) {
-            head = head.child(
-                div()
-                    .font_role(Role::Index)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.comment.solid())
-                    .child(word),
-            );
-        }
-        head = head.child(div().flex_1());
+        let where_label = v3_item.map(|i| self.format_where(i)).unwrap_or_default();
+        let quote_text = if item.origin == "marker" {
+            None
+        } else {
+            item.quote
+                .as_deref()
+                .map(str::trim)
+                .filter(|q| !q.is_empty())
+        };
+        let origin_word = self.origin_word(item);
+        let strike_where = target_missing && quote_text.is_none();
+
+        let head_meta = div()
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .when(!where_label.is_empty(), |d| {
+                let where_sel = format!("{}-card-where-{}", self.id, item.id);
+                d.child(
+                    div()
+                        .debug_selector(move || where_sel.clone())
+                        .min_w_0()
+                        .truncate()
+                        .font_role(Role::Index)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(4).solid())
+                        .when(strike_where, |d| d.line_through())
+                        .child(where_label.clone()),
+                )
+            })
+            .when_some(origin_word, |d, word| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .font_role(Role::Index)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.comment.solid())
+                        .child(word),
+                )
+            });
+
+        let head_sel = format!("{}-card-head-{}", self.id, item.id);
+        let mut head = div()
+            .debug_selector(move || head_sel.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .child(head_meta);
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
             let jump_label: SharedString = self.i18n.t(keys::v3_review::JUMP_TO_PLACE).into();
@@ -1653,7 +1694,8 @@ impl ReviewView {
                     .id(id("jump"))
                     .role(gpui::Role::Button)
                     .aria_label(jump_label)
-                    .size(px(22.0))
+                    .flex_none()
+                    .size(px(20.0))
                     .rounded_full()
                     .flex()
                     .items_center()
@@ -1666,7 +1708,13 @@ impl ReviewView {
             );
         }
         let done = item.status == "resolved";
-        head = head.child(self.check(item, done, window, cx));
+        let check_sel = format!("{}-card-check-{}", self.id, item.id);
+        head = head.child(
+            div()
+                .debug_selector(move || check_sel.clone())
+                .flex_none()
+                .child(self.check(item, done, window, cx)),
+        );
 
         let mut body = div().flex().flex_col().gap(px(4.0)).child(head);
         if self.write_errors.contains_key(&item.id) {
@@ -1677,28 +1725,13 @@ impl ReviewView {
             );
         }
 
-        let where_label = v3_item.map(|i| self.format_where(i)).unwrap_or_default();
-        let quote_text = if item.origin == "marker" {
-            None
-        } else {
-            item.quote
-                .as_deref()
-                .map(str::trim)
-                .filter(|q| !q.is_empty())
-        };
-        if !where_label.is_empty() || quote_text.is_some() || target_missing {
-            let mut q_col = div().pl(px(6.0)).flex().flex_col().gap(px(2.0));
-            if !where_label.is_empty() {
-                let strike_where = target_missing && quote_text.is_none();
-                q_col = q_col.child(
-                    div()
-                        .font_role(Role::Index)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.ink(4).solid())
-                        .when(strike_where, |d| d.line_through())
-                        .child(where_label),
-                );
-            }
+        let has_snapshots = v3_item.is_some_and(|i| !i.comment.snapshots.is_empty());
+        let orig_changed = self
+            .original_of(&item.id)
+            .is_some_and(|o| o.changed == Some(true));
+        let show_orig = orig_changed || (has_snapshots && item.origin != "marker");
+        if quote_text.is_some() || target_missing || show_orig {
+            let mut q_col = div().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
                 let short: String = q.chars().take(60).collect();
                 q_col = q_col.child(
@@ -1724,11 +1757,7 @@ impl ReviewView {
                         .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
                 );
             }
-            let has_snapshots = v3_item.is_some_and(|i| !i.comment.snapshots.is_empty());
-            let orig_changed = self
-                .original_of(&item.id)
-                .is_some_and(|o| o.changed == Some(true));
-            if orig_changed || (has_snapshots && item.origin != "marker") {
+            if show_orig {
                 let modal_entity = entity.clone();
                 let modal_cid = comment.clone();
                 let modal_label: SharedString = if orig_changed {
@@ -1900,7 +1929,8 @@ impl ReviewView {
                 )
                 .relative()
                 .w_full()
-                .p(px(10.0))
+                .px(px(10.0))
+                .py(px(8.0))
                 .when(resolved, |d| d.opacity(0.55))
                 .child(body)
                 .children(pinwheel),

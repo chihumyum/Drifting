@@ -280,7 +280,15 @@ fn a_links_hover_card_and_click(cx: &mut TestAppContext) {
         group: "links".into(),
         id: "l0".into(),
     };
+    assert!(
+        !o.editor.read_with(o.cx, |e, _| e.pointer_cursor()),
+        "ordinary prose uses IBeam cursor"
+    );
     point(vec![(0, link.clone())], &mut o);
+    assert!(
+        o.editor.read_with(o.cx, |e, _| e.pointer_cursor()),
+        "hovering a live entity link switches to PointingHand immediately"
+    );
     assert!(
         assist.read_with(o.cx, |a, _| a.card().is_none()),
         "not at once"
@@ -304,8 +312,12 @@ fn a_links_hover_card_and_click(cx: &mut TestAppContext) {
         aka.split(" · ").collect::<std::collections::BTreeSet<_>>(),
         ["老约", "约先生", "格叔", "阿约"].into_iter().collect()
     );
-    // Leaving: gone after the grace.
+    // Leaving: gone after the grace, and cursor immediately returns to IBeam.
     point(Vec::new(), &mut o);
+    assert!(
+        !o.editor.read_with(o.cx, |e, _| e.pointer_cursor()),
+        "leaving the entity link restores IBeam cursor immediately"
+    );
     o.cx.executor().advance_clock(Duration::from_millis(240));
     draw(o.cx);
     assert!(assist.read_with(o.cx, |a, _| a.card().is_none()));

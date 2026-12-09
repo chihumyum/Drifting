@@ -105,6 +105,7 @@ fn init_shell(cx: &mut TestAppContext, lib: &Library, book: Option<&str>) {
             dr_view_shelf::init(cx);
         }
         clear_save_project_template(cx);
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         dr_view_home::init(cx);
         dr_view_home::set_today(day, cx);
     });

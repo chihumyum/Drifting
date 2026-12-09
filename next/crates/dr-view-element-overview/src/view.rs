@@ -146,6 +146,8 @@ impl Render for IslandCarryDrag {
 pub struct OverviewHeadEnd {
     overview: WeakEntity<ElementOverview>,
     search_field: Entity<TextField>,
+    threshold_field: Entity<TextField>,
+    shown_threshold: u32,
     _subs: Vec<Subscription>,
 }
 
@@ -164,63 +166,140 @@ impl OverviewHeadEnd {
                 .icon(Icon::Search)
                 .small()
         });
-        let weak = overview.clone();
-        let sub = cx.subscribe_in(&search_field, window, move |_, field, event, window, cx| {
-            let Some(ov) = weak.upgrade() else {
-                return;
-            };
-            match event {
-                FieldEvent::Changed(text) => {
-                    let q = text.to_string();
-                    ov.update(cx, |this, cx| this.set_find_query(q, cx));
-                }
-                FieldEvent::Submitted(_) => {
-                    ov.update(cx, |this, cx| this.fly_to_first_find_hit(window, cx));
-                }
-                FieldEvent::Cancelled => {
-                    field.update(cx, |f, cx| f.set_text("", cx));
-                    ov.update(cx, |this, cx| this.set_find_query(String::new(), cx));
-                }
-                FieldEvent::Blurred => {}
-            }
+        let initial_threshold = overview
+            .upgrade()
+            .map(|ov| ov.read(cx).line_threshold)
+            .unwrap_or(2);
+        let threshold_field = cx.new(|cx| {
+            let mut field = TextField::new("se-threshold-input", window, cx).small();
+            field.set_text(initial_threshold.to_string(), cx);
+            field
         });
+        let weak = overview.clone();
+        let search_sub =
+            cx.subscribe_in(&search_field, window, move |_, field, event, window, cx| {
+                let Some(ov) = weak.upgrade() else {
+                    return;
+                };
+                match event {
+                    FieldEvent::Changed(text) => {
+                        let q = text.to_string();
+                        ov.update(cx, |this, cx| this.set_find_query(q, cx));
+                    }
+                    FieldEvent::Submitted(_) => {
+                        ov.update(cx, |this, cx| this.fly_to_first_find_hit(window, cx));
+                    }
+                    FieldEvent::Cancelled => {
+                        field.update(cx, |f, cx| f.set_text("", cx));
+                        ov.update(cx, |this, cx| this.set_find_query(String::new(), cx));
+                    }
+                    FieldEvent::Blurred => {}
+                }
+            });
+        let weak_thresh = overview.clone();
+        let thresh_sub = cx.subscribe_in(
+            &threshold_field,
+            window,
+            move |this, field, event, _, cx| {
+                let Some(ov) = weak_thresh.upgrade() else {
+                    return;
+                };
+                let parse_positive = |raw: &str| raw.trim().parse::<u32>().ok().filter(|&n| n >= 1);
+                match event {
+                    FieldEvent::Changed(text) => {
+                        if let Some(n) = parse_positive(text.as_ref()) {
+                            this.shown_threshold = n;
+                            ov.update(cx, |ov, cx| ov.set_line_threshold(n, cx));
+                        }
+                    }
+                    FieldEvent::Submitted(text) => {
+                        let current = ov.read(cx).line_threshold;
+                        if let Some(n) = parse_positive(text.as_ref()) {
+                            this.shown_threshold = n;
+                            ov.update(cx, |ov, cx| ov.set_line_threshold(n, cx));
+                            if *text != n.to_string() {
+                                field.update(cx, |f, cx| f.set_text(n.to_string(), cx));
+                            }
+                        } else {
+                            this.shown_threshold = current;
+                            field.update(cx, |f, cx| f.set_text(current.to_string(), cx));
+                        }
+                    }
+                    FieldEvent::Blurred => {
+                        let text = field.read(cx).text().to_owned();
+                        let current = ov.read(cx).line_threshold;
+                        if let Some(n) = parse_positive(&text) {
+                            this.shown_threshold = n;
+                            ov.update(cx, |ov, cx| ov.set_line_threshold(n, cx));
+                            if text != n.to_string() {
+                                field.update(cx, |f, cx| f.set_text(n.to_string(), cx));
+                            }
+                        } else {
+                            this.shown_threshold = current;
+                            field.update(cx, |f, cx| f.set_text(current.to_string(), cx));
+                        }
+                    }
+                    FieldEvent::Cancelled => {
+                        let current = ov.read(cx).line_threshold;
+                        this.shown_threshold = current;
+                        field.update(cx, |f, cx| f.set_text(current.to_string(), cx));
+                    }
+                }
+            },
+        );
         Self {
             overview,
             search_field,
-            _subs: vec![sub],
+            threshold_field,
+            shown_threshold: initial_threshold,
+            _subs: vec![search_sub, thresh_sub],
         }
+    }
+
+    pub fn threshold_field(&self) -> &Entity<TextField> {
+        &self.threshold_field
     }
 }
 
 impl Render for OverviewHeadEnd {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let Some(ov) = self.overview.upgrade() else {
             return div().into_any_element();
         };
-        let state = ov.read(cx);
-        let threshold = state.line_threshold;
-        let weak_thresh = self.overview.clone();
-        let next_threshold = match threshold {
-            1 => 2,
-            2 => 3,
-            3 => 5,
-            _ => 1,
-        };
-        let thresh_text = format!(
-            "{} {}",
-            t(cx, k_isles::THRESHOLD_LABEL),
-            tf(cx, k_isles::AT_LEAST, &[("count", &threshold)])
-        );
-        let thresh_btn = Button::new("se-threshold-btn", SharedString::from(thresh_text))
-            .text()
-            .small()
-            .on_click(move |_, _, cx| {
-                if let Some(ov) = weak_thresh.upgrade() {
-                    ov.update(cx, |this, cx| {
-                        this.set_line_threshold(next_threshold, cx);
-                    });
-                }
-            });
+        let threshold = ov.read(cx).line_threshold;
+        if threshold != self.shown_threshold {
+            let focused =
+                gpui::Focusable::focus_handle(self.threshold_field.read(cx), cx).is_focused(window);
+            self.shown_threshold = threshold;
+            if !focused {
+                self.threshold_field
+                    .update(cx, |f, cx| f.set_text(threshold.to_string(), cx));
+            }
+        }
+        let p = Theme::of(window, cx).palette;
+        let thresh_control = div()
+            .id("se-threshold-control")
+            .debug_selector(|| "se-threshold-control".into())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .text_size(px(12.0))
+                    .text_color(p.ink(3).solid())
+                    .whitespace_nowrap()
+                    .child(SharedString::from(format!(
+                        "{} ≥",
+                        t(cx, k_isles::THRESHOLD_LABEL)
+                    ))),
+            )
+            .child(
+                div()
+                    .w(px(48.0))
+                    .debug_selector(|| "se-threshold-input".into())
+                    .child(self.threshold_field.clone()),
+            );
 
         let weak_reset = self.overview.clone();
         let reset_btn = Button::new("se-reset-btn", t(cx, k_se::RESET))
@@ -247,7 +326,7 @@ impl Render for OverviewHeadEnd {
                     .debug_selector(|| "se-find".into())
                     .child(self.search_field.clone()),
             )
-            .child(thresh_btn)
+            .child(thresh_control)
             .child(reset_btn)
             .into_any_element()
     }
@@ -390,7 +469,7 @@ impl ElementOverview {
                 this.isle_island = None;
                 cx.notify();
             }
-            PeekEvent::Mode(_) | PeekEvent::Resized => {
+            PeekEvent::Mode(_) | PeekEvent::Placement(_) | PeekEvent::Resized => {
                 this.reveal_beside_island(cx);
                 cx.notify();
             }
@@ -683,6 +762,7 @@ impl ElementOverview {
         }
         if let Some(iid) = &self.isle_island
             && !self.island_models.iter().any(|m| &m.island_id == iid)
+            && !self.book.v3().is_some_and(|v| v.entry(iid).is_some())
         {
             self.close_island(cx);
         }
@@ -876,15 +956,22 @@ impl ElementOverview {
     }
 
     pub(crate) fn reveal_beside_island(&mut self, cx: &gpui::App) {
-        if self.peek.read(cx).mode() != PeekMode::Sheet {
+        let peek = self.peek.read(cx);
+        if peek.mode() != PeekMode::Sheet {
             return;
         }
         let Some(bounds) = self.viewport_bounds else {
             return;
         };
         let vw = f32::from(bounds.size.width).max(320.0);
-        let sheet_w = self.peek.read(cx).sheet_width(vw) + 24.0;
-        let visible_right = (vw - sheet_w).max(160.0);
+        // A docked sheet narrows the viewport directly; only a floating sheet
+        // covers the right edge of `viewport_bounds`.
+        let visible_right = if peek.covers() {
+            let sheet_w = peek.sheet_width(vw) + 24.0;
+            (vw - sheet_w).max(160.0)
+        } else {
+            vw
+        };
         let world_x = if let Some(eid) = &self.isle_focus {
             self.element_centers.get(eid).map(|c| c.x)
         } else if let Some(iid) = &self.isle_island {
@@ -939,11 +1026,12 @@ impl ElementOverview {
             self.cancel_relation(cx);
             return true;
         }
-        if self.peek.read(cx).mode() == PeekMode::Sheet {
+        let direct = self.peek.read(cx).direct_sheet();
+        if !direct && self.peek.read(cx).mode() == PeekMode::Sheet {
             self.collapse_island(cx);
             return true;
         }
-        if self.isle_focus.is_some() || self.isle_island.is_some() {
+        if self.isle_focus.is_some() || self.isle_island.is_some() || self.peek.read(cx).is_open() {
             self.close_island(cx);
             return true;
         }
@@ -987,10 +1075,15 @@ impl ElementOverview {
     ) {
         self.isle_island = id.clone();
         self.isle_focus = None;
-        let sheet = self.peek.read(cx).mode() == PeekMode::Sheet;
+        let direct_or_sheet = {
+            let p = self.peek.read(cx);
+            p.direct_sheet() || p.mode() == PeekMode::Sheet
+        };
         match id.as_deref().and_then(|id| self.island_facts(id)) {
-            // An open sheet stays open and shows the island's own entry.
-            Some(facts) if sheet => self.peek.update(cx, |peek, cx| peek.show(facts, cx)),
+            Some(facts) if direct_or_sheet => {
+                self.peek.update(cx, |peek, cx| peek.show_sheet(facts, cx));
+                self.reveal_beside_island(cx);
+            }
             _ => self.peek.update(cx, |peek, cx| peek.close(cx)),
         }
         cx.notify();
@@ -1161,6 +1254,10 @@ impl ElementOverview {
         cx.notify();
     }
 
+    pub fn line_threshold(&self) -> u32 {
+        self.line_threshold
+    }
+
     pub fn set_line_threshold(&mut self, threshold: u32, cx: &mut Context<Self>) {
         let next = threshold.max(1);
         if self.line_threshold != next {
@@ -1210,9 +1307,11 @@ impl ElementOverview {
                 return;
             }
             self.cancel_relation(cx);
-            let next = if self.isle_focus.as_deref() == Some(id)
-                && self.peek.read(cx).mode() == PeekMode::Peek
-            {
+            let can_toggle_close = {
+                let p = self.peek.read(cx);
+                p.direct_sheet() || p.mode() == PeekMode::Peek
+            };
+            let next = if self.isle_focus.as_deref() == Some(id) && can_toggle_close {
                 None
             } else {
                 Some(id.to_owned())
@@ -1370,7 +1469,10 @@ impl ElementOverview {
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
         let p = Theme::of(window, cx).palette;
-        let peek_open = self.peek.read(cx).mode() == PeekMode::Peek;
+        let can_toggle_close = {
+            let peek = self.peek.read(cx);
+            peek.direct_sheet() || peek.mode() == PeekMode::Peek
+        };
         let mut out = Vec::new();
         let by_id: HashMap<&str, &LayoutPlacement> = self
             .placements
@@ -1498,7 +1600,7 @@ impl ElementOverview {
                 .on_click(cx.listener(move |this, _, window, cx| {
                     cx.stop_propagation();
                     let next = if this.isle_island.as_deref() == Some(isl_id_click.as_str())
-                        && peek_open
+                        && can_toggle_close
                     {
                         None
                     } else {
@@ -1595,7 +1697,9 @@ impl ElementOverview {
             children.push(legend);
 
             // r1206 FH: a group's name keeps between the legend and its
-            // first row of cards; zoomed far out it is hidden.
+            // first row of cards; zoomed far out it is hidden. When a group
+            // represents a nested level, clicking it opens that level in the
+            // temporary editor sheet (2026-12-09).
             let legend_h = legend::legend_height(fit, name_line);
             for (g_idx, g) in model.groups.iter().enumerate() {
                 if let (Some(top_px), Some(gname)) = (g.header_top_px, &g.group_name) {
@@ -1606,20 +1710,45 @@ impl ElementOverview {
                     if !legend::group_fits(top, ink, legend_h, cards) {
                         continue;
                     }
-                    children.push(
-                        div()
-                            .debug_selector({
-                                let isl_id = isl_id.clone();
-                                move || format!("se-cat-group-{isl_id}-{g_idx}")
+                    let sel_isl = isl_id.clone();
+                    let header_id =
+                        ElementId::Name(format!("se-cat-group-{isl_id}-{g_idx}").into());
+                    let base = div()
+                        .id(header_id)
+                        .debug_selector(move || format!("se-cat-group-{sel_isl}-{g_idx}"))
+                        .absolute()
+                        .left(px(6.0))
+                        .top(px(top))
+                        .text_size(px(group_size))
+                        .text_color(p.ink(3).solid())
+                        .child(gname);
+                    let header = if let Some(gid) = g.group_level_id.clone() {
+                        let is_focused = self.isle_island.as_deref() == Some(gid.as_str());
+                        base.px(px(4.0))
+                            .ml(px(-4.0))
+                            .rounded(px(radius::SM))
+                            .cursor_pointer()
+                            .when(is_focused, |d| {
+                                d.bg(isl_color.alpha(0.14)).text_color(p.ink(1).solid())
                             })
-                            .absolute()
-                            .left(px(6.0))
-                            .top(px(top))
-                            .text_size(px(group_size))
-                            .text_color(p.ink(3).solid())
-                            .child(gname)
-                            .into_any_element(),
-                    );
+                            .hover(|s| s.bg(p.ink(4).alpha(0.12)).text_color(p.ink(1).solid()))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |this, _, window, cx| {
+                                cx.stop_propagation();
+                                let next = if this.isle_island.as_deref() == Some(gid.as_str())
+                                    && can_toggle_close
+                                {
+                                    None
+                                } else {
+                                    Some(gid.clone())
+                                };
+                                this.focus_island(next, window, cx);
+                            }))
+                            .into_any_element()
+                    } else {
+                        base.into_any_element()
+                    };
+                    children.push(header);
                 }
             }
 
@@ -1839,6 +1968,7 @@ impl ElementOverview {
             }
 
             let target_level_drop = model.creation_level_id.clone();
+            let is_island_focused = self.isle_island.as_deref() == Some(model.island_id.as_str());
             let island_box = div()
                 .id(ElementId::Name(format!("se-category-box-{isl_id}").into()))
                 .debug_selector({
@@ -1852,7 +1982,7 @@ impl ElementOverview {
                 .h(px(box_h.max(36.0)))
                 .rounded(px(radius::MD))
                 .border_1()
-                .border_color(if is_drop {
+                .border_color(if is_drop || is_island_focused {
                     isl_color.solid()
                 } else {
                     isl_color.alpha(0.38)
@@ -2142,6 +2272,12 @@ impl Render for ElementOverview {
                     .iter()
                     .find(|e| &e.id == src_id)
                     .map(|e| e.name.clone())
+                    .or_else(|| {
+                        self.book
+                            .v3()
+                            .and_then(|v| v.entry(src_id))
+                            .map(|e| e.title.clone())
+                    })
                     .unwrap_or_default();
                 let banner_text = format!(
                     "{src_name} — {}",
@@ -2178,17 +2314,9 @@ impl Render for ElementOverview {
                     .into_any_element()
             });
 
-        div()
+        let viewport = div()
             .id("se-viewport")
             .debug_selector(|| "se-viewport".into())
-            .track_focus(&self.relation_focus)
-            .on_action(cx.listener(|this, _: &dr_shell::actions::Dismiss, _, cx| {
-                if this.dismiss_one_layer(cx) {
-                    cx.stop_propagation();
-                } else {
-                    cx.propagate();
-                }
-            }))
             .relative()
             .size_full()
             .overflow_hidden()
@@ -2274,8 +2402,23 @@ impl Render for ElementOverview {
             .child(legend)
             .children(relation_banner)
             .children(island)
-            .child(self.peek.clone())
-            .children(relation_composer)
+            .children(relation_composer);
+
+        div()
+            .size_full()
+            .track_focus(&self.relation_focus)
+            .on_action(cx.listener(|this, _: &dr_shell::actions::Dismiss, _, cx| {
+                if this.dismiss_one_layer(cx) {
+                    cx.stop_propagation();
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .child(dr_view_peek::with_sheet(
+                viewport.into_any_element(),
+                Some(self.peek.clone()),
+                cx,
+            ))
     }
 }
 

@@ -751,6 +751,8 @@
     "open": "開く",
     "outermost": "すべて",
     "settings": "設定",
+    "sheetDock": "並べて表示",
+    "sheetFloat": "フロート",
     "showOutline": "目次を表示",
     "templates": "テンプレート",
     "toggleBottomPanel": {

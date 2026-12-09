@@ -1863,7 +1863,6 @@
       "noCategories": "尚無要素分類"
     },
     "isles": {
-      "atLeast": "≥{{count}}",
       "detail": {
         "close": "關閉",
         "companions": "經常共同出現",
@@ -2103,6 +2102,8 @@
     "open": "開啟",
     "outermost": "全部",
     "settings": "設定",
+    "sheetDock": "並排",
+    "sheetFloat": "浮動",
     "showOutline": "顯示目錄",
     "templates": "範本集合",
     "toggleBottomPanel": {

@@ -107,6 +107,9 @@ pub struct ProseEditor {
     /// The ancestor opacity the editor was last drawn under, when the host
     /// says ([`ProseEditor::element_at_opacity`]).
     pub(crate) drawn_opacity: Cell<Option<f32>>,
+    /// Whether the pointer is currently over an interactive link in the prose
+    /// (2026-12-09: switches the cursor from IBeam to PointingHand).
+    pointer_cursor: bool,
     pub(crate) input: crate::input::InputState,
     pub(crate) paint: crate::render::PaintState,
     _subscriptions: Vec<Subscription>,
@@ -195,6 +198,7 @@ impl ProseEditor {
             slots: None,
             embeds: None,
             drawn_opacity: Cell::new(None),
+            pointer_cursor: false,
             input: Default::default(),
             paint: Default::default(),
             _subscriptions: subscriptions,
@@ -203,6 +207,20 @@ impl ProseEditor {
 
     pub fn set_platform_hooks(&mut self, hooks: Rc<dyn PlatformHooks>) {
         self.hooks = Some(hooks);
+    }
+
+    /// Switches between [`CursorStyle::PointingHand`] (when hovering an
+    /// interactive entity link) and [`CursorStyle::IBeam`] (ordinary prose).
+    pub fn set_pointer_cursor(&mut self, pointing: bool, cx: &mut Context<Self>) {
+        if self.pointer_cursor != pointing {
+            self.pointer_cursor = pointing;
+            cx.notify();
+        }
+    }
+
+    /// Whether the editor is currently displaying the pointing-hand cursor.
+    pub fn pointer_cursor(&self) -> bool {
+        self.pointer_cursor
     }
 
     /// The page a flow editor ([`EditorOptions::flow`]) is part of: the
@@ -1297,7 +1315,11 @@ impl Render for ProseEditor {
             .when(!fit && !flow, |root| root.size_full())
             .relative()
             .bg(self.style.background)
-            .cursor(CursorStyle::IBeam)
+            .cursor(if self.pointer_cursor {
+                CursorStyle::PointingHand
+            } else {
+                CursorStyle::IBeam
+            })
             .on_action(cx.listener(Self::on_move_left))
             .on_action(cx.listener(Self::on_move_right))
             .on_action(cx.listener(Self::on_move_up))

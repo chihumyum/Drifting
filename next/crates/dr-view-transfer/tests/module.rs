@@ -56,6 +56,7 @@ fn setup(cx: &mut TestAppContext, lib: Lib) -> (Entity<Workspace>, &mut VisualTe
             settings,
             cx,
         );
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         dr_view_shelf::init(cx);
         dr_view_transfer::init(cx);
     });

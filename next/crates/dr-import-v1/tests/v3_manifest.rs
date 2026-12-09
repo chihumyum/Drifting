@@ -439,13 +439,13 @@ fn manifest_reads_the_source_instead_of_returning_fixed_fixture_counts() {
     assert_eq!(after.counts().lanes, 2);
     assert_eq!(after.counts().memberships, 4);
     assert_eq!(after.counts().placements, 3);
-    // 2026-12-04 作者定：幕变成标尺钉 — act-1 is one pin over its one placed
-    // chapter as drawn (10 to 14) and the idea it named is bound to it without
-    // being moved, so nulling that idea's own position leaves it unplaced.
+    // 2026-12-09: ruler pins are single-point pins; act-1 imports at its first
+    // placed chapter's position (10) with `span: None`, and the bound idea
+    // keeps its own placement untouched.
     assert!(after.default_view.pins.contains(&Pin {
         old_id: "act-1".into(),
         at: 10.,
-        span: Some(4.),
+        span: None,
         label: "第一幕".into(),
         color: Some("#aa0000".into()),
         entry: Some(Entry::Node(IDEA.into())),

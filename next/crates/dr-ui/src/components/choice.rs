@@ -271,30 +271,70 @@ fn measure(state: Entity<ChoiceState>, i: usize) -> impl IntoElement {
 /// How far clear of the row's edge an item brought into view stands.
 pub const REVEAL_MARGIN: f32 = 8.0;
 
-/// Scrolls `scroll` sideways just far enough that `item` (where it is drawn
-/// this frame, in the window) lies inside the scrolled box, [`REVEAL_MARGIN`]
-/// clear of the edge it came in at where there is room. True if it moved:
-/// the new offset shows from the next frame on. Nothing happens before the
-/// box has been laid out.
+/// How much breathing room to keep beside a selected tab near a scrollable
+/// strip's edge so adjacent overflowed tabs peek into view (2026-12-09).
+pub const REVEAL_PEEK: f32 = 56.0;
+
+/// Computes the horizontal scroll offset needed to keep `item` in view inside
+/// `[view_left, view_right]` while leaving enough room beside an edge-adjacent
+/// item to reveal overflowed neighbors when more content exists on that side.
+pub(crate) fn reveal_x_offset(
+    view_left: f32,
+    view_right: f32,
+    item_left: f32,
+    item_right: f32,
+    current_x: f32,
+    max_scroll_x: f32,
+) -> Option<f32> {
+    let view_w = view_right - view_left;
+    if view_w <= 0.0 {
+        return None;
+    }
+    let least = -max_scroll_x.max(0.0);
+    let item_w = (item_right - item_left).max(0.0);
+    // Cap edge lookahead at half the spare strip width so selecting a wide
+    // item never alternates back and forth between the two edges.
+    let peek = REVEAL_PEEK.min(((view_w - item_w) * 0.5).max(REVEAL_MARGIN));
+    let before = item_left - view_left;
+    let past = item_right - view_right;
+    let mut x = current_x;
+    if before < 0.0 || (before < peek && current_x < -0.5) {
+        let want = if current_x < -0.5 {
+            peek
+        } else {
+            REVEAL_MARGIN
+        };
+        x -= before - want;
+    } else if past > 0.0 || (past > -peek && current_x > least + 0.5) {
+        let want = if current_x > least + 0.5 {
+            peek
+        } else {
+            REVEAL_MARGIN
+        };
+        x -= past + want;
+    }
+    let x = x.clamp(least, 0.0);
+    ((x - current_x).abs() > 0.5).then_some(x)
+}
+
+/// Scrolls `scroll` sideways so `item` (where it is drawn this frame, in the
+/// window) lies inside the scrolled box and shifts edge-adjacent selections
+/// far enough inward to expose overflowed neighbors where there is room. True
+/// if it moved: the new offset shows from the next frame on. Nothing happens
+/// before the box has been laid out.
 pub(crate) fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
     let view = scroll.bounds();
-    if view.size.width <= px(0.0) {
-        return false;
-    }
     let off = scroll.offset();
-    let mut x = f32::from(off.x);
-    let before = f32::from(item.left() - view.left());
-    let past = f32::from(item.right() - view.right());
-    if before < 0.0 {
-        x -= before - REVEAL_MARGIN;
-    } else if past > 0.0 {
-        x -= past + REVEAL_MARGIN;
-    }
-    let least = -f32::from(scroll.max_offset().x).max(0.0);
-    let x = x.clamp(least, 0.0);
-    if (x - f32::from(off.x)).abs() <= 0.5 {
+    let Some(x) = reveal_x_offset(
+        f32::from(view.left()),
+        f32::from(view.right()),
+        f32::from(item.left()),
+        f32::from(item.right()),
+        f32::from(off.x),
+        f32::from(scroll.max_offset().x),
+    ) else {
         return false;
-    }
+    };
     scroll.set_offset(gpui::point(px(x), off.y));
     true
 }
@@ -1394,5 +1434,37 @@ mod tests {
         assert!(steps > 15, "{steps} frames");
         // ...and caught up well within a second.
         assert!(steps < 60, "{steps} frames");
+    }
+
+    #[test]
+    fn reveal_x_shifts_edge_adjacent_tab_to_expose_overflowed_neighbors() {
+        // Strip [0, 220], max_scroll 200 (content width 420).
+        // Tab fully visible near the right edge [160, 218] while more tabs lie
+        // off-screen to the right: shifts left so overflowed neighbors peek in.
+        let next = reveal_x_offset(0.0, 220.0, 160.0, 218.0, 0.0, 200.0)
+            .expect("right-edge tab should scroll left to expose overflow");
+        assert!(
+            next < -40.0,
+            "expected meaningful leftward shift, got {next}"
+        );
+
+        // Once scrolled right (current_x = -120), clicking a tab near the left
+        // edge [2, 58] shifts right to expose overflowed tabs to its left.
+        let back = reveal_x_offset(0.0, 220.0, 2.0, 58.0, -120.0, 200.0)
+            .expect("left-edge tab should scroll right to expose overflow");
+        assert!(
+            back > -80.0,
+            "expected meaningful rightward shift, got {back}"
+        );
+
+        // Selecting a tab comfortably in the middle [80, 130] does not move.
+        assert_eq!(reveal_x_offset(0.0, 220.0, 80.0, 130.0, -80.0, 200.0), None);
+
+        // At the very end of the strip (current_x = -200), a right-edge tab
+        // has no overflow to reveal and does not move further.
+        assert_eq!(
+            reveal_x_offset(0.0, 220.0, 160.0, 218.0, -200.0, 200.0),
+            None
+        );
     }
 }

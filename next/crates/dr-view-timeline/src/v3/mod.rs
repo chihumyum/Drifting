@@ -91,10 +91,6 @@ pub struct Timeline {
     resize: Option<interaction::Resizing>,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
-    /// A stretch being drawn on the ruler with the hand (2026-12-04).
-    pin_draw: Option<interaction::PinDraw>,
-    /// A stretch pin whose end is being dragged (2026-12-04).
-    pin_resize: Option<interaction::PinResizing>,
     /// Which way the wheel gesture going on scrolls (2026-12-04).
     wheel_lock: interaction::WheelLock,
     /// The lane-name column's width in the bar and in the filled panel,
@@ -147,8 +143,6 @@ impl Timeline {
             resize: None,
             clip_drag: None,
             pin_drag_x: None,
-            pin_draw: None,
-            pin_resize: None,
             wheel_lock: Default::default(),
             bar_rail: model::RAIL,
             fill_rail: model::FILLED_RAIL,
@@ -165,8 +159,6 @@ impl Timeline {
             self.popup = None;
             self.clip_drag = None;
             self.pin_drag_x = None;
-            self.pin_draw = None;
-            self.pin_resize = None;
             self.rail_resize = None;
         }
         self.book = host.book.clone();

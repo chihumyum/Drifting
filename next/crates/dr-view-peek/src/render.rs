@@ -5,6 +5,7 @@
 use dr_i18n::keys::relation_graph as k_relation;
 use dr_i18n::keys::super_element::isles::detail as k_detail;
 use dr_i18n::keys::super_element::isles::island as k_island;
+use dr_i18n::keys::v3_shell as k_shell;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::Button;
@@ -12,12 +13,66 @@ use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::tokens::radius;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, AppContext as _, Context, DragMoveEvent, ElementId, InteractiveElement,
-    IntoElement, MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement,
-    Styled, Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Entity,
+    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
+    StatefulInteractiveElement, Styled, Window, div, px, relative,
 };
 
-use crate::{EntryPeek, Facts, PeekEvent, PeekMode};
+use crate::{EntryPeek, Facts, PeekEvent, PeekMode, SheetPlacement};
+
+/// Lays out a filled canvas's `main` area together with its optional
+/// [`EntryPeek`]: floating over the right edge in [`SheetPlacement::Floating`],
+/// or side by side with a draggable split edge in [`SheetPlacement::Docked`]
+/// (2026-12-09).
+pub fn with_sheet(main: AnyElement, peek: Option<Entity<EntryPeek>>, cx: &App) -> AnyElement {
+    let docked = peek
+        .as_ref()
+        .filter(|p| p.read(cx).is_docked())
+        .map(|p| (p.clone(), p.read(cx).width_ratio()));
+    if let Some((peek, ratio)) = docked {
+        let resize_peek = peek.clone();
+        div()
+            .id("peek-split-row")
+            .debug_selector(|| "peek-split-row".into())
+            .relative()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .flex()
+            .flex_row()
+            .on_drag_move(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+                resize_peek.update(cx, |p, cx| p.resize_from_container(event, cx));
+            })
+            .child(
+                div()
+                    .debug_selector(|| "peek-split-main".into())
+                    .flex_1()
+                    .min_w_0()
+                    .h_full()
+                    .relative()
+                    .overflow_hidden()
+                    .child(main),
+            )
+            .child(
+                div()
+                    .flex_none()
+                    .h_full()
+                    .w(relative(ratio))
+                    .min_w(px(280.0))
+                    .child(peek),
+            )
+            .into_any_element()
+    } else {
+        div()
+            .relative()
+            .size_full()
+            .min_w_0()
+            .min_h_0()
+            .child(main)
+            .children(peek)
+            .into_any_element()
+    }
+}
 
 /// Dragging the sheet's left edge.
 #[derive(Clone, Copy)]
@@ -37,14 +92,20 @@ impl Render for EntryPeek {
         match self.mode {
             PeekMode::Peek if facts.card => self.card(&facts, window, cx),
             PeekMode::Peek => div().into_any_element(),
-            // The sheet sits at the area's right, 12 in from its edges. Its
-            // width is its share of the area, never under `SHEET_MIN_WIDTH`,
-            // and that floor gives way where the area is too narrow for it
-            // and `SHEET_ROOM_LEFT` beside it: the floor is the sheet's flex
-            // basis, which shrinks, the share its minimum, which does not
-            // (taffy lets a minimum beat a maximum, so a capped minimum is
-            // laid out this way rather than as `min_w` and `max_w`).
-            // `EntryPeek::sheet_width` works out the same.
+            PeekMode::Sheet if self.placement == SheetPlacement::Docked => div()
+                .id("peek-sheet-docked")
+                .debug_selector(|| "peek-sheet-docked".into())
+                .size_full()
+                .min_w_0()
+                .min_h_0()
+                .flex()
+                .flex_row()
+                .child(self.sheet(&facts, true, window, cx))
+                .into_any_element(),
+            // The floating sheet sits at the area's right, 12 in from its
+            // edges. Its width is its share of the area, never under
+            // `SHEET_MIN_WIDTH`, and that floor gives way where the area is
+            // too narrow for it and `SHEET_ROOM_LEFT` beside it.
             PeekMode::Sheet => div()
                 .id("peek-sheet-area")
                 .absolute()
@@ -55,13 +116,10 @@ impl Render for EntryPeek {
                 .py(px(12.0))
                 .on_drag_move(
                     cx.listener(|this, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                        let width = f32::from(event.bounds.size.width).max(320.0);
-                        let right = f32::from(event.bounds.origin.x) + width - 12.0;
-                        let wanted = (right - f32::from(event.event.position.x)).max(240.0);
-                        this.resize(wanted / width, cx);
+                        this.resize_from_container(event, cx);
                     }),
                 )
-                .child(self.sheet(&facts, window, cx))
+                .child(self.sheet(&facts, false, window, cx))
                 .into_any_element(),
         }
     }
@@ -372,9 +430,34 @@ impl EntryPeek {
             .into_any_element()
     }
 
-    fn sheet(&self, facts: &Facts, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn sheet(
+        &self,
+        facts: &Facts,
+        docked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let p = Theme::of(window, cx).palette;
         let color = facts.color.unwrap_or_else(|| p.ink(2));
+        let actions: Vec<AnyElement> = self
+            .actions
+            .iter()
+            .map(|action| {
+                let run = action.run.clone();
+                let id = facts.id.clone();
+                Button::new(ElementId::Name(action.id.clone()), action.label.clone())
+                    .text()
+                    .small()
+                    .when_some(action.icon, |b, icon| b.icon(icon))
+                    .on_click(move |_, window, cx| run(&id, window, cx))
+                    .into_any_element()
+            })
+            .collect();
+        let (dock_label, dock_icon) = if docked {
+            (t(cx, k_shell::SHEET_FLOAT), Icon::WindowRestore)
+        } else {
+            (t(cx, k_shell::SHEET_DOCK), Icon::Split)
+        };
         let chips: Vec<AnyElement> = facts
             .switch
             .iter()
@@ -433,15 +516,24 @@ impl EntryPeek {
             .id("se-island-sheet")
             .debug_selector(|| "peek-sheet".into())
             .h_full()
-            .flex_basis(px(crate::SHEET_MIN_WIDTH))
-            .flex_shrink_1()
-            .min_w(relative(self.width_ratio))
-            .ml(px(crate::SHEET_ROOM_LEFT))
-            .mr(px(12.0))
-            .rounded(px(radius::MD))
-            .bg(p.paper.solid())
-            .border_1()
-            .border_color(p.hairline())
+            .when(docked, |el| {
+                el.w_full()
+                    .min_w_0()
+                    .bg(p.paper.solid())
+                    .border_l_1()
+                    .border_color(p.hairline())
+            })
+            .when(!docked, |el| {
+                el.flex_basis(px(crate::SHEET_MIN_WIDTH))
+                    .flex_shrink_1()
+                    .min_w(relative(self.width_ratio))
+                    .ml(px(crate::SHEET_ROOM_LEFT))
+                    .mr(px(12.0))
+                    .rounded(px(radius::MD))
+                    .bg(p.paper.solid())
+                    .border_1()
+                    .border_color(p.hairline())
+            })
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .flex()
@@ -512,7 +604,19 @@ impl EntryPeek {
                                     .flex()
                                     .flex_row()
                                     .items_center()
-                                    .gap(px(8.0))
+                                    .gap(px(6.0))
+                                    .children(actions)
+                                    .child(
+                                        div().debug_selector(|| "se-sheet-dock".into()).child(
+                                            Button::new("se-sheet-dock", dock_label)
+                                                .text()
+                                                .small()
+                                                .icon(dock_icon)
+                                                .on_click(cx.listener(|this, _, _, cx| {
+                                                    this.toggle_placement(cx)
+                                                })),
+                                        ),
+                                    )
                                     .child(
                                         Button::new(
                                             "se-sheet-open-tab",
@@ -524,14 +628,19 @@ impl EntryPeek {
                                             cx.listener(|this, _, _, cx| this.open_in_tab(cx)),
                                         ),
                                     )
-                                    .child(
-                                        Button::new("se-sheet-collapse", t(cx, k_island::COLLAPSE))
+                                    .when(!self.direct_sheet, |el| {
+                                        el.child(
+                                            Button::new(
+                                                "se-sheet-collapse",
+                                                t(cx, k_island::COLLAPSE),
+                                            )
                                             .text()
                                             .small()
                                             .on_click(
                                                 cx.listener(|this, _, _, cx| this.collapse(cx)),
                                             ),
-                                    )
+                                        )
+                                    })
                                     .child(
                                         Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
                                             .text()

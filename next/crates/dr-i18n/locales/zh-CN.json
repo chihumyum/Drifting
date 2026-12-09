@@ -1856,7 +1856,6 @@
       "noCategories": "还没有要素类目"
     },
     "isles": {
-      "atLeast": "≥{{count}}",
       "detail": {
         "close": "关闭",
         "companions": "常同段",
@@ -2096,6 +2095,8 @@
     "open": "打开",
     "outermost": "全部",
     "settings": "设置",
+    "sheetDock": "并排",
+    "sheetFloat": "浮动",
     "showOutline": "显示目录",
     "templates": "模板集合",
     "toggleBottomPanel": {

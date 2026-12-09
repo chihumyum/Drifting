@@ -232,7 +232,7 @@ pub struct RelationGraph {
     /// What a single click on a name does: the detail card, or the entry
     /// when there is no card.
     pick: OpenEntry,
-    /// The detail card, drawn over the graph's top right.
+    /// The detail card, drawn over the graph's top right (or docked beside it).
     peek: Option<Entity<EntryPeek>>,
     /// The names the last frame drew lit.
     lit: Vec<String>,
@@ -308,7 +308,12 @@ impl RelationGraph {
 
     /// The detail card a click on a name opens and what that click does;
     /// without a card a click opens the entry.
-    pub fn set_peek(&mut self, peek: Option<Entity<EntryPeek>>, pick: OpenEntry) {
+    pub fn set_peek(
+        &mut self,
+        peek: Option<Entity<EntryPeek>>,
+        pick: OpenEntry,
+        _cx: &mut Context<Self>,
+    ) {
         self.peek = peek;
         self.pick = pick;
     }
@@ -1179,9 +1184,7 @@ impl Render for RelationGraph {
         let viewport = div()
             .id("relations-graph-viewport")
             .debug_selector(|| "relations-graph-viewport".into())
-            .flex_1()
-            .min_h_0()
-            .w_full()
+            .size_full()
             .relative()
             .overflow_hidden()
             .bg(p.page.alpha(0.35))
@@ -1259,9 +1262,9 @@ impl Render for RelationGraph {
                             t(cx, keys::v5_relations::NEW_RELATION)
                         ))),
                 )
-            })
-            // The detail card last, over everything the graph draws.
-            .children(self.peek.clone());
+            });
+
+        let body = dr_view_peek::with_sheet(viewport.into_any_element(), self.peek.clone(), cx);
 
         div()
             .id("relations-graph-fill")
@@ -1272,7 +1275,7 @@ impl Render for RelationGraph {
             .flex()
             .flex_col()
             .child(self.toolbar(window, cx))
-            .child(viewport)
+            .child(div().flex_1().min_h_0().w_full().child(body))
     }
 }
 
@@ -1379,7 +1382,7 @@ impl RelationsRail {
         let peek = self.peek().cloned();
         self.graph.update(cx, |graph, cx| {
             graph.set_input(input, open, cx);
-            graph.set_peek(peek, pick);
+            graph.set_peek(peek, pick, cx);
         });
         self.graph.clone().into_any_element()
     }

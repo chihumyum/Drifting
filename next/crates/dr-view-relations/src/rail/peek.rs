@@ -49,7 +49,13 @@ impl RelationsRail {
                 PeekEvent::Pick(id) => this.show_peek(id, cx),
                 // Back on the card: its relations and counts as they are now.
                 PeekEvent::Mode(PeekMode::Peek) => this.refresh_peek(true, cx),
-                PeekEvent::Mode(_) | PeekEvent::Resized | PeekEvent::Closed => cx.notify(),
+                PeekEvent::Mode(_)
+                | PeekEvent::Placement(_)
+                | PeekEvent::Resized
+                | PeekEvent::Closed => {
+                    this.notify_graph(cx);
+                    cx.notify();
+                }
             },
         );
         Some(RailPeek {
@@ -95,18 +101,31 @@ impl RelationsRail {
         })
     }
 
+    /// Defers notifying `RelationGraph` so clicks inside `RelationGraph`'s own
+    /// mouse listener never trigger a re-entrant `Entity::update` panic.
+    fn notify_graph(&self, cx: &mut Context<Self>) {
+        let graph = self.graph.clone();
+        cx.defer(move |cx| {
+            graph.update(cx, |_, cx| cx.notify());
+        });
+    }
+
     /// A single click on name `id`: opens its card, or closes the card
     /// when it is already open on `id`.
     pub fn toggle_peek(&mut self, id: &str, cx: &mut Context<Self>) {
         let Some(view) = self.peek.as_ref().map(|p| p.view.clone()) else {
             return;
         };
-        let (subject, mode) = {
+        let (subject, can_toggle_close) = {
             let peek = view.read(cx);
-            (peek.subject().map(str::to_owned), peek.mode())
+            (
+                peek.subject().map(str::to_owned),
+                peek.direct_sheet() || peek.mode() == PeekMode::Peek,
+            )
         };
-        if subject.as_deref() == Some(id) && mode == PeekMode::Peek {
+        if subject.as_deref() == Some(id) && can_toggle_close {
             view.update(cx, |peek, cx| peek.close(cx));
+            self.notify_graph(cx);
             cx.notify();
             return;
         }
@@ -121,6 +140,7 @@ impl RelationsRail {
         if let Some(peek) = &self.peek {
             peek.view.update(cx, |peek, cx| peek.show(facts, cx));
         }
+        self.notify_graph(cx);
         cx.notify();
     }
 
@@ -154,6 +174,7 @@ impl RelationsRail {
         };
         let done = view.update(cx, |peek, cx| peek.dismiss_one_layer(cx));
         if done {
+            self.notify_graph(cx);
             cx.notify();
         }
         done

@@ -1177,14 +1177,49 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
         None => SharedString::default(),
     };
     let trashed = shelf.data.as_ref().map_or(0, |d| d.trashed.len());
-    let my_templates = shelf
-        .data
-        .as_ref()
-        .and_then(|d| render_rail_templates(&d.templates, shelf.press_taken.clone(), window, cx));
-    let my_modules = shelf.data.clone().and_then(|d| {
-        crate::modules::render_rail_modules(&d.modules, shelf.press_taken.clone(), window, cx)
-    });
+    let custom_templates = dr_shell::v3::custom_templates_enabled(cx);
+    let my_templates = custom_templates
+        .then(|| {
+            shelf.data.as_ref().and_then(|d| {
+                render_rail_templates(&d.templates, shelf.press_taken.clone(), window, cx)
+            })
+        })
+        .flatten();
+    let my_modules = custom_templates
+        .then(|| {
+            shelf.data.clone().and_then(|d| {
+                crate::modules::render_rail_modules(
+                    &d.modules,
+                    shelf.press_taken.clone(),
+                    window,
+                    cx,
+                )
+            })
+        })
+        .flatten();
     let entity = cx.entity();
+    let can_return = shelf
+        .ws
+        .upgrade()
+        .is_some_and(|ws| !ws.read(cx).book_id.is_empty());
+    let back_ws = shelf.ws.clone();
+    let back_btn = can_return.then(|| {
+        div()
+            .mb(px(6.0))
+            .px(px(4.0))
+            .debug_selector(|| "shelf-back".into())
+            .child(
+                Button::new("shelf-back", t(cx, keys::shell_ui::BACK_PLAIN))
+                    .text()
+                    .small()
+                    .icon(Icon::ArrowBack)
+                    .on_click(move |_, window, cx| {
+                        let _ = back_ws.update(cx, |ws, cx| {
+                            ws.close_shelf(window, cx);
+                        });
+                    }),
+            )
+    });
     let deleted = {
         let entity = entity.clone();
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
@@ -1196,12 +1231,13 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
         .flex_none()
         .w(px(RAIL_W))
         .h_full()
-        .pt(px(52.0))
+        .pt(px(if can_return { 46.0 } else { 52.0 }))
         .pr(px(12.0))
         .pb(px(14.0))
         .pl(px(16.0))
         .flex()
         .flex_col()
+        .children(back_btn)
         .child(
             div()
                 .px(px(10.0))
@@ -1232,34 +1268,36 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
             window,
             cx,
         ))
-        .child(
-            div()
-                .debug_selector(|| "shelf-import-template".into())
-                .child(rail_cell(
-                    "shelf-import-template",
-                    Icon::ArrowIn,
-                    t(cx, keys::all_projects::IMPORT_TEMPLATE),
-                    RailMeta::Subtitle(".driftingtemplate"),
-                    t(cx, keys::all_projects::IMPORT_TEMPLATE_FILE),
-                    |_, window, cx| window.dispatch_action(Box::new(ImportTemplate), cx),
-                    window,
-                    cx,
-                )),
-        )
-        .child(
-            div()
-                .debug_selector(|| "shelf-import-module".into())
-                .child(rail_cell(
-                    "shelf-import-module",
-                    Icon::ArrowIn,
-                    t(cx, keys::module_bench::IMPORT_MODULE),
-                    RailMeta::Subtitle(".driftingmodule"),
-                    t(cx, keys::module_bench::IMPORT_MODULE_FILE),
-                    |_, window, cx| window.dispatch_action(Box::new(ImportModule), cx),
-                    window,
-                    cx,
-                )),
-        )
+        .when(custom_templates, |el| {
+            el.child(
+                div()
+                    .debug_selector(|| "shelf-import-template".into())
+                    .child(rail_cell(
+                        "shelf-import-template",
+                        Icon::ArrowIn,
+                        t(cx, keys::all_projects::IMPORT_TEMPLATE),
+                        RailMeta::Subtitle(".driftingtemplate"),
+                        t(cx, keys::all_projects::IMPORT_TEMPLATE_FILE),
+                        |_, window, cx| window.dispatch_action(Box::new(ImportTemplate), cx),
+                        window,
+                        cx,
+                    )),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "shelf-import-module".into())
+                    .child(rail_cell(
+                        "shelf-import-module",
+                        Icon::ArrowIn,
+                        t(cx, keys::module_bench::IMPORT_MODULE),
+                        RailMeta::Subtitle(".driftingmodule"),
+                        t(cx, keys::module_bench::IMPORT_MODULE_FILE),
+                        |_, window, cx| window.dispatch_action(Box::new(ImportModule), cx),
+                        window,
+                        cx,
+                    )),
+            )
+        })
         .child(rail_cell(
             "shelf-import-library",
             Icon::GateIn,
@@ -1335,6 +1373,7 @@ fn rail_cell(
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let s = theme.scale;
+    let page = theme.density.page();
     let group = SharedString::from(id);
     glass::glass_box(
         id,
@@ -1347,9 +1386,9 @@ fn rail_cell(
     )
     .group(group.clone())
     .w_full()
-    .min_h(px(32.0))
+    .min_h(px((32.0 - page.rail_row_less).max(24.0)))
     .px(px(10.0))
-    .py(px(6.0))
+    .py(px(if page.rail_row_less > 0.0 { 4.0 } else { 6.0 }))
     .flex()
     .flex_row()
     .items_center()
@@ -1544,7 +1583,8 @@ fn books(
     };
     let ready = shelf.data.is_some();
     let preparing_samples = first_run::is_preparing_samples(cx);
-    let s = Theme::of(window, cx).scale;
+    let theme = Theme::of(window, cx);
+    let s = theme.scale;
     // A year of writing days over the book-enabled projects, every book together;
     // the book under the pointer alone, in its colour. Projects with `成书` off
     // neither contribute cells nor focus the heatmap.
@@ -1627,7 +1667,7 @@ fn books(
                 .min_h_full()
                 .max_w(px(BOOKS_MAX_W))
                 .pt(px(44.0))
-                .pr(px(40.0))
+                .pr(px(theme.density.page().page_inset))
                 .pb(px(32.0))
                 .pl(px(16.0))
                 .flex()
@@ -1655,7 +1695,7 @@ fn books(
                         div()
                             .grid()
                             .grid_cols(if wide { 2 } else { 1 })
-                            .gap(px(14.0))
+                            .gap(px(theme.density.page().card_gap))
                             .children(cards)
                             .child(new_card(
                                 shelf.press_taken.clone(),

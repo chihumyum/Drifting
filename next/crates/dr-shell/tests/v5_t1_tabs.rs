@@ -575,9 +575,21 @@ fn the_columns_foot_has_no_new_entry(cx: &mut TestAppContext) {
         ws.left.shown() >= 1.0
     });
     pump(cx);
+    // 2026-12-09: custom templates UI is gated off by default in v1.
+    assert!(
+        cx.debug_bounds("v5-templates-plain").is_none(),
+        "「模板」 hidden by default in v1"
+    );
+    assert!(
+        cx.debug_bounds("v5-new-entry-plain").is_none(),
+        "no 「新建条目」 at the column's foot"
+    );
+    cx.update(|_, cx| dr_shell::v3::set_custom_templates_enabled(true, cx));
+    sidebar.update(cx, |_, cx| cx.notify());
+    pump(cx);
     assert!(
         cx.debug_bounds("v5-templates-plain").is_some(),
-        "「模板」 at the column's foot"
+        "「模板」 appears at the column's foot when custom templates are enabled"
     );
     assert!(
         cx.debug_bounds("v5-new-entry-plain").is_none(),

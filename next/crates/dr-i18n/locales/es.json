@@ -1881,7 +1881,6 @@
       "noCategories": "Aún no hay categorías de elementos"
     },
     "isles": {
-      "atLeast": "≥{{count}}",
       "detail": {
         "close": "Cerrar",
         "companions": "Suelen aparecer juntos",
@@ -2121,6 +2120,8 @@
     "open": "Abrir",
     "outermost": "Todo",
     "settings": "Ajustes",
+    "sheetDock": "En paralelo",
+    "sheetFloat": "Flotante",
     "showOutline": "Mostrar índice",
     "templates": "Plantillas",
     "toggleBottomPanel": {

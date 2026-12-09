@@ -969,7 +969,9 @@ impl Home {
         let weak_home = cx.weak_entity();
         // Not in a template's working copy (it is what a template is
         // edited in, not a project to save as one).
-        let save_button = (crate::has_save_project_template(cx)
+        let custom_templates = dr_shell::v3::custom_templates_enabled(cx);
+        let save_button = (custom_templates
+            && crate::has_save_project_template(cx)
             && self.lib.is_some()
             && !self.inline.template_copy)
             .then(|| {
@@ -1124,7 +1126,9 @@ impl Home {
             }
         }
 
-        if let Some(structure) = crate::structure_thumbnail::render(self, window, cx) {
+        if custom_templates
+            && let Some(structure) = crate::structure_thumbnail::render(self, window, cx)
+        {
             block = block.child(hrow(t(cx, keys::v5_fill::STRUCTURE), structure, true, p));
         }
 

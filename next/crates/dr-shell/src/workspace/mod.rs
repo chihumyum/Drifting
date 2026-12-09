@@ -1386,6 +1386,16 @@ impl Workspace {
         true
     }
 
+    /// Returns from All Projects to the active project without re-picking it.
+    pub fn close_shelf(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.shelf_open || self.book_id.is_empty() {
+            return false;
+        }
+        let id = self.book_id.clone();
+        self.open_book(&id, window, cx);
+        true
+    }
+
     pub fn set_projects_open(&mut self, open: bool, window: &Window, cx: &mut Context<Self>) {
         if self.projects_open == open {
             return;

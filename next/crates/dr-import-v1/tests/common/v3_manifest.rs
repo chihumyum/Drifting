@@ -745,7 +745,7 @@ pub fn read(path: &Path, book: &str) -> Result<Manifest> {
             }
         }
         let (at, span) = match interval {
-            Some((min_at, max_end)) => (min_at, Some(max_end - min_at)),
+            Some((min_at, _max_end)) => (min_at, None),
             None => {
                 let at = next_at;
                 next_at += 5.0;

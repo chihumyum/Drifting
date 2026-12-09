@@ -33,7 +33,10 @@ impl BoardPeek {
             PeekEvent::Pick(id) => this.show_peek(id, cx),
             // Back on the card: its relations and counts as they are now.
             PeekEvent::Mode(PeekMode::Peek) => this.refresh_peek(true, cx),
-            PeekEvent::Mode(_) | PeekEvent::Resized | PeekEvent::Closed => cx.notify(),
+            PeekEvent::Mode(_)
+            | PeekEvent::Placement(_)
+            | PeekEvent::Resized
+            | PeekEvent::Closed => cx.notify(),
         });
         Some(Self {
             view,
@@ -66,11 +69,14 @@ impl LevelDisplay {
         let Some(view) = self.board_peek.as_ref().map(|p| p.view.clone()) else {
             return;
         };
-        let (subject, mode) = {
+        let (subject, can_toggle_close) = {
             let peek = view.read(cx);
-            (peek.subject().map(str::to_owned), peek.mode())
+            (
+                peek.subject().map(str::to_owned),
+                peek.direct_sheet() || peek.mode() == PeekMode::Peek,
+            )
         };
-        if subject.as_deref() == Some(id) && mode == PeekMode::Peek {
+        if subject.as_deref() == Some(id) && can_toggle_close {
             view.update(cx, |peek, cx| peek.close(cx));
             cx.notify();
             return;

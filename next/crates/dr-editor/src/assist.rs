@@ -698,6 +698,7 @@ impl Assist {
     pub fn set_entity_link_interactive(&mut self, on: bool) {
         self.entity_link_interactive = on;
         if !on {
+            self.pointed_link = None;
             self.close_card();
         }
     }
@@ -1916,7 +1917,10 @@ impl Assist {
         };
         // While a relation is being made or link interaction is off, a name is not carded.
         if self.relate.composing() || !self.entity_link_interactive {
-            self.pointed_link = None;
+            if self.pointed_link.take().is_some() {
+                self.editor
+                    .update(cx, |e, cx| e.set_pointer_cursor(false, cx));
+            }
             return;
         }
         let link = ids
@@ -1927,6 +1931,11 @@ impl Assist {
             return;
         }
         self.pointed_link = link.clone();
+        let pointing = link
+            .as_ref()
+            .is_some_and(|(chapter, id)| self.link_target(*chapter, id, cx).is_some());
+        self.editor
+            .update(cx, |e, cx| e.set_pointer_cursor(pointing, cx));
         let wait = dr_ui::tokens::motion::dwell::HOVER_CARD_DELAY;
         match link {
             Some((chapter, id)) => {

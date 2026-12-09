@@ -39,13 +39,16 @@ use std::time::{Duration, Instant};
 use dr_doc::prose::TableWriter;
 use dr_model::id::EmbedId;
 use dr_model::pos::{PosKey, cmp_pos};
-use dr_ui::components::{Button, Layer, Place};
+use dr_ui::components::{Button, Layer, Menu, MenuItem, Place, overlay};
+use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode as GlassMode, Spec as GlassSpec, Tone};
+use dr_ui::sand::{self, Icon};
 use dr_ui::theme::Theme;
+use dr_ui::tokens::radius;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, Entity, EventEmitter, InteractiveElement,
     IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, Render, Styled, Subscription, Task, Window, canvas, div, point,
-    prelude::FluentBuilder as _, px,
+    ParentElement, Pixels, Render, StatefulInteractiveElement, Styled, Subscription, Task, Window,
+    canvas, div, point, prelude::FluentBuilder as _, px,
 };
 use gpui_prose::input::actions::{
     Backspace, Copy, Cut, Delete, DeleteToLineStart, DeleteWordBackward, DeleteWordForward,
@@ -280,6 +283,13 @@ enum WriteObservation {
     Accepted(loro::Frontiers),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TableAxis {
+    Row,
+    Col,
+    Table,
+}
+
 /// One table of a note, drawn in its embed paragraph.
 pub struct TableView {
     host: Rc<NoteHost>,
@@ -308,6 +318,8 @@ pub struct TableView {
     drag_from: Option<CellKey>,
     /// The focused cell's caret while cells are selected.
     parked: Option<Parked>,
+    /// Open row/column/table `⋯` menu (Plot Grid-style handle menu, 2026-12-09).
+    axis_menu: Option<(TableAxis, String)>,
 }
 
 impl EventEmitter<TableEvent> for TableView {}
@@ -350,6 +362,7 @@ impl TableView {
             cell_sel: None,
             drag_from: None,
             parked: None,
+            axis_menu: None,
         })
     }
 
@@ -1110,11 +1123,15 @@ impl TableView {
         let p = theme.palette;
         let strings = crate::file_host::strings(cx);
         let this = cx.entity();
-        let button = |id: &'static str, label: gpui::SharedString, f: fn(&mut TableView, usize, usize, &mut Window, &mut Context<TableView>)| {
+        let button = |id: &'static str,
+                      icon: Icon,
+                      label: gpui::SharedString,
+                      f: fn(&mut TableView, usize, usize, &mut Window, &mut Context<TableView>)| {
             let this = this.clone();
             Button::new(id, label)
                 .text()
                 .small()
+                .icon(icon)
                 .on_click(move |_, window, cx| this.update(cx, |t, cx| f(t, r, c, window, cx)))
         };
         let row = div()
@@ -1125,6 +1142,7 @@ impl TableView {
             .p(px(4.))
             .child(button(
                 "dr-editor-table-add-row",
+                Icon::InsertRow,
                 strings.table_add_row,
                 |t, r, c, w, cx| {
                     let (rows, _) = t.bar_span(r, c);
@@ -1135,6 +1153,7 @@ impl TableView {
             ))
             .child(button(
                 "dr-editor-table-add-col",
+                Icon::InsertCol,
                 strings.table_add_col,
                 |t, r, c, w, cx| {
                     let (_, cols) = t.bar_span(r, c);
@@ -1145,6 +1164,7 @@ impl TableView {
             ))
             .child(button(
                 "dr-editor-table-delete-row",
+                Icon::Minus,
                 strings.table_delete_row,
                 |t, r, c, w, cx| {
                     let (rows, _) = t.bar_span(r, c);
@@ -1153,6 +1173,7 @@ impl TableView {
             ))
             .child(button(
                 "dr-editor-table-delete-col",
+                Icon::Minus,
                 strings.table_delete_col,
                 |t, r, c, w, cx| {
                     let (_, cols) = t.bar_span(r, c);
@@ -1163,6 +1184,7 @@ impl TableView {
                 Button::new("dr-editor-table-delete", strings.table_delete)
                     .text()
                     .small()
+                    .icon(Icon::Trash)
                     .danger()
                     .on_click({
                         let this = this.clone();
@@ -1202,6 +1224,167 @@ impl TableView {
             .into_any_element(),
         )
     }
+    fn toggle_axis_menu(&mut self, axis: TableAxis, id: String, cx: &mut Context<Self>) {
+        if self
+            .axis_menu
+            .as_ref()
+            .is_some_and(|(a, i)| *a == axis && i == &id)
+        {
+            self.axis_menu = None;
+        } else {
+            self.axis_menu = Some((axis, id));
+        }
+        cx.notify();
+    }
+
+    fn axis_menu_anchor_id(&self, axis: TableAxis, id: &str) -> gpui::SharedString {
+        let tag = match axis {
+            TableAxis::Row => "r",
+            TableAxis::Col => "c",
+            TableAxis::Table => "t",
+        };
+        gpui::SharedString::from(format!("dr-table-menu-anchor-{}-{tag}-{id}", self.embed))
+    }
+
+    fn render_axis_menu(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (axis, id) = self.axis_menu.as_ref()?.clone();
+        let anchor_id = self.axis_menu_anchor_id(axis, &id);
+        let anchor = (*overlay::use_bounds(anchor_id, window, cx).read(cx))?;
+        let strings = crate::file_host::strings(cx);
+        let this = cx.entity();
+        let mut menu = Menu::new(gpui::SharedString::from(format!(
+            "dr-table-axis-menu-{}",
+            self.embed
+        )));
+        match axis {
+            TableAxis::Row => {
+                let r = self.rows.iter().position(|line| line.id == id)?;
+                let t_add = this.clone();
+                let t_del = this.clone();
+                menu = menu
+                    .item(
+                        MenuItem::new(
+                            "dr-table-menu-add-row",
+                            Icon::InsertRow,
+                            strings.table_add_row,
+                        )
+                        .on_click(move |_, window, cx| {
+                            t_add.update(cx, |t, cx| {
+                                t.axis_menu = None;
+                                t.end_cell_selection(cx);
+                                t.add_row(r, window, cx);
+                                t.focus_cell(r + 1, 0, false, window, cx);
+                            });
+                        }),
+                    )
+                    .item(
+                        MenuItem::new(
+                            "dr-table-menu-del-row",
+                            Icon::Trash,
+                            strings.table_delete_row,
+                        )
+                        .danger()
+                        .on_click(move |_, window, cx| {
+                            t_del.update(cx, |t, cx| {
+                                t.axis_menu = None;
+                                t.delete_row(r, window, cx);
+                            });
+                        }),
+                    );
+            }
+            TableAxis::Col => {
+                let c = self.cols.iter().position(|line| line.id == id)?;
+                let t_add = this.clone();
+                let t_del = this.clone();
+                menu = menu
+                    .item(
+                        MenuItem::new(
+                            "dr-table-menu-add-col",
+                            Icon::InsertCol,
+                            strings.table_add_col,
+                        )
+                        .on_click(move |_, window, cx| {
+                            t_add.update(cx, |t, cx| {
+                                t.axis_menu = None;
+                                t.end_cell_selection(cx);
+                                t.add_col(c, window, cx);
+                                t.focus_cell(0, c + 1, false, window, cx);
+                            });
+                        }),
+                    )
+                    .item(
+                        MenuItem::new(
+                            "dr-table-menu-del-col",
+                            Icon::Trash,
+                            strings.table_delete_col,
+                        )
+                        .danger()
+                        .on_click(move |_, window, cx| {
+                            t_del.update(cx, |t, cx| {
+                                t.axis_menu = None;
+                                t.delete_col(c, window, cx);
+                            });
+                        }),
+                    );
+            }
+            TableAxis::Table => {
+                let last_r = self.rows.len().saturating_sub(1);
+                let last_c = self.cols.len().saturating_sub(1);
+                let t_row = this.clone();
+                let t_col = this.clone();
+                let t_del = this.clone();
+                menu = menu
+                    .item(
+                        MenuItem::new("dr-table-menu-row", Icon::InsertRow, strings.table_add_row)
+                            .on_click(move |_, window, cx| {
+                                t_row.update(cx, |t, cx| {
+                                    t.axis_menu = None;
+                                    t.end_cell_selection(cx);
+                                    t.add_row(last_r, window, cx);
+                                    t.focus_cell(last_r + 1, 0, false, window, cx);
+                                });
+                            }),
+                    )
+                    .item(
+                        MenuItem::new("dr-table-menu-col", Icon::InsertCol, strings.table_add_col)
+                            .on_click(move |_, window, cx| {
+                                t_col.update(cx, |t, cx| {
+                                    t.axis_menu = None;
+                                    t.end_cell_selection(cx);
+                                    t.add_col(last_c, window, cx);
+                                    t.focus_cell(0, last_c + 1, false, window, cx);
+                                });
+                            }),
+                    )
+                    .item(
+                        MenuItem::new("dr-table-menu-delete", Icon::Trash, strings.table_delete)
+                            .danger()
+                            .on_click(move |_, window, cx| {
+                                t_del.update(cx, |t, cx| {
+                                    t.axis_menu = None;
+                                    t.delete_table(window, cx);
+                                });
+                            }),
+                    );
+            }
+        }
+        let close = this.clone();
+        Some(
+            overlay::float(
+                Place::below(anchor, 4.0),
+                Layer::Popover,
+                div()
+                    .on_mouse_down_out(move |_, _, cx| {
+                        close.update(cx, |t, cx| {
+                            t.axis_menu = None;
+                            cx.notify();
+                        });
+                    })
+                    .child(menu),
+            )
+            .into_any_element(),
+        )
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1215,8 +1398,10 @@ pub(crate) enum Dir {
 impl Render for TableView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         let style = self.style.clone().unwrap_or_default();
-        let rule = style.text.opacity(0.14);
+        let strings = crate::file_host::strings(cx);
         let focused = self.focused(window, cx);
         if focused.is_none() && self.cell_sel.is_some() {
             // The author went elsewhere.
@@ -1224,16 +1409,166 @@ impl Render for TableView {
             self.parked = None;
         }
         let hide_caret = self.hides_caret();
-        let mut grid = div()
+        let table_group = gpui::SharedString::from(format!("dr-table-grp-{}", self.embed));
+        let has_menu = self.axis_menu.is_some();
+        let corner_open = self
+            .axis_menu
+            .as_ref()
+            .is_some_and(|(a, _)| *a == TableAxis::Table);
+        let corner_anchor = overlay::use_bounds(
+            self.axis_menu_anchor_id(TableAxis::Table, "corner"),
+            window,
+            cx,
+        );
+
+        // Plot Grid-style top column handle strip: subtle corner `⋯` and per-column `⋯`.
+        let mut col_strip = div()
             .w_full()
-            .border_t_1()
-            .border_l_1()
-            .border_color(rule)
+            .h(px(20.0))
             .flex()
-            .flex_col();
-        for row in &self.rows {
-            let mut line = div().w_full().flex().flex_row();
-            for col in &self.cols {
+            .flex_row()
+            .items_center()
+            .bg(p.desk.solid())
+            .child(
+                div()
+                    .id(gpui::SharedString::from(format!(
+                        "dr-table-corner-{}",
+                        self.embed
+                    )))
+                    .relative()
+                    .w(px(22.0))
+                    .h_full()
+                    .flex_none()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .cursor_pointer()
+                    .when(!corner_open && focused.is_none(), |el| {
+                        el.opacity(0.0)
+                            .group_hover(table_group.clone(), |s| s.opacity(1.0))
+                    })
+                    .child(overlay::probe(corner_anchor))
+                    .child(sand::icon(
+                        Icon::More,
+                        12.0,
+                        if corner_open { p.ink(1) } else { p.ink(4) }.solid(),
+                    ))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(cx.listener(|t, _, _, cx| {
+                        t.toggle_axis_menu(TableAxis::Table, "corner".into(), cx);
+                    })),
+            );
+        for col in &self.cols {
+            let cid = col.id.clone();
+            let col_open = self
+                .axis_menu
+                .as_ref()
+                .is_some_and(|(a, i)| *a == TableAxis::Col && i == &cid);
+            let col_group =
+                gpui::SharedString::from(format!("dr-table-col-{}-{}", self.embed, cid));
+            let anchor =
+                overlay::use_bounds(self.axis_menu_anchor_id(TableAxis::Col, &cid), window, cx);
+            col_strip = col_strip.child(
+                div()
+                    .id(col_group.clone())
+                    .group(col_group.clone())
+                    .relative()
+                    .flex_1()
+                    .min_w(px(64.0))
+                    .h_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(
+                        div()
+                            .id(gpui::SharedString::from(format!(
+                                "dr-table-col-menu-{}-{cid}",
+                                self.embed
+                            )))
+                            .relative()
+                            .w(px(22.0))
+                            .h(px(16.0))
+                            .rounded(px(radius::XS))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .cursor_pointer()
+                            .hover(|s| s.bg(p.ink(4).alpha(0.14)))
+                            .when(!col_open, |el| {
+                                el.opacity(0.0).group_hover(col_group, |s| s.opacity(1.0))
+                            })
+                            .child(overlay::probe(anchor))
+                            .child(sand::icon(
+                                Icon::More,
+                                12.0,
+                                if col_open { p.ink(1) } else { p.ink(4) }.solid(),
+                            ))
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(cx.listener(move |t, _, _, cx| {
+                                t.toggle_axis_menu(TableAxis::Col, cid.clone(), cx);
+                            })),
+                    ),
+            );
+        }
+
+        // Grid body rows: Plot Grid slips on `p.page` parted by 0.5px `p.desk` lines.
+        let mut body_rows = div().flex_1().min_w_0().flex().flex_col();
+        for (ri, row) in self.rows.iter().enumerate() {
+            let rid = row.id.clone();
+            let row_open = self
+                .axis_menu
+                .as_ref()
+                .is_some_and(|(a, i)| *a == TableAxis::Row && i == &rid);
+            let row_group =
+                gpui::SharedString::from(format!("dr-table-row-{}-{}", self.embed, rid));
+            let anchor =
+                overlay::use_bounds(self.axis_menu_anchor_id(TableAxis::Row, &rid), window, cx);
+            let mut line = div()
+                .id(row_group.clone())
+                .group(row_group.clone())
+                .w_full()
+                .flex()
+                .flex_row()
+                .items_stretch()
+                .child(
+                    div()
+                        .w(px(22.0))
+                        .flex_none()
+                        .bg(p.desk.solid())
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .child(
+                            div()
+                                .id(gpui::SharedString::from(format!(
+                                    "dr-table-row-menu-{}-{rid}",
+                                    self.embed
+                                )))
+                                .relative()
+                                .w(px(16.0))
+                                .h(px(22.0))
+                                .rounded(px(radius::XS))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .cursor_pointer()
+                                .hover(|s| s.bg(p.ink(4).alpha(0.14)))
+                                .when(!row_open, |el| {
+                                    el.opacity(0.0).group_hover(row_group, |s| s.opacity(1.0))
+                                })
+                                .child(overlay::probe(anchor))
+                                .child(sand::icon(
+                                    Icon::More,
+                                    12.0,
+                                    if row_open { p.ink(1) } else { p.ink(4) }.solid(),
+                                ))
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(cx.listener(move |t, _, _, cx| {
+                                    t.toggle_axis_menu(TableAxis::Row, rid.clone(), cx);
+                                })),
+                        ),
+                );
+            for (ci, col) in self.cols.iter().enumerate() {
                 let key = (row.id.clone(), col.id.clone());
                 let Some(view) = self.cells.get(&key) else {
                     continue;
@@ -1244,6 +1579,8 @@ impl Render for TableView {
                 let clicked = view.editor.clone();
                 let click_host = self.host.clone();
                 let washed = self.is_cell_selected(&key);
+                let cell_focused = focused.as_ref() == Some(&key);
+                let empty = view.editor.read(cx).book().chapters[0].doc.max_cursor() == 0;
                 let pressed = {
                     let (this, key) = (cx.entity().downgrade(), key.clone());
                     move |event: &MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -1269,14 +1606,41 @@ impl Render for TableView {
                     crate::clipboard::wrap(&view.editor, ProseEditor::element(&view.editor, cx))
                         .into_any_element()
                 };
+                let slip_id = gpui::SharedString::from(format!(
+                    "dr-table-slip-{}-{}-{}",
+                    self.embed, row.id, col.id
+                ));
+                let slip_kind = if empty {
+                    GlassKind::Hidden
+                } else {
+                    GlassKind::Rest
+                };
+                let slip = glass::glass_box(
+                    slip_id,
+                    slip_kind,
+                    GlassMode::default(),
+                    cell_focused,
+                    GlassSpec::new(Tone::Clear, radius::SM).filled(p.page),
+                    window,
+                    cx,
+                )
+                .relative()
+                .size_full()
+                .px(px(8.0))
+                .py(px(5.0))
+                .rounded(px(radius::SM))
+                .when(washed, |cell| cell.bg(style.selection))
+                .child(text);
                 line = line.child(
                     div()
                         .flex_1()
-                        .min_w(px(42.))
-                        .py(px(6.))
-                        .border_r_1()
-                        .border_b_1()
-                        .border_color(rule)
+                        .min_w(px(64.0))
+                        .px(px(4.0))
+                        .py(px(3.0))
+                        .bg(p.page.solid())
+                        .when(ci > 0, |el| el.border_l(px(0.5)))
+                        .when(ri > 0, |el| el.border_t(px(0.5)))
+                        .border_color(p.desk.solid())
                         .relative()
                         .capture_any_mouse_down(pressed)
                         .on_mouse_down(MouseButton::Left, move |_, window, cx| {
@@ -1307,9 +1671,7 @@ impl Render for TableView {
                                 (click_host.notify)(crate::embeds::NoteEvent::OpenLinkV3(link), cx);
                             }
                         })
-                        // Under the text and the rules, as a text selection is.
-                        .when(washed, |cell| cell.bg(style.selection))
-                        .child(text)
+                        .child(glass::surface(Ground::flat(p.page), slip))
                         .child(
                             canvas(
                                 move |b, _, cx| {
@@ -1328,8 +1690,99 @@ impl Render for TableView {
                         ),
                 );
             }
-            grid = grid.child(line);
+            body_rows = body_rows.child(line);
         }
+
+        // Right-edge `+` strip (append a column in one click) and bottom-edge
+        // `+` strip (append a row in one click), revealed cleanly on hover.
+        let last_col = self.cols.len().saturating_sub(1);
+        let last_row = self.rows.len().saturating_sub(1);
+        let add_col_strip = div()
+            .id(gpui::SharedString::from(format!(
+                "dr-editor-table-edge-add-col-{}",
+                self.embed
+            )))
+            .debug_selector(|| "dr-editor-table-edge-add-col".into())
+            .w(px(22.0))
+            .flex_none()
+            .bg(p.desk.solid())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(strings.table_add_col.clone())
+            .when(focused.is_none() && !has_menu, |el| {
+                el.opacity(0.0)
+                    .group_hover(table_group.clone(), |s| s.opacity(1.0))
+            })
+            .hover(|s| s.bg(p.ink(4).alpha(0.10)))
+            .child(sand::icon(Icon::Plus, 12.0, p.ink(3).solid()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |t, _, window, cx| {
+                t.axis_menu = None;
+                t.end_cell_selection(cx);
+                t.add_col(last_col, window, cx);
+                t.focus_cell(0, last_col + 1, false, window, cx);
+            }));
+
+        let add_row_strip = div()
+            .id(gpui::SharedString::from(format!(
+                "dr-editor-table-edge-add-row-{}",
+                self.embed
+            )))
+            .debug_selector(|| "dr-editor-table-edge-add-row".into())
+            .w_full()
+            .h(px(22.0))
+            .bg(p.desk.solid())
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(strings.table_add_row.clone())
+            .when(focused.is_none() && !has_menu, |el| {
+                el.opacity(0.0)
+                    .group_hover(table_group.clone(), |s| s.opacity(1.0))
+            })
+            .hover(|s| s.bg(p.ink(4).alpha(0.10)))
+            .child(sand::icon(Icon::Plus, 12.0, p.ink(3).solid()))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_click(cx.listener(move |t, _, window, cx| {
+                t.axis_menu = None;
+                t.end_cell_selection(cx);
+                t.add_row(last_row, window, cx);
+                t.focus_cell(last_row + 1, 0, false, window, cx);
+            }));
+
+        let grid = div()
+            .w_full()
+            .rounded(px(radius::MD))
+            .overflow_hidden()
+            .bg(p.desk.solid())
+            .border(px(0.5))
+            .border_color(p.hairline())
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(col_strip)
+                            .child(body_rows),
+                    )
+                    .child(add_col_strip),
+            )
+            .child(add_row_strip);
+
         let this = cx.entity();
         let arrow = |dir: Dir| {
             let this = this.clone();
@@ -1344,15 +1797,17 @@ impl Render for TableView {
             arrow(Dir::Down),
         );
         let bar = focused.and_then(|key| self.bar(&key, window, cx));
+        let axis_menu = self.render_axis_menu(window, cx);
         div()
             .id(gpui::SharedString::from(format!(
                 "dr-editor-table-{}",
                 self.embed
             )))
+            .group(table_group)
             .key_context("DriftingTable")
             .relative()
             .w_full()
-            .my(px(4.))
+            .my(px(6.))
             .capture_action(cx.listener(|t, _: &Undo, window, cx| {
                 t.history(false, window, cx);
                 cx.stop_propagation();
@@ -1495,8 +1950,13 @@ impl Render for TableView {
                 }),
             )
             .capture_key_down(cx.listener(|t, e: &KeyDownEvent, _, cx| {
-                if e.keystroke.key == "escape" && t.escape(cx) {
-                    cx.stop_propagation();
+                if e.keystroke.key == "escape" {
+                    if t.axis_menu.take().is_some() {
+                        cx.notify();
+                        cx.stop_propagation();
+                    } else if t.escape(cx) {
+                        cx.stop_propagation();
+                    }
                 }
             }))
             .on_mouse_move(cx.listener(|t, e: &MouseMoveEvent, window, cx| {
@@ -1544,5 +2004,6 @@ impl Render for TableView {
                 )
             })
             .children(bar)
+            .children(axis_menu)
     }
 }

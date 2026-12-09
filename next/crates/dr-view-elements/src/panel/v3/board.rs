@@ -56,7 +56,12 @@ const PAD_BOTTOM: f32 = 80.0;
 /// Above a section right under the Tab, and above one further in.
 const SECTION_GAP: f32 = 22.0;
 const NESTED_GAP: f32 = 12.0;
-const HEAD_HEIGHT: f32 = 30.0;
+const HEAD_HEIGHT: f32 = 40.0;
+/// Maximum height of a section's level card (title + count + compact own preview).
+const LEVEL_CARD_CAP: f32 = 124.0;
+/// Gap between a section's level card and its masonry cards below (each card
+/// wrapper already includes `CARD_GAP / 2.0` top padding).
+const HEAD_CARD_GAP: f32 = CARD_GAP / 2.0;
 /// A card's title line: its padding above it, at its sides and under it.
 const TITLE_PAD: (f32, f32, f32) = (9.0, 12.0, 8.0);
 /// The insertion line a drag shows between two cards.
@@ -79,6 +84,8 @@ pub(super) struct CardSize {
     width: f32,
     scale: f32,
     title: SharedString,
+    below: Option<SharedString>,
+    is_level: bool,
     preview: Option<Rc<Preview>>,
     /// Its title line, the rule and its whole preview, uncapped.
     natural: f32,
@@ -125,8 +132,17 @@ struct CardLayout {
     near: bool,
 }
 
+/// One section's level card as laid out.
+struct HeadLayout {
+    preview: Option<Rc<Preview>>,
+    width: f32,
+    height: f32,
+    clipped: bool,
+}
+
 /// One section's cards, placed.
 struct SectionLayout {
+    head: Option<HeadLayout>,
     columns: Vec<Vec<usize>>,
     cards: Vec<CardLayout>,
     card_w: f32,
@@ -637,7 +653,7 @@ impl LevelDisplay {
         let me = self.me.clone();
         let size = measured.clone();
         let peek = self.board_peek().cloned();
-        div()
+        let board_area = div()
             .relative()
             .size_full()
             // Its height is the column's (`size_full`): what the board holds
@@ -729,11 +745,9 @@ impl LevelDisplay {
                     })
                     .size_full()
                     .child(content),
-            )
-            // The detail card a click on a card opens, over the board's
-            // right (r1206).
-            .children(peek)
-            .into_any_element()
+            );
+        // The temporary editor sheet opens beside or over the board (2026-12-09).
+        dr_view_peek::with_sheet(board_area.into_any_element(), peek, cx)
     }
 
     /// The board's sections as `book` has them: read once a snapshot.
@@ -771,6 +785,40 @@ impl LevelDisplay {
         let (shown, settled) = shown;
         let (count, card_w) = board_columns(width);
         let v = self.host.page.book.v3();
+        let head_layout = if section.headed {
+            let title: SharedString = v
+                .and_then(|v| v.entry(&section.level))
+                .map(|e| e.title.clone())
+                .unwrap_or_default()
+                .into();
+            let below = v.and_then(|v| {
+                dr_shell::v3::template_structure::below_summary(v, &section.level, cx)
+            });
+            let preview = level_own_preview(shown, &section.level);
+            let natural = if settled && !shown.is_empty() {
+                self.head_card_height(
+                    &section.level,
+                    &title,
+                    below.as_ref(),
+                    preview.as_ref(),
+                    width.max(CARD_LEAST),
+                    budget,
+                    theme,
+                    window,
+                    cx,
+                )
+            } else {
+                HEAD_HEIGHT
+            };
+            Some(HeadLayout {
+                preview,
+                width: width.max(CARD_LEAST),
+                height: natural.min(LEVEL_CARD_CAP),
+                clipped: natural > LEVEL_CARD_CAP + 0.5,
+            })
+        } else {
+            None
+        };
         let mut cards = Vec::with_capacity(section.cards.len());
         for card in &section.cards {
             let title: SharedString = v
@@ -778,6 +826,7 @@ impl LevelDisplay {
                 .map(|e| e.title.clone())
                 .unwrap_or_default()
                 .into();
+            let is_level = v.is_some_and(|v| v.levels.contains_key(&card.id));
             let preview = shown.get(&card.id).cloned().filter(|p| !p.is_empty());
             // Before the book's cards were first read (or the board's width
             // is known), a card is as tall as most are; one the last read
@@ -786,6 +835,7 @@ impl LevelDisplay {
                 self.card_height(
                     &card.id,
                     &title,
+                    is_level,
                     preview.as_ref(),
                     card_w,
                     budget,
@@ -806,7 +856,9 @@ impl LevelDisplay {
         }
         let cells: Vec<f32> = cards.iter().map(|c| c.height + CARD_GAP).collect();
         let columns = masonry(&cells, count);
-        let head = if section.headed { HEAD_HEIGHT } else { 0.0 };
+        let head = head_layout
+            .as_ref()
+            .map_or(0.0, |h| h.height + HEAD_CARD_GAP);
         let mut tallest: f32 = 0.0;
         for column in &columns {
             let mut y = top + head;
@@ -818,6 +870,7 @@ impl LevelDisplay {
             tallest = tallest.max(y - top - head);
         }
         SectionLayout {
+            head: head_layout,
             columns,
             cards,
             card_w,
@@ -833,6 +886,7 @@ impl LevelDisplay {
         &self,
         id: &str,
         title: &SharedString,
+        is_level: bool,
         preview: Option<&Rc<Preview>>,
         width: f32,
         budget: &mut Budget,
@@ -843,6 +897,8 @@ impl LevelDisplay {
         let scale = theme.scale.body;
         let same = |size: &CardSize| {
             size.title == *title
+                && size.below.is_none()
+                && size.is_level == is_level
                 && size.scale == scale
                 && match (&size.preview, preview) {
                     (Some(a), Some(b)) => Rc::ptr_eq(a, b),
@@ -863,11 +919,13 @@ impl LevelDisplay {
                 _ => CARD_CAP,
             };
         }
+        let level_label = is_level.then(|| t(cx, keys::v3_shell::LEVEL_SWITCH));
         let mut el = self
             .card_face(
                 &format!("measure-{id}"),
                 id,
                 title,
+                level_label,
                 preview.map(|p| &**p),
                 width,
                 &Marks::Blank,
@@ -894,6 +952,106 @@ impl LevelDisplay {
                 width,
                 scale,
                 title: title.clone(),
+                below: None,
+                is_level,
+                preview: preview.cloned(),
+                natural,
+            },
+        );
+        natural
+    }
+
+    /// A section's level card height `width` wide, uncapped, cached alongside
+    /// regular card sizes so scrolling stays zero-cost.
+    #[allow(clippy::too_many_arguments)]
+    fn head_card_height(
+        &self,
+        level: &str,
+        title: &SharedString,
+        below: Option<&SharedString>,
+        preview: Option<&Rc<Preview>>,
+        width: f32,
+        budget: &mut Budget,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> f32 {
+        let cache_key = format!("head:{level}");
+        let scale = theme.scale.body;
+        let same = |size: &CardSize| {
+            size.title == *title
+                && size.below.as_ref() == below
+                && size.is_level
+                && size.scale == scale
+                && match (&size.preview, preview) {
+                    (Some(a), Some(b)) => Rc::ptr_eq(a, b),
+                    (None, None) => true,
+                    _ => false,
+                }
+        };
+        if let Some(size) = self.card_sizes.borrow().get(&cache_key)
+            && same(size)
+            && (size.width - width).abs() < 0.5
+        {
+            return size.natural;
+        }
+        if !budget.left() {
+            budget.short = true;
+            return match self.card_sizes.borrow().get(&cache_key) {
+                Some(size) if same(size) => size.natural,
+                _ => HEAD_HEIGHT,
+            };
+        }
+        let level_label = t(cx, keys::v3_shell::LEVEL_SWITCH);
+        let mut el = div()
+            .flex()
+            .flex_col()
+            .border(px(dr_ui::tokens::surface::HAIRLINE))
+            .child(head_title_line(
+                &format!("measure-head-{level}"),
+                level,
+                title,
+                below,
+                level_label,
+                None,
+                None,
+                &Marks::Blank,
+                theme,
+            ))
+            .when_some(preview.map(|p| &**p), |el, pv| {
+                el.child(rule(theme)).child(preview::preview(
+                    &format!("measure-head-{level}-preview"),
+                    None,
+                    pv,
+                    width,
+                    None,
+                    &Marks::Blank,
+                    theme,
+                    window,
+                    cx,
+                ))
+            })
+            .w(px(width))
+            .into_any_element();
+        let natural = f32::from(
+            el.layout_as_root(
+                size(
+                    AvailableSpace::Definite(px(width)),
+                    AvailableSpace::MinContent,
+                ),
+                window,
+                cx,
+            )
+            .height,
+        );
+        self.card_sizes.borrow_mut().insert(
+            cache_key,
+            CardSize {
+                width,
+                scale,
+                title: title.clone(),
+                below: below.cloned(),
+                is_level: true,
                 preview: preview.cloned(),
                 natural,
             },
@@ -909,6 +1067,7 @@ impl LevelDisplay {
         key: &str,
         id: &str,
         title: &SharedString,
+        level_label: Option<SharedString>,
         preview: Option<&Preview>,
         width: f32,
         marks: &Marks<'_>,
@@ -920,7 +1079,14 @@ impl LevelDisplay {
             .flex()
             .flex_col()
             .border(px(dr_ui::tokens::surface::HAIRLINE))
-            .child(title_line(key, id, title, marks, theme))
+            .child(title_line(
+                key,
+                id,
+                title,
+                level_label.map(|l| (l, None)),
+                marks,
+                theme,
+            ))
             .when_some(preview, |el, pv| {
                 el.child(rule(theme)).child(preview::preview(
                     &format!("{key}-preview"),
@@ -1000,6 +1166,7 @@ impl LevelDisplay {
         let surface = self.host.surface;
         let section = Rc::new(section.clone());
         let SectionLayout {
+            head: head_layout,
             columns,
             cards,
             card_w,
@@ -1024,9 +1191,9 @@ impl LevelDisplay {
                 &section.level
             }
         );
-        let head = section
-            .headed
-            .then(|| self.board_head(&section.level, window, cx));
+        let head = head_layout
+            .as_ref()
+            .map(|layout| self.board_head(&section.level, layout, window, cx));
         let page = self.host.page.clone();
         let (can_page, over_page) = (page.clone(), page.clone());
         let (can_section, over_section, drop_section) =
@@ -1143,69 +1310,170 @@ impl LevelDisplay {
             .into_any_element()
     }
 
-    /// A section's head: the level's mark, its name and its 「下面」; a click
-    /// opens its page, as its card did.
-    fn board_head(&self, level: &str, window: &mut Window, cx: &mut App) -> AnyElement {
+    /// A section's level card: its mark, name, 「下面」 count, subtle level
+    /// badge and compact own preview (2026-12-09). On the filled board a
+    /// single click opens the level directly in the right-side editor sheet;
+    /// a double click opens it in a tab.
+    fn board_head(
+        &self,
+        level: &str,
+        layout: &HeadLayout,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let Some(v) = self.host.page.book.v3() else {
             return div().into_any_element();
         };
         let (Some(entry), Some(target)) = (v.entry(level), entry_target(level)) else {
             return div().into_any_element();
         };
-        let (mark, color) = self.host.page.book.mark(&target);
+        let surface = self.host.surface;
+        let (_, color) = self.host.page.book.mark(&target);
         let below = dr_shell::v3::template_structure::below_summary(v, level, cx);
+        let card_ws = self.host.page.workspace.upgrade();
+        let peeked = self
+            .board_peek()
+            .is_some_and(|peek| peek.read(cx).subject() == Some(level));
+        let selected = peeked
+            || card_ws
+                .as_ref()
+                .is_some_and(|ws| ws.read(cx).nav.is_selected(&target));
         let ws = self.host.page.workspace.clone();
-        let id = format!("v3-board-head-{:?}-{level}", self.host.surface);
+        let peek = self.board_peek().is_some().then(|| self.me.clone());
+        let peek_id = level.to_owned();
+        let open_target = target.clone();
+        let on_click = move |event: &ClickEvent, _: &mut Window, cx: &mut App| {
+            if let Some(me) = &peek
+                && event.click_count() <= 1
+            {
+                let _ = me.update(cx, |this, cx| this.toggle_peek(&peek_id, cx));
+                return;
+            }
+            let Some(ws) = ws.upgrade() else {
+                return;
+            };
+            let how = if event.click_count() > 1 {
+                Open::KEEP
+            } else {
+                Open::PREVIEW
+            };
+            ws.update(cx, |ws, cx| ws.open(open_target.clone(), how, cx));
+        };
+        let key = format!("{surface:?}-{}-{level}", self.host.level);
+        let id = format!("v3-board-head-{surface:?}-{level}");
         let sel = format!("v3-board-head-{level}");
         let below_sel = format!("v3-board-head-below-{level}");
-        div()
-            .id(SharedString::from(id.clone()))
+        let title: SharedString = entry.title.clone().into();
+        let level_label = t(cx, keys::v3_shell::LEVEL_SWITCH);
+        let level_border = color
+            .map(|c| c.alpha(0.32))
+            .unwrap_or_else(|| p.rule.alpha(0.65));
+        let arriving = self.arriving(level, layout.preview.as_deref());
+        dr_ui::anim::keep_going(arriving.is_some(), window);
+        let body = layout.preview.as_ref().map(|pv| {
+            let pkey = format!("v3-board-head-preview-{key}");
+            let psel = format!("v3-board-head-preview-{level}");
+            let of = level.to_owned();
+            div()
+                .debug_selector(move || psel.clone())
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .child(preview::preview(
+                    &pkey,
+                    Some(&of),
+                    pv,
+                    layout.width,
+                    arriving
+                        .as_ref()
+                        .map(|(modules, alpha)| (&modules[..], *alpha)),
+                    &Marks::Drawn(&self.host.page.book),
+                    &theme,
+                    window,
+                    cx,
+                ))
+                .when(layout.clipped, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .left_0()
+                            .right_0()
+                            .bottom_0()
+                            .h(px(FADE))
+                            .bg(linear_gradient(
+                                180.0,
+                                linear_color_stop(p.paper.alpha(0.0), 0.0),
+                                linear_color_stop(p.paper.solid(), 1.0),
+                            )),
+                    )
+                })
+        });
+        let slip = paper::slip_box(SharedString::from(id.clone()), p)
             .debug_selector(move || sel.clone())
-            .h(px(HEAD_HEIGHT))
-            .flex()
-            .items_center()
-            .gap(px(8.0))
-            .min_w_0()
+            .relative()
+            .gap_0()
+            .border_color(level_border)
+            .h(px(layout.height))
+            .overflow_hidden()
             .cursor_pointer()
             .role(gpui::Role::Button)
             .aria_label(entry.title.clone())
-            .on_click(move |event: &ClickEvent, _, cx| {
-                let Some(ws) = ws.upgrade() else {
-                    return;
-                };
-                let how = if event.click_count() > 1 {
-                    Open::KEEP
-                } else {
-                    Open::PREVIEW
-                };
-                ws.update(cx, |ws, cx| ws.open(target.clone(), how, cx));
-            })
+            .aria_selected(selected)
+            .on_click(on_click)
             .child(
-                div().flex_none().size(px(14.0)).child(
-                    KindMark::new(SharedString::from(format!("{id}-mark")), mark)
-                        .when_some(color, |mark, color| mark.color(color)),
-                ),
+                SandFrame::new(
+                    SharedString::from(format!("v3-board-head-frame-{key}")),
+                    selected,
+                )
+                .when_some(color, |frame, color| frame.color(color)),
             )
             .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_role(Role::Structure)
-                    .type_px(s.emphasis, s.line_body)
-                    .text_color(p.ink(1).solid())
-                    .child(entry.title.clone()),
+                head_title_line(
+                    &format!("{id}-mark"),
+                    level,
+                    &title,
+                    below.as_ref(),
+                    level_label,
+                    color,
+                    Some(below_sel),
+                    &Marks::Drawn(&self.host.page.book),
+                    &theme,
+                )
+                .flex_none(),
             )
-            .children(below.map(|below| {
-                div()
-                    .debug_selector(move || below_sel.clone())
-                    .flex_none()
-                    .font_role(Role::Index)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(4).solid())
-                    .child(below)
-            }))
+            .when_some(body, |el, body| el.child(rule(&theme)).child(body));
+        let card_id = format!("v3-board-head-hover-{key}");
+        let cell = match card_ws {
+            Some(ws) if surface.is_sidebar() => dr_shell::workspace::sidebar_page_hover_card(
+                card_id,
+                slip,
+                &target,
+                &ws,
+                None,
+                hover_card::SidebarCard {
+                    cards: self.sidebar_cards.clone(),
+                    on_pointer_open: None,
+                    edge: None,
+                },
+                cx,
+            ),
+            Some(ws) => dr_shell::workspace::page_hover_card(
+                card_id,
+                slip,
+                &target,
+                &ws,
+                Default::default(),
+                cx,
+            ),
+            None => slip.into_any_element(),
+        };
+        div()
+            .w_full()
+            .mb(px(HEAD_CARD_GAP))
+            .child(cell)
             .into_any_element()
     }
 
@@ -1362,10 +1630,18 @@ impl LevelDisplay {
         let page = self.host.page.clone();
         let into_page = page.clone();
         let into = resolve.clone();
+        let level_badge = is_level.then(|| (t(cx, keys::v3_shell::LEVEL_SWITCH), color));
         let slip = paper::slip_box(SharedString::from(format!("v3-board-card-{key}")), p)
             .debug_selector(move || card_sel.clone())
             .relative()
             .gap_0()
+            .when(is_level, |el| {
+                el.border_color(
+                    color
+                        .map(|c| c.alpha(0.32))
+                        .unwrap_or_else(|| p.rule.alpha(0.65)),
+                )
+            })
             .cursor_pointer()
             .role(gpui::Role::Button)
             .aria_label(entry.title.clone())
@@ -1395,6 +1671,7 @@ impl LevelDisplay {
                     &format!("v3-board-mark-{key}"),
                     id,
                     &title,
+                    level_badge,
                     &Marks::Drawn(&self.host.page.book),
                     &theme,
                 )
@@ -1532,9 +1809,105 @@ fn blank(height: f32) -> AnyElement {
     div().flex_none().h(px(height)).into_any_element()
 }
 
+/// A level's own preview parts (description, fields, patches, pictures),
+/// excluding its child/member tile lists since those are rendered as masonry
+/// cards immediately underneath the section's level card.
+fn level_own_preview(shown: &Shown, level: &str) -> Option<Rc<Preview>> {
+    let pv = shown.get(level)?;
+    let parts: Vec<preview::Part> = pv
+        .parts
+        .iter()
+        .filter(|part| !matches!(part, preview::Part::Entries { .. }))
+        .cloned()
+        .collect();
+    (!parts.is_empty()).then(|| Rc::new(Preview { parts }))
+}
+
+/// Subtle badge distinguishing level cards from leaf cards on the board.
+fn level_pill(label: SharedString, color: Option<dr_ui::tokens::Rgb>, theme: &Theme) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
+    let tint = color.unwrap_or_else(|| p.ink(3));
+    div()
+        .flex_none()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(3.0))
+        .px(px(6.0))
+        .py(px(1.5))
+        .rounded(px(dr_ui::tokens::radius::SM))
+        .bg(tint.alpha(0.10))
+        .font_role(Role::Index)
+        .type_px(s.caption - 1.0, s.line_caption - 1.0)
+        .text_color(tint.solid())
+        .child(sand::icon(Icon::Layers, 10.0, tint.solid()))
+        .child(label)
+}
+
+/// A section's level card header row: mark, structure-face title, 「下面」
+/// count, and quiet level badge.
+#[allow(clippy::too_many_arguments)]
+fn head_title_line(
+    key: &str,
+    id: &str,
+    title: &SharedString,
+    below: Option<&SharedString>,
+    level_label: SharedString,
+    color: Option<dr_ui::tokens::Rgb>,
+    below_sel: Option<String>,
+    marks: &Marks<'_>,
+    theme: &Theme,
+) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
+    div()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(8.0))
+        .min_w_0()
+        .pt(px(TITLE_PAD.0))
+        .px(px(TITLE_PAD.1))
+        .pb(px(TITLE_PAD.2))
+        .child(div().flex_none().child(marks.mark(
+            SharedString::from(key.to_owned()).into(),
+            id,
+            MARK,
+        )))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .font_role(Role::Structure)
+                .type_px(s.emphasis, s.line_body)
+                .text_color(p.ink(1).solid())
+                .child(title.clone()),
+        )
+        .children(below.cloned().map(|below| {
+            let mut el = div()
+                .flex_none()
+                .font_role(Role::Index)
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.ink(3).solid())
+                .child(below);
+            if let Some(sel) = below_sel {
+                el = el.debug_selector(move || sel.clone());
+            }
+            el
+        }))
+        .child(level_pill(level_label, color, theme))
+}
+
 /// A card's title line: the entry's mark and its whole name, wrapping
 /// (2026-12-04, the left column's small tiles: a long name is never cut).
-fn title_line(key: &str, id: &str, title: &SharedString, marks: &Marks<'_>, theme: &Theme) -> Div {
+fn title_line(
+    key: &str,
+    id: &str,
+    title: &SharedString,
+    level_badge: Option<(SharedString, Option<dr_ui::tokens::Rgb>)>,
+    marks: &Marks<'_>,
+    theme: &Theme,
+) -> Div {
     let (p, s) = (theme.palette, theme.scale);
     div()
         .flex()
@@ -1561,6 +1934,14 @@ fn title_line(key: &str, id: &str, title: &SharedString, marks: &Marks<'_>, them
                 .min_w_0()
                 .child(dr_ui::text::wrapped(title.clone())),
         )
+        .when_some(level_badge, |el, (label, color)| {
+            el.child(
+                div()
+                    .flex_none()
+                    .mt(px(1.0))
+                    .child(level_pill(label, color, theme)),
+            )
+        })
 }
 
 /// The hairline between a card's title line and its preview.

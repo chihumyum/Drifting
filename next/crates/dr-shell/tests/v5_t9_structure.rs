@@ -76,6 +76,7 @@ fn open<'a>(
             cx,
         );
         dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        v3::set_custom_templates_enabled(true, cx);
         // Panels open and fill at once: the clicks land where they are drawn.
         dr_shell::Settings::update(cx, |f| {
             f.set(
