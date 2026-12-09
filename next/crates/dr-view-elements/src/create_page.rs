@@ -315,21 +315,24 @@ impl Render for CreatePage {
                 this.create_entry(cx);
             }
         }));
-        let can_template = dr_shell::v3::has_template_creator(cx);
-        let template = block(
-            NEW_TEMPLATE,
-            Icon::MovableType,
-            t(cx, keys::v3_shell::NEW_TEMPLATE),
-            can_template,
-            window,
-            cx,
-        )
-        .when(can_template, |el| {
-            el.on_click(cx.listener(|this, _, window, cx| {
-                if this.in_front(cx) {
-                    this.create_template(window, cx);
-                }
-            }))
+        let show_template = dr_shell::v3::custom_templates_enabled(cx);
+        let can_template = show_template && dr_shell::v3::has_template_creator(cx);
+        let template = show_template.then(|| {
+            block(
+                NEW_TEMPLATE,
+                Icon::MovableType,
+                t(cx, keys::v3_shell::NEW_TEMPLATE),
+                can_template,
+                window,
+                cx,
+            )
+            .when(can_template, |el| {
+                el.on_click(cx.listener(|this, _, window, cx| {
+                    if this.in_front(cx) {
+                        this.create_template(window, cx);
+                    }
+                }))
+            })
         });
         // Where it lives: a glass button and the menu under it.
         let bounds = overlay::use_bounds("v5-new-page-lives-in-bounds", window, cx);
@@ -444,7 +447,7 @@ impl Render for CreatePage {
                             .flex_row()
                             .gap(px(14.0))
                             .child(entry)
-                            .child(template),
+                            .children(template),
                     )
                     .child(div().flex().flex_row().child(trigger)),
             )

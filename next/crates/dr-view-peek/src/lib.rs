@@ -33,13 +33,23 @@ pub use facts::{
     Facts, Graph, GraphRelation, PairDirection, Peer, Relation, companions, graph_relations,
     relations_of, summary_and_aliases,
 };
-pub use render::SheetResizeDrag;
+pub use render::{SheetResizeDrag, with_sheet};
 
 /// Whether the small card or the sheet with the entry's page is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekMode {
     Peek,
     Sheet,
+}
+
+/// How the temporary editor sheet sits relative to the filled canvas (2026-12-09).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum SheetPlacement {
+    /// Floats over the right edge of the canvas.
+    #[default]
+    Floating,
+    /// Sits side by side with the canvas, narrowing the main area.
+    Docked,
 }
 
 /// What the author did on the card, for the canvas to follow.
@@ -52,6 +62,8 @@ pub enum PeekEvent {
     Closed,
     /// The card grew into the sheet, or the sheet shrank back.
     Mode(PeekMode),
+    /// Switched the sheet between floating and docked side-by-side.
+    Placement(SheetPlacement),
     /// Dragged the sheet's width.
     Resized,
 }
@@ -79,6 +91,8 @@ pub struct EntryPeek {
     host: Option<PageViewHost>,
     facts: Option<Facts>,
     mode: PeekMode,
+    placement: SheetPlacement,
+    direct_sheet: bool,
     width_ratio: f32,
     sheet: Option<Sheet>,
     actions: Vec<PeekAction>,
@@ -113,12 +127,18 @@ impl EntryPeek {
     pub fn new(host: Option<PageViewHost>, cx: &mut Context<Self>) -> Self {
         let weak = cx.entity().downgrade();
         init(cx);
-        cx.global_mut::<Registry>().peeks.push(weak);
+        let placement = {
+            let registry = cx.global_mut::<Registry>();
+            registry.peeks.push(weak);
+            registry.placement
+        };
         Self {
             host,
             facts: None,
             mode: PeekMode::Peek,
-            width_ratio: 0.38,
+            placement,
+            direct_sheet: true,
+            width_ratio: 0.40,
             sheet: None,
             actions: Vec::new(),
         }
@@ -168,9 +188,14 @@ impl EntryPeek {
         cx.notify();
     }
 
-    /// Opens the card on `facts`, or follows the card to another entry. An
-    /// open sheet stays open and shows the new entry's page.
+    /// Opens on `facts`, or follows to another entry. When [`Self::direct_sheet`]
+    /// is enabled (default, 2026-12-09), opens straight into the temporary
+    /// editor sheet instead of pausing on the small card.
     pub fn show(&mut self, facts: Facts, cx: &mut Context<Self>) {
+        if self.direct_sheet {
+            self.show_sheet(facts, cx);
+            return;
+        }
         let moved = self.sheet.as_ref().is_none_or(|s| s.entry != facts.id);
         self.facts = Some(facts);
         if moved && self.mode == PeekMode::Sheet {
@@ -181,8 +206,18 @@ impl EntryPeek {
 
     /// Opens straight into the sheet on `facts`.
     pub fn show_sheet(&mut self, facts: Facts, cx: &mut Context<Self>) {
-        self.show(facts, cx);
-        self.grow(cx);
+        let moved = self.sheet.as_ref().is_none_or(|s| s.entry != facts.id);
+        self.facts = Some(facts);
+        if self.mode != PeekMode::Sheet {
+            self.mode = PeekMode::Sheet;
+            if !dr_shell::release::is_releasing(cx) {
+                self.open_sheet(cx);
+            }
+            cx.emit(PeekEvent::Mode(PeekMode::Sheet));
+        } else if (moved || self.sheet.is_none()) && !dr_shell::release::is_releasing(cx) {
+            self.open_sheet(cx);
+        }
+        cx.notify();
     }
 
     /// New facts for the entry already shown (the book changed); `None`
@@ -244,14 +279,15 @@ impl EntryPeek {
         cx.emit(PeekEvent::Closed);
     }
 
-    /// Esc: the sheet shrinks to the card, the card closes (without
+    /// Esc: in direct-sheet mode closes the sheet immediately; otherwise the
+    /// sheet shrinks to the card and the card closes (without
     /// [`PeekEvent::Closed`]: the canvas asked). Whether there was a layer
     /// to take away.
     pub fn dismiss_one_layer(&mut self, cx: &mut Context<Self>) -> bool {
         if self.facts.is_none() {
             return false;
         }
-        if self.mode == PeekMode::Sheet {
+        if !self.direct_sheet && self.mode == PeekMode::Sheet {
             self.collapse(cx);
         } else {
             self.close(cx);
@@ -292,6 +328,47 @@ impl EntryPeek {
         self.mode
     }
 
+    pub fn placement(&self) -> SheetPlacement {
+        self.placement
+    }
+
+    /// Whether the sheet is currently open and docked side by side with the
+    /// canvas (narrowing the main area instead of floating over it).
+    pub fn is_docked(&self) -> bool {
+        self.facts.is_some()
+            && self.mode == PeekMode::Sheet
+            && self.placement == SheetPlacement::Docked
+    }
+
+    /// Switches between floating over the canvas and docking side by side.
+    pub fn set_placement(&mut self, placement: SheetPlacement, cx: &mut Context<Self>) {
+        if self.placement == placement {
+            return;
+        }
+        self.placement = placement;
+        if cx.has_global::<Registry>() {
+            cx.global_mut::<Registry>().placement = placement;
+        }
+        cx.emit(PeekEvent::Placement(placement));
+        cx.notify();
+    }
+
+    pub fn toggle_placement(&mut self, cx: &mut Context<Self>) {
+        let next = match self.placement {
+            SheetPlacement::Floating => SheetPlacement::Docked,
+            SheetPlacement::Docked => SheetPlacement::Floating,
+        };
+        self.set_placement(next, cx);
+    }
+
+    pub fn direct_sheet(&self) -> bool {
+        self.direct_sheet
+    }
+
+    pub fn set_direct_sheet(&mut self, direct: bool) {
+        self.direct_sheet = direct;
+    }
+
     pub fn is_open(&self) -> bool {
         self.facts.is_some()
     }
@@ -314,11 +391,30 @@ impl EntryPeek {
         (canvas * self.width_ratio).max(floor)
     }
 
-    /// Whether the card or the sheet covers its top-right corner of the canvas.
+    /// Whether the card or floating sheet covers the canvas's top-right corner.
+    /// A docked sheet sits beside the canvas rather than covering it.
     pub fn covers(&self) -> bool {
-        self.facts
-            .as_ref()
-            .is_some_and(|f| f.card || self.mode == PeekMode::Sheet)
+        self.facts.as_ref().is_some_and(|f| {
+            (self.mode == PeekMode::Peek && f.card)
+                || (self.mode == PeekMode::Sheet && self.placement == SheetPlacement::Floating)
+        })
+    }
+
+    /// Updates the sheet width from a resize drag across the enclosing canvas
+    /// or split row.
+    pub fn resize_from_container(
+        &mut self,
+        event: &gpui::DragMoveEvent<SheetResizeDrag>,
+        cx: &mut Context<Self>,
+    ) {
+        let width = f32::from(event.bounds.size.width).max(320.0);
+        let inset = match self.placement {
+            SheetPlacement::Floating => 12.0,
+            SheetPlacement::Docked => 0.0,
+        };
+        let right = f32::from(event.bounds.origin.x) + width - inset;
+        let wanted = (right - f32::from(event.event.position.x)).max(240.0);
+        self.resize(wanted / width, cx);
     }
 
     fn open_sheet(&mut self, cx: &mut Context<Self>) {
@@ -357,6 +453,7 @@ impl EntryPeek {
 #[derive(Default)]
 struct Registry {
     peeks: Vec<WeakEntity<EntryPeek>>,
+    placement: SheetPlacement,
     hooked: bool,
 }
 

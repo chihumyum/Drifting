@@ -1357,3 +1357,32 @@ fn review_at_links_exclude_the_owner_and_survive_editing_rename_and_trash(cx: &m
     assert!(wait_for(cx, |_| body()["text"] == format!("@{}", owner.title)));
     assert!(body()["links"].as_array().unwrap().is_empty());
 }
+
+/// 2026-12-09: Review card puts its location label (e.g. 「正文」) on the same
+/// top row as the jump/resolve buttons without blank space above it.
+#[gpui::test]
+fn review_card_where_label_aligns_on_top_row_with_resolve_button(cx: &mut TestAppContext) {
+    let e = env();
+    let ch = chapter(&e, "第一章", "窗外下着雨。");
+    let cid = comment(&e, Some(&ch), "comment", "再润色一下描写");
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    let where_sel: &'static str =
+        Box::leak(format!("review-test-card-where-{cid}").into_boxed_str());
+    let check_sel: &'static str =
+        Box::leak(format!("review-test-card-check-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(where_sel).is_some() && cx.debug_bounds(check_sel).is_some()
+    }));
+    let where_box = cx.debug_bounds(where_sel).unwrap();
+    let check_box = cx.debug_bounds(check_sel).unwrap();
+    assert!(
+        (where_box.center().y - check_box.center().y).abs() <= gpui::px(4.0),
+        "where label and resolve button share the same top row: where={where_box:?}, check={check_box:?}"
+    );
+    assert!(
+        where_box.right() <= check_box.left(),
+        "where label sits to the left of resolve button: where={where_box:?}, check={check_box:?}"
+    );
+    let _ = view;
+}

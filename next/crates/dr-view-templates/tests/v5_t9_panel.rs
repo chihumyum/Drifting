@@ -81,6 +81,7 @@ fn open<'a>(
             v3::add_level_display(cx, display, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
         }
         v3::add_level_settings(cx, |_, _, cx| Rendered::new(cx.new(|_| DummyPart)));
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         dr_view_templates::init(cx);
     });
     let (view, cx) = cx.add_window_view(Shell::new);

@@ -1007,23 +1007,22 @@ pub fn sync_catalog_with_relation_times(
                 next_at += dr_model::v3::PLACEMENT_STEP;
             }
         }
-        // Every act is a span pin from the first to the last of the
-        // chapters in it (2026-12-04 作者定：幕变成标尺钉); an act with no
-        // placed chapter has no stretch of its own, so it is one point at
-        // the end of the scale, where the chapters without a place go.
+        // Every act imports as a single-point ruler pin at the start of its
+        // first placed chapter (2026-12-09: ruler pins are unified to single
+        // points); an act with no placed chapter goes at the end of the scale.
         for act in &planned_acts {
-            let (at, span) = match act.interval {
-                Some((min_at, max_end)) => (min_at, Some(max_end - min_at)),
+            let at = match act.interval {
+                Some((min_at, _)) => min_at,
                 None => {
                     let at = next_at;
                     next_at += dr_model::v3::PLACEMENT_STEP;
-                    (at, None)
+                    at
                 }
             };
             w.put_pin(&TimelinePin {
                 id: TimePinId::parse(act.id.as_str()).map_err(|e| invalid(e.to_string()))?,
                 at,
-                span,
+                span: None,
                 label: act.name.clone(),
                 color: act.color.clone(),
                 entry: act.idea.as_ref().map(|d| eid(d.as_str())),

@@ -84,6 +84,7 @@ fn setup(cx: &mut TestAppContext, library: Library) -> (Entity<Workspace>, &mut 
             )
             .unwrap();
         });
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         dr_view_shelf::init(cx);
     });
     let (view, vcx) = cx.add_window_view(Workspace::new);

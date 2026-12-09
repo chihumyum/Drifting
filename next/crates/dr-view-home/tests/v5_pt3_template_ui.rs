@@ -117,6 +117,7 @@ fn setup_app_with<'a>(
             settings,
             cx,
         );
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         Settings::update(cx, |s| {
             s.set(
                 dr_shell::settings::registry::UI_LOCALE,

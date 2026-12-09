@@ -611,6 +611,10 @@ fn new_template_is_the_columns(cx: &mut TestAppContext) {
     let presses = Rc::new(Cell::new(0));
     let (ws, cx) = open(cx, &lib, &book, presses.clone());
     new_page(&ws, cx);
+    // 2026-12-09: custom templates UI is gated off by default in v1.
+    assert!(!drawn(cx, NEW_TEMPLATE));
+    cx.update(|_, cx| dr_shell::v3::set_custom_templates_enabled(true, cx));
+    pump(cx);
     assert!(drawn(cx, NEW_TEMPLATE));
     press(cx, NEW_TEMPLATE);
     assert_eq!(presses.get(), 1);

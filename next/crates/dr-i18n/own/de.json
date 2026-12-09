@@ -759,6 +759,8 @@
     "open": "Öffnen",
     "outermost": "Alle",
     "settings": "Einstellungen",
+    "sheetDock": "Nebeneinander",
+    "sheetFloat": "Schwebend",
     "showOutline": "Inhaltsverzeichnis anzeigen",
     "templates": "Vorlagen",
     "toggleBottomPanel": {

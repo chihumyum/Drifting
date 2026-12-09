@@ -61,41 +61,11 @@ pub(super) struct ClipSpringDrag {
     pub spring: crate::spring::SlabSpring,
     pub target_lane: Option<usize>,
 }
-/// A stretch being drawn on the ruler with the hand (2026-12-04 作者定：
-/// 幕变成标尺钉): press on the ruler and pull sideways.
-#[derive(Clone)]
-pub(super) struct PinDraw {
-    pub book: String,
-    pub view: String,
-    pub from: f64,
-    pub to: f64,
-}
-
-impl PinDraw {
-    /// The stretch as it stands, from its lower end.
-    pub fn stretch(&self) -> (f64, f64) {
-        (self.from.min(self.to), (self.to - self.from).abs())
-    }
-}
-
-/// Which end of a stretch pin (2026-12-04) or of a card (2026-12-06) the
-/// hand has.
+/// Which end of a card (2026-12-06) the hand has.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum PinEnd {
     Start,
     End,
-}
-
-/// A stretch pin being made longer or shorter by one of its ends.
-#[derive(Clone)]
-pub(super) struct PinResizing {
-    pub book: String,
-    pub view: String,
-    pub pin: String,
-    pub end: PinEnd,
-    /// Where the stretch starts and ends now.
-    pub at: f64,
-    pub to: f64,
 }
 
 #[derive(Clone)]
@@ -119,8 +89,6 @@ pub enum PinEdit {
     Color(Option<String>),
     Bind(Option<String>),
     At(f64),
-    /// Where the stretch starts and how long it is (2026-12-04).
-    Stretch(f64, Option<f64>),
 }
 
 impl Timeline {
@@ -238,25 +206,15 @@ impl Timeline {
             )
         });
     }
+    /// Creates a single-point 标尺钉 at `at` and begins inline editing of its label.
     pub fn new_pin(&mut self, at: f64, window: &mut Window, cx: &mut Context<Self>) {
-        self.new_pin_spanning(at, None, window, cx);
-    }
-    /// A 标尺钉 marking one point of the scale, or with `span` a stretch of
-    /// it (2026-12-04 作者定：幕变成标尺钉).
-    pub fn new_pin_spanning(
-        &mut self,
-        at: f64,
-        span: Option<f64>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
         let id = write::fresh_id("pin");
         let label = t(cx, keys::common::UNTITLED).to_string();
         self.put_pin(
             TimelinePin {
                 id: id.clone(),
                 at,
-                span,
+                span: None,
                 label: label.clone(),
                 color: None,
                 entry: None,
@@ -264,114 +222,6 @@ impl Timeline {
             cx,
         );
         self.start_edit(id, EditKind::PinLabel, label, window, cx);
-    }
-    /// The hand went down on the ruler: a stretch starts there, and is
-    /// drawn while it is pulled sideways ([`PinDraw`]).
-    pub(super) fn start_pin_draw(&mut self, at: f64, cx: &mut Context<Self>) {
-        let Some(view) = self.view().map(|v| v.id.clone()) else {
-            return;
-        };
-        self.pin_draw = Some(PinDraw {
-            book: self.book.id.clone(),
-            view,
-            from: at,
-            to: at,
-        });
-        cx.notify();
-    }
-    pub(super) fn pin_draw_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        self.auto_scroll_edge(position.x, cx);
-        let Some(to) = self.order_at(position.x) else {
-            return;
-        };
-        if let Some(draw) = &mut self.pin_draw {
-            draw.to = to;
-            cx.notify();
-        }
-    }
-    /// The hand let go: a stretch long enough on screen makes a 标尺钉 with
-    /// a length; a shorter pull is a press, and the ruler's double-click
-    /// makes a point pin instead.
-    pub(super) fn pin_draw_ended(
-        &mut self,
-        position: Point<Pixels>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let to = self.order_at(position.x);
-        if let Some(draw) = self.pin_draw.take()
-            && draw.book == self.book.id
-            && self.view().is_some_and(|v| v.id == draw.view)
-            && let Some(to) = to
-        {
-            let (at, span) = PinDraw { to, ..draw }.stretch();
-            if span * f64::from(self.scale().unit()) >= f64::from(PIN_DRAW_MIN) {
-                self.new_pin_spanning(at, Some(span), window, cx);
-            }
-        }
-        cx.notify();
-    }
-    /// The hand took one end of a stretch pin.
-    pub(super) fn start_pin_resize(
-        &mut self,
-        pin: &TimelinePin,
-        end: PinEnd,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(view) = self.view().map(|v| v.id.clone()) else {
-            return;
-        };
-        self.pin_draw = None;
-        self.pin_resize = Some(PinResizing {
-            book: self.book.id.clone(),
-            view,
-            pin: pin.id.clone(),
-            end,
-            at: pin.at,
-            to: pin.at
-                + pin
-                    .span
-                    .filter(|s| s.is_finite() && *s > 0.0)
-                    .unwrap_or(0.0),
-        });
-        cx.notify();
-    }
-    pub(super) fn pin_resize_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        self.auto_scroll_edge(position.x, cx);
-        let Some(x) = self.order_at(position.x) else {
-            return;
-        };
-        if let Some(resize) = &mut self.pin_resize {
-            match resize.end {
-                PinEnd::Start => resize.at = x.min(resize.to - MIN_STRETCH),
-                PinEnd::End => resize.to = x.max(resize.at + MIN_STRETCH),
-            }
-            cx.notify();
-        }
-    }
-    pub(super) fn pin_resize_ended(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
-        let x = self.order_at(position.x);
-        if let Some(resize) = self.pin_resize.take()
-            && resize.book == self.book.id
-            && self.view().is_some_and(|v| v.id == resize.view)
-            && let Some(x) = x
-        {
-            let (at, to) = match resize.end {
-                PinEnd::Start => (x.min(resize.to - MIN_STRETCH), resize.to),
-                PinEnd::End => (resize.at, x.max(resize.at + MIN_STRETCH)),
-            };
-            self.edit_pin(resize.pin, PinEdit::Stretch(at, Some(to - at)), cx);
-        }
-        cx.notify();
-    }
-    /// The stretch of `pin` as it is drawn now: the hand's while one of its
-    /// ends is being dragged.
-    pub(super) fn shown_stretch(&self, pin: &TimelinePin) -> Option<(f64, f64)> {
-        let length = pin.span.filter(|s| s.is_finite() && *s > 0.0)?;
-        Some(match &self.pin_resize {
-            Some(r) if r.pin == pin.id => (r.at, r.to - r.at),
-            _ => (pin.at, length),
-        })
     }
     pub fn rename_pin(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(label) = self
@@ -424,10 +274,9 @@ impl Timeline {
                 PinEdit::Label(s) => pin.label = s,
                 PinEdit::Color(s) => pin.color = s,
                 PinEdit::Bind(s) => pin.entry = s,
-                PinEdit::At(at) => pin.at = at,
-                PinEdit::Stretch(at, span) => {
+                PinEdit::At(at) => {
                     pin.at = at;
-                    pin.span = span;
+                    pin.span = None;
                 }
             }
             write::replace(
@@ -894,12 +743,6 @@ impl WheelLock {
         }
     }
 }
-
-/// The shortest stretch a 标尺钉 keeps while its end is dragged.
-const MIN_STRETCH: f64 = 0.25;
-/// How far the hand must pull on the ruler, in px, before it is a stretch
-/// and not a press (2026-12-04).
-const PIN_DRAW_MIN: f32 = 4.0;
 
 /// How near an end a drag starts scrolling that way, inside it.
 const EDGE: f32 = 36.0;

@@ -31,7 +31,11 @@ pub const FILLED_ROW: f32 = 76.0;
 /// 一个层级, so it makes an entry in the level the view binds).
 pub const PLUS_ROW: f32 = 28.0;
 /// One row of scale pins in the ruler ([`pin_rows`]).
-pub const PIN_ROW: f32 = 20.0;
+pub const PIN_ROW: f32 = 24.0;
+/// Maximum visual width of a single-point pin pill in pixels.
+pub const PIN_PILL_MAX: f32 = 180.0;
+/// Minimum horizontal gap between two single-point pin pills on the same row.
+pub const PIN_PILL_GAP: f32 = 6.0;
 /// The narrowest card (`W9Bottom`: 14); it is wider when the title's first
 /// character needs it ([`card_min_width`]).
 pub const MIN_CARD: f32 = 14.0;
@@ -141,39 +145,44 @@ pub fn lanes(book: &BookV3, view: &TimelineView) -> Vec<Lane> {
         .collect()
 }
 
-/// Which row of the ruler each pin is drawn on (2026-12-04 作者定：幕变成
-/// 标尺钉): a pin with a length takes the first row no pin already on it
-/// reaches into, so pins over one another stack and the ruler grows
-/// taller; a pin marking one point of the scale has no stretch to clash,
-/// so it stays on the first row. Pins are taken in scale order; two that
-/// start at the same point take the longer one first, so a stretch that
-/// covers another is the one above it, and ties by id.
-pub fn pin_rows(pins: &[TimelinePin]) -> BTreeMap<String, usize> {
+/// Estimates the visual pixel width of a single-point pin pill so nearby
+/// pins can stack into non-overlapping rows without querying font shaping.
+pub fn pin_pill_width(label: &str) -> f32 {
+    let text_w: f32 = label
+        .chars()
+        .map(|ch| {
+            if ch.is_ascii() {
+                if ch.is_ascii_uppercase() { 7.4 } else { 6.4 }
+            } else {
+                11.4
+            }
+        })
+        .sum();
+    // Leading dot (5px) + gap (5px) + horizontal padding (12px) + borders (2px).
+    (text_w + 26.0).clamp(44.0, PIN_PILL_MAX)
+}
+
+/// Which row of the ruler each single-point pin is drawn on (2026-12-09:
+/// all ruler pins are single points; nearby pins whose pills would collide at
+/// the current scale `unit` stack cleanly into higher rows so labels stay
+/// legible and never print over one another).
+pub fn pin_rows(pins: &[TimelinePin], unit: f32) -> BTreeMap<String, usize> {
+    let unit = unit.max(0.01);
     let mut order: Vec<&TimelinePin> = pins.iter().filter(|p| p.at.is_finite()).collect();
-    let length = |p: &TimelinePin| p.span.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(0.0);
-    order.sort_by(|a, b| {
-        a.at.total_cmp(&b.at)
-            .then_with(|| length(b).total_cmp(&length(a)))
-            .then_with(|| a.id.cmp(&b.id))
-    });
-    let mut ends: Vec<f64> = Vec::new();
+    order.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
+    let mut ends: Vec<f32> = Vec::new();
     let mut out = BTreeMap::new();
     for pin in order {
-        let span = pin.span.filter(|s| s.is_finite() && *s > 0.0);
-        let row = match span {
-            None => 0,
-            Some(span) => {
-                let row = ends
-                    .iter()
-                    .position(|end| *end <= pin.at)
-                    .unwrap_or_else(|| {
-                        ends.push(f64::NEG_INFINITY);
-                        ends.len() - 1
-                    });
-                ends[row] = pin.at + span;
-                row
-            }
-        };
+        let start_x = pin.at as f32 * unit;
+        let width = pin_pill_width(&pin.label);
+        let row = ends
+            .iter()
+            .position(|end| *end <= start_x)
+            .unwrap_or_else(|| {
+                ends.push(f32::NEG_INFINITY);
+                ends.len() - 1
+            });
+        ends[row] = start_x + width + PIN_PILL_GAP;
         out.insert(pin.id.clone(), row);
     }
     out
@@ -208,12 +217,7 @@ pub fn extent(view: &TimelineView) -> (f64, f64) {
         .placements
         .iter()
         .map(|p| p.at + p.span.unwrap_or(DEFAULT_SPAN))
-        // A pin with a length reaches past where it starts (2026-12-04).
-        .chain(
-            view.pins
-                .iter()
-                .map(|p| p.at + p.span.filter(|s| s.is_finite() && *s > 0.0).unwrap_or(0.0)),
-        )
+        .chain(view.pins.iter().map(|p| p.at))
         .fold(40.0, f64::max)
         .ceil()
         + 12.0;
@@ -328,34 +332,33 @@ mod tests {
         assert_eq!(paper_width(100.0, 300.0), 800.0);
     }
 
-    /// 2026-12-04 作者定：幕变成标尺钉: stretches over one another stack,
+    /// 2026-12-09: ruler pins are unified to single points; nearby or
+    /// coincident point pins stack into separate rows so labels never overlap,
     /// and the ruler grows a row taller for each.
     #[test]
-    fn stretched_pins_over_one_another_stack_into_rows() {
-        let pin = |id: &str, at: f64, span: Option<f64>| TimelinePin {
+    fn nearby_point_pins_stack_into_non_overlapping_rows() {
+        let pin = |id: &str, at: f64, label: &str| TimelinePin {
             id: id.into(),
             at,
-            span,
-            label: id.into(),
+            span: None,
+            label: label.into(),
             color: None,
             entry: None,
         };
-        // 二 starts inside 一; 三 starts where 一 ends, so it fits beside it;
-        // 四 covers all of them. A point pin stays on the first row.
-        let rows = pin_rows(&[
-            pin("四", 0.0, Some(40.0)),
-            pin("三", 10.0, Some(5.0)),
-            pin("二", 4.0, Some(3.0)),
-            pin("一", 0.0, Some(10.0)),
-            pin("点", 6.0, None),
-            pin("零", 8.0, Some(0.0)),
-        ]);
-        assert_eq!(rows["四"], 0);
-        assert_eq!(rows["一"], 1);
-        assert_eq!(rows["二"], 2);
-        assert_eq!(rows["三"], 1);
-        assert_eq!(rows["点"], 0);
-        assert_eq!(rows["零"], 0, "a length of nothing is a point");
+        let unit = BAR.unit(); // 20 px per scale unit
+        let rows = pin_rows(
+            &[
+                pin("a", 0.0, "Volume II"),
+                pin("b", 0.0, "Christmas 1811"),
+                pin("c", 1.0, "Near note"),
+                pin("d", 15.0, "Easter 1812"),
+            ],
+            unit,
+        );
+        assert_eq!(rows["a"], 0);
+        assert_eq!(rows["b"], 1, "coincident pins stack on separate rows");
+        assert_eq!(rows["c"], 2, "nearby pin stacks rather than colliding");
+        assert_eq!(rows["d"], 0, "distant pin reuses row 0");
         let deepest = rows.values().copied().max().unwrap() + 1;
         assert_eq!(deepest, 3);
         assert_eq!(ruler_height(1), RULER);

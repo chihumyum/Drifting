@@ -2216,6 +2216,22 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     };
     let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
     let blank = point(vp.left() + px(6.0), vp.bottom() - px(6.0));
+    let pan_clear = |cx: &mut VisualTestContext, id: &str| {
+        let sheet_left = cx
+            .debug_bounds("peek-sheet")
+            .map_or(vp.right() - px(dr_view_peek::SHEET_MIN_WIDTH), |s| s.left());
+        let at = center(cx, id);
+        if at.x >= sheet_left - px(16.0) || at.x <= vp.left() + px(16.0) {
+            let dx = (vp.left() + px(64.0)) - at.x;
+            cx.simulate_event(ScrollEvent {
+                position: blank,
+                delta: ScrollDelta::Pixels(point(dx, px(0.0))),
+                ..Default::default()
+            });
+            draw(cx);
+        }
+        center(cx, id)
+    };
     assert!(graph.read_with(cx, |g, _| {
         g.simulation()
             .nodes()
@@ -2223,16 +2239,18 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
             .all(|n| g.node_bounds(&n.id).is_none_or(|b| !b.contains(&blank)))
     }));
 
-    // One click: the card at the graph's top right, nothing opened.
+    // One click: opens the temporary editor sheet directly at the graph's right,
+    // nothing opened in a tab.
     let at = center(cx, a);
     click(cx, at);
+    wait_for(cx, "the sheet", |cx| shows(cx, "peek-sheet"));
     assert_eq!(peeked(cx), Some(a.clone()));
-    assert!(shows(cx, "peek-card"), "the detail card");
+    assert!(!shows(cx, "peek-card"), "direct-to-sheet skips small card");
     assert!(opened.borrow().is_empty(), "a click opens no tab");
-    let card = cx.debug_bounds("peek-card").unwrap();
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
     assert!(
-        vp.contains(&card.origin) && card.right() <= vp.right() && card.left() > vp.center().x,
-        "over the graph's top right: {card:?} in {vp:?}"
+        vp.contains(&sheet.origin) && sheet.right() <= vp.right() && sheet.left() >= vp.left(),
+        "over the graph's right: {sheet:?} in {vp:?}"
     );
     // The name is drawn selected with the pointer off it.
     cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
@@ -2247,14 +2265,14 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
         "the peeked name is drawn selected"
     );
     // The same name closes it; a click opens it again; another name moves it.
-    let at = center(cx, a);
+    let at = pan_clear(cx, a);
     click(cx, at);
     assert_eq!(peeked(cx), None);
-    assert!(!shows(cx, "peek-card"));
+    assert!(!shows(cx, "peek-sheet"));
     let at = center(cx, a);
     click(cx, at);
     assert_eq!(peeked(cx), Some(a.clone()));
-    let at = center(cx, b);
+    let at = pan_clear(cx, b);
     click(cx, at);
     assert_eq!(peeked(cx), Some(b.clone()));
     cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
@@ -2265,11 +2283,11 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     );
     // Blank paper leaves it open.
     click(cx, blank);
-    assert_eq!(peeked(cx), Some(b.clone()), "blank paper leaves the card");
+    assert_eq!(peeked(cx), Some(b.clone()), "blank paper leaves the sheet");
 
-    // The card keeps the pointer: no hover, no pan or zoom, no click through.
-    let card = cx.debug_bounds("peek-card").unwrap();
-    let inside = card.center();
+    // The sheet keeps the pointer: no hover, no pan or zoom, no click through.
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let inside = sheet.center();
     let view = |cx: &mut VisualTestContext| graph.read_with(cx, |g, _| (g.pan(), g.zoom()));
     let before = view(cx);
     cx.simulate_mouse_move(inside, None::<MouseButton>, Modifiers::default());
@@ -2292,29 +2310,23 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
             ..Default::default()
         });
         draw(cx);
-        assert_eq!(view(cx), before, "the wheel over the card leaves the graph");
+        assert_eq!(
+            view(cx),
+            before,
+            "the wheel over the sheet leaves the graph"
+        );
     }
     click(cx, inside);
     assert_eq!(
         peeked(cx),
         Some(b.clone()),
-        "a click on the card stays on it"
+        "a click on the sheet stays on it"
     );
     assert!(opened.borrow().is_empty());
 
-    // 「编辑」: the sheet. Esc: back to the card, then no card.
-    let edit = cx
-        .debug_bounds("se-detail-edit")
-        .expect("「编辑」 on the card");
-    click(cx, edit.center());
-    wait_for(cx, "the sheet", |cx| {
-        cx.debug_bounds("peek-sheet").is_some()
-    });
-    // The sheet is a share of the graph, which is narrower than a left
-    // column's fill: its header's buttons stay inside it, the name giving
-    // way (2026-12-06, the real window: 「返回卡片」 was cut off).
+    // Sheet header actions (including floating/docked toggle) all stay inside it.
     let sheet = cx.debug_bounds("peek-sheet").unwrap();
-    for button in ["se-sheet-open-tab", "se-sheet-collapse", "se-sheet-close"] {
+    for button in ["se-sheet-dock", "se-sheet-open-tab", "se-sheet-close"] {
         let at = cx
             .debug_bounds(button)
             .unwrap_or_else(|| panic!("{button}"));
@@ -2323,6 +2335,19 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
             "{button} stays inside the sheet: {at:?} in {sheet:?}"
         );
     }
+    // Toggling `se-sheet-dock` switches between Floating (overlapping viewport)
+    // and Docked (side-by-side beside the viewport), then back to Floating.
+    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_btn);
+    let docked_vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
+    assert!(
+        docked_vp.right() <= docked_sheet.left() + px(2.0),
+        "docked sheet sits beside the graph viewport: {docked_vp:?} {docked_sheet:?}"
+    );
+    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_btn);
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
     // Nor is the sheet ever narrower than `SHEET_MIN_WIDTH`: at its default
     // share of this graph it would be, and the page in it would wrap the
     // summary every few words (2026-12-06, the real window).
@@ -2342,13 +2367,7 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     );
     assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
     draw(cx);
-    assert!(
-        !shows(cx, "peek-sheet") && shows(cx, "peek-card"),
-        "back to the card"
-    );
-    assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
-    draw(cx);
-    assert!(!shows(cx, "peek-card"));
+    assert!(!shows(cx, "peek-sheet"));
     assert_eq!(peeked(cx), None);
     assert!(
         !rail.update(cx, |r, cx| r.dismiss_peek(cx)),
@@ -2358,8 +2377,8 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     draw(cx);
     assert!(graph.read_with(cx, |g, _| g.lit_names().is_empty()));
 
-    // A double click opens the entry in a tab (its first click, the card).
-    let at = center(cx, c);
+    // A double click opens the entry in a tab (its first click opens the sheet).
+    let at = pan_clear(cx, c);
     cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
     for count in [1, 2] {
         cx.simulate_event(MouseDownEvent {
@@ -2380,10 +2399,10 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(c));
     assert_eq!(peeked(cx), Some(c.clone()));
 
-    // A drag is no click; the held name follows the pointer under the card.
-    let card = cx.debug_bounds("peek-card").unwrap();
-    let from = center(cx, a);
-    let to = card.center();
+    // A drag is no click; the held name follows the pointer under the sheet.
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let from = pan_clear(cx, a);
+    let to = sheet.center();
     cx.simulate_mouse_move(from, None::<MouseButton>, Modifiers::default());
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
     for k in 1..=20 {
@@ -2406,8 +2425,8 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     let far = |p: gpui::Point<gpui::Pixels>, q: gpui::Point<gpui::Pixels>| {
         f32::from(p.x - q.x).hypot(f32::from(p.y - q.y))
     };
-    let from = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
-    let onto = card.center();
+    let from = pan_clear(cx, b);
+    let onto = sheet.center();
     assert!(far(from, onto) > 120.0, "it starts well away: {from:?}");
     cx.simulate_mouse_move(from, None::<MouseButton>, Modifiers::default());
     cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
@@ -2462,14 +2481,6 @@ fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
     let at = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
     cx.simulate_mouse_move(at, None::<gpui::MouseButton>, Modifiers::default());
     cx.simulate_click(at, Modifiers::default());
-    draw(cx);
-    let edit = cx.debug_bounds("se-detail-edit").expect("the card");
-    cx.simulate_mouse_move(
-        edit.center(),
-        None::<gpui::MouseButton>,
-        Modifiers::default(),
-    );
-    cx.simulate_click(edit.center(), Modifiers::default());
     draw(cx);
     wait_for(cx, "the sheet", |cx| {
         cx.debug_bounds("peek-sheet").is_some()
@@ -2539,25 +2550,16 @@ fn esc_takes_the_graphs_detail_card_before_the_right_fill(cx: &mut TestAppContex
     let at = shown_at(cx, &node).unwrap().center();
     cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
     cx.simulate_click(at, Modifiers::default());
-    wait_for(cx, "the card", |cx| cx.debug_bounds("peek-card").is_some());
-    let edit = cx.debug_bounds("se-detail-edit").unwrap();
-    cx.simulate_mouse_move(edit.center(), None::<MouseButton>, Modifiers::default());
-    cx.simulate_click(edit.center(), Modifiers::default());
     wait_for(cx, "the sheet", |cx| {
         cx.debug_bounds("peek-sheet").is_some()
     });
     let filled = |cx: &mut VisualTestContext| shell.read_with(cx, |ws, _| ws.filled());
     cx.simulate_keystrokes("escape");
-    wait_for(cx, "back to the card", |cx| {
-        cx.debug_bounds("peek-sheet").is_none() && cx.debug_bounds("peek-card").is_some()
-    });
-    assert_eq!(filled(cx), Some(FillPlace::Right));
-    cx.simulate_keystrokes("escape");
-    wait_for(cx, "no card", |cx| cx.debug_bounds("peek-card").is_none());
+    wait_for(cx, "no sheet", |cx| cx.debug_bounds("peek-sheet").is_none());
     assert_eq!(
         filled(cx),
         Some(FillPlace::Right),
-        "the card went before the fill"
+        "the sheet went before the fill"
     );
     cx.simulate_keystrokes("escape");
     wait_for(cx, "the fill gone", |cx| filled(cx).is_none());

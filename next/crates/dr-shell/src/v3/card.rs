@@ -125,16 +125,18 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
         Icon::Plus,
         super::entry_action(EntryAction::New, target, host, cx),
     ));
-    let edit = v
-        .template_of(id.as_str())
-        .and_then(|t| t.id.parse().ok())
-        .map(|id| open(host, Target::Template(id)));
-    out.push(row(
-        "entry-edit-template",
-        keys::v3_shell::EDIT_TEMPLATE,
-        Icon::Edit,
-        edit,
-    ));
+    if super::custom_templates_enabled(cx) {
+        let edit = v
+            .template_of(id.as_str())
+            .and_then(|t| t.id.parse().ok())
+            .map(|id| open(host, Target::Template(id)));
+        out.push(row(
+            "entry-edit-template",
+            keys::v3_shell::EDIT_TEMPLATE,
+            Icon::Edit,
+            edit,
+        ));
+    }
     out.push(row(
         "entry-change-template",
         keys::v3_shell::CHANGE_TEMPLATE,

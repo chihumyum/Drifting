@@ -255,6 +255,18 @@ impl GlassState {
         self.change(|s| s.selected = selected)
     }
 
+    /// Sets `selected` and lands immediately without the slow bleed/settle
+    /// transition — used for keyboard menu navigation (e.g. slash menu) so
+    /// arrowing up/down feels snappy (2026-12-09).
+    pub fn set_selected_snap(&mut self, selected: bool) -> bool {
+        if self.selected == selected {
+            return false;
+        }
+        self.selected = selected;
+        self.jump();
+        true
+    }
+
     pub fn set_mode(&mut self, mode: Mode) -> bool {
         self.change(|s| s.mode = mode)
     }
@@ -398,5 +410,31 @@ mod tests {
         s.pressed = true;
         let t = s.target();
         assert_eq!((t.g, t.sp, t.flow), (0.85, 0.0, 0.0));
+    }
+
+    #[test]
+    fn snap_selected_reaches_full_opacity_immediately() {
+        let t0 = anim::now();
+        let mut s = GlassState::new(Kind::Hidden, Mode::default(), false);
+        assert_eq!(
+            s.look(t0, crate::tokens::Rgb::WHITE, (0.0, 0.0)).opacity,
+            0.0
+        );
+        s.set_selected_snap(true);
+        let on = s.look(t0, crate::tokens::Rgb::WHITE, (0.0, 0.0));
+        assert!(
+            (on.opacity - 1.0).abs() < 0.001,
+            "snaps on in 1 frame: {}",
+            on.opacity
+        );
+        assert!(!s.moving(t0), "no slow fade tween after snap");
+        s.set_selected_snap(false);
+        let off = s.look(t0, crate::tokens::Rgb::WHITE, (0.0, 0.0));
+        assert!(
+            off.opacity.abs() < 0.001,
+            "snaps off in 1 frame: {}",
+            off.opacity
+        );
+        assert!(!s.moving(t0));
     }
 }

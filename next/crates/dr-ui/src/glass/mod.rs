@@ -414,6 +414,52 @@ pub fn glass_box(
     wire(el, &state, interactive)
 }
 
+/// The keyed glass state of the control `id`, created on first render;
+/// selection changes snap immediately without waiting for the bleed/settle
+/// tween (used by keyboard-navigated menu rows).
+pub fn use_state_snap_selected(
+    id: impl Into<ElementId>,
+    kind: Kind,
+    mode: Mode,
+    selected: bool,
+    theme: Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> Entity<GlassState> {
+    let state = window.use_keyed_state(id, cx, |_, _| GlassState::new(kind, mode, selected));
+    state.update(cx, |s, _| {
+        s.set_reduce_motion(theme.reduce_motion);
+        s.set_kind(kind);
+        s.set_mode(mode);
+        s.set_selected_snap(selected);
+    });
+    state
+}
+
+/// Like [`glass_box`], except `selected` changes snap immediately instead of
+/// running the slow bleed/settle fade (2026-12-09: snappy slash-menu arrows).
+#[allow(clippy::too_many_arguments)]
+pub fn glass_box_snap_selected(
+    id: impl Into<ElementId>,
+    kind: Kind,
+    mode: Mode,
+    selected: bool,
+    spec: Spec,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<gpui::Div> {
+    let id = id.into();
+    let theme = Theme::of(window, cx);
+    let state = use_state_snap_selected(id.clone(), kind, mode, selected, theme, window, cx);
+    let interactive = !mode.disabled;
+    let el = div()
+        .id(id)
+        .relative()
+        .child(layer(state.clone(), spec, theme))
+        .when(!interactive, |el| el.cursor_default());
+    wire(el, &state, interactive)
+}
+
 /// A rim held still in `state` (no hand, no frames): a layer like [`layer`].
 pub fn held_layer(state: GlassState, spec: Spec, theme: Theme) -> impl IntoElement {
     let palette = theme.palette;

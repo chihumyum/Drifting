@@ -199,6 +199,9 @@ pub struct Rendered {
     /// (or the nearest row shown above it, or its first row). A part
     /// without it (a board, islands) leaves the keyboard on the Tab row.
     pub land: Option<Land>,
+    /// Pointer-initiated landing: focuses the tree on its landing stop without
+    /// lighting the keyboard ring until a key is pressed (2026-12-09).
+    pub land_quiet: Option<Land>,
     /// Where the keyboard is in that tree, for the debug bridge.
     pub keyboard_state: Option<KeyboardState>,
     /// What a module puts at the right end of its title row on the entry
@@ -249,6 +252,7 @@ impl Rendered {
             page_scroll: None,
             leave: None,
             land: None,
+            land_quiet: None,
             keyboard_state: None,
             head_action: None,
             tick_strip: None,
@@ -312,6 +316,11 @@ impl Rendered {
     /// The keyboard lands in this part ([`Rendered::land`]).
     pub fn on_land(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.land = Some(Rc::new(f));
+        self
+    }
+    /// Pointer-initiated landing ([`Rendered::land_quiet`]).
+    pub fn on_land_quiet(mut self, f: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.land_quiet = Some(Rc::new(f));
         self
     }
     pub fn on_leave(mut self, f: impl Fn(&mut App) + 'static) -> Self {
@@ -552,6 +561,25 @@ pub fn entry_card_rows(
     }
     out
 }
+/// Feature gate for custom template and custom module authoring/import UI.
+///
+/// Defaults to `false` for the initial Rust v1 release so only built-in
+/// templates are exposed in the UI while underlying schemas, existing custom
+/// data rendering, and dormant authoring views stay intact.
+struct CustomTemplatesGate(bool);
+
+impl Global for CustomTemplatesGate {}
+
+/// Whether custom template and custom module authoring/import UI is enabled.
+pub fn custom_templates_enabled(cx: &App) -> bool {
+    cx.try_global::<CustomTemplatesGate>().is_some_and(|g| g.0)
+}
+
+/// Enables or disables custom template and custom module authoring/import UI.
+pub fn set_custom_templates_enabled(enabled: bool, cx: &mut App) {
+    cx.set_global(CustomTemplatesGate(enabled));
+}
+
 /// K5 supplies the new-template flow. The collection button is disabled until
 /// it is registered; editing an existing template uses `Target::Template`.
 pub fn add_template_creator(
@@ -565,6 +593,9 @@ pub fn has_template_creator(cx: &App) -> bool {
         .is_some_and(|r| r.template_creator.is_some())
 }
 pub fn create_template(host: PageViewHost, window: &mut Window, cx: &mut App) {
+    if !custom_templates_enabled(cx) {
+        return;
+    }
     if let Some(create) = cx
         .try_global::<Registry>()
         .and_then(|r| r.template_creator.clone())

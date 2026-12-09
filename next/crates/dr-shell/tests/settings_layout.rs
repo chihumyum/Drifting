@@ -178,3 +178,53 @@ fn a_long_value_wraps_on_the_slip(cx: &mut TestAppContext) {
         "it wraps onto a second line: {c:?} in {slip:?}"
     );
 }
+
+/// 2026-12-09: Settings moves its close/back button to the top-left, places
+/// the Editor appearance preview outside the 760 px section slip so wider
+/// `page_width` values expand freely, and applies `Density` (`标准` / `较密`)
+/// to Settings spacing.
+#[gpui::test]
+fn settings_back_button_standalone_preview_and_density_space(cx: &mut TestAppContext) {
+    init(cx);
+    cx.update(|cx| {
+        Settings::update(cx, |file| {
+            file.set(registry::PAGE_WIDTH, json!(960), None).unwrap()
+        });
+    });
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    draw_at(vcx, 1600.0, 960.0);
+
+    // 1. Back button sits on the top-left beside traffic lights.
+    let back = bounds(vcx, "settings-close".into());
+    assert!(
+        back.left() < px(240.0) && back.top() < px(42.0),
+        "back button in top-left header: {back:?}"
+    );
+
+    // 2. Editor preview is outside the 760 px section slip and renders wider than COLUMN_MAX.
+    let editor_slip = bounds(vcx, "settings-slip-editor".into());
+    let preview = bounds(vcx, "settings-editor-preview".into());
+    assert_eq!(editor_slip.size.width, px(panel::COLUMN_MAX));
+    assert!(
+        preview.size.width > px(panel::COLUMN_MAX + 100.0),
+        "editor preview overflows section slip width: {preview:?} vs {editor_slip:?}"
+    );
+    assert!(
+        preview.bottom() <= editor_slip.top(),
+        "editor preview sits standalone outside the editor settings slip: {preview:?} vs {editor_slip:?}"
+    );
+
+    // 3. Interface density (`dense`) tightens Settings row height.
+    let row_std = bounds(vcx, format!("settings-row-{}", registry::THEME));
+    vcx.update(|_, cx| {
+        Settings::update(cx, |file| {
+            file.set(registry::DENSITY, json!("dense"), None).unwrap()
+        });
+    });
+    draw_at(vcx, 1600.0, 960.0);
+    let row_dense = bounds(vcx, format!("settings-row-{}", registry::THEME));
+    assert!(
+        row_dense.size.height < row_std.size.height,
+        "dense mode tightens settings rows: std={row_std:?}, dense={row_dense:?}"
+    );
+}

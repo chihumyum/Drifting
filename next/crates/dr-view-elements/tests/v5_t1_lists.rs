@@ -630,16 +630,24 @@ fn hung_rows_in_the_left_list_come_after_what_lives_there_with_the_mark(cx: &mut
     );
     let (_view, list, cx) = tree(cx, &ws, &book, &category);
     let rows = list.read_with(cx, |l, _| l.rows.clone());
+    assert_eq!(
+        rows.first(),
+        Some(&Row::Entry {
+            id: category.clone(),
+            depth: 0,
+        }),
+        "non-All list embeds its own root level at depth 0: {rows:?}"
+    );
     let living_here: Vec<usize> = rows
         .iter()
         .enumerate()
-        .filter(|(_, row)| matches!(row, Row::Entry { depth: 0, .. }))
+        .filter(|(_, row)| matches!(row, Row::Entry { depth: 1, .. }))
         .map(|(i, _)| i)
         .collect();
     assert!(
         rows.iter()
-            .any(|row| matches!(row, Row::Entry { id, depth: 0 } if *id == child)),
-        "the living child, a level: a row: {rows:?}"
+            .any(|row| matches!(row, Row::Entry { id, depth: 1 } if *id == child)),
+        "the living child, a level: a row at depth 1: {rows:?}"
     );
     let hung_here = rows
         .iter()

@@ -753,27 +753,6 @@ impl Timeline {
                 {
                     this.new_pin(at, w, cx);
                 }
-            }))
-            // Press and pull sideways on the ruler: a 标尺钉 over that
-            // stretch of the scale (2026-12-04 作者定：幕变成标尺钉).
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, e: &MouseDownEvent, _, cx| {
-                    if e.click_count == 1
-                        && let Some(at) = this.order_at(e.position.x)
-                    {
-                        this.start_pin_draw(at, cx);
-                    }
-                }),
-            )
-            .on_drop::<PinDrag>(cx.listener(|this, drag: &PinDrag, w, cx| {
-                this.pin_drag_x = None;
-                if drag.book == this.book.id
-                    && this.view().is_some_and(|v| v.id == drag.view)
-                    && let Some(at) = this.order_at(w.mouse_position().x - px(drag.grab.get()))
-                {
-                    this.edit_pin(drag.pin.clone(), PinEdit::At(at), cx);
-                }
             }));
         // The ruler reads as one (2026-12-06, the author: 「底栏现在刻度尺根本
         // 看不出在那里。没有任何特殊样式。就像背景一样。」): its axis runs
@@ -828,31 +807,20 @@ impl Timeline {
                     .bg(palette.accent.solid()),
             );
         }
-        if let Some(draw) = self.pin_draw.as_ref().filter(|d| d.view == view.id) {
-            let (from, span) = draw.stretch();
-            let x = (from - min) as f32 * unit;
-            ruler = ruler.child(
-                div()
-                    .debug_selector(|| "v3-pin-draw".into())
-                    .absolute()
-                    .left(px(x))
-                    .top(px(PIN_LINE_TOP))
-                    .w(px((span as f32 * unit).max(1.5)))
-                    .h(px(PIN_LINE))
-                    .bg(palette.accent.solid()),
-            );
+        // Single-point pins are grouped into non-overlapping rows (`pin_rows`).
+        // Within each row, a pin's pill also respects the next pin on the same
+        // row so labels remain cleanly legible without colliding (2026-12-09).
+        let mut row_starts: std::collections::BTreeMap<usize, Vec<f64>> =
+            std::collections::BTreeMap::new();
+        for pin in &view.pins {
+            if pin.at.is_finite() {
+                let row = pin_rows.get(&pin.id).copied().unwrap_or(0);
+                row_starts.entry(row).or_default().push(pin.at);
+            }
         }
-        // A label gives way to the next pin's: it is cut with an ellipsis
-        // where that one starts, so two pins close together on the scale do
-        // not print over each other. The whole label stays the button's
-        // accessible name.
-        let mut pin_starts: Vec<f64> = view
-            .pins
-            .iter()
-            .map(|p| p.at)
-            .filter(|at| at.is_finite())
-            .collect();
-        pin_starts.sort_by(f64::total_cmp);
+        for starts in row_starts.values_mut() {
+            starts.sort_by(f64::total_cmp);
+        }
         let editing_pin_id = self
             .editing
             .as_ref()
@@ -860,13 +828,14 @@ impl Timeline {
             .map(|e| e.id.clone());
         let mut rendered_pin_editor = false;
         for pin in &view.pins {
-            let stretch = self.shown_stretch(pin);
-            let (pin_at, pin_span) = match stretch {
-                Some((at, span)) => (at, Some(span)),
-                None => (pin.at, None),
-            };
+            if !pin.at.is_finite() {
+                continue;
+            }
+            let pin_at = pin.at;
             let row = pin_rows.get(&pin.id).copied().unwrap_or(0);
-            let row_top = model::PIN_ROW * row as f32;
+            // Row 0 sits directly above the ruler ticks; colliding pins stack
+            // upward with a crisp needle down to their exact tick on the axis.
+            let pill_top = (ruler_h - 32.0 - row as f32 * model::PIN_ROW).max(4.0);
             let x = (pin_at - min) as f32 * unit;
             if editing_pin_id.as_deref() == Some(pin.id.as_str())
                 && let Some(edit) = &self.editing
@@ -878,7 +847,7 @@ impl Timeline {
                         .id("v3-timeline-editor")
                         .absolute()
                         .left(px(editor_x))
-                        .top(px(4.0 + row_top))
+                        .top(px(pill_top))
                         .w(px(180.0))
                         .role(gpui::Role::Group)
                         .aria_label(edit.field.read(cx).text())
@@ -887,17 +856,17 @@ impl Timeline {
                 );
                 continue;
             }
-            if x < left - 200. || x > left + visible {
+            if x < left - model::PIN_PILL_MAX - 24.0 || x > left + visible + 24.0 {
                 continue;
             }
-            // A stretch has its own room: its label is cut where it ends.
-            let room = match pin_span {
-                Some(span) => Some((span as f32 * unit).max(PIN_LABEL_MIN)),
-                None => pin_starts
-                    .iter()
-                    .find(|at| **at > pin_at)
-                    .map(|next| ((next - pin_at) as f32 * unit - PIN_LABEL_GAP).max(PIN_LABEL_MIN)),
-            };
+            let room = row_starts
+                .get(&row)
+                .and_then(|starts| starts.iter().find(|&&at| at > pin_at))
+                .map(|next| {
+                    ((next - pin_at) as f32 * unit - model::PIN_PILL_GAP)
+                        .clamp(PIN_LABEL_MIN, model::PIN_PILL_MAX)
+                })
+                .unwrap_or(model::PIN_PILL_MAX);
             let id = pin.id.clone();
             let bound_entry = pin.entry.clone();
             let bound_title = bound_entry
@@ -925,16 +894,38 @@ impl Timeline {
             let pin_btn = div()
                 .id(SharedString::from(format!("v3-pin-{id}")))
                 .debug_selector(move || pin_selector)
-                .h(px(20.))
-                .px_2()
-                .truncate()
-                .when_some(room, |el, room| el.max_w(px(room)))
-                .text_xs()
-                .text_color(pin_color.solid())
+                .h(px(PIN_PILL_H))
+                .px(px(6.0))
+                .max_w(px(room))
+                .rounded(px(4.0))
+                .bg(palette.paper.solid())
+                .border(px(0.5))
+                .border_color(pin_color.alpha(0.45))
+                .hover(move |s| s.border_color(pin_color.solid()).bg(pin_color.alpha(0.10)))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(5.0))
                 .role(gpui::Role::Button)
                 .aria_label(pin.label.clone())
                 .cursor_grab()
-                .child(pin.label.clone())
+                .child(
+                    div()
+                        .flex_none()
+                        .size(px(5.0))
+                        .rounded_full()
+                        .bg(pin_color.solid()),
+                )
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_role(FontRole::Ui)
+                        .font_weight(dr_ui::fonts::weight::MEDIUM)
+                        .type_px(11.0, 14.0)
+                        .text_color(palette.ink(1).solid())
+                        .child(pin.label.clone()),
+                )
                 .on_click(cx.listener({
                     let id = id.clone();
                     let bound_entry = bound_entry.clone();
@@ -1020,61 +1011,34 @@ impl Timeline {
                         .into_any_element()
                 },
             );
-            // A stretch 标尺钉 is a line along the scale under its label,
-            // with an end to take on each side (2026-12-04 作者定：幕变成
-            // 标尺钉).
-            if let Some(span) = pin_span {
-                let line_selector = format!("v3-pin-line-{id}");
-                let w = (span as f32 * unit).max(1.5);
-                let mut line = div()
-                    .id(SharedString::from(line_selector.clone()))
-                    .debug_selector(move || line_selector)
-                    .absolute()
-                    .left(px(x))
-                    .top(px(row_top + PIN_LINE_TOP))
-                    .w(px(w))
-                    .h(px(PIN_LINE))
-                    .bg(pin_color.solid())
-                    .role(gpui::Role::Group)
-                    .aria_label(pin.label.clone());
-                for end in [PinEnd::Start, PinEnd::End] {
-                    let taken = pin.clone();
-                    let handle_selector = format!(
-                        "v3-pin-end-{}-{id}",
-                        if end == PinEnd::Start { "start" } else { "end" }
-                    );
-                    line = line.child(
-                        div()
-                            .id(SharedString::from(handle_selector.clone()))
-                            .debug_selector(move || handle_selector)
-                            .absolute()
-                            .when(end == PinEnd::Start, |el| el.left(px(-3.0)))
-                            .when(end == PinEnd::End, |el| el.right(px(-3.0)))
-                            .top(px(-PIN_LINE_TOP))
-                            .h(px(PIN_LINE_TOP * 2.0 + PIN_LINE))
-                            .w(px(6.0))
-                            .cursor_col_resize()
-                            .role(gpui::Role::Slider)
-                            .aria_label(t(cx, keys::v3_timeline::RESIZE))
-                            .on_mouse_down(
-                                MouseButton::Left,
-                                cx.listener(move |this, _, _, cx| {
-                                    this.start_pin_resize(&taken, end, cx);
-                                    cx.stop_propagation();
-                                    cx.notify();
-                                }),
-                            ),
-                    );
-                }
-                ruler = ruler.child(line);
-            }
-            ruler = ruler.child(
-                div()
-                    .absolute()
-                    .left(px(x))
-                    .top(px(10.0 + row_top))
-                    .child(pin_hover),
-            );
+            // Vertical needle connecting the pill to its exact point on the axis.
+            let stem_top = pill_top + PIN_PILL_H - 1.0;
+            ruler = ruler
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(stem_top))
+                        .bottom_0()
+                        .w(px(1.0))
+                        .bg(pin_color.alpha(0.55)),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x - 2.0))
+                        .bottom_0()
+                        .size(px(5.0))
+                        .rounded_full()
+                        .bg(pin_color.solid()),
+                )
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(pill_top))
+                        .child(pin_hover),
+                );
         }
         // Fallback if editing a brand-new pin not yet in the snapshot.
         if !rendered_pin_editor
@@ -1188,31 +1152,28 @@ impl Timeline {
                         .bg(palette.accent.alpha(0.7)),
                 );
             }
-            // A pin's line crosses every lane; a stretch 标尺钉 draws one
-            // at each of its ends (2026-12-04 作者定：幕变成标尺钉).
+            // Each single-point pin drops one subtle vertical guide line across
+            // every lane at `pin.at` (2026-12-09).
             for pin in &view.pins {
-                let (pin_at, pin_span) = match self.shown_stretch(pin) {
-                    Some((at, span)) => (at, Some(span)),
-                    None => (pin.at, None),
-                };
+                if !pin.at.is_finite() {
+                    continue;
+                }
                 let color = pin
                     .color
                     .as_deref()
                     .and_then(color_of)
                     .unwrap_or(palette.rule);
-                for at in std::iter::once(pin_at).chain(pin_span.map(|span| pin_at + span)) {
-                    let x = (at - min) as f32 * unit;
-                    if x >= left && x <= left + visible {
-                        row = row.child(
-                            div()
-                                .absolute()
-                                .left(px(x))
-                                .top_0()
-                                .bottom_0()
-                                .w(px(1.))
-                                .bg(color.alpha(0.6)),
-                        );
-                    }
+                let x = (pin.at - min) as f32 * unit;
+                if x >= left && x <= left + visible {
+                    row = row.child(
+                        div()
+                            .absolute()
+                            .left(px(x))
+                            .top_0()
+                            .bottom_0()
+                            .w(px(1.))
+                            .bg(color.alpha(0.32)),
+                    );
                 }
             }
             for clip in &lane.clips {
@@ -1594,6 +1555,15 @@ impl Timeline {
             .overflow_x_hidden()
             .track_scroll(&self.scroll)
             .child(content.child(tracks_col))
+            .on_drop::<PinDrag>(cx.listener(|this, drag: &PinDrag, w, cx| {
+                this.pin_drag_x = None;
+                if drag.book == this.book.id
+                    && this.view().is_some_and(|v| v.id == drag.view)
+                    && let Some(at) = this.order_at(w.mouse_position().x - px(drag.grab.get()))
+                {
+                    this.edit_pin(drag.pin.clone(), PinEdit::At(at), cx);
+                }
+            }))
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
             .into_any_element()
     }
@@ -1615,15 +1585,10 @@ const RULER_AXIS: f32 = 1.0;
 const RULER_TICK: f32 = 6.0;
 const RULER_TICK_GAP: f32 = 8.0;
 const RULER_INK: f32 = 0.8;
-/// Air between the end of a pin's label and the next pin.
-const PIN_LABEL_GAP: f32 = 2.0;
-/// How thick the line of a stretch 标尺钉 is drawn, and how far under the
-/// top of its row it sits.
-const PIN_LINE: f32 = 1.5;
-const PIN_LINE_TOP: f32 = 6.0;
-/// A pin's label is never cut narrower than its own padding, so there is
-/// always something to press where the pin stands.
-const PIN_LABEL_MIN: f32 = 16.0;
+/// Height of a single-point pin pill on the ruler.
+const PIN_PILL_H: f32 = 20.0;
+/// Minimum width of a pin's pill so there is always a comfortable hit target.
+const PIN_LABEL_MIN: f32 = 36.0;
 /// Under this a card is narrow: little padding, a smaller title.
 const NARROW_CARD: f32 = 44.0;
 /// A narrow card's padding on each side.
@@ -1684,9 +1649,9 @@ impl Render for Timeline {
         };
         if let Some(view) = self.view() {
             let lane_h = self.scale().band.round();
-            // Pins over one another stack, and the ruler grows a row
-            // taller for each (2026-12-04 作者定：幕变成标尺钉).
-            let pin_rows = model::pin_rows(&view.pins);
+            // Nearby single-point pins stack cleanly into separate rows so
+            // labels stay legible without colliding (2026-12-09).
+            let pin_rows = model::pin_rows(&view.pins, self.scale().unit());
             let ruler_h = model::ruler_height(
                 pin_rows
                     .values()
@@ -1741,24 +1706,6 @@ impl Render for Timeline {
                                                             this.resize = None;
                                                             cx.notify();
                                                         }
-                                                    } else if this.pin_resize.is_some() {
-                                                        if held {
-                                                            this.pin_resize_moved(
-                                                                event.position,
-                                                                cx,
-                                                            );
-                                                            cx.stop_propagation();
-                                                        } else {
-                                                            this.pin_resize = None;
-                                                            cx.notify();
-                                                        }
-                                                    } else if this.pin_draw.is_some() {
-                                                        if held {
-                                                            this.pin_draw_moved(event.position, cx);
-                                                        } else {
-                                                            this.pin_draw = None;
-                                                            cx.notify();
-                                                        }
                                                     }
                                                 })
                                                 .ok();
@@ -1766,7 +1713,7 @@ impl Render for Timeline {
                                     },
                                 );
                                 let ended = mouse.clone();
-                                window.on_mouse_event(move |event: &MouseUpEvent, phase, w, cx| {
+                                window.on_mouse_event(move |event: &MouseUpEvent, phase, _, cx| {
                                     if phase == DispatchPhase::Capture
                                         && event.button == MouseButton::Left
                                     {
@@ -1778,11 +1725,6 @@ impl Render for Timeline {
                                                 } else if this.resize.is_some() {
                                                     this.resize_ended(event.position, cx);
                                                     cx.stop_propagation();
-                                                } else if this.pin_resize.is_some() {
-                                                    this.pin_resize_ended(event.position, cx);
-                                                    cx.stop_propagation();
-                                                } else if this.pin_draw.is_some() {
-                                                    this.pin_draw_ended(event.position, w, cx);
                                                 }
                                             })
                                             .ok();

@@ -590,3 +590,42 @@ fn the_selected_left_tab_scrolls_into_view(cx: &mut TestAppContext) {
     pump(cx);
     assert!(within(bounds(cx, &option(&first)), strip), "and back");
 }
+
+/// 2026-12-09: when the left column fills, the manage-tabs button stays right
+/// beside the Tabs strip (to the left of the Board/Islands layout switcher)
+/// instead of jumping past the layout switcher.
+#[gpui::test]
+fn manage_tabs_button_stays_right_of_tabs_when_filled(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let _sidebar = sidebar(&view, cx);
+    pump(cx);
+    let unfilled_strip = bounds(cx, "v3-tab-strip");
+    let unfilled_manage = bounds(cx, "v3-tab-manage");
+    assert!(
+        unfilled_manage.left() >= unfilled_strip.right(),
+        "unfilled: manage right of tabs ({unfilled_strip:?}, {unfilled_manage:?})"
+    );
+    view.update_in(cx, |ws, window, cx| {
+        ws.enter_fill(dr_shell::workspace::FillPlace::Left, window, cx);
+    });
+    wait(&view, cx, "left fill", |ws, _| {
+        ws.is_filled(dr_shell::workspace::FillPlace::Left)
+    });
+    pump(cx);
+    let filled_strip = bounds(cx, "v3-tab-strip");
+    let filled_manage = bounds(cx, "v3-tab-manage");
+    let fill_controls = bounds(cx, "v5-left-fill-controls");
+    assert!(
+        filled_manage.left() >= filled_strip.right(),
+        "filled: manage stays right of tabs ({filled_strip:?}, {filled_manage:?})"
+    );
+    assert!(
+        filled_manage.right() <= fill_controls.left(),
+        "filled: manage stays left of Board/Islands controls ({filled_manage:?}, {fill_controls:?})"
+    );
+    assert!(
+        (filled_manage.left() - unfilled_manage.left()).abs() < px(4.0),
+        "manage button stays at the same position when filled: {unfilled_manage:?} vs {filled_manage:?}"
+    );
+}

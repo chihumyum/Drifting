@@ -247,23 +247,16 @@ fn focus_peek_sheet_entry_page_and_release_barrier(cx: &mut TestAppContext) {
             v.focus_element(Some(target_el.clone()), window, cx);
         });
     });
-    vcx.update(|_, cx| {
-        let v = ov.read(cx);
-        assert_eq!(v.focused_element(), Some(target_el.as_str()));
-        assert_eq!(v.island_mode(cx), PeekMode::Peek);
-        assert!(!v.island_sheet_active(cx));
-    });
-
-    // Expand Peek into Sheet mounting real G1 `EntryPage`.
-    vcx.update(|window, cx| {
-        ov.update(cx, |v, cx| v.grow_island(window, cx));
-    });
+    // 2026-12-09: focusing an element opens the temporary editor sheet directly
+    // (skipping the intermediate small peek card) and mounts real G1 `EntryPage`.
     wait(vcx, |cx| {
         ov.read_with(cx, |v, cx| v.island_sheet_active(cx))
     });
     vcx.update(|_, cx| {
-        assert_eq!(ov.read(cx).island_mode(cx), PeekMode::Sheet);
-        assert!(ov.read(cx).island_sheet_active(cx));
+        let v = ov.read(cx);
+        assert_eq!(v.focused_element(), Some(target_el.as_str()));
+        assert_eq!(v.island_mode(cx), PeekMode::Sheet);
+        assert!(v.island_sheet_active(cx));
     });
 
     // Run `dr_shell::library::replace`: `before_release` drops `island_sheet` so no open
@@ -913,7 +906,22 @@ fn symmetric_reuse_locks_direction_and_peek_excludes_same_side_members(cx: &mut 
         })
     });
     assert_islands_stay_open(&shell, &ov, vcx);
-    wait(vcx, |cx| cx.debug_bounds("se-peek-relations").is_some());
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    vcx.update(|_, cx| {
+        let peers = ov
+            .read(cx)
+            .peek()
+            .read(cx)
+            .facts()
+            .expect("the sheet is open")
+            .relations
+            .clone();
+        assert!(
+            peers
+                .iter()
+                .any(|r| r.other == a && r.name == "Graph Allies")
+        );
+    });
 }
 
 /// r1206 (the author: the islands' card needs no 「Only this」, and the
@@ -936,10 +944,14 @@ fn the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas(cx: &mut TestAp
     });
     let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
     vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
-    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
     assert!(
         vcx.debug_bounds("se-detail-isolate").is_none(),
-        "the card has no 「Only this」"
+        "the sheet has no 「Only this」"
+    );
+    assert!(
+        vcx.debug_bounds("peek-card").is_none(),
+        "direct-to-sheet skips the small card"
     );
     let wheel = |vcx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>| {
         vcx.simulate_mouse_move(at, None, Modifiers::default());
@@ -953,17 +965,6 @@ fn the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas(cx: &mut TestAp
         vcx.run_until_parked();
         vcx.update(|window, cx| window.draw(cx).clear(cx));
     };
-    let before = ov.read_with(vcx, |v, _| v.pan());
-    let card = vcx.debug_bounds("peek-card").unwrap();
-    wheel(vcx, card.center());
-    assert_eq!(
-        ov.read_with(vcx, |v, _| v.pan()),
-        before,
-        "the card keeps the wheel"
-    );
-    vcx.update(|window, cx| ov.update(cx, |v, cx| v.grow_island(window, cx)));
-    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
-    // Opening the sheet may move the canvas aside for it.
     let before = ov.read_with(vcx, |v, _| v.pan());
     let sheet = vcx.debug_bounds("peek-sheet").unwrap();
     wheel(vcx, sheet.center());
@@ -994,7 +995,6 @@ fn the_card_has_no_only_this_and_keeps_the_wheel_from_the_canvas(cx: &mut TestAp
 /// inside the card.
 #[gpui::test]
 fn the_card_gives_the_name_its_row_and_keeps_its_actions_inside(cx: &mut TestAppContext) {
-    use gpui::px;
     cx.executor().allow_parking();
     let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
     init_test_shell(lib, books[0].clone(), cx);
@@ -1008,25 +1008,21 @@ fn the_card_gives_the_name_its_row_and_keeps_its_actions_inside(cx: &mut TestApp
     });
     let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
     vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
-    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
-    let card = vcx.debug_bounds("peek-card").unwrap();
-    let name = vcx.debug_bounds("peek-name").expect("the name");
-    let count = vcx.debug_bounds("peek-mentions").expect("the count");
-    assert!(
-        count.origin.y >= name.origin.y + name.size.height,
-        "the count is on the line below the name: {name:?} {count:?}"
-    );
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    let sheet = vcx.debug_bounds("peek-sheet").unwrap();
     for id in [
         "se-detail-start-edge",
-        "se-detail-open-tab",
-        "se-detail-edit",
+        "se-sheet-dock",
+        "se-sheet-open-tab",
+        "se-sheet-close",
     ] {
         let at = vcx
             .debug_bounds(id)
             .unwrap_or_else(|| panic!("the action {id}"));
         assert!(
-            at.origin.x + at.size.width <= card.origin.x + card.size.width - px(11.0),
-            "{id} stays inside the card: {at:?} in {card:?}"
+            at.origin.x >= sheet.origin.x
+                && at.origin.x + at.size.width <= sheet.origin.x + sheet.size.width,
+            "{id} stays inside the sheet: {at:?} in {sheet:?}"
         );
     }
 }
@@ -1051,14 +1047,6 @@ fn the_legend_stands_beside_the_card_and_the_sheet(cx: &mut TestAppContext) {
     });
     let first = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
     vcx.update(|window, cx| ov.update(cx, |v, cx| v.focus_element(Some(first), window, cx)));
-    wait(vcx, |cx| cx.debug_bounds("peek-card").is_some());
-    let card = vcx.debug_bounds("peek-card").unwrap();
-    let legend = vcx.debug_bounds("islands-legend").expect("the legend");
-    assert!(
-        legend.right() <= card.left(),
-        "the legend beside the card: {legend:?} {card:?}"
-    );
-    vcx.update(|window, cx| ov.update(cx, |v, cx| v.grow_island(window, cx)));
     wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
     vcx.run_until_parked();
     vcx.update(|window, cx| window.draw(cx).clear(cx));
@@ -1066,8 +1054,28 @@ fn the_legend_stands_beside_the_card_and_the_sheet(cx: &mut TestAppContext) {
     let legend = vcx.debug_bounds("islands-legend").expect("the legend");
     assert!(
         legend.right() <= sheet.left(),
-        "the legend beside the sheet: {legend:?} {sheet:?}"
+        "the legend beside the floating sheet: {legend:?} {sheet:?}"
     );
+    // Toggle docked side-by-side placement: legend remains inside the canvas
+    // to the left of the docked sheet.
+    ov.update(vcx, |v, cx| {
+        v.peek().update(cx, |p, cx| {
+            p.set_placement(dr_view_peek::SheetPlacement::Docked, cx);
+        });
+    });
+    vcx.run_until_parked();
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    let docked_sheet = vcx.debug_bounds("peek-sheet").unwrap();
+    let docked_legend = vcx.debug_bounds("islands-legend").expect("the legend");
+    assert!(
+        docked_legend.right() <= docked_sheet.left(),
+        "the legend beside the docked sheet: {docked_legend:?} {docked_sheet:?}"
+    );
+    ov.update(vcx, |v, cx| {
+        v.peek().update(cx, |p, cx| {
+            p.set_placement(dr_view_peek::SheetPlacement::Floating, cx);
+        });
+    });
 }
 
 /// r1206 (the author: the islands' 「Find element」 field sat askew): the
@@ -1675,4 +1683,32 @@ fn the_islands_read_their_counts_again_when_the_index_moves(cx: &mut TestAppCont
     });
     let fresh = lib.entry_cooccurrences(&book_id).expect("fresh counts");
     vcx.update(|_, cx| assert_eq!(ov.read(cx).cooccurrences(), &fresh));
+}
+
+/// 2026-12-09: Islands mode replaces the preset threshold toggle with a manual
+/// numeric input so any positive integer (e.g. `4`) can be typed directly.
+#[gpui::test]
+fn manual_threshold_input_accepts_arbitrary_positive_integer(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+            && cx.debug_bounds("se-threshold-input").is_some()
+    });
+    let input = vcx.debug_bounds("se-threshold-input").unwrap();
+    vcx.simulate_mouse_move(input.center(), None, Modifiers::default());
+    vcx.simulate_click(input.center(), Modifiers::default());
+    vcx.run_until_parked();
+    vcx.simulate_keystrokes("secondary-a");
+    vcx.simulate_input("4");
+    vcx.simulate_keystrokes("enter");
+    wait(vcx, |cx| ov.read_with(cx, |v, _| v.line_threshold() == 4));
+    assert_eq!(ov.read_with(vcx, |v, _| v.line_threshold()), 4);
 }

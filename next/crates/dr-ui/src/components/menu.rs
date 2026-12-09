@@ -191,7 +191,7 @@ impl RenderOnce for MenuItem {
         let id = self.id.clone();
         let dbg = self.id.clone();
         let label = self.label.clone();
-        glass::glass_box(
+        glass::glass_box_snap_selected(
             self.id,
             Kind::Hidden,
             Mode {

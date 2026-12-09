@@ -3543,32 +3543,32 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
             1
         );
     }
-    // Case 1 (`绑定`) + Case 8 (`重叠` with Case 2): chapters at 10.0 and 18.0
-    // -> [10.0, 22.0], bound to the live idea.
+    // Case 1 (`绑定`) + Case 8 (`重叠` with Case 2): first chapter at 10.0,
+    // single-point pin bound to the live idea.
     assert_eq!(
         shape("act-bound"),
         (
             10.0,
-            Some(12.0),
+            None,
             "第一幕·绑定",
             Some("#aa0000"),
             Some(IDEA_BOUND.to_string())
         )
     );
-    // Case 2 (`未绑定`) + Case 8 (`重叠`): chapters at 14.0 and 20.0 -> [14.0, 24.0].
+    // Case 2 (`未绑定`) + Case 8 (`重叠`): first chapter at 14.0.
     assert_eq!(
         shape("act-unbound"),
-        (14.0, Some(10.0), "第二幕·未绑", Some("#bb1100"), None)
+        (14.0, None, "第二幕·未绑", Some("#bb1100"), None)
     );
     // Case 3a (`构想已删除` hard-missing) and 3b (soft-trashed): the pin stays,
     // bound to nothing.
     assert_eq!(
         shape("act-missing"),
-        (30.0, Some(4.0), "第三幕·硬删构想", Some("#cc2200"), None)
+        (30.0, None, "第三幕·硬删构想", Some("#cc2200"), None)
     );
     assert_eq!(
         shape("act-trashed"),
-        (36.0, Some(4.0), "第四幕·回收站构想", Some("#dd3300"), None)
+        (36.0, None, "第四幕·回收站构想", Some("#dd3300"), None)
     );
     // Case 4 (`一个构想绑多个幕`): both pins bind the one idea, so nothing is
     // split and no synthetic entry is made.
@@ -3576,7 +3576,7 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
         shape("act-shared-1"),
         (
             42.0,
-            Some(4.0),
+            None,
             "第五幕·共用甲",
             Some("#ee4400"),
             Some(IDEA_SHARED.to_string())
@@ -3586,7 +3586,7 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
         shape("act-shared-2"),
         (
             50.0,
-            Some(4.0),
+            None,
             "第六幕·共用乙",
             Some("#ff5500"),
             Some(IDEA_SHARED.to_string())
@@ -3615,7 +3615,7 @@ fn every_act_imports_as_one_ruler_pin_in_all_eight_cases_keeping_its_color() {
         shape("act-placed-idea"),
         (
             60.0,
-            Some(4.0),
+            None,
             "第九幕·已有位置构想",
             Some("#1166aa"),
             Some(IDEA.to_string())
@@ -3696,7 +3696,7 @@ fn chapters_without_a_narrative_position_are_placed_a_card_apart_after_the_last_
             .unwrap_or_else(|| panic!("pin {label}"));
         (p.at, p.span)
     };
-    assert_eq!(pin("上 未庄"), (10.0, Some(24.0)));
+    assert_eq!(pin("上 未庄"), (10.0, None));
     assert_eq!(pin("下 革命"), (65.0, None));
     assert!(view.root_entry_by_template(&tid(TPL_ACT_TRACK)).is_none());
     // No two cards without a span are closer than the width they are drawn.

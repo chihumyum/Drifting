@@ -183,6 +183,9 @@ pub struct Sidebar {
     /// The keyboard is to land in the selected Tab's tree once it is drawn
     /// (or on the Tab row, when the Tab shows no tree it walks).
     want_tree_keys: bool,
+    /// Pointer-initiated tree landing: focus the tree without painting the
+    /// keyboard ring until a key is pressed (2026-12-09).
+    want_tree_keys_quiet: bool,
     /// Where the keyboard was when managing began: it goes back there.
     managing_return: Option<FocusHandle>,
     structure: Entity<Structure>,
@@ -240,6 +243,7 @@ impl Sidebar {
             tab_focus: cx.focus_handle(),
             tab_scroll: ScrollHandle::new(),
             want_tree_keys: false,
+            want_tree_keys_quiet: false,
             managing_return: None,
             structure,
             in_structure: false,
@@ -773,12 +777,17 @@ impl Sidebar {
 
     /// The selected Tab's tree takes the keyboard now, if it walks one;
     /// else the Tab row does.
-    fn land_keyboard(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let land = self
+    fn land_keyboard(&mut self, quiet: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let part = self
             .selected
             .as_ref()
             .and_then(|id| self.displays.get(id))
-            .and_then(|(_, part)| part.land.clone());
+            .map(|(_, part)| part);
+        let land = if quiet {
+            part.and_then(|p| p.land_quiet.clone().or_else(|| p.land.clone()))
+        } else {
+            part.and_then(|p| p.land.clone())
+        };
         match land {
             Some(land) => {
                 // Outside this view's update: the tree reads the workspace.
@@ -1019,13 +1028,19 @@ impl Sidebar {
 
     /// The manage button at the row's end, pressed while managing.
     fn manage_button(&self, cx: &mut Context<Self>) -> AnyElement {
-        IconButton::new(self.id_of("v3-tab-manage"), Icon::Bridges)
-            .label(t(cx, keys::v3_tabs::MANAGE))
-            .selected(self.managing.is_some())
-            .on_click(cx.listener(|this, _, window, cx| {
-                let on = this.managing.is_none();
-                this.set_managing(on, window, cx);
-            }))
+        let sel = self.id_of("v3-tab-manage");
+        div()
+            .debug_selector(move || sel.to_string())
+            .flex_none()
+            .child(
+                IconButton::new(self.id_of("v3-tab-manage"), Icon::Bridges)
+                    .label(t(cx, keys::v3_tabs::MANAGE))
+                    .selected(self.managing.is_some())
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        let on = this.managing.is_none();
+                        this.set_managing(on, window, cx);
+                    })),
+            )
             .into_any_element()
     }
 
@@ -1135,55 +1150,72 @@ impl Sidebar {
             .items_center()
             .gap_1()
             .child(
-                // A row, not a block: a block stretches the Tabs to the
-                // strip's width, so nothing would be left over to scroll.
+                // Keep the Tabs strip and its manage button paired on the left
+                // so filling the column leaves the manage button right beside
+                // the Tabs instead of jumping past the Board/Islands switch
+                // (2026-12-09).
                 div()
-                    .id(self.id_of("v3-tab-strip"))
-                    .debug_selector({
-                        let sel = self.id_of("v3-tab-strip");
-                        move || sel.to_string()
-                    })
                     .flex_1()
                     .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .overflow_x_scroll()
-                    .track_scroll(&self.tab_scroll)
+                    .gap_1()
                     .child(
-                        // Pushed over as the right column's Tabs are
-                        // (2026-12-04), not on the 520 ms spring. The
-                        // selected Tab scrolls into view when it changes
-                        // (a click, ← →, the 「新建」 page's new entry).
-                        Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
-                            .panel_tabs()
-                            // 界面紧凑度 (r1206).
-                            .shorter(room.tab_less)
-                            .pad_x(room.tab_pad)
-                            .reveal_in(self.tab_scroll.clone())
-                            .faint(faint)
-                            .keyboard(on_row.then_some(selected))
-                            .on_change(move |index, window, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    if let Some(id) = ids.get(index) {
-                                        // The keyboard in the tree goes on
-                                        // into the new Tab's tree.
-                                        let in_tree = this.managing.is_none()
-                                            && this.has_keyboard(window, cx)
-                                            && !this.tab_focus.is_focused(window);
-                                        this.choose(id, cx);
-                                        if in_tree {
-                                            this.want_tree_keys = true;
-                                        }
-                                    }
-                                });
-                            }),
-                    ),
+                        // A row, not a block: a block stretches the Tabs to the
+                        // strip's width, so nothing would be left over to scroll.
+                        div()
+                            .id(self.id_of("v3-tab-strip"))
+                            .debug_selector({
+                                let sel = self.id_of("v3-tab-strip");
+                                move || sel.to_string()
+                            })
+                            .flex_initial()
+                            .min_w_0()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .overflow_x_scroll()
+                            .track_scroll(&self.tab_scroll)
+                            .child(
+                                // Pushed over as the right column's Tabs are
+                                // (2026-12-04), not on the 520 ms spring. The
+                                // selected Tab scrolls into view when it changes
+                                // (a click, ← →, the 「新建」 page's new entry).
+                                Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
+                                    .panel_tabs()
+                                    // 界面紧凑度 (r1206).
+                                    .shorter(room.tab_less)
+                                    .pad_x(room.tab_pad)
+                                    .reveal_in(self.tab_scroll.clone())
+                                    .faint(faint)
+                                    .keyboard(on_row.then_some(selected))
+                                    .on_change(move |index, window, cx| {
+                                        let _ = weak.update(cx, |this, cx| {
+                                            if let Some(id) = ids.get(index) {
+                                                // The keyboard in the tree goes on
+                                                // into the new Tab's tree.
+                                                let in_tree = this.managing.is_none()
+                                                    && this.has_keyboard(window, cx)
+                                                    && !this.tab_focus.is_focused(window);
+                                                this.choose(id, cx);
+                                                if in_tree {
+                                                    this.want_tree_keys = true;
+                                                    this.want_tree_keys_quiet = true;
+                                                }
+                                            }
+                                        });
+                                    }),
+                            ),
+                    )
+                    .child(self.manage_button(cx)),
             )
             // Smoke #6/#10: clearly separate fill layout switcher from project tabs.
             .children(controls.map(|controls| {
+                let controls_sel = self.id_of("v5-left-fill-controls");
                 div()
-                    .id(self.id_of("v5-left-fill-controls"))
+                    .id(controls_sel.clone())
+                    .debug_selector(move || controls_sel.to_string())
                     .flex_none()
                     .max_w(relative(0.67))
                     .flex()
@@ -1206,7 +1238,6 @@ impl Sidebar {
             }))
             .children(split_btn)
             .children(close_pane_btn)
-            .child(self.manage_button(cx))
             .into_any_element()
     }
 
@@ -2089,8 +2120,10 @@ impl Render for Sidebar {
         }
         // The keyboard asked for (⌘⇧L, ↓ on the Tab row, a click on a Tab
         // from the tree): the Tab's tree is made by now.
-        if std::mem::take(&mut self.want_tree_keys) && !self.filled && !self.in_structure {
-            self.land_keyboard(window, cx);
+        let want_keys = std::mem::take(&mut self.want_tree_keys);
+        let quiet_keys = std::mem::take(&mut self.want_tree_keys_quiet);
+        if want_keys && !self.filled && !self.in_structure {
+            self.land_keyboard(quiet_keys, window, cx);
         }
         let keyed = !self.filled && !self.in_structure;
         // 界面紧凑度 (r1206): the tree's padding, while it is a tree.
@@ -2121,6 +2154,7 @@ impl Render for Sidebar {
                                     return;
                                 }
                                 this.want_tree_keys = true;
+                                this.want_tree_keys_quiet = true;
                                 window.prevent_default();
                                 cx.notify();
                             }),
@@ -2128,7 +2162,9 @@ impl Render for Sidebar {
                     })
                     .child(body),
             )
-            .child(self.templates(window, cx))
+            .when(super::custom_templates_enabled(cx), |el| {
+                el.child(self.templates(window, cx))
+            })
             .into_any_element()
     }
 }

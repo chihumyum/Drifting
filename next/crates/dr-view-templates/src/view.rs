@@ -1541,6 +1541,7 @@ mod tests {
                 SettingsFile::in_memory(),
                 cx,
             );
+            dr_shell::v3::set_custom_templates_enabled(true, cx);
             crate::init(cx);
         });
         let (shell, vcx) = cx.add_window_view(dr_shell::Workspace::new);

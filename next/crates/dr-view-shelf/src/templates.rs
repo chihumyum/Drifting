@@ -421,7 +421,7 @@ impl NewProjectModal {
             )
             .child(builtin_row);
 
-        if !self.my_templates.is_empty() {
+        if dr_shell::v3::custom_templates_enabled(cx) && !self.my_templates.is_empty() {
             let toggle_entity = entity.clone();
             let toggle_header = div()
                 .id("shelf-new-my-templates-toggle")

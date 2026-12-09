@@ -283,8 +283,14 @@ fn the_unfilled_column_opens_on_the_compact_index_with_frames(cx: &mut TestAppCo
         .debug_bounds(legend(&ids.act1))
         .expect("the act's name in its frame's top edge");
     let (one, two) = (
-        drawn(cx, &ids.ch[0]).unwrap(),
-        drawn(cx, &ids.ch[1]).unwrap(),
+        drawn_row(
+            cx,
+            &format!("{}/{}/{}", ids.manuscript, ids.act1, ids.ch[0]),
+        ),
+        drawn_row(
+            cx,
+            &format!("{}/{}/{}", ids.manuscript, ids.act1, ids.ch[1]),
+        ),
     );
     assert_eq!(one.origin.y, two.origin.y, "the chapters side by side");
     assert!(two.origin.x > one.origin.x);
@@ -805,10 +811,10 @@ fn filled_board<'a>(
     some: &str,
 ) -> (Entity<Shell>, &'a mut VisualTestContext) {
     let (ws, cx) = open(cx, lib, book);
-    // Tall enough for every section of the tiny seed's 「全部」: since
-    // 2026-12-05 a card carries its entry's blocks and stands up to 280
-    // (r1205 B2), so every card a drag reaches for is drawn in the window.
-    cx.simulate_resize(size(px(1280.0), px(2200.0)));
+    // Tall enough for every section of the tiny seed's 「全部」 including
+    // headed level cards (r1209), so every card a drag reaches for is inside
+    // the window.
+    cx.simulate_resize(size(px(1280.0), px(2600.0)));
     let sb = sidebar(&ws, cx);
     sb.update(cx, |s, cx| s.select("tab-all", cx));
     ws.update_in(cx, |w, window, cx| {
@@ -2375,18 +2381,37 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     let shows = |cx: &mut VisualTestContext, what: &'static str| cx.debug_bounds(what).is_some();
     let one = card(cx, &ids.ch[0]).unwrap();
     click(cx, one.center());
-    wait_until(cx, "the detail card", |cx| shows(cx, "peek-card"));
-    let at = cx.debug_bounds("peek-card").unwrap();
+    // 2026-12-09: clicking a board card skips the small peek card and opens
+    // the temporary editor sheet directly.
+    wait_until(cx, "the temporary editor sheet", |cx| {
+        shows(cx, "peek-sheet")
+    });
+    assert!(
+        !shows(cx, "peek-card"),
+        "direct-to-sheet does not show the intermediate small card"
+    );
+    let at = cx.debug_bounds("peek-sheet").unwrap();
     let column = cx.debug_bounds("v3-sidebar").unwrap();
     assert!(
         at.right() <= column.right() && at.left() > column.center().x,
         "at the column's right: {at:?} in {column:?}"
     );
+    // Toggle between floating and docked side-by-side layout.
+    let dock_btn = cx
+        .debug_bounds("se-sheet-dock")
+        .expect("floating/side-by-side toggle in sheet header");
+    click(cx, dock_btn.center());
+    wait_until(cx, "docked sheet", |cx| {
+        shows(cx, "peek-sheet") && shows(cx, "se-sheet-dock")
+    });
+    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap();
+    click(cx, dock_btn.center());
+    pump(cx);
     // The same click closes it, another opens it again.
     click(cx, one.center());
-    wait_until(cx, "the card closed", |cx| !shows(cx, "peek-card"));
+    wait_until(cx, "the sheet closed", |cx| !shows(cx, "peek-sheet"));
     click(cx, one.center());
-    wait_until(cx, "the card again", |cx| shows(cx, "peek-card"));
+    wait_until(cx, "the sheet again", |cx| shows(cx, "peek-sheet"));
     // Blank board leaves it open.
     let ideas = section(cx, &ids.ideas).unwrap();
     click(
@@ -2396,13 +2421,13 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     for _ in 0..3 {
         pump(cx);
     }
-    assert!(shows(cx, "peek-card"), "blank board leaves the card open");
-    // The wheel over the card stays with it: the board does not move.
-    let card_at = cx.debug_bounds("peek-card").unwrap();
+    assert!(shows(cx, "peek-sheet"), "blank board leaves the sheet open");
+    // The wheel over the sheet stays with it: the board does not move.
+    let sheet_at = cx.debug_bounds("peek-sheet").unwrap();
     let before = card(cx, &ids.ch[0]).unwrap();
-    cx.simulate_mouse_move(card_at.center(), None, Modifiers::none());
+    cx.simulate_mouse_move(sheet_at.center(), None, Modifiers::none());
     cx.simulate_event(ScrollEvent {
-        position: card_at.center(),
+        position: sheet_at.center(),
         delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
         modifiers: Modifiers::none(),
         touch_phase: TouchPhase::Moved,
@@ -2410,22 +2435,22 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     });
     pump(cx);
     assert_eq!(card(cx, &ids.ch[0]).unwrap(), before, "the board stays");
-    // 「编辑」: the sheet. Esc: back to the card, then no card, still filled.
-    let edit = cx
-        .debug_bounds("se-detail-edit")
-        .expect("「编辑」 on the card");
-    click(cx, edit.center());
-    wait_until(cx, "the sheet", |cx| shows(cx, "peek-sheet"));
+    // Esc closes the sheet directly without leaving fill.
     cx.simulate_keystrokes("escape");
-    wait_until(cx, "back to the card", |cx| {
-        !shows(cx, "peek-sheet") && shows(cx, "peek-card")
-    });
-    cx.simulate_keystrokes("escape");
-    wait_until(cx, "no card", |cx| !shows(cx, "peek-card"));
+    wait_until(cx, "no sheet", |cx| !shows(cx, "peek-sheet"));
     assert!(
         ws.read_with(cx, |w, _| w.is_filled(FillPlace::Left)),
-        "Esc took the card's layers before the fill"
+        "Esc took the sheet before the fill"
     );
+    // Clicking a headed level card (`v3-board-head-*`) opens that level in the
+    // temporary editor sheet directly too.
+    let act_head = head(cx, &ids.act1).expect("level card head");
+    click(cx, act_head.center());
+    wait_until(cx, "level sheet from head card", |cx| {
+        shows(cx, "peek-sheet")
+    });
+    cx.simulate_keystrokes("escape");
+    wait_until(cx, "level sheet closed", |cx| !shows(cx, "peek-sheet"));
     // A double click opens the entry in a tab.
     let target = dr_shell::nav::Target::Entry {
         id: ids.ch[1].parse().unwrap(),

@@ -804,3 +804,92 @@ fn clear_asks_first_in_the_workspace_window(cx: &mut TestAppContext) {
     assert!(ws.read_with(cx, |w, _| w.dialog.is_none()));
     assert_eq!(stored(&s, 3).cells.len(), 11);
 }
+
+/// 2026-12-09: Wheel scrolling inside `PlotPlanner` scrolls the inner grid and
+/// never bleeds through to an enclosing scrollable page.
+#[gpui::test]
+fn scrolling_plot_grid_does_not_bleed_into_outer_page(cx: &mut TestAppContext) {
+    use gpui::{
+        InteractiveElement, IntoElement, Modifiers, ParentElement, Render, ScrollDelta,
+        ScrollEvent, ScrollHandle, ScrollSource, StatefulInteractiveElement, Styled, TouchPhase,
+        div, point, px, size,
+    };
+
+    struct OuterPage {
+        outer: ScrollHandle,
+        planner: Entity<PlotPlanner>,
+    }
+
+    impl Render for OuterPage {
+        fn render(
+            &mut self,
+            _: &mut gpui::Window,
+            _: &mut gpui::Context<Self>,
+        ) -> impl IntoElement {
+            div()
+                .id("plot-outer-page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.outer)
+                .child(div().h(px(120.0)).w_full())
+                .child(div().h(px(260.0)).w_full().child(self.planner.clone()))
+                .child(div().h(px(1200.0)).w_full())
+        }
+    }
+
+    let s = seeded();
+    init(cx, &s);
+    let host = host(&s, 3);
+    let outer_handle = ScrollHandle::new();
+    let handle_clone = outer_handle.clone();
+    let (page, cx) = cx.add_window_view(move |window, cx| {
+        let planner =
+            cx.new(|cx| PlotPlanner::for_module(host, "mod-plot-grid".into(), window, cx));
+        OuterPage {
+            outer: handle_clone,
+            planner,
+        }
+    });
+    cx.simulate_resize(size(px(900.0), px(500.0)));
+    let planner = page.read_with(cx, |p, _| p.planner.clone());
+    wait_for(cx, |cx| planner.read_with(cx, |p, _| p.is_loaded()));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+
+    let grid_box = cx
+        .debug_bounds("plot-scroll")
+        .expect("plot-scroll is drawn");
+    let before_outer = outer_handle.offset();
+    assert_eq!(before_outer.y, px(0.0));
+
+    // Wheel vertically inside `plot-scroll`: outer page must stay at y = 0.
+    for _ in 0..4 {
+        cx.simulate_event(ScrollEvent {
+            position: grid_box.center(),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-160.0))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert_eq!(
+        outer_handle.offset().y,
+        px(0.0),
+        "scrolling inside plot grid must not bleed into outer page"
+    );
+
+    // Wheel outside `plot-scroll` (on the outer page below it): outer page scrolls normally.
+    cx.simulate_event(ScrollEvent {
+        position: point(grid_box.center().x, grid_box.bottom() + px(40.0)),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-160.0))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(
+        outer_handle.offset().y < px(0.0),
+        "outer page still scrolls when pointer is outside plot grid"
+    );
+}

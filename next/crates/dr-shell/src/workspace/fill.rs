@@ -719,6 +719,9 @@ impl Workspace {
 
     /// Fills the left sidebar and switches it into `模板结构` (`W12Template`, `W30Home`).
     pub fn open_template_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::v3::custom_templates_enabled(cx) {
+            return;
+        }
         if !self.enter_fill(FillPlace::Left, window, cx) {
             return;
         }
@@ -734,6 +737,9 @@ impl Workspace {
     /// structure comes up with a new template in its floating panel; it is
     /// stored once the author changes something in it.
     pub fn new_template_in_structure(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !crate::v3::custom_templates_enabled(cx) {
+            return;
+        }
         if !self.is_filled(FillPlace::Left) {
             return;
         }

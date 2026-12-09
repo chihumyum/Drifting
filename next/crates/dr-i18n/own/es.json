@@ -762,6 +762,8 @@
     "open": "Abrir",
     "outermost": "Todo",
     "settings": "Ajustes",
+    "sheetDock": "En paralelo",
+    "sheetFloat": "Flotante",
     "showOutline": "Mostrar índice",
     "templates": "Plantillas",
     "toggleBottomPanel": {

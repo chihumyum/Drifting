@@ -90,6 +90,7 @@ fn setup_with_account(
             settings,
             cx,
         );
+        dr_shell::v3::set_custom_templates_enabled(true, cx);
         dr_view_shelf::init(cx);
         dr_view_transfer::init(cx);
         if let Some(svc) = account {

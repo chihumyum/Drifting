@@ -609,19 +609,15 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
     let a = cx.debug_bounds("v3-pin-pin-near-a").unwrap();
     let b = cx.debug_bounds("v3-pin-pin-near-b").unwrap();
     assert!(a.left() < b.left());
+    // 2026-12-09: nearby single-point pins stack onto separate rows so both
+    // labels stay readable instead of truncating into tiny slivers.
     assert!(
-        a.right() <= b.left(),
-        "the first label ends where the next pin starts: {a:?} {b:?}"
+        b.bottom() <= a.top() || a.bottom() <= b.top(),
+        "nearby pins stack into non-overlapping rows: {a:?} {b:?}"
     );
     assert!(
-        a.size.width >= gpui::px(16.),
-        "there is still something to press: {a:?}"
-    );
-    // The same label where nothing follows it closely takes the room it
-    // needs: more than the 1.5 units between the two near pins give.
-    assert!(
-        b.size.width > a.size.width * 2.,
-        "the label with room is whole: {a:?} {b:?}"
+        a.size.width >= gpui::px(60.) && b.size.width >= gpui::px(60.),
+        "both labels stay readable: {a:?} {b:?}"
     );
 }
 
@@ -1384,7 +1380,9 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
     };
     assert!(stretched(&lib).is_empty(), "the seed has only point pins");
 
-    // 1. Press the ruler and pull sideways: a 标尺钉 over that stretch.
+    // 1. Pulling sideways on the bare ruler does not create a span pin (2026-12-09:
+    //    ruler pins are single-point pins only).
+    let before = pins(&lib).len();
     let pull = |cx: &mut VisualTestContext, from_x: f32, by: f32| {
         let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
         let from = point(ruler.left() + px(from_x), ruler.center().y);
@@ -1401,73 +1399,84 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
         cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
         frame(cx);
     };
+    pull(cx, 120.0, 150.0);
+    assert_eq!(pins(&lib).len(), before, "pulling bare ruler makes no pin");
+    assert!(stretched(&lib).is_empty());
+
+    // 2. Adding a point pin and dragging it moves that pin without creating a new one.
     let ruler_h =
         |cx: &mut VisualTestContext| cx.debug_bounds("v3-time-ruler").unwrap().size.height;
     let one_row = ruler_h(cx);
-    pull(cx, 120.0, 150.0);
-    wait(cx, |_| stretched(&lib).len() == 1);
-    cx.simulate_keystrokes("escape");
-    refresh(&host, &lib, &id, cx);
-    let first = stretched(&lib)[0].clone();
-    let first_id = first["id"].as_str().unwrap().to_owned();
-    let first_span = first["span"].as_f64().unwrap();
-    // A tick is 100 px and 5 units wide, so 150 px is 7.5 units.
-    assert!(
-        (first_span - 7.5).abs() < 0.2,
-        "150 px at 100 px (5 units) a tick: {first_span}"
-    );
-    let line = Box::leak(format!("v3-pin-line-{first_id}").into_boxed_str());
-    let line_bounds = cx.debug_bounds(line).unwrap();
-    assert!(
-        (f32::from(line_bounds.size.width) - 150.0).abs() < 2.0,
-        "the line is as long as the stretch: {line_bounds:?}"
-    );
-    assert_eq!(ruler_h(cx), one_row, "one row of pins, one row of ruler");
-
-    // 2. A pull too short to see makes no pin.
-    let before = pins(&lib).len();
-    pull(cx, 600.0, 2.0);
-    frame(cx);
-    assert_eq!(pins(&lib).len(), before, "a press is not a stretch");
-
-    // 3. One over another: they stack, and the ruler grows a row.
-    pull(cx, 180.0, 120.0);
-    wait(cx, |_| stretched(&lib).len() == 2);
-    cx.simulate_keystrokes("escape");
-    refresh(&host, &lib, &id, cx);
-    let second_id = stretched(&lib)
-        .into_iter()
-        .map(|p| p["id"].as_str().unwrap().to_owned())
-        .find(|p| *p != first_id)
-        .unwrap();
-    assert!(ruler_h(cx) > one_row, "the ruler grew a row");
-    let second_line = Box::leak(format!("v3-pin-line-{second_id}").into_boxed_str());
-    assert!(
-        cx.debug_bounds(second_line).unwrap().top() > line_bounds.top(),
-        "the one over the other is drawn a row below"
-    );
-
-    // 4. Either end resizes it: the end handle, pulled right.
-    let handle = cx
-        .debug_bounds(Box::leak(
-            format!("v3-pin-end-end-{first_id}").into_boxed_str(),
-        ))
-        .unwrap()
-        .center();
-    let to = handle + point(px(100.), px(0.));
-    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
-    frame(cx);
-    cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
-    wait(cx, |_| {
-        pins(&lib).iter().any(|p| {
-            p["id"] == first_id && p["span"].as_f64().is_some_and(|s| s > first_span + 0.5)
-        })
+    t.update(cx, |t, cx| {
+        t.put_pin(
+            dr_workspace::commands::v3::types::TimelinePin {
+                id: "pin-drag-a".into(),
+                at: 6.0,
+                span: None,
+                label: "第一幕".into(),
+                color: None,
+                entry: None,
+            },
+            cx,
+        );
     });
+    wait(cx, |_| pins(&lib).iter().any(|p| p["id"] == "pin-drag-a"));
     refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-pin-pin-drag-a").is_some());
+    let count_after_add = pins(&lib).len();
+    let pin_at = cx.debug_bounds("v3-pin-pin-drag-a").unwrap().center();
+    let dest = pin_at + point(px(100.0), px(0.0));
+    cx.simulate_mouse_down(pin_at, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        pin_at + point(px(8.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(dest, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(dest, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| {
+        pins(&lib)
+            .iter()
+            .any(|p| p["id"] == "pin-drag-a" && p["at"].as_f64().is_some_and(|a| a > 9.0))
+    });
+    assert_eq!(
+        pins(&lib).len(),
+        count_after_add,
+        "dragging a pin moves it instead of adding another"
+    );
+
+    // 3. A nearby point pin stacks onto a second row and grows the ruler.
+    let moved_at = pins(&lib).iter().find(|p| p["id"] == "pin-drag-a").unwrap()["at"]
+        .as_f64()
+        .unwrap();
+    t.update(cx, |t, cx| {
+        t.put_pin(
+            dr_workspace::commands::v3::types::TimelinePin {
+                id: "pin-drag-b".into(),
+                at: moved_at + 1.0,
+                span: None,
+                label: "第二幕".into(),
+                color: None,
+                entry: None,
+            },
+            cx,
+        );
+    });
+    wait(cx, |_| pins(&lib).iter().any(|p| p["id"] == "pin-drag-b"));
+    refresh(&host, &lib, &id, cx);
+    wait(cx, |cx| cx.debug_bounds("v3-pin-pin-drag-b").is_some());
     assert!(
-        cx.debug_bounds(line).unwrap().size.width > line_bounds.size.width,
-        "the line followed the end"
+        ruler_h(cx) > one_row,
+        "the ruler grew a row for stacked pins"
+    );
+    let a = cx.debug_bounds("v3-pin-pin-drag-a").unwrap();
+    let b = cx.debug_bounds("v3-pin-pin-drag-b").unwrap();
+    assert!(
+        b.bottom() <= a.top() || a.bottom() <= b.top(),
+        "overlapping point pins stack into separate rows: {a:?} {b:?}"
     );
 
     // 5. A card dragged onto a lane keeps its residence and is drawn at the

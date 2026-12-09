@@ -762,6 +762,8 @@
     "open": "Abrir",
     "outermost": "Tudo",
     "settings": "Configurações",
+    "sheetDock": "Lado a lado",
+    "sheetFloat": "Flutuante",
     "showOutline": "Mostrar sumário",
     "templates": "Modelos",
     "toggleBottomPanel": {

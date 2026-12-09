@@ -957,7 +957,6 @@ storylineEditor.filters.all
 storylineEditor.labels.color
 superElement.empty.categoryNoElements
 superElement.empty.noCategories
-superElement.isles.atLeast
 superElement.isles.detail.close
 superElement.isles.detail.companions
 superElement.isles.detail.edit

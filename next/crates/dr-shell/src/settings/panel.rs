@@ -32,8 +32,8 @@ use dr_i18n::{Key, keys, normalize};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, ColorSwatch, NumberField, PanelIconButton, Range, Segmented, Select,
-        Switch, color, menu::section_label, paper,
+        Button, Choice, ColorSwatch, NumberField, Range, Segmented, Select, Switch, color,
+        menu::section_label, paper,
     },
     fonts::Role,
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -193,6 +193,7 @@ impl SettingsPanel {
             let _ = window;
         });
         let settings = cx.observe_global::<Settings>(|_, cx| cx.notify());
+        let theme_settings = cx.observe_global::<dr_ui::theme::ThemeSettings>(|_, cx| cx.notify());
         let strings = cx.observe_global::<Strings>(|_, cx| cx.notify());
         SettingsPanel {
             focus: cx.focus_handle(),
@@ -207,7 +208,7 @@ impl SettingsPanel {
             interceptor: None,
             conflict: None,
             copied: None,
-            _subscriptions: vec![subscription, font_sub, settings, strings],
+            _subscriptions: vec![subscription, font_sub, settings, theme_settings, strings],
         }
     }
 
@@ -327,6 +328,7 @@ impl Render for SettingsPanel {
         }
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let page = theme.density.page();
         let found: Vec<_> = search(&self.query, Strings::get(cx))
             .into_iter()
             .filter(|(section, _)| {
@@ -342,9 +344,20 @@ impl Render for SettingsPanel {
             self.scroll.scroll_to_item(index);
         }
         let current = self.scroll.top_item();
-        let rail = rail(&found, current, &self.search, &self.scroll, window, cx);
+        let entity = cx.entity();
+        let rail = rail(
+            &found,
+            current,
+            &self.search,
+            &self.scroll,
+            entity,
+            window,
+            cx,
+        );
         // The sections stay the scroll's own children (the rail follows
-        // them by index), each centred in it at most a column wide.
+        // them by index), each centred in it; section slips keep COLUMN_MAX
+        // while the Editor preview paper sits directly on the desk so
+        // widening page_width can extend past COLUMN_MAX (2026-12-09).
         let mut sections = div()
             .id("settings-content")
             .flex_1()
@@ -355,23 +368,11 @@ impl Render for SettingsPanel {
             .flex()
             .flex_col()
             .items_center()
-            .px(px(COLUMN_INSET))
+            .px(px(page.page_inset))
             .pb(px(120.0));
         for (section, only) in &found {
             sections = sections.child(self.section(*section, only.as_deref(), window, cx));
         }
-        let entity = cx.entity();
-        let close = div()
-            .absolute()
-            .top(px((TITLEBAR_HEIGHT - 28.0) / 2.0))
-            .right(px(8.0))
-            .child(
-                PanelIconButton::new("settings-close", Icon::Close)
-                    .label(t(cx, keys::common::CLOSE))
-                    .on_click(move |_, _, cx| {
-                        entity.update(cx, |_, cx| cx.emit(PanelEvent::Close))
-                    }),
-            );
         glass::surface(
             Ground::flat(p.desk),
             div()
@@ -400,8 +401,7 @@ impl Render for SettingsPanel {
                         .border_l(px(surface::HAIRLINE))
                         .border_color(p.subtle_hairline())
                         .child(sections),
-                )
-                .child(close),
+                ),
         )
     }
 }
@@ -444,12 +444,24 @@ fn rail(
     current: usize,
     search: &Entity<TextField>,
     scroll: &ScrollHandle,
+    panel: Entity<SettingsPanel>,
     window: &mut Window,
     cx: &mut Context<SettingsPanel>,
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let s = theme.scale;
+    let page = theme.density.page();
+    let row_h = (s.menu_row - page.rail_row_less).max(24.0);
+    let back = div().debug_selector(|| "settings-close".into()).child(
+        Button::new("settings-close", t(cx, keys::shell_ui::BACK_PLAIN))
+            .text()
+            .small()
+            .icon(Icon::ArrowBack)
+            .on_click(move |_, _, cx| {
+                panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+            }),
+    );
     let mut col = div()
         .id("settings-rail")
         .flex_none()
@@ -459,19 +471,28 @@ fn rail(
         .px(px(m::ROW_INSET))
         .flex()
         .flex_col()
-        .gap(px(2.0))
+        .gap(px(if page.rail_row_less > 0.0 { 1.0 } else { 2.0 }))
         .child(
             div()
                 .absolute()
                 .top_0()
                 .left(px(LEADING_INSET))
+                .right(px(8.0))
                 .h(px(TITLEBAR_HEIGHT))
                 .flex()
+                .flex_row()
                 .items_center()
-                .font_role(Role::Structure)
-                .type_px(s.secondary, s.line_body)
-                .text_color(p.ink(2).solid())
-                .child(t(cx, keys::v3_shell::SETTINGS)),
+                .gap(px(6.0))
+                .child(back)
+                .child(
+                    div()
+                        .min_w_0()
+                        .truncate()
+                        .font_role(Role::Structure)
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(3).solid())
+                        .child(t(cx, keys::v3_shell::SETTINGS)),
+                ),
         )
         .child(div().px(px(4.0)).pb(px(8.0)).child(search.clone()));
     let mut group: Option<Key> = None;
@@ -480,7 +501,7 @@ fn rail(
             group = Some(section.group());
             col = col.child(
                 div()
-                    .pt(px(8.0))
+                    .pt(px(if page.rail_row_less > 0.0 { 5.0 } else { 8.0 }))
                     .child(section_label(t(cx, section.group()), &theme)),
             );
         }
@@ -495,7 +516,7 @@ fn rail(
             window,
             cx,
         )
-        .h(px(s.menu_row))
+        .h(px(row_h))
         .px(px(m::ROW_PAD_X))
         .flex()
         .flex_row()
@@ -516,6 +537,7 @@ fn rail(
         if selected && only.is_none() {
             let subs = section_subsections(*section);
             if subs.len() > 1 {
+                let sub_py = if page.rail_row_less > 0.0 { 2.0 } else { 3.0 };
                 for (sub_i, sub_key) in subs.into_iter().enumerate() {
                     let scroll_sub = scroll.clone();
                     col = col.child(
@@ -525,7 +547,7 @@ fn rail(
                             ))
                             .pl(px(m::ROW_PAD_X + 20.0))
                             .pr(px(m::ROW_PAD_X))
-                            .py(px(3.0))
+                            .py(px(sub_py))
                             .rounded(px(radius::SM))
                             .cursor_pointer()
                             .hover(|st| st.bg(p.ink(1).alpha(0.04)))
@@ -683,10 +705,6 @@ impl SettingsPanel {
                         row.under.push(detail);
                     }
                     slip.row(row, &theme);
-                    // The preview right under the face it shows.
-                    if def.key == registry::FONT_SOURCE && only.is_none() {
-                        slip.other(editor_preview(&theme, cx));
-                    }
                 }
                 // Under the settings' last heading when they share it (数据使用).
                 self.info_rows(
@@ -712,17 +730,24 @@ impl SettingsPanel {
             }
         }
         let slug = section.slug();
+        let page = theme.density.page();
+        let standalone_preview =
+            (section == Section::Editor && only.is_none()).then(|| editor_preview(&theme, cx));
         div()
             .id(ElementId::Name(format!("section-{slug}").into()))
             .flex_none()
             .w_full()
-            .max_w(px(COLUMN_MAX))
-            .pt(px(SECTION_GAP))
+            .pt(px(page.section_gap))
             .flex()
             .flex_col()
-            .child(head)
-            .children(slip.paper(slug, &theme))
-            .children(tagline)
+            .items_center()
+            .child(div().w_full().max_w(px(COLUMN_MAX)).child(head))
+            .children(standalone_preview)
+            .children(
+                slip.paper(slug, &theme)
+                    .map(|el| div().w_full().max_w(px(COLUMN_MAX)).child(el)),
+            )
+            .children(tagline.map(|el| div().w_full().max_w(px(COLUMN_MAX)).child(el)))
             .into_any_element()
     }
 
@@ -1232,8 +1257,9 @@ impl SettingsPanel {
 
 /// A heading inside a slip (强调色, 动效与过渡, 排版 …): the caption, muted.
 fn sub_heading(text: SharedString, theme: &Theme) -> gpui::Div {
+    let page = theme.density.page();
     div()
-        .pt(px(14.0))
+        .pt(px(page.sub_heading_top))
         .pb(px(2.0))
         .font_role(Role::Ui)
         .type_px(theme.scale.caption, theme.scale.line_caption)
@@ -1366,15 +1392,16 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
         );
     }
     div()
+        .id("settings-editor-preview")
+        .debug_selector(|| "settings-editor-preview".into())
         .mt(px(4.0))
-        .mb(px(8.0))
-        .p(px(24.0))
-        .w_full()
-        .max_w(px(look.page_width))
+        .mb(px(14.0))
+        .p(px(28.0))
+        .w(px(look.page_width))
+        .max_w_full()
         .rounded(px(radius::SHEET))
         .bg(p.page.solid())
-        .border_1()
-        .border_color(p.subtle_hairline())
+        .shadow(paper::sheet_shadow(p))
         .child(header)
         .child(
             apply_face(div())
@@ -1546,7 +1573,7 @@ impl Row {
         let el = div()
             .id(ElementId::Name(format!("row-{id}").into()))
             .debug_selector(move || row_selector)
-            .py(px(ROW_PAD_Y))
+            .py(px(theme.density.page().row_pad_y))
             .when(self.rule, |el| {
                 el.border_t(px(surface::HAIRLINE))
                     .border_color(p.ink(1).alpha(RULE_ALPHA))
@@ -1651,6 +1678,7 @@ impl Slip {
             return None;
         }
         let p = theme.palette;
+        let page = theme.density.page();
         let selector = format!("settings-slip-{slug}");
         Some(
             glass::surface(
@@ -1658,9 +1686,9 @@ impl Slip {
                 paper::slip_box(ElementId::Name(selector.clone().into()), p)
                     .debug_selector(move || selector)
                     .gap(px(0.0))
-                    .pt(px(SLIP_PAD_TOP))
-                    .pb(px(SLIP_PAD_BOTTOM))
-                    .px(px(paper::SLIP_PAD_X))
+                    .pt(px(page.slip_pad_top))
+                    .pb(px(page.slip_pad_top + 2.0))
+                    .px(px(page.slip_pad_x))
                     .children(self.items),
             )
             .into_any_element(),

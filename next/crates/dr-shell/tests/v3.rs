@@ -747,8 +747,26 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
     cx.update(|window, cx| {
         let host = PageMenuHost::of(&view, cx);
         let rows = v3::card::rows(&target, &host, &CardRows::default(), cx);
+        // 2026-12-09: custom template authoring is gated off by default in v1,
+        // so `entry-edit-template` is hidden while `entry-change-template` stays.
         assert_eq!(
             rows.iter().map(|r| r.id.as_ref()).collect::<Vec<_>>(),
+            vec![
+                "entry-open",
+                "entry-new",
+                "entry-change-template",
+                "entry-belong-to",
+                "entry-trash"
+            ]
+        );
+        assert_eq!(rows.iter().filter(|r| r.run.is_none()).count(), 3);
+        v3::set_custom_templates_enabled(true, cx);
+        let rows_with_tpl = v3::card::rows(&target, &host, &CardRows::default(), cx);
+        assert_eq!(
+            rows_with_tpl
+                .iter()
+                .map(|r| r.id.as_ref())
+                .collect::<Vec<_>>(),
             vec![
                 "entry-open",
                 "entry-new",
@@ -758,7 +776,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
                 "entry-trash"
             ]
         );
-        assert_eq!(rows.iter().filter(|r| r.run.is_none()).count(), 3);
+        v3::set_custom_templates_enabled(false, cx);
         for action in [
             EntryAction::New,
             EntryAction::ChangeTemplate,
@@ -798,6 +816,8 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
                 .unwrap()(window, cx);
         }
         assert_eq!(invoked.get(), 3);
+        v3::set_custom_templates_enabled(true, cx);
+        let rows = v3::card::rows(&target, &host, &CardRows::default(), cx);
         rows.iter()
             .find(|r| r.id == "entry-edit-template")
             .unwrap()

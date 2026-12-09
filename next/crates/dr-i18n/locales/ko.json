@@ -1863,7 +1863,6 @@
       "noCategories": "아직 요소 분류가 없습니다"
     },
     "isles": {
-      "atLeast": "≥{{count}}",
       "detail": {
         "close": "닫기",
         "companions": "자주 함께 등장",
@@ -2103,6 +2102,8 @@
     "open": "열기",
     "outermost": "전체",
     "settings": "설정",
+    "sheetDock": "나란히 보기",
+    "sheetFloat": "띄우기",
     "showOutline": "목차 표시",
     "templates": "템플릿",
     "toggleBottomPanel": {

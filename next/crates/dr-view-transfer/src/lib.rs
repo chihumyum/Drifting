@@ -81,12 +81,16 @@ pub fn init(cx: &mut App) {
     // Templates and modules dropped on All Projects (CM3: modules too).
     dr_shell::pages::set_all_projects_file_drop(
         cx,
-        |paths, _| {
-            paths
-                .iter()
-                .any(|p| template::is_template_file(p) || module::is_module_file(p))
+        |paths, cx| {
+            dr_shell::v3::custom_templates_enabled(cx)
+                && paths
+                    .iter()
+                    .any(|p| template::is_template_file(p) || module::is_module_file(p))
         },
         |paths, _, cx| {
+            if !dr_shell::v3::custom_templates_enabled(cx) {
+                return;
+            }
             let tpl_paths: Vec<_> = paths
                 .iter()
                 .filter(|p| template::is_template_file(p))

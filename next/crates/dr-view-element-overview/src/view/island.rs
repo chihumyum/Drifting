@@ -40,7 +40,8 @@ impl ElementOverview {
             return Some(IslandSubject::Element(eid.clone()));
         }
         if let Some(iid) = &self.isle_island
-            && self.island_models.iter().any(|m| &m.island_id == iid)
+            && (self.island_models.iter().any(|m| &m.island_id == iid)
+                || self.book.v3().is_some_and(|v| v.entry(iid).is_some()))
         {
             return Some(IslandSubject::Island(iid.clone()));
         }
@@ -54,7 +55,13 @@ impl ElementOverview {
                 .island_models
                 .iter()
                 .find(|m| m.island_id == iid)
-                .and_then(|m| m.creation_level_id.clone()),
+                .map(|m| m.creation_level_id.clone())
+                .unwrap_or_else(|| {
+                    self.book
+                        .v3()
+                        .is_some_and(|v| v.entry(&iid).is_some())
+                        .then_some(iid)
+                }),
         }
     }
 
@@ -130,21 +137,35 @@ impl ElementOverview {
         })
     }
 
-    /// The sheet's facts for island `island_id`: its entry's page, under
-    /// the islands' own small card.
+    /// The sheet's facts for island or nested sub-group level `island_id`.
     pub(crate) fn island_facts(&self, island_id: &str) -> Option<Facts> {
-        let model = self
-            .island_models
-            .iter()
-            .find(|m| m.island_id == island_id)?;
+        if let Some(model) = self.island_models.iter().find(|m| m.island_id == island_id) {
+            let entry_id = model.creation_level_id.clone()?;
+            return Some(Facts {
+                id: entry_id,
+                name: model.title.clone(),
+                mark: model.sand_kind,
+                color: model.color.as_deref().and_then(color_of),
+                home: None,
+                summary: String::new(),
+                mentions: 0,
+                relations: Vec::new(),
+                companions: Vec::new(),
+                switch: Vec::new(),
+                card: false,
+            });
+        }
+        let v3 = self.book.v3()?;
+        let entry = v3.entry(island_id)?;
+        let app = v3.appearance(island_id);
         Some(Facts {
-            id: model
-                .creation_level_id
-                .clone()
-                .unwrap_or_else(|| island_id.to_owned()),
-            name: model.title.clone(),
-            mark: model.sand_kind,
-            color: model.color.as_deref().and_then(color_of),
+            id: island_id.to_owned(),
+            name: entry.title.clone(),
+            mark: app.as_ref().map_or(sand::Kind::Category, |a| a.sand),
+            color: app
+                .as_ref()
+                .and_then(|a| a.color.as_deref())
+                .and_then(color_of),
             home: None,
             summary: String::new(),
             mentions: 0,
@@ -169,7 +190,8 @@ impl ElementOverview {
             .update(cx, |peek, cx| peek.update_facts(facts, cx));
     }
 
-    /// The islands' own small card, for an island while the sheet is closed.
+    /// The islands' own small card, for an island that has no entry sheet of
+    /// its own (e.g. uncategorized loose island) or when direct-sheet is off.
     pub(crate) fn render_floating_island(
         &self,
         window: &mut Window,
@@ -178,7 +200,15 @@ impl ElementOverview {
         let Some(IslandSubject::Island(id)) = self.island_subject() else {
             return None;
         };
-        (self.peek.read(cx).mode() == PeekMode::Peek)
+        let peek = self.peek.read(cx);
+        if peek.mode() == PeekMode::Sheet
+            || (peek.direct_sheet() && self.island_facts(&id).is_some())
+        {
+            return None;
+        }
+        self.island_models
+            .iter()
+            .any(|m| m.island_id == id)
             .then(|| self.render_island_peek(&id, window, cx))
     }
 

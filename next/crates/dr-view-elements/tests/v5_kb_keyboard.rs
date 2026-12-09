@@ -1366,8 +1366,10 @@ fn managing_takes_no_keys_and_gives_the_keyboard_back(cx: &mut TestAppContext) {
     open_page(&ws, cx, &ch1);
     let sb = sidebar(&ws, cx);
     let manage = |cx: &mut VisualTestContext| {
-        let row = cx.debug_bounds("v3-tab-row").unwrap();
-        click(cx, point(row.right() - px(18.0), row.center().y), 1);
+        let btn = cx
+            .debug_bounds("v3-tab-manage")
+            .expect("v3-tab-manage beside the tabs");
+        click(cx, btn.center(), 1);
     };
     keys(cx, "secondary-shift-l");
     assert!(in_tree(&ws, cx, &ch1));
@@ -2248,6 +2250,7 @@ fn the_keyboard_follows_the_cards_rows(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     let (ws, cx) = open(cx, &lib, &book);
+    cx.update(|_, cx| dr_shell::v3::set_custom_templates_enabled(true, cx));
     tab(&ws, cx, Some(&ids.manuscript));
     let ch = ids.ch.clone();
     open_page(&ws, cx, &ch[0]);

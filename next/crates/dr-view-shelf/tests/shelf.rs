@@ -380,11 +380,9 @@ fn the_row_of_projects_drops_with_the_open_project_open(cx: &mut TestAppContext)
         });
     };
     draw(cx);
-    let open_card = |cx: &mut VisualTestContext| {
-        projects.read_with(cx, |p, _| p.open_card().map(str::to_owned))
-    };
-    // Down, nothing pointed at: the open project's card is first, and open.
-    assert_eq!(open_card(cx), Some(open.clone()));
+    // 2026-12-09: all cards in the horizontal strip are expanded by default;
+    // the open project still comes first and every card shows its details
+    // immediately without hovering.
     let first = cx
         .debug_bounds(leak(format!("projects-card-{open}")))
         .unwrap();
@@ -392,34 +390,20 @@ fn the_row_of_projects_drops_with_the_open_project_open(cx: &mut TestAppContext)
         .debug_bounds(leak(format!("projects-card-{other}")))
         .unwrap();
     assert!(first.left() < second.left(), "the open project comes first");
+    assert_eq!(
+        first.size.width, second.size.width,
+        "all project cards render expanded to the same full width"
+    );
     assert!(
         cx.debug_bounds(leak(format!("projects-words-{open}")))
             .is_some(),
-        "its figures show, as under the pointer"
+        "the open project's figures show immediately"
     );
     assert!(
         cx.debug_bounds(leak(format!("projects-words-{other}")))
-            .is_none()
+            .is_some(),
+        "other project cards are also expanded by default"
     );
-
-    // The row takes no pointing while the sheet settles (Smoke #19).
-    std::thread::sleep(Duration::from_millis(500));
-    cx.simulate_mouse_move(second.center(), None, Modifiers::none());
-    draw(cx);
-    assert_eq!(
-        open_card(cx),
-        Some(other.clone()),
-        "pointing at another card opens it at once"
-    );
-    // Off the row (well below it, on the paper): a moment later the first
-    // card is open again.
-    let below = point(second.center().x, second.bottom() + px(200.0));
-    cx.simulate_mouse_move(below, None, Modifiers::none());
-    draw(cx);
-    assert_eq!(open_card(cx), Some(other.clone()), "not at once");
-    cx.executor().advance_clock(Duration::from_millis(300));
-    draw(cx);
-    assert_eq!(open_card(cx), Some(open.clone()));
 }
 
 #[gpui::test]
@@ -1167,21 +1151,12 @@ fn bookless_project_hides_words_and_heatmap_and_shows_recent_entries_on_shelf_an
             .is_some()
     );
 
-    // Hover/expand the bookless card in `Projects`: entry count + recent entries,
-    // no words, no 16-week heat grid, no word-target progress.
-    let aq_drop_card = cx
+    // Bookless card in `Projects` is expanded by default: entry count + recent
+    // entries are already visible without hover, no words, no 16-week heat grid,
+    // no word-target progress.
+    let _aq_drop_card = cx
         .debug_bounds(leak(format!("projects-card-{aq}")))
         .expect("bookless card is drawn in projects row");
-    cx.simulate_mouse_move(aq_drop_card.center(), None, Modifiers::none());
-    cx.update(|window, cx| {
-        projects.update(cx, |p, cx| p.widen_immediately(&aq, cx));
-        window.refresh();
-        window.draw(cx).clear(cx);
-    });
-    assert_eq!(
-        projects.read_with(cx, |p, _| p.open_card().map(str::to_owned)),
-        Some(aq.clone())
-    );
     assert!(
         cx.debug_bounds(leak(format!("projects-entry-count-{aq}")))
             .is_some()
@@ -1281,4 +1256,43 @@ fn setup_on_sea(
     cx.run_until_parked();
     let ws = root.read_with(cx, |r, _| r.ws.clone());
     (ws, cx)
+}
+
+/// 2026-12-09: In v1 (default `custom_templates_enabled == false`), All Projects
+/// hides custom template/module sections and import cells, and shows a top-left
+/// back button whenever returning from an open project.
+#[gpui::test]
+fn custom_templates_and_modules_ui_are_hidden_by_default_in_v1(cx: &mut TestAppContext) {
+    let (_dir, lib) = library();
+    let (view, cx) = setup(cx, lib);
+    let shelf = shelf_of(&view, cx);
+    shelf_until(&shelf, cx, |d| d.books.len() == 2);
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    // No open project yet: no back button, and custom template/module entries are hidden.
+    assert!(cx.debug_bounds("shelf-back").is_none());
+    assert!(cx.debug_bounds("shelf-import-template").is_none());
+    assert!(cx.debug_bounds("shelf-import-module").is_none());
+    assert!(cx.debug_bounds("shelf-my-templates-header").is_none());
+    assert!(cx.debug_bounds("shelf-my-modules-header").is_none());
+
+    // Open a project, then return to All Projects: top-left Back button appears
+    // and clicking it returns to the open project.
+    let book_id = shelf.read_with(cx, |s, _| s.data.as_ref().unwrap().books[0].id.clone());
+    cx.update(|window, cx| shelf.update(cx, |s, cx| s.open(&book_id, window, cx)));
+    wait_for(cx, |cx| {
+        view.read_with(cx, |ws, _| ws.book.id == book_id && !ws.shelf_open)
+    });
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.show_shelf(window, cx)));
+    wait_for(cx, |cx| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        cx.debug_bounds("shelf-back").is_some()
+    });
+    let back = cx.debug_bounds("shelf-back").unwrap();
+    assert!(
+        back.left() < gpui::px(240.0),
+        "shelf back button on top-left: {back:?}"
+    );
+    cx.simulate_click(back.center(), Modifiers::none());
+    wait_for(cx, |cx| view.read_with(cx, |ws, _| !ws.shelf_open));
 }
