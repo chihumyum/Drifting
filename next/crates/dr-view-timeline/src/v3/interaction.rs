@@ -74,6 +74,9 @@ pub(super) struct PinDrag {
     pub view: String,
     pub pin: String,
     pub title: SharedString,
+    pub color: dr_ui::tokens::Rgb,
+    pub max_w: f32,
+    pub source_layer: usize,
     pub grab: Rc<Cell<f32>>,
 }
 pub(super) struct Pending {
@@ -89,6 +92,7 @@ pub enum PinEdit {
     Color(Option<String>),
     Bind(Option<String>),
     At(f64),
+    Move { at: f64, row: Option<u32> },
 }
 
 impl Timeline {
@@ -206,10 +210,21 @@ impl Timeline {
             )
         });
     }
-    /// Creates a single-point 标尺钉 at `at` and begins inline editing of its label.
+    /// Creates a single-point 标尺钉 at `at` on layer 0 and begins inline editing of its label.
     pub fn new_pin(&mut self, at: f64, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_pin_on_layer(at, 0, window, cx);
+    }
+    /// Creates a single-point 标尺钉 at `at` on explicit ruler `layer` and begins inline editing of its label.
+    pub fn new_pin_on_layer(
+        &mut self,
+        at: f64,
+        layer: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let id = write::fresh_id("pin");
         let label = t(cx, keys::common::UNTITLED).to_string();
+        let row = (layer > 0).then_some(layer as u32);
         self.put_pin(
             TimelinePin {
                 id: id.clone(),
@@ -217,11 +232,12 @@ impl Timeline {
                 span: None,
                 label: label.clone(),
                 color: None,
+                row,
                 entry: None,
             },
             cx,
         );
-        self.start_edit(id, EditKind::PinLabel, label, window, cx);
+        self.start_edit_at(id, EditKind::PinLabel, label, layer, Some(at), window, cx);
     }
     pub fn rename_pin(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(label) = self
@@ -278,6 +294,11 @@ impl Timeline {
                     pin.at = at;
                     pin.span = None;
                 }
+                PinEdit::Move { at, row } => {
+                    pin.at = at;
+                    pin.span = None;
+                    pin.row = row.filter(|&r| r > 0);
+                }
             }
             write::replace(
                 &lib,
@@ -312,6 +333,37 @@ impl Timeline {
                     / self.scale().unit(),
             ),
         )
+    }
+    pub(super) fn ruler_layer_at_y(&self, y: Pixels, layers: usize) -> Option<usize> {
+        let bounds = self.bounds.get()?;
+        model::ruler_layer_at(f32::from(y - bounds.origin.y), layers)
+    }
+    pub(super) fn dropped_pin(
+        &mut self,
+        drag: &PinDrag,
+        explicit_layer: Option<usize>,
+        w: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.pin_drag_x = None;
+        if drag.book != self.book.id {
+            return;
+        }
+        let Some(view) = self.view() else {
+            return;
+        };
+        if view.id != drag.view {
+            return;
+        }
+        let layers = self.ruler_layer_count(view);
+        let target_layer = explicit_layer.unwrap_or_else(|| {
+            self.ruler_layer_at_y(w.mouse_position().y, layers)
+                .unwrap_or(drag.source_layer)
+        });
+        if let Some(at) = self.order_at(w.mouse_position().x - px(drag.grab.get())) {
+            let row = (target_layer > 0).then_some(target_layer as u32);
+            self.edit_pin(drag.pin.clone(), PinEdit::Move { at, row }, cx);
+        }
     }
     pub(super) fn dropped_entry(
         &mut self,
@@ -609,6 +661,7 @@ impl Timeline {
         let delta = self
             .wheel_lock
             .filter(delta, e.touch_phase, e.modifiers.shift, now);
+        cx.stop_propagation();
         if self.scroll_by(e.position, delta) {
             self.remember(cx);
             cx.notify();

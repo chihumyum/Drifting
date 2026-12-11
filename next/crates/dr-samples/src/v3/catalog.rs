@@ -963,6 +963,7 @@ pub fn sync_catalog_with_relation_times(
             span: None,
             label: pin.label,
             color: None,
+            row: None,
             entry: pin.drift.as_ref().map(|d| eid(d.as_str())),
         })?;
     }
@@ -1025,6 +1026,7 @@ pub fn sync_catalog_with_relation_times(
                 span: None,
                 label: act.name.clone(),
                 color: act.color.clone(),
+                row: None,
                 entry: act.idea.as_ref().map(|d| eid(d.as_str())),
             })?;
         }

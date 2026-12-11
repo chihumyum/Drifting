@@ -463,6 +463,7 @@ struct Pages {
     companion: Option<MakeCompanion>,
     companion_fill_width: Option<SetFillWidth>,
     library: Option<MakeCompanion>,
+    library_close_panel: Option<ClosePanel>,
     relations: Option<MakeCompanion>,
     relations_fill_width: Option<SetFillWidth>,
     relations_close_panel: Option<ClosePanel>,
@@ -836,6 +837,18 @@ pub(crate) fn library_for(
 ) -> Option<LeftPanel> {
     let make = cx.try_global::<Pages>()?.library.clone()?;
     Some(make(ws, window, cx))
+}
+
+/// Registers what Esc asks of the Library tab's body while the right column
+/// fills the workspace: closes the temporary editor sheet before exiting fill.
+pub fn set_library_close_panel(cx: &mut App, close: impl Fn(&AnyView, &mut App) -> bool + 'static) {
+    cx.default_global::<Pages>().library_close_panel = Some(Rc::new(close));
+}
+
+pub(crate) fn close_library_panel(body: &AnyView, cx: &mut App) -> bool {
+    cx.try_global::<Pages>()
+        .and_then(|p| p.library_close_panel.clone())
+        .is_some_and(|close| close(body, cx))
 }
 
 /// Registers the right sidebar's 「关系」 tab (RL, `dr-view-relations`), as

@@ -1,8 +1,8 @@
 //! Small styling helpers shared by the components.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
-use gpui::{ElementId, FontWeight, SharedString, Styled, px};
+use gpui::{ElementId, FontFeatures, FontWeight, SharedString, Styled, px};
 
 use crate::fonts::{self, Role};
 
@@ -36,6 +36,17 @@ pub trait DrStyled: Styled + Sized {
 
     fn weight(self, weight: FontWeight) -> Self {
         self.font_weight(weight)
+    }
+
+    /// Enables OpenType tabular figures (`tnum=1`) so proportional UI and serif
+    /// numerals align cleanly in counters, stats, and tables without monospace.
+    fn tabular_nums(mut self) -> Self {
+        static TNUM: OnceLock<FontFeatures> = OnceLock::new();
+        let features = TNUM
+            .get_or_init(|| FontFeatures(Arc::new(vec![("tnum".into(), 1)])))
+            .clone();
+        self.text_style().font_features = Some(features);
+        self
     }
 
     /// Italic as the face draws it, never a slant made up for glyphs that

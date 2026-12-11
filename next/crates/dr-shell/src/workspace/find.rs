@@ -480,6 +480,7 @@ impl Render for FindBar {
                             .px(px(8.0))
                             .pt(px(4.0))
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
                             .child(title),
@@ -555,6 +556,7 @@ impl Render for FindBar {
                     .flex()
                     .justify_end()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
                     .child(status),

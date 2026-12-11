@@ -39,7 +39,13 @@
 use super::preview::{self, CARD_CAP, FADE, Marks, Preview, Shown};
 use super::*;
 use crate::data::v3::Drop;
-use dr_ui::components::paper;
+use dr_ui::{
+    components::paper,
+    fonts::weight,
+    sand::SandMask,
+    tokens::{radius, surface},
+};
+use dr_view_module_look::plan::Content as CustomContent;
 use std::time::{Duration, Instant};
 
 /// A card's least width (8 甲): a section holds as many columns as fit.
@@ -56,9 +62,7 @@ const PAD_BOTTOM: f32 = 80.0;
 /// Above a section right under the Tab, and above one further in.
 const SECTION_GAP: f32 = 22.0;
 const NESTED_GAP: f32 = 12.0;
-const HEAD_HEIGHT: f32 = 40.0;
-/// Maximum height of a section's level card (title + count + compact own preview).
-const LEVEL_CARD_CAP: f32 = 124.0;
+const HEAD_HEIGHT: f32 = 42.0;
 /// Gap between a section's level card and its masonry cards below (each card
 /// wrapper already includes `CARD_GAP / 2.0` top padding).
 const HEAD_CARD_GAP: f32 = CARD_GAP / 2.0;
@@ -84,7 +88,6 @@ pub(super) struct CardSize {
     width: f32,
     scale: f32,
     title: SharedString,
-    below: Option<SharedString>,
     is_level: bool,
     preview: Option<Rc<Preview>>,
     /// Its title line, the rule and its whole preview, uncapped.
@@ -132,12 +135,8 @@ struct CardLayout {
     near: bool,
 }
 
-/// One section's level card as laid out.
 struct HeadLayout {
     preview: Option<Rc<Preview>>,
-    width: f32,
-    height: f32,
-    clipped: bool,
 }
 
 /// One section's cards, placed.
@@ -736,8 +735,14 @@ impl LevelDisplay {
                     .track_scroll(&self.scroll)
                     // GPUI's div wheel handler updates the inner offset but
                     // does not consume the event. Keep the enclosing page
-                    // stationary.
+                    // stationary (unconditionally inside an embedded 440px
+                    // board frame so horizontal drift or a short board never
+                    // bleeds into `v3-entry-page`).
                     .on_scroll(move |event, window, cx| {
+                        if !sidebar {
+                            cx.stop_propagation();
+                            return;
+                        }
                         let delta = event.delta.pixel_delta(window.line_height());
                         if !delta.y.is_zero() && scroll.max_offset().y > px(0.0) {
                             cx.stop_propagation();
@@ -785,40 +790,9 @@ impl LevelDisplay {
         let (shown, settled) = shown;
         let (count, card_w) = board_columns(width);
         let v = self.host.page.book.v3();
-        let head_layout = if section.headed {
-            let title: SharedString = v
-                .and_then(|v| v.entry(&section.level))
-                .map(|e| e.title.clone())
-                .unwrap_or_default()
-                .into();
-            let below = v.and_then(|v| {
-                dr_shell::v3::template_structure::below_summary(v, &section.level, cx)
-            });
-            let preview = level_own_preview(shown, &section.level);
-            let natural = if settled && !shown.is_empty() {
-                self.head_card_height(
-                    &section.level,
-                    &title,
-                    below.as_ref(),
-                    preview.as_ref(),
-                    width.max(CARD_LEAST),
-                    budget,
-                    theme,
-                    window,
-                    cx,
-                )
-            } else {
-                HEAD_HEIGHT
-            };
-            Some(HeadLayout {
-                preview,
-                width: width.max(CARD_LEAST),
-                height: natural.min(LEVEL_CARD_CAP),
-                clipped: natural > LEVEL_CARD_CAP + 0.5,
-            })
-        } else {
-            None
-        };
+        let head_layout = section.headed.then(|| HeadLayout {
+            preview: level_own_preview(shown, &section.level),
+        });
         let mut cards = Vec::with_capacity(section.cards.len());
         for card in &section.cards {
             let title: SharedString = v
@@ -858,7 +832,7 @@ impl LevelDisplay {
         let columns = masonry(&cells, count);
         let head = head_layout
             .as_ref()
-            .map_or(0.0, |h| h.height + HEAD_CARD_GAP);
+            .map_or(0.0, |_| HEAD_HEIGHT + HEAD_CARD_GAP);
         let mut tallest: f32 = 0.0;
         for column in &columns {
             let mut y = top + head;
@@ -897,7 +871,6 @@ impl LevelDisplay {
         let scale = theme.scale.body;
         let same = |size: &CardSize| {
             size.title == *title
-                && size.below.is_none()
                 && size.is_level == is_level
                 && size.scale == scale
                 && match (&size.preview, preview) {
@@ -952,106 +925,7 @@ impl LevelDisplay {
                 width,
                 scale,
                 title: title.clone(),
-                below: None,
                 is_level,
-                preview: preview.cloned(),
-                natural,
-            },
-        );
-        natural
-    }
-
-    /// A section's level card height `width` wide, uncapped, cached alongside
-    /// regular card sizes so scrolling stays zero-cost.
-    #[allow(clippy::too_many_arguments)]
-    fn head_card_height(
-        &self,
-        level: &str,
-        title: &SharedString,
-        below: Option<&SharedString>,
-        preview: Option<&Rc<Preview>>,
-        width: f32,
-        budget: &mut Budget,
-        theme: &Theme,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> f32 {
-        let cache_key = format!("head:{level}");
-        let scale = theme.scale.body;
-        let same = |size: &CardSize| {
-            size.title == *title
-                && size.below.as_ref() == below
-                && size.is_level
-                && size.scale == scale
-                && match (&size.preview, preview) {
-                    (Some(a), Some(b)) => Rc::ptr_eq(a, b),
-                    (None, None) => true,
-                    _ => false,
-                }
-        };
-        if let Some(size) = self.card_sizes.borrow().get(&cache_key)
-            && same(size)
-            && (size.width - width).abs() < 0.5
-        {
-            return size.natural;
-        }
-        if !budget.left() {
-            budget.short = true;
-            return match self.card_sizes.borrow().get(&cache_key) {
-                Some(size) if same(size) => size.natural,
-                _ => HEAD_HEIGHT,
-            };
-        }
-        let level_label = t(cx, keys::v3_shell::LEVEL_SWITCH);
-        let mut el = div()
-            .flex()
-            .flex_col()
-            .border(px(dr_ui::tokens::surface::HAIRLINE))
-            .child(head_title_line(
-                &format!("measure-head-{level}"),
-                level,
-                title,
-                below,
-                level_label,
-                None,
-                None,
-                &Marks::Blank,
-                theme,
-            ))
-            .when_some(preview.map(|p| &**p), |el, pv| {
-                el.child(rule(theme)).child(preview::preview(
-                    &format!("measure-head-{level}-preview"),
-                    None,
-                    pv,
-                    width,
-                    None,
-                    &Marks::Blank,
-                    theme,
-                    window,
-                    cx,
-                ))
-            })
-            .w(px(width))
-            .into_any_element();
-        let natural = f32::from(
-            el.layout_as_root(
-                size(
-                    AvailableSpace::Definite(px(width)),
-                    AvailableSpace::MinContent,
-                ),
-                window,
-                cx,
-            )
-            .height,
-        );
-        self.card_sizes.borrow_mut().insert(
-            cache_key,
-            CardSize {
-                width,
-                scale,
-                title: title.clone(),
-                below: below.cloned(),
-                is_level: true,
                 preview: preview.cloned(),
                 natural,
             },
@@ -1310,10 +1184,8 @@ impl LevelDisplay {
             .into_any_element()
     }
 
-    /// A section's level card: its mark, name, 「下面」 count, subtle level
-    /// badge and compact own preview (2026-12-09). On the filled board a
-    /// single click opens the level directly in the right-side editor sheet;
-    /// a double click opens it in a tab.
+    /// On the filled board a single click opens the level in the right-side
+    /// editor sheet; a double click opens it in a tab.
     fn board_head(
         &self,
         level: &str,
@@ -1364,6 +1236,7 @@ impl LevelDisplay {
         let key = format!("{surface:?}-{}-{level}", self.host.level);
         let id = format!("v3-board-head-{surface:?}-{level}");
         let sel = format!("v3-board-head-{level}");
+        let title_sel = format!("v3-board-head-title-{level}");
         let below_sel = format!("v3-board-head-below-{level}");
         let title: SharedString = entry.title.clone().into();
         let level_label = t(cx, keys::v3_shell::LEVEL_SWITCH);
@@ -1372,51 +1245,27 @@ impl LevelDisplay {
             .unwrap_or_else(|| p.rule.alpha(0.65));
         let arriving = self.arriving(level, layout.preview.as_deref());
         dr_ui::anim::keep_going(arriving.is_some(), window);
-        let body = layout.preview.as_ref().map(|pv| {
-            let pkey = format!("v3-board-head-preview-{key}");
+        let preview_strip = layout.preview.as_ref().and_then(|pv| {
             let psel = format!("v3-board-head-preview-{level}");
-            let of = level.to_owned();
-            div()
-                .debug_selector(move || psel.clone())
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .overflow_hidden()
-                .child(preview::preview(
-                    &pkey,
-                    Some(&of),
-                    pv,
-                    layout.width,
-                    arriving
-                        .as_ref()
-                        .map(|(modules, alpha)| (&modules[..], *alpha)),
-                    &Marks::Drawn(&self.host.page.book),
-                    &theme,
-                    window,
-                    cx,
-                ))
-                .when(layout.clipped, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .right_0()
-                            .bottom_0()
-                            .h(px(FADE))
-                            .bg(linear_gradient(
-                                180.0,
-                                linear_color_stop(p.paper.alpha(0.0), 0.0),
-                                linear_color_stop(p.paper.solid(), 1.0),
-                            )),
-                    )
-                })
+            head_preview_strip(
+                pv,
+                arriving
+                    .as_ref()
+                    .map(|(modules, alpha)| (&modules[..], *alpha)),
+                &theme,
+            )
+            .map(|strip| strip.debug_selector(move || psel.clone()))
         });
+        let has_preview = preview_strip.is_some();
         let slip = paper::slip_box(SharedString::from(id.clone()), p)
             .debug_selector(move || sel.clone())
             .relative()
-            .gap_0()
+            .flex_row()
+            .items_center()
+            .gap(px(10.0))
+            .px(px(TITLE_PAD.1))
             .border_color(level_border)
-            .h(px(layout.height))
+            .h(px(HEAD_HEIGHT))
             .overflow_hidden()
             .cursor_pointer()
             .role(gpui::Role::Button)
@@ -1430,21 +1279,29 @@ impl LevelDisplay {
                 )
                 .when_some(color, |frame, color| frame.color(color)),
             )
-            .child(
-                head_title_line(
-                    &format!("{id}-mark"),
-                    level,
-                    &title,
-                    below.as_ref(),
-                    level_label,
-                    color,
-                    Some(below_sel),
-                    &Marks::Drawn(&self.host.page.book),
-                    &theme,
+            .child(head_title_cluster(
+                &format!("{id}-mark"),
+                level,
+                &title,
+                below.as_ref(),
+                level_label,
+                color,
+                title_sel,
+                below_sel,
+                has_preview,
+                &Marks::Drawn(&self.host.page.book),
+                &theme,
+            ))
+            .when_some(preview_strip, |el, strip| {
+                el.child(
+                    div()
+                        .flex_none()
+                        .w(px(surface::HAIRLINE))
+                        .h(px(16.0))
+                        .bg(p.hairline()),
                 )
-                .flex_none(),
-            )
-            .when_some(body, |el, body| el.child(rule(&theme)).child(body));
+                .child(strip)
+            });
         let card_id = format!("v3-board-head-hover-{key}");
         let cell = match card_ws {
             Some(ws) if surface.is_sidebar() => dr_shell::workspace::sidebar_page_hover_card(
@@ -1835,39 +1692,41 @@ fn level_pill(label: SharedString, color: Option<dr_ui::tokens::Rgb>, theme: &Th
         .gap(px(3.0))
         .px(px(6.0))
         .py(px(1.5))
-        .rounded(px(dr_ui::tokens::radius::SM))
+        .rounded(px(radius::SM))
         .bg(tint.alpha(0.10))
         .font_role(Role::Index)
+        .tabular_nums()
         .type_px(s.caption - 1.0, s.line_caption - 1.0)
         .text_color(tint.solid())
         .child(sand::icon(Icon::Layers, 10.0, tint.solid()))
         .child(label)
 }
 
-/// A section's level card header row: mark, structure-face title, 「下面」
-/// count, and quiet level badge.
+/// Bounded to 45% width when a horizontal preview strip sits beside it so a
+/// long title never starves the preview.
 #[allow(clippy::too_many_arguments)]
-fn head_title_line(
+fn head_title_cluster(
     key: &str,
     id: &str,
     title: &SharedString,
     below: Option<&SharedString>,
     level_label: SharedString,
     color: Option<dr_ui::tokens::Rgb>,
-    below_sel: Option<String>,
+    title_sel: String,
+    below_sel: String,
+    has_preview: bool,
     marks: &Marks<'_>,
     theme: &Theme,
 ) -> Div {
     let (p, s) = (theme.palette, theme.scale);
     div()
+        .when(has_preview, |el| el.flex_none().max_w(relative(0.45)))
+        .when(!has_preview, |el| el.flex_1())
+        .min_w_0()
         .flex()
         .flex_row()
         .items_center()
         .gap(px(8.0))
-        .min_w_0()
-        .pt(px(TITLE_PAD.0))
-        .px(px(TITLE_PAD.1))
-        .pb(px(TITLE_PAD.2))
         .child(div().flex_none().child(marks.mark(
             SharedString::from(key.to_owned()).into(),
             id,
@@ -1875,27 +1734,430 @@ fn head_title_line(
         )))
         .child(
             div()
-                .flex_1()
+                .debug_selector(move || title_sel.clone())
                 .min_w_0()
+                .flex_shrink(1.0)
                 .truncate()
                 .font_role(Role::Structure)
-                .type_px(s.emphasis, s.line_body)
+                .weight(weight::BOLD)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(1).solid())
                 .child(title.clone()),
         )
         .children(below.cloned().map(|below| {
-            let mut el = div()
+            div()
+                .debug_selector(move || below_sel.clone())
                 .flex_none()
                 .font_role(Role::Index)
+                .tabular_nums()
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
-                .child(below);
-            if let Some(sel) = below_sel {
-                el = el.debug_selector(move || sel.clone());
-            }
-            el
+                .child(below)
         }))
         .child(level_pill(level_label, color, theme))
+}
+
+enum HeadItem {
+    Prose { text: String, alpha: Option<f32> },
+    Token(AnyElement),
+}
+
+/// Concise single-row horizontal preview strip for a section's level card.
+/// Returns `None` when no own preview items are ready to display so no orphan
+/// divider is drawn.
+fn head_preview_strip(
+    preview: &Preview,
+    arriving: Option<(&[String], f32)>,
+    theme: &Theme,
+) -> Option<Div> {
+    let (p, s) = (theme.palette, theme.scale);
+    let mut items: Vec<HeadItem> = Vec::new();
+    for part in &preview.parts {
+        match part {
+            preview::Part::Prose {
+                module,
+                paragraphs,
+                waiting,
+            } => {
+                if *waiting && paragraphs.is_empty() {
+                    continue;
+                }
+                let excerpt = prose_excerpt(paragraphs, 160);
+                if excerpt.is_empty() {
+                    continue;
+                }
+                let alpha = arriving
+                    .and_then(|(modules, a)| modules.iter().any(|m| m == module).then_some(a));
+                items.push(HeadItem::Prose {
+                    text: excerpt,
+                    alpha,
+                });
+            }
+            preview::Part::Rows(rows) => {
+                for (name, value) in rows.iter().take(8) {
+                    if let Some(el) = head_inline_value(value, theme) {
+                        items.push(HeadItem::Token(head_kv_chip(name, el, theme)));
+                    }
+                }
+            }
+            preview::Part::Patches { items: patches, .. } => {
+                for (title, words) in patches.iter().take(4) {
+                    let t = collapse_inline(title, 40);
+                    let w = collapse_inline(words, 80);
+                    if t.is_empty() && w.is_empty() {
+                        continue;
+                    }
+                    let chip = div()
+                        .flex_none()
+                        .max_w(px(220.0))
+                        .overflow_hidden()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(5.0))
+                        .px(px(6.0))
+                        .py(px(1.5))
+                        .rounded(px(radius::SM))
+                        .bg(p.ink(1).alpha(0.035))
+                        .when(!t.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .flex_none()
+                                    .font_role(Role::Ui)
+                                    .weight(weight::MEDIUM)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(2).solid())
+                                    .child(t),
+                            )
+                        })
+                        .when(!w.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .min_w_0()
+                                    .truncate()
+                                    .font_role(Role::Prose)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(3).solid())
+                                    .child(w),
+                            )
+                        })
+                        .into_any_element();
+                    items.push(HeadItem::Token(chip));
+                }
+            }
+            preview::Part::Plot { rows, .. } => {
+                for (row_name, cells) in rows.iter().take(2) {
+                    let Some((col, text)) = cells.first() else {
+                        continue;
+                    };
+                    let val = collapse_inline(text, 60);
+                    if val.is_empty() {
+                        continue;
+                    }
+                    let key = if row_name.is_empty() {
+                        col.as_str()
+                    } else {
+                        row_name.as_str()
+                    };
+                    let val_el = div()
+                        .min_w_0()
+                        .truncate()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(2).solid())
+                        .child(val)
+                        .into_any_element();
+                    items.push(HeadItem::Token(head_kv_chip(key, val_el, theme)));
+                }
+                if rows.len() > 2 {
+                    items.push(HeadItem::Token(head_count_token(rows.len() - 2, theme)));
+                }
+            }
+            preview::Part::Pictures(pics) => {
+                let loaded: Vec<&preview::Pic> =
+                    pics.iter().filter(|pic| pic.path.is_some()).collect();
+                if !loaded.is_empty() {
+                    let mut strip = div()
+                        .flex_none()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0));
+                    for pic in loaded.iter().take(3) {
+                        if let Some(path) = &pic.path {
+                            strip = strip.child(head_thumb(
+                                path.clone(),
+                                pic.ratio.unwrap_or(1.0),
+                                theme,
+                            ));
+                        }
+                    }
+                    if loaded.len() > 3 {
+                        strip = strip.child(head_count_token(loaded.len() - 3, theme));
+                    }
+                    items.push(HeadItem::Token(strip.into_any_element()));
+                }
+            }
+            preview::Part::Custom(custom) => {
+                if let Some(plan) = &custom.plan {
+                    for val in plan.root.values().into_iter().take(4) {
+                        if let Some(el) = head_custom_value(val, &custom.ratios, theme) {
+                            items.push(HeadItem::Token(head_kv_chip(&val.name, el, theme)));
+                        }
+                    }
+                }
+            }
+            preview::Part::Entries { .. } => {}
+        }
+    }
+    if items.is_empty() {
+        return None;
+    }
+    let single = items.len() == 1;
+    let strip = div()
+        .flex_1()
+        .min_w_0()
+        .overflow_hidden()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .children(items.into_iter().map(|item| {
+            match item {
+                HeadItem::Prose { text, alpha } => div()
+                    .when(single, |el| el.flex_1().min_w_0())
+                    .when(!single, |el| el.flex_shrink(1.0).min_w(px(120.0)))
+                    .truncate()
+                    .font_role(Role::Prose)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .when_some(alpha, |el, a| el.opacity(a))
+                    .child(text)
+                    .into_any_element(),
+                HeadItem::Token(el) => el,
+            }
+        }));
+    Some(strip)
+}
+
+fn head_kv_chip(name: &str, value: AnyElement, theme: &Theme) -> AnyElement {
+    let (p, s) = (theme.palette, theme.scale);
+    let label = collapse_inline(name, 24);
+    div()
+        .flex_none()
+        .max_w(px(220.0))
+        .overflow_hidden()
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(5.0))
+        .px(px(6.0))
+        .py(px(1.5))
+        .rounded(px(radius::SM))
+        .bg(p.ink(1).alpha(0.035))
+        .when(!label.is_empty(), |el| {
+            el.child(
+                div()
+                    .flex_none()
+                    .font_role(Role::Index)
+                    .type_px(s.caption - 1.0, s.line_caption)
+                    .text_color(p.ink(4).solid())
+                    .child(label),
+            )
+        })
+        .child(value)
+        .into_any_element()
+}
+
+fn head_inline_value(value: &preview::Value, theme: &Theme) -> Option<AnyElement> {
+    let (p, s) = (theme.palette, theme.scale);
+    match value {
+        preview::Value::Text(words) => {
+            let text = collapse_inline(words, 80);
+            (!text.is_empty()).then(|| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .child(text)
+                    .into_any_element()
+            })
+        }
+        preview::Value::Seal(on) => {
+            let (mask, strength) = if *on {
+                (SandMask::MarkSquare, 0.85)
+            } else {
+                (SandMask::MarkSquareHollow, 0.5)
+            };
+            Some(
+                svg()
+                    .path(mask.shared_path())
+                    .size(px(10.0))
+                    .flex_none()
+                    .text_color(p.sand_on(p.ink(2), p.page).alpha(strength))
+                    .into_any_element(),
+            )
+        }
+        preview::Value::Swatch(color) => Some(
+            div()
+                .size(px(10.0))
+                .flex_none()
+                .rounded(px(2.0))
+                .bg(color.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(p.ink(1).alpha(0.2))
+                .into_any_element(),
+        ),
+        preview::Value::Entries(names) => {
+            let joined = collapse_inline(&names.join("、"), 80);
+            (!joined.is_empty()).then(|| {
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .child(joined)
+                    .into_any_element()
+            })
+        }
+        preview::Value::Picture(pic) => pic
+            .path
+            .as_ref()
+            .map(|path| head_thumb(path.clone(), pic.ratio.unwrap_or(1.0), theme)),
+    }
+}
+
+fn head_custom_value(
+    val: &dr_view_module_look::plan::PValue,
+    ratios: &BTreeMap<String, f32>,
+    theme: &Theme,
+) -> Option<AnyElement> {
+    let (p, s) = (theme.palette, theme.scale);
+    let plain = |text: String, tabular: bool| {
+        div()
+            .min_w_0()
+            .truncate()
+            .font_role(if tabular { Role::Index } else { Role::Ui })
+            .when(tabular, |el| el.tabular_nums())
+            .type_px(s.caption, s.line_caption)
+            .text_color(p.ink(2).solid())
+            .child(text)
+            .into_any_element()
+    };
+    match &val.content {
+        CustomContent::Words(words) => {
+            let text = collapse_inline(words, 80);
+            (!text.is_empty()).then(|| plain(text, false))
+        }
+        CustomContent::Count(n) => Some(plain(n.to_string(), true)),
+        CustomContent::Dots { filled, of } => Some(plain(format!("{filled}/{of}"), true)),
+        CustomContent::Toggle(on) => head_inline_value(&preview::Value::Seal(*on), theme),
+        CustomContent::Choices(list) => {
+            let text = collapse_inline(&list.join(" · "), 80);
+            (!text.is_empty()).then(|| plain(text, false))
+        }
+        CustomContent::Entries(list) => {
+            let joined: String = list
+                .iter()
+                .map(|e| e.title.as_str())
+                .collect::<Vec<_>>()
+                .join("、");
+            let text = collapse_inline(&joined, 80);
+            (!text.is_empty()).then(|| plain(text, false))
+        }
+        CustomContent::Image(pic) => pic.path.as_ref().map(|path| {
+            let ratio = pic
+                .id
+                .as_ref()
+                .and_then(|id| ratios.get(id))
+                .copied()
+                .unwrap_or(1.0);
+            head_thumb(path.clone(), ratio, theme)
+        }),
+        CustomContent::Mark(_) | CustomContent::Missing => None,
+    }
+}
+
+fn head_thumb(path: std::path::PathBuf, ratio: f32, theme: &Theme) -> AnyElement {
+    let h = 20.0;
+    let w = (h * ratio.max(0.25)).clamp(16.0, 36.0);
+    img(path)
+        .flex_none()
+        .h(px(h))
+        .w(px(w))
+        .rounded(px(3.0))
+        .object_fit(ObjectFit::Cover)
+        .border(px(surface::HAIRLINE))
+        .border_color(theme.palette.hairline())
+        .into_any_element()
+}
+
+fn head_count_token(extra: usize, theme: &Theme) -> AnyElement {
+    let (p, s) = (theme.palette, theme.scale);
+    div()
+        .flex_none()
+        .font_role(Role::Index)
+        .tabular_nums()
+        .type_px(s.caption - 1.0, s.line_caption)
+        .text_color(p.ink(4).solid())
+        .child(format!("+{extra}"))
+        .into_any_element()
+}
+
+fn collapse_inline(text: &str, max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for word in text.split_whitespace() {
+        if !out.is_empty() {
+            if count >= max_chars {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        for ch in word.chars() {
+            if count >= max_chars {
+                break;
+            }
+            out.push(ch);
+            count += 1;
+        }
+        if count >= max_chars {
+            break;
+        }
+    }
+    out
+}
+
+fn prose_excerpt(paragraphs: &[(u8, String)], max_chars: usize) -> String {
+    let mut out = String::new();
+    let mut count = 0usize;
+    for (_, para) in paragraphs {
+        let remain = max_chars.saturating_sub(count);
+        if remain == 0 {
+            break;
+        }
+        let piece = collapse_inline(para, remain);
+        if piece.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            if count >= max_chars {
+                break;
+            }
+            out.push(' ');
+            count += 1;
+        }
+        let take = max_chars.saturating_sub(count);
+        for ch in piece.chars().take(take) {
+            out.push(ch);
+            count += 1;
+        }
+    }
+    out
 }
 
 /// A card's title line: the entry's mark and its whole name, wrapping

@@ -591,6 +591,7 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
                     span: None,
                     label: label.into(),
                     color: None,
+                    row: None,
                     entry: None,
                 },
                 cx,
@@ -609,15 +610,18 @@ fn a_pin_label_gives_way_to_the_next_pin(cx: &mut TestAppContext) {
     let a = cx.debug_bounds("v3-pin-pin-near-a").unwrap();
     let b = cx.debug_bounds("v3-pin-pin-near-b").unwrap();
     assert!(a.left() < b.left());
-    // 2026-12-09: nearby single-point pins stack onto separate rows so both
-    // labels stay readable instead of truncating into tiny slivers.
     assert!(
-        b.bottom() <= a.top() || a.bottom() <= b.top(),
-        "nearby pins stack into non-overlapping rows: {a:?} {b:?}"
+        (a.top() - b.top()).abs() < gpui::px(1.0),
+        "nearby pins stay on the same explicit layer: {a:?} {b:?}"
     );
     assert!(
-        a.size.width >= gpui::px(60.) && b.size.width >= gpui::px(60.),
-        "both labels stay readable: {a:?} {b:?}"
+        a.size.width < b.size.width,
+        "first pin gives way to the next pin on the same layer: {a:?} {b:?}"
+    );
+    assert!(
+        (cx.debug_bounds("v3-time-ruler").unwrap().size.height - gpui::px(model::RULER)).abs()
+            < gpui::px(1.0),
+        "nearby pins do not auto-create ruler layers"
     );
 }
 
@@ -641,6 +645,7 @@ fn time_pin_fields_merge_in_order_without_losing_label_colour_or_binding(cx: &mu
                 span: None,
                 label: "Synthetic pin".into(),
                 color: None,
+                row: None,
                 entry: None,
             },
             cx,
@@ -652,6 +657,14 @@ fn time_pin_fields_merge_in_order_without_losing_label_colour_or_binding(cx: &mu
         );
         t.edit_pin(pin.clone(), PinEdit::Color(Some("#123456".into())), cx);
         t.edit_pin(pin.clone(), PinEdit::Bind(Some(entry.clone())), cx);
+        t.edit_pin(
+            pin.clone(),
+            PinEdit::Move {
+                at: 4.5,
+                row: Some(1),
+            },
+            cx,
+        );
         t.edit_pin(pin.clone(), PinEdit::At(-3.5), cx);
     });
     wait(cx, |_| {
@@ -667,6 +680,7 @@ fn time_pin_fields_merge_in_order_without_losing_label_colour_or_binding(cx: &mu
     assert_eq!(actual["label"], "Synthetic renamed pin");
     assert_eq!(actual["color"], "#123456");
     assert_eq!(actual["entry"], entry);
+    assert_eq!(actual["row"], 1);
     lib.undo(&Actor::User).unwrap().unwrap();
     let pins = call(&lib, "timeline_view.list", json!({"book":id}));
     let actual = pins[0]["pins"]
@@ -675,9 +689,27 @@ fn time_pin_fields_merge_in_order_without_losing_label_colour_or_binding(cx: &mu
         .iter()
         .find(|p| p["id"] == pin)
         .unwrap();
-    assert_eq!(actual["at"], 1.);
+    assert_eq!(actual["at"], 4.5);
+    assert_eq!(actual["row"], 1);
     assert_eq!(actual["label"], "Synthetic renamed pin");
     assert_eq!(actual["entry"], entry);
+    t.update(cx, |t, cx| {
+        t.edit_pin(
+            pin.clone(),
+            PinEdit::Move {
+                at: -3.5,
+                row: None,
+            },
+            cx,
+        );
+    });
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == pin && p["at"] == -3.5 && p["row"].is_null())
+    });
     t.update(cx, |t, cx| t.edit_pin(pin.clone(), PinEdit::Bind(None), cx));
     wait(cx, |_| {
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
@@ -1415,6 +1447,7 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
                 span: None,
                 label: "第一幕".into(),
                 color: None,
+                row: None,
                 entry: None,
             },
             cx,
@@ -1424,7 +1457,8 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
     refresh(&host, &lib, &id, cx);
     wait(cx, |cx| cx.debug_bounds("v3-pin-pin-drag-a").is_some());
     let count_after_add = pins(&lib).len();
-    let pin_at = cx.debug_bounds("v3-pin-pin-drag-a").unwrap().center();
+    let pin_box = cx.debug_bounds("v3-pin-pin-drag-a").unwrap();
+    let pin_at = pin_box.center();
     let dest = pin_at + point(px(100.0), px(0.0));
     cx.simulate_mouse_down(pin_at, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
@@ -1433,6 +1467,13 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
         Modifiers::none(),
     );
     frame(cx);
+    let ghost = cx
+        .debug_bounds("v3-pin-drag-ghost")
+        .expect("pin drag preview renders");
+    assert!(
+        (ghost.size.height - pin_box.size.height).abs() < px(1.0),
+        "pin drag preview matches pill height: ghost={ghost:?} pin={pin_box:?}"
+    );
     cx.simulate_mouse_move(dest, MouseButton::Left, Modifiers::none());
     frame(cx);
     cx.simulate_mouse_up(dest, MouseButton::Left, Modifiers::none());
@@ -1447,8 +1488,12 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
         count_after_add,
         "dragging a pin moves it instead of adding another"
     );
+    assert_eq!(
+        ruler_h(cx),
+        one_row,
+        "dragging horizontally never adds a ruler layer"
+    );
 
-    // 3. A nearby point pin stacks onto a second row and grows the ruler.
     let moved_at = pins(&lib).iter().find(|p| p["id"] == "pin-drag-a").unwrap()["at"]
         .as_f64()
         .unwrap();
@@ -1460,6 +1505,7 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
                 span: None,
                 label: "第二幕".into(),
                 color: None,
+                row: None,
                 entry: None,
             },
             cx,
@@ -1468,16 +1514,88 @@ fn the_ruler_takes_stretched_pins_that_stack_and_resize_and_a_card_keeps_its_len
     wait(cx, |_| pins(&lib).iter().any(|p| p["id"] == "pin-drag-b"));
     refresh(&host, &lib, &id, cx);
     wait(cx, |cx| cx.debug_bounds("v3-pin-pin-drag-b").is_some());
-    assert!(
-        ruler_h(cx) > one_row,
-        "the ruler grew a row for stacked pins"
+    assert_eq!(
+        ruler_h(cx),
+        one_row,
+        "nearby pins do not auto-stack or grow the ruler"
     );
     let a = cx.debug_bounds("v3-pin-pin-drag-a").unwrap();
     let b = cx.debug_bounds("v3-pin-pin-drag-b").unwrap();
     assert!(
-        b.bottom() <= a.top() || a.bottom() <= b.top(),
-        "overlapping point pins stack into separate rows: {a:?} {b:?}"
+        (a.top() - b.top()).abs() < px(1.0),
+        "both pins remain on layer 0: {a:?} {b:?}"
     );
+
+    let add_layer_pt = cx
+        .debug_bounds("v3-add-ruler-layer")
+        .expect("ruler layer `+` button")
+        .center();
+    cx.simulate_click(add_layer_pt, Modifiers::none());
+    frame(cx);
+    let layer0 = cx.debug_bounds("v3-ruler-layer-0").unwrap();
+    let layer1 = cx
+        .debug_bounds("v3-ruler-layer-1")
+        .expect("clicking + creates layer 1 box");
+    assert!(layer1.top() > layer0.bottom(), "layer 1 sits below layer 0");
+    assert!(
+        (ruler_h(cx) - px(model::ruler_height(2))).abs() < px(1.0),
+        "ruler grew to two layers"
+    );
+    assert_eq!(
+        ws.read_with(cx, |ws, _| {
+            ws.book_memory("timeline-v3")
+                .and_then(|v| v["rulerLayers"][&view0.id].as_u64())
+        }),
+        Some(2),
+        "explicit layer count is persisted in book memory"
+    );
+
+    let from_b = cx.debug_bounds("v3-pin-pin-drag-b").unwrap().center();
+    let drop_on_layer1 = point(from_b.x + px(24.0), layer1.center().y);
+    cx.simulate_mouse_down(from_b, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        from_b + point(px(8.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    frame(cx);
+    cx.simulate_mouse_move(drop_on_layer1, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(drop_on_layer1, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    wait(cx, |_| {
+        pins(&lib)
+            .iter()
+            .any(|p| p["id"] == "pin-drag-b" && p["row"] == 1)
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let a = cx.debug_bounds("v3-pin-pin-drag-a").unwrap();
+    let b = cx.debug_bounds("v3-pin-pin-drag-b").unwrap();
+    assert!(
+        b.top() > a.bottom(),
+        "pin-drag-b now renders on layer 1 below layer 0: {a:?} {b:?}"
+    );
+    assert!(
+        cx.debug_bounds("v3-remove-ruler-layer-1").is_none(),
+        "non-empty layer 1 hides the remove button"
+    );
+
+    let add_layer_pt = cx.debug_bounds("v3-add-ruler-layer").unwrap().center();
+    cx.simulate_click(add_layer_pt, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-ruler-layer-2").is_some());
+    let rm_pt = cx
+        .debug_bounds("v3-remove-ruler-layer-2")
+        .expect("empty layer 2 has a remove button")
+        .center();
+    cx.simulate_click(rm_pt, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-ruler-layer-2").is_none(),
+        "clicking remove collapses empty layer 2"
+    );
+    assert_eq!(ruler_h(cx), px(model::ruler_height(2)));
 
     // 5. A card dragged onto a lane keeps its residence and is drawn at the
     //    default length; its handle pulls it longer.
@@ -2107,12 +2225,8 @@ fn the_lane_name_column_is_pulled_wider_and_narrower_and_remembered(cx: &mut Tes
     assert_eq!(kept(cx), Some(f64::from(widest)));
 }
 
-/// 2026-12-06, the author: 「底栏现在刻度尺根本看不出在那里。没有任何特殊样
-/// 式。就像背景一样。」 The ruler draws its axis along its foot and a tick at
-/// each 格, with no numbers (they went on 2026-11-26). Before, it drew
-/// neither: the ruler was bare desk.
 #[gpui::test]
-fn the_ruler_draws_its_axis_and_a_tick_at_each_division(cx: &mut TestAppContext) {
+fn the_ruler_draws_layer_bands_without_tick_marks(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (host, cx) = visual(cx, &lib, &id);
     let ws = host.read_with(cx, |h, _| h._workspace.clone());
@@ -2120,32 +2234,56 @@ fn the_ruler_draws_its_axis_and_a_tick_at_each_division(cx: &mut TestAppContext)
     refresh(&host, &lib, &id, cx);
     wait(cx, |cx| cx.debug_bounds("v3-time-ruler").is_some());
     let ruler = cx.debug_bounds("v3-time-ruler").unwrap();
-    let axis = cx.debug_bounds("v3-ruler-axis").expect("the ruler's axis");
+    let axis = cx
+        .debug_bounds("v3-ruler-axis")
+        .expect("the ruler's hairline");
     assert_eq!(axis.bottom(), ruler.bottom(), "along the ruler's foot");
     assert_eq!(
         axis.size.width, ruler.size.width,
         "the ruler's whole length"
     );
     assert!(axis.size.height <= gpui::px(1.0));
-    let t = host.read_with(cx, |h, _| h.timeline.clone());
-    let unit = t.read_with(cx, |t, _| t.scale().unit());
-    // One tick a 格, standing on the axis, one 格 apart.
-    let ticks: Vec<_> = (0..40)
-        .filter_map(|n| {
-            let at = model::TICK * f64::from(n);
-            cx.debug_bounds(Box::leak(format!("v3-ruler-tick-{at}").into_boxed_str()))
-        })
-        .collect();
-    assert!(ticks.len() >= 3, "ticks along the ruler: {ticks:?}");
-    for pair in ticks.windows(2) {
-        let gap = f32::from(pair[1].left() - pair[0].left());
+    let layer0 = cx
+        .debug_bounds("v3-ruler-layer-0")
+        .expect("default layer 0 band");
+    let rail0 = cx
+        .debug_bounds("v3-ruler-layer-rail-0")
+        .expect("aligned rail row for layer 0");
+    assert_eq!(layer0.top(), rail0.top());
+    assert_eq!(layer0.size.height, rail0.size.height);
+    assert!(cx.debug_bounds("v3-add-ruler-layer").is_some());
+    for n in 0..40 {
+        let at = model::TICK * f64::from(n);
         assert!(
-            (gap - unit * model::TICK as f32).abs() < 1.0,
-            "a 格 apart: {gap} at {unit} px a unit"
+            cx.debug_bounds(Box::leak(format!("v3-ruler-tick-{at}").into_boxed_str()))
+                .is_none(),
+            "no tick mark should be drawn at {at}"
         );
     }
-    for tick in &ticks {
-        assert_eq!(tick.bottom(), ruler.bottom(), "standing on the axis");
-        assert!(tick.size.height > axis.size.height, "taller than the axis");
-    }
+    let add_pt = cx.debug_bounds("v3-add-ruler-layer").unwrap().center();
+    cx.simulate_click(add_pt, gpui::Modifiers::none());
+    frame(cx);
+    let layer1 = cx.debug_bounds("v3-ruler-layer-1").unwrap();
+    let dbl_pt = gpui::point(layer1.left() + gpui::px(140.0), layer1.center().y);
+    cx.simulate_event(gpui::MouseDownEvent {
+        position: dbl_pt,
+        button: gpui::MouseButton::Left,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        position: dbl_pt,
+        button: gpui::MouseButton::Left,
+        modifiers: gpui::Modifiers::none(),
+        click_count: 2,
+    });
+    frame(cx);
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book":id}))[0]["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["row"] == 1)
+    });
 }

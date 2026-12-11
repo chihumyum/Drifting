@@ -611,7 +611,6 @@ impl RenderOnce for NumberField {
                 let field = cx.new(|cx| {
                     let mut f = TextField::new(field_id, window, cx)
                         .small()
-                        .mono()
                         .with_text(start);
                     f.set_meta(unit, cx);
                     f.set_disabled(disabled, cx);

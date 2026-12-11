@@ -17,8 +17,7 @@ use dr_ui::{
     components::{
         Align, Choice, IconButton, Menu, MenuItem, MenuWidth, Select, menu::section_label, overlay,
     },
-    glass::{Ground, Kind, Mode, Spec, Tone},
-    tokens::{glass as g, menu as m},
+    tokens::menu as m,
 };
 use gpui::{Bounds, MouseDownEvent, Pixels};
 
@@ -149,7 +148,7 @@ impl AgentPanel {
     pub(super) fn config_entry(
         &self,
         bounds: Entity<Option<Bounds<Pixels>>>,
-        window: &mut Window,
+        _window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         if groups(self.connections.read(cx)).is_empty() {
@@ -157,36 +156,19 @@ impl AgentPanel {
         }
         let panel = cx.entity();
         let button = IconButton::new(ENTRY, sand::Icon::DharmaWheel)
-            .in_tray()
             .selected(self.config.open)
             .label(t(cx, k::config::ARIA))
             .tooltip(t(cx, k::config::TITLE))
             .on_click(move |_, _, cx| panel.update(cx, |panel, cx| panel.toggle_config(cx)));
-        let radius = (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0;
         Some(
-            glass::glass_box(
-                "agent-composer-config-tray",
-                Kind::Surface,
-                Mode::default(),
-                false,
-                // Round with nothing round its corners, as the paper's
-                // toolbar.
-                Spec::new(Tone::Clear, radius)
-                    .origin(glass::SAMPLE_ORIGINS[0])
-                    .rim(12.0)
-                    .ground(Ground::Uneven),
-                window,
-                cx,
-            )
-            .flex_none()
-            .flex()
-            .flex_row()
-            .items_center()
-            .p(px(g::TRAY_PADDING))
-            .rounded_full()
-            .child(overlay::probe(bounds))
-            .child(button)
-            .into_any_element(),
+            div()
+                .relative()
+                .flex_none()
+                .flex()
+                .items_center()
+                .child(overlay::probe(bounds))
+                .child(button)
+                .into_any_element(),
         )
     }
 

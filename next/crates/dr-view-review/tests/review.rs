@@ -1386,3 +1386,189 @@ fn review_card_where_label_aligns_on_top_row_with_resolve_button(cx: &mut TestAp
     );
     let _ = view;
 }
+
+#[gpui::test]
+fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    let e = env();
+    let ch1 = chapter(&e, "第一章", "雨夜，钟楼停了。\n核查海图");
+    let ch2 = chapter(&e, "第二章", "风从码头吹来。");
+    let doc = format!("body:{ch1}/mod-prose");
+    let session = e.ws.prose_session(&doc).unwrap();
+    session
+        .edit(|t| {
+            t.set_block_attrs(
+                9,
+                &dr_model::prose::BlockAttrs {
+                    list: Some(dr_model::kind::ListKind::Task),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    out(
+        &e.ws,
+        "comment.project",
+        json!({"doc": doc, "markers": [], "tasks": []}),
+    );
+    let c1 = comment(&e, Some(&ch1), "comment", "钟楼描写可以再收紧");
+    let c2 = comment(&e, Some(&ch2), "comment", "码头气息不错");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+
+    let card1_sel: &'static str = Box::leak(format!("review-test-comment-{c1}").into_boxed_str());
+    let card2_sel: &'static str = Box::leak(format!("review-test-comment-{c2}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card1_sel).is_some()
+            && cx.debug_bounds(card2_sel).is_some()
+            && listed(&e).iter().any(|c| c["origin"] == "task")
+    }));
+    let initial_cols = view.read_with(cx, |v, _| v.columns());
+    assert!(
+        initial_cols >= 3,
+        "1200px filled review should lay out >= 3 columns, got {initial_cols}"
+    );
+
+    let click = |cx: &mut VisualTestContext, pos| {
+        cx.simulate_mouse_move(pos, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(pos, Modifiers::default());
+        redraw(cx);
+    };
+
+    let c1_pos = cx.debug_bounds(card1_sel).unwrap().center();
+    click(cx, c1_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+    }));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(c1.clone())
+    );
+    assert!(
+        cx.debug_bounds("se-sheet-open-tab").is_none(),
+        "Review temporary sheet must never show se-sheet-open-tab"
+    );
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    for btn in ["se-sheet-dock", "se-sheet-close"] {
+        let at = cx
+            .debug_bounds(btn)
+            .unwrap_or_else(|| panic!("missing review sheet header button {btn}"));
+        assert!(
+            at.left() >= sheet.left() && at.right() <= sheet.right(),
+            "{btn} inside sheet: {at:?} in {sheet:?}"
+        );
+    }
+    assert!(cx.debug_bounds("review-sheet-editor").is_some());
+
+    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet-docked").is_some()
+    }));
+    let main_box = cx.debug_bounds("peek-split-main").unwrap();
+    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
+    assert!(
+        main_box.right() <= docked_sheet.left() + px(2.0),
+        "docked review sheet sits beside main grid: main={main_box:?}, sheet={docked_sheet:?}"
+    );
+    let docked_cols = view.read_with(cx, |v, _| v.columns());
+    assert!(
+        docked_cols < initial_cols,
+        "docked sheet narrows review grid columns: {docked_cols} vs {initial_cols}"
+    );
+
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("sheet editor for manual comment");
+    editor.update(cx, |a, cx| a.set_text("更新后的批注内容", cx));
+    redraw(cx);
+    let save_pos = cx.debug_bounds("review-sheet-save").unwrap().center();
+    click(cx, save_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed(&e)
+            .iter()
+            .any(|c| c["id"] == c1.as_str() && c["body"]["text"] == "更新后的批注内容")
+    }));
+
+    let resolve_pos = cx.debug_bounds("review-sheet-resolve").unwrap().center();
+    click(cx, resolve_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed(&e)
+            .iter()
+            .any(|c| c["id"] == c1.as_str() && c["status"] == "resolved")
+    }));
+    let reopen_pos = cx.debug_bounds("review-sheet-resolve").unwrap().center();
+    click(cx, reopen_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed(&e)
+            .iter()
+            .any(|c| c["id"] == c1.as_str() && c["status"] == "open")
+    }));
+
+    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet-docked").is_none()
+            && view.read_with(cx, |v, _| v.columns() == initial_cols)
+    }));
+
+    let close_pos = cx.debug_bounds("se-sheet-close").unwrap().center();
+    click(cx, close_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_none()
+    }));
+
+    let c1_pos = cx.debug_bounds(card1_sel).unwrap().center();
+    click(cx, c1_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+    }));
+    assert!(cx.update(|_, cx| dr_view_review::v3_panel::dismiss_sheet("review-test", cx)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_none()
+    }));
+
+    let task_id = listed(&e)
+        .into_iter()
+        .find(|c| c["origin"] == "task")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::Task, cx));
+    let task_sel: &'static str =
+        Box::leak(format!("review-test-comment-{task_id}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(task_sel).is_some()
+    }));
+    let task_pos = cx.debug_bounds(task_sel).unwrap().center();
+    click(cx, task_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+            && cx.debug_bounds("review-sheet-task-note").is_some()
+    }));
+    assert!(cx.debug_bounds("review-sheet-editor").is_none());
+    assert!(cx.debug_bounds("review-sheet-delete").is_none());
+    let task_pos = cx.debug_bounds(task_sel).unwrap().center();
+    click(cx, task_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_none()
+    }));
+}

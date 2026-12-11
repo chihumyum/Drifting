@@ -20,7 +20,14 @@ pub const RAIL_MAX: f32 = 320.0;
 /// dragged, so the ruler is never squeezed out of sight.
 pub const TRACKS_MIN: f32 = 240.0;
 pub const HEAD: f32 = 30.0;
-pub const RULER: f32 = 40.0;
+/// Top and bottom padding inside the ruler around its stacked layer boxes.
+pub const RULER_PAD: f32 = 5.0;
+/// Vertical gap between stacked ruler layer boxes.
+pub const RULER_GAP: f32 = 3.0;
+/// One explicit layer band in the ruler ([`pin_rows`]).
+pub const PIN_ROW: f32 = 30.0;
+/// Default 1-layer ruler height.
+pub const RULER: f32 = 2.0 * RULER_PAD + PIN_ROW;
 /// A lane in the bar at first. `W9Bottom` drew 36; the author found lanes
 /// dragged into the bar too low (2026-12-03), so 48.
 pub const ROW: f32 = 48.0;
@@ -30,11 +37,9 @@ pub const FILLED_ROW: f32 = 76.0;
 /// its plus at the start of the row (2026-12-03; 2026-12-04 作者定：视图绑
 /// 一个层级, so it makes an entry in the level the view binds).
 pub const PLUS_ROW: f32 = 28.0;
-/// One row of scale pins in the ruler ([`pin_rows`]).
-pub const PIN_ROW: f32 = 24.0;
 /// Maximum visual width of a single-point pin pill in pixels.
 pub const PIN_PILL_MAX: f32 = 180.0;
-/// Minimum horizontal gap between two single-point pin pills on the same row.
+/// Minimum horizontal gap between two single-point pin pills on the same layer.
 pub const PIN_PILL_GAP: f32 = 6.0;
 /// The narrowest card (`W9Bottom`: 14); it is wider when the title's first
 /// character needs it ([`card_min_width`]).
@@ -145,52 +150,41 @@ pub fn lanes(book: &BookV3, view: &TimelineView) -> Vec<Lane> {
         .collect()
 }
 
-/// Estimates the visual pixel width of a single-point pin pill so nearby
-/// pins can stack into non-overlapping rows without querying font shaping.
-pub fn pin_pill_width(label: &str) -> f32 {
-    let text_w: f32 = label
-        .chars()
-        .map(|ch| {
-            if ch.is_ascii() {
-                if ch.is_ascii_uppercase() { 7.4 } else { 6.4 }
-            } else {
-                11.4
-            }
-        })
-        .sum();
-    // Leading dot (5px) + gap (5px) + horizontal padding (12px) + borders (2px).
-    (text_w + 26.0).clamp(44.0, PIN_PILL_MAX)
+/// Explicit 0-based ruler layer of `pin` (omitted or `0` is layer `0`).
+pub fn pin_layer(pin: &TimelinePin) -> usize {
+    pin.row.unwrap_or(0) as usize
 }
 
-/// Which row of the ruler each single-point pin is drawn on (2026-12-09:
-/// all ruler pins are single points; nearby pins whose pills would collide at
-/// the current scale `unit` stack cleanly into higher rows so labels stay
-/// legible and never print over one another).
-pub fn pin_rows(pins: &[TimelinePin], unit: f32) -> BTreeMap<String, usize> {
-    let unit = unit.max(0.01);
-    let mut order: Vec<&TimelinePin> = pins.iter().filter(|p| p.at.is_finite()).collect();
-    order.sort_by(|a, b| a.at.total_cmp(&b.at).then_with(|| a.id.cmp(&b.id)));
-    let mut ends: Vec<f32> = Vec::new();
-    let mut out = BTreeMap::new();
-    for pin in order {
-        let start_x = pin.at as f32 * unit;
-        let width = pin_pill_width(&pin.label);
-        let row = ends
-            .iter()
-            .position(|end| *end <= start_x)
-            .unwrap_or_else(|| {
-                ends.push(f32::NEG_INFINITY);
-                ends.len() - 1
-            });
-        ends[row] = start_x + width + PIN_PILL_GAP;
-        out.insert(pin.id.clone(), row);
+/// Which explicit ruler layer each single-point pin sits on. Pins never
+/// auto-stack on collision; layers are created and assigned explicitly.
+pub fn pin_rows(pins: &[TimelinePin]) -> BTreeMap<String, usize> {
+    pins.iter()
+        .filter(|p| p.at.is_finite())
+        .map(|p| (p.id.clone(), pin_layer(p)))
+        .collect()
+}
+
+pub fn ruler_height(layers: usize) -> f32 {
+    let layers = layers.max(1);
+    2.0 * RULER_PAD + layers as f32 * PIN_ROW + layers.saturating_sub(1) as f32 * RULER_GAP
+}
+
+/// Vertical offset from the top of `v3-time-ruler` to the top of `layer`.
+pub fn ruler_layer_top(layer: usize) -> f32 {
+    RULER_PAD + layer as f32 * (PIN_ROW + RULER_GAP)
+}
+
+/// Which ruler layer contains local y `rel_y` inside `v3-time-ruler`,
+/// returning `None` when `rel_y` is outside the ruler vertically.
+pub fn ruler_layer_at(rel_y: f32, layers: usize) -> Option<usize> {
+    let layers = layers.max(1);
+    let total = ruler_height(layers);
+    if rel_y < 0.0 || rel_y > total {
+        return None;
     }
-    out
-}
-
-/// How tall the ruler is with `rows` rows of pins in it.
-pub fn ruler_height(rows: usize) -> f32 {
-    RULER + PIN_ROW * rows.saturating_sub(1) as f32
+    let stride = PIN_ROW + RULER_GAP;
+    let idx = ((rel_y - RULER_PAD + RULER_GAP * 0.5) / stride).floor();
+    Some((idx.max(0.0) as usize).min(layers - 1))
 }
 
 /// How wide the lanes' paper is drawn: the scale out to its last card,
@@ -332,38 +326,41 @@ mod tests {
         assert_eq!(paper_width(100.0, 300.0), 800.0);
     }
 
-    /// 2026-12-09: ruler pins are unified to single points; nearby or
-    /// coincident point pins stack into separate rows so labels never overlap,
-    /// and the ruler grows a row taller for each.
     #[test]
-    fn nearby_point_pins_stack_into_non_overlapping_rows() {
-        let pin = |id: &str, at: f64, label: &str| TimelinePin {
+    fn pins_keep_their_explicit_layers_without_auto_stacking() {
+        let pin = |id: &str, at: f64, label: &str, row: Option<u32>| TimelinePin {
             id: id.into(),
             at,
             span: None,
             label: label.into(),
             color: None,
+            row,
             entry: None,
         };
-        let unit = BAR.unit(); // 20 px per scale unit
-        let rows = pin_rows(
-            &[
-                pin("a", 0.0, "Volume II"),
-                pin("b", 0.0, "Christmas 1811"),
-                pin("c", 1.0, "Near note"),
-                pin("d", 15.0, "Easter 1812"),
-            ],
-            unit,
-        );
+        let rows = pin_rows(&[
+            pin("a", 0.0, "Volume II", None),
+            pin("b", 0.0, "Christmas 1811", None),
+            pin("c", 1.0, "Near note", Some(0)),
+            pin("d", 1.0, "Layer one", Some(1)),
+            pin("e", 15.0, "Layer two", Some(2)),
+        ]);
         assert_eq!(rows["a"], 0);
-        assert_eq!(rows["b"], 1, "coincident pins stack on separate rows");
-        assert_eq!(rows["c"], 2, "nearby pin stacks rather than colliding");
-        assert_eq!(rows["d"], 0, "distant pin reuses row 0");
-        let deepest = rows.values().copied().max().unwrap() + 1;
-        assert_eq!(deepest, 3);
-        assert_eq!(ruler_height(1), RULER);
-        assert_eq!(ruler_height(3), RULER + 2.0 * PIN_ROW);
+        assert_eq!(rows["b"], 0, "coincident pins stay on layer 0");
+        assert_eq!(rows["c"], 0, "explicit row 0 stays on layer 0");
+        assert_eq!(rows["d"], 1, "explicit row 1 stays on layer 1");
+        assert_eq!(rows["e"], 2, "explicit row 2 stays on layer 2");
         assert_eq!(ruler_height(0), RULER);
+        assert_eq!(ruler_height(1), RULER);
+        assert_eq!(ruler_height(2), RULER + PIN_ROW + RULER_GAP);
+        assert_eq!(ruler_height(3), RULER + 2.0 * (PIN_ROW + RULER_GAP));
+
+        assert_eq!(ruler_layer_at(-1.0, 2), None);
+        assert_eq!(ruler_layer_at(RULER_PAD + PIN_ROW * 0.5, 2), Some(0));
+        assert_eq!(
+            ruler_layer_at(ruler_layer_top(1) + PIN_ROW * 0.5, 2),
+            Some(1)
+        );
+        assert_eq!(ruler_layer_at(ruler_height(2) + 1.0, 2), None);
     }
 
     #[test]

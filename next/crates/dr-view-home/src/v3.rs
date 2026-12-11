@@ -17,7 +17,7 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{Button, PanelIconButton},
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground},
     input::{
         TextArea,
@@ -452,7 +452,9 @@ fn big_number(
                 .child(
                     div()
                         .debug_selector(move || format!("{id}-number"))
-                        .font_role(Role::Prose)
+                        .font_role(Role::Structure)
+                        .weight(weight::BOLD)
+                        .tabular_nums()
                         .type_px(34.0, 38.0)
                         .text_color(p.ink(1).solid())
                         .whitespace_nowrap()
@@ -461,6 +463,7 @@ fn big_number(
                 .children(small.map(|small| {
                     div()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(14.0, 18.0)
                         .text_color(p.ink(3).solid())
                         .whitespace_nowrap()
@@ -751,6 +754,7 @@ impl Home {
                             .whitespace_nowrap()
                             .text_ellipsis()
                             .font_role(Role::Structure)
+                            .weight(weight::BOLD)
                             .type_px(16.0, 24.0)
                             .text_color(p.ink(1).solid())
                             .child(page.title),
@@ -830,6 +834,7 @@ impl Home {
                                         .whitespace_nowrap()
                                         .text_ellipsis()
                                         .font_role(Role::Structure)
+                                        .weight(weight::BOLD)
                                         .type_px(15.0, 22.0)
                                         .text_color(p.ink(1).solid())
                                         .child(entry.title.clone()),
@@ -838,7 +843,9 @@ impl Home {
                         .when(child_count > 0, |el| {
                             el.child(
                                 div()
-                                    .font_role(Role::Prose)
+                                    .font_role(Role::Structure)
+                                    .weight(weight::BOLD)
+                                    .tabular_nums()
                                     .type_px(22.0, 26.0)
                                     .text_color(p.ink(2).solid())
                                     .child(child_count.to_string()),
@@ -889,6 +896,7 @@ impl Home {
                             .flex_1()
                             .min_w_0()
                             .font_role(Role::Structure)
+                            .weight(weight::BOLD)
                             .type_px(15.0, 24.0)
                             .text_color(p.ink(1).solid())
                             .child(fact.value),

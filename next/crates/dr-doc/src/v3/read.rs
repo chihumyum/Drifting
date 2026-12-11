@@ -1304,6 +1304,10 @@ impl<'a> BookViewV3<'a> {
                         span: pf.f64("span").filter(|s| s.is_finite() && *s > 0.0),
                         label: pf.string("label"),
                         color: pf.opt_string("color"),
+                        row: pf
+                            .i64("row")
+                            .and_then(|r| u32::try_from(r).ok())
+                            .filter(|&r| r > 0),
                         entry: pf.id("entry"),
                     })
                 })

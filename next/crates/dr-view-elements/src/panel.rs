@@ -2539,6 +2539,7 @@ pub mod v3 {
                             el.child(
                                 div()
                                     .font_role(Role::Index)
+                                    .tabular_nums()
                                     .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(4).solid())
                                     .child(format_short_words(words)),
@@ -2548,6 +2549,7 @@ pub mod v3 {
                             el.child(
                                 div()
                                     .font_role(Role::Index)
+                                    .tabular_nums()
                                     .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(4).solid())
                                     .child(tag),
@@ -3453,11 +3455,7 @@ pub mod v3 {
         let p = Theme::of(window, cx).palette;
         let (glyph, tint, label_key) = match kind {
             UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
-            UnreadBadge::External => (
-                "M",
-                dr_ui::tokens::Rgb::hex(0x3b82f6),
-                keys::v3_shell::EXTERNAL_UNREAD,
-            ),
+            UnreadBadge::External => ("M", p.accent, keys::v3_shell::EXTERNAL_UNREAD),
         };
         let label = t(cx, label_key);
         let selector = format!("g2-unread-{glyph}-{entry}");
@@ -3473,6 +3471,7 @@ pub mod v3 {
             .bg(tint.alpha(0.16))
             .text_color(tint.solid())
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(10.0, 13.0)
             .child(glyph)
             .into_any_element()
@@ -3598,6 +3597,8 @@ pub mod v3 {
                         .id(SharedString::from(sort_sel.clone()))
                         .debug_selector(move || sort_sel.clone())
                         .overflow_x_scroll()
+                        .restrict_scroll_to_axis()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .flex_shrink_0()
                         .child(
                             Segmented::new(
@@ -3664,6 +3665,7 @@ pub mod v3 {
                     rows.into_any_element()
                 }
             };
+            let embedded = !self.host.surface.is_sidebar();
             root.child(
                 div()
                     .relative()
@@ -3673,6 +3675,14 @@ pub mod v3 {
                     .h_full()
                     .min_h_0()
                     .overflow_hidden()
+                    // Keep wheel events inside an embedded child-entries list
+                    // (List / Grid / Compact / Islands / Board) from bleeding
+                    // out to the enclosing `v3-entry-page` scroller.
+                    .when(embedded, |el| {
+                        let sel = format!("g2-embedded-scroll-{}", self.host.level);
+                        el.debug_selector(move || sel.clone())
+                            .on_scroll(|_, _, cx| cx.stop_propagation())
+                    })
                     .when(self.display.tiled() || self.dressed_tree(), |el| {
                         let weak = cx.weak_entity();
                         let previous = self.tile_space;

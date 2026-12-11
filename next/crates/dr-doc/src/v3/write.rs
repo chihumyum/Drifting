@@ -1140,6 +1140,7 @@ impl TimelineViewWriterV3 {
         set(&p, "span", pin.length())?;
         set(&p, "label", pin.label.as_str())?;
         set(&p, "color", pin.color.as_deref())?;
+        set(&p, "row", pin.row.filter(|&r| r > 0).map(i64::from))?;
         set(&p, "entry", pin.entry.as_ref())?;
         Ok(self)
     }

@@ -227,12 +227,12 @@ impl InlineState {
         let locale = Settings::locale(cx);
         let [word_shown, daily_shown] = targets_base.map(|n| target_text(n, locale));
         let word_target = cx.new(|cx| {
-            let mut field = TextField::new("v3-home-word-target", window, cx).mono();
+            let mut field = TextField::new("v3-home-word-target", window, cx);
             field.set_text(word_shown, cx);
             field
         });
         let daily_word_target = cx.new(|cx| {
-            let mut field = TextField::new("v3-home-daily-target", window, cx).mono();
+            let mut field = TextField::new("v3-home-daily-target", window, cx);
             field.set_text(daily_shown, cx);
             field
         });

@@ -196,7 +196,7 @@ pub fn role(font: Font) -> Role {
     match font {
         Font::Serif => Role::Prose,
         Font::Sans => Role::Ui,
-        Font::Mono => Role::Index,
+        Font::Mono => Role::Code,
     }
 }
 

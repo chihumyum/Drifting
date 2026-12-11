@@ -17,14 +17,14 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Layer, Place, float, tooltip},
+    components::{Button, Dialog, EmptyState, Layer, PanelIconButton, Place, float, tooltip},
     fonts::{Role, weight},
     glass,
     input::{FieldEvent, TextArea, TextField},
     sand,
     style::DrStyled as _,
     text,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use futures::{
     StreamExt as _,
@@ -32,10 +32,11 @@ use futures::{
     future::{BoxFuture, Either, select},
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
-    IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _, PathBuilder, Render,
-    ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Task,
-    WeakEntity, Window, canvas, div, list, point, prelude::FluentBuilder as _, px, relative,
+    AnyElement, App, AppContext as _, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ListAlignment, ListOffset, ListState, ParentElement as _,
+    PathBuilder, Render, ScrollHandle, SharedString, StatefulInteractiveElement as _, Styled as _,
+    Subscription, Task, WeakEntity, Window, canvas, div, list, point, prelude::FluentBuilder as _,
+    px, relative,
 };
 use serde_json::json;
 
@@ -1321,6 +1322,110 @@ impl AgentPanel {
 use futures::FutureExt as _;
 
 impl AgentPanel {
+    pub(super) fn user_bubble(
+        &self,
+        id: impl Into<ElementId>,
+        inner: impl IntoElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, r) = (theme.palette, theme.density.rail());
+        glass::glass_box(
+            id,
+            glass::Kind::Still,
+            glass::Mode::default(),
+            false,
+            glass::Spec::new(glass::Tone::Clear, radius::SHEET).filled(p.page),
+            window,
+            cx,
+        )
+        .w_full()
+        .min_w_0()
+        .px(px(r.card_pad_x + 2.0))
+        .py(px(r.card_pad_y + 2.0))
+        .rounded(px(radius::SHEET))
+        .bg(p.page.solid())
+        .child(glass::surface(glass::Ground::flat(p.page), inner))
+        .into_any_element()
+    }
+
+    pub(super) fn panel_card(
+        &self,
+        id: impl Into<ElementId>,
+        waiting: bool,
+        inner: impl IntoElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> gpui::Stateful<gpui::Div> {
+        let theme = Theme::of(window, cx);
+        let (p, r) = (theme.palette, theme.density.rail());
+        let (kind, mode, tone) = if waiting {
+            (
+                glass::Kind::Rest,
+                glass::Mode {
+                    waiting: true,
+                    ..Default::default()
+                },
+                glass::Tone::Accent,
+            )
+        } else {
+            (
+                glass::Kind::Still,
+                glass::Mode::default(),
+                glass::Tone::Clear,
+            )
+        };
+        glass::glass_box(
+            id,
+            kind,
+            mode,
+            false,
+            glass::Spec::new(tone, radius::MD).filled(p.paper),
+            window,
+            cx,
+        )
+        .w_full()
+        .min_w_0()
+        .px(px(r.card_pad_x))
+        .py(px(r.card_pad_y))
+        .rounded(px(radius::MD))
+        .bg(p.paper.solid())
+        .child(glass::surface(glass::Ground::flat(p.paper), inner))
+    }
+
+    fn code_payload(
+        &self,
+        id: Option<String>,
+        content: String,
+        window: &Window,
+        cx: &App,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let el = div()
+            .min_w_0()
+            .w_full()
+            .px(px(8.0))
+            .py(px(6.0))
+            .rounded(px(radius::SM))
+            .bg(p.paper.solid())
+            .border(px(surface::HAIRLINE))
+            .border_color(p.subtle_hairline())
+            .font_role(Role::Code)
+            .type_px((s.caption - 0.5).max(11.0), s.line_caption)
+            .text_color(p.ink(2).solid())
+            .child(text::wrapped(content));
+        if let Some(id) = id {
+            let selector = id.clone();
+            return el
+                .id(SharedString::from(id))
+                .debug_selector(move || selector.clone())
+                .into_any_element();
+        }
+        el.into_any_element()
+    }
+
     fn disclosure(
         &self,
         key: String,
@@ -1342,8 +1447,24 @@ impl AgentPanel {
             .aria_expanded(open)
             .tab_index(0)
             .cursor_pointer()
-            .rounded(px(4.))
+            .flex()
+            .items_center()
+            .gap(px(5.))
+            .min_w_0()
+            .px(px(4.))
+            .py(px(2.))
+            .rounded(px(radius::SM))
+            .hover(move |st| st.bg(p.ink(1).alpha(0.04)))
             .focus(|el| el.bg(p.paper.solid()))
+            .child(sand::icon(
+                if open {
+                    sand::Icon::ChevronDown
+                } else {
+                    sand::Icon::ChevronRight
+                },
+                11.,
+                p.ink(4).solid(),
+            ))
             .on_click(cx.listener(move |panel, _, _, cx| panel.toggle(click.clone(), cx)))
             .on_key_down(
                 cx.listener(move |panel, event: &gpui::KeyDownEvent, _, cx| {
@@ -1376,7 +1497,7 @@ impl AgentPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let ws = self.ws.clone();
         let opener: crate::markdown::OpenTargetFn = std::rc::Rc::new(move |target, _, cx| {
             ws.update(cx, |ws, cx| {
@@ -1386,7 +1507,7 @@ impl AgentPanel {
             })
             .ok();
         });
-        let mut column = div().flex().flex_col().gap(px(10.)).min_w_0();
+        let mut column = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         for block in &message.blocks {
             match block {
                 ContentBlock::Text { index, text } => {
@@ -1421,23 +1542,24 @@ impl AgentPanel {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(6.))
+                            .gap(px(r.row_gap))
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
-                                    .flex()
-                                    .items_center()
-                                    .gap(px(7.))
-                                    .cursor_pointer()
                                     .text_color(p.ink(3).solid())
-                                    .child(sand::thinking(16., p.ink(3).solid(), running, window))
-                                    .child(label),
+                                    .child(sand::thinking(15., p.ink(3).solid(), running, window))
+                                    .child(
+                                        div()
+                                            .font_role(Role::Index)
+                                            .type_px(s.caption, s.line_caption)
+                                            .child(label),
+                                    ),
                             )
                             .when_some(live_preview, |el, preview| {
                                 el.child(
                                     div()
-                                        .pl(px(23.))
+                                        .pl(px(20.))
                                         .font_role(Role::Index)
-                                        .type_px(theme.scale.caption, theme.scale.line_caption)
+                                        .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(4).solid())
                                         .truncate()
                                         .child(preview),
@@ -1448,6 +1570,8 @@ impl AgentPanel {
                                     div()
                                         .id(SharedString::from(format!("{key}:content")))
                                         .debug_selector(|| format!("{key}:content"))
+                                        .pl(px(20.))
+                                        .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(3).solid())
                                         .child(text::wrapped(text.clone())),
                                 )
@@ -1468,15 +1592,11 @@ impl AgentPanel {
                             .flex()
                             .flex_col()
                             .min_w_0()
-                            .gap(px(5.))
+                            .gap(px(r.row_gap))
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
-                                    .flex()
-                                    .items_center()
-                                    .min_w_0()
-                                    .gap(px(6.))
                                     .font_role(Role::Index)
-                                    .type_px(theme.scale.caption, theme.scale.line_caption)
+                                    .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(3).solid())
                                     // One line that ends in an ellipsis at the
                                     // panel's edge, as the thinking preview above.
@@ -1490,12 +1610,12 @@ impl AgentPanel {
                                     ),
                             )
                             .when(open, |el| {
-                                el.child(
-                                    div()
-                                        .id(SharedString::from(format!("{key}:content")))
-                                        .debug_selector(|| format!("{key}:content"))
-                                        .child(text::wrapped(data::result_text(&call.arguments))),
-                                )
+                                el.child(self.code_payload(
+                                    Some(format!("{key}:content")),
+                                    data::result_text(&call.arguments),
+                                    window,
+                                    cx,
+                                ))
                             }),
                     );
                 }
@@ -1511,14 +1631,15 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let mut row = div()
             .id(SharedString::from(format!("agent-message-{}", message.id)))
             .debug_selector(|| format!("agent-message-{}", message.id))
             .min_w_0();
         match &message.content {
             MessageContent::User { text, images } if !images.is_empty() => {
-                let mut pictures = div().flex().flex_wrap().gap(px(6.));
+                let mut pictures = div().flex().flex_wrap().gap(px(r.item_gap));
                 for (index, image) in images.iter().enumerate() {
                     pictures = pictures.child(
                         self.tile(
@@ -1535,45 +1656,49 @@ impl AgentPanel {
                         ),
                     );
                 }
-                row = row
-                    .p(px(12.))
-                    .rounded(px(12.))
-                    .bg(p.paper.solid())
+                let inner = div()
                     .flex()
                     .flex_col()
-                    .gap(px(8.))
+                    .gap(px(r.item_gap))
+                    .min_w_0()
                     .child(pictures)
-                    .when(!text.is_empty(), |el| el.child(text::wrapped(text.clone())))
+                    .when(!text.is_empty(), |el| el.child(text::wrapped(text.clone())));
+                row = row.child(self.user_bubble(
+                    SharedString::from(format!("agent-message-bubble-{}", message.id)),
+                    inner,
+                    window,
+                    cx,
+                ));
             }
             MessageContent::User { text, .. } => {
-                if let Some((header, body)) =
+                let inner = if let Some((header, body)) =
                     dr_shell::review_agent::parse_comment_user_message(text)
                 {
-                    let theme = Theme::of(window, cx);
-                    row = row
-                        .p(px(12.))
-                        .rounded(px(12.))
-                        .bg(p.paper.solid())
+                    div()
                         .flex()
                         .flex_col()
                         .gap(px(2.))
+                        .min_w_0()
                         .child(
                             div()
                                 .font_role(Role::Index)
-                                .type_px(theme.scale.caption, theme.scale.line_caption)
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(4).solid())
                                 .child(header.to_owned()),
                         )
                         .when(!body.is_empty(), |el| {
                             el.child(text::wrapped(body.to_owned()))
                         })
+                        .into_any_element()
                 } else {
-                    row = row
-                        .p(px(12.))
-                        .rounded(px(12.))
-                        .bg(p.paper.solid())
-                        .child(text::wrapped(text.clone()))
-                }
+                    text::wrapped(text.clone()).into_any_element()
+                };
+                row = row.child(self.user_bubble(
+                    SharedString::from(format!("agent-message-bubble-{}", message.id)),
+                    inner,
+                    window,
+                    cx,
+                ));
             }
             MessageContent::Assistant { message: assistant } => {
                 row = row.child(self.assistant(assistant_id, assistant, false, window, cx))
@@ -1587,6 +1712,9 @@ impl AgentPanel {
                 let open = self.expanded.contains(&key);
                 let label = format!("{} · {}", t(cx, k::tool::RESULT), call);
                 row = row
+                    .flex()
+                    .flex_col()
+                    .gap(px(r.row_gap))
                     .text_color(if *status == dr_agent::ToolStatus::Error {
                         p.danger.solid()
                     } else {
@@ -1594,24 +1722,22 @@ impl AgentPanel {
                     })
                     .child(
                         self.disclosure(key.clone(), label.clone().into(), window, cx)
-                            .child(label),
+                            .font_role(Role::Index)
+                            .type_px(s.caption, s.line_caption)
+                            .child(div().flex_1().min_w_0().truncate().child(label)),
                     )
                     .when(open, |el| {
-                        el.child(
-                            div()
-                                .id(SharedString::from(format!("{key}:content")))
-                                .debug_selector(|| format!("{key}:content"))
-                                .child(text::wrapped(data::result_text(output))),
-                        )
+                        el.child(self.code_payload(
+                            Some(format!("{key}:content")),
+                            data::result_text(output),
+                            window,
+                            cx,
+                        ))
                     });
                 // The modules it made, changed or put into a template
                 // (CM4b's `custom_modules`): a card each, 「打开工作台」 (CM3).
                 if *status != dr_agent::ToolStatus::Error {
-                    row = row
-                        .flex()
-                        .flex_col()
-                        .gap(px(8.))
-                        .children(self.module_cards(&message.id, output, window, cx));
+                    row = row.children(self.module_cards(&message.id, output, window, cx));
                 }
             }
             MessageContent::Other { payload, .. } => {
@@ -1634,7 +1760,8 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let Some(modules) = output["custom_modules"].as_array() else {
             return Vec::new();
         };
@@ -1649,57 +1776,63 @@ impl AgentPanel {
                 let ws = self.ws.clone();
                 let target = dr_shell::nav::Target::Module(id);
                 Some(
-                    div()
-                        .id(SharedString::from(element))
-                        .debug_selector(move || sel.clone())
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(10.))
-                        .px(px(12.))
-                        .py(px(9.))
-                        .rounded(px(4.))
-                        .bg(p.paper.solid())
-                        .border(px(0.5))
-                        .border_color(p.hairline())
-                        .child(
-                            div()
-                                .flex_1()
-                                .min_w_0()
-                                .flex()
-                                .flex_col()
-                                .child(
-                                    div()
-                                        .font_role(Role::Ui)
-                                        .type_px(15., 20.)
-                                        .text_color(p.ink(1).solid())
-                                        .child(name),
-                                )
-                                .child(
-                                    div()
-                                        .font_role(Role::Index)
-                                        .type_px(12.5, 18.)
-                                        .text_color(p.ink(3).solid())
-                                        .child(t(cx, dr_i18n::keys::module_bench::MY_MODULE)),
+                    glass::surface(
+                        glass::Ground::flat(p.paper),
+                        div()
+                            .id(SharedString::from(element))
+                            .debug_selector(move || sel.clone())
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(r.card_gap))
+                            .px(px(r.card_pad_x))
+                            .py(px(r.card_pad_y))
+                            .rounded(px(radius::MD))
+                            .bg(p.paper.solid())
+                            .border(px(surface::HAIRLINE))
+                            .border_color(p.hairline())
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .flex()
+                                    .flex_col()
+                                    .child(
+                                        div()
+                                            .font_role(Role::Ui)
+                                            .type_px(s.secondary, s.line_body)
+                                            .text_color(p.ink(1).solid())
+                                            .child(name),
+                                    )
+                                    .child(
+                                        div()
+                                            .font_role(Role::Index)
+                                            .type_px(s.caption, s.line_caption)
+                                            .text_color(p.ink(3).solid())
+                                            .child(t(cx, dr_i18n::keys::module_bench::MY_MODULE)),
+                                    ),
+                            )
+                            .child(
+                                div().debug_selector(move || open_sel.clone()).child(
+                                    Button::new(
+                                        SharedString::from(format!(
+                                            "agent-open-bench-{message}-{}",
+                                            m["id"].as_str().unwrap_or_default()
+                                        )),
+                                        t(cx, dr_i18n::keys::module_bench::OPEN_BENCH),
+                                    )
+                                    .small()
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            let target = target.clone();
+                                            ws.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx))
+                                                .ok();
+                                        },
+                                    ),
                                 ),
-                        )
-                        .child(
-                            div().debug_selector(move || open_sel.clone()).child(
-                                Button::new(
-                                    SharedString::from(format!(
-                                        "agent-open-bench-{message}-{}",
-                                        m["id"].as_str().unwrap_or_default()
-                                    )),
-                                    t(cx, dr_i18n::keys::module_bench::OPEN_BENCH),
-                                )
-                                .small()
-                                .on_click(move |_, _, cx| {
-                                    let target = target.clone();
-                                    ws.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx)).ok();
-                                }),
                             ),
-                        )
-                        .into_any_element(),
+                    )
+                    .into_any_element(),
                 )
             })
             .collect()
@@ -1713,8 +1846,9 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
-        let mut column = div().flex().flex_col().gap(px(18.)).min_w_0();
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let mut column = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         let latest_finished = self.snapshot.as_ref().and_then(|snapshot| {
             snapshot
                 .runs
@@ -1748,48 +1882,53 @@ impl AgentPanel {
                 .cloned()
                 .unwrap_or_default();
             let url = activity.url.as_deref().and_then(data::web_url);
+            let inner = div()
+                .flex()
+                .items_start()
+                .gap(px(r.item_gap))
+                .text_color(if activity.status == dr_agent::ProviderToolStatus::Failed {
+                    p.danger.solid()
+                } else {
+                    p.ink(3).solid()
+                })
+                .child(sand::icon(sand::Icon::Search, 15., p.ink(3).solid()))
+                .child(text::wrapped(label));
             column = column.child(
-                div()
-                    .id(SharedString::from(format!(
-                        "provider-tool-{}-{}",
-                        run.session, activity.id
-                    )))
-                    .debug_selector(|| format!("provider-tool-{}-{}", run.session, activity.id))
-                    .flex()
-                    .gap(px(8.))
-                    .p(px(10.))
-                    .rounded(px(10.))
-                    .bg(p.paper.solid())
-                    .text_color(if activity.status == dr_agent::ProviderToolStatus::Failed {
-                        p.danger.solid()
-                    } else {
-                        p.ink(3).solid()
-                    })
-                    .child(sand::icon(sand::Icon::Search, 16., p.ink(3).solid()))
-                    .child(text::wrapped(label))
-                    .when_some(url, |el, url| {
-                        el.cursor_pointer()
-                            .on_click(move |_, _, cx| cx.open_url(&url))
-                    }),
+                self.panel_card(
+                    SharedString::from(format!("provider-tool-{}-{}", run.session, activity.id)),
+                    false,
+                    inner,
+                    window,
+                    cx,
+                )
+                .debug_selector(|| format!("provider-tool-{}-{}", run.session, activity.id))
+                .when_some(url, |el, url| {
+                    el.cursor_pointer()
+                        .on_click(move |_, _, cx| cx.open_url(&url))
+                }),
             );
         }
         if let Some(question) = &run.question
             && question.request.turn == turn
         {
-            let mut card = div()
-                .id("agent-question")
+            let mut inner = div()
                 .flex()
                 .flex_col()
-                .gap(px(8.))
-                .p(px(12.))
-                .rounded(px(12.))
-                .bg(p.paper.solid())
-                .child(div().child(t(cx, k::control::QUESTION_TITLE)))
+                .gap(px(r.item_gap))
+                .min_w_0()
+                .child(
+                    div()
+                        .font_role(Role::Ui)
+                        .weight(weight::MEDIUM)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.accent.solid())
+                        .child(t(cx, k::control::QUESTION_TITLE)),
+                )
                 .child(text::wrapped(question.question.prompt.clone()));
             for (index, option) in question.question.options.iter().enumerate() {
                 let request = question.request.clone();
                 let answer = option.clone();
-                card = card.child(
+                inner = inner.child(
                     Button::new(("agent-answer", index), option.clone())
                         .small()
                         .disabled(self.busy)
@@ -1798,7 +1937,7 @@ impl AgentPanel {
                         })),
                 );
             }
-            column = column.child(card);
+            column = column.child(self.panel_card("agent-question", true, inner, window, cx));
         }
         for question in run
             .questions
@@ -1812,29 +1951,40 @@ impl AgentPanel {
             {
                 continue;
             }
+            let inner = div()
+                .flex()
+                .flex_col()
+                .gap(px(r.row_gap))
+                .min_w_0()
+                .child(
+                    div()
+                        .font_role(Role::Ui)
+                        .weight(weight::MEDIUM)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(t(cx, k::control::QUESTION_TITLE)),
+                )
+                .child(text::wrapped(question.question.prompt.clone()))
+                .when_some(question.answer.as_ref(), |el, answer| {
+                    el.child(text::wrapped(
+                        answer
+                            .as_str()
+                            .map(str::to_owned)
+                            .unwrap_or_else(|| data::result_text(answer)),
+                    ))
+                });
             column = column.child(
-                div()
-                    .id(SharedString::from(format!(
+                self.panel_card(
+                    SharedString::from(format!(
                         "agent-question-history-{}",
                         question.request.nonce
-                    )))
-                    .debug_selector(|| format!("agent-question-history-{}", question.request.nonce))
-                    .flex()
-                    .flex_col()
-                    .gap(px(6.))
-                    .p(px(12.))
-                    .rounded(px(12.))
-                    .bg(p.paper.solid())
-                    .child(t(cx, k::control::QUESTION_TITLE))
-                    .child(text::wrapped(question.question.prompt.clone()))
-                    .when_some(question.answer.as_ref(), |el, answer| {
-                        el.child(text::wrapped(
-                            answer
-                                .as_str()
-                                .map(str::to_owned)
-                                .unwrap_or_else(|| data::result_text(answer)),
-                        ))
-                    }),
+                    )),
+                    false,
+                    inner,
+                    window,
+                    cx,
+                )
+                .debug_selector(|| format!("agent-question-history-{}", question.request.nonce)),
             );
         }
         if let Some(permission) = &run.permission
@@ -1843,53 +1993,70 @@ impl AgentPanel {
             let request = permission.request.clone();
             let deny = request.clone();
             let (tool_label, tool_preview) = tool_call_summary(&permission.call);
-            column = column.child(
-                div()
-                    .id("agent-permission")
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.))
-                    .p(px(12.))
-                    .rounded(px(12.))
-                    .bg(p.paper.solid())
-                    .child(t(cx, k::control::PERMISSION_TITLE))
-                    .child(match tool_preview {
-                        Some(preview) => format!("{tool_label} · {preview}"),
-                        None => tool_label,
-                    })
-                    .child(text::wrapped(data::result_text(&permission.call.arguments)))
-                    .child(
-                        div()
-                            .flex()
-                            .gap(px(8.))
-                            .child(
-                                Button::new("agent-deny", t(cx, k::control::DENY))
-                                    .small()
-                                    .disabled(self.busy)
-                                    .on_click(cx.listener(move |panel, _, _, cx| {
-                                        panel.permit(deny.clone(), false, cx)
-                                    })),
-                            )
-                            .child(
-                                Button::new("agent-allow", t(cx, k::control::allow::ONCE))
-                                    .small()
-                                    .primary()
-                                    .disabled(self.busy)
-                                    .on_click(cx.listener(move |panel, _, _, cx| {
-                                        panel.permit(request.clone(), true, cx)
-                                    })),
-                            ),
-                    ),
-            );
+            let inner = div()
+                .flex()
+                .flex_col()
+                .gap(px(r.item_gap))
+                .min_w_0()
+                .child(
+                    div()
+                        .font_role(Role::Ui)
+                        .weight(weight::MEDIUM)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.accent.solid())
+                        .child(t(cx, k::control::PERMISSION_TITLE)),
+                )
+                .child(
+                    div()
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(1).solid())
+                        .child(match tool_preview {
+                            Some(preview) => format!("{tool_label} · {preview}"),
+                            None => tool_label,
+                        }),
+                )
+                .child(self.code_payload(
+                    None,
+                    data::result_text(&permission.call.arguments),
+                    window,
+                    cx,
+                ))
+                .child(
+                    div()
+                        .flex()
+                        .gap(px(r.item_gap))
+                        .child(
+                            Button::new("agent-deny", t(cx, k::control::DENY))
+                                .small()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(move |panel, _, _, cx| {
+                                    panel.permit(deny.clone(), false, cx)
+                                })),
+                        )
+                        .child(
+                            Button::new("agent-allow", t(cx, k::control::allow::ONCE))
+                                .small()
+                                .primary()
+                                .disabled(self.busy)
+                                .on_click(cx.listener(move |panel, _, _, cx| {
+                                    panel.permit(request.clone(), true, cx)
+                                })),
+                        ),
+                );
+            column = column.child(self.panel_card("agent-permission", true, inner, window, cx));
         }
         if turn == run.turn && run.state == State::Interrupted {
             column = column.child(
-                div()
-                    .id("agent-interrupted")
-                    .p(px(12.))
-                    .rounded(px(12.))
-                    .bg(p.paper.solid())
-                    .child(t(cx, k::control::RECOVERED_TITLE)),
+                self.panel_card(
+                    "agent-interrupted",
+                    false,
+                    div()
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(2).solid())
+                        .child(t(cx, k::control::RECOVERED_TITLE)),
+                    window,
+                    cx,
+                ),
             );
         }
         for steering in run
@@ -1897,22 +2064,26 @@ impl AgentPanel {
             .iter()
             .filter(|steering| steering.turn == turn)
         {
-            column = column.child(
-                div()
-                    .id(SharedString::from(format!(
-                        "agent-steering-{}",
-                        steering.id
-                    )))
-                    .p(px(10.))
-                    .rounded(px(10.))
-                    .bg(p.paper.solid())
-                    .child(
-                        div()
-                            .text_color(p.ink(3).solid())
-                            .child(t(cx, k::composer::STEER)),
-                    )
-                    .child(text::wrapped(steering.text.clone())),
-            );
+            let inner = div()
+                .flex()
+                .flex_col()
+                .gap(px(r.row_gap))
+                .min_w_0()
+                .child(
+                    div()
+                        .font_role(Role::Index)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(t(cx, k::composer::STEER)),
+                )
+                .child(text::wrapped(steering.text.clone()));
+            column = column.child(self.panel_card(
+                SharedString::from(format!("agent-steering-{}", steering.id)),
+                false,
+                inner,
+                window,
+                cx,
+            ));
         }
         if turn == run.turn
             && let Some(error) = &run.error
@@ -1935,7 +2106,8 @@ impl AgentPanel {
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap(px(6.))
+                    .items_center()
+                    .gap(px(r.item_gap))
                     .child(
                         glass::glass_box(
                             SharedString::from(format!(
@@ -1955,7 +2127,7 @@ impl AgentPanel {
                                 } else {
                                     glass::Tone::Clear
                                 },
-                                8.,
+                                radius::SM,
                             ),
                             window,
                             cx,
@@ -1967,7 +2139,9 @@ impl AgentPanel {
                         .aria_label(label.clone())
                         .cursor_pointer()
                         .px(px(8.))
-                        .py(px(5.))
+                        .py(px(4.))
+                        .rounded(px(radius::SM))
+                        .type_px(s.caption, s.line_caption)
                         .child(label)
                         .on_click(cx.listener(
                             move |panel, _, window, cx| panel.change(&doc, false, window, cx),
@@ -2067,6 +2241,7 @@ impl AgentPanel {
                 column = column.child(
                     div()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(p.ink(4).solid())
                         .child(parts.join(" · ")),
@@ -2119,7 +2294,7 @@ impl AgentPanel {
             .aria_label(t(cx, dr_i18n::keys::agent_images::IMAGE))
             .size(px(size))
             .flex_none()
-            .rounded(px(8.))
+            .rounded(px(radius::MD))
             .overflow_hidden()
             .bg(p.page.solid());
         match thumb {
@@ -2259,21 +2434,25 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let r = Theme::of(window, cx).density.rail();
         match row {
             TranscriptRow::Header {
                 show_unavailable,
                 has_load_earlier,
             } => {
+                let plan = self.plan_card(window, cx);
+                if plan.is_none() && !*show_unavailable && !*has_load_earlier {
+                    return div().h(px(r.pad_y)).into_any_element();
+                }
                 let mut col = div()
                     .flex()
                     .flex_col()
-                    .gap(px(12.))
+                    .gap(px(r.card_gap))
                     .min_w_0()
-                    .pt(px(14.))
-                    .px(px(14.))
-                    .pb(px(12.));
-                col = col.child(self.continuity_header(cx));
-                if let Some(plan) = self.plan_card(window, cx) {
+                    .pt(px(r.pad_y))
+                    .px(px(r.pad_x))
+                    .pb(px(r.card_gap));
+                if let Some(plan) = plan {
                     col = col.child(plan);
                 }
                 if *show_unavailable {
@@ -2282,7 +2461,7 @@ impl AgentPanel {
                             .flex()
                             .flex_wrap()
                             .items_center()
-                            .gap(px(6.))
+                            .gap(px(r.item_gap))
                             .child(t(cx, k::UNAVAILABLE))
                             .child(
                                 Button::new("agent-open-settings", t(cx, k::setup::OPEN_SETTINGS))
@@ -2320,8 +2499,8 @@ impl AgentPanel {
                 match self.message(message, id, window, cx) {
                     Some(el) => div()
                         .w_full()
-                        .px(px(14.))
-                        .pb(px(18.))
+                        .px(px(r.pad_x))
+                        .pb(px(r.section_gap))
                         .child(el)
                         .into_any_element(),
                     None => div().into_any_element(),
@@ -2333,16 +2512,16 @@ impl AgentPanel {
                 };
                 div()
                     .w_full()
-                    .px(px(14.))
-                    .pb(px(18.))
+                    .px(px(r.pad_x))
+                    .pb(px(r.section_gap))
                     .child(self.run(run, *turn, id, window, cx))
                     .into_any_element()
             }
             TranscriptRow::Continuation => div()
                 .w_full()
-                .px(px(14.))
-                .pb(px(14.))
-                .child(self.continuation_card(cx))
+                .px(px(r.pad_x))
+                .pb(px(r.pad_y))
+                .child(self.continuation_card(window, cx))
                 .into_any_element(),
         }
     }
@@ -2389,7 +2568,7 @@ impl AgentPanel {
         let bar = div()
             .w_full()
             .h(px(10.0))
-            .rounded(px(5.0))
+            .rounded(px(radius::SM))
             .overflow_hidden()
             .bg(p.ink(1).alpha(0.08))
             .flex()
@@ -2415,6 +2594,7 @@ impl AgentPanel {
                 .items_center()
                 .gap(px(5.0))
                 .font_role(Role::Index)
+                .tabular_nums()
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(div().flex_none().size(px(8.0)).rounded_full().bg(dot_color))
@@ -2476,6 +2656,7 @@ impl AgentPanel {
                         div()
                             .flex_none()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .text_color(p.ink(3).solid())
                             .child(format!("{} ({pct}%)", format_compact_tokens(tokens))),
                     ),
@@ -2515,7 +2696,8 @@ impl AgentPanel {
                             .flex_1()
                             .min_w_0()
                             .font_role(Role::Structure)
-                            .weight(weight::SEMIBOLD)
+                            .weight(weight::BOLD)
+                            .tabular_nums()
                             .text_color(p.ink(1).solid())
                             .child(text::wrapped(summary_text)),
                     )
@@ -2523,6 +2705,7 @@ impl AgentPanel {
                         div()
                             .flex_none()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(tf(cx, k::context::SOURCES, &[("count", &bd.source_count)])),
@@ -2646,7 +2829,7 @@ impl AgentPanel {
 impl Render for AgentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let root = div()
             .id("agent-panel")
             .tab_group()
@@ -2680,7 +2863,7 @@ impl Render for AgentPanel {
             .min_h_0()
             .min_w_0()
             .font_role(Role::Ui)
-            .text_size(px(theme.scale.body))
+            .type_px(s.body, s.line_body)
             .text_color(p.ink(1).solid());
         // A 0.1 conversation is read only: no input block at all (四甲).
         if self.old.is_open() {
@@ -2700,9 +2883,22 @@ impl Render for AgentPanel {
             .as_ref()
             .is_none_or(|s| s.messages.is_empty() && s.runs.is_empty())
             && !self.busy;
+        let memory_view: Option<AnyElement> = match self.continuity.shown {
+            Some(true) => self
+                .continuity
+                .working
+                .as_ref()
+                .map(|view| view.clone().into_any_element()),
+            Some(false) => self
+                .continuity
+                .project
+                .as_ref()
+                .map(|view| view.clone().into_any_element()),
+            None => None,
+        };
         let use_virtual_transcript = self.continuity.shown.is_none() && !self.show_list && !empty;
         let mut virtual_rows: Option<Rc<Vec<TranscriptRow>>> = None;
-        let mut content = div().flex().flex_col().gap(px(12.)).min_w_0();
+        let mut content = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         if use_virtual_transcript {
             let show_unavailable = self.connections.read(cx).usable() == Some(false);
             let rows = self.build_transcript_rows(show_unavailable, cx);
@@ -2731,17 +2927,8 @@ impl Render for AgentPanel {
                 });
             }
             virtual_rows = Some(Rc::new(rows));
-        } else {
-            content = content.child(self.continuity_header(cx));
-            if let Some(working) = self.continuity.shown {
-                if working {
-                    if let Some(view) = &self.continuity.working {
-                        content = content.child(view.clone());
-                    }
-                } else if let Some(view) = &self.continuity.project {
-                    content = content.child(view.clone());
-                }
-            } else if self.show_list {
+        } else if memory_view.is_none() {
+            if self.show_list {
                 content = content.child(self.history(window, cx));
             } else {
                 match onboarding::resolve_view(
@@ -2760,47 +2947,79 @@ impl Render for AgentPanel {
                             .unwrap_or_default();
                         // The empty conversation's first line sits right under
                         // the memory buttons: no cards and no switch there (HC).
-                        content =
-                            content.child(div().debug_selector(|| "agent-empty".into()).child(t(
-                                cx,
-                                if prompts.is_empty() {
-                                    k::empty::START
-                                } else {
-                                    k::onboarding::TRY
-                                },
-                            )));
-                        for (index, prompt) in prompts.iter().enumerate() {
-                            let args: Vec<Arg<'_>> = prompt
-                                .values
-                                .iter()
-                                .map(|(key, value)| (*key, value as &dyn std::fmt::Display))
-                                .collect();
-                            let label = tf(cx, prompt.key, &args);
-                            let send = label.to_string();
+                        if prompts.is_empty() {
                             content = content.child(
                                 div()
-                                    .id(("agent-starter", index))
+                                    .debug_selector(|| "agent-empty".into())
+                                    .w_full()
+                                    .child(
+                                        EmptyState::new(
+                                            "agent-empty-state",
+                                            t(cx, k::empty::START),
+                                        )
+                                        .icon(sand::Icon::Thinking),
+                                    ),
+                            );
+                        } else {
+                            content = content.child(
+                                div()
+                                    .debug_selector(|| "agent-empty".into())
+                                    .font_role(Role::Ui)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(3).solid())
+                                    .child(t(cx, k::onboarding::TRY)),
+                            );
+                            for (index, prompt) in prompts.iter().enumerate() {
+                                let args: Vec<Arg<'_>> = prompt
+                                    .values
+                                    .iter()
+                                    .map(|(key, value)| (*key, value as &dyn std::fmt::Display))
+                                    .collect();
+                                let label = tf(cx, prompt.key, &args);
+                                let send = label.to_string();
+                                content = content.child(
+                                    glass::glass_box(
+                                        ("agent-starter", index),
+                                        glass::Kind::Rest,
+                                        glass::Mode::default(),
+                                        false,
+                                        glass::Spec::new(glass::Tone::Clear, radius::MD),
+                                        window,
+                                        cx,
+                                    )
+                                    .w_full()
+                                    .min_w_0()
                                     .role(gpui::Role::Button)
                                     .aria_label(label.clone())
-                                    .p(px(10.))
-                                    .rounded(px(10.))
+                                    .px(px(r.card_pad_x))
+                                    .py(px(r.card_pad_y))
+                                    .rounded(px(radius::MD))
                                     .cursor_pointer()
-                                    .hover(move |style| style.bg(p.paper.solid()))
+                                    .type_px(s.secondary, s.line_body)
+                                    .text_color(p.ink(2).solid())
+                                    .hover(move |style| style.text_color(p.ink(1).solid()))
                                     .child(text::wrapped(label))
-                                    .on_click(cx.listener(move |panel, _, _, cx| {
-                                        panel.composer.update(cx, |field, cx| {
-                                            field.set_text(send.clone(), cx)
-                                        });
-                                        panel.send(cx);
-                                    })),
-                            );
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.composer.update(cx, |field, cx| {
+                                                field.set_text(send.clone(), cx)
+                                            });
+                                            panel.send(cx);
+                                        },
+                                    )),
+                                );
+                            }
                         }
                     }
                     None => {
                         content = content.child(
                             div()
                                 .debug_selector(|| "agent-empty".into())
-                                .child(t(cx, k::empty::START)),
+                                .w_full()
+                                .child(
+                                    EmptyState::new("agent-empty-state", t(cx, k::empty::START))
+                                        .icon(sand::Icon::Thinking),
+                                ),
                         )
                     }
                 }
@@ -2816,8 +3035,9 @@ impl Render for AgentPanel {
             .debug_selector(|| "agent-composer-area".into())
             .flex()
             .flex_col()
-            .gap(px(7.))
-            .p(px(12.))
+            .gap(px(r.item_gap))
+            .px(px(r.pad_x))
+            .py(px(r.pad_y))
             .flex_none();
         if let Some(run) = &active {
             let status_text = match run.state {
@@ -2843,10 +3063,12 @@ impl Render for AgentPanel {
                 div()
                     .flex()
                     .items_center()
-                    .gap(px(7.))
+                    .gap(px(r.item_gap))
+                    .type_px(s.caption, s.line_caption)
+                    .tabular_nums()
                     .text_color(p.ink(3).solid())
                     .child(sand::thinking(
-                        16.,
+                        15.,
                         p.ink(3).solid(),
                         run.state == State::Streaming,
                         window,
@@ -2915,9 +3137,10 @@ impl Render for AgentPanel {
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.))
+                    .gap(px(r.item_gap))
                     .font_role(Role::Index)
-                    .type_px(theme.scale.caption, theme.scale.line_caption)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(3).solid())
                     .child(
                         div()
@@ -2993,14 +3216,14 @@ impl Render for AgentPanel {
             .flex_row()
             .items_center()
             .justify_between()
-            .gap(px(8.))
+            .gap(px(r.item_gap))
             .child(div().flex().items_center().children(config_entry))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.))
+                    .gap(px(r.item_gap))
                     .children(stop)
                     .child(send),
             )
@@ -3027,61 +3250,74 @@ impl Render for AgentPanel {
             && self.transcript_count > 4
             && !self.transcript_is_near_bottom();
         let context_modal = self.context_modal(window, cx);
-        let transcript_body: AnyElement = if let Some(rows_rc) = virtual_rows {
-            let panel_weak = cx.weak_entity();
-            let snapshot_rc = self.snapshot.clone().map(Rc::new);
-            div()
-                .id("agent-transcript")
-                .size_full()
-                .child(
-                    list(self.transcript_list.clone(), move |ix, window, cx| {
-                        let Some(entity) = panel_weak.upgrade() else {
-                            return div().into_any_element();
-                        };
-                        entity.update(cx, |panel, cx| {
-                            panel.render_transcript_row(
-                                &rows_rc[ix],
-                                snapshot_rc.as_deref(),
-                                window,
-                                cx,
-                            )
-                        })
-                    })
-                    .size_full(),
-                )
-                .into_any_element()
+        let continuity_bar = self.continuity_header(window, cx);
+        let transcript_area = if let Some(mem) = memory_view {
+            // Render memory subviews directly in the flex-1 slot so their own
+            // single scroll viewport & rail padding apply once (no double pad / nested scroll).
+            div().relative().flex_1().min_h_0().w_full().child(mem)
         } else {
+            let transcript_body: AnyElement = if let Some(rows_rc) = virtual_rows {
+                let panel_weak = cx.weak_entity();
+                let snapshot_rc = self.snapshot.clone().map(Rc::new);
+                div()
+                    .id("agent-transcript")
+                    .size_full()
+                    .child(
+                        list(self.transcript_list.clone(), move |ix, window, cx| {
+                            let Some(entity) = panel_weak.upgrade() else {
+                                return div().into_any_element();
+                            };
+                            entity.update(cx, |panel, cx| {
+                                panel.render_transcript_row(
+                                    &rows_rc[ix],
+                                    snapshot_rc.as_deref(),
+                                    window,
+                                    cx,
+                                )
+                            })
+                        })
+                        .size_full(),
+                    )
+                    .into_any_element()
+            } else {
+                div()
+                    .id("agent-transcript")
+                    .size_full()
+                    .overflow_y_scroll()
+                    .track_scroll(&self.scroll)
+                    .px(px(r.pad_x))
+                    .pt(px(r.pad_x))
+                    .pb(px(r.pad_y))
+                    .child(content)
+                    .into_any_element()
+            };
             div()
-                .id("agent-transcript")
-                .size_full()
-                .overflow_y_scroll()
-                .track_scroll(&self.scroll)
-                .p(px(14.))
-                .child(content)
-                .into_any_element()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .child(transcript_body)
+                .when(scrolled_up, |el| {
+                    el.child(
+                        div()
+                            .absolute()
+                            .bottom(px(r.pad_y))
+                            .right(px(r.pad_x))
+                            .child(
+                                Button::new("agent-jump-latest", t(cx, k::JUMP_LATEST))
+                                    .small()
+                                    .on_click(cx.listener(|panel, _, _, cx| {
+                                        let end = panel.transcript_count;
+                                        panel.transcript_list.scroll_to(ListOffset {
+                                            item_ix: end,
+                                            offset_in_item: px(0.),
+                                        });
+                                        panel.scroll.scroll_to_bottom();
+                                        cx.notify();
+                                    })),
+                            ),
+                    )
+                })
         };
-        let transcript_area = div()
-            .relative()
-            .flex_1()
-            .min_h_0()
-            .child(transcript_body)
-            .when(scrolled_up, |el| {
-                el.child(
-                    div().absolute().bottom(px(10.)).right(px(14.)).child(
-                        Button::new("agent-jump-latest", t(cx, k::JUMP_LATEST))
-                            .small()
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                let end = panel.transcript_count;
-                                panel.transcript_list.scroll_to(ListOffset {
-                                    item_ix: end,
-                                    offset_in_item: px(0.),
-                                });
-                                panel.scroll.scroll_to_bottom();
-                                cx.notify();
-                            })),
-                    ),
-                )
-            });
 
         if self.fill_width.is_some_and(|w| w >= 640.0) && self.continuity.shown.is_none() {
             let rewind_col = self.render_rewind_column(window, cx);
@@ -3092,11 +3328,14 @@ impl Render for AgentPanel {
                 .h_full()
                 .flex()
                 .flex_col()
+                .child(continuity_bar)
                 .child(transcript_area)
                 .when_some(error, |el, error| {
                     el.child(
                         div()
-                            .px(px(12.))
+                            .px(px(r.pad_x))
+                            .py(px(r.row_gap))
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.danger.solid())
                             .child(text::wrapped(error)),
                     )
@@ -3116,11 +3355,14 @@ impl Render for AgentPanel {
                 .children(context_modal);
         }
 
-        root.child(transcript_area)
+        root.child(continuity_bar)
+            .child(transcript_area)
             .when_some(error, |el, error| {
                 el.child(
                     div()
-                        .px(px(12.))
+                        .px(px(r.pad_x))
+                        .py(px(r.row_gap))
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.danger.solid())
                         .child(text::wrapped(error)),
                 )
@@ -3276,35 +3518,40 @@ impl Render for PanelHead {
         if let Some(ret) = self.panel.read(cx).return_to_review().cloned() {
             let panel = self.panel.clone();
             let back_label = t(cx, dr_i18n::keys::v3_review::BACK_TO_REVIEW);
-            let p = Theme::of(window, cx).palette;
+            let theme = Theme::of(window, cx);
+            let (p, s) = (theme.palette, theme.scale);
             return div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(6.))
                 .w_full()
                 .min_w_0()
                 .child(
-                    dr_ui::components::IconButton::new(
-                        "agent-back-to-review",
-                        sand::Icon::ArrowBack,
-                    )
-                    .label(back_label)
-                    .on_click(move |_, window, cx| {
-                        panel.update(cx, |p, cx| p.back_to_review(window, cx))
-                    }),
+                    div()
+                        .debug_selector(|| "agent-back-to-review".into())
+                        .child(
+                            PanelIconButton::new("agent-back-to-review", sand::Icon::ArrowBack)
+                                .label(back_label)
+                                .on_click(move |_, window, cx| {
+                                    panel.update(cx, |p, cx| p.back_to_review(window, cx))
+                                }),
+                        ),
                 )
                 .child(
                     div()
                         .flex_1()
                         .min_w_0()
                         .truncate()
+                        .font_role(Role::Ui)
+                        .type_px(s.secondary, s.line_body)
+                        .weight(weight::MEDIUM)
                         .text_color(p.ink(1).solid())
                         .child(ret.title),
                 )
                 .into_any_element();
         }
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let state = self.panel.read(cx);
         let renaming_field = state.renaming.as_ref().map(|(_, f, _)| f.clone());
         let selected_id = state.selected.clone();
@@ -3331,6 +3578,9 @@ impl Render for PanelHead {
                 .px(px(4.))
                 .py(px(2.))
                 .rounded(px(radius::SM))
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .weight(weight::MEDIUM)
                 .text_color(p.ink(1).solid())
                 .when(can_rename, |el| {
                     let tip = rename_tip.clone();
@@ -3354,7 +3604,7 @@ impl Render for PanelHead {
                 let ring_color = if percent >= 88 {
                     p.danger.solid()
                 } else if percent >= 70 {
-                    gpui::hsla(36.0 / 360.0, 0.85, 0.48, 1.0)
+                    p.warning.solid()
                 } else {
                     p.accent.solid()
                 };
@@ -3403,30 +3653,20 @@ impl Render for PanelHead {
             .child(title_el)
             .children(ring_el)
             .child(
-                div()
-                    .id("agent-chat-list-tip")
-                    .tooltip(tooltip(history_tip))
-                    .child(
-                        Button::new("agent-chat-list", t(cx, k::toolbar::HISTORY))
-                            .text()
-                            .small()
-                            .on_click(move |_, _, cx| {
-                                panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
-                            }),
-                    ),
+                Button::new("agent-chat-list", t(cx, k::toolbar::HISTORY))
+                    .text()
+                    .small()
+                    .tooltip(history_tip)
+                    .on_click(move |_, _, cx| {
+                        panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
+                    }),
             )
             .child(
-                div()
-                    .id("agent-new-chat-tip")
-                    .tooltip(tooltip(new_tip))
-                    .child(
-                        Button::new("agent-new-chat", t(cx, k::NEW_CONVERSATION))
-                            .text()
-                            .small()
-                            .on_click(move |_, _, cx| {
-                                new.update(cx, |p, cx| p.new_conversation(cx))
-                            }),
-                    ),
+                Button::new("agent-new-chat", t(cx, k::NEW_CONVERSATION))
+                    .text()
+                    .small()
+                    .tooltip(new_tip)
+                    .on_click(move |_, _, cx| new.update(cx, |p, cx| p.new_conversation(cx))),
             )
             .into_any_element()
     }

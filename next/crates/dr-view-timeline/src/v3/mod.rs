@@ -58,6 +58,9 @@ struct Editing {
     id: String,
     kind: EditKind,
     field: Entity<TextField>,
+    /// Target layer and position for a brand-new pin before it arrives in the snapshot.
+    fallback_layer: usize,
+    fallback_at: Option<f64>,
     /// The guard of the snapshot this draft was started from.
     guard: WritePreconditions,
     failed: bool,
@@ -99,6 +102,9 @@ pub struct Timeline {
     fill_rail: f32,
     /// The lane-name column's edge in the hand.
     rail_resize: Option<interaction::RailResizing>,
+    /// Explicit minimum ruler layer count per view id (persisted in book memory
+    /// so empty layers survive reopen).
+    ruler_layers: std::collections::BTreeMap<String, usize>,
 }
 
 pub fn init(cx: &mut App) {
@@ -147,6 +153,7 @@ impl Timeline {
             bar_rail: model::RAIL,
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
+            ruler_layers: std::collections::BTreeMap::new(),
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {
@@ -160,6 +167,7 @@ impl Timeline {
             self.clip_drag = None;
             self.pin_drag_x = None;
             self.rail_resize = None;
+            self.ruler_layers.clear();
         }
         self.book = host.book.clone();
         self.reconcile_pending();
@@ -233,6 +241,15 @@ impl Timeline {
                     };
                     self.bar_rail = rail("rail", model::RAIL);
                     self.fill_rail = rail("fillRail", model::FILLED_RAIL);
+                    if let Some(map) = v["rulerLayers"].as_object() {
+                        self.ruler_layers = map
+                            .iter()
+                            .filter_map(|(k, v)| {
+                                v.as_u64()
+                                    .map(|n| (k.clone(), (n as usize).clamp(1, MAX_RULER_LAYERS)))
+                            })
+                            .collect();
+                    }
                     self.scroll.set_offset(point(
                         px(-v["scroll"].as_f64().unwrap_or(0.0).max(0.0) as f32),
                         px(0.0),
@@ -353,6 +370,99 @@ impl Timeline {
     pub fn min_height(&self) -> f32 {
         (model::HEAD + model::RULER + model::ROW * self.lanes().len().min(4) as f32).max(180.0)
     }
+    /// Number of ruler layers drawn for `view`: at least `1`, at least enough
+    /// to cover the deepest pin's explicit `row`, and at least the author's
+    /// explicit layer count for this view.
+    pub fn ruler_layer_count(&self, view: &TimelineView) -> usize {
+        let from_pins = view
+            .pins
+            .iter()
+            .filter(|p| p.at.is_finite())
+            .map(model::pin_layer)
+            .max()
+            .map_or(1, |m| m + 1);
+        let explicit = self.ruler_layers.get(&view.id).copied().unwrap_or(1);
+        from_pins.max(explicit).max(1)
+    }
+    pub fn add_ruler_layer(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.view() else {
+            return;
+        };
+        let view_id = view.id.clone();
+        let next = self
+            .ruler_layer_count(view)
+            .saturating_add(1)
+            .min(MAX_RULER_LAYERS);
+        self.ruler_layers.insert(view_id, next);
+        self.remember(cx);
+        cx.notify();
+    }
+    /// Removes an empty extra ruler layer (`layer > 0`) from the active view,
+    /// shifting any pins on higher layers down by 1.
+    pub fn remove_ruler_layer(&mut self, layer: usize, cx: &mut Context<Self>) {
+        let Some(view) = self.view() else {
+            return;
+        };
+        let current = self.ruler_layer_count(view);
+        if layer == 0 || layer >= current {
+            return;
+        }
+        let has_pins = view
+            .pins
+            .iter()
+            .any(|p| p.at.is_finite() && model::pin_layer(p) == layer);
+        if has_pins {
+            return;
+        }
+        let view_id = view.id.clone();
+        let to_shift: Vec<String> = view
+            .pins
+            .iter()
+            .filter(|p| p.at.is_finite() && model::pin_layer(p) > layer)
+            .map(|p| p.id.clone())
+            .collect();
+        let next = current.saturating_sub(1).max(1);
+        if next <= 1 {
+            self.ruler_layers.remove(&view_id);
+        } else {
+            self.ruler_layers.insert(view_id.clone(), next);
+        }
+        self.remember(cx);
+        if !to_shift.is_empty() {
+            self.write(cx, move |lib, book| {
+                for pin_id in to_shift {
+                    let stored = write::observe_pin(&lib, &book, &view_id, &pin_id)?;
+                    let mut pin = lib
+                        .run::<dr_workspace::commands::v3::timeline::ViewList>(
+                            &dr_workspace::Actor::User,
+                            dr_workspace::commands::BookIn { book: book.clone() },
+                        )?
+                        .output
+                        .into_iter()
+                        .find(|v| v.id == view_id && v.deleted_at.is_none())
+                        .and_then(|v| v.pins.into_iter().find(|p| p.id == pin_id))
+                        .ok_or_else(|| dr_workspace::WsError::NotFound {
+                            what: "scale pin",
+                            id: pin_id.clone(),
+                        })?;
+                    write::complete_pin(Some(&stored.value).filter(|p| !p.is_null()), &pin)?;
+                    let cur_layer = model::pin_layer(&pin);
+                    if cur_layer > layer {
+                        let shifted = cur_layer - 1;
+                        pin.row = (shifted > 0).then_some(shifted as u32);
+                        write::replace(
+                            &lib,
+                            "timeline_view.put_pin",
+                            serde_json::json!({"book": book, "view": view_id, "pin": pin}),
+                            stored,
+                        )?;
+                    }
+                }
+                Ok(())
+            });
+        }
+        cx.notify();
+    }
     pub fn select(&mut self, id: String, cx: &mut Context<Self>) {
         self.selected = Some(id);
         self.popup = None;
@@ -368,6 +478,7 @@ impl Timeline {
             "fillZoomY": self.filled_scale.band / model::FILLED.band,
             "rail": self.bar_rail,
             "fillRail": self.fill_rail,
+            "rulerLayers": self.ruler_layers,
             "scroll": -f32::from(self.scroll.offset().x),
         });
         let filled = self.filled;
@@ -554,6 +665,19 @@ impl Timeline {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.start_edit_at(id, kind, text, 0, None, window, cx);
+    }
+    #[allow(clippy::too_many_arguments)]
+    fn start_edit_at(
+        &mut self,
+        id: String,
+        kind: EditKind,
+        text: String,
+        fallback_layer: usize,
+        fallback_at: Option<f64>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.popup = None;
         let field = cx.new(|cx| {
             TextField::new("v3-timeline-name", window, cx)
@@ -627,6 +751,8 @@ impl Timeline {
             id,
             kind,
             field,
+            fallback_layer,
+            fallback_at,
             guard: self.book.v3().map(|b| b.guard()).unwrap_or_default(),
             failed: false,
             _sub: sub,
@@ -634,3 +760,5 @@ impl Timeline {
         cx.notify();
     }
 }
+
+const MAX_RULER_LAYERS: usize = 32;

@@ -472,6 +472,7 @@ impl HistoryDialog {
             .border_color(p.hairline())
             .max_h(px(PREVIEW_MAX_HEIGHT))
             .overflow_y_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(body)
             .into_any_element()
     }

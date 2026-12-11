@@ -247,7 +247,7 @@ pub fn render_paper_sync_mark(
             .w(px(236.0))
             .p(px(space::S3))
             .rounded(px(radius::MD))
-            .bg(p.surface.solid())
+            .bg(p.page.solid())
             .border_1()
             .border_color(p.hairline())
             .flex()

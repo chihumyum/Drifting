@@ -424,14 +424,16 @@ impl Render for AgentUsageSettingsView {
                             .child(
                                 div()
                                     .font_role(Role::Structure)
+                                    .weight(weight::BOLD)
+                                    .tabular_nums()
                                     .type_px(20.0, 26.0)
-                                    .weight(weight::SEMIBOLD)
                                     .text_color(p.ink(1).solid())
                                     .child(format_tokens(totals.total_tokens)),
                             )
                             .child(
                                 div()
                                     .font_role(Role::Index)
+                                    .tabular_nums()
                                     .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(3).solid())
                                     .child(format!(
@@ -462,8 +464,9 @@ impl Render for AgentUsageSettingsView {
                             .child(
                                 div()
                                     .font_role(Role::Structure)
+                                    .weight(weight::BOLD)
+                                    .tabular_nums()
                                     .type_px(20.0, 26.0)
-                                    .weight(weight::SEMIBOLD)
                                     .text_color(p.ink(1).solid())
                                     .child(format!("{} / {}", totals.conversations, totals.turns)),
                             ),
@@ -674,6 +677,7 @@ impl Render for AgentHistorySettingsView {
                                 el.child(
                                     div()
                                         .font_role(Role::Index)
+                                        .tabular_nums()
                                         .type_px(s.caption, s.line_caption)
                                         .text_color(p.muted().solid())
                                         .child(date_str),

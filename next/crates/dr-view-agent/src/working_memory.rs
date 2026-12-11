@@ -7,10 +7,12 @@ use dr_model::id::BookId;
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Layer, Place, float},
-    fonts::Role,
+    components::{Button, Dialog, EmptyState, Layer, Place, float},
+    fonts::{Role, weight},
     input::{FieldEvent, TextArea},
+    sand,
     style::DrStyled,
+    text,
 };
 use dr_workspace::WsEvent;
 use futures::{StreamExt as _, channel::mpsc};
@@ -271,7 +273,8 @@ impl WorkingMemoryView {
 impl Render for WorkingMemoryView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        let muted = theme.palette.muted().solid();
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let muted = p.muted().solid();
         let blocked = self.blocked(cx);
         let me = cx.entity();
         let mut body = div()
@@ -279,17 +282,38 @@ impl Render for WorkingMemoryView {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .p(px(16.0))
-            .child(div().font_role(Role::Structure).child(t(cx, k::TITLE)))
+            .gap(px(r.card_gap))
+            .px(px(r.pad_x))
+            .py(px(r.pad_y))
             .child(
                 div()
-                    .font_role(Role::Index)
-                    .text_color(muted)
-                    .child(t(cx, k::FILENAME)),
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .font_role(Role::Structure)
+                            .weight(weight::BOLD)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(1).solid())
+                            .child(t(cx, k::TITLE)),
+                    )
+                    .child(
+                        div()
+                            .font_role(Role::Code)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(muted)
+                            .child(t(cx, k::FILENAME)),
+                    ),
             );
         if self.loading && self.snapshot.is_none() {
-            body = body.child(t(cx, k::LOADING));
+            body = body.child(
+                div()
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(muted)
+                    .child(t(cx, k::LOADING)),
+            );
         }
         if let Some(snapshot) = &self.snapshot {
             let author = match snapshot.updated_by {
@@ -316,17 +340,19 @@ impl Render for WorkingMemoryView {
             };
             let budget_ratio = (snapshot.approx_tokens as f32 / 80_000.0).clamp(0.0, 1.0);
             let budget_color = if snapshot.approx_tokens >= 80_000 {
-                theme.palette.danger.solid()
+                p.danger
             } else if snapshot.approx_tokens >= 40_000 {
-                theme.palette.accent.solid()
+                p.warning
             } else {
-                theme.palette.ink(3).solid()
+                p.ink(2)
             };
             let budget_tip = t(cx, k::BUDGET_TITLE);
             body = body
                 .child(
                     div()
                         .font_role(Role::Index)
+                        .tabular_nums()
+                        .type_px(s.caption, s.line_caption)
                         .text_color(muted)
                         .child(updated),
                 )
@@ -335,7 +361,7 @@ impl Render for WorkingMemoryView {
                         .id("working-memory-budget")
                         .flex()
                         .flex_col()
-                        .gap(px(4.0))
+                        .gap(px(r.row_gap))
                         .tooltip(dr_ui::components::tooltip(budget_tip))
                         .child(
                             div()
@@ -343,30 +369,22 @@ impl Render for WorkingMemoryView {
                                 .items_center()
                                 .justify_between()
                                 .font_role(Role::Index)
+                                .tabular_nums()
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(muted)
                                 .child(tf(cx, k::TOKENS, &[("count", &snapshot.approx_tokens)]))
                                 .child(format!("{}%", (budget_ratio * 100.0).round() as u32)),
                         )
                         .child(
-                            div()
-                                .w_full()
-                                .h(px(4.0))
-                                .rounded(px(2.0))
-                                .bg(theme.palette.ink(1).alpha(0.08))
-                                .overflow_hidden()
-                                .child(
-                                    div()
-                                        .h_full()
-                                        .w(gpui::relative(budget_ratio))
-                                        .bg(budget_color),
-                                ),
+                            sand::Readout::new("working-memory-budget-bar", budget_ratio)
+                                .color(budget_color),
                         ),
                 );
             if self.editing.is_some() {
                 body = body.child(self.editor.clone()).child(
                     div()
                         .flex()
-                        .gap(px(8.0))
+                        .gap(px(r.item_gap))
                         .child(
                             Button::new("working-save", t(cx, keys::common::SAVE))
                                 .primary()
@@ -385,9 +403,6 @@ impl Render for WorkingMemoryView {
                         ),
                 );
             } else {
-                if !snapshot.exists {
-                    body = body.child(t(cx, k::EMPTY_TITLE));
-                }
                 body = body
                     .child(
                         div()
@@ -405,13 +420,15 @@ impl Render for WorkingMemoryView {
                                     cx,
                                 )
                             } else {
-                                div().into_any_element()
+                                EmptyState::new("working-memory-empty", t(cx, k::EMPTY_TITLE))
+                                    .icon(sand::Icon::FileText)
+                                    .into_any_element()
                             }),
                     )
                     .child(
                         div()
                             .flex()
-                            .gap(px(8.0))
+                            .gap(px(r.item_gap))
                             .child(
                                 Button::new(
                                     "working-edit",
@@ -438,14 +455,21 @@ impl Render for WorkingMemoryView {
             }
         }
         if let Some(key) = self.notice {
-            body = body.child(div().font_role(Role::Index).child(t(cx, key)));
+            body = body.child(
+                div()
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(muted)
+                    .child(t(cx, key)),
+            );
         }
         if let Some(error) = &self.error {
             body = body.child(
                 div()
-                    .font_role(Role::Index)
-                    .text_color(muted)
-                    .child(error.clone()),
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.danger.solid())
+                    .child(text::wrapped(error.clone())),
             );
         }
         if let Some(revision) = self.confirm {

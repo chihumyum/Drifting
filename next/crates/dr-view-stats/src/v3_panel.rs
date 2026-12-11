@@ -5,7 +5,7 @@ use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
     components::{Button, tooltip::tooltip},
-    fonts::Role,
+    fonts::{Role, weight},
     sand::Icon,
     style::DrStyled,
     tokens::radius,
@@ -682,6 +682,7 @@ impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use keys::right_sidebar::stats;
         let theme = Theme::of(window, cx);
+        let r = theme.density.rail();
         let ui = Ui {
             theme,
             i18n: &self.i18n,
@@ -699,12 +700,12 @@ impl Render for View {
                 .id(ElementId::Name(self.id.clone()))
                 .size_full()
                 .overflow_y_scroll()
-                .px(px(16.0))
-                .pt(px(10.0))
-                .pb(px(24.0))
+                .px(px(r.pad_x))
+                .pt(px(r.pad_y))
+                .pb(px(r.pad_y + 14.0))
                 .flex()
                 .flex_col()
-                .gap(px(20.0))
+                .gap(px(r.section_gap))
                 .children(self.render_material(&ui, data));
         }
 
@@ -716,12 +717,12 @@ impl Render for View {
                 .id(ElementId::Name(self.id.clone()))
                 .size_full()
                 .overflow_y_scroll()
-                .px(px(16.0))
-                .pt(px(10.0))
-                .pb(px(24.0))
+                .px(px(r.pad_x))
+                .pt(px(r.pad_y))
+                .pb(px(r.pad_y + 14.0))
                 .flex()
                 .flex_col()
-                .gap(px(20.0))
+                .gap(px(r.section_gap))
                 .child(
                     ui.section(Some(ui.t(keys::v5_stats::PROJECT_OVERVIEW)))
                         .child(ui.row(
@@ -760,7 +761,9 @@ impl Render for View {
         };
         let mut first = ui.section(None).child(ui.small(ui.t(label))).child(
             div()
-                .font_role(Role::Ui)
+                .font_role(Role::Structure)
+                .weight(weight::BOLD)
+                .tabular_nums()
                 .type_px(theme.scale.heading, theme.scale.heading * 1.3)
                 .text_color(theme.palette.ink(1).solid())
                 .child(words(
@@ -905,9 +908,13 @@ impl Render for View {
             .id(ElementId::Name(self.id.clone()))
             .size_full()
             .overflow_y_scroll()
-            .px(px(16.0))
-            .pt(px(10.0))
-            .pb(px(24.0));
+            .px(px(if wide_dashboard {
+                r.pad_x + 4.0
+            } else {
+                r.pad_x
+            }))
+            .pt(px(r.pad_y))
+            .pb(px(r.pad_y + 14.0));
 
         if wide_dashboard {
             container.child(
@@ -925,7 +932,7 @@ impl Render for View {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(22.0))
+                            .gap(px(r.section_gap + 6.0))
                             .children(left_col),
                     )
                     .child(
@@ -934,7 +941,7 @@ impl Render for View {
                             .min_w_0()
                             .flex()
                             .flex_col()
-                            .gap(px(22.0))
+                            .gap(px(r.section_gap + 6.0))
                             .children(right_col),
                     ),
             )
@@ -942,7 +949,7 @@ impl Render for View {
             container
                 .flex()
                 .flex_col()
-                .gap(px(22.0))
+                .gap(px(r.section_gap))
                 .children(left_col)
                 .children(right_col)
         }

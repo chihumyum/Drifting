@@ -11,7 +11,13 @@ use dr_shell::{
     settings,
     strings::{t, tf},
 };
-use dr_ui::{Theme, components::Button, fonts::Role, input::TextField, style::DrStyled};
+use dr_ui::{
+    Theme,
+    components::Button,
+    fonts::{Role, weight},
+    input::TextField,
+    style::DrStyled,
+};
 use futures::future::BoxFuture;
 use gpui::InteractiveElement as _;
 use gpui::{
@@ -68,10 +74,12 @@ fn note(text: impl Into<SharedString>, window: &Window, cx: &App) -> gpui::Div {
         .text_color(Theme::of(window, cx).palette.muted().solid())
         .child(text.into())
 }
-fn heading(key: Key, cx: &App) -> gpui::Div {
+fn heading(key: Key, window: &Window, cx: &App) -> gpui::Div {
+    let s = Theme::of(window, cx).scale;
     div()
         .font_role(Role::Structure)
-        .text_size(px(18.0))
+        .weight(weight::BOLD)
+        .type_px(s.heading, s.line_body)
         .child(t(cx, key))
 }
 

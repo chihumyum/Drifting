@@ -104,6 +104,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
                 .child(
                     div()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(10.0, 14.0)
                         .text_color(p.muted().alpha(if row.visible { 1.0 } else { 0.45 }))
                         .child(dr_i18n::number::grouped(row.count as u64, locale)),

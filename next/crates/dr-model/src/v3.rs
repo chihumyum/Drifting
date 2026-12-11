@@ -1276,6 +1276,9 @@ pub struct TimelinePin {
     pub label: String,
     #[serde(default)]
     pub color: Option<String>,
+    /// Optional explicit ruler layer index (0-based; omitted / 0 = top layer).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
     /// Optional entry bound to this pin (`V3-TIMELINE-TARGETS-LIVE`).
     #[serde(default)]
     pub entry: Option<EntryId>,
@@ -1285,6 +1288,11 @@ impl TimelinePin {
     /// The pin's length when it has one: finite and positive.
     pub fn length(&self) -> Option<f64> {
         self.span.filter(|s| s.is_finite() && *s > 0.0)
+    }
+
+    /// Explicit 0-based ruler layer index (`0` when unset).
+    pub fn layer(&self) -> usize {
+        self.row.unwrap_or(0) as usize
     }
 }
 
@@ -2993,6 +3001,7 @@ pub fn effective_timeline_pins(
             span: p.length(),
             label: p.label.clone(),
             color: p.color.clone(),
+            row: p.row.filter(|&r| r > 0),
             entry: p
                 .entry
                 .as_ref()
@@ -4762,6 +4771,7 @@ mod tests {
             span: None,
             label: "伏笔".into(),
             color: None,
+            row: None,
             entry: Some(eid("ch-2")),
         }];
         let eff_pins = effective_timeline_pins(&pins, &entries);

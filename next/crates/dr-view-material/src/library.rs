@@ -14,9 +14,14 @@ use std::rc::Rc;
 use dr_i18n::keys;
 use dr_shell::book::{Book, MaterialInfo};
 use dr_shell::nav::{Open, Target};
+use dr_shell::pages::PageViewHost;
 use dr_shell::strings::tf;
+use dr_shell::workspace::FillPlace;
 use dr_shell::{Settings, Workspace, t};
 use dr_ui::Theme;
+use dr_ui::components::{
+    DEFAULT_WIDTH_RATIO, SheetPlacement, SheetResizeDrag, resize_ratio_from_drag,
+};
 use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::style::DrStyled;
@@ -24,16 +29,18 @@ use dr_ui::tokens::radius;
 use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
 use dr_workspace::{Workspace as Library, WsEvent};
+use futures::FutureExt as _;
 use gpui::{
-    App, AppContext as _, ClickEvent, ClipboardEntry, Context, ElementId, Entity, FocusHandle,
-    Focusable, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render, ScrollHandle,
-    SharedString, Styled, Subscription, Task, WeakEntity, Window, actions, div, px,
+    App, AppContext as _, ClickEvent, ClipboardEntry, Context, DragMoveEvent, ElementId, Entity,
+    FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render,
+    ScrollHandle, SharedString, Styled, Subscription, Task, WeakEntity, Window, actions, div, px,
 };
 use serde_json::json;
 
 use crate::folders::{self, Entry, Picker, Selection, Tree};
 use crate::import;
 use crate::library_data::{self, CurrentItem, LibrarySnapshot, ResolvedUsage};
+use crate::page::{MediaKind, MediaPage};
 
 actions!(
     material_library,
@@ -171,6 +178,9 @@ pub struct LibraryPanel {
     pub(crate) move_open_for: Option<String>,
     /// A row whose hover card is held open (captures, tests).
     pub(crate) card_open: Option<String>,
+    pub(crate) sheet_asset: Option<String>,
+    pub(crate) sheet_page: Option<Entity<MediaPage>>,
+    pub(crate) sheet_width_ratio: f32,
     pub(crate) importing: usize,
     pub(crate) snapshot: Option<LibrarySnapshot>,
     pub(crate) snapshot_stale: bool,
@@ -238,6 +248,10 @@ impl LibraryPanel {
         }
         if let Some(ws) = shell.upgrade() {
             subs.push(cx.observe(&ws, |panel, ws, cx| {
+                if !ws.read(cx).is_filled(FillPlace::Right) && panel.sheet_asset.is_some() {
+                    panel.sheet_asset = None;
+                    panel.sheet_page = None;
+                }
                 let book = ws.read(cx).book.clone();
                 if !Rc::ptr_eq(&book, &panel.book) {
                     panel.set_book(book, cx);
@@ -245,6 +259,13 @@ impl LibraryPanel {
                     cx.notify();
                 }
             }));
+        }
+        follow_releases(cx);
+        {
+            let weak = cx.entity().downgrade();
+            let made = cx.default_global::<Panels>();
+            made.open.retain(|p| p.upgrade().is_some());
+            made.open.push(weak);
         }
         let mut panel = LibraryPanel {
             shell,
@@ -267,6 +288,9 @@ impl LibraryPanel {
             pending_reveal: pending_locate,
             move_open_for: None,
             card_open: None,
+            sheet_asset: None,
+            sheet_page: None,
+            sheet_width_ratio: DEFAULT_WIDTH_RATIO,
             importing: 0,
             snapshot: None,
             snapshot_stale: true,
@@ -330,6 +354,8 @@ impl LibraryPanel {
             self.expanded.clear();
             self.masonry_folder = None;
             self.move_open_for = None;
+            self.sheet_asset = None;
+            self.sheet_page = None;
             self.importing = 0;
             self.picker.clear();
             self.snapshot = None;
@@ -358,6 +384,12 @@ impl LibraryPanel {
             && !self.live_folders().iter().any(|f| &f.id == mf)
         {
             self.masonry_folder = None;
+        }
+        if let Some(sa) = &self.sheet_asset
+            && !self.live_materials().iter().any(|m| &m.id == sa)
+        {
+            self.sheet_asset = None;
+            self.sheet_page = None;
         }
         let order = self.order();
         self.picker.keep(&order);
@@ -437,6 +469,12 @@ impl LibraryPanel {
                             && !p.live_folders().iter().any(|f| &f.id == mf)
                         {
                             p.masonry_folder = None;
+                        }
+                        if let Some(sa) = &p.sheet_asset
+                            && !p.live_materials().iter().any(|m| &m.id == sa)
+                        {
+                            p.sheet_asset = None;
+                            p.sheet_page = None;
                         }
                         let order = p.order();
                         p.picker.keep(&order);
@@ -679,13 +717,125 @@ impl LibraryPanel {
                 .and_then(|m| m.folder.clone())
                 .filter(|f| self.live_folders().iter().any(|x| &x.id == f));
             self.save_folder_memory(cx);
-            let how = if e.click_count() > 1 {
-                Open::KEEP
+            if self.is_filled(cx) && e.click_count() <= 1 {
+                self.toggle_sheet(id, window, cx);
             } else {
-                Open::PREVIEW
-            };
-            self.open(id, how, cx);
+                let how = if e.click_count() > 1 {
+                    Open::KEEP
+                } else {
+                    Open::PREVIEW
+                };
+                if self.is_filled(cx) {
+                    self.sheet_asset = None;
+                    self.sheet_page = None;
+                }
+                self.open(id, how, cx);
+            }
         }
+        cx.notify();
+    }
+
+    pub(crate) fn is_filled(&self, cx: &App) -> bool {
+        self.shell
+            .upgrade()
+            .is_some_and(|ws| ws.read(cx).is_filled(FillPlace::Right))
+    }
+
+    pub fn sheet_asset(&self) -> Option<&str> {
+        self.sheet_asset.as_deref()
+    }
+
+    pub fn sheet_width_ratio(&self) -> f32 {
+        self.sheet_width_ratio
+    }
+
+    pub fn open_sheet(&mut self, asset_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if dr_shell::release::is_releasing(cx) {
+            return;
+        }
+        let kind = self
+            .live_materials()
+            .iter()
+            .find(|m| m.id == asset_id)
+            .or_else(|| self.book.material_info(asset_id))
+            .and_then(|m| MediaKind::parse(&m.kind));
+        let Some(kind) = kind else {
+            self.open(asset_id, Open::KEEP, cx);
+            return;
+        };
+        let Some(lib) = self.lib.clone() else {
+            return;
+        };
+        let host = PageViewHost {
+            workspace: self.shell.clone(),
+            library: lib,
+            book_id: self.book_id(),
+            book: self.book.clone(),
+        };
+        let page =
+            cx.new(|cx| MediaPage::new(asset_id.to_owned(), kind, host, window, cx).in_sheet(true));
+        self.sheet_asset = Some(asset_id.to_owned());
+        self.sheet_page = Some(page);
+        self.card_open = None;
+        cx.notify();
+    }
+
+    pub fn toggle_sheet(&mut self, asset_id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet_asset.as_deref() == Some(asset_id) {
+            self.close_sheet(cx);
+        } else {
+            self.open_sheet(asset_id, window, cx);
+        }
+    }
+
+    /// Closes the temporary editor sheet. Returns whether one was open.
+    pub fn close_sheet(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.sheet_asset.is_none() && self.sheet_page.is_none() {
+            return false;
+        }
+        self.sheet_asset = None;
+        self.sheet_page = None;
+        cx.notify();
+        true
+    }
+
+    /// Opens the sheet's asset in a full workspace tab and dismisses the sheet.
+    pub fn open_sheet_in_tab(&mut self, cx: &mut Context<Self>) {
+        let Some(id) = self.sheet_asset.clone() else {
+            return;
+        };
+        self.sheet_asset = None;
+        self.sheet_page = None;
+        self.open(&id, Open::KEEP, cx);
+        cx.notify();
+    }
+
+    pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
+        let next = dr_ui::components::toggle_sheet_placement(cx);
+        cx.notify();
+        next
+    }
+
+    pub(crate) fn resize_sheet(
+        &mut self,
+        event: &DragMoveEvent<SheetResizeDrag>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ratio) = resize_ratio_from_drag(event)
+            && (self.sheet_width_ratio - ratio).abs() > 0.002
+        {
+            self.sheet_width_ratio = ratio;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn release(&mut self, cx: &mut Context<Self>) {
+        self.sheet_asset = None;
+        self.sheet_page = None;
+        self.bus_sub = None;
+        self.snapshot_task = None;
+        self.pending.clear();
+        self.lib = None;
         cx.notify();
     }
 
@@ -1062,6 +1212,14 @@ impl LibraryPanel {
         {
             self.masonry_folder = None;
         }
+        if sel
+            .materials
+            .iter()
+            .any(|m| self.sheet_asset.as_deref() == Some(m.as_str()))
+        {
+            self.sheet_asset = None;
+            self.sheet_page = None;
+        }
         spawn_lib(
             self.lib.clone(),
             (self.book_id(), self.book_epoch),
@@ -1363,9 +1521,38 @@ impl LibraryPanel {
 struct Panels {
     open: Vec<WeakEntity<LibraryPanel>>,
     pending_locate: Option<String>,
+    release_hooked: bool,
 }
 
 impl gpui::Global for Panels {}
+
+/// Lets every open Library panel drop its sheet page and library handle before
+/// the workspace library is replaced or closed. Idempotent.
+pub fn follow_releases(cx: &mut App) {
+    if cx.try_global::<Panels>().is_some_and(|p| p.release_hooked) {
+        return;
+    }
+    cx.default_global::<Panels>().release_hooked = true;
+    dr_shell::release::before_release(cx, |cx| {
+        let open = {
+            let state = cx.default_global::<Panels>();
+            state.open.retain(|p| p.upgrade().is_some());
+            state.open.clone()
+        };
+        let app = cx.to_async();
+        async move {
+            app.update(|cx| {
+                for panel in &open {
+                    if let Some(panel) = panel.upgrade() {
+                        panel.update(cx, |p, cx| p.release(cx));
+                    }
+                }
+            });
+            Ok(())
+        }
+        .boxed_local()
+    });
+}
 
 fn take_queued_locate(cx: &mut App) -> Option<String> {
     let from_panels = cx
@@ -1412,9 +1599,6 @@ pub fn make(
         .try_global::<dr_shell::Services>()
         .and_then(|s| s.library.clone());
     let panel = cx.new(|cx| LibraryPanel::new(shell, lib, Rc::default(), window, cx));
-    let made = cx.default_global::<Panels>();
-    made.open.retain(|p| p.upgrade().is_some());
-    made.open.push(panel.downgrade());
     let head = cx.new(|cx| crate::library_render::LibraryHead::new(panel.clone(), cx));
     dr_shell::pages::LeftPanel {
         head: head.into(),

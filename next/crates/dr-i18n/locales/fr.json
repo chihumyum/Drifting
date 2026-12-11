@@ -2060,6 +2060,7 @@
     "sortPosition": "Par position",
     "statusOpen": "Ouverts",
     "statusResolved": "Résolus",
+    "taskEditInProse": "Modifiez les éléments de la liste dans le manuscrit",
     "unbindTarget": "Détacher la cible",
     "unlocated": "Emplacement introuvable",
     "viewOriginal": "Voir l'original",
@@ -2147,6 +2148,7 @@
     "views": "Vues"
   },
   "v3Timeline": {
+    "addRulerLayer": "Ajouter un calque",
     "bindEntry": "Associer une entrée",
     "colorValue": "Valeur de couleur",
     "deleteView": "Supprimer la vue",
@@ -2165,10 +2167,12 @@
     "pin_color": "Couleur",
     "placeEntry": "Placer une entrée",
     "removeEntry": "Retirer de la piste",
+    "removeRulerLayer": "Supprimer le calque",
     "renamePin": "Renommer le repère d’échelle",
     "renameView": "Renommer la vue",
     "resize": "Ajuster la longueur",
     "ruler": "Règle d’échelle",
+    "rulerLayer": "Calque {{n}}",
     "view_actions": "Actions de vue",
     "views": "Vues"
   },

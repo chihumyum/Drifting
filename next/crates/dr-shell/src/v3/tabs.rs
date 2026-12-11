@@ -212,11 +212,9 @@ fn entry_row(
                 .when_some(unread, |el, kind| {
                     let (glyph, tint, label_key) = match kind {
                         super::UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
-                        super::UnreadBadge::External => (
-                            "M",
-                            dr_ui::tokens::Rgb::hex(0x3b82f6),
-                            keys::v3_shell::EXTERNAL_UNREAD,
-                        ),
+                        super::UnreadBadge::External => {
+                            ("M", p.accent, keys::v3_shell::EXTERNAL_UNREAD)
+                        }
                     };
                     let badge_label = t(cx, label_key);
                     el.child(
@@ -238,6 +236,7 @@ fn entry_row(
                     el.child(
                         div()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(super::format_short_words(words)),

@@ -9,9 +9,13 @@ use dr_shell::book::MaterialInfo;
 use dr_shell::nav::{Open, Target as NavTarget};
 use dr_shell::pages::UsageFlash;
 use dr_shell::strings::tp;
-use dr_shell::{t, workspace::FillPlace};
+use dr_shell::t;
 use dr_ui::Theme;
-use dr_ui::components::{CardAction, CardBody, EmptyState, HoverCard, IconButton, SandCell};
+use dr_ui::components::{
+    Button, CardAction, CardBody, EmptyState, HoverCard, OnSheetResize, PanelIconButton,
+    SHEET_MIN_WIDTH, SandCell, Segmented, SheetPlacement, SheetResizeDrag, docked_sheet_wrap,
+    floating_sheet_area, sheet_placement, side_sheet_frame, side_sheet_header, with_side_sheet,
+};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame};
@@ -20,8 +24,8 @@ use dr_ui::tokens::{menu as m, radius};
 use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
 use gpui::{
-    AnyElement, App, AppContext as _, ClickEvent, Context, ElementId, Entity, ExternalPaths,
-    InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, SharedString,
+    AnyElement, App, AppContext as _, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
+    ExternalPaths, InteractiveElement, IntoElement, ObjectFit, ParentElement, Render, SharedString,
     StatefulInteractiveElement, Styled, StyledImage as _, Subscription, Window, canvas, div, img,
     prelude::FluentBuilder, px,
 };
@@ -33,8 +37,39 @@ use crate::library::{
     ViewMode, drag_selection, make_drag,
 };
 use crate::library_data::CurrentItem;
-use crate::page::MediaKind;
+use crate::page::{MediaKind, MediaPage};
 use crate::previews;
+
+const FILLED_MASONRY_MAX_COL_W: f32 = 220.0;
+const FILLED_MASONRY_TARGET_COL_W: f32 = 160.0;
+
+pub(crate) fn masonry_columns_and_width(
+    list_width: f32,
+    pad_x: f32,
+    col_gap: f32,
+    filled: bool,
+) -> (usize, f32) {
+    let avail = (list_width - pad_x * 2.0).max(160.0);
+    let count = if filled {
+        ((list_width - pad_x * 2.0) / FILLED_MASONRY_TARGET_COL_W)
+            .floor()
+            .clamp(2.0, 10.0) as usize
+    } else {
+        2
+    };
+    let raw_col_w = ((avail - col_gap * (count - 1) as f32) / count as f32).max(96.0);
+    let col_w = if filled {
+        raw_col_w.min(FILLED_MASONRY_MAX_COL_W)
+    } else {
+        raw_col_w
+    };
+    (count, col_w)
+}
+
+pub(crate) fn masonry_pic_height(pic_w: f32, h_over_w: f32) -> f32 {
+    let max_h = (pic_w * 2.4).min(360.0);
+    (pic_w * h_over_w).clamp(52.0, max_h).round()
+}
 
 type RowAction = Rc<dyn Fn(&mut LibraryPanel, &mut Window, &mut Context<LibraryPanel>)>;
 
@@ -45,9 +80,7 @@ enum MasonryEntry<'a> {
 
 impl LibraryPanel {
     fn filled(&self, cx: &App) -> bool {
-        self.shell
-            .upgrade()
-            .is_some_and(|ws| ws.read(cx).is_filled(FillPlace::Right))
+        self.is_filled(cx)
     }
 
     fn subline_of(&self, m: &MaterialInfo, cx: &App) -> SharedString {
@@ -111,14 +144,14 @@ impl LibraryPanel {
             && w > 0
             && h > 0
         {
-            return (h as f32 / w as f32).clamp(0.45, 2.2);
+            return h as f32 / w as f32;
         }
         if let Some((kind, asset)) = MediaKind::parse(&m.kind).zip(m.asset.as_deref())
             && let Some(pic) = previews::thumbnail(asset, kind, cx)
             && pic.width > 0
             && pic.height > 0
         {
-            return (pic.height as f32 / pic.width as f32).clamp(0.45, 2.2);
+            return pic.height as f32 / pic.width as f32;
         }
         if m.kind == "pdf" { 1.38 } else { 0.75 }
     }
@@ -267,6 +300,7 @@ impl LibraryPanel {
                             div()
                                 .flex_none()
                                 .font_role(Role::Index)
+                                .tabular_nums()
                                 .type_px(theme.scale.caption, theme.scale.line_caption)
                                 .text_color(p.muted().solid())
                                 .child(count.to_string()),
@@ -317,8 +351,12 @@ impl LibraryPanel {
         };
         let wash = p.accent.alpha(0.12);
         let with_card = self.wrap_hover_card(id_prefix, &key, cell, cx);
+        let debug_mat = material_target.clone();
         div()
             .id(rid("row"))
+            .when_some(debug_mat, |d, mid| {
+                d.debug_selector(move || format!("library-card-{mid}"))
+            })
             .pl(px(entry.depth() as f32 * 18.0))
             .rounded(px(radius::SM))
             .when(selected && !is_active, |d| d.bg(p.accent.alpha(0.08)))
@@ -431,37 +469,36 @@ impl LibraryPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let col_gap = 6.0;
-        let count = if self.filled(cx) {
-            ((self.list_width - 24.0) / 190.0).floor().clamp(2.0, 6.0) as usize
-        } else {
-            2
-        };
-        let col_w =
-            ((self.list_width - 24.0 - col_gap * (count - 1) as f32) / count as f32).max(96.0);
+        let rail = Theme::of(window, cx).density.rail();
+        let col_gap = rail.item_gap;
+        let filled = self.filled(cx);
+        let (count, col_w) =
+            masonry_columns_and_width(self.list_width, rail.pad_x, col_gap, filled);
+        let pic_w = (col_w - 12.0).max(76.0);
         let mut columns: Vec<(f32, Vec<AnyElement>)> =
             (0..count).map(|_| (0.0, Vec::new())).collect();
 
         for item in items {
-            let (norm_h, el) = match item {
+            let (est_h, el) = match item {
                 MasonryEntry::Folder(f, previews, count) => {
                     let el =
                         self.masonry_folder_card(f, &previews, count, col_w, id_prefix, window, cx);
-                    (1.28, el)
+                    (pic_w + 42.0 + col_gap, el)
                 }
                 MasonryEntry::File(m, module_tag) => {
                     let ratio = self.aspect_h_over_w(m, cx);
+                    let pic_h = masonry_pic_height(pic_w, ratio);
                     let el = self.masonry_file_card(
                         m, module_tag, col_w, ratio, active, id_prefix, window, cx,
                     );
-                    (ratio + 0.34, el)
+                    (pic_h + 56.0 + col_gap, el)
                 }
             };
             let (height, column) = columns
                 .iter_mut()
                 .min_by(|a, b| a.0.total_cmp(&b.0))
                 .expect("at least two masonry columns");
-            *height += norm_h;
+            *height += est_h;
             column.push(el);
         }
 
@@ -475,6 +512,7 @@ impl LibraryPanel {
                 div()
                     .flex_1()
                     .min_w_0()
+                    .when(filled, |d| d.max_w(px(FILLED_MASONRY_MAX_COL_W)))
                     .flex()
                     .flex_col()
                     .gap(px(col_gap))
@@ -502,36 +540,37 @@ impl LibraryPanel {
         let flash = self.flash_strength(&m.id, window, cx) > 0.0;
         let selected = self.picker.is_selected(&key);
         let pic_w = (col_w - 12.0).max(76.0);
-        let pic_h = (pic_w * h_over_w).round().clamp(52.0, 280.0);
+        let pic_h = masonry_pic_height(pic_w, h_over_w);
         let rid =
             |part: &str| ElementId::Name(format!("library-mc-{id_prefix}-{part}-{key}").into());
 
         let picture = MediaKind::parse(&m.kind)
             .zip(m.asset.as_deref())
             .and_then(|(kind, asset)| previews::thumbnail(asset, kind, cx));
+        let pic_sel = format!("library-mc-pic-{}", m.id);
         let pic_box = div()
-            .w(px(pic_w))
+            .debug_selector(move || pic_sel.clone())
+            .w_full()
             .h(px(pic_h))
             .overflow_hidden()
             .rounded(px(radius::SM))
             .border_1()
             .border_color(p.hairline())
-            .bg(p.page.alpha(0.75));
+            .bg(p.page.alpha(0.75))
+            .flex()
+            .items_center()
+            .justify_center();
         let pic_box = match picture {
-            Some(pic) => pic_box.child(img(pic.image).size_full().object_fit(ObjectFit::Cover)),
-            None => pic_box
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(sand::icon(
-                    if m.kind == "pdf" {
-                        Icon::FileText
-                    } else {
-                        Icon::Image
-                    },
-                    20.0,
-                    p.ink(4).solid(),
-                )),
+            Some(pic) => pic_box.child(img(pic.image).size_full().object_fit(ObjectFit::Contain)),
+            None => pic_box.child(sand::icon(
+                if m.kind == "pdf" {
+                    Icon::FileText
+                } else {
+                    Icon::Image
+                },
+                20.0,
+                p.ink(4).solid(),
+            )),
         };
         let pic_box = self.with_comment_dot(m, pic_box.into_any_element(), 8.0, window, cx);
 
@@ -563,6 +602,7 @@ impl LibraryPanel {
         let click = cx.entity();
         let k = key.clone();
 
+        let card_sel = format!("library-card-{}", m.id);
         let card_box = glass::glass_box(
             rid("box"),
             GlassKind::Hidden,
@@ -572,6 +612,7 @@ impl LibraryPanel {
             window,
             cx,
         )
+        .debug_selector(move || card_sel.clone())
         .relative()
         .w_full()
         .p(px(6.0))
@@ -730,6 +771,7 @@ impl LibraryPanel {
                     div()
                         .flex_none()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.muted().solid())
                         .child(count.to_string()),
@@ -879,9 +921,9 @@ impl LibraryPanel {
             .gap(px(5.0))
             .child(
                 div()
-                    .font_role(Role::Ui)
+                    .font_role(Role::Structure)
                     .type_px(s.caption, s.line_caption)
-                    .weight(weight::MEDIUM)
+                    .weight(weight::BOLD)
                     .text_color(p.ink(3).solid())
                     .child(title),
             )
@@ -889,6 +931,7 @@ impl LibraryPanel {
                 d.child(
                     div()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .child(n.to_string()),
@@ -1363,10 +1406,119 @@ impl LibraryPanel {
         }
         body.section(moves).section(vec![delete]).into_any_element()
     }
+
+    fn render_sheet(
+        &self,
+        asset_id: &str,
+        page: Entity<MediaPage>,
+        docked: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let title: SharedString = self
+            .live_materials()
+            .iter()
+            .find(|m| m.id == asset_id)
+            .or_else(|| self.book.material_info(asset_id))
+            .map(|m| m.title.as_str())
+            .filter(|name| !name.trim().is_empty())
+            .map(|name| name.to_owned().into())
+            .unwrap_or_else(|| t(cx, keys::top_timeline::untitled::LIBRARY_ITEM));
+        let (dock_label, dock_icon) = if docked {
+            (t(cx, keys::v3_shell::SHEET_FLOAT), Icon::WindowRestore)
+        } else {
+            (t(cx, keys::v3_shell::SHEET_DOCK), Icon::Split)
+        };
+        let leading = div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                KindMark::new("se-sheet-head-mark", sand::Kind::Material)
+                    .color(p.ink(2))
+                    .scale(13.0 / 14.0),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_shrink_1()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .type_px(s.secondary, s.line_caption)
+                    .weight(weight::BOLD)
+                    .text_color(p.ink(1).solid())
+                    .child(title),
+            )
+            .into_any_element();
+        let head_actions = vec![
+            div()
+                .debug_selector(|| "se-sheet-dock".into())
+                .child(
+                    Button::new("se-sheet-dock", dock_label)
+                        .text()
+                        .small()
+                        .icon(dock_icon)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.toggle_sheet_placement(cx);
+                        })),
+                )
+                .into_any_element(),
+            Button::new(
+                "se-sheet-open-tab",
+                t(cx, keys::super_element::isles::island::OPEN_IN_TAB),
+            )
+            .text()
+            .small()
+            .on_click(cx.listener(|this, _, _, cx| this.open_sheet_in_tab(cx)))
+            .into_any_element(),
+            Button::new(
+                "se-sheet-close",
+                t(cx, keys::super_element::isles::detail::CLOSE),
+            )
+            .text()
+            .small()
+            .icon(Icon::Close)
+            .on_click(cx.listener(|this, _, _, cx| {
+                this.close_sheet(cx);
+            }))
+            .into_any_element(),
+        ];
+        let header = side_sheet_header(leading, head_actions, window, cx);
+        let body = div()
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(page)
+            .into_any_element();
+        side_sheet_frame(
+            "library-sheet",
+            docked,
+            self.sheet_width_ratio,
+            SHEET_MIN_WIDTH,
+            t(cx, keys::super_element::isles::island::RESIZE),
+            header,
+            body,
+            window,
+            cx,
+        )
+    }
 }
 
 impl Render for LibraryPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let filled = self.filled(cx);
+        if !filled && self.sheet_asset.is_some() {
+            self.sheet_asset = None;
+            self.sheet_page = None;
+        }
         if let Some(reveal_id) = self.pending_reveal.clone()
             && self.live_materials().iter().any(|m| m.id == reveal_id)
         {
@@ -1381,7 +1533,8 @@ impl Render for LibraryPanel {
 
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let active = self.active(cx);
+        let rail = theme.density.rail();
+        let active = self.sheet_asset.clone().or_else(|| self.active(cx));
 
         let live_folders = self.live_folders().to_vec();
         let live_materials = self.live_materials().to_vec();
@@ -1495,7 +1648,7 @@ impl Render for LibraryPanel {
                     }
                 }
 
-                children.push(div().h(px(8.0)).into_any_element());
+                children.push(div().h(px(rail.card_gap)).into_any_element());
                 children.push(Self::section_header(
                     "library-section-other",
                     t(cx, keys::v5_files::OTHER_SECTION),
@@ -1609,7 +1762,7 @@ impl Render for LibraryPanel {
 
             let trash_total = trashed_folders.len() + trashed_assets.len();
             if trash_total > 0 {
-                children.push(div().h(px(10.0)).into_any_element());
+                children.push(div().h(px(rail.section_gap)).into_any_element());
                 children.push(Self::section_header(
                     "library-section-trash",
                     t(cx, keys::v5_files::TRASH_SECTION),
@@ -1635,8 +1788,8 @@ impl Render for LibraryPanel {
 
         let importing = (self.importing > 0).then(|| {
             div()
-                .px(px(12.0))
-                .py(px(4.0))
+                .px(px(rail.pad_x))
+                .py(px(rail.row_gap))
                 .font_role(Role::Index)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.muted().solid())
@@ -1666,13 +1819,7 @@ impl Render for LibraryPanel {
         let wash = p.accent.alpha(0.06);
         let ring = p.accent.alpha(0.55);
 
-        div()
-            .id("material-library")
-            .key_context(KEY_CONTEXT)
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|p, _: &SelectAll, _, cx| p.select_all(cx)))
-            .on_action(cx.listener(|p, _: &ClearSelection, _, cx| p.clear_selection(cx)))
-            .on_action(cx.listener(|p, _: &PasteFiles, _, cx| p.paste(cx)))
+        let main = div()
             .size_full()
             .flex()
             .flex_col()
@@ -1685,12 +1832,12 @@ impl Render for LibraryPanel {
                     .min_h_0()
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
-                    .px(px(12.0))
-                    .pt(px(6.0))
-                    .pb(px(12.0))
+                    .px(px(rail.pad_x))
+                    .pt(px(rail.item_gap))
+                    .pb(px(rail.pad_y))
                     .flex()
                     .flex_col()
-                    .gap(px(2.0))
+                    .gap(px(rail.row_gap))
                     .rounded(px(radius::SM))
                     .border_1()
                     .border_color(gpui::transparent_black())
@@ -1723,10 +1870,59 @@ impl Render for LibraryPanel {
                             })),
                     ),
             )
+            .into_any_element();
+
+        let (docked_sheet, floating_sheet) = if filled
+            && let (Some(asset_id), Some(page)) =
+                (self.sheet_asset.clone(), self.sheet_page.clone())
+        {
+            match sheet_placement(cx) {
+                SheetPlacement::Docked => {
+                    let sheet =
+                        docked_sheet_wrap(self.render_sheet(&asset_id, page, true, window, cx));
+                    let resize_panel = cx.entity();
+                    let on_drag: OnSheetResize =
+                        Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+                            resize_panel.update(cx, |p, cx| p.resize_sheet(event, cx));
+                        });
+                    (Some((self.sheet_width_ratio, sheet, on_drag)), None)
+                }
+                SheetPlacement::Floating => {
+                    let sheet = floating_sheet_area(
+                        cx.listener(|p, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+                            p.resize_sheet(event, cx);
+                        }),
+                        self.render_sheet(&asset_id, page, false, window, cx),
+                    );
+                    (None, Some(sheet))
+                }
+            }
+        } else {
+            (None, None)
+        };
+
+        div()
+            .id("material-library")
+            .key_context(KEY_CONTEXT)
+            .track_focus(&self.focus)
+            .on_action(cx.listener(|p, _: &SelectAll, _, cx| p.select_all(cx)))
+            .on_action(cx.listener(|p, _: &ClearSelection, _, cx| {
+                if p.close_sheet(cx) {
+                    return;
+                }
+                if !p.picker.selected.is_empty() {
+                    p.clear_selection(cx);
+                } else {
+                    cx.propagate();
+                }
+            }))
+            .on_action(cx.listener(|p, _: &PasteFiles, _, cx| p.paste(cx)))
+            .size_full()
+            .child(with_side_sheet(main, docked_sheet, floating_sheet))
     }
 }
 
-/// The 素材库 tab's head row: `[列表 | 瀑布流]`, count, 审阅与素材, 新建素材夹, `+`.
+/// The 素材库 tab's head row: `[列表 | 瀑布流]`, count, 新建素材夹, `+`.
 pub struct LibraryHead {
     panel: Entity<LibraryPanel>,
     _sub: Subscription,
@@ -1743,87 +1939,43 @@ impl Render for LibraryHead {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let panel = self.panel.read(cx);
         let count = panel.live_count();
         let mode = panel.view_mode();
-        let (to_list, to_masonry, folder, plus) = (
-            self.panel.clone(),
-            self.panel.clone(),
-            self.panel.clone(),
-            self.panel.clone(),
-        );
+        let (toggle_view, folder, plus) =
+            (self.panel.clone(), self.panel.clone(), self.panel.clone());
 
-        let view_btn = |id: &'static str,
-                        icon: Icon,
-                        label: SharedString,
-                        active: bool,
-                        target: ViewMode,
-                        entity: Entity<LibraryPanel>| {
-            div()
-                .id(id)
-                .w(px(28.0))
-                .h(px(24.0))
-                .rounded(px(radius::SM))
-                .cursor_pointer()
-                .role(gpui::Role::Button)
-                .aria_label(label)
-                .when(active, |d| d.bg(p.page.solid()))
-                .when(!active, |d| d.hover(move |st| st.bg(p.page.alpha(0.45))))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(sand::icon(
-                    icon,
-                    14.0,
-                    if active {
-                        p.ink(1).solid()
-                    } else {
-                        p.ink(3).solid()
-                    },
-                ))
-                .on_click(move |_, _, cx| {
-                    entity.update(cx, |p, cx| p.set_view_mode(target, cx));
-                })
-        };
+        let view_toggle = Segmented::new(
+            "library-view-mode",
+            [
+                t(cx, keys::v5_files::VIEW_LIST),
+                t(cx, keys::v5_files::VIEW_MASONRY),
+            ],
+            if mode == ViewMode::List { 0 } else { 1 },
+        )
+        .pad_x(7.0)
+        .on_change(move |ix, _, cx| {
+            let target = if ix == 0 {
+                ViewMode::List
+            } else {
+                ViewMode::Masonry
+            };
+            toggle_view.update(cx, |p, cx| p.set_view_mode(target, cx));
+        });
 
         div()
             .size_full()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.0))
-            .child(
-                div()
-                    .p(px(2.0))
-                    .rounded(px(radius::SM + 2.0))
-                    .bg(p.desk.alpha(0.65))
-                    .border_1()
-                    .border_color(p.hairline())
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(2.0))
-                    .child(view_btn(
-                        "library-view-list",
-                        Icon::ViewList,
-                        t(cx, keys::v5_files::VIEW_LIST),
-                        mode == ViewMode::List,
-                        ViewMode::List,
-                        to_list,
-                    ))
-                    .child(view_btn(
-                        "library-view-masonry",
-                        Icon::ViewGrid,
-                        t(cx, keys::v5_files::VIEW_MASONRY),
-                        mode == ViewMode::Masonry,
-                        ViewMode::Masonry,
-                        to_masonry,
-                    )),
-            )
+            .gap(px(rail.item_gap))
+            .child(view_toggle)
             .child(div().flex_1())
             .child(
                 div()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(tp(
@@ -1834,7 +1986,7 @@ impl Render for LibraryHead {
                     )),
             )
             .child(
-                IconButton::new("library-new-folder", Icon::FolderPlus)
+                PanelIconButton::new("library-new-folder", Icon::FolderPlus)
                     .label(t(cx, keys::v5_files::NEW_FOLDER))
                     .on_click(move |_, _, cx| {
                         folder.update(cx, |p, cx| {
@@ -1844,9 +1996,40 @@ impl Render for LibraryHead {
                     }),
             )
             .child(
-                IconButton::new("library-new", Icon::Plus)
+                PanelIconButton::new("library-new", Icon::Plus)
                     .label(t(cx, keys::v5_files::ADD_FILES))
                     .on_click(move |_, _, cx| plus.update(cx, |p, cx| p.pick_files(cx))),
             )
+    }
+}
+
+#[cfg(test)]
+mod masonry_layout_tests {
+    use super::{masonry_columns_and_width, masonry_pic_height};
+
+    #[test]
+    fn filled_masonry_adds_columns_and_caps_card_width() {
+        assert_eq!(masonry_columns_and_width(300.0, 12.0, 6.0, false).0, 2);
+        let (cols_800, w_800) = masonry_columns_and_width(800.0, 12.0, 6.0, true);
+        assert_eq!(cols_800, 4);
+        assert!(w_800 <= 220.0);
+        let (cols_1300, w_1300) = masonry_columns_and_width(1300.0, 12.0, 6.0, true);
+        assert_eq!(cols_1300, 7);
+        assert!(w_1300 <= 220.0);
+        let (cols_2600, w_2600) = masonry_columns_and_width(2600.0, 12.0, 6.0, true);
+        assert_eq!(cols_2600, 10);
+        assert_eq!(w_2600, 220.0);
+        let (cols_narrow_fill, w_narrow_fill) = masonry_columns_and_width(480.0, 12.0, 6.0, true);
+        assert_eq!(cols_narrow_fill, 2);
+        assert_eq!(w_narrow_fill, 220.0);
+    }
+
+    #[test]
+    fn masonry_pic_height_preserves_tall_and_wide_proportions() {
+        assert_eq!(masonry_pic_height(160.0, 9.0 / 16.0), 90.0);
+        assert_eq!(masonry_pic_height(160.0, 16.0 / 9.0), 284.0);
+        assert_eq!(masonry_pic_height(160.0, 0.1), 52.0);
+        assert_eq!(masonry_pic_height(160.0, 4.0), 360.0);
+        assert_eq!(masonry_pic_height(100.0, 4.0), 240.0);
     }
 }

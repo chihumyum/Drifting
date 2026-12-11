@@ -9,17 +9,17 @@ use gpui::{
 use dr_ui::{
     Theme,
     components::{
-        Button, CardAction, CardBody, Chip, Choice, ColorSwatch, Dialog, DockMark, DockTab,
-        EmptyState, HoverCard, IconButton, Loading, Menu, MenuItem, MenuWidth, NotificationPill,
-        NumberField, PanelIconButton, Pill, PillGroup, Progress, Range, RowIcon, SandCell,
-        ScopeToggle, Segmented, Select, Switch, TabDock, overlay,
+        Button, CardAction, CardBody, Choice, ColorSwatch, Dialog, DockMark, DockTab, EmptyState,
+        HoverCard, IconButton, Loading, Menu, MenuItem, MenuWidth, NotificationPill, NumberField,
+        PanelIconButton, Pill, PillGroup, Progress, Range, RowIcon, SandCell, ScopeToggle,
+        Segmented, Select, Switch, TabDock, overlay,
     },
     fonts::{self, Role, weight},
     glass::{self, Ground, Held, Kind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, Readout},
     style::DrStyled,
     tokens::{Easing, Rgb, Story, glass as g, motion, radius},
-    transitions::{PageTurn, Push},
+    transitions::PageTurn,
 };
 
 use crate::Gallery;
@@ -527,30 +527,6 @@ pub fn controls(
             }),
         )
         .child(ScopeToggle::new("scope-off", "当前", false).disabled(true));
-    let chip_data = [
-        ("人物", Story::S1, 12),
-        ("地点", Story::S3, 4),
-        ("物件", Story::S4, 0),
-        ("时期", Story::S2, 7),
-    ];
-    let chips = row()
-        .gap(px(8.0))
-        .children(chip_data.iter().enumerate().map(|(i, (name, story, n))| {
-            let e = e.clone();
-            Chip::new(
-                ElementId::Name(format!("chip-{i}").into()),
-                *name,
-                g.chips[i],
-            )
-            .color(p.story(*story))
-            .count(*n)
-            .on_change(move |on, _, cx| {
-                e.update(cx, |g, cx| {
-                    g.chips[i] = on;
-                    cx.notify();
-                })
-            })
-        }));
     let es = e.clone();
     let segmented =
         Segmented::new("seg", ["全部", "批注", "TODO"], g.segment).on_change(move |i, _, cx| {
@@ -631,7 +607,6 @@ pub fn controls(
                 .child(rounds)
                 .child(sheet)
                 .child(toggles)
-                .child(chips)
                 .child(row().gap(px(24.0)).child(segmented).child(pills))
                 .child(
                     row()
@@ -1294,52 +1269,45 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
                 .border_r(px(0.5))
                 .border_color(p.hairline())
                 .when(panel_open, |el| {
-                    el.child(Push::new(
-                        "push",
-                        panels[g.panel],
-                        g.panel,
-                        move |key, window, cx| {
-                            let t = Theme::of(window, cx);
-                            let p = t.palette;
-                            let rows: Vec<(&str, sand::Kind)> = match key.as_ref() {
-                                "章节" => vec![
-                                    ("第一章　灯塔", sand::Kind::Chapter(0)),
-                                    ("第二章　北岸", sand::Kind::Chapter(1)),
-                                    ("第三章　雾港", sand::Kind::Chapter(2)),
-                                ],
-                                "要素" => vec![
-                                    ("林岚", sand::Kind::Element),
-                                    ("守塔人", sand::Kind::Element),
-                                    ("旧港", sand::Kind::Element),
-                                ],
-                                _ => vec![
-                                    ("雾里的回声", sand::Kind::Drift { loose: false }),
-                                    ("第三封信", sand::Kind::Drift { loose: true }),
-                                ],
-                            };
-                            div()
-                                .size_full()
-                                .bg(p.desk.solid())
-                                .py(px(8.0))
-                                .flex()
-                                .flex_col()
-                                .children(rows.into_iter().enumerate().map(|(i, (name, kind))| {
-                                    row()
-                                        .h(px(t.scale.row_height))
-                                        .px(px(12.0))
-                                        .gap(px(8.0))
-                                        .child(
-                                            KindMark::new(
-                                                ElementId::Name(format!("push-{}-{i}", key).into()),
-                                                kind,
-                                            )
-                                            .color(p.story(Story::ALL[i])),
+                    let rows: Vec<(&str, sand::Kind)> = match panels[g.panel] {
+                        "章节" => vec![
+                            ("第一章　灯塔", sand::Kind::Chapter(0)),
+                            ("第二章　北岸", sand::Kind::Chapter(1)),
+                            ("第三章　雾港", sand::Kind::Chapter(2)),
+                        ],
+                        "要素" => vec![
+                            ("林岚", sand::Kind::Element),
+                            ("守塔人", sand::Kind::Element),
+                            ("旧港", sand::Kind::Element),
+                        ],
+                        _ => vec![
+                            ("雾里的回声", sand::Kind::Drift { loose: false }),
+                            ("第三封信", sand::Kind::Drift { loose: true }),
+                        ],
+                    };
+                    let key = panels[g.panel];
+                    el.child(
+                        div()
+                            .size_full()
+                            .bg(p.desk.solid())
+                            .py(px(8.0))
+                            .flex()
+                            .flex_col()
+                            .children(rows.into_iter().enumerate().map(|(i, (name, kind))| {
+                                row()
+                                    .h(px(t.scale.row_height))
+                                    .px(px(12.0))
+                                    .gap(px(8.0))
+                                    .child(
+                                        KindMark::new(
+                                            ElementId::Name(format!("push-{key}-{i}").into()),
+                                            kind,
                                         )
-                                        .child(name)
-                                }))
-                                .into_any_element()
-                        },
-                    ))
+                                        .color(p.story(Story::ALL[i])),
+                                    )
+                                    .child(name)
+                            })),
+                    )
                 }),
         );
     let ew = e.clone();

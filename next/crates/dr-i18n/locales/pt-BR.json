@@ -2060,6 +2060,7 @@
     "sortPosition": "Por posição",
     "statusOpen": "Abertos",
     "statusResolved": "Resolvidos",
+    "taskEditInProse": "Edite os itens da lista no manuscrito",
     "unbindTarget": "Desvincular destino",
     "unlocated": "Local original não encontrado",
     "viewOriginal": "Ver original",
@@ -2147,6 +2148,7 @@
     "views": "Visualizações"
   },
   "v3Timeline": {
+    "addRulerLayer": "Adicionar camada",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor da cor",
     "deleteView": "Excluir visualização",
@@ -2165,10 +2167,12 @@
     "pin_color": "Cor",
     "placeEntry": "Posicionar entrada",
     "removeEntry": "Remover da faixa",
+    "removeRulerLayer": "Remover camada",
     "renamePin": "Renomear marcador de escala",
     "renameView": "Renomear visualização",
     "resize": "Ajustar comprimento",
     "ruler": "Régua de escala",
+    "rulerLayer": "Camada {{n}}",
     "view_actions": "Ações da visualização",
     "views": "Visualizações"
   },

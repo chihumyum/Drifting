@@ -90,6 +90,7 @@ impl Render for RailHead {
                     .flex_1()
                     .min_w_0()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
                     .child(count),
@@ -278,12 +279,14 @@ impl Render for RelationsRail {
             self.complete_reveal(row_id, serial, cx);
         }
 
+        let r = theme.density.rail();
+        let pad_x = r.pad_x;
         let picker = self.picker_float(window, cx);
         let filter_bar = div()
             .flex_none()
-            .px(px(12.0))
-            .pt(px(6.0))
-            .pb(px(4.0))
+            .px(px(pad_x))
+            .pt(px(r.item_gap))
+            .pb(px(r.row_gap))
             .child(self.filter_field.clone());
         let cards_rc = Rc::new(cards_data);
         let items_rc = Rc::new(items);
@@ -300,7 +303,7 @@ impl Render for RelationsRail {
                     let Some(entity) = rail_weak.upgrade() else {
                         return div().into_any_element();
                     };
-                    let pt = if ix == 0 { 4.0 } else { 0.0 };
+                    let pt = if ix == 0 { r.row_gap } else { 0.0 };
                     let el = entity.update(cx, |rail, cx| {
                         rail.render_list_item(
                             &cards_rc,
@@ -312,7 +315,7 @@ impl Render for RelationsRail {
                     });
                     div()
                         .w_full()
-                        .px(px(12.0))
+                        .px(px(pad_x))
                         .pt(px(pt))
                         .child(el)
                         .into_any_element()
@@ -362,8 +365,14 @@ impl RelationsRail {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
-        let card_gap = if is_last_overall { 16.0 } else { 10.0 };
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let r = theme.density.rail();
+        let card_gap = if is_last_overall {
+            r.pad_y + 6.0
+        } else {
+            r.card_gap
+        };
         match item {
             RelListItem::WholeCard(card_ix) => div()
                 .w_full()
@@ -381,7 +390,7 @@ impl RelationsRail {
                 let mut body = div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(r.row_gap))
                     .child(self.card_head(card, hovered, window, cx));
                 if let Some(desc) = self.card_description(card, window, cx) {
                     body = body.child(desc);
@@ -389,9 +398,13 @@ impl RelationsRail {
                 let mut box_el = div()
                     .id(ElementId::Name(format!("relations-card-{key}-wrap").into()))
                     .w_full()
-                    .px(px(10.0))
-                    .pt(px(8.0))
-                    .pb(px(if *has_rows { 4.0 } else { 10.0 }))
+                    .px(px(r.card_pad_x))
+                    .pt(px(r.card_pad_y))
+                    .pb(px(if *has_rows {
+                        r.row_gap
+                    } else {
+                        r.card_pad_y + 2.0
+                    }))
                     .rounded_t(px(radius::MD))
                     .when(!has_rows, |el| el.rounded_b(px(radius::MD)).border_b_1())
                     .border_t_1()
@@ -437,10 +450,10 @@ impl RelationsRail {
                 );
                 div()
                     .w_full()
-                    .px(px(10.0))
+                    .px(px(r.card_pad_x))
                     .py(px(2.0))
                     .when(*is_last, |el| {
-                        el.pb(px(10.0))
+                        el.pb(px(r.card_pad_y + 2.0))
                             .rounded_b(px(radius::MD))
                             .border_b_1()
                             .mb(px(card_gap))
@@ -465,10 +478,10 @@ impl RelationsRail {
                 let inner = self.draft_row(card, draft, direction, window, cx);
                 div()
                     .w_full()
-                    .px(px(10.0))
+                    .px(px(r.card_pad_x))
                     .py(px(2.0))
                     .when(*is_last, |el| {
-                        el.pb(px(10.0))
+                        el.pb(px(r.card_pad_y + 2.0))
                             .rounded_b(px(radius::MD))
                             .border_b_1()
                             .mb(px(card_gap))
@@ -485,6 +498,7 @@ impl RelationsRail {
     fn card(&self, card: Card, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let r = theme.density.rail();
         let key: SharedString = card
             .relation
             .as_ref()
@@ -498,7 +512,7 @@ impl RelationsRail {
         let mut body = div()
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(px(r.row_gap))
             .child(self.card_head(&card, hovered, window, cx));
         if let Some(desc) = self.card_description(&card, window, cx) {
             body = body.child(desc);
@@ -533,9 +547,9 @@ impl RelationsRail {
                 )
                 .relative()
                 .w_full()
-                .px(px(10.0))
-                .pt(px(8.0))
-                .pb(px(10.0))
+                .px(px(r.card_pad_x))
+                .pt(px(r.card_pad_y))
+                .pb(px(r.card_pad_y + 2.0))
                 .text_color(p.ink(1).solid())
                 .child(body),
             )
@@ -646,6 +660,7 @@ impl RelationsRail {
                 div()
                     .id(id("pairs"))
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(12.0, 16.0)
                     .text_color(p.ink(4).solid())
                     .role(gpui::Role::Label)

@@ -171,6 +171,7 @@ fn v3_archive_keeps_retained_bodies_hidden_bindings_and_literal_ids() {
                 span: None,
                 label: target.id.to_string(),
                 color: None,
+                row: None,
                 entry: Some(target.id.clone()),
             })?;
             t.comment(&comment)?

@@ -34,14 +34,15 @@ use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
-    Button, CardAction, CardBody, Dialog, EmptyState, HoverCard, PanelIconButton, ScopeToggle,
-    Segmented,
+    Button, CardAction, CardBody, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
+    PanelIconButton, ScopeToggle, Segmented, SheetPlacement, SheetResizeDrag,
     menu::{float_shadow, slab_edge},
     overlay::{self, Layer, Place as OverlayPlace},
+    resize_ratio_from_drag, sheet_placement, with_side_sheet,
 };
-use dr_ui::fonts::Role;
+use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Ground, Kind, Mode, Spec, Tone};
-use dr_ui::input::{FieldEvent, TextArea};
+use dr_ui::input::{FieldEvent, TextArea, TextField};
 use dr_ui::linked::{LinkedArea, LinkedEvent};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
@@ -50,16 +51,18 @@ use dr_workspace::commands::comment::{CommentCreateIn, CommentUpdateIn};
 use dr_workspace::dto::{CommentInfo, LinkedTextIn, Target as WsTarget};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    AnyElement, AppContext, Bounds, ClickEvent, Context, ElementId, Entity, FocusHandle,
-    Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment, ListOffset,
-    ListState, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, canvas, div, list, point, prelude::FluentBuilder, px,
+    AnyElement, AppContext, Bounds, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
+    FocusHandle, Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
+    ListOffset, ListState, MouseButton, ParentElement, Pixels, Render, SharedString,
+    StatefulInteractiveElement, Styled, Subscription, Task, Window, canvas, div, list, point,
+    prelude::FluentBuilder, px,
 };
 
 use crate::agent_bridge::{self, CommentAgentRequest, CompanionFocusRequest, ConversationPinwheel};
 use crate::model::{
     Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter,
 };
+use crate::sheet::SheetDraft;
 use crate::v3::PartWhere;
 
 /// Side sub-flyout (`写给 Agent…`) opened when resting on `交给 Agent ›`.
@@ -128,22 +131,27 @@ enum ReviewRow {
 
 /// The Review tab of one pane.
 pub struct ReviewView {
-    id: SharedString,
+    pub(crate) id: SharedString,
     lib: Option<Workspace>,
     pub(crate) book: String,
     book_epoch: u64,
-    v3: Option<crate::v3_panel::State>,
+    pub(crate) v3: Option<crate::v3_panel::State>,
     v3_load: u64,
     data_rev: u64,
-    i18n: I18n,
-    items: Vec<CommentInfo>,
+    pub(crate) i18n: I18n,
+    pub(crate) items: Vec<CommentInfo>,
     filter: Filter,
     status_filter: StatusFilter,
     origin_filter: OriginFilter,
     sort_order: SortOrder,
     group_mode: GroupMode,
     current_only: bool,
+    pub(crate) is_filled: bool,
+    fill_width: Option<f32>,
     columns: usize,
+    pub(crate) sheet_id: Option<String>,
+    pub(crate) sheet_width_ratio: f32,
+    pub(crate) sheet_draft: Option<SheetDraft>,
     expanded_tasks: HashSet<String>,
     collapsed_groups: HashSet<String>,
     reveal: Option<Reveal>,
@@ -156,14 +164,14 @@ pub struct ReviewView {
     last_prose_focus: Vec<String>,
     editing: Option<(String, Entity<LinkedArea>, Subscription)>,
     floating_composer: Option<(Entity<TextArea>, Subscription)>,
-    retarget_for: Option<String>,
+    pub(crate) retarget_for: Option<String>,
     snapshot_modal: Option<String>,
     toolbar_menu_open: bool,
     panel_width: Cell<f32>,
     agent_flyout: Option<AgentSubFlyout>,
-    writing: HashSet<String>,
+    pub(crate) writing: HashSet<String>,
     in_flight: Vec<futures::future::Shared<futures::channel::oneshot::Receiver<()>>>,
-    write_errors: HashMap<String, String>,
+    pub(crate) write_errors: HashMap<String, String>,
     /// Check strokes currently animating (`0.38s`).
     checks: HashMap<String, Tween>,
     hovered_check: Option<String>,
@@ -263,7 +271,12 @@ impl ReviewView {
             sort_order,
             group_mode,
             current_only,
+            is_filled: false,
+            fill_width: None,
             columns: 1,
+            sheet_id: None,
+            sheet_width_ratio: DEFAULT_WIDTH_RATIO,
+            sheet_draft: None,
             expanded_tasks: HashSet::new(),
             collapsed_groups: HashSet::new(),
             reveal: None,
@@ -357,6 +370,7 @@ impl ReviewView {
             self.originals.clear();
             self.asking.clear();
             self.editing = None;
+            self.close_sheet_state();
             self.agent_flyout = None;
             self.expanded_tasks.clear();
             self.pinwheels.borrow_mut().clear();
@@ -394,9 +408,273 @@ impl ReviewView {
     }
 
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
-        let columns = fill_columns(width);
-        if self.columns != columns {
-            self.columns = columns;
+        let Some(w) = width else {
+            let changed = self.is_filled || self.columns != 1 || self.sheet_id.is_some();
+            self.is_filled = false;
+            self.fill_width = None;
+            self.close_sheet_state();
+            self.columns = 1;
+            if changed {
+                cx.notify();
+            }
+            return;
+        };
+        let changed = !self.is_filled || self.fill_width.is_none_or(|prev| (prev - w).abs() > 2.0);
+        self.is_filled = true;
+        self.fill_width = Some(w);
+        if changed {
+            let effective_w = if self.is_sheet_docked(cx) {
+                (w * (1.0 - self.sheet_width_ratio)).max(240.0)
+            } else {
+                w
+            };
+            self.columns = fill_columns(Some(effective_w));
+            cx.notify();
+        }
+    }
+
+    fn close_sheet_state(&mut self) {
+        self.sheet_id = None;
+        self.sheet_draft = None;
+    }
+
+    /// Closes the right temporary editor sheet if open. Returns whether one was open.
+    pub fn dismiss_sheet(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.sheet_id.is_none() && self.sheet_draft.is_none() {
+            return false;
+        }
+        let was_docked = self.is_sheet_docked(cx);
+        self.close_sheet_state();
+        if was_docked && self.is_filled {
+            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
+            self.columns = fill_columns(Some(full));
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn sheet_id(&self) -> Option<&str> {
+        self.sheet_id.as_deref()
+    }
+
+    /// Live `LinkedArea` of the open temporary editor sheet (non-task comments).
+    pub fn sheet_editor(&self) -> Option<Entity<LinkedArea>> {
+        self.sheet_draft.as_ref().and_then(|d| d.area.clone())
+    }
+
+    pub fn sheet_width_ratio(&self) -> f32 {
+        self.sheet_width_ratio
+    }
+
+    pub fn columns(&self) -> usize {
+        self.columns
+    }
+
+    pub fn is_sheet_docked(&self, cx: &gpui::App) -> bool {
+        self.is_filled && self.sheet_id.is_some() && sheet_placement(cx) == SheetPlacement::Docked
+    }
+
+    pub fn open_sheet(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
+            return;
+        };
+        self.selected_id = Some(id.to_owned());
+        if self.sheet_id.as_deref() == Some(id)
+            && self.sheet_draft.as_ref().is_some_and(|d| d.id == id)
+        {
+            if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.as_ref()) {
+                let handle = gpui::Focusable::focus_handle(area.read(cx), cx);
+                window.focus(&handle, cx);
+            }
+            cx.notify();
+            return;
+        }
+        let was_docked = self.is_sheet_docked(cx);
+        self.sheet_id = Some(id.to_owned());
+        if item.origin != "marker" {
+            self.want_original(id, cx);
+        }
+
+        let mut subs = Vec::new();
+        let note_ph = self.i18n.t(keys::v3_review::NOTE_FOR_AGENT).to_owned();
+        let note_id = ElementId::Name(format!("{}-sheet-agent-note-{id}", self.id).into());
+        let agent_note = cx.new(|cx| {
+            TextField::new(note_id, window, cx)
+                .small()
+                .placeholder(note_ph)
+        });
+        let cid_note = id.to_owned();
+        subs.push(cx.subscribe_in(
+            &agent_note,
+            window,
+            move |this, field, ev: &FieldEvent, _, cx| match ev {
+                FieldEvent::Submitted(text) => {
+                    let extra = text.clone();
+                    field.update(cx, |f, cx| f.set_text("", cx));
+                    this.hand_to_agent(&cid_note, extra, cx);
+                }
+                FieldEvent::Cancelled => {
+                    this.dismiss_sheet(cx);
+                }
+                FieldEvent::Changed(_) => cx.notify(),
+                _ => {}
+            },
+        ));
+
+        let (area, original_text) = if item.origin != "task"
+            && let Some(lib) = self.lib.clone()
+        {
+            let body = crate::linked::draft(&item.body);
+            let excluded = item
+                .target
+                .as_ref()
+                .filter(|t| t.kind == "entry")
+                .map(|t| t.id.clone());
+            let candidates = crate::linked::candidates(lib, self.book.clone(), excluded);
+            let placeholder = self
+                .i18n
+                .t(keys::review_panel::COMMENT_PLACEHOLDER)
+                .to_owned();
+            let field_id = ElementId::Name(format!("{}-sheet-edit-{id}", self.id).into());
+            let field = cx.new(|cx| {
+                LinkedArea::new(
+                    field_id,
+                    body,
+                    candidates,
+                    |a| a.placeholder(placeholder),
+                    window,
+                    cx,
+                )
+            });
+            let orig_text = field.read(cx).text();
+            subs.push(cx.subscribe_in(
+                &field,
+                window,
+                |this, _, ev: &LinkedEvent, _, cx| match ev {
+                    LinkedEvent::Submitted => this.save_sheet_edit(cx),
+                    LinkedEvent::Cancelled => {
+                        this.dismiss_sheet(cx);
+                    }
+                    _ => {}
+                },
+            ));
+            let cid_obs = id.to_owned();
+            subs.push(cx.observe(&field, move |this, field, cx| {
+                if let Some(draft) = &mut this.sheet_draft
+                    && draft.id == cid_obs
+                {
+                    let cur = field.read(cx).text();
+                    draft.dirty = cur != draft.original_text;
+                    cx.notify();
+                }
+            }));
+            (Some(field), orig_text)
+        } else {
+            (None, item.body.text.clone())
+        };
+
+        self.sheet_draft = Some(SheetDraft {
+            id: id.to_owned(),
+            area,
+            original_text,
+            dirty: false,
+            saving: false,
+            agent_note,
+            show_snapshots: false,
+            _subs: subs,
+        });
+        if !was_docked && self.is_sheet_docked(cx) {
+            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
+            self.columns = fill_columns(Some((full * (1.0 - self.sheet_width_ratio)).max(240.0)));
+        }
+        cx.notify();
+    }
+
+    pub fn toggle_sheet(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.sheet_id.as_deref() == Some(id) {
+            self.dismiss_sheet(cx);
+        } else {
+            self.open_sheet(id, window, cx);
+        }
+    }
+
+    /// Saves edits made in the temporary editor sheet via partial `comment.update`.
+    pub fn save_sheet_edit(&mut self, cx: &mut Context<Self>) {
+        let Some((id, area)) = self
+            .sheet_draft
+            .as_ref()
+            .and_then(|d| d.area.clone().map(|a| (d.id.clone(), a)))
+        else {
+            return;
+        };
+        if self.writing.contains(&id) {
+            return;
+        }
+        let text = area.read(cx).text();
+        if text.trim().is_empty() {
+            return;
+        }
+        let mut draft = area.read(cx).draft().clone();
+        draft.changed(&text);
+        if let Some(sheet) = &mut self.sheet_draft
+            && sheet.id == id
+        {
+            sheet.saving = true;
+        }
+        area.update(cx, |a, cx| a.set_disabled(true, cx));
+        let mut input = self.update_in(&id);
+        input.body = Some(crate::linked::input(&draft));
+        self.write_v3(
+            id,
+            "comment.update",
+            serde_json::to_value(input).expect("serializable comment update"),
+            false,
+            cx,
+        );
+    }
+
+    pub fn revert_sheet_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(id) = self.sheet_id.clone() else {
+            return;
+        };
+        if self.writing.contains(&id) {
+            return;
+        }
+        self.write_errors.remove(&id);
+        let show_snaps = self.sheet_draft.as_ref().is_some_and(|d| d.show_snapshots);
+        self.sheet_draft = None;
+        self.open_sheet(&id, window, cx);
+        if let Some(d) = &mut self.sheet_draft {
+            d.show_snapshots = show_snaps;
+        }
+        cx.notify();
+    }
+
+    /// Flips temporary editor sheet placement between Floating and Docked,
+    /// immediately reflowing filled columns.
+    pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
+        let next = dr_ui::components::toggle_sheet_placement(cx);
+        if self.is_filled {
+            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
+            let target_w = match next {
+                SheetPlacement::Docked => (full * (1.0 - self.sheet_width_ratio)).max(240.0),
+                SheetPlacement::Floating => full,
+            };
+            self.columns = fill_columns(Some(target_w));
+        }
+        cx.notify();
+        next
+    }
+
+    pub(crate) fn resize_sheet(
+        &mut self,
+        event: &DragMoveEvent<SheetResizeDrag>,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(ratio) = resize_ratio_from_drag(event)
+            && (self.sheet_width_ratio - ratio).abs() > 0.002
+        {
+            self.sheet_width_ratio = ratio;
             cx.notify();
         }
     }
@@ -428,6 +706,8 @@ impl ReviewView {
             self.data_rev += 1;
             if let Some(state) = &mut self.v3 {
                 self.editing = None;
+                self.sheet_id = None;
+                self.sheet_draft = None;
                 self.agent_flyout = None;
                 self.expanded_tasks.clear();
                 self.writing.clear();
@@ -545,12 +825,21 @@ impl ReviewView {
                     return;
                 }
                 this.pending = None;
-                let Some(state) = &mut this.v3 else { return };
+                if this.v3.is_none() {
+                    return;
+                }
                 match result {
                     Ok(snapshot) => {
                         let draft_card = this.editing.as_ref().and_then(|(id, _, _)| {
                             this.items.iter().find(|item| &item.id == id).cloned()
                         });
+                        let sheet_dirty_card = this
+                            .sheet_draft
+                            .as_ref()
+                            .filter(|d| {
+                                d.dirty || d.saving || this.write_errors.contains_key(&d.id)
+                            })
+                            .and_then(|d| this.items.iter().find(|item| item.id == d.id).cloned());
                         this.items = snapshot.items.iter().map(crate::v3::Item::card).collect();
                         if let Some(card) = draft_card
                             && !this.items.iter().any(|item| item.id == card.id)
@@ -559,7 +848,38 @@ impl ReviewView {
                             // unsaved field from the UI. This card is display-only.
                             this.items.push(card);
                         }
-                        state.snapshot = snapshot;
+                        if let Some(card) = sheet_dirty_card
+                            && !this.items.iter().any(|item| item.id == card.id)
+                        {
+                            this.items.push(card);
+                        }
+                        if let Some(sid) = this.sheet_id.clone() {
+                            if let Some(item) = this.items.iter().find(|i| i.id == sid) {
+                                if let Some(draft) = &mut this.sheet_draft
+                                    && draft.id == sid
+                                    && !draft.dirty
+                                    && !draft.saving
+                                    && !this.writing.contains(&sid)
+                                    && let Some(area) = &draft.area
+                                    && item.body.text != draft.original_text
+                                {
+                                    let updated = item.body.text.clone();
+                                    area.update(cx, |a, cx| a.set_text(&updated, cx));
+                                    draft.original_text = area.read(cx).text();
+                                }
+                            } else {
+                                let was_docked = this.is_sheet_docked(cx);
+                                this.close_sheet_state();
+                                if was_docked && this.is_filled {
+                                    let full =
+                                        this.fill_width.unwrap_or_else(|| this.panel_width.get());
+                                    this.columns = fill_columns(Some(full));
+                                }
+                            }
+                        }
+                        if let Some(state) = &mut this.v3 {
+                            state.snapshot = snapshot;
+                        }
                         this.data_rev += 1;
                         this.loaded = true;
                         this.originals.clear();
@@ -569,7 +889,9 @@ impl ReviewView {
                         log::warn!("review: v3 load: {e}");
                         if this.editing.is_none() {
                             this.items.clear();
-                            state.snapshot = crate::v3::Snapshot::default();
+                            if let Some(state) = &mut this.v3 {
+                                state.snapshot = crate::v3::Snapshot::default();
+                            }
                         }
                         this.data_rev += 1;
                         this.loaded = false;
@@ -947,11 +1269,39 @@ impl ReviewView {
                 {
                     field.update(cx, |f, cx| f.set_disabled(false, cx));
                 }
+                let mut sheet_body_saved = false;
+                if let Some(draft) = &mut v.sheet_draft
+                    && draft.id == id
+                    && draft.saving
+                {
+                    sheet_body_saved = true;
+                    draft.saving = false;
+                    if let Some(area) = &draft.area {
+                        area.update(cx, |a, cx| a.set_disabled(false, cx));
+                    }
+                }
                 match result {
                     Ok(_) => {
                         if close_editor && v.editing.as_ref().is_some_and(|(e, _, _)| e == &id) {
                             v.editing = None;
                             v.data_rev += 1;
+                        }
+                        if command == "comment.delete" && v.sheet_id.as_deref() == Some(id.as_str())
+                        {
+                            let was_docked = v.is_sheet_docked(cx);
+                            v.close_sheet_state();
+                            if was_docked && v.is_filled {
+                                let full = v.fill_width.unwrap_or_else(|| v.panel_width.get());
+                                v.columns = fill_columns(Some(full));
+                            }
+                        } else if sheet_body_saved
+                            && let Some(draft) = &mut v.sheet_draft
+                            && draft.id == id
+                        {
+                            if let Some(area) = &draft.area {
+                                draft.original_text = area.read(cx).text();
+                            }
+                            draft.dirty = false;
                         }
                         v.reload(cx);
                     }
@@ -1345,7 +1695,7 @@ impl ReviewView {
         self.source_of_id(&item.id, item.quote.as_deref())
     }
 
-    fn source_of_id(&self, id: &str, quote: Option<&str>) -> Source {
+    pub(crate) fn source_of_id(&self, id: &str, quote: Option<&str>) -> Source {
         if let Some(state) = &self.v3
             && let Some(item) = state.snapshot.item(id)
         {
@@ -1515,7 +1865,7 @@ impl ReviewView {
         })
     }
 
-    fn origin_word(&self, item: &CommentInfo) -> Option<SharedString> {
+    pub(crate) fn origin_word(&self, item: &CommentInfo) -> Option<SharedString> {
         match item.origin.as_str() {
             "manual" => None,
             "marker" => Some(self.i18n.t(keys::v3_review::ORIGIN_MARKER).into()),
@@ -1618,11 +1968,13 @@ impl ReviewView {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let is_task = item.origin == "task";
         let focus = ReviewFocus::get(cx);
         let lit = focus.prose.contains(&item.id)
             || focus.cards.contains(&item.id)
-            || self.selected_id.as_deref() == Some(item.id.as_str());
+            || self.selected_id.as_deref() == Some(item.id.as_str())
+            || self.sheet_id.as_deref() == Some(item.id.as_str());
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
         let comment = item.id.clone();
@@ -1702,7 +2054,9 @@ impl ReviewView {
                     .justify_center()
                     .cursor_pointer()
                     .child(sand::icon(Icon::ArrowForward, 13.0, p.ink(3).solid()))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
                         entity.update(cx, |this, cx| this.jump(&comment, window, cx));
                     }),
             );
@@ -1773,7 +2127,9 @@ impl ReviewView {
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.accent.solid())
                         .child(modal_label)
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
                             modal_entity
                                 .update(cx, |this, cx| this.open_snapshot_modal(&modal_cid, cx));
                         }),
@@ -1841,8 +2197,6 @@ impl ReviewView {
                 } else {
                     item.body.text.clone().into()
                 };
-                let (entity, comment) = (entity.clone(), comment.clone());
-                let is_marker = item.origin == "marker";
                 body = body.child(
                     div()
                         .id(id("body"))
@@ -1851,28 +2205,10 @@ impl ReviewView {
                         .when(has_pinwheel, |d| d.pr(px(22.0)))
                         .font_role(Role::Ui)
                         .type_px(s.secondary, s.line_body)
-                        .text_color(p.ink(1).solid())
+                        .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
                         // The writing rules for a line's start and end (「：」
                         // and 「。」 never open a line), as everywhere else.
-                        .child(self.linked_body(item, id("linked-body"), text))
-                        .when(!is_task, |d| {
-                            d.on_click(move |e: &ClickEvent, window, cx| {
-                                if e.click_count() >= 2 {
-                                    entity.update(cx, |this, cx| {
-                                        if is_marker && e.modifiers().alt {
-                                            this.jump(&comment, window, cx);
-                                        } else {
-                                            this.edit(&comment, window, cx);
-                                        }
-                                    });
-                                } else {
-                                    entity.update(cx, |this, cx| {
-                                        this.selected_id = Some(comment.clone());
-                                        cx.notify();
-                                    });
-                                }
-                            })
-                        }),
+                        .child(self.linked_body(item, id("linked-body"), text)),
                 );
             }
         }
@@ -1887,6 +2223,58 @@ impl ReviewView {
         let pointed = comment.clone();
         let bounds_cid = comment.clone();
         let bounds_view = entity.downgrade();
+        let editing = self.editing.as_ref().is_some_and(|(e, _, _)| *e == item.id);
+        let click_entity = entity.clone();
+        let click_comment = comment.clone();
+        let is_marker = item.origin == "marker";
+        let card_box = glass::glass_box(
+            id("card"),
+            Kind::Surface,
+            Mode::default(),
+            lit,
+            Spec::new(Tone::Clear, radius::MD),
+            window,
+            cx,
+        )
+        .relative()
+        .w_full()
+        .px(px(rail.card_pad_x))
+        .py(px(rail.card_pad_y))
+        .when(!editing, |d| {
+            d.cursor_pointer()
+                .on_click(move |e: &ClickEvent, window, cx| {
+                    click_entity.update(cx, |this, cx| {
+                        if this.is_filled {
+                            if e.click_count() >= 2 {
+                                if is_marker && e.modifiers().alt {
+                                    this.jump(&click_comment, window, cx);
+                                } else {
+                                    this.open_sheet(&click_comment, window, cx);
+                                }
+                            } else {
+                                this.toggle_sheet(&click_comment, window, cx);
+                            }
+                        } else if !is_task && e.click_count() >= 2 {
+                            if is_marker && e.modifiers().alt {
+                                this.jump(&click_comment, window, cx);
+                            } else {
+                                this.edit(&click_comment, window, cx);
+                            }
+                        } else {
+                            this.selected_id = Some(click_comment.clone());
+                            cx.notify();
+                        }
+                    });
+                })
+        })
+        .child(
+            div()
+                .w_full()
+                .when(resolved, |d| d.opacity(0.58))
+                .child(body),
+        )
+        .children(pinwheel);
+
         let card = div()
             .id(id("wrap"))
             .debug_selector(|| format!("{}-comment-{}", self.id, item.id))
@@ -1917,31 +2305,13 @@ impl ReviewView {
                 };
                 ReviewFocus::point_cards(ids, cx);
             })
-            .child(
-                glass::glass_box(
-                    id("card"),
-                    Kind::Surface,
-                    Mode::default(),
-                    lit,
-                    Spec::new(Tone::Clear, radius::MD),
-                    window,
-                    cx,
-                )
-                .relative()
-                .w_full()
-                .px(px(10.0))
-                .py(px(8.0))
-                .when(resolved, |d| d.opacity(0.55))
-                .child(body)
-                .children(pinwheel),
-            )
+            .child(card_box)
             .when_some(
                 self.reveal
                     .as_ref()
                     .filter(|request| request.ready && request.id == item.id),
                 |card, request| self.attach_reveal_probe(card, request, cx),
             );
-        let editing = self.editing.as_ref().is_some_and(|(e, _, _)| *e == item.id);
         if editing {
             return card.into_any_element();
         }
@@ -1956,7 +2326,7 @@ impl ReviewView {
         hc.into_any_element()
     }
 
-    fn linked_body(
+    pub(crate) fn linked_body(
         &self,
         item: &CommentInfo,
         id: ElementId,
@@ -1991,10 +2361,12 @@ impl ReviewView {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let focus = ReviewFocus::get(cx);
         let lit = focus.prose.contains(&item.id)
             || focus.cards.contains(&item.id)
-            || self.selected_id.as_deref() == Some(item.id.as_str());
+            || self.selected_id.as_deref() == Some(item.id.as_str())
+            || self.sheet_id.as_deref() == Some(item.id.as_str());
         let id =
             |part: &str| ElementId::Name(format!("{}-task-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
@@ -2045,7 +2417,9 @@ impl ReviewView {
                     .justify_center()
                     .cursor_pointer()
                     .child(sand::icon(Icon::ArrowForward, 13.0, p.ink(3).solid()))
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(move |_: &ClickEvent, window, cx| {
+                        cx.stop_propagation();
                         entity.update(cx, |this, cx| this.jump(&comment, window, cx));
                     }),
             );
@@ -2059,6 +2433,8 @@ impl ReviewView {
             .is_some_and(|f| f.comment_id == item.id && f.force_closed);
 
         let pointed = comment.clone();
+        let click_entity = entity.clone();
+        let click_comment = comment.clone();
         let bounds_cid = comment;
         let bounds_view = entity.downgrade();
         let row = div()
@@ -2103,10 +2479,25 @@ impl ReviewView {
                 )
                 .relative()
                 .w_full()
-                .px(px(6.0))
-                .py(px(5.0))
-                .when(resolved, |d| d.opacity(0.6))
-                .child(row_inner)
+                .px(px(rail.item_gap))
+                .py(px(rail.row_gap + 1.0))
+                .cursor_pointer()
+                .on_click(move |_: &ClickEvent, window, cx| {
+                    click_entity.update(cx, |this, cx| {
+                        if this.is_filled {
+                            this.toggle_sheet(&click_comment, window, cx);
+                        } else {
+                            this.selected_id = Some(click_comment.clone());
+                            cx.notify();
+                        }
+                    });
+                })
+                .child(
+                    div()
+                        .w_full()
+                        .when(resolved, |d| d.opacity(0.62))
+                        .child(row_inner),
+                )
                 .children(pinwheel),
             )
             .when_some(
@@ -2364,7 +2755,9 @@ impl ReviewView {
                         .overflow_hidden()
                         .child(sand::icon(Icon::Check, size - 6.0, icon_color)),
                 )
+                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(move |_, _, cx| {
+                    cx.stop_propagation();
                     entity.update(cx, |this, cx| this.set_done(&comment, !done, cx));
                 }),
             )
@@ -2378,6 +2771,7 @@ impl ReviewView {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let entity = cx.entity();
         match row {
             ReviewRow::FloatingComposer => {
@@ -2520,6 +2914,7 @@ impl ReviewView {
                             .truncate()
                             .font_role(Role::Structure)
                             .type_px(s.secondary, s.line_body)
+                            .weight(weight::BOLD)
                             .text_color(p.ink(2).solid())
                             .child(title.clone()),
                     );
@@ -2538,10 +2933,11 @@ impl ReviewView {
                     .child(
                         div()
                             .flex_none()
-                            .px(px(5.0))
-                            .rounded(px(8.0))
+                            .px(px(6.0))
+                            .rounded_full()
                             .bg(p.ink(1).alpha(0.06))
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(10.0, 14.0)
                             .text_color(p.muted().solid())
                             .child(count.to_string()),
@@ -2601,6 +2997,7 @@ impl ReviewView {
                     .child(
                         div()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(fold_label),
@@ -2615,13 +3012,19 @@ impl ReviewView {
                 div()
                     .flex()
                     .items_start()
-                    .gap_3()
+                    .gap(px(rail.pad_x))
                     .children(groups.iter().map(|group_rows| {
-                        div().flex_1().min_w_0().flex().flex_col().gap_2().children(
-                            group_rows
-                                .iter()
-                                .map(|r| self.render_review_row(r, window, cx)),
-                        )
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .gap(px(rail.card_gap))
+                            .children(
+                                group_rows
+                                    .iter()
+                                    .map(|r| self.render_review_row(r, window, cx)),
+                            )
                     }))
                     .children((0..remaining).map(|_| div().flex_1()))
                     .into_any_element()
@@ -2644,6 +3047,7 @@ impl Render for ReviewView {
 
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let listing = self.listing();
         let open_count: usize = listing.open.iter().map(|g| g.items.len()).sum();
         let resolved_count = listing.resolved_count;
@@ -2788,16 +3192,16 @@ impl Render for ReviewView {
         let mut toolbar = div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .px(px(12.0))
-            .py(px(8.0))
+            .gap(px(rail.item_gap))
+            .px(px(rail.pad_x))
+            .py(px(rail.card_pad_y))
             .child(
                 div()
                     .flex()
                     .flex_row()
                     .items_center()
                     .justify_between()
-                    .gap(px(6.0))
+                    .gap(px(rail.item_gap))
                     .child(status_seg)
                     .child(row1_right),
             )
@@ -2808,7 +3212,7 @@ impl Render for ReviewView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(rail.item_gap))
                     .overflow_x_scroll()
                     .child(origin_seg)
                     .when(!narrow, |el| {
@@ -3264,12 +3668,92 @@ impl Render for ReviewView {
 
         let width_probe_view = cx.weak_entity();
         let nav_ids = visible_ids;
+        let main = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(
+                canvas(
+                    move |bounds, _, cx| {
+                        let w = f32::from(bounds.size.width);
+                        if w > 0.0
+                            && let Some(v) = width_probe_view.upgrade()
+                        {
+                            let prev = v.read(cx).panel_width.get();
+                            if (prev - w).abs() > 4.0 {
+                                v.read(cx).panel_width.set(w);
+                                let crossed = (prev < 260.0) != (w < 260.0);
+                                let cols_changed = {
+                                    let rv = v.read(cx);
+                                    rv.is_filled && fill_columns(Some(w)) != rv.columns
+                                };
+                                if crossed || cols_changed {
+                                    cx.defer(move |cx| {
+                                        v.update(cx, |this, cx| {
+                                            if this.is_filled {
+                                                this.columns =
+                                                    fill_columns(Some(this.panel_width.get()));
+                                            }
+                                            cx.notify();
+                                        });
+                                    });
+                                }
+                            }
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full(),
+            )
+            .child(toolbar)
+            .child({
+                let row_specs = Rc::new(row_specs);
+                let total_rows = row_specs.len();
+                let list_view = cx.weak_entity();
+                let pad_x = rail.pad_x;
+                let card_gap = rail.card_gap;
+                let end_pad = rail.section_gap + 2.0;
+                div()
+                    .id(ElementId::Name(format!("{}-list", self.id).into()))
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .child(
+                        list(self.list.clone(), move |ix, window, cx| {
+                            let pb = if ix + 1 == total_rows {
+                                end_pad
+                            } else {
+                                card_gap
+                            };
+                            let el = list_view
+                                .upgrade()
+                                .map(|entity| {
+                                    entity.update(cx, |this, cx| {
+                                        this.render_review_row(&row_specs[ix].1, window, cx)
+                                    })
+                                })
+                                .unwrap_or_else(|| div().into_any_element());
+                            div()
+                                .w_full()
+                                .px(px(pad_x))
+                                .pb(px(pb))
+                                .child(el)
+                                .into_any_element()
+                        })
+                        .size_full(),
+                    )
+            })
+            .into_any_element();
+
+        let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
+
         div()
             .relative()
             .track_focus(&self.focus)
             .size_full()
-            .flex()
-            .flex_col()
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" => {
@@ -3277,9 +3761,13 @@ impl Render for ReviewView {
                             || this.retarget_for.take().is_some()
                             || this.floating_composer.take().is_some()
                             || this.toolbar_menu_open
-                            || this.selected_id.take().is_some()
                         {
                             this.toolbar_menu_open = false;
+                            cx.stop_propagation();
+                            cx.notify();
+                        } else if this.dismiss_sheet(cx) {
+                            cx.stop_propagation();
+                        } else if this.selected_id.take().is_some() {
                             cx.stop_propagation();
                             cx.notify();
                         }
@@ -3323,62 +3811,7 @@ impl Render for ReviewView {
                     _ => {}
                 }
             }))
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let w = f32::from(bounds.size.width);
-                        if w > 0.0
-                            && let Some(v) = width_probe_view.upgrade()
-                        {
-                            let prev = v.read(cx).panel_width.get();
-                            if (prev - w).abs() > 4.0 {
-                                v.read(cx).panel_width.set(w);
-                                let crossed = (prev < 260.0) != (w < 260.0);
-                                if crossed {
-                                    cx.defer(move |cx| {
-                                        v.update(cx, |_, cx| cx.notify());
-                                    });
-                                }
-                            }
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            )
-            .child(toolbar)
-            .child({
-                let row_specs = Rc::new(row_specs);
-                let total_rows = row_specs.len();
-                let list_view = cx.weak_entity();
-                div()
-                    .id(ElementId::Name(format!("{}-list", self.id).into()))
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .child(
-                        list(self.list.clone(), move |ix, window, cx| {
-                            let pb = if ix + 1 == total_rows { 16.0 } else { 10.0 };
-                            let el = list_view
-                                .upgrade()
-                                .map(|entity| {
-                                    entity.update(cx, |this, cx| {
-                                        this.render_review_row(&row_specs[ix].1, window, cx)
-                                    })
-                                })
-                                .unwrap_or_else(|| div().into_any_element());
-                            div()
-                                .w_full()
-                                .px(px(12.0))
-                                .pb(px(pb))
-                                .child(el)
-                                .into_any_element()
-                        })
-                        .size_full(),
-                    )
-            })
+            .child(with_side_sheet(main, docked_sheet, floating_sheet))
             .children(retarget_dialog)
             .children(snapshot_dialog)
     }
@@ -3437,11 +3870,11 @@ fn merge_groups_with_animating(
 pub const CHECK_DRAW: Duration = motion::sand::DRAW;
 
 #[derive(Clone)]
-struct Source {
-    title: SharedString,
-    where_label: Option<SharedString>,
-    mark: Option<sand::Kind>,
-    quote: Option<SharedString>,
+pub(crate) struct Source {
+    pub(crate) title: SharedString,
+    pub(crate) where_label: Option<SharedString>,
+    pub(crate) mark: Option<sand::Kind>,
+    pub(crate) quote: Option<SharedString>,
 }
 
 #[derive(Clone)]
@@ -3515,7 +3948,15 @@ fn source_card(
         let (v1, c1) = (view.clone(), comment.clone());
         top_actions.push(
             CardAction::new(rid("edit"), Icon::Edit, labels.edit.clone())
-                .on_click(move |_, window, cx| v1.update(cx, |v, cx| v.edit(&c1, window, cx)))
+                .on_click(move |_, window, cx| {
+                    v1.update(cx, |v, cx| {
+                        if v.is_filled {
+                            v.open_sheet(&c1, window, cx);
+                        } else {
+                            v.edit(&c1, window, cx);
+                        }
+                    })
+                })
                 .into_any_element(),
         );
     }

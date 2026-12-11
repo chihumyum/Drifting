@@ -2042,6 +2042,7 @@
     "sortPosition": "位置順",
     "statusOpen": "未解決",
     "statusResolved": "解決済み",
+    "taskEditInProse": "チェックリスト項目は本文で編集してください",
     "unbindTarget": "紐付けを解除",
     "unlocated": "元の場所が見つかりません",
     "viewOriginal": "原文を表示",
@@ -2128,6 +2129,7 @@
     "views": "ビュー"
   },
   "v3Timeline": {
+    "addRulerLayer": "レイヤーを追加",
     "bindEntry": "項目を関連付け",
     "colorValue": "色の値",
     "deleteView": "ビューを削除",
@@ -2146,10 +2148,12 @@
     "pin_color": "色",
     "placeEntry": "項目を配置",
     "removeEntry": "レーンから外す",
+    "removeRulerLayer": "レイヤーを削除",
     "renamePin": "目盛りピンの名前を変更",
     "renameView": "ビューの名前を変更",
     "resize": "長さを調整",
     "ruler": "目盛り",
+    "rulerLayer": "レイヤー {{n}}",
     "view_actions": "ビュー操作",
     "views": "ビュー"
   },

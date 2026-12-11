@@ -13,7 +13,7 @@
 //! E, 「纸片一摞」) are to share one piece with it in `dr-ui`.
 
 use dr_ui::{
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground},
     style::DrStyled,
     tokens::{Palette, radius, surface},
@@ -81,6 +81,7 @@ pub fn module(
                 .items_center()
                 .gap(px(8.0))
                 .font_role(Role::Structure)
+                .weight(weight::BOLD)
                 .type_px(15.0, 20.0)
                 .text_color(p.ink(3).solid())
                 .child(name)

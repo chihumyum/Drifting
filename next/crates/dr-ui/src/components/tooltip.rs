@@ -102,7 +102,7 @@ impl Render for Tooltip {
                     el.child(
                         div()
                             .flex_none()
-                            .font_role(Role::Index)
+                            .font_role(Role::Code)
                             .type_px(s.caption - 1.0, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(shortcut),

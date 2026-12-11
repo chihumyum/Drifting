@@ -387,6 +387,7 @@ impl Render for EntryHistoryDialog {
                         .id(ElementId::Name(format!("entry-history-preview-{i}").into()))
                         .max_h(px(crate::PREVIEW_MAX_HEIGHT))
                         .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .flex()
                         .flex_col()
                         .gap(px(space::S3));

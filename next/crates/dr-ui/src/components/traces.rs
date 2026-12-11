@@ -524,6 +524,8 @@ impl RenderOnce for Leaf {
             .child(
                 div()
                     .font_role(Role::Structure)
+                    .weight(crate::fonts::weight::BOLD)
+                    .tabular_nums()
                     .type_px(36.0, 44.0)
                     .text_color(p.ink(1).solid())
                     .child(big),
@@ -714,69 +716,6 @@ impl RenderOnce for Mount {
             })
             .when_some(f, |el, f| {
                 el.cursor_pointer().on_click(move |_, w, cx| f(w, cx))
-            })
-    }
-}
-
-/// A checklist item's box.
-#[derive(IntoElement)]
-pub struct TaskBox {
-    id: ElementId,
-    done: bool,
-    name: SharedString,
-    disabled: bool,
-    on_change: Option<super::OnToggle>,
-}
-
-impl TaskBox {
-    pub fn new(id: impl Into<ElementId>, done: bool, name: impl Into<SharedString>) -> TaskBox {
-        TaskBox {
-            id: id.into(),
-            done,
-            name: name.into(),
-            disabled: false,
-            on_change: None,
-        }
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    pub fn on_change(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-}
-
-impl RenderOnce for TaskBox {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
-        let done = self.done;
-        let selector = format!("{}-{}", self.id, if done { "done" } else { "todo" });
-        let f = self.on_change.filter(|_| !self.disabled);
-        let (icon, ink) = if done {
-            (Icon::TaskDone, p.ink(2))
-        } else {
-            (Icon::TaskTodo, p.ink(3))
-        };
-        pressable(self.id, self.disabled, window, cx)
-            .debug_selector(move || selector)
-            .flex_none()
-            .p(px(2.0))
-            .m(px(-2.0))
-            .role(gpui::Role::CheckBox)
-            .aria_label(self.name)
-            .aria_toggled(if done {
-                gpui::Toggled::True
-            } else {
-                gpui::Toggled::False
-            })
-            .child(sand::icon(icon, 17.0, ink.solid()))
-            .when_some(f, |el, f| {
-                el.cursor_pointer()
-                    .on_click(move |_, w, cx| f(!done, w, cx))
             })
     }
 }

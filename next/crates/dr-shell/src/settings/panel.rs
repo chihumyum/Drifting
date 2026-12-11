@@ -35,7 +35,7 @@ use dr_ui::{
         Button, Choice, ColorSwatch, NumberField, Range, Segmented, Select, Switch, color,
         menu::section_label, paper,
     },
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextField},
     sand::{self, Icon},
@@ -489,6 +489,7 @@ fn rail(
                         .min_w_0()
                         .truncate()
                         .font_role(Role::Structure)
+                        .weight(weight::BOLD)
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(3).solid())
                         .child(t(cx, keys::v3_shell::SETTINGS)),
@@ -1008,7 +1009,7 @@ impl SettingsPanel {
             // Shrinks to the control column and wraps there.
             RowAction::Version => div()
                 .min_w_0()
-                .font_role(Role::Index)
+                .font_role(Role::Code)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(2).solid())
                 .child(version_line(cx))
@@ -1234,7 +1235,7 @@ impl SettingsPanel {
         if recording {
             row.under.push(
                 div()
-                    .font_role(Role::Index)
+                    .font_role(Role::Code)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.accent.solid())
                     .child(t(cx, keys::settings::keys::RECORDING))
@@ -1429,6 +1430,7 @@ fn local_intro(theme: &Theme, cx: &App) -> AnyElement {
         .child(
             div()
                 .font_role(Role::Structure)
+                .weight(weight::BOLD)
                 .type_px(s.body + 2.0, s.line_body + 2.0)
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::settings::sync::LOCAL_TITLE)),
@@ -1455,6 +1457,7 @@ fn about_header(theme: &Theme, cx: &App) -> AnyElement {
         .child(
             div()
                 .font_role(Role::Structure)
+                .weight(weight::BOLD)
                 .type_px(s.heading + 16.0, s.heading + 26.0)
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::settings::about::TITLE)),

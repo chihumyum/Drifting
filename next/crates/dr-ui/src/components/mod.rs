@@ -23,6 +23,7 @@ pub mod paper;
 pub mod range;
 pub mod reorder;
 pub mod select;
+pub mod sheet;
 pub mod toggles;
 pub mod tooltip;
 pub mod traces;
@@ -38,6 +39,12 @@ pub use menu::{Menu, MenuItem, MenuWidth, RowIcon};
 pub use overlay::{Align, Dialog, Layer, Place, float, place};
 pub use range::{NumberField, Range};
 pub use select::{Choice, Select};
-pub use toggles::{Chip, ScopeToggle, Switch};
+pub use sheet::{
+    DEFAULT_WIDTH_RATIO, DOCKED_MIN_WIDTH, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SHEET_MIN_WIDTH,
+    SHEET_ROOM_LEFT, SheetPlacement, SheetResizeDrag, WIDTH_MAX, WIDTH_MIN, clamp_width_ratio,
+    docked_sheet_wrap, floating_sheet_area, resize_ratio_from_drag, set_sheet_placement,
+    sheet_placement, side_sheet_frame, side_sheet_header, toggle_sheet_placement, with_side_sheet,
+};
+pub use toggles::{ScopeToggle, Switch};
 pub use tooltip::{Tooltip, tooltip, tooltip_with_shortcut};
-pub use traces::{AddMark, Choices, Leaf, LeafDay, Mount, Seal, TaskBox, Ticks, Traced};
+pub use traces::{AddMark, Choices, Leaf, LeafDay, Mount, Seal, Ticks, Traced};

@@ -205,7 +205,7 @@ impl RenderOnce for ColorSwatch {
                 el.child(
                     div()
                         .min_w(px(58.0))
-                        .font_role(Role::Index)
+                        .font_role(Role::Code)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.muted().solid())
                         .child(hex(color).to_uppercase()),

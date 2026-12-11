@@ -7,10 +7,13 @@ use dr_model::id::{BookId, MemoryId};
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Layer, Place, float},
-    fonts::Role,
+    components::{Button, Dialog, EmptyState, Layer, Place, float},
+    fonts::{Role, weight},
     input::{FieldEvent, TextArea},
+    sand,
     style::DrStyled,
+    text,
+    tokens::surface,
 };
 use dr_workspace::{Actor, RecordKey, WritePreconditions, WsEvent};
 use futures::{
@@ -355,7 +358,9 @@ impl Render for ProjectMemoryView {
         if !self.visible || self.closed || self.controller.is_closed() {
             self.cancel_reveal();
         }
-        let muted = Theme::of(window, cx).palette.muted().solid();
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let muted = p.muted().solid();
         let blocked = self.blocked(cx);
         let mut rows = Vec::new();
         if let Some(snapshot) = &self.snapshot {
@@ -373,15 +378,24 @@ impl Render for ProjectMemoryView {
                     .relative()
                     .w_full()
                     .min_w_0()
-                    .p(px(12.0))
+                    .px(px(r.card_pad_x))
+                    .py(px(r.card_pad_y))
+                    .border_b(px(surface::HAIRLINE))
+                    .border_color(p.subtle_hairline())
                     .flex()
                     .flex_col()
-                    .gap(px(8.0))
-                    .child(div().child(entry.body.clone()))
+                    .gap(px(r.item_gap))
+                    .child(
+                        div()
+                            .min_w_0()
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(1).solid())
+                            .child(text::wrapped(entry.body.clone())),
+                    )
                     .child(
                         div()
                             .flex()
-                            .gap(px(8.0))
+                            .gap(px(r.item_gap))
                             .child(
                                 Button::new(format!("memory-edit-{id}"), t(cx, k::EDIT))
                                     .small()
@@ -461,14 +475,29 @@ impl Render for ProjectMemoryView {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(12.0))
-            .p(px(16.0))
-            .child(div().font_role(Role::Structure).child(t(cx, k::TITLE)))
+            .gap(px(r.card_gap))
+            .px(px(r.pad_x))
+            .py(px(r.pad_y))
             .child(
                 div()
-                    .font_role(Role::Index)
-                    .text_color(muted)
-                    .child(t(cx, k::DESC)),
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(
+                        div()
+                            .font_role(Role::Structure)
+                            .weight(weight::BOLD)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(1).solid())
+                            .child(t(cx, k::TITLE)),
+                    )
+                    .child(
+                        div()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(muted)
+                            .child(text::wrapped(t(cx, k::DESC))),
+                    ),
             )
             .child(
                 div()
@@ -478,7 +507,10 @@ impl Render for ProjectMemoryView {
                     .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(rows.is_empty() && !self.loading, |list| {
-                        list.child(t(cx, k::EMPTY))
+                        list.child(
+                            EmptyState::new("project-memory-empty", t(cx, k::EMPTY))
+                                .icon(sand::Icon::OpenBook),
+                        )
                     })
                     .children(rows),
             );
@@ -486,7 +518,7 @@ impl Render for ProjectMemoryView {
             body = body.child(self.editor.clone()).child(
                 div()
                     .flex()
-                    .gap(px(8.0))
+                    .gap(px(r.item_gap))
                     .child(
                         Button::new("project-memory-save", t(cx, k::SAVE))
                             .primary()
@@ -513,9 +545,13 @@ impl Render for ProjectMemoryView {
         if let Some(error) = &self.error {
             body = body.child(
                 div()
-                    .font_role(Role::Index)
-                    .text_color(muted)
-                    .child(format!("{}: {error}", t(cx, keys::common::SAVE_FAILED))),
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.danger.solid())
+                    .child(text::wrapped(format!(
+                        "{}: {error}",
+                        t(cx, keys::common::SAVE_FAILED)
+                    ))),
             );
         }
         if let Some((id, guard)) = self.confirm.clone() {

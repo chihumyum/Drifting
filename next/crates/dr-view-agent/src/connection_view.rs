@@ -436,7 +436,7 @@ impl ConnectionView {
                     div()
                         .id("chatgpt-copy-code-row")
                         .cursor_pointer()
-                        .font_role(Role::Index)
+                        .font_role(Role::Code)
                         .on_click(cx.listener(move |view, _, _, cx| {
                             cx.write_to_clipboard(gpui::ClipboardItem::new_string(
                                 code_for_row.clone(),

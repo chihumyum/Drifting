@@ -225,7 +225,7 @@ impl RenderOnce for MenuItem {
             el.child(
                 div()
                     .flex_none()
-                    .font_role(Role::Index)
+                    .font_role(Role::Code)
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(3).solid())
                     .child(t),

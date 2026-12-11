@@ -29,27 +29,20 @@ use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString, WeakEntity, Window,
 };
 
+pub use dr_ui::components::{
+    SHEET_MIN_WIDTH, SHEET_ROOM_LEFT, SheetPlacement, SheetResizeDrag, WIDTH_MAX, WIDTH_MIN,
+};
 pub use facts::{
     Facts, Graph, GraphRelation, PairDirection, Peer, Relation, companions, graph_relations,
     relations_of, summary_and_aliases,
 };
-pub use render::{SheetResizeDrag, with_sheet};
+pub use render::with_sheet;
 
 /// Whether the small card or the sheet with the entry's page is showing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum PeekMode {
     Peek,
     Sheet,
-}
-
-/// How the temporary editor sheet sits relative to the filled canvas (2026-12-09).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SheetPlacement {
-    /// Floats over the right edge of the canvas.
-    #[default]
-    Floating,
-    /// Sits side by side with the canvas, narrowing the main area.
-    Docked,
 }
 
 /// What the author did on the card, for the canvas to follow.
@@ -105,40 +98,19 @@ impl EventEmitter<PeekEvent> for EntryPeek {}
 /// longest action past the card's edge.
 pub const CARD_WIDTH: f32 = 300.0;
 
-/// The sheet is never narrower than this, whatever its share of the canvas.
-/// The entry's page inside keeps the main editor's gutters and its slips
-/// their share of the page column (`SLIP_SHARE`), so at the share alone a
-/// narrow canvas (the right column's filled relation graph, beside its
-/// column of cards) left the 「基本属性」 slip about 280 wide and 「摘要」
-/// wrapping every two or three words (r1206). The edge still drags the
-/// sheet wider; below this it stays put.
-pub const SHEET_MIN_WIDTH: f32 = 560.0;
-
-/// How much of the canvas the sheet always leaves to its left. On a canvas
-/// too narrow for [`SHEET_MIN_WIDTH`] (a narrow window with the left column
-/// open, beside the relation graph's column of cards) the floor gives way to
-/// this, rather than the sheet reaching past the canvas's left edge.
-pub const SHEET_ROOM_LEFT: f32 = 24.0;
-
-pub const WIDTH_MIN: f32 = 0.26;
-pub const WIDTH_MAX: f32 = 0.62;
-
 impl EntryPeek {
     pub fn new(host: Option<PageViewHost>, cx: &mut Context<Self>) -> Self {
         let weak = cx.entity().downgrade();
         init(cx);
-        let placement = {
-            let registry = cx.global_mut::<Registry>();
-            registry.peeks.push(weak);
-            registry.placement
-        };
+        cx.global_mut::<Registry>().peeks.push(weak);
+        let placement = dr_ui::components::sheet_placement(cx);
         Self {
             host,
             facts: None,
             mode: PeekMode::Peek,
             placement,
             direct_sheet: true,
-            width_ratio: 0.40,
+            width_ratio: dr_ui::components::DEFAULT_WIDTH_RATIO,
             sheet: None,
             actions: Vec::new(),
         }
@@ -346,9 +318,7 @@ impl EntryPeek {
             return;
         }
         self.placement = placement;
-        if cx.has_global::<Registry>() {
-            cx.global_mut::<Registry>().placement = placement;
-        }
+        dr_ui::components::set_sheet_placement(placement, cx);
         cx.emit(PeekEvent::Placement(placement));
         cx.notify();
     }
@@ -453,7 +423,6 @@ impl EntryPeek {
 #[derive(Default)]
 struct Registry {
     peeks: Vec<WeakEntity<EntryPeek>>,
-    placement: SheetPlacement,
     hooked: bool,
 }
 

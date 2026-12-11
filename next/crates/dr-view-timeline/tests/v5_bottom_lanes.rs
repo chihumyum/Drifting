@@ -135,14 +135,17 @@ struct Host {
     timeline: Entity<Timeline>,
     workspace: Entity<Workspace>,
     drag: Option<EntryDrag>,
+    leaked_scrolls: Rc<std::cell::Cell<usize>>,
 }
 
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let leaked = self.leaked_scrolls.clone();
         div()
             .size_full()
             .flex()
             .flex_col()
+            .on_scroll(move |_, _, _| leaked.set(leaked.get() + 1))
             .when_some(self.drag.clone(), |el, drag| {
                 el.child(
                     div()
@@ -220,6 +223,7 @@ fn visual<'a>(
             timeline: cx.new(|_| Timeline::new(&host)),
             workspace: ws,
             drag: None,
+            leaked_scrolls: Rc::default(),
         }
     });
     vcx.simulate_resize(size(px(1280.0), px(720.0)));
@@ -1072,6 +1076,11 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     assert!(
         ((ruler_down.0 - ruled.0) - px(20.)).abs() < px(0.5),
         "{ruled:?}"
+    );
+    assert_eq!(
+        host.read_with(cx, |h, _| h.leaked_scrolls.get()),
+        0,
+        "timeline wheel events never bleed out to outer scroll containers"
     );
 }
 

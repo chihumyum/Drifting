@@ -5,6 +5,7 @@ use crate::repo::Repo;
 mod audit;
 mod cutover;
 pub mod debug_bridge;
+mod design_system;
 mod evidence;
 pub mod hot_reload;
 mod large_files;
@@ -67,6 +68,11 @@ pub fn all() -> Vec<Gate> {
             name: "terms",
             about: "构想 / Ideas; H1/H2/H3 keep their own names in copy, prompts and export",
             run: terms::run,
+        },
+        Gate {
+            name: "design-system",
+            about: "dr-ui design-system tokens: no glass opacity, Tailwind text helpers, raw accent/warning colors, or regressions in radii, sizes, or 1px borders",
+            run: design_system::run,
         },
         Gate {
             name: "cutover",

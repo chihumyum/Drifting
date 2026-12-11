@@ -438,9 +438,9 @@ impl RenderOnce for Dialog {
                             })
                             .child(
                                 div()
-                                    .font_role(Role::Ui)
+                                    .font_role(Role::Structure)
                                     .type_px(s.dialog_title, s.dialog_title + 6.0)
-                                    .weight(weight::SEMIBOLD)
+                                    .weight(weight::BOLD)
                                     .text_color(p.ink(1).solid())
                                     .child(self.title),
                             )
