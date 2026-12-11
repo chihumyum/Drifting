@@ -824,6 +824,7 @@ pub fn validate_project_template_value(
                 span: pin.span,
                 label: pin.label.trim().to_owned(),
                 color: pin.color.clone(),
+                row: None,
                 entry: pin_entry,
             });
         }

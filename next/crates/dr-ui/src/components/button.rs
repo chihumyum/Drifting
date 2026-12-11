@@ -188,11 +188,11 @@ impl RenderOnce for Button {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        let height = s.control_height
-            - match self.size {
-                Size::Regular => 0.0,
-                Size::Small => 4.0,
-            };
+        let height = match (self.variant, self.size) {
+            (Variant::Text, Size::Small) => (s.control_height - 6.0).max(24.0),
+            (_, Size::Small) => s.control_height - 4.0,
+            (_, Size::Regular) => s.control_height,
+        };
         let ink = match (self.variant, self.disabled) {
             (_, true) => p.muted().alpha(0.7),
             (Variant::Primary, _) => p.accent.solid(),
@@ -200,11 +200,22 @@ impl RenderOnce for Button {
             (Variant::Secondary, _) => p.ink(2).solid(),
             (Variant::Text, _) => p.ink(3).solid(),
         };
+        let interactive = !self.disabled;
+        let text_small = self.variant == Variant::Text && self.size == Size::Small;
+        let text_group = (self.variant == Variant::Text && interactive)
+            .then(|| SharedString::from(format!("text-btn-{:?}", self.id)));
+        let deeper = p.ink(1).solid();
+        let wash = p.ink(1).alpha(0.05);
         let content = |el: gpui::Stateful<gpui::Div>, window: &Window| {
-            let icon_size = 14.0;
+            let icon_size = if text_small { 13.0 } else { 14.0 };
+            let (font_px, line_px) = if text_small {
+                (s.caption, s.line_caption)
+            } else {
+                (s.secondary, s.line_body)
+            };
             el.h(px(height))
                 .px(px(if self.variant == Variant::Text {
-                    6.0
+                    7.0
                 } else {
                     12.0
                 }))
@@ -214,16 +225,22 @@ impl RenderOnce for Button {
                 .when(self.truncate, |el| el.flex_shrink_1().min_w_0())
                 .items_center()
                 .justify_center()
-                .gap(px(6.0))
+                .gap(px(if text_small { 5.0 } else { 6.0 }))
                 .rounded(px(radius::SM))
                 .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
+                .type_px(font_px, line_px)
                 .weight(weight::MEDIUM)
                 .text_color(ink)
                 .when(self.full_width, |el| el.w_full())
                 .when(self.busy, |el| el.child(spinner(icon_size, ink, window)))
                 .when_some(self.icon.filter(|_| !self.busy), |el, icon| {
-                    el.child(sand::icon(icon, icon_size, ink))
+                    let ic = sand::icon(icon, icon_size, ink);
+                    match &text_group {
+                        Some(group) => {
+                            el.child(ic.group_hover(group.clone(), move |st| st.text_color(deeper)))
+                        }
+                        None => el.child(ic),
+                    }
                 })
                 .map(|el| {
                     if self.truncate {
@@ -233,11 +250,11 @@ impl RenderOnce for Button {
                     }
                 })
         };
-        let interactive = !self.disabled;
         let el = if self.variant == Variant::Text {
-            let deeper = p.ink(1).solid();
-            content(div().id(self.id.clone()), window)
-                .when(interactive, |el| el.hover(move |st| st.text_color(deeper)))
+            content(div().id(self.id.clone()), window).when_some(text_group, |el, group| {
+                el.group(group)
+                    .hover(move |st| st.bg(wash).text_color(deeper))
+            })
         } else {
             let tone = match (self.variant, self.disabled) {
                 (_, true) => Tone::Clear,

@@ -423,6 +423,7 @@ fn timeline_view_requires_lane_membership_and_prose_ownership_works() {
                 span: None,
                 label: "开幕".into(),
                 color: None,
+                row: None,
                 entry: Some(eid("ch-1")),
             })?;
         Ok(())

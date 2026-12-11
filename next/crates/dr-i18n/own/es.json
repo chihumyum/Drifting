@@ -74,13 +74,13 @@
   },
   "entryPage": {
     "weekday": {
-      "sunday": "domingo",
-      "monday": "lunes",
-      "tuesday": "martes",
-      "wednesday": "miércoles",
-      "thursday": "jueves",
       "friday": "viernes",
-      "saturday": "sábado"
+      "monday": "lunes",
+      "saturday": "sábado",
+      "sunday": "domingo",
+      "thursday": "jueves",
+      "tuesday": "martes",
+      "wednesday": "miércoles"
     }
   },
   "entrySnapshot": {
@@ -702,6 +702,7 @@
     "sortPosition": "Por posición",
     "statusOpen": "Abiertos",
     "statusResolved": "Resueltos",
+    "taskEditInProse": "Edita los elementos de la lista en el manuscrito",
     "unbindTarget": "Desvincular destino",
     "unlocated": "Lugar original no encontrado",
     "viewOriginal": "Ver original",
@@ -789,6 +790,7 @@
     "views": "Vistas"
   },
   "v3Timeline": {
+    "addRulerLayer": "Añadir capa",
     "bindEntry": "Vincular entrada",
     "colorValue": "Valor del color",
     "deleteView": "Eliminar vista",
@@ -807,10 +809,12 @@
     "pin_color": "Color",
     "placeEntry": "Colocar entrada",
     "removeEntry": "Quitar del carril",
+    "removeRulerLayer": "Quitar capa",
     "renamePin": "Renombrar marcador de escala",
     "renameView": "Renombrar vista",
     "resize": "Ajustar longitud",
     "ruler": "Regla de escala",
+    "rulerLayer": "Capa {{n}}",
     "view_actions": "Acciones de vista",
     "views": "Vistas"
   },

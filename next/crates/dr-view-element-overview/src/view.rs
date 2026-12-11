@@ -30,8 +30,10 @@ use dr_shell::v3::{
 use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
 use dr_ui::components::{Button, CardBody, HoverCard};
+use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::sand::{Icon, KindMark};
+use dr_ui::style::DrStyled as _;
 use dr_ui::tokens::{Rgb, radius};
 use dr_view_elements::data::v3 as g2_data;
 use dr_view_peek::{EntryPeek, PeekAction, PeekEvent, PeekMode};
@@ -2223,7 +2225,8 @@ fn row_face(mark: impl IntoElement, name: Option<gpui::Div>) -> gpui::Div {
 
 impl Render for ElementOverview {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let lod = isles_lod(self.zoom);
         let neighbourhood = self.neighbourhood();
         let find_hits = self.find_hits();
@@ -2382,6 +2385,7 @@ impl Render for ElementOverview {
                     this.persist_overview_memory(cx);
                     cx.notify();
                 }
+                cx.stop_propagation();
             }))
             .child(div().absolute().inset_0().child(bounds_probe))
             .child(div().absolute().inset_0().child(lines_canvas))
@@ -2394,7 +2398,8 @@ impl Render for ElementOverview {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .text_size(px(13.0))
+                        .font_role(Role::Ui)
+                        .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(3).solid())
                         .child(t(cx, k_empty::NO_CATEGORIES)),
                 )

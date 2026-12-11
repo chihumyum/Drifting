@@ -14800,6 +14800,15 @@ expression: json
             "label": {
               "type": "string"
             },
+            "row": {
+              "description": "Explicit 0-based ruler layer index; omitted or 0 is the first layer.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "span": {
               "description": "The stretch's length on the scale; omitted, the pin marks one point.",
               "format": "double",
@@ -18707,6 +18716,15 @@ expression: json
             "label": {
               "type": "string"
             },
+            "row": {
+              "description": "Explicit 0-based ruler layer index; omitted or 0 is the first layer.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "span": {
               "description": "The stretch's length on the scale; omitted, the pin marks one point.",
               "format": "double",
@@ -18921,6 +18939,15 @@ expression: json
             "label": {
               "type": "string"
             },
+            "row": {
+              "description": "Explicit 0-based ruler layer index; omitted or 0 is the first layer.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
+            },
             "span": {
               "description": "The stretch's length on the scale; omitted, the pin marks one point.",
               "format": "double",
@@ -19087,6 +19114,15 @@ expression: json
             },
             "label": {
               "type": "string"
+            },
+            "row": {
+              "description": "Explicit 0-based ruler layer index; omitted or 0 is the first layer.",
+              "format": "uint32",
+              "minimum": 0,
+              "type": [
+                "integer",
+                "null"
+              ]
             },
             "span": {
               "description": "The stretch's length on the scale; omitted, the pin marks one point.",

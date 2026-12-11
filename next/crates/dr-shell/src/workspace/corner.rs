@@ -245,6 +245,7 @@ pub fn corner(
                         .items_center()
                         .justify_center()
                         .font_role(dr_ui::fonts::Role::Index)
+                        .tabular_nums()
                         .type_px(9.0, 9.0)
                         .text_color(p.page.solid())
                         .child(text),

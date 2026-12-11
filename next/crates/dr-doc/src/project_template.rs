@@ -2327,6 +2327,7 @@ pub fn materialize_project_template(
                 span: pin.span,
                 label: pin.label.trim().to_owned(),
                 color: pin.color.clone(),
+                row: None,
                 entry: pin.entry.as_ref().map(|sym| entry_map[sym].clone()),
             })
             .collect();

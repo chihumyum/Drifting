@@ -346,6 +346,9 @@ pub struct TimelinePin {
     pub label: String,
     #[serde(default)]
     pub color: Option<String>,
+    /// Explicit 0-based ruler layer index; omitted or 0 is the first layer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub row: Option<u32>,
     /// Optional entry bound to this pin (`V3-TIMELINE-TARGETS-LIVE`).
     #[serde(default)]
     pub entry: Option<String>,
@@ -699,6 +702,7 @@ impl From<&dr_model::v3::TimelinePin> for TimelinePin {
             span: v.length(),
             label: v.label.clone(),
             color: v.color.clone(),
+            row: v.row.filter(|&r| r > 0),
             entry: v.entry.as_ref().map(ToString::to_string),
         }
     }

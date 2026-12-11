@@ -553,7 +553,7 @@ impl LocalConnectionView {
             .selected(selected)
             .child(
                 div()
-                    .font_role(Role::Index)
+                    .font_role(Role::Code)
                     .text_color(p.muted().solid())
                     .child(server.display()),
             );
@@ -835,7 +835,7 @@ impl LocalConnectionView {
                         div()
                             .flex_1()
                             .min_w_0()
-                            .font_role(Role::Index)
+                            .font_role(Role::Code)
                             .child(model.id.clone()),
                     )
                     .child(div().w(px(96.0)).child(field))

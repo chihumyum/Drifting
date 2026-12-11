@@ -2050,6 +2050,7 @@
     "sortPosition": "Nach Position",
     "statusOpen": "Offen",
     "statusResolved": "Gelöst",
+    "taskEditInProse": "Checklistenpunkte im Manuskript bearbeiten",
     "unbindTarget": "Verknüpfung lösen",
     "unlocated": "Ursprungsort fehlt",
     "viewOriginal": "Original anzeigen",
@@ -2137,6 +2138,7 @@
     "views": "Ansichten"
   },
   "v3Timeline": {
+    "addRulerLayer": "Ebene hinzufügen",
     "bindEntry": "Eintrag verknüpfen",
     "colorValue": "Farbwert",
     "deleteView": "Ansicht löschen",
@@ -2155,10 +2157,12 @@
     "pin_color": "Farbe",
     "placeEntry": "Eintrag platzieren",
     "removeEntry": "Aus Spur entfernen",
+    "removeRulerLayer": "Ebene entfernen",
     "renamePin": "Skalenmarkierung umbenennen",
     "renameView": "Ansicht umbenennen",
     "resize": "Länge anpassen",
     "ruler": "Skalenlineal",
+    "rulerLayer": "Ebene {{n}}",
     "view_actions": "Ansichtsaktionen",
     "views": "Ansichten"
   },

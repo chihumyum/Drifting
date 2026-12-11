@@ -29,7 +29,7 @@ pub fn resolved_prose_family(cx: &App) -> Option<String> {
     let file = Settings::read(cx);
     match file.str(registry::FONT_SOURCE).as_deref() {
         Some("system-sans") => Some(Role::Ui.family().to_owned()),
-        Some("system-mono") => Some(Role::Index.family().to_owned()),
+        Some("system-mono") => Some(Role::Code.family().to_owned()),
         Some("system") => file
             .str(registry::FONT_FAMILY)
             .map(|s| s.trim().to_owned())

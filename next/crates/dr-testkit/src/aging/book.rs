@@ -691,6 +691,7 @@ impl World {
                     span: None,
                     label: self.sentence(6),
                     color: None,
+                    row: None,
                     entry: None,
                 };
                 self.stats.timeline_moves += 1;

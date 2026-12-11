@@ -2477,3 +2477,352 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
     }
     wait(&ws, cx, "the entry in a tab", |w, _| w.nav.is_open(&target));
 }
+
+#[gpui::test]
+fn a_filled_board_section_head_is_fixed_single_row_with_horizontal_preview(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    call(
+        &lib,
+        "entry_template.put",
+        json!({
+            "book": book,
+            "template": {
+                "id": "tpl-level-rich",
+                "name": "带简介层级",
+                "modules": [
+                    {"id": "mod-prose", "kind": "prose", "name": "说明"},
+                    {"id": "mod-kv", "kind": "kv", "name": "属性"}
+                ]
+            }
+        }),
+    );
+    let rich_level = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": book,
+            "parent": ids.manuscript,
+            "level": true,
+            "template": "tpl-level-rich",
+            "title": "第三幕",
+            "bodies": {
+                "mod-prose": (1..=8)
+                    .map(|n| format!("第{n}段：暴雨封锁了北岬的栈道，灯塔的雾笛每隔三分钟响起一次。"))
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for (i, (k, v)) in [
+        ("主视角", "林雾"),
+        ("地点", "北岬灯塔"),
+        ("季节", "深秋暴雨夜"),
+        ("基调", "潮湿、克制、悬疑"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        call(
+            &lib,
+            "module.put_kv",
+            json!({
+                "book": book,
+                "entry": rich_level,
+                "module": "mod-kv",
+                "row": {"id": format!("kv-{i}"), "key": k, "value": v}
+            }),
+        );
+    }
+    let child_a = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": rich_level, "template": "tpl-chapter", "title": "雾夜来信"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let long_title_level = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": book,
+            "parent": ids.manuscript,
+            "level": true,
+            "template": "tpl-level-rich",
+            "title": "第四幕：沿着长长堤岸一直走回旧码头却发现所有灯火都已熄灭的那一夜的完整编年记录",
+            "bodies": {
+                "mod-prose": "这是一段跟在超长层级标题右侧的横向说明摘要，应当仍然拥有可见宽度。"
+            }
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": long_title_level, "template": "tpl-chapter", "title": "回声"}),
+    );
+
+    let (_ws, cx) = filled_board(cx, &lib, &book, &child_a);
+    let preview_sel = |id: &str| leak(format!("v3-board-head-preview-{id}"));
+    let title_sel = |id: &str| leak(format!("v3-board-head-title-{id}"));
+    let below_sel = |id: &str| leak(format!("v3-board-head-below-{id}"));
+
+    wait_until(cx, "headed level previews rendered", |cx| {
+        cx.debug_bounds(preview_sel(&rich_level)).is_some()
+            && cx.debug_bounds(preview_sel(&long_title_level)).is_some()
+    });
+
+    let bare_head = head(cx, &ids.act1).expect("plain act head");
+    for level_id in [&rich_level, &long_title_level] {
+        let h = head(cx, level_id).expect("rich level head");
+        let title = cx.debug_bounds(title_sel(level_id)).expect("head title");
+        let below = cx.debug_bounds(below_sel(level_id)).expect("head below");
+        let preview = cx
+            .debug_bounds(preview_sel(level_id))
+            .expect("head horizontal preview");
+
+        assert!(
+            h.size.height <= px(48.0),
+            "{level_id} head must stay single-row (<= 48px): {h:?}"
+        );
+        assert!(
+            (h.size.height - bare_head.size.height).abs() < px(0.5),
+            "{level_id} head height matches plain head: {h:?} vs {bare_head:?}"
+        );
+        assert!(
+            preview.left() >= below.right() - px(0.5) && preview.left() >= title.right() - px(0.5),
+            "{level_id} preview must sit horizontally right of title/below: title={title:?} below={below:?} preview={preview:?}"
+        );
+        assert!(
+            preview.top() >= h.top() - px(0.5)
+                && preview.bottom() <= h.bottom() + px(0.5)
+                && preview.top() < below.bottom()
+                && preview.bottom() > below.top()
+                && preview.top() < title.bottom()
+                && preview.bottom() > title.top(),
+            "{level_id} preview must share the single-row vertical band: head={h:?} title={title:?} below={below:?} preview={preview:?}"
+        );
+        assert!(
+            preview.right() <= h.right() + px(0.5) && preview.size.width > px(100.0),
+            "{level_id} preview fits cleanly inside head without starvation: head={h:?} preview={preview:?}"
+        );
+    }
+}
+
+#[gpui::test]
+fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut TestAppContext) {
+    use dr_shell::{pages::PageViewHost, v3::LevelHost};
+    use gpui::{
+        AppContext as _, InteractiveElement, IntoElement, ParentElement, Render, ScrollDelta,
+        ScrollEvent, ScrollHandle, ScrollSource, StatefulInteractiveElement, Styled, TouchPhase,
+        WeakEntity, div,
+    };
+
+    struct OuterPage {
+        outer: ScrollHandle,
+        list_display: Entity<LevelDisplay>,
+        board_display: Entity<LevelDisplay>,
+    }
+
+    impl Render for OuterPage {
+        fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+            div()
+                .id("embedded-level-outer-page")
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&self.outer)
+                .child(div().h(px(40.0)).w_full())
+                .child(div().w_full().child(self.list_display.clone()))
+                .child(div().h(px(40.0)).w_full())
+                .child(div().w_full().child(self.board_display.clone()))
+                .child(div().h(px(1400.0)).w_full())
+        }
+    }
+
+    let (_dir, lib, book_id) = seed();
+    let list_level = call(
+        &lib,
+        "entry.create",
+        json!({"book": book_id, "parent": null, "level": true, "template": "tpl-group", "title": "长子条目层"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    for i in 1..=28 {
+        call(
+            &lib,
+            "entry.create",
+            json!({
+                "book": book_id,
+                "parent": list_level,
+                "template": "tpl-chapter",
+                "title": format!("子条目 {i:02}")
+            }),
+        );
+    }
+    let short_board_level = call(
+        &lib,
+        "entry.create",
+        json!({"book": book_id, "parent": null, "level": true, "template": "tpl-group", "title": "短看板层"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "entry.create",
+        json!({"book": book_id, "parent": short_board_level, "template": "tpl-chapter", "title": "仅一张"}),
+    );
+
+    let snapshot = Rc::new(Book::load(&lib, &book_id).unwrap());
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: Some(dr_ui::Appearance::Light),
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(book_id.clone()),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_shell::strings::Strings::install(dr_i18n::Locale::ZhCn, cx);
+        dr_view_page::init(cx);
+        dr_view_elements::init(cx);
+    });
+
+    let outer_handle = ScrollHandle::new();
+    let outer_clone = outer_handle.clone();
+    let list_host = LevelHost {
+        page: PageViewHost {
+            workspace: WeakEntity::new_invalid(),
+            library: lib.clone(),
+            book_id: book_id.clone(),
+            book: snapshot.clone(),
+        },
+        level: list_level.clone(),
+        surface: DisplaySurface::Page,
+    };
+    let board_host = LevelHost {
+        page: PageViewHost {
+            workspace: WeakEntity::new_invalid(),
+            library: lib.clone(),
+            book_id: book_id.clone(),
+            book: snapshot,
+        },
+        level: short_board_level.clone(),
+        surface: DisplaySurface::Page,
+    };
+    let (page, cx) = cx.add_window_view(move |_, cx| {
+        let list_display = cx.new(|_| LevelDisplay::new(list_host, Display::List));
+        let board_display = cx.new(|_| LevelDisplay::new(board_host, Display::Board));
+        OuterPage {
+            outer: outer_clone,
+            list_display,
+            board_display,
+        }
+    });
+    cx.simulate_resize(size(px(900.0), px(1080.0)));
+    for _ in 0..4 {
+        pump(cx);
+    }
+
+    let list_sel = leak(format!("g2-embedded-scroll-{list_level}"));
+    let sort_sel = leak(format!("g2-sort-scroll-{list_level}"));
+    let board_sel = leak(format!("v3-board-Page-{short_board_level}"));
+    let list_box = cx
+        .debug_bounds(list_sel)
+        .expect("embedded list scroll container drawn");
+    let sort_box = cx
+        .debug_bounds(sort_sel)
+        .expect("embedded sort strip drawn");
+    let board_box = cx
+        .debug_bounds(board_sel)
+        .expect("embedded board scroll container drawn");
+
+    let list_entity = page.read_with(cx, |p, _| p.list_display.clone());
+    let inner_scroll = list_entity.read_with(cx, |d, _| d.scroll_state());
+    let before_inner = inner_scroll.logical_scroll_top();
+    assert_eq!(outer_handle.offset().y, px(0.0));
+
+    for _ in 0..4 {
+        cx.simulate_event(ScrollEvent {
+            position: list_box.center(),
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-140.0))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        pump(cx);
+    }
+    let after_inner = inner_scroll.logical_scroll_top();
+    assert!(
+        after_inner.item_ix > before_inner.item_ix
+            || after_inner.offset_in_item > before_inner.offset_in_item,
+        "inner child entries list must scroll: before={before_inner:?} after={after_inner:?}"
+    );
+    assert_eq!(
+        outer_handle.offset().y,
+        px(0.0),
+        "scrolling inside embedded child entries list must not bleed into outer page"
+    );
+
+    cx.simulate_event(ScrollEvent {
+        position: sort_box.center(),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    pump(cx);
+    assert_eq!(
+        outer_handle.offset().y,
+        px(0.0),
+        "scrolling over embedded sort strip must not bleed into outer page"
+    );
+
+    for delta in [point(px(0.0), px(-120.0)), point(px(-40.0), px(-10.0))] {
+        cx.simulate_event(ScrollEvent {
+            position: board_box.center(),
+            delta: ScrollDelta::Pixels(delta),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        pump(cx);
+    }
+    assert_eq!(
+        outer_handle.offset().y,
+        px(0.0),
+        "scrolling over embedded board must not bleed into outer page"
+    );
+
+    cx.simulate_event(ScrollEvent {
+        position: point(board_box.center().x, board_box.bottom() + px(30.0)),
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-160.0))),
+        modifiers: Modifiers::default(),
+        touch_phase: TouchPhase::Moved,
+        source: ScrollSource::Pointer,
+    });
+    pump(cx);
+    assert!(
+        outer_handle.offset().y < px(0.0),
+        "outer page must still scroll when pointer is outside embedded LevelDisplay"
+    );
+}

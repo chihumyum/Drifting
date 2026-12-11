@@ -140,6 +140,60 @@ impl Density {
             Density::Dense => PageSpace::DENSE,
         }
     }
+
+    /// Right-rail panels' (Review, Relations, Library, Stats, Agent) spacing at
+    /// this density.
+    pub const fn rail(self) -> RailSpace {
+        match self {
+            Density::Standard => RailSpace::STANDARD,
+            Density::Dense => RailSpace::DENSE,
+        }
+    }
+}
+
+/// Shared spacing scale for right-rail panels at one [`Density`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RailSpace {
+    /// Horizontal outer inset of rail content (12 standard, 10 dense).
+    pub pad_x: f32,
+    /// Vertical outer padding of rail content (10 standard, 8 dense).
+    pub pad_y: f32,
+    /// Horizontal inner padding of cards in the rail (10 standard, 8 dense).
+    pub card_pad_x: f32,
+    /// Vertical inner padding of cards in the rail (8 standard, 6 dense).
+    pub card_pad_y: f32,
+    /// Gap between stacked cards or timeline items (10 standard, 7 dense).
+    pub card_gap: f32,
+    /// Gap between adjacent elements inside a card or control row (6 standard, 4 dense).
+    pub item_gap: f32,
+    /// Gap between distinct sections or messages (14 standard, 10 dense).
+    pub section_gap: f32,
+    /// Tight row-level vertical gap (4 standard, 3 dense).
+    pub row_gap: f32,
+}
+
+impl RailSpace {
+    pub const STANDARD: RailSpace = RailSpace {
+        pad_x: 12.0,
+        pad_y: 10.0,
+        card_pad_x: 10.0,
+        card_pad_y: 8.0,
+        card_gap: 10.0,
+        item_gap: 6.0,
+        section_gap: 14.0,
+        row_gap: 4.0,
+    };
+
+    pub const DENSE: RailSpace = RailSpace {
+        pad_x: 10.0,
+        pad_y: 8.0,
+        card_pad_x: 8.0,
+        card_pad_y: 6.0,
+        card_gap: 7.0,
+        item_gap: 4.0,
+        section_gap: 10.0,
+        row_gap: 3.0,
+    };
 }
 
 /// Spacing for standalone pages (Settings, All Projects, etc.) at one [`Density`].

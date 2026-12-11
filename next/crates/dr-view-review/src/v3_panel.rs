@@ -43,6 +43,12 @@ pub fn set_fill_width(id: &str, width: Option<f32>, cx: &mut App) {
     }
 }
 
+/// Closes an open temporary editor sheet inside the filled review view.
+pub fn dismiss_sheet(id: &str, cx: &mut App) -> bool {
+    crate::ensure_view(id, cx)
+        .is_some_and(|view| view.update(cx, |view, cx| view.dismiss_sheet(cx)))
+}
+
 /// Ensures and configures a Hub-managed v3 [`crate::ReviewView`] so the sidebar
 /// at every width shares the same partial
 /// write path, failed-draft retention and source hover cards.

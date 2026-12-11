@@ -123,7 +123,7 @@ impl RenderOnce for EmptyState {
                             .child(div().text_color(p.muted().solid()).child(action))
                             .child(
                                 div()
-                                    .font_role(Role::Index)
+                                    .font_role(Role::Code)
                                     .text_color(p.ink(3).solid())
                                     .child(keys),
                             )

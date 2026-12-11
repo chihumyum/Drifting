@@ -1,14 +1,10 @@
-//! Two-state and many-state choices made of glass (components.md, 「Switch」
-//! 「范围开关」「Chip」).
+//! Two-state choices made of glass (components.md, 「Switch」「范围开关」).
 //!
 //! - [`Switch`]: a capsule whose track is glass: off, only the resting line;
 //!   on, the whole track bleeds the accent's still glass. The knob is plain
 //!   paper (light ink in the dark) and never takes the colour.
 //! - [`ScopeToggle`]: one word that never changes; off a resting line, on
 //!   the selected glass. Square corners, like the Dock's lock.
-//! - [`Chip`]: one of a group of independent switches (several may be on).
-//!   Index type, a 2px corner, a storyline dash before the name, the count
-//!   after it.
 
 use std::{rc::Rc, time::Duration};
 
@@ -20,12 +16,11 @@ use gpui::{
 
 use crate::{
     anim::{self, Tween},
-    fonts::{Role, weight},
+    fonts::Role,
     glass::{self, DENSE, GlassState, Kind, Look, Mode, Spec, Tone},
-    sand::{self, KindMark},
     style::DrStyled,
     theme::Theme,
-    tokens::{Easing, Rgb, glass as g, radius},
+    tokens::{Easing, Rgb, glass as g},
 };
 
 /// The Switch's knob, which the number slider shares: plain paper (light
@@ -380,120 +375,6 @@ impl RenderOnce for ScopeToggle {
             let on = self.on;
             el.on_click(move |_, w, cx| f(!on, w, cx))
         })
-    }
-}
-
-#[derive(IntoElement)]
-pub struct Chip {
-    id: ElementId,
-    label: SharedString,
-    on: bool,
-    color: Option<Rgb>,
-    count: Option<usize>,
-    disabled: bool,
-    on_change: Option<super::OnToggle>,
-}
-
-impl Chip {
-    pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>, on: bool) -> Chip {
-        Chip {
-            id: id.into(),
-            label: label.into(),
-            on,
-            color: None,
-            count: None,
-            disabled: false,
-            on_change: None,
-        }
-    }
-
-    /// The type's colour, carried by a sand dash before the name.
-    pub fn color(mut self, color: Rgb) -> Self {
-        self.color = Some(color);
-        self
-    }
-
-    pub fn count(mut self, count: usize) -> Self {
-        self.count = Some(count);
-        self
-    }
-
-    pub fn disabled(mut self, disabled: bool) -> Self {
-        self.disabled = disabled;
-        self
-    }
-
-    /// Called with the new value when the author flips it.
-    pub fn on_change(mut self, f: impl Fn(bool, &mut Window, &mut App) + 'static) -> Self {
-        self.on_change = Some(Rc::new(f));
-        self
-    }
-}
-
-impl RenderOnce for Chip {
-    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let theme = Theme::of(window, cx);
-        let p = theme.palette;
-        let s = theme.scale;
-        let empty = self.count == Some(0);
-        let ink = if empty || self.disabled {
-            p.ink(5)
-        } else {
-            p.ink(2)
-        };
-        let id = self.id.clone();
-        let interactive = !self.disabled;
-        let on = self.on;
-        glass::glass_box(
-            self.id,
-            Kind::Rest,
-            Mode {
-                disabled: self.disabled,
-                ..Mode::default()
-            },
-            self.on,
-            {
-                let spec =
-                    Spec::new(Tone::Clear, radius::SM).strength(if empty { 0.5 } else { 1.0 });
-                if self.on { spec.filled(p.page) } else { spec }
-            },
-            window,
-            cx,
-        )
-        .h(px(s.control_height - 6.0))
-        .px(px(8.0))
-        .flex()
-        .flex_none()
-        .items_center()
-        .gap(px(6.0))
-        .rounded(px(radius::SM))
-        .when(self.on, |el| el.bg(p.page.solid()))
-        .font_role(Role::Index)
-        .type_px(s.caption, s.line_caption)
-        .text_color(ink.solid())
-        .when_some(self.color, |el, color| {
-            el.child(
-                KindMark::new(
-                    crate::style::child_id(&id.clone(), "mark"),
-                    sand::Kind::Storyline,
-                )
-                .color(color)
-                .strength(if self.on { 1.0 } else { 0.35 }),
-            )
-        })
-        .child(self.label)
-        .when_some(self.count, |el, n| {
-            el.child(
-                div()
-                    .text_color(if empty { p.ink(5) } else { p.ink(3) }.solid())
-                    .child(n.to_string()),
-            )
-        })
-        .when(interactive, |el| el.cursor_pointer())
-        .when_some(self.on_change.filter(|_| interactive), |el, f| {
-            el.on_click(move |_, w, cx| f(!on, w, cx))
-        })
-        .weight(weight::REGULAR)
     }
 }
 

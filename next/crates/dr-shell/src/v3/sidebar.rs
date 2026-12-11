@@ -1812,6 +1812,7 @@ impl Sidebar {
                 div()
                     .flex_none()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
                     .child(count.to_string()),
@@ -1874,6 +1875,7 @@ impl Sidebar {
                         .min_w_0()
                         .truncate()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(12.0, 16.0)
                         .text_color(p.ink(3).solid())
                         .child(if in_structure {
@@ -2089,6 +2091,7 @@ impl Render for Sidebar {
                                 .min_w_0()
                                 .truncate()
                                 .font_role(Role::Index)
+                                .tabular_nums()
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(4).solid())
                                 .child(tf(cx, keys::v3_shell::ENTRY_COUNT, &[("count", &count)])),

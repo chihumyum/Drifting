@@ -1049,7 +1049,7 @@ impl Render for TextField {
                     .h(px(height))
                     .rounded(px(radius::SM))
                     .bg(p.page.solid())
-                    .font_role(if self.mono { Role::Index } else { Role::Ui })
+                    .font_role(if self.mono { Role::Code } else { Role::Ui })
                     .type_px(s.body, s.line_body)
                     .text_color(if self.disabled { p.ink(4) } else { p.ink(1) }.solid());
                 // A number field: 8px before the digits, 4px after its steps.
@@ -1078,6 +1078,7 @@ impl Render for TextField {
                     div()
                         .flex_none()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
                         .child(meta),

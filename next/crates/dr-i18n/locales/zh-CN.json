@@ -2035,6 +2035,7 @@
     "sortPosition": "按位置",
     "statusOpen": "未解决",
     "statusResolved": "已解决",
+    "taskEditInProse": "清单项请在正文中修改",
     "unbindTarget": "解除绑定",
     "unlocated": "找不到原处",
     "viewOriginal": "查看原文",
@@ -2121,6 +2122,7 @@
     "views": "视图"
   },
   "v3Timeline": {
+    "addRulerLayer": "添加分层",
     "bindEntry": "挂条目",
     "colorValue": "颜色值",
     "deleteView": "删除视图",
@@ -2139,10 +2141,12 @@
     "pin_color": "颜色",
     "placeEntry": "放入条目",
     "removeEntry": "移出泳道",
+    "removeRulerLayer": "移除此层",
     "renamePin": "重命名标尺钉",
     "renameView": "重命名视图",
     "resize": "调整长度",
     "ruler": "刻度标尺",
+    "rulerLayer": "第 {{n}} 层",
     "view_actions": "视图操作",
     "views": "视图"
   },

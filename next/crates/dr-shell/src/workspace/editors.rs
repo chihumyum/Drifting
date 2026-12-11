@@ -297,7 +297,7 @@ pub fn base_style(theme: &Theme) -> ProseStyle {
     let p = theme.palette;
     ProseStyle {
         font_family: Role::Prose.shared_family(),
-        mono_family: Role::Index.shared_family(),
+        mono_family: Role::Code.shared_family(),
         gutter: px(PAGE_GUTTER),
         title_size: px(TITLE_SIZE),
         text: p.ink(1).solid(),

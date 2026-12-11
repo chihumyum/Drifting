@@ -991,6 +991,7 @@ pub(crate) fn write_direct_v3(p: &Plan) -> Result<SeededBookV3> {
                     span: None,
                     label: label.clone(),
                     color: None,
+                    row: None,
                     entry: None,
                 })?;
         }
@@ -1411,6 +1412,7 @@ pub fn book_to_v3(src: &SeededBook) -> Result<SeededBookV3> {
                     span: None,
                     label: pin.label.clone(),
                     color: None,
+                    row: None,
                     entry: pin.drift.as_ref().map(|d| eid(d.as_str())),
                 })?;
         }

@@ -647,6 +647,7 @@ impl RelationGraph {
                     .child(
                         div()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .text_color(p.ink(4).solid())
                             .child(kind.pairs.to_string()),
                     )
@@ -704,6 +705,7 @@ impl RelationGraph {
                             .cursor_pointer()
                             .hover(|st| st.bg(p.ink(1).alpha(0.06)))
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(2).solid())
                             .tooltip(tooltip(zoom_reset_tip))

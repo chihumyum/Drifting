@@ -6,6 +6,7 @@ use dr_ui::{
     components::{Choice, Dialog, Layer, Place, Select, float},
     input::TextArea,
     sand::Icon,
+    tokens::{radius, surface},
 };
 use gpui::{Focusable as _, prelude::FluentBuilder as _};
 use keys::settings::agent::extensions as k;
@@ -356,7 +357,7 @@ impl ExtensionsView {
             Status::Failed { message } => message.clone().into(),
         };
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let transport_label = match &server.transport {
             TransportConfig::Stdio { .. } => "stdio",
             TransportConfig::Http { .. } => "Streamable HTTP",
@@ -366,8 +367,8 @@ impl ExtensionsView {
             .flex_col()
             .gap(px(6.0))
             .p(px(10.0))
-            .rounded(px(8.0))
-            .border(px(0.5))
+            .rounded(px(radius::MD))
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .child(
                 div()
@@ -379,10 +380,10 @@ impl ExtensionsView {
                         div()
                             .px(px(6.0))
                             .py(px(1.5))
-                            .rounded(px(4.0))
+                            .rounded(px(radius::SM))
                             .bg(p.ink(1).alpha(0.06))
                             .font_role(Role::Index)
-                            .text_size(px(11.0))
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(transport_label),
                     ),
@@ -394,7 +395,7 @@ impl ExtensionsView {
                 .flex_col()
                 .gap(px(4.0))
                 .pt(px(4.0))
-                .border_t(px(0.5))
+                .border_t(px(surface::HAIRLINE))
                 .border_color(p.hairline());
             for tool in &server.tools {
                 let desc: String = tool.description.chars().take(120).collect();
@@ -412,15 +413,16 @@ impl ExtensionsView {
                                 .flex_col()
                                 .child(
                                     div()
-                                        .font_role(Role::Index)
-                                        .text_size(px(12.0))
+                                        .font_role(Role::Code)
+                                        .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(1).solid())
                                         .child(tool.name.clone()),
                                 )
                                 .when(!desc.is_empty(), |el| {
                                     el.child(
                                         div()
-                                            .text_size(px(11.5))
+                                            .font_role(Role::Ui)
+                                            .type_px(s.caption, s.line_caption)
                                             .text_color(p.ink(3).solid())
                                             .child(desc),
                                     )
@@ -431,10 +433,10 @@ impl ExtensionsView {
                                 .flex_none()
                                 .px(px(6.0))
                                 .py(px(1.5))
-                                .rounded(px(4.0))
+                                .rounded(px(radius::SM))
                                 .bg(p.ink(1).alpha(0.05))
                                 .font_role(Role::Index)
-                                .text_size(px(11.0))
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(3).solid())
                                 .child(t(cx, k::policy::ASK_WRITE)),
                         ),
@@ -556,6 +558,7 @@ impl ExtensionsView {
                 } else {
                     k::ADD_TITLE
                 },
+                window,
                 cx,
             ))
             .child(field(k::NAME, editor.name.clone().into_any_element(), cx));
@@ -727,7 +730,7 @@ impl Render for ExtensionsView {
             .flex_col()
             .gap(px(12.0))
             .py(px(12.0))
-            .child(heading(k::TITLE, cx))
+            .child(heading(k::TITLE, window, cx))
             .child(
                 Button::new("mcp-add-server", t(cx, k::ADD))
                     .small()

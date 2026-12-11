@@ -50,6 +50,12 @@ pub fn init(cx: &mut App) {
     cx.bind_keys(library::bindings());
     menu::register(cx);
     dr_shell::pages::set_library(cx, library::make);
+    dr_shell::pages::set_library_close_panel(cx, |body, cx| {
+        body.clone()
+            .downcast::<library::LibraryPanel>()
+            .is_ok_and(|panel| panel.update(cx, |p, cx| p.close_sheet(cx)))
+    });
+    library::follow_releases(cx);
     previews::follow_releases(cx);
     dr_shell::pages::set_locate_asset(cx, library::locate_asset);
     dr_shell::pages::add_page_view(cx, |target, host, window, cx| {

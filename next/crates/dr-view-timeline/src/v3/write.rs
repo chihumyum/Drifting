@@ -469,6 +469,7 @@ mod tests {
                     span: Some(2.5),
                     label: "Synthetic coverage pin".into(),
                     color: Some("#123456".into()),
+                    row: None,
                     entry: None,
                 },
             },
@@ -498,6 +499,7 @@ mod tests {
             ("span", json!(9.)),
             ("label", json!("Synthetic hidden label")),
             ("color", json!("#654321")),
+            ("row", json!(2)),
             ("entry", json!("synthetic-hidden-target")),
             ("future_field", json!({"synthetic":"retained"})),
         ] {

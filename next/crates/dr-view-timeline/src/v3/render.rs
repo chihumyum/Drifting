@@ -12,6 +12,7 @@ use dr_ui::{
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
+    tokens::{radius, surface},
 };
 
 impl Timeline {
@@ -543,15 +544,97 @@ impl Timeline {
         sections
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn rails(
         &self,
         lanes: &[model::Lane],
         lane_h: f32,
         ruler_h: f32,
+        layer_count: usize,
+        layer_pin_counts: &[usize],
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let palette = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let palette = theme.palette;
+        let mut ruler_rail = div()
+            .h(px(ruler_h))
+            .flex_none()
+            .relative()
+            .flex()
+            .flex_col()
+            .py(px(model::RULER_PAD))
+            .gap(px(model::RULER_GAP));
+        for layer in 0..layer_count {
+            let rail_sel = format!("v3-ruler-layer-rail-{layer}");
+            let rail_group = SharedString::from(rail_sel.clone());
+            let is_empty = layer_pin_counts.get(layer).copied().unwrap_or(0) == 0;
+            let mut layer_row = div()
+                .id(SharedString::from(rail_sel.clone()))
+                .debug_selector(move || rail_sel.clone())
+                .h(px(model::PIN_ROW))
+                .flex_none()
+                .flex()
+                .items_center()
+                .pl(px(6.0))
+                .pr(px(4.0))
+                .gap(px(4.0))
+                .group(rail_group.clone());
+            if layer == 0 {
+                layer_row = layer_row.child(
+                    div().debug_selector(|| "v3-add-ruler-layer".into()).child(
+                        PanelIconButton::new("v3-add-ruler-layer", Icon::Plus)
+                            .label(t(cx, keys::v3_timeline::ADD_RULER_LAYER))
+                            .disabled(self.view().is_none())
+                            .on_click(cx.listener(|this, _, _, cx| this.add_ruler_layer(cx))),
+                    ),
+                );
+            } else if is_empty {
+                let rm_sel = format!("v3-remove-ruler-layer-{layer}");
+                let rm_id = SharedString::from(rm_sel.clone());
+                layer_row = layer_row.child(
+                    div()
+                        .debug_selector(move || rm_sel.clone())
+                        .opacity(0.0)
+                        .group_hover(rail_group, |s| s.opacity(1.0))
+                        .child(
+                            PanelIconButton::new(rm_id, Icon::Minus)
+                                .label(t(cx, keys::v3_timeline::REMOVE_RULER_LAYER))
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.remove_ruler_layer(layer, cx);
+                                })),
+                        ),
+                );
+            } else {
+                layer_row = layer_row.child(div().size(px(24.0)).flex_none());
+            }
+            if layer_count > 1 {
+                let label = dr_shell::strings::tf(
+                    cx,
+                    keys::v3_timeline::RULER_LAYER,
+                    &[("n", &(layer + 1))],
+                );
+                layer_row = layer_row.child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .type_px(11.0, 14.0)
+                        .text_color(palette.ink(3).solid())
+                        .child(label),
+                );
+            }
+            ruler_rail = ruler_rail.child(layer_row);
+        }
+        ruler_rail = ruler_rail.child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom_0()
+                .h(px(surface::HAIRLINE))
+                .bg(palette.hairline()),
+        );
         // Nothing is dropped on the name column any more: the lanes are
         // what lives in the level the view binds, and an entry joins them
         // by moving there in the left column (2026-12-04 作者定).
@@ -564,18 +647,7 @@ impl Timeline {
             .flex()
             .flex_col()
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
-            // The ruler's axis runs on under the name column's head.
-            .child(
-                div().h(px(ruler_h)).flex_none().relative().child(
-                    div()
-                        .absolute()
-                        .left_0()
-                        .right_0()
-                        .bottom_0()
-                        .h(px(RULER_AXIS))
-                        .bg(palette.ink(3).alpha(RULER_INK)),
-                ),
-            );
+            .child(ruler_rail);
         let mut rail_rows = div()
             .id("v3-lane-rail-scroll")
             // Named for the accessibility tree: a lane's name is pointed at
@@ -670,7 +742,7 @@ impl Timeline {
                             .flex_none()
                             // Clear of the track's edge (it stood against it).
                             .pr_2()
-                            .text_xs()
+                            .type_px(theme.scale.caption, theme.scale.line_caption)
                             .opacity(self.fill_t)
                             .role(gpui::Role::Label)
                             .aria_label(count)
@@ -723,6 +795,7 @@ impl Timeline {
         lanes: &[model::Lane],
         lane_h: f32,
         ruler_h: f32,
+        layer_count: usize,
         pin_rows: &std::collections::BTreeMap<String, usize>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -745,57 +818,22 @@ impl Timeline {
             .h(px(ruler_h))
             .flex_none()
             .relative()
+            .flex()
+            .flex_col()
+            .py(px(model::RULER_PAD))
+            .gap(px(model::RULER_GAP))
             .role(gpui::Role::Group)
             .aria_label(t(cx, keys::v3_timeline::RULER))
-            .on_click(cx.listener(|this, e: &ClickEvent, w, cx| {
-                if e.click_count() == 2
-                    && let Some(at) = this.order_at(e.position().x)
-                {
-                    this.new_pin(at, w, cx);
-                }
-            }));
-        // The ruler reads as one (2026-12-06, the author: 「底栏现在刻度尺根本
-        // 看不出在那里。没有任何特殊样式。就像背景一样。」): its axis runs
-        // along its foot the whole length of the scale, and a tick stands on
-        // it at every `格`, where a number stood until 2026-11-26; pinched in
-        // so far that ticks would crowd, on every other one and so on. The
-        // ink is the tree guides' (no new colour, no shadow); the ruler
-        // stays on the desk, the lanes on their paper under it.
-        let axis_ink = palette.ink(3).alpha(RULER_INK);
-        ruler = ruler.child(
-            div()
-                .debug_selector(|| "v3-ruler-axis".into())
-                .absolute()
-                .left_0()
-                .right_0()
-                .bottom_0()
-                .h(px(RULER_AXIS))
-                .bg(axis_ink),
-        );
-        let every = model::TICK
-            * f64::from(
-                (RULER_TICK_GAP / (unit * model::TICK as f32))
-                    .ceil()
-                    .max(1.0),
-            );
-        let first = ((min + f64::from(left / unit)) / every).floor() * every;
-        for step in 0..(f64::from(visible / unit) / every).ceil() as usize + 2 {
-            let tick = first + step as f64 * every;
-            let x = (tick - min) as f32 * unit;
-            if x < 0.0 || x > width {
-                continue;
-            }
-            ruler = ruler.child(
+            .child(
                 div()
-                    .debug_selector(move || format!("v3-ruler-tick-{tick}"))
+                    .debug_selector(|| "v3-ruler-axis".into())
                     .absolute()
-                    .left(px(x))
+                    .left_0()
+                    .right_0()
                     .bottom_0()
-                    .w(px(RULER_AXIS))
-                    .h(px(RULER_TICK))
-                    .bg(axis_ink),
+                    .h(px(surface::HAIRLINE))
+                    .bg(palette.hairline()),
             );
-        }
         if let Some(guide_x) = self.pin_drag_x {
             ruler = ruler.child(
                 div()
@@ -807,15 +845,36 @@ impl Timeline {
                     .bg(palette.accent.solid()),
             );
         }
-        // Single-point pins are grouped into non-overlapping rows (`pin_rows`).
-        // Within each row, a pin's pill also respects the next pin on the same
-        // row so labels remain cleanly legible without colliding (2026-12-09).
         let mut row_starts: std::collections::BTreeMap<usize, Vec<f64>> =
             std::collections::BTreeMap::new();
+        let mut pins_by_layer: Vec<Vec<&dr_workspace::commands::v3::types::TimelinePin>> =
+            vec![Vec::new(); layer_count];
         for pin in &view.pins {
-            if pin.at.is_finite() {
-                let row = pin_rows.get(&pin.id).copied().unwrap_or(0);
-                row_starts.entry(row).or_default().push(pin.at);
+            if !pin.at.is_finite() {
+                continue;
+            }
+            let row = pin_rows.get(&pin.id).copied().unwrap_or(0);
+            row_starts.entry(row).or_default().push(pin.at);
+            if let Some(slot) = pins_by_layer.get_mut(row) {
+                slot.push(pin);
+            }
+            let x = (pin.at - min) as f32 * unit;
+            if x >= left && x <= left + visible {
+                let pin_color = pin
+                    .color
+                    .as_deref()
+                    .and_then(color_of)
+                    .unwrap_or(palette.accent);
+                let stem_top = model::ruler_layer_top(row) + PIN_PILL_TOP + PIN_PILL_H;
+                ruler = ruler.child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(stem_top))
+                        .bottom_0()
+                        .w(px(1.0))
+                        .bg(pin_color.alpha(0.32)),
+                );
             }
         }
         for starts in row_starts.values_mut() {
@@ -827,238 +886,242 @@ impl Timeline {
             .filter(|e| matches!(e.kind, EditKind::PinLabel | EditKind::PinColor))
             .map(|e| e.id.clone());
         let mut rendered_pin_editor = false;
-        for pin in &view.pins {
-            if !pin.at.is_finite() {
-                continue;
+        let fallback_layer = self
+            .editing
+            .as_ref()
+            .filter(|e| matches!(e.kind, EditKind::PinLabel | EditKind::PinColor))
+            .map(|e| e.fallback_layer.min(layer_count.saturating_sub(1)));
+        for (layer, layer_pins) in pins_by_layer.into_iter().enumerate() {
+            let layer_sel = format!("v3-ruler-layer-{layer}");
+            let layer_label =
+                dr_shell::strings::tf(cx, keys::v3_timeline::RULER_LAYER, &[("n", &(layer + 1))]);
+            let book_id_drop = self.book.id.clone();
+            let view_id_drop = view.id.clone();
+            let mut band = div()
+                .id(SharedString::from(layer_sel.clone()))
+                .debug_selector(move || layer_sel.clone())
+                .h(px(model::PIN_ROW))
+                .w_full()
+                .flex_none()
+                .relative()
+                .rounded(px(radius::SM))
+                .border(px(surface::HAIRLINE))
+                .border_color(palette.subtle_hairline())
+                .bg(palette.paper.alpha(0.5))
+                .hover(move |s| s.bg(palette.paper.solid()).border_color(palette.hairline()))
+                .drag_over::<PinDrag>(move |s, _, _, _| {
+                    s.bg(palette.paper.solid())
+                        .border_color(palette.accent.alpha(0.55))
+                })
+                .role(gpui::Role::Group)
+                .aria_label(layer_label)
+                .on_click(cx.listener(move |this, e: &ClickEvent, w, cx| {
+                    if e.click_count() == 2
+                        && let Some(at) = this.order_at(e.position().x)
+                    {
+                        this.new_pin_on_layer(at, layer, w, cx);
+                    }
+                }))
+                .can_drop(move |value, _, _| {
+                    value
+                        .downcast_ref::<PinDrag>()
+                        .is_some_and(|d| d.book == book_id_drop && d.view == view_id_drop)
+                })
+                .on_drop::<PinDrag>(cx.listener(move |this, drag: &PinDrag, w, cx| {
+                    cx.stop_propagation();
+                    this.dropped_pin(drag, Some(layer), w, cx);
+                }));
+            for pin in layer_pins {
+                let pin_at = pin.at;
+                let x = (pin_at - min) as f32 * unit;
+                if editing_pin_id.as_deref() == Some(pin.id.as_str())
+                    && let Some(edit) = &self.editing
+                {
+                    rendered_pin_editor = true;
+                    let editor_x = x.clamp(left + 4.0, (left + visible - 188.0).max(left + 4.0));
+                    band = band.child(
+                        div()
+                            .id("v3-timeline-editor")
+                            .absolute()
+                            .left(px(editor_x))
+                            .top(px(PIN_EDITOR_TOP))
+                            .w(px(180.0))
+                            .role(gpui::Role::Group)
+                            .aria_label(edit.field.read(cx).text())
+                            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                            .on_click(|_, _, cx| cx.stop_propagation())
+                            .child(edit.field.clone()),
+                    );
+                    continue;
+                }
+                if x < left - model::PIN_PILL_MAX - 24.0 || x > left + visible + 24.0 {
+                    continue;
+                }
+                let room = row_starts
+                    .get(&layer)
+                    .and_then(|starts| starts.iter().find(|&&at| at > pin_at))
+                    .map(|next| {
+                        ((next - pin_at) as f32 * unit - model::PIN_PILL_GAP)
+                            .clamp(PIN_LABEL_MIN, model::PIN_PILL_MAX)
+                    })
+                    .unwrap_or(model::PIN_PILL_MAX);
+                let id = pin.id.clone();
+                let bound_entry = pin.entry.clone();
+                let bound_title = bound_entry
+                    .as_deref()
+                    .and_then(|eid| self.book.v3().and_then(|b| b.entry(eid)))
+                    .map(|e| e.title.clone());
+                let pin_color = pin
+                    .color
+                    .as_deref()
+                    .and_then(color_of)
+                    .unwrap_or(palette.accent);
+                let drag = PinDrag {
+                    book: self.book.id.clone(),
+                    view: view.id.clone(),
+                    pin: id.clone(),
+                    title: pin.label.clone().into(),
+                    color: pin_color,
+                    max_w: room,
+                    source_layer: layer,
+                    grab: Rc::default(),
+                };
+                let pin_selector = format!("v3-pin-{id}");
+                let weak_pin = cx.weak_entity();
+                let hc_pin_id = id.clone();
+                let hc_pin_label = pin.label.clone();
+                let hc_bound_entry = bound_entry.clone();
+                let hc_bound_title = bound_title.clone();
+                let pin_btn = pin_pill(palette, pin_color, room, pin.label.clone().into())
+                    .id(SharedString::from(format!("v3-pin-{id}")))
+                    .debug_selector(move || pin_selector)
+                    .hover(move |s| s.border_color(pin_color.solid()).bg(pin_color.alpha(0.10)))
+                    .role(gpui::Role::Button)
+                    .aria_label(pin.label.clone())
+                    .cursor_grab()
+                    .on_click(cx.listener({
+                        let id = id.clone();
+                        let bound_entry = bound_entry.clone();
+                        move |this, e: &ClickEvent, w, cx| {
+                            cx.stop_propagation();
+                            if (e.modifiers().platform || e.modifiers().control)
+                                && let Some(entry) = &bound_entry
+                            {
+                                this.open(entry, e, cx);
+                            } else if e.click_count() > 1 {
+                                this.rename_pin(id.clone(), w, cx);
+                            } else {
+                                this.popup =
+                                    Some(Popup::new(MenuOf::Pin(id.clone()), e.position()));
+                                cx.notify();
+                            }
+                        }
+                    }))
+                    .on_drag(drag, |drag, offset, _, cx| {
+                        drag.grab.set(f32::from(offset.x));
+                        cx.new(|_| PinGhost {
+                            title: drag.title.clone(),
+                            color: drag.color,
+                            max_w: drag.max_w,
+                        })
+                    });
+                let pin_hover = HoverCard::new(
+                    SharedString::from(format!("v3-pin-hc-{id}")),
+                    pin_btn,
+                    move |_, cx| {
+                        let mut body = CardBody::new(
+                            SharedString::from(format!("v3-pin-hc-body-{hc_pin_id}")),
+                            hc_pin_label.clone(),
+                        )
+                        .mark(sand::Kind::Storyline, Some(pin_color));
+                        if let Some(bt) = &hc_bound_title {
+                            body = body.meta(bt.clone());
+                        }
+                        let mut rows = Vec::new();
+                        if let Some(be) = &hc_bound_entry {
+                            let w_open = weak_pin.clone();
+                            let be = be.clone();
+                            rows.push(
+                                CardAction::new(
+                                    SharedString::from(format!("v3-pin-hc-open-{hc_pin_id}")),
+                                    Icon::ArrowIn,
+                                    t(cx, keys::v3_shell::OPEN),
+                                )
+                                .on_click(move |e, _, cx| {
+                                    let _ = w_open.update(cx, |this, cx| this.open(&be, e, cx));
+                                })
+                                .into_any_element(),
+                            );
+                        }
+                        let w_ren = weak_pin.clone();
+                        let rid = hc_pin_id.clone();
+                        rows.push(
+                            CardAction::new(
+                                SharedString::from(format!("v3-pin-hc-ren-{hc_pin_id}")),
+                                Icon::Edit,
+                                t(cx, keys::v3_timeline::RENAME_PIN),
+                            )
+                            .on_click(move |_, w, cx| {
+                                let _ = w_ren
+                                    .update(cx, |this, cx| this.rename_pin(rid.clone(), w, cx));
+                            })
+                            .into_any_element(),
+                        );
+                        let w_del = weak_pin.clone();
+                        let did = hc_pin_id.clone();
+                        body.section(rows)
+                            .section(vec![
+                                CardAction::new(
+                                    SharedString::from(format!("v3-pin-hc-del-{hc_pin_id}")),
+                                    Icon::Trash,
+                                    t(cx, keys::common::DELETE),
+                                )
+                                .danger()
+                                .on_click(move |_, _, cx| {
+                                    let _ = w_del
+                                        .update(cx, |this, cx| this.delete_pin(did.clone(), cx));
+                                })
+                                .into_any_element(),
+                            ])
+                            .into_any_element()
+                    },
+                );
+                band = band.child(
+                    div()
+                        .absolute()
+                        .left(px(x))
+                        .top(px(PIN_PILL_TOP))
+                        .child(pin_hover),
+                );
             }
-            let pin_at = pin.at;
-            let row = pin_rows.get(&pin.id).copied().unwrap_or(0);
-            // Row 0 sits directly above the ruler ticks; colliding pins stack
-            // upward with a crisp needle down to their exact tick on the axis.
-            let pill_top = (ruler_h - 32.0 - row as f32 * model::PIN_ROW).max(4.0);
-            let x = (pin_at - min) as f32 * unit;
-            if editing_pin_id.as_deref() == Some(pin.id.as_str())
-                && let Some(edit) = &self.editing
+            if !rendered_pin_editor
+                && fallback_layer == Some(layer)
+                && let Some(edit) = self
+                    .editing
+                    .as_ref()
+                    .filter(|e| matches!(e.kind, EditKind::PinLabel | EditKind::PinColor))
             {
                 rendered_pin_editor = true;
-                let editor_x = x.clamp(left + 4.0, (left + visible - 188.0).max(left + 4.0));
-                ruler = ruler.child(
+                let editor_x = edit
+                    .fallback_at
+                    .map(|at| (at - min) as f32 * unit)
+                    .unwrap_or(left + 12.0)
+                    .clamp(left + 4.0, (left + visible - 188.0).max(left + 4.0));
+                band = band.child(
                     div()
                         .id("v3-timeline-editor")
                         .absolute()
                         .left(px(editor_x))
-                        .top(px(pill_top))
+                        .top(px(PIN_EDITOR_TOP))
                         .w(px(180.0))
                         .role(gpui::Role::Group)
                         .aria_label(edit.field.read(cx).text())
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(|_, _, cx| cx.stop_propagation())
                         .child(edit.field.clone()),
                 );
-                continue;
             }
-            if x < left - model::PIN_PILL_MAX - 24.0 || x > left + visible + 24.0 {
-                continue;
-            }
-            let room = row_starts
-                .get(&row)
-                .and_then(|starts| starts.iter().find(|&&at| at > pin_at))
-                .map(|next| {
-                    ((next - pin_at) as f32 * unit - model::PIN_PILL_GAP)
-                        .clamp(PIN_LABEL_MIN, model::PIN_PILL_MAX)
-                })
-                .unwrap_or(model::PIN_PILL_MAX);
-            let id = pin.id.clone();
-            let bound_entry = pin.entry.clone();
-            let bound_title = bound_entry
-                .as_deref()
-                .and_then(|eid| self.book.v3().and_then(|b| b.entry(eid)))
-                .map(|e| e.title.clone());
-            let pin_color = pin
-                .color
-                .as_deref()
-                .and_then(color_of)
-                .unwrap_or(palette.accent);
-            let drag = PinDrag {
-                book: self.book.id.clone(),
-                view: view.id.clone(),
-                pin: id.clone(),
-                title: pin.label.clone().into(),
-                grab: Rc::default(),
-            };
-            let pin_selector = format!("v3-pin-{id}");
-            let weak_pin = cx.weak_entity();
-            let hc_pin_id = id.clone();
-            let hc_pin_label = pin.label.clone();
-            let hc_bound_entry = bound_entry.clone();
-            let hc_bound_title = bound_title.clone();
-            let pin_btn = div()
-                .id(SharedString::from(format!("v3-pin-{id}")))
-                .debug_selector(move || pin_selector)
-                .h(px(PIN_PILL_H))
-                .px(px(6.0))
-                .max_w(px(room))
-                .rounded(px(4.0))
-                .bg(palette.paper.solid())
-                .border(px(0.5))
-                .border_color(pin_color.alpha(0.45))
-                .hover(move |s| s.border_color(pin_color.solid()).bg(pin_color.alpha(0.10)))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(5.0))
-                .role(gpui::Role::Button)
-                .aria_label(pin.label.clone())
-                .cursor_grab()
-                .child(
-                    div()
-                        .flex_none()
-                        .size(px(5.0))
-                        .rounded_full()
-                        .bg(pin_color.solid()),
-                )
-                .child(
-                    div()
-                        .min_w_0()
-                        .truncate()
-                        .font_role(FontRole::Ui)
-                        .font_weight(dr_ui::fonts::weight::MEDIUM)
-                        .type_px(11.0, 14.0)
-                        .text_color(palette.ink(1).solid())
-                        .child(pin.label.clone()),
-                )
-                .on_click(cx.listener({
-                    let id = id.clone();
-                    let bound_entry = bound_entry.clone();
-                    move |this, e: &ClickEvent, w, cx| {
-                        cx.stop_propagation();
-                        if (e.modifiers().platform || e.modifiers().control)
-                            && let Some(entry) = &bound_entry
-                        {
-                            this.open(entry, e, cx);
-                        } else if e.click_count() > 1 {
-                            this.rename_pin(id.clone(), w, cx);
-                        } else {
-                            this.popup = Some(Popup::new(MenuOf::Pin(id.clone()), e.position()));
-                            cx.notify();
-                        }
-                    }
-                }))
-                .on_drag(drag, |drag, offset, _, cx| {
-                    drag.grab.set(f32::from(offset.x));
-                    cx.new(|_| Ghost {
-                        title: drag.title.clone(),
-                        hide_over: None,
-                    })
-                });
-            let pin_hover = HoverCard::new(
-                SharedString::from(format!("v3-pin-hc-{id}")),
-                pin_btn,
-                move |_, cx| {
-                    let mut body = CardBody::new(
-                        SharedString::from(format!("v3-pin-hc-body-{hc_pin_id}")),
-                        hc_pin_label.clone(),
-                    )
-                    .mark(sand::Kind::Storyline, Some(pin_color));
-                    if let Some(bt) = &hc_bound_title {
-                        body = body.meta(bt.clone());
-                    }
-                    let mut rows = Vec::new();
-                    if let Some(be) = &hc_bound_entry {
-                        let w_open = weak_pin.clone();
-                        let be = be.clone();
-                        rows.push(
-                            CardAction::new(
-                                SharedString::from(format!("v3-pin-hc-open-{hc_pin_id}")),
-                                Icon::ArrowIn,
-                                t(cx, keys::v3_shell::OPEN),
-                            )
-                            .on_click(move |e, _, cx| {
-                                let _ = w_open.update(cx, |this, cx| this.open(&be, e, cx));
-                            })
-                            .into_any_element(),
-                        );
-                    }
-                    let w_ren = weak_pin.clone();
-                    let rid = hc_pin_id.clone();
-                    rows.push(
-                        CardAction::new(
-                            SharedString::from(format!("v3-pin-hc-ren-{hc_pin_id}")),
-                            Icon::Edit,
-                            t(cx, keys::v3_timeline::RENAME_PIN),
-                        )
-                        .on_click(move |_, w, cx| {
-                            let _ =
-                                w_ren.update(cx, |this, cx| this.rename_pin(rid.clone(), w, cx));
-                        })
-                        .into_any_element(),
-                    );
-                    let w_del = weak_pin.clone();
-                    let did = hc_pin_id.clone();
-                    body.section(rows)
-                        .section(vec![
-                            CardAction::new(
-                                SharedString::from(format!("v3-pin-hc-del-{hc_pin_id}")),
-                                Icon::Trash,
-                                t(cx, keys::common::DELETE),
-                            )
-                            .danger()
-                            .on_click(move |_, _, cx| {
-                                let _ =
-                                    w_del.update(cx, |this, cx| this.delete_pin(did.clone(), cx));
-                            })
-                            .into_any_element(),
-                        ])
-                        .into_any_element()
-                },
-            );
-            // Vertical needle connecting the pill to its exact point on the axis.
-            let stem_top = pill_top + PIN_PILL_H - 1.0;
-            ruler = ruler
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(stem_top))
-                        .bottom_0()
-                        .w(px(1.0))
-                        .bg(pin_color.alpha(0.55)),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x - 2.0))
-                        .bottom_0()
-                        .size(px(5.0))
-                        .rounded_full()
-                        .bg(pin_color.solid()),
-                )
-                .child(
-                    div()
-                        .absolute()
-                        .left(px(x))
-                        .top(px(pill_top))
-                        .child(pin_hover),
-                );
-        }
-        // Fallback if editing a brand-new pin not yet in the snapshot.
-        if !rendered_pin_editor
-            && let Some(edit) = self
-                .editing
-                .as_ref()
-                .filter(|e| matches!(e.kind, EditKind::PinLabel | EditKind::PinColor))
-        {
-            ruler = ruler.child(
-                div()
-                    .id("v3-timeline-editor")
-                    .absolute()
-                    .left(px(left + 12.0))
-                    .top(px(4.0))
-                    .w(px(180.0))
-                    .role(gpui::Role::Group)
-                    .aria_label(edit.field.read(cx).text())
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(edit.field.clone()),
-            );
+            ruler = ruler.child(band);
         }
         let content = div().w(px(width)).h_full().flex().flex_col().child(ruler);
         let mut tracks_col = div()
@@ -1089,7 +1152,7 @@ impl Timeline {
                 .h(px(lane_h))
                 .flex_none()
                 .relative()
-                .rounded(px(5.))
+                .rounded(px(radius::MD))
                 .bg(palette.paper.solid())
                 .border_b_1()
                 .border_color(palette.desk.solid())
@@ -1287,7 +1350,7 @@ impl Timeline {
                     Kind::Rest,
                     Mode::default(),
                     is_active,
-                    Spec::new(Tone::Color(color), 5.),
+                    Spec::new(Tone::Color(color), radius::MD),
                     window,
                     cx,
                 )
@@ -1556,13 +1619,7 @@ impl Timeline {
             .track_scroll(&self.scroll)
             .child(content.child(tracks_col))
             .on_drop::<PinDrag>(cx.listener(|this, drag: &PinDrag, w, cx| {
-                this.pin_drag_x = None;
-                if drag.book == this.book.id
-                    && this.view().is_some_and(|v| v.id == drag.view)
-                    && let Some(at) = this.order_at(w.mouse_position().x - px(drag.grab.get()))
-                {
-                    this.edit_pin(drag.pin.clone(), PinEdit::At(at), cx);
-                }
+                this.dropped_pin(drag, None, w, cx);
             }))
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
             .into_any_element()
@@ -1578,15 +1635,9 @@ struct LaneCard {
     scope: Option<write::ViewScope>,
 }
 
-/// The ruler's axis along its foot and its ticks (2026-12-06): how thick,
-/// how tall a tick stands, how close two ticks may come before every other
-/// one is left out, and how strong their ink is.
-const RULER_AXIS: f32 = 1.0;
-const RULER_TICK: f32 = 6.0;
-const RULER_TICK_GAP: f32 = 8.0;
-const RULER_INK: f32 = 0.8;
-/// Height of a single-point pin pill on the ruler.
 const PIN_PILL_H: f32 = 20.0;
+const PIN_PILL_TOP: f32 = (model::PIN_ROW - PIN_PILL_H) * 0.5 - surface::HAIRLINE;
+const PIN_EDITOR_TOP: f32 = 2.0;
 /// Minimum width of a pin's pill so there is always a comfortable hit target.
 const PIN_LABEL_MIN: f32 = 36.0;
 /// Under this a card is narrow: little padding, a smaller title.
@@ -1632,7 +1683,7 @@ impl Render for Timeline {
                     .w(px(drag.width))
                     .h(px(drag.height))
                     .px_2()
-                    .rounded(px(5.0))
+                    .rounded(px(radius::MD))
                     .bg(color.alpha(0.22))
                     .border_1()
                     .border_color(color.solid())
@@ -1649,16 +1700,15 @@ impl Render for Timeline {
         };
         if let Some(view) = self.view() {
             let lane_h = self.scale().band.round();
-            // Nearby single-point pins stack cleanly into separate rows so
-            // labels stay legible without colliding (2026-12-09).
-            let pin_rows = model::pin_rows(&view.pins, self.scale().unit());
-            let ruler_h = model::ruler_height(
-                pin_rows
-                    .values()
-                    .copied()
-                    .max()
-                    .map_or(1, |deepest| deepest + 1),
-            );
+            let pin_rows = model::pin_rows(&view.pins);
+            let layer_count = self.ruler_layer_count(view);
+            let mut layer_pin_counts = vec![0usize; layer_count];
+            for &row in pin_rows.values() {
+                if let Some(count) = layer_pin_counts.get_mut(row) {
+                    *count += 1;
+                }
+            }
+            let ruler_h = model::ruler_height(layer_count);
             panel = panel.child(
                 div()
                     .relative()
@@ -1673,8 +1723,25 @@ impl Render for Timeline {
                     .on_drag_move::<PinDrag>(cx.listener(|this, e, _, cx| {
                         this.pin_drag_moved(e, cx);
                     }))
-                    .child(self.rails(&lanes, lane_h, ruler_h, window, cx))
-                    .child(self.tracks(view, &lanes, lane_h, ruler_h, &pin_rows, window, cx))
+                    .child(self.rails(
+                        &lanes,
+                        lane_h,
+                        ruler_h,
+                        layer_count,
+                        &layer_pin_counts,
+                        window,
+                        cx,
+                    ))
+                    .child(self.tracks(
+                        view,
+                        &lanes,
+                        lane_h,
+                        ruler_h,
+                        layer_count,
+                        &pin_rows,
+                        window,
+                        cx,
+                    ))
                     .children(spring_overlay)
                     .child(
                         canvas(
@@ -1760,6 +1827,57 @@ impl Render for Timeline {
     }
 }
 
+fn pin_pill(
+    palette: &dr_ui::tokens::Palette,
+    pin_color: dr_ui::tokens::Rgb,
+    max_w: f32,
+    label: SharedString,
+) -> Div {
+    div()
+        .h(px(PIN_PILL_H))
+        .px(px(6.0))
+        .max_w(px(max_w))
+        .rounded(px(radius::SM))
+        .bg(palette.paper.solid())
+        .border(px(surface::HAIRLINE))
+        .border_color(pin_color.alpha(0.45))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(5.0))
+        .child(
+            div()
+                .flex_none()
+                .size(px(5.0))
+                .rounded_full()
+                .bg(pin_color.solid()),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .font_role(FontRole::Ui)
+                .font_weight(dr_ui::fonts::weight::MEDIUM)
+                .type_px(11.0, 14.0)
+                .text_color(palette.ink(1).solid())
+                .child(label),
+        )
+}
+
+struct PinGhost {
+    title: SharedString,
+    color: dr_ui::tokens::Rgb,
+    max_w: f32,
+}
+impl Render for PinGhost {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = Theme::of(window, cx).palette;
+        pin_pill(p, self.color, self.max_w, self.title.clone())
+            .debug_selector(|| "v3-pin-drag-ghost".into())
+            .ui_root()
+    }
+}
+
 struct Ghost {
     title: SharedString,
     /// The timeline's bounds, for a card dragged out of its lane: over
@@ -1778,13 +1896,14 @@ impl Render for Ghost {
         {
             return div().into_any_element();
         }
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         glass::glass_box(
             "v3-drag-ghost",
             Kind::Rest,
             Mode::default(),
             false,
-            Spec::new(Tone::Clear, 5.),
+            Spec::new(Tone::Clear, radius::MD),
             window,
             cx,
         )
@@ -1792,11 +1911,15 @@ impl Render for Ghost {
         .w(px(90.))
         .h(px(30.))
         .px_2()
-        .rounded(px(5.))
+        .rounded(px(radius::MD))
         .bg(p.paper.solid())
+        .flex()
+        .items_center()
+        .overflow_hidden()
         .ui_root()
+        .type_px(theme.scale.secondary, theme.scale.line_caption)
         .text_color(p.ink(2).solid())
-        .child(self.title.clone())
+        .child(div().min_w_0().truncate().child(self.title.clone()))
         .into_any_element()
     }
 }

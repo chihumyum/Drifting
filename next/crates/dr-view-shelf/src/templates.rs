@@ -594,6 +594,7 @@ impl NewProjectModal {
             .border_color(p.hairline())
             .rounded(px(10.0))
             .overflow_y_scroll()
+            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .children(tree_rows);

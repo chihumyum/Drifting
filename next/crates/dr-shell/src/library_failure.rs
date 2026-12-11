@@ -27,7 +27,12 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use dr_i18n::keys::library_open_failed as k;
-use dr_ui::{Theme, components::Button, fonts::Role, style::DrStyled};
+use dr_ui::{
+    Theme,
+    components::Button,
+    fonts::{Role, weight},
+    style::DrStyled,
+};
 use gpui::{
     AnyElement, App, Global, InteractiveElement as _, IntoElement as _, ParentElement as _,
     SharedString, Styled as _, Window, div, prelude::FluentBuilder as _, px,
@@ -324,6 +329,7 @@ pub(crate) fn page(
                 .child(
                     line("library-failure-heading", lines.heading)
                         .font_role(Role::Structure)
+                        .weight(weight::BOLD)
                         .type_px(HEADING_SIZE, HEADING_LINE)
                         .text_color(p.ink(1).solid()),
                 )

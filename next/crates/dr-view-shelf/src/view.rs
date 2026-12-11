@@ -14,7 +14,7 @@ use dr_ui::{
         Button, Choice, Dialog, IconButton, PanelIconButton, Select,
         overlay::{self},
     },
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{
         area::TextArea,
@@ -1242,6 +1242,7 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
             div()
                 .px(px(10.0))
                 .font_role(Role::Structure)
+                .weight(weight::BOLD)
                 .type_px(22.0, 26.4)
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::all_projects::TITLE)),
@@ -1251,6 +1252,7 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
                 .mx(px(10.0))
                 .mt(px(10.0))
                 .font_role(Role::Index)
+                .tabular_nums()
                 .type_px(s.caption, s.caption * 1.4)
                 .text_color(p.muted().solid())
                 .child(library),
@@ -1406,6 +1408,7 @@ fn rail_cell(
         let detail = div()
             .flex_none()
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(s.caption, s.caption)
             .text_color(p.muted().solid());
         match meta {
@@ -1795,6 +1798,7 @@ fn card(
             .gap_x(px(14.0))
             .gap_y(px(4.0))
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(s.caption, s.caption * 1.4)
             .text_color(p.ink(4).solid())
             .child({
@@ -1842,6 +1846,7 @@ fn card(
             .gap_x(px(14.0))
             .gap_y(px(4.0))
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(s.caption, s.caption * 1.4)
             .text_color(p.ink(2).solid())
             .child(
@@ -1882,6 +1887,7 @@ fn card(
                         .flex_row()
                         .justify_between()
                         .font_role(Role::Index)
+                        .tabular_nums()
                         .type_px(11.0, 11.0)
                         .text_color(p.ink(4).solid())
                         .child(t(cx, keys::project_picker::desk::PROGRESS))
@@ -1929,6 +1935,7 @@ fn card(
                     .flex_row()
                     .justify_between()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(11.0, 11.0)
                     .text_color(p.ink(4).solid())
                     .child(t(cx, keys::project_picker::desk::RECENT))
@@ -1993,6 +2000,7 @@ fn card(
                                 div()
                                     .flex_none()
                                     .font_role(Role::Index)
+                                    .tabular_nums()
                                     .type_px(11.0, 11.0)
                                     .text_color(p.ink(4).solid())
                                     .child(format::ago(at, now, cx)),
@@ -2030,6 +2038,7 @@ fn card(
         .items_center()
         .justify_between()
         .font_role(Role::Index)
+        .tabular_nums()
         .type_px(s.caption, s.caption)
         .text_color(p.ink(4).solid())
         .child(
@@ -2089,7 +2098,8 @@ fn card(
                 .min_w_0()
                 .child(
                     div()
-                        .font_role(Role::Prose)
+                        .font_role(Role::Structure)
+                        .weight(weight::BOLD)
                         .type_px(19.0, 19.0 * 1.35)
                         .text_color(p.ink(1).solid())
                         .truncate()
@@ -2252,13 +2262,17 @@ fn new_card(
     let s = theme.scale;
     let entity = cx.entity();
     let sea_on = Sea::of(window, cx).is_on();
+    let rest_ink = if disabled { p.ink(4) } else { p.ink(3) };
     let slot = if sea_on {
         div().id("shelf-new")
     } else {
         glass::glass_box(
             "shelf-new",
             GlassKind::Hidden,
-            Mode::default(),
+            Mode {
+                disabled,
+                ..Mode::default()
+            },
             false,
             Spec::new(Tone::Clear, radius::SM),
             window,
@@ -2275,7 +2289,6 @@ fn new_card(
     .items_center()
     .justify_center()
     .gap(px(10.0))
-    .when(disabled, |el| el.opacity(0.45))
     .when(!disabled, |el| {
         el.cursor_pointer()
             .group_hover("shelf-new", move |st| st.text_color(p.ink(1).solid()))
@@ -2286,11 +2299,11 @@ fn new_card(
     })
     .role(gpui::Role::Button)
     .aria_label(t(cx, keys::all_projects::NEW_PROJECT))
-    .text_color(p.ink(3).solid())
+    .text_color(rest_ink.solid())
     .child(
         div()
             .debug_selector(|| "shelf-new-plus".into())
-            .child(dr_ui::sand::icon(Icon::Plus, 22.0, p.ink(3).solid())),
+            .child(dr_ui::sand::icon(Icon::Plus, 22.0, rest_ink.solid())),
     )
     .child(
         div()
@@ -2538,6 +2551,7 @@ fn dialog(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> An
                                 .child(
                                     div()
                                         .font_role(Role::Index)
+                                        .tabular_nums()
                                         .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(3).solid())
                                         .child(expiry),

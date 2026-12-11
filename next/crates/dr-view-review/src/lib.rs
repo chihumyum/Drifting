@@ -21,6 +21,7 @@ pub mod composer;
 mod linked;
 pub mod model;
 pub mod panel;
+mod sheet;
 pub mod v3;
 pub mod v3_panel;
 

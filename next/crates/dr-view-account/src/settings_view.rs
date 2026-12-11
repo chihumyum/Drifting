@@ -1127,6 +1127,7 @@ impl Render for AvatarCropDialog {
                     ScrollDelta::Pixels(pt) => f32::from(pt.y) / 160.0,
                 };
                 this.set_zoom(this.zoom + dy, cx);
+                cx.stop_propagation();
             }))
             .on_key_down(cx.listener(|this, ev: &KeyDownEvent, window, cx| {
                 match ev.keystroke.key.as_str() {

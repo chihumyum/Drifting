@@ -620,6 +620,7 @@ fn card(
                 div()
                     .mt(px(-6.0))
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(13.0, 16.0)
                     .text_color(p.ink(4).solid())
                     .whitespace_nowrap()
@@ -653,6 +654,7 @@ fn card(
                     ))
                     .debug_selector(move || format!("projects-entry-count-{book_id}"))
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(12.0, 15.0)
                     .text_color(p.ink(3).solid())
                     .whitespace_nowrap()
@@ -666,6 +668,7 @@ fn card(
             .child(
                 div()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(12.0, 15.0)
                     .text_color(p.ink(4).solid())
                     .whitespace_nowrap()
@@ -737,6 +740,7 @@ fn more(
     let index = |text: SharedString, ink: Rgb| {
         div()
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(13.0, 16.0)
             .text_color(ink.solid())
             .whitespace_nowrap()
@@ -783,6 +787,7 @@ fn more(
                                 div()
                                     .flex_none()
                                     .font_role(Role::Index)
+                                    .tabular_nums()
                                     .type_px(11.0, 14.0)
                                     .text_color(p.ink(4).solid())
                                     .child(format::ago(at, now, cx)),
@@ -815,7 +820,9 @@ fn more(
             )
             .child(
                 div()
-                    .font_role(Role::Prose)
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .tabular_nums()
                     .type_px(19.0, 23.0)
                     .text_color(p.ink(1).solid())
                     .child(tp(
@@ -922,7 +929,9 @@ fn more(
                 .gap(px(4.0))
                 .child(
                     div()
-                        .font_role(Role::Prose)
+                        .font_role(Role::Structure)
+                        .weight(weight::BOLD)
+                        .tabular_nums()
                         .type_px(22.0, 26.0)
                         .text_color(p.ink(1).solid())
                         .child(words),

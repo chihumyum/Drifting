@@ -30,7 +30,7 @@ use std::{
 use dr_i18n::keys;
 use dr_import_v1::agent_archive::{self as archive, Archive, Conversation, Matches, Speaker, Turn};
 use dr_ui::{
-    components::IconButton,
+    components::{EmptyState, PanelIconButton},
     fonts::weight,
     input::{FieldEvent, TextField},
     sand::Icon,
@@ -728,6 +728,7 @@ impl AgentPanel {
             .child(
                 div()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(count.to_string()),
@@ -755,10 +756,12 @@ impl AgentPanel {
 
     /// 「历史」: the search box, the new conversations, the 0.1 section.
     pub(super) fn history(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let mut column = div().flex().flex_col().gap(px(1.)).min_w_0().child(
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let mut column = div().flex().flex_col().gap(px(2.)).min_w_0().child(
             div()
                 .debug_selector(|| "agent-history-search".into())
-                .mb(px(6.))
+                .mb(px(r.item_gap))
                 .child(self.old.field.clone()),
         );
         let untitled = t(cx, k::history::UNTITLED);
@@ -788,9 +791,14 @@ impl AgentPanel {
                     .child(
                         div()
                             .debug_selector(|| "agent-history-none".into())
-                            .px(px(6.))
-                            .text_color(Theme::of(window, cx).palette.ink(4).solid())
-                            .child(t(cx, keys::global_search::NO_RESULTS)),
+                            .w_full()
+                            .child(
+                                EmptyState::new(
+                                    "agent-history-none-state",
+                                    t(cx, keys::global_search::NO_RESULTS),
+                                )
+                                .icon(Icon::Search),
+                            ),
                     )
                     .into_any_element();
             }
@@ -848,7 +856,12 @@ impl AgentPanel {
         }
         let old = self.old.list.clone().unwrap_or_default();
         if self.conversations.is_empty() && old.is_empty() {
-            return column.child(t(cx, k::history::EMPTY)).into_any_element();
+            return column
+                .child(
+                    EmptyState::new("agent-history-empty", t(cx, k::history::EMPTY))
+                        .icon(Icon::Comment),
+                )
+                .into_any_element();
         }
         let items: Vec<(ConversationId, String, bool, bool, i64)> = self
             .conversations
@@ -863,8 +876,6 @@ impl AgentPanel {
                 )
             })
             .collect();
-        let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
         for (id, title, is_current, is_running, last_ms) in items {
             let display_title: SharedString = if title.is_empty() {
                 untitled.clone()
@@ -877,18 +888,22 @@ impl AgentPanel {
             let rename_title = title.clone();
             let delete_id = id.clone();
             let selector = format!("agent-history-new-{id}");
+            let row_group = SharedString::from(format!("agent-history-row-{id}"));
+            let rename_sel = format!("agent-history-rename-{id}");
+            let delete_sel = format!("agent-history-delete-{id}");
             column = column.child(
                 div()
                     .id(SharedString::from(selector.clone()))
                     .debug_selector(move || selector)
+                    .group(row_group.clone())
                     .w_full()
                     .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(4.0))
-                    .px(px(6.))
-                    .py(px(5.))
+                    .gap(px(r.row_gap))
+                    .px(px(r.item_gap))
+                    .py(px(r.row_gap + 1.0))
                     .rounded(px(radius::SM))
                     .when(is_current, |el| el.bg(p.accent.alpha(0.08)))
                     .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
@@ -926,6 +941,7 @@ impl AgentPanel {
                                             .flex_1()
                                             .min_w_0()
                                             .truncate()
+                                            .type_px(s.secondary, s.line_body)
                                             .text_color(if is_current {
                                                 p.ink(1).solid()
                                             } else {
@@ -938,6 +954,7 @@ impl AgentPanel {
                                 el.child(
                                     div()
                                         .font_role(Role::Index)
+                                        .tabular_nums()
                                         .type_px(s.caption, s.line_caption)
                                         .text_color(p.ink(4).solid())
                                         .child(d),
@@ -945,31 +962,47 @@ impl AgentPanel {
                             }),
                     )
                     .child(
-                        IconButton::new(
-                            SharedString::from(format!("agent-history-rename-{id}")),
-                            Icon::Edit,
-                        )
-                        .label(t(cx, k::history::RENAME))
-                        .on_click(cx.listener(
-                            move |panel, _, window, cx| {
-                                panel.begin_rename(
-                                    rename_id.clone(),
-                                    rename_title.clone(),
-                                    window,
-                                    cx,
-                                );
-                            },
-                        )),
-                    )
-                    .child(
-                        IconButton::new(
-                            SharedString::from(format!("agent-history-delete-{id}")),
-                            Icon::Trash,
-                        )
-                        .label(t(cx, k::history::DELETE))
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.delete_conversation(delete_id.clone(), cx);
-                        })),
+                        div()
+                            .flex_none()
+                            .flex()
+                            .items_center()
+                            .gap(px(2.0))
+                            .opacity(0.0)
+                            .group_hover(row_group, |st| st.opacity(1.0))
+                            .child(
+                                div().debug_selector(move || rename_sel.clone()).child(
+                                    PanelIconButton::new(
+                                        SharedString::from(format!("agent-history-rename-{id}")),
+                                        Icon::Edit,
+                                    )
+                                    .label(t(cx, k::history::RENAME))
+                                    .on_click(cx.listener(
+                                        move |panel, _, window, cx| {
+                                            panel.begin_rename(
+                                                rename_id.clone(),
+                                                rename_title.clone(),
+                                                window,
+                                                cx,
+                                            );
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(
+                                div().debug_selector(move || delete_sel.clone()).child(
+                                    PanelIconButton::new(
+                                        SharedString::from(format!("agent-history-delete-{id}")),
+                                        Icon::Trash,
+                                    )
+                                    .danger()
+                                    .label(t(cx, k::history::DELETE))
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.delete_conversation(delete_id.clone(), cx);
+                                        },
+                                    )),
+                                ),
+                            ),
                     ),
             );
         }
@@ -1030,20 +1063,21 @@ impl AgentPanel {
 
     fn old_item(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let Some(opened) = &self.old.opened else {
             return div().into_any_element();
         };
-        let item = div().px(px(14.)).pb(px(18.)).min_w_0();
+        let item = div().px(px(r.pad_x)).pb(px(r.section_gap)).min_w_0();
         if ix == 0 {
             let eyebrow = match date(opened.conversation.updated_ms) {
                 Some(date) => format!("{EYEBROW} · {date}"),
                 None => EYEBROW.to_owned(),
             };
             return item
-                .pt(px(14.))
+                .pt(px(r.pad_y))
                 .debug_selector(|| "agent-old-eyebrow".into())
                 .font_role(Role::Index)
+                .tabular_nums()
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(eyebrow)
@@ -1059,13 +1093,12 @@ impl AgentPanel {
         });
         match turn {
             Turn::User(text) => item
-                .child(
-                    div()
-                        .p(px(12.))
-                        .rounded(px(12.))
-                        .bg(p.paper.solid())
-                        .child(text::wrapped(text)),
-                )
+                .child(self.user_bubble(
+                    SharedString::from(format!("agent-old-bubble-{}", ix - 1)),
+                    text::wrapped(text),
+                    window,
+                    cx,
+                ))
                 .into_any_element(),
             Turn::Agent(text) => item.child(text::wrapped(text)).into_any_element(),
             // One grey line with the 0.1 tool's name: no result, no
@@ -1084,12 +1117,9 @@ impl AgentPanel {
                     div()
                         .flex()
                         .flex_col()
-                        .gap(px(6.))
+                        .gap(px(r.item_gap))
                         .child(
                             self.disclosure(key.clone(), label.clone(), window, cx)
-                                .flex()
-                                .items_center()
-                                .gap(px(7.))
                                 .text_color(p.ink(3).solid())
                                 .child(sand::thinking(16., p.ink(3).solid(), false, window))
                                 .child(label),
@@ -1097,6 +1127,8 @@ impl AgentPanel {
                         .when(open, |el| {
                             el.child(
                                 div()
+                                    .pl(px(16.0))
+                                    .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(3).solid())
                                     .child(text::wrapped(text)),
                             )
@@ -1127,6 +1159,8 @@ pub(super) fn head(
             state.return_to_review().cloned(),
         )
     };
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     let title: SharedString = if !title.is_empty() {
         title.into()
     } else if let Some(ret) = &ret
@@ -1138,19 +1172,27 @@ pub(super) fn head(
     };
     let back = panel.clone();
     let back_button = if ret.is_some() {
-        IconButton::new("agent-back-to-review", Icon::ArrowBack)
-            .label(t(cx, dr_i18n::keys::v3_review::BACK_TO_REVIEW))
-            .on_click(move |_, window, cx| back.update(cx, |p, cx| p.back_to_review(window, cx)))
+        div()
+            .debug_selector(|| "agent-back-to-review".into())
+            .child(
+                PanelIconButton::new("agent-back-to-review", Icon::ArrowBack)
+                    .label(t(cx, dr_i18n::keys::v3_review::BACK_TO_REVIEW))
+                    .on_click(move |_, window, cx| {
+                        back.update(cx, |p, cx| p.back_to_review(window, cx))
+                    }),
+            )
     } else {
-        IconButton::new("agent-old-back", Icon::ArrowBack)
-            .label(t(cx, keys::auth::BACK))
-            .on_click(move |_, _, cx| back.update(cx, |p, cx| p.close_old(cx)))
+        div().debug_selector(|| "agent-old-back".into()).child(
+            PanelIconButton::new("agent-old-back", Icon::ArrowBack)
+                .label(t(cx, keys::auth::BACK))
+                .on_click(move |_, _, cx| back.update(cx, |p, cx| p.close_old(cx))),
+        )
     };
     Some(
         div()
             .flex()
             .items_center()
-            .gap(px(8.))
+            .gap(px(6.))
             .w_full()
             .min_w_0()
             .child(back_button)
@@ -1160,7 +1202,10 @@ pub(super) fn head(
                     .flex_1()
                     .min_w_0()
                     .truncate()
-                    .text_color(Theme::of(window, cx).palette.ink(1).solid())
+                    .font_role(Role::Ui)
+                    .type_px(s.secondary, s.line_body)
+                    .weight(weight::MEDIUM)
+                    .text_color(p.ink(1).solid())
                     .child(title),
             )
             .into_any_element(),

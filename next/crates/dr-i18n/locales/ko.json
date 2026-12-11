@@ -2042,6 +2042,7 @@
     "sortPosition": "위치순",
     "statusOpen": "미해결",
     "statusResolved": "해결됨",
+    "taskEditInProse": "체크리스트 항목은 본문에서 수정하세요",
     "unbindTarget": "연결 해제",
     "unlocated": "원래 위치를 찾을 수 없음",
     "viewOriginal": "원문 보기",
@@ -2128,6 +2129,7 @@
     "views": "보기"
   },
   "v3Timeline": {
+    "addRulerLayer": "레이어 추가",
     "bindEntry": "항목 연결",
     "colorValue": "색상 값",
     "deleteView": "보기 삭제",
@@ -2146,10 +2148,12 @@
     "pin_color": "색상",
     "placeEntry": "항목 배치",
     "removeEntry": "레인에서 제거",
+    "removeRulerLayer": "레이어 제거",
     "renamePin": "눈금 핀 이름 변경",
     "renameView": "보기 이름 변경",
     "resize": "길이 조절",
     "ruler": "눈금자",
+    "rulerLayer": "레이어 {{n}}",
     "view_actions": "보기 작업",
     "views": "보기"
   },

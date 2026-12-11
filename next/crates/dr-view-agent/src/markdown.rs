@@ -463,7 +463,7 @@ fn render_inline(
                     .cursor_pointer()
                     .text_color(accent)
                     .px(px(2.0))
-                    .rounded(px(3.0))
+                    .rounded(px(radius::SM))
                     .hover(move |st| st.bg(p.accent.alpha(0.08)))
                     .child(styled_link);
                 if let Some(target) = target {
@@ -510,7 +510,7 @@ pub fn render_markdown(
                         .pt(px(if idx == 0 { 0.0 } else { 4.0 }))
                         .font_role(Role::Structure)
                         .type_px(size, line)
-                        .weight(weight::SEMIBOLD)
+                        .weight(weight::BOLD)
                         .text_color(p.ink(1).solid())
                         .child(render_inline(&block_id, &text, &on_open, window, cx)),
                 );
@@ -533,7 +533,7 @@ pub fn render_markdown(
                         .when(!lang.is_empty(), |el| {
                             el.child(
                                 div()
-                                    .font_role(Role::Index)
+                                    .font_role(Role::Code)
                                     .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(4).solid())
                                     .child(lang),
@@ -542,7 +542,7 @@ pub fn render_markdown(
                         .child(
                             div()
                                 .min_w_0()
-                                .font_role(Role::Index)
+                                .font_role(Role::Code)
                                 .type_px((s.body - 1.5).max(11.5), (s.line_body - 2.0).max(16.0))
                                 .text_color(p.ink(1).solid())
                                 .child(dr_ui::text::wrapped(code)),

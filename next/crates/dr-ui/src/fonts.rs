@@ -205,11 +205,14 @@ pub fn register(cx: &App) -> Result<PathBuf, FontsMissing> {
 pub enum Role {
     /// Controls, entity names, comments: Drifting Sans.
     Ui,
-    /// Places and the things that organise others: panel tabs, storylines,
-    /// categories, acts, section titles. Drifting Serif, regular weight.
+    /// Places and headings: panel/dialog titles, section headings, storylines,
+    /// categories, hero stats. Drifting Serif (400 or 700).
     Structure,
-    /// Counts, filters, states, metadata: Sarasa Mono SC.
+    /// Counts, filters, states, metadata: Drifting Sans (pair with `.tabular_nums()`
+    /// for numeric readouts).
     Index,
+    /// Code blocks, keyboard shortcuts, hex literals, paths, and IDs: Sarasa Mono SC.
+    Code,
     /// The manuscript's default face: Drifting Serif.
     Prose,
 }
@@ -217,9 +220,9 @@ pub enum Role {
 impl Role {
     pub const fn family(self) -> &'static str {
         match self {
-            Role::Ui => SANS,
+            Role::Ui | Role::Index => SANS,
             Role::Structure | Role::Prose => SERIF,
-            Role::Index => MONO,
+            Role::Code => MONO,
         }
     }
 
@@ -229,9 +232,9 @@ impl Role {
 
     pub const fn platform_role(self) -> dr_platform::fonts::FontRole {
         match self {
-            Role::Ui => dr_platform::fonts::FontRole::Ui,
+            Role::Ui | Role::Index => dr_platform::fonts::FontRole::Ui,
             Role::Structure => dr_platform::fonts::FontRole::Structure,
-            Role::Index => dr_platform::fonts::FontRole::Index,
+            Role::Code => dr_platform::fonts::FontRole::Index,
             Role::Prose => dr_platform::fonts::FontRole::Prose,
         }
     }
@@ -255,12 +258,12 @@ impl Role {
         }
         static UI: OnceLock<FontFallbacks> = OnceLock::new();
         static STRUCTURE: OnceLock<FontFallbacks> = OnceLock::new();
-        static INDEX: OnceLock<FontFallbacks> = OnceLock::new();
+        static CODE: OnceLock<FontFallbacks> = OnceLock::new();
         static PROSE: OnceLock<FontFallbacks> = OnceLock::new();
         Some(match self {
-            Role::Ui => UI.get_or_init(|| build(Role::Ui)).clone(),
+            Role::Ui | Role::Index => UI.get_or_init(|| build(Role::Ui)).clone(),
             Role::Structure => STRUCTURE.get_or_init(|| build(Role::Structure)).clone(),
-            Role::Index => INDEX.get_or_init(|| build(Role::Index)).clone(),
+            Role::Code => CODE.get_or_init(|| build(Role::Code)).clone(),
             Role::Prose => PROSE.get_or_init(|| build(Role::Prose)).clone(),
         })
     }

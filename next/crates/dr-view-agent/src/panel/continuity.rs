@@ -104,12 +104,21 @@ impl AgentPanel {
         cx.notify();
     }
 
-    pub(super) fn continuity_header(&self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn continuity_header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, r) = (theme.palette, theme.density.rail());
         let mut row = div()
             .debug_selector(|| "agent-continuity".into())
+            .w_full()
+            .flex_none()
+            .px(px(r.pad_x))
+            .py(px(6.0))
+            .border_b(px(surface::HAIRLINE))
+            .border_color(p.subtle_hairline())
             .flex()
             .flex_wrap()
-            .gap(px(6.));
+            .items_center()
+            .gap(px(r.item_gap));
         row = row
             .child(
                 Button::new("agent-project-memory", t(cx, keys::project_memory::TITLE))
@@ -125,7 +134,8 @@ impl AgentPanel {
             );
         if self.continuity.shown.is_some() {
             row = row.child(
-                Button::new("agent-memory-back", t(cx, keys::common::CANCEL))
+                Button::new("agent-memory-back", t(cx, keys::auth::BACK))
+                    .icon(sand::Icon::ArrowBack)
                     .text()
                     .small()
                     .on_click(cx.listener(|p, _, _, cx| {
@@ -137,41 +147,40 @@ impl AgentPanel {
         row.into_any_element()
     }
 
-    pub(super) fn plan_card(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+    pub(super) fn plan_card(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let plan = self.continuity.task.as_ref()?.snapshot.plan.as_ref()?;
         if plan.steps.is_empty() {
             return None;
         }
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let completed = plan
             .steps
             .iter()
             .filter(|st| st.status == dr_agent::long_task::StepStatus::Completed)
             .count();
         let total = plan.steps.len();
-        let mut card = div()
-            .id("agent-plan-card")
-            .debug_selector(|| "agent-plan-card".into())
+        let mut inner = div()
+            .w_full()
+            .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(6.0))
-            .p(px(10.0))
-            .rounded(px(10.0))
-            .bg(p.paper.solid())
-            .border(px(0.5))
-            .border_color(p.hairline())
+            .gap(px(r.item_gap))
             .child(
                 div()
                     .flex()
                     .items_center()
                     .justify_between()
-                    .gap(px(8.0))
+                    .gap(px(r.item_gap))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(6.0))
+                            .gap(px(r.item_gap))
                             .min_w_0()
                             .child(
                                 div()
@@ -194,6 +203,7 @@ impl AgentPanel {
                         div()
                             .flex_none()
                             .font_role(Role::Index)
+                            .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(format!("{completed} / {total}")),
@@ -221,11 +231,11 @@ impl AgentPanel {
                 .as_deref()
                 .map(str::trim)
                 .filter(|n| !n.is_empty());
-            card = card.child(
+            inner = inner.child(
                 div()
                     .flex()
                     .items_start()
-                    .gap(px(6.0))
+                    .gap(px(r.item_gap))
                     .min_w_0()
                     .child(
                         div()
@@ -263,11 +273,17 @@ impl AgentPanel {
                     ),
             );
         }
-        Some(card.into_any_element())
+        Some(
+            self.panel_card("agent-plan-card", false, inner, window, cx)
+                .debug_selector(|| "agent-plan-card".into())
+                .into_any_element(),
+        )
     }
 
-    pub(super) fn continuation_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut row = div().flex().flex_col().gap(px(5.));
+    pub(super) fn continuation_card(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let mut row = div().flex().flex_col().gap(px(r.row_gap));
         let resumable = self.active().is_none()
             && self.continuity.task.as_ref().is_some_and(|task| {
                 task.snapshot
@@ -290,12 +306,20 @@ impl AgentPanel {
                         })
             });
         if resumable {
-            row = row.child(t(cx, k::slice::PAUSED)).child(
-                Button::new("agent-resume", t(cx, k::budget::CONTINUE))
-                    .text()
-                    .disabled(self.busy)
-                    .on_click(cx.listener(|p, _, _, cx| p.resume(cx))),
-            );
+            row = row
+                .child(
+                    div()
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(t(cx, k::slice::PAUSED)),
+                )
+                .child(
+                    Button::new("agent-resume", t(cx, k::budget::CONTINUE))
+                        .text()
+                        .small()
+                        .disabled(self.busy)
+                        .on_click(cx.listener(|p, _, _, cx| p.resume(cx))),
+                );
         }
         row.into_any_element()
     }

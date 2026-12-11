@@ -8,7 +8,7 @@
 | 索引 `--font-mono` | 更纱等距 SC / Sarasa Mono SC | Panel subheader、数量、筛选、Category 下的 Group、状态与元数据、编辑器里一节空着时的那一句 |
 | 实体 `--font-sans` / `--font-ui` | Noto Sans SC + Source Sans 3 | 章节名称、实际要素、素材条目、批注正文和普通控件 |
 
-上表是 0.1 客户端。Rust 版（`next/`）照同样的角色分工，但字体是合成的：实体字 Drifting Sans 的西文 2026-12-06 作者定改用 Inter（中文仍是 Noto Sans SC），悬停卡底部的操作行也改用实体字，不再是等宽字；见 [F5 的「字体」](../rust-rewrite/foundations/f5-ui.md#字体)。0.1 不变。
+上表是 0.1 客户端。Rust 版（`next/`）照同样的角色分工，但字体是合成的：实体字 Drifting Sans 的西文 2026-12-06 作者定改用 Inter（中文仍是 Noto Sans SC），悬停卡底部的操作行也改用实体字，不再是等宽字；2026-12-11 起进一步拆出 `Role::Code`（`Sarasa Mono SC`，仅用于代码、快捷键、色值、URL/ID），`Role::Index` 切至 `Drifting Sans` 并配合 OpenType 等宽数字（`tabular_nums()`），同时将已打包的 `Drifting Serif Bold` 推广到独立页/对话框/抽屉主标题、分区组头与大号统计数字；见 [F5 的「字体」](../rust-rewrite/foundations/f5-ui.md#字体)。0.1 不变。
 
 按当前视图中的作用分配字体：故事线在章节列表里负责组织章节，因此用衬线；Review 的分组标题指向某个具体实体，因此用非衬线。结构化编辑器（要素、故事线、类目、章节与构想、素材）稿纸上的节标题（`.page__section-title`、`.refs-section__title`：「记 · 传」「字段」「关联」「补丁」「要素清单」等）负责组织这一页，所以与 Panel Tab 同用一条结构规则（`interface-fonts.css`）：正体、常规字重，不再是斜体非衬线，字号仍是节标题自己的 `16px`。一节空着时下面那一句（`.ui-section-empty`）是状态，用索引字，见 [components.md](components.md) 的「实体编辑器」。保持字族稳定，选中状态继续使用原有玻璃或砂笔状态，不切换字体。
 

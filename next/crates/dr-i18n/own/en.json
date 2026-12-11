@@ -72,13 +72,13 @@
   },
   "entryPage": {
     "weekday": {
-      "sunday": "Sunday",
-      "monday": "Monday",
-      "tuesday": "Tuesday",
-      "wednesday": "Wednesday",
-      "thursday": "Thursday",
       "friday": "Friday",
-      "saturday": "Saturday"
+      "monday": "Monday",
+      "saturday": "Saturday",
+      "sunday": "Sunday",
+      "thursday": "Thursday",
+      "tuesday": "Tuesday",
+      "wednesday": "Wednesday"
     }
   },
   "entrySnapshot": {
@@ -699,6 +699,7 @@
     "sortPosition": "By position",
     "statusOpen": "Open",
     "statusResolved": "Resolved",
+    "taskEditInProse": "Edit checklist items in the manuscript",
     "unbindTarget": "Unbind target",
     "unlocated": "Original place missing",
     "viewOriginal": "View original",
@@ -786,6 +787,7 @@
     "views": "Views"
   },
   "v3Timeline": {
+    "addRulerLayer": "Add layer",
     "bindEntry": "Attach entry",
     "colorValue": "Color value",
     "deleteView": "Delete view",
@@ -804,10 +806,12 @@
     "pin_color": "Color",
     "placeEntry": "Place entry",
     "removeEntry": "Remove from lane",
+    "removeRulerLayer": "Remove layer",
     "renamePin": "Rename scale pin",
     "renameView": "Rename view",
     "resize": "Adjust length",
     "ruler": "Scale ruler",
+    "rulerLayer": "Layer {{n}}",
     "view_actions": "View actions",
     "views": "Views"
   },

@@ -154,8 +154,6 @@ pub struct Palette {
     pub desk: Rgb,
     /// `--paper`: the slightly lighter rail under the timeline's acts.
     pub paper: Rgb,
-    /// `--surface`.
-    pub surface: Rgb,
     /// `--page`: the manuscript page, the one raised work surface, and the
     /// fill of floating glass and of fields.
     pub page: Rgb,
@@ -169,6 +167,8 @@ pub struct Palette {
     pub accent_ink: Rgb,
     /// `--comment`: a comment's sand.
     pub comment: Rgb,
+    /// Semantic warning amber (context-limit meters, cautionary badges).
+    pub warning: Rgb,
     /// `--destructive`.
     pub danger: Rgb,
     pub story: [Rgb; 6],
@@ -195,7 +195,6 @@ impl Palette {
         dark: false,
         desk: Rgb::hsl(40.0, 9.0, 94.5),
         paper: Rgb::hsl(42.0, 14.0, 97.0),
-        surface: Rgb::hsl(0.0, 0.0, 100.0),
         page: Rgb::hsl(45.0, 30.0, 99.5),
         ink: [
             Rgb::hsl(30.0, 6.0, 12.0),
@@ -210,6 +209,7 @@ impl Palette {
         accent: Rgb::hsl(218.0, 22.0, 52.0),
         accent_ink: Rgb::hsl(0.0, 0.0, 100.0),
         comment: Rgb::hsl(18.0, 55.0, 57.0),
+        warning: Rgb::hsl(36.0, 68.0, 44.0),
         danger: Rgb::hsl(14.0, 55.0, 38.0),
         story: [
             Rgb::hsl(252.0, 62.0, 72.0),
@@ -233,7 +233,6 @@ impl Palette {
         dark: true,
         desk: Rgb::hsl(220.0, 6.0, 11.5),
         paper: Rgb::hsl(220.0, 6.0, 12.5),
-        surface: Rgb::hsl(220.0, 6.0, 14.0),
         page: Rgb::hsl(220.0, 6.0, 14.0),
         ink: [
             Rgb::hsl(220.0, 8.0, 93.0),
@@ -248,6 +247,7 @@ impl Palette {
         accent: Rgb::hsl(218.0, 35.0, 65.0),
         accent_ink: Rgb::hsl(220.0, 6.0, 11.0),
         comment: Rgb::hsl(20.0, 58.0, 66.0),
+        warning: Rgb::hsl(38.0, 72.0, 60.0),
         danger: Rgb::hsl(14.0, 45.0, 50.0),
         story: [
             Rgb::hsl(252.0, 50.0, 74.0),

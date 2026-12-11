@@ -214,10 +214,11 @@ impl AccessView {
                 .and_then(|store| store.describe(&grant.id).ok())
                 .and_then(|connection| manual_configuration(&connection).ok());
             if let Some(config) = config {
+                let s = Theme::of(window, cx).scale;
                 col = col.child(
                     note(config.clone(), window, cx)
-                        .font_role(Role::Index)
-                        .text_size(px(12.0)),
+                        .font_role(Role::Code)
+                        .type_px(s.caption, s.line_caption),
                 );
                 let entity = cx.entity();
                 col = col.child(
@@ -249,7 +250,7 @@ impl Render for AccessView {
             .flex_col()
             .gap(px(10.0))
             .py(px(12.0))
-            .child(heading(k::TITLE, cx))
+            .child(heading(k::TITLE, window, cx))
             .child(note(t(cx, k::DESC), window, cx));
         for client in [Client::Codex, Client::ClaudeCode, Client::Antigravity] {
             let installed: Vec<_> = grants

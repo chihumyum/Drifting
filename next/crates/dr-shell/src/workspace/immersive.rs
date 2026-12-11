@@ -331,6 +331,7 @@ pub fn exit(ws: &Workspace, window: &mut Window, cx: &mut App) -> AnyElement {
             .child(
                 div()
                     .font_role(Role::Index)
+                    .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
                     .child(words),

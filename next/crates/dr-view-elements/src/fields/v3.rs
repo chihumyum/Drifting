@@ -944,6 +944,7 @@ impl TypedFields {
                 .id(SharedString::from(format!("{base}-scroll")))
                 .max_h(px(280.0))
                 .overflow_y_scroll()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .children(items),
         );
         let selector = base.clone();

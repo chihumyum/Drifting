@@ -70,6 +70,7 @@ fn draw(cx: &mut VisualTestContext) {
     cx.run_until_parked();
 }
 
+#[track_caller]
 fn wait_for(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(10);
     loop {
@@ -371,5 +372,197 @@ fn view_mode_persists_current_dedupes_keeping_zero_count_folders_and_trash_resto
     });
     wait_for(&mut vcx2, |cx| {
         panel2.read_with(cx, |p, _| p.trashed_assets().is_empty())
+    });
+}
+
+#[gpui::test]
+fn filled_masonry_preserves_proportions_and_clicks_open_temporary_sheet(cx: &mut TestAppContext) {
+    use dr_shell::Workspace as Shell;
+    use dr_shell::nav::Target;
+    use dr_shell::workspace::{FillPlace, RightTab};
+    use dr_view_material::library::ViewMode;
+    use gpui::{Modifiers, MouseButton};
+
+    cx.executor().allow_parking();
+    let e = env();
+    let wide = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(600, 200),
+        "长卷风景",
+    )
+    .unwrap()
+    .material;
+    let square = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(300, 300),
+        "方图草稿",
+    )
+    .unwrap()
+    .material;
+    let tall = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(200, 400),
+        "立绘草图",
+    )
+    .unwrap()
+    .material;
+
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(
+            dr_shell::settings::registry::UI_LOCALE,
+            "zh-CN".into(),
+            None,
+        )
+        .ok();
+        dr_shell::init(
+            info(),
+            Services {
+                library: Some(e.ws.clone()),
+                book: Some(e.book.clone()),
+                ..Default::default()
+            },
+            file,
+            cx,
+        );
+        dr_view_material::init(cx);
+    });
+
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1400.0), px(900.0)));
+    wait_for(cx, |cx| shell.read_with(cx, |ws, _| ws.book.id == e.book));
+
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.reveal.set(1.0);
+        ws.right.panes.reveal(RightTab::Library);
+        assert!(ws.enter_fill(FillPlace::Right, window, cx));
+    });
+    wait_for(cx, |cx| {
+        shell.read_with(cx, |ws, _| {
+            ws.is_filled(FillPlace::Right) && ws.fill_progress(FillPlace::Right) >= 1.0
+        }) && !cx
+            .update(|_, cx| dr_view_material::library::panels(cx))
+            .is_empty()
+    });
+    let panel = cx
+        .update(|_, cx| dr_view_material::library::panels(cx))
+        .into_iter()
+        .next()
+        .unwrap();
+    panel.update(cx, |p, cx| p.set_view_mode(ViewMode::Masonry, cx));
+
+    let pic_wide: &'static str = Box::leak(format!("library-mc-pic-{wide}").into_boxed_str());
+    let pic_square: &'static str = Box::leak(format!("library-mc-pic-{square}").into_boxed_str());
+    let pic_tall: &'static str = Box::leak(format!("library-mc-pic-{tall}").into_boxed_str());
+    let card_square: &'static str = Box::leak(format!("library-card-{square}").into_boxed_str());
+    let card_tall: &'static str = Box::leak(format!("library-card-{tall}").into_boxed_str());
+    let card_wide: &'static str = Box::leak(format!("library-card-{wide}").into_boxed_str());
+
+    wait_for(cx, |cx| {
+        cx.debug_bounds(pic_wide).is_some()
+            && cx.debug_bounds(pic_square).is_some()
+            && cx.debug_bounds(pic_tall).is_some()
+            && panel.read_with(cx, |p, _| p.asset_info(&tall).is_some())
+    });
+    draw(cx);
+
+    let b_wide = cx.debug_bounds(pic_wide).unwrap();
+    let b_square = cx.debug_bounds(pic_square).unwrap();
+    let b_tall = cx.debug_bounds(pic_tall).unwrap();
+    for (label, b) in [("wide", b_wide), ("square", b_square), ("tall", b_tall)] {
+        assert!(
+            f32::from(b.size.width) <= 220.0,
+            "{label} masonry image width should stay modest: {b:?}"
+        );
+    }
+    assert!(
+        b_tall.size.height > b_square.size.height && b_square.size.height > b_wide.size.height,
+        "proportional heights: tall={b_tall:?}, square={b_square:?}, wide={b_wide:?}"
+    );
+    let tall_ratio = f32::from(b_tall.size.height) / f32::from(b_tall.size.width);
+    assert!(
+        (tall_ratio - 2.0).abs() < 0.25,
+        "tall 1:2 image keeps ~2.0 aspect ratio: {tall_ratio} ({b_tall:?})"
+    );
+    let square_ratio = f32::from(b_square.size.height) / f32::from(b_square.size.width);
+    assert!(
+        (square_ratio - 1.0).abs() < 0.15,
+        "square 1:1 image keeps ~1.0 aspect ratio: {square_ratio} ({b_square:?})"
+    );
+
+    let click = |cx: &mut VisualTestContext, pos| {
+        cx.simulate_mouse_move(pos, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(pos, Modifiers::default());
+        draw(cx);
+    };
+
+    let pos = cx.debug_bounds(card_square).unwrap().center();
+    click(cx, pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    assert_eq!(
+        panel.read_with(cx, |p, _| p.sheet_asset().map(str::to_owned)),
+        Some(square.clone())
+    );
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    for btn in ["se-sheet-dock", "se-sheet-open-tab", "se-sheet-close"] {
+        let at = cx
+            .debug_bounds(btn)
+            .unwrap_or_else(|| panic!("missing sheet header button {btn}"));
+        assert!(
+            at.left() >= sheet.left() && at.right() <= sheet.right(),
+            "{btn} inside sheet: {at:?} in {sheet:?}"
+        );
+    }
+
+    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_some());
+    let main_box = cx.debug_bounds("peek-split-main").unwrap();
+    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
+    assert!(
+        main_box.right() <= docked_sheet.left() + px(2.0),
+        "docked sheet sits beside library main pane: main={main_box:?}, sheet={docked_sheet:?}"
+    );
+    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_none());
+    assert!(cx.debug_bounds("peek-sheet").is_some());
+
+    cx.simulate_keystrokes("escape");
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_none());
+    assert_eq!(
+        shell.read_with(cx, |ws, _| ws.filled()),
+        Some(FillPlace::Right),
+        "Esc dismissed Library sheet before exiting fill"
+    );
+
+    let tall_pos = cx.debug_bounds(card_tall).unwrap().center();
+    click(cx, tall_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    let tall_pos = cx.debug_bounds(card_tall).unwrap().center();
+    click(cx, tall_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_none());
+
+    let wide_pos = cx.debug_bounds(card_wide).unwrap().center();
+    click(cx, wide_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    let open_tab_pos = cx.debug_bounds("se-sheet-open-tab").unwrap().center();
+    click(cx, open_tab_pos);
+    wait_for(cx, |cx| {
+        cx.debug_bounds("peek-sheet").is_none()
+            && matches!(
+                shell.read_with(cx, |ws, _| ws.nav.current().cloned()),
+                Some(Target::Material(ref id)) if id.as_str() == wide
+            )
     });
 }

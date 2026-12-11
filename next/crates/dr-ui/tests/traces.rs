@@ -8,7 +8,7 @@ use std::{cell::RefCell, rc::Rc};
 
 use dr_ui::{
     components::{
-        Choices, Leaf, LeafDay, Mount, Seal, TaskBox, Ticks,
+        Choices, Leaf, LeafDay, Mount, Seal, Ticks,
         paper::{self, SLIP_SHARE},
     },
     theme::Theme,
@@ -190,13 +190,11 @@ fn several_words_are_ticked_one_by_one(cx: &mut TestAppContext) {
 
 struct Still {
     pressed: Heard,
-    done: bool,
 }
 
 impl Render for Still {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let (a, b) = (self.pressed.clone(), self.pressed.clone());
-        let me = cx.entity();
         let day = LeafDay {
             year: 2024,
             month: 3,
@@ -217,25 +215,14 @@ impl Render for Still {
             .child(
                 Mount::new("seal-image").on_press(move |_, _| b.borrow_mut().push("mount".into())),
             )
-            .child(
-                TaskBox::new("task", self.done, "完成").on_change(move |done, _, cx| {
-                    me.update(cx, |s, cx| {
-                        s.done = done;
-                        cx.notify();
-                    });
-                }),
-            )
     }
 }
 
 #[gpui::test]
-fn a_date_is_a_leaf_a_picture_a_mount_and_a_task_a_box(cx: &mut TestAppContext) {
+fn a_date_is_a_leaf_and_a_picture_a_mount(cx: &mut TestAppContext) {
     let pressed: Heard = Rc::default();
     let p = pressed.clone();
-    let (_, cx) = cx.add_window_view(move |_, _| Still {
-        pressed: p,
-        done: false,
-    });
+    let (_, cx) = cx.add_window_view(move |_, _| Still { pressed: p });
     frame(cx);
     let leaf = bounds(cx, "since-day").expect("a date's leaf");
     assert_eq!(leaf.size.width, px(dr_ui::components::traces::LEAF_WIDTH));
@@ -246,9 +233,6 @@ fn a_date_is_a_leaf_a_picture_a_mount_and_a_task_a_box(cx: &mut TestAppContext) 
     press(cx, "since-day");
     press(cx, "seal-image-empty");
     assert_eq!(*pressed.borrow(), ["leaf", "mount"]);
-    assert!(bounds(cx, "task-todo").is_some());
-    press(cx, "task-todo");
-    assert!(bounds(cx, "task-done").is_some(), "pressed: the box ticked");
 }
 
 // ── Papers ──────────────────────────────────────────────────────────────

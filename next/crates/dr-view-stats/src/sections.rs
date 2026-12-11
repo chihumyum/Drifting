@@ -1,6 +1,12 @@
 //! Shared statistics typography and strokes, consumed by the v3 panel.
 use dr_i18n::{Arg, I18n, Key, keys};
-use dr_ui::{Theme, fonts::Role, sand::Readout, style::DrStyled, tokens::Rgb};
+use dr_ui::{
+    Theme,
+    fonts::{Role, weight},
+    sand::Readout,
+    style::DrStyled,
+    tokens::Rgb,
+};
 use gpui::{Div, ElementId, IntoElement, ParentElement, SharedString, Styled, div, px};
 use keys::right_sidebar::stats;
 pub(crate) struct Ui<'a> {
@@ -28,23 +34,26 @@ impl Ui<'_> {
         let s = self.theme.scale;
         div()
             .font_role(Role::Index)
+            .tabular_nums()
             .type_px(s.caption, s.line_caption)
             .text_color(self.theme.palette.muted().solid())
             .child(text.into())
     }
     pub fn row(&self, key: impl Into<SharedString>, value: impl IntoElement) -> Div {
         let s = self.theme.scale;
+        let r = self.theme.density.rail();
         div()
             .flex()
             .flex_row()
             .items_baseline()
             .justify_between()
-            .gap(px(12.0))
+            .gap(px(r.pad_x))
             .child(self.small(key).flex_none())
             .child(
                 div()
                     .min_w_0()
                     .font_role(Role::Ui)
+                    .tabular_nums()
                     .type_px(s.secondary, s.line_body)
                     .text_color(self.theme.palette.ink(1).solid())
                     .child(value),
@@ -52,11 +61,13 @@ impl Ui<'_> {
     }
     pub fn section(&self, title: Option<SharedString>) -> Div {
         let s = self.theme.scale;
-        let mut el = div().flex().flex_col().gap(px(6.0));
+        let r = self.theme.density.rail();
+        let mut el = div().flex().flex_col().gap(px(r.item_gap));
         if let Some(title) = title {
             el = el.child(
                 div()
                     .font_role(Role::Structure)
+                    .weight(weight::BOLD)
                     .type_px(s.secondary, s.line_body)
                     .text_color(self.theme.palette.ink(2).solid())
                     .pb(px(2.0))

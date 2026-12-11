@@ -432,7 +432,7 @@ impl Structure {
                 .text_color(p.ink(ink).solid())
                 .child(text)
         };
-        let mut card = glass::glass_box(
+        let card = glass::glass_box(
             node_id,
             Kind::Rest,
             Mode::default(),
@@ -445,62 +445,65 @@ impl Structure {
         .role(gpui::Role::Button)
         .aria_label(template.name.clone())
         .cursor_pointer()
-        .flex()
-        .flex_col()
         .w(px(graph::CARD_W))
-        .pb(px(6.0))
         .rounded(px(3.0))
         .bg(p.page.solid())
-        .when(far, |card| card.opacity(0.36))
         .on_click(cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();
             this.select_template(&id, window, cx);
-        }))
-        .child(
-            div()
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .h(px(28.0))
-                .px(px(10.0))
-                .child(
-                    div().when(loose, |el| el.opacity(0.55)).child(
-                        KindMark::new(
-                            SharedString::from(format!("template-mark-{}", template.id)),
-                            mark,
-                        )
-                        .when_some(color, |mark, color| mark.color(color)),
-                    ),
-                )
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .truncate()
-                        .font_role(Role::Ui)
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .type_px(14.0, 20.0)
-                        .text_color(p.ink(1).solid())
-                        .child(template.name.clone()),
-                )
-                .child(
-                    div()
-                        .font_role(Role::Index)
-                        .type_px(13.0, 13.0)
-                        .text_color(p.ink(4).solid())
-                        .child(
-                            self.graph
-                                .counts
-                                .get(&template.id)
-                                .copied()
-                                .unwrap_or(0)
-                                .to_string(),
+        }));
+        let mut inner = div()
+            .flex()
+            .flex_col()
+            .w_full()
+            .pb(px(6.0))
+            .when(far, |el| el.opacity(0.36))
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap(px(8.0))
+                    .h(px(28.0))
+                    .px(px(10.0))
+                    .child(
+                        div().when(loose, |el| el.opacity(0.55)).child(
+                            KindMark::new(
+                                SharedString::from(format!("template-mark-{}", template.id)),
+                                mark,
+                            )
+                            .when_some(color, |mark, color| mark.color(color)),
                         ),
-                ),
-        );
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_role(Role::Ui)
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .type_px(14.0, 20.0)
+                            .text_color(p.ink(1).solid())
+                            .child(template.name.clone()),
+                    )
+                    .child(
+                        div()
+                            .font_role(Role::Index)
+                            .tabular_nums()
+                            .type_px(13.0, 13.0)
+                            .text_color(p.ink(4).solid())
+                            .child(
+                                self.graph
+                                    .counts
+                                    .get(&template.id)
+                                    .copied()
+                                    .unwrap_or(0)
+                                    .to_string(),
+                            ),
+                    ),
+            );
         for module in &template.modules {
             let kind = module_kind(&module.kind, cx);
-            card = card.child(
+            inner = inner.child(
                 div()
                     .flex()
                     .justify_between()
@@ -517,7 +520,7 @@ impl Structure {
             );
         }
         let switch = |on: bool, label| mono(t(cx, label), if on { 2 } else { 5 });
-        card = card.child(
+        inner = inner.child(
             div()
                 .flex()
                 .flex_wrap()
@@ -558,8 +561,9 @@ impl Structure {
                 };
                 row = row.child(mono(text, 2));
             }
-            card = card.child(row);
+            inner = inner.child(row);
         }
+        let card = card.child(inner);
         // The glass answers the pointer itself; the card's lines come
         // forward from a wrapper around it.
         div()

@@ -1270,6 +1270,7 @@ fn draw_part(
             .min_w_0()
             .child(
                 text(z.count, Role::Index, 4, theme)
+                    .tabular_nums()
                     .mb(px(3.0))
                     .child(dr_ui::text::wrapped(count.clone())),
             )

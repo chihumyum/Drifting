@@ -72,13 +72,13 @@
   },
   "entryPage": {
     "weekday": {
-      "sunday": "星期日",
-      "monday": "星期一",
-      "tuesday": "星期二",
-      "wednesday": "星期三",
-      "thursday": "星期四",
       "friday": "星期五",
-      "saturday": "星期六"
+      "monday": "星期一",
+      "saturday": "星期六",
+      "sunday": "星期日",
+      "thursday": "星期四",
+      "tuesday": "星期二",
+      "wednesday": "星期三"
     }
   },
   "entrySnapshot": {
@@ -691,6 +691,7 @@
     "sortPosition": "按位置",
     "statusOpen": "未解決",
     "statusResolved": "已解決",
+    "taskEditInProse": "清單項目請在正文中修改",
     "unbindTarget": "解除綁定",
     "unlocated": "找不到原處",
     "viewOriginal": "查看原文",
@@ -777,6 +778,7 @@
     "views": "視圖"
   },
   "v3Timeline": {
+    "addRulerLayer": "新增分層",
     "bindEntry": "掛條目",
     "colorValue": "顏色值",
     "deleteView": "刪除視圖",
@@ -795,10 +797,12 @@
     "pin_color": "顏色",
     "placeEntry": "放入條目",
     "removeEntry": "移出泳道",
+    "removeRulerLayer": "移除此層",
     "renamePin": "重新命名標尺釘",
     "renameView": "重新命名視圖",
     "resize": "調整長度",
     "ruler": "刻度標尺",
+    "rulerLayer": "第 {{n}} 層",
     "view_actions": "檢視操作",
     "views": "視圖"
   },

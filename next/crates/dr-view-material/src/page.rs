@@ -114,6 +114,7 @@ enum Gesture {
 pub struct MediaPage {
     id: String,
     kind: MediaKind,
+    in_sheet: bool,
     lib: Library,
     book_id: String,
     book: Rc<Book>,
@@ -213,6 +214,7 @@ impl MediaPage {
         let mut page = MediaPage {
             id,
             kind,
+            in_sheet: false,
             lib: host.library,
             book_id: host.book_id,
             book: host.book,
@@ -274,6 +276,13 @@ impl MediaPage {
 
     pub fn kind(&self) -> MediaKind {
         self.kind
+    }
+
+    /// Marks this page as embedded inside a right temporary editor sheet so
+    /// the header omits the full-window titlebar clearance.
+    pub fn in_sheet(mut self, in_sheet: bool) -> Self {
+        self.in_sheet = in_sheet;
+        self
     }
 
     /// Places in the book using this file (`用在` chips in the viewer header).
@@ -1323,8 +1332,12 @@ impl MediaPage {
         });
         div()
             .flex_none()
-            .px(px(28.0))
-            .pt(px(dr_shell::workspace::TITLEBAR_HEIGHT + 12.0))
+            .px(px(if self.in_sheet { 16.0 } else { 28.0 }))
+            .pt(px(if self.in_sheet {
+                12.0
+            } else {
+                dr_shell::workspace::TITLEBAR_HEIGHT + 12.0
+            }))
             .pb(px(6.0))
             .flex()
             .flex_col()
