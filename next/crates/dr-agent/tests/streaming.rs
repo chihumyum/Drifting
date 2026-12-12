@@ -67,6 +67,7 @@ impl Fixture {
     fn start(&self, runtime: &Runtime, conversation: &ConversationId, input: &str) -> RunHandle {
         runtime
             .start(Start {
+                skills: Vec::new(),
                 config: RunConfig::new(Provider::Openai, "synthetic-model"),
                 book: self.book.clone(),
                 conversation: conversation.clone(),
@@ -585,6 +586,7 @@ fn lost_run(f: &Fixture, conversation: &ConversationId, session: &str, thinking:
             version: PROTOCOL_VERSION,
         },
         Event::UserMessage {
+            skills: Vec::new(),
             text: text.clone(),
             images: Vec::new(),
         },

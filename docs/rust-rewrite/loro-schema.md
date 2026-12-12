@@ -32,6 +32,7 @@
 | 画布坐标（书目格式 5 起） | `layout:<书 id>` | 1，建书时就建 |
 | 我的项目模板（格式 5 起） | `project-template:<模板 id>` | 每份我的模板 1；书库级文档（`book_id` 为空），不属于任何书 |
 | 我的模块（2026-11-24 起） | `module:<模块 id>` | 每个我的模块 1；书库级文档（`book_id` 为空），不属于任何书（见文末「我的模块文档」） |
+| 导入的 Skill（2026-12-13 起） | `skill:<Skill id>` | 每份 Skill 1；书库级文档（`book_id` 为空），不属于任何书（见「Skill 文档」） |
 
 - 沿用实体的 id 在旧库导入后不变；新建的条目（包括默认根与分类）生成 UUIDv7，新增映射遵循导入方案。文档 id 在整个库中唯一；v3 模板正文必须包含书 id。
 - 格式 5 起正文文档只有一种编辑配置（`ProseProfile::Prose`）：原来仅素材笔记支持的列表、任务、代码块、提示框、高亮、行内代码、表格与文件嵌入对所有条目正文和模板正文初值开放。
@@ -250,7 +251,7 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 | 根容器 | 类型 | 格式 5 内容 |
 | --- | --- | --- |
 | `meta` | LoroMap | 书名、梗概、创建时间、删除时间。创世写 `v = 5`、`book`、`relation_rows = true`。`level_lanes_cleared`（2026-11-16 DV2，布尔，只写 `true`）在旧泳道修复后或写泳道时记一笔 |
-| `project` | LoroMap | 项目定义：`source`（`{id, version, origin?, name?, credit?}`）、`agent`（`{name, description, instructions}`）、`book?`（`on`、`word_target`、`daily_word_target`；关着时目标留着；没有起点）、`tabs`（id → `{pos, mount, gone_title?}`；没有名字，「全部」是 `tab-all`；`gone_title` 只在挂的条目被彻底清除后写） |
+| `project` | LoroMap | 项目定义：`source`（`{id, version, origin?, name?, credit?}`）、`agent`（`{name, description, instructions}`）、`book?`（`on`、`word_target`、`daily_word_target`；关着时目标留着；没有起点）、`tabs`（id → `{pos, mount, gone_title?}`；没有名字，「全部」是 `tab-all`；`gone_title` 只在挂的条目被彻底清除后写）、`skills_off`（2026-12-13 起，可合并映射：这本书关掉的 Skill id → `true`；打开就删键，没列的都开着；不进项目模板） |
 | `entries` | LoroTree | 条目树；节点 meta 有 `id`、`title`、`mark`、`template`、`level`（缺键读作关）、`auto_link`（条目自己的「自动链接」，2026-11-24 起；只写 `true`，缺键读作关）、`overrides`、`fields`、`kv:<模块 id>`、`media:<模块 id>`、`arrangement:<模块 id>`（条目自己的媒体模块摆法）、`module:<模块 id>`（自定义模块的值，2026-11-24 加，见下）、`primary`、时间戳；没有 `layout` |
 | `templates` | LoroMap | 模板 id → `{name, mark, color, agent, modules, level, linkable, settings, verbs, deleted_at}`；`settings` 含 `accept`、`home`、`default_template`、`display`、`auto_link`、`format_shortcuts`，没有 `kind`、`allow`、`lane` |
 | `memberships` | LoroMap | `<宿主条目 id>\|<成员条目 id>` → `{host, member, pos, created_at}`；宿主只要求活着且 `accept` 为真；宿主不在任何活视图里时按 `pos` 排 |
@@ -317,6 +318,13 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 - **`module:<模块 id>`**（`DocId::Module`，存储种类 `module`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {origin: "own" | "file", created_at?, updated_at?}, value: <drifting.module 规范化 JSON>}`；名字在 `value` 里。导入校验（`custom_module::validate_import`）查 `meta` 和合并后的模块过模块校验器。删除直接 `purge_doc`。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件）。
 - **书目文档的 `modules` 根**：见上面「根容器与身份」。抄本的 id 在「我的模块」里有，就跟着它换（打开书时、我的模块在这台设备上改了时、从别的设备同步来时），值不动；没有就不动。
 - **条目里的值** `module:<模板模块 id>`（条目节点 meta 下的可合并映射）：积木 id → 值（布尔、数、字符串、字符串列表）；一串在 `list:<积木 id>`，是可合并的可移动列表，每项一个映射，`id` 是项的 id，其余键同上（串里套串照样）。读的时候按抄本当前的积木读，读不成的不显示也不改；换抄本不碰值。单个条目的撤销照 id 把项对回去，空了的一串保留键（可合并列表删键会带着旧项回来）。书文件导入时，值整个等于要换 id 的条目、文件的 id 才跟着换。
+
+## Skill 文档（2026-12-13 起）
+
+[skills.md](skills.md) 第 3、7 节。书目格式号不变（仍是 5）。
+
+- **`skill:<Skill id>`**（`DocId::Skill`，存储种类 `skill`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {created_at, updated_at, removed_at?}, value: <Skill 的 JSON：name、description、body、files?、left_out?>}`。删除是软删：写进 `removed_at`，撤销删除就整份写回不带它；不 `purge_doc`。导入校验（`skill::validate_import`）查 `meta` 和合并后的 Skill 过 `dr_model::skill::validate_skill_value`（名字一行非空、说明非空、路径在文件夹里且不重复、大小上限）。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件），不进书文件、分享和项目模板。
+- **书目文档的 `project.skills_off`**：见上面「根容器与身份」。
 
 ## 书目文档（v2.2）
 

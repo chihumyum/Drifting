@@ -506,6 +506,7 @@ fn a_scripted_run_makes_a_module_puts_it_into_a_template_and_fills_an_entry() {
     let runtime = Runtime::new(f.ws.clone(), driver, tools, Options::default()).unwrap();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {

@@ -46,6 +46,7 @@ impl Fixture {
             Runtime::new(ws.clone(), driver, Arc::new(NoTools), Options::default()).unwrap();
         let run = runtime
             .start(Start {
+                skills: Vec::new(),
                 book: book.clone(),
                 conversation: ConversationId::new_v7(),
                 input: "fixture request".into(),

@@ -225,7 +225,7 @@ pub fn init_with_hub(
     }
 }
 
-fn active_book(window: &Window, cx: &App) -> Option<BookId> {
+pub(crate) fn active_book(window: &Window, cx: &App) -> Option<BookId> {
     window
         .root::<dr_shell::Workspace>()
         .flatten()

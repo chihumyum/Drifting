@@ -149,6 +149,14 @@ relation_type.rename         command  book     Rename a relation. Normalized nam
 relation_type.restore        command  book     Undo or redo one relation write: put back or take out the pairs, definition values and relations it names while they still read as that write left them. Anything changed since refuses the whole step; what others added stays.
 relation_type.set_description command  book     Edit a relation's description, which can contain links to entries.
 relation_type.set_direction  command  book     Change the direction of every row of a relation, preserving its left and right entries.
+skill.export                 query    shared   Write an imported Skill to a .zip: <name>/SKILL.md with its name and description, and its attached files (not the ones left out).
+skill.get                    query    shared   Read one imported Skill whole: name, description, body, attached files and the paths left out (a removed one too).
+skill.import                 command  library  Import a Skill from a folder or a .zip (SKILL.md and its text files; other files are listed, not kept). It is on in every book.
+skill.list                   query    shared   List the imported Skills (not removed), the newest first; with a book, whether each is on in it.
+skill.remove                 command  library  Remove an imported Skill: lists, books and the Agent no longer see it; skill.restore brings it back as it was.
+skill.restore                command  library  Bring a removed Skill back with its name, text and every book's switch; if another Skill took its name meanwhile, it comes back as "<name> 2".
+skill.set_on                 command  book     Turn an imported Skill on or off in this book (a new Skill is on in every book).
+skill.update                 command  library  Change an imported Skill's name, description or body; a name another Skill has is not saved.
 tab.move                     command  book     Change a left-sidebar tab's position (「全部」 included).
 tab.put                      command  book     Add a left-sidebar tab that mounts a level entry or the book sequence; one thing is mounted on one tab. A tab cannot mount a view (views go with the bottom panel).
 tab.remove                   command  book     Remove a left-sidebar tab (not what it mounts); 「全部」 stays.

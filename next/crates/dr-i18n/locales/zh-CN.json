@@ -1806,6 +1806,31 @@
   "sidebarLayout": {
     "split": "恢复双栏"
   },
+  "skills": {
+    "body": "正文",
+    "description": "说明",
+    "export": "导出",
+    "files": "附带",
+    "import": "导入…",
+    "importPrompt": "导入",
+    "keepBoth": "都留着",
+    "leftOut": "没带进来",
+    "name": "名字",
+    "ok": "好",
+    "refused": {
+      "noDescription": "{{source}} 的 SKILL.md 开头缺一句说明（description）。",
+      "noSkillMd": "{{source}} 里没有 SKILL.md。",
+      "notUtf8": "{{source}} 的 SKILL.md 不是 UTF-8 文字。",
+      "tooLarge": "{{source}} 太大了。",
+      "unreadable": "{{source}} 打不开。"
+    },
+    "removed": "已删除「{{name}}」。",
+    "replace": "替换",
+    "sameName": "已有同名的 Skill。",
+    "thisBook": "这本书",
+    "title": "Skill",
+    "undo": "撤销"
+  },
   "snapshotHistory": {
     "confirmRestore": "确认覆盖当前版本",
     "empty": "暂无快照。编辑正文后系统会按约 15 分钟一次的节奏自动留存。",

@@ -222,6 +222,7 @@ fn first_message(context_window: u64) -> Sent {
     let conversation = ConversationId::new_v7();
     controller
         .start(Start {
+            skills: Vec::new(),
             config,
             book: book.clone(),
             conversation: conversation.clone(),

@@ -326,6 +326,7 @@ fn a_scripted_model_searches_then_reads_and_edits_the_hit_it_found() {
     .unwrap();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {

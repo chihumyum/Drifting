@@ -9,7 +9,7 @@
 - [恢复与同步](recovery-and-sync.md) 说明中断导入、写盘失败、远端合并与删除、书架只读查询的实现和回归测试。
 - [project-templates.md](project-templates.md) 说明项目模板如何保存、新建、同步和交换。
 - [custom-modules.md](custom-modules.md) 说明「我的模块」、项目里的抄本和自动跟随。
-- [skills.md](skills.md) 是 Skill 导入的设计稿：只收文字、跟着账号走、Agent 用得上时才翻开。产品代码还没动，排在首发之后。
+- [skills.md](skills.md) 说明 Skill 导入：只收文字、跟着账号走、Agent 用得上时才翻开。存储、`skill.*` 命令、Agent 一侧、设置页、「/」点名和对话里那一行都已做（第 9 节）。
 - [kernel-v4.md](kernel-v4.md) 和 [kernel-v3.md](kernel-v3.md) 保留历次设计和变更经过。旧书的打开规则以现行格式为准。
 - [v3-cutover.md](v3-cutover.md)：2026-11-11 完成的 canonical v3 切换：范围、保留的源格式边界、验收记录
 - [loro-schema.md](loro-schema.md)：Loro 文档结构

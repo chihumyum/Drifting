@@ -176,6 +176,7 @@ pub(crate) fn install(
                             book,
                             conversation,
                             input,
+                            skills: Vec::new(),
                         })
                         .await
                         .map(|_| ())

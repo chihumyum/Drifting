@@ -322,6 +322,8 @@ pub const DOC_KIND_LAYOUT: &str = "layout";
 pub const DOC_KIND_PROJECT_TEMPLATE: &str = "project-template";
 /// A custom module in my modules, belonging to no book.
 pub const DOC_KIND_MODULE: &str = "module";
+/// An imported Skill, belonging to no book.
+pub const DOC_KIND_SKILL: &str = "skill";
 
 pub const KNOWN_DOC_KINDS: &[&str] = &[
     DOC_KIND_BOOK,
@@ -337,6 +339,7 @@ pub const KNOWN_DOC_KINDS: &[&str] = &[
     DOC_KIND_LAYOUT,
     DOC_KIND_PROJECT_TEMPLATE,
     DOC_KIND_MODULE,
+    DOC_KIND_SKILL,
 ];
 
 /// Whether `kind` is a known document kind in schema v3 or v2.2.

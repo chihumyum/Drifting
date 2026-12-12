@@ -47,6 +47,7 @@ pub mod project_template;
 pub mod prose;
 pub mod schema;
 pub mod side;
+pub mod skill;
 pub mod undo;
 pub mod v3;
 

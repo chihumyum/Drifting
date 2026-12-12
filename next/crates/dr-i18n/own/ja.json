@@ -562,6 +562,31 @@
     "unsplit": "分割を閉じる",
     "words_short": "{{count}} 字"
   },
+  "skills": {
+    "title": "Skill",
+    "import": "読み込む…",
+    "importPrompt": "読み込む",
+    "thisBook": "この本",
+    "export": "書き出す",
+    "undo": "元に戻す",
+    "ok": "OK",
+    "replace": "置き換える",
+    "keepBoth": "両方残す",
+    "sameName": "同じ名前の Skill があります。",
+    "removed": "「{{name}}」を削除しました。",
+    "name": "名前",
+    "description": "説明",
+    "body": "本文",
+    "files": "添付",
+    "leftOut": "取り込まなかったもの",
+    "refused": {
+      "noSkillMd": "{{source}} に SKILL.md がありません。",
+      "noDescription": "{{source}} の SKILL.md の冒頭に説明（description）がありません。",
+      "notUtf8": "{{source}} の SKILL.md は UTF-8 のテキストではありません。",
+      "tooLarge": "{{source}} は大きすぎます。",
+      "unreadable": "{{source}} を開けません。"
+    }
+  },
   "templateEditor": {
     "accept": "ほかの場所の項目を受け入れる",
     "action_name": "アクション名",

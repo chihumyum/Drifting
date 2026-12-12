@@ -25,6 +25,9 @@ sha2.workspace = true
 # Linked text edits carry the links of unchanged spans (`autolink::plan_book_text`).
 similar.workspace = true
 thiserror.workspace = true
+# Skills (`skill.import`): a SKILL.md's frontmatter and a Skill's `.zip`.
+yaml-rust2.workspace = true
+zip.workspace = true
 
 [dev-dependencies]
 insta.workspace = true

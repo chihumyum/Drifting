@@ -18,6 +18,7 @@ pub mod project_memory;
 mod prompt;
 mod review_bridge;
 pub mod settings;
+pub mod skill_settings;
 pub mod state;
 pub mod tools;
 pub mod working_memory;
@@ -115,6 +116,7 @@ pub fn init_with_service(
             .unwrap_or_else(|| async { Ok(()) }.boxed_local())
     });
     settings::init_with_hub(connections, Some(hub.clone()), cx);
+    skill_settings::init(cx);
     hub::install(&hub, cx);
     mcp::attach_agent(&hub, cx);
     dr_shell::keymap::add_bindings(cx, || {

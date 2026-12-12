@@ -99,6 +99,10 @@ pub enum MessageContent {
         /// not have written is `None` and shows as an empty place.
         #[serde(skip_serializing_if = "Vec::is_empty")]
         images: Vec<Option<dr_agent::ImageRef>>,
+        /// The Skills the author named with it (the composer's `/`), in
+        /// order.
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        skills: Vec<dr_agent::NamedSkill>,
     },
     Assistant {
         message: AssistantMessage,
@@ -126,6 +130,7 @@ impl From<&ConversationEntry> for ChatMessage {
                     .map(|text| MessageContent::User {
                         text: text.to_owned(),
                         images: dr_agent::images::payload_images(payload),
+                        skills: dr_agent::skills::payload_skills(payload),
                     })
             }
             ConversationEntryKind::Assistant => serde_json::from_value(payload.clone())
@@ -453,9 +458,13 @@ impl ChatState {
             _ => {}
         }
         let projected = match &row.event {
-            Event::UserMessage { text, images } => Some((
+            Event::UserMessage {
+                text,
+                images,
+                skills,
+            } => Some((
                 ConversationEntryKind::User,
-                dr_agent::images::user_payload(text, images),
+                dr_agent::images::user_payload(text, images, skills),
             )),
             Event::AssistantMessage { message } => Some((
                 ConversationEntryKind::Assistant,

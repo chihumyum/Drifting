@@ -429,6 +429,7 @@ fn aborting_runtime_during_retry_after_settles_without_waiting_for_the_delay() {
     .unwrap();
     let run = runtime
         .start(dr_agent::Start {
+            skills: Vec::new(),
             book,
             conversation: dr_model::id::ConversationId::new_v7(),
             input: source_text(),
@@ -773,7 +774,7 @@ fn each_protocol_writes_images_its_own_way() {
     ];
     let input = |provider: Provider, sees: bool, words: &str| {
         let mut input = request(provider, false);
-        input.conversation[0].payload = dr_agent::images::user_payload(words, &named);
+        input.conversation[0].payload = dr_agent::images::user_payload(words, &named, &[]);
         // Only the first image's bytes travel with this request.
         input
             .images

@@ -54,6 +54,7 @@ pub mod purge;
 pub mod recent;
 pub mod relations;
 pub mod search;
+pub mod skill;
 pub mod snapshots;
 pub mod template;
 pub mod timeline;
@@ -63,6 +64,7 @@ pub(crate) fn register(r: &mut Registry) {
     project::register(r);
     project_template::register(r);
     custom_module::register(r);
+    skill::register(r);
     layout::register(r);
     relations::register(r);
     snapshots::register(r);

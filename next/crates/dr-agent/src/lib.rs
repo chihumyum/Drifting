@@ -16,6 +16,7 @@ pub mod memory;
 pub mod proactive;
 pub mod protocol;
 mod runtime;
+pub mod skills;
 pub mod tools;
 
 pub use config::{LocalRoute, ModelCapabilities, ModelRoute, Provider, RunConfig, ThinkingLevel};
@@ -31,6 +32,7 @@ pub use runtime::{
     ExternalState, MAX_EVENT_PAGE, MAX_SESSION_PAGE, RecoveredExternal, external_events,
     external_sessions,
 };
+pub use skills::NamedSkill;
 pub use tools::{ToolContext, ToolExecutor};
 
 pub type Result<T> = std::result::Result<T, Error>;

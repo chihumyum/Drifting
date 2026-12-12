@@ -78,6 +78,7 @@ fn streamed_blocks_keep_wire_order_and_final_message_replaces_the_draft() {
         matches!(&message.blocks[1],ContentBlock::Text{index:3,text} if text==&format!("{}{}",fragments[0],fragments[2]))
     );
     let message = AssistantMessage {
+        runtime: false,
         blocks: message.blocks,
         usage: Usage {
             input_tokens: 100,

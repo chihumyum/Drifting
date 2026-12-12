@@ -627,6 +627,20 @@ impl<'a> BookViewV3<'a> {
         Self::read_project(Some(&v))
     }
 
+    /// The imported Skills this book turned off (`project.skills_off`,
+    /// `skills.md` §3): every other Skill is on here.
+    pub fn skills_off(&self) -> BTreeSet<SkillId> {
+        let v = self.doc.get_map(book_v3::PROJECT).get_deep_value();
+        match F(&v).get(book_v3::SKILLS_OFF) {
+            Some(LoroValue::Map(m)) => m
+                .iter()
+                .filter(|(_, v)| matches!(v, LoroValue::Bool(true)))
+                .filter_map(|(k, _)| SkillId::parse(k).ok())
+                .collect(),
+            _ => BTreeSet::new(),
+        }
+    }
+
     /// The book record `project.book` stores, on or off: its switch and
     /// its two targets (`None`: the book was never turned on). For the
     /// write that turns it on again; [`Self::project`] reads a book turned
@@ -2286,7 +2300,8 @@ impl<'a> BookViewV3<'a> {
             | DocId::Storyline(_)
             | DocId::Category(_)
             | DocId::ProjectTemplate(_)
-            | DocId::Module(_) => false,
+            | DocId::Module(_)
+            | DocId::Skill(_) => false,
         }
     }
 

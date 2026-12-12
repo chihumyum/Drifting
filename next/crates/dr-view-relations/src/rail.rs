@@ -1984,7 +1984,8 @@ fn entry_candidates(
                 target: e.id.clone().into(),
                 label: e.title.clone().into(),
                 detail: v3.template_of(id).map(|t| t.name.clone().into()),
-                mark: book.mark(&target).0,
+                description: None,
+                mark: Some(book.mark(&target).0),
             })
         })
         .collect()

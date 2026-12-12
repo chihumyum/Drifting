@@ -179,6 +179,13 @@ id_type!(
     reserved = ['/', '|']
 );
 id_type!(
+    /// An imported Skill (`docs/rust-rewrite/skills.md` §3): the id of its
+    /// library document (`skill:<id>`) and the key of a book's
+    /// `project.skills_off`.
+    SkillId,
+    reserved = ['/', '|']
+);
+id_type!(
     /// One item of a custom module's list (`一串`) in an entry's values.
     ModuleItemId,
     reserved = ['/', '|']
@@ -512,10 +519,12 @@ pub enum DocKind {
     /// A custom module in my modules (`module:<id>`), owned by no book
     /// (`custom-modules.md` §7).
     Module,
+    /// An imported Skill (`skill:<id>`), owned by no book (`skills.md` §3).
+    Skill,
 }
 
 impl DocKind {
-    pub const ALL: [DocKind; 14] = [
+    pub const ALL: [DocKind; 15] = [
         DocKind::Book,
         DocKind::Node,
         DocKind::Element,
@@ -530,6 +539,7 @@ impl DocKind {
         DocKind::Layout,
         DocKind::ProjectTemplate,
         DocKind::Module,
+        DocKind::Skill,
     ];
 
     /// The prefix of the document id (`book`, `node`, …).
@@ -549,12 +559,13 @@ impl DocKind {
             DocKind::Layout => "layout",
             DocKind::ProjectTemplate => "project-template",
             DocKind::Module => "module",
+            DocKind::Skill => "skill",
         }
     }
 
     /// Whether the document's text is part of the book: searched, counted,
     /// exported, mirrored. Book, conversation, stats, checkpoints, layout,
-    /// project-template and module documents have no prose, and a template
+    /// project-template, module and skill documents have no prose, and a template
     /// is not the book's text: it is copied into new entries.
     pub fn is_book_text(self) -> bool {
         !matches!(
@@ -567,12 +578,13 @@ impl DocKind {
                 | DocKind::Layout
                 | DocKind::ProjectTemplate
                 | DocKind::Module
+                | DocKind::Skill
         )
     }
 
     /// The editing profile of a prose document of this kind; `None` for the
-    /// book, conversation, stats, checkpoints, layout, project-template and
-    /// module documents. Every prose document shares the single
+    /// book, conversation, stats, checkpoints, layout, project-template,
+    /// module and skill documents. Every prose document shares the single
     /// `ProseProfile::Prose` (`kernel-v5.md` §6; the former note profile is
     /// retired).
     pub fn profile(self) -> Option<ProseProfile> {
@@ -583,7 +595,8 @@ impl DocKind {
             | DocKind::Checkpoints
             | DocKind::Layout
             | DocKind::ProjectTemplate
-            | DocKind::Module => None,
+            | DocKind::Module
+            | DocKind::Skill => None,
             _ => Some(ProseProfile::Prose),
         }
     }
@@ -647,6 +660,8 @@ pub enum DocId {
     ProjectTemplate(ProjectTemplateDocId),
     /// A custom module in my modules (`module:<id>`), owned by no book.
     Module(CustomModuleId),
+    /// An imported Skill (`skill:<id>`), owned by no book.
+    Skill(SkillId),
 }
 
 /// Why a string is not a document id.
@@ -686,6 +701,7 @@ impl DocId {
             DocId::Layout(_) => DocKind::Layout,
             DocId::ProjectTemplate(_) => DocKind::ProjectTemplate,
             DocId::Module(_) => DocKind::Module,
+            DocId::Skill(_) => DocKind::Skill,
         }
     }
 
@@ -704,6 +720,7 @@ impl DocId {
             DocId::Stats(id) | DocId::Checkpoints(id) | DocId::Layout(id) => id.as_str(),
             DocId::ProjectTemplate(id) => id.as_str(),
             DocId::Module(id) => id.as_str(),
+            DocId::Skill(id) => id.as_str(),
         }
     }
 
@@ -744,6 +761,7 @@ impl DocId {
                 DocId::ProjectTemplate(ProjectTemplateDocId::parse(id).map_err(e)?)
             }
             "module" => DocId::Module(CustomModuleId::parse(id).map_err(e)?),
+            "skill" => DocId::Skill(SkillId::parse(id).map_err(e)?),
             "template" => {
                 let t = TemplateId::parse(id).map_err(e)?;
                 if TemplateOwner::of(&t).is_none() && t.entry_module().is_none() {
@@ -819,6 +837,12 @@ impl From<ProjectTemplateDocId> for DocId {
 impl From<CustomModuleId> for DocId {
     fn from(id: CustomModuleId) -> Self {
         DocId::Module(id)
+    }
+}
+
+impl From<SkillId> for DocId {
+    fn from(id: SkillId) -> Self {
+        DocId::Skill(id)
     }
 }
 
@@ -941,6 +965,7 @@ mod tests {
                         | DocKind::Layout
                         | DocKind::ProjectTemplate
                         | DocKind::Module
+                        | DocKind::Skill
                 ))
                 .all(|k| k.is_book_text())
         );
@@ -951,6 +976,13 @@ mod tests {
         assert!(!md.kind().is_book_text());
         assert_eq!(md.named_book(), None);
         assert!(DocId::parse("module:a/b").is_err());
+        let sk = DocId::parse("skill:s1").unwrap();
+        assert_eq!(sk.to_string(), "skill:s1");
+        assert_eq!(sk.kind(), DocKind::Skill);
+        assert_eq!(sk.profile(), None);
+        assert!(!sk.kind().is_book_text());
+        assert_eq!(sk.named_book(), None);
+        assert!(DocId::parse("skill:a|b").is_err());
         let l = DocId::parse("layout:b1").unwrap();
         assert_eq!(l.kind(), DocKind::Layout);
         assert_eq!(l.profile(), None);

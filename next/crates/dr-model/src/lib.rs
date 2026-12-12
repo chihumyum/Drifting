@@ -6,6 +6,7 @@
 //! - [`shared`] and [`v3`]: canonical domain records;
 //! - [`prose`]: what paragraphs and runs of text carry;
 //! - [`pos`]: fractional-index position keys for plain lists;
+//! - [`skill`]: imported Skills and their one validator;
 //! - [`origin`]: where a write came from;
 //! - [`time`]: timestamps and calendar days;
 //! - [`invariant`]: the active contracts and the tests that hold each one;
@@ -32,6 +33,7 @@ pub mod project_template;
 pub mod prose;
 pub mod relations;
 pub mod shared;
+pub mod skill;
 pub mod time;
 pub mod v3;
 

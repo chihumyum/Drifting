@@ -322,18 +322,21 @@ impl SettingsPanel {
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let requested = super::take_requested_section(window, cx);
-        if requested.is_some() {
+        if requested.is_some_and(|(_, clear)| clear) {
             self.query.clear();
             self.search.update(cx, |field, cx| field.set_text("", cx));
         }
+        let requested = requested.map(|(section, _)| section);
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let page = theme.density.page();
         let found: Vec<_> = search(&self.query, Strings::get(cx))
             .into_iter()
             .filter(|(section, _)| {
-                !matches!(section, Section::Account | Section::Models | Section::Agent)
-                    || super::has_module_section(*section, cx)
+                !matches!(
+                    section,
+                    Section::Account | Section::Models | Section::Agent | Section::Skill
+                ) || super::has_module_section(*section, cx)
             })
             .collect();
         if let Some(section) = requested
@@ -412,6 +415,7 @@ fn section_icon(section: Section) -> Icon {
         Section::Keys => Icon::MovableType,
         Section::Models => Icon::DharmaWheel,
         Section::Agent => Icon::Shikigami,
+        Section::Skill => Icon::FileText,
         Section::LocalData => Icon::Folder,
         Section::About => Icon::OpenBook,
     }
@@ -576,13 +580,16 @@ impl SettingsPanel {
         // The section's name on the desk above its slip, its section-wide
         // buttons at the right end of the line. The line keeps the name's
         // height, so a button coming or going moves nothing under it.
-        let mut head = div()
+        let head = div()
             .h(px(s.secondary + 5.0))
             .mb(px(paper::LABEL_GAP))
             .flex()
             .flex_row()
-            .items_center()
-            .child(paper::label(t(cx, section.label()), &theme).flex_1());
+            .items_center();
+        let mut head = match super::section_head(section, window, cx) {
+            Some(own) => head.child(div().flex_1().child(own)),
+            None => head.child(paper::label(t(cx, section.label()), &theme).flex_1()),
+        };
         if section == Section::Editor && editor_changed(cx) {
             head = head.child(
                 Button::new(

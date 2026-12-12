@@ -389,6 +389,7 @@ fn session_turn_slots_preserve_model_rounds_and_messages_without_a_local_run() {
     let text = seeded.books[0].groups().values().flatten().next().unwrap();
     let mut state = ChatState::new("local");
     let assistant = AssistantMessage {
+        runtime: false,
         complete: true,
         blocks: vec![ContentBlock::Text {
             index: 0,
@@ -401,6 +402,7 @@ fn session_turn_slots_preserve_model_rounds_and_messages_without_a_local_run() {
         (
             1,
             Event::UserMessage {
+                skills: Vec::new(),
                 text: text.clone(),
                 images: Vec::new(),
             },
@@ -427,6 +429,7 @@ fn session_turn_slots_preserve_model_rounds_and_messages_without_a_local_run() {
         (
             2,
             Event::UserMessage {
+                skills: Vec::new(),
                 text: text.clone(),
                 images: Vec::new(),
             },
@@ -471,6 +474,7 @@ fn session_turn_slots_preserve_model_rounds_and_messages_without_a_local_run() {
             content: MessageContent::User {
                 text: text.clone(),
                 images: Vec::new(),
+                skills: Vec::new(),
             },
         },
     );

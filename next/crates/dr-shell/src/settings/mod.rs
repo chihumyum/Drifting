@@ -35,6 +35,35 @@ type MakeModuleRow = Rc<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>;
 struct ModuleRows(HashMap<&'static str, MakeModuleRow>);
 impl Global for ModuleRows {}
 
+/// A section's heading on the desk, from a module (`None`: its name).
+type MakeSectionHead = Rc<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>;
+
+#[derive(Default)]
+struct SectionHeads(HashMap<registry::Section, MakeSectionHead>);
+impl Global for SectionHeads {}
+
+/// Lets a module draw `section`'s heading while `make` returns an element
+/// (the Skill page's 「‹ Skill」 while a Skill is open): it takes the
+/// section's name's place on the line above the slip.
+pub fn set_section_head(
+    cx: &mut App,
+    section: registry::Section,
+    make: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static,
+) {
+    cx.default_global::<SectionHeads>()
+        .0
+        .insert(section, Rc::new(make));
+}
+
+pub(crate) fn section_head(
+    section: registry::Section,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let make = cx.try_global::<SectionHeads>()?.0.get(&section)?.clone();
+    make(window, cx)
+}
+
 type PanelClosed = Rc<dyn Fn(gpui::WindowId, &mut App)>;
 
 #[derive(Default)]
@@ -114,21 +143,37 @@ pub(crate) fn has_module_section(section: registry::Section, cx: &App) -> bool {
         || registry::info_in(section).any(|row| rows.0.contains_key(row.id))
 }
 
+/// A section to scroll to at the panel's next frame, and whether the
+/// search is cleared first.
 #[derive(Default)]
-struct RequestedSection(Option<(gpui::WindowId, registry::Section)>);
+struct RequestedSection(Option<(gpui::WindowId, registry::Section, bool)>);
 impl Global for RequestedSection {}
 
 /// Opens a settings section, including when the panel is already open.
 pub fn open_section(section: registry::Section, window: &mut Window, cx: &mut App) {
-    cx.default_global::<RequestedSection>().0 = Some((window.window_handle().window_id(), section));
+    cx.default_global::<RequestedSection>().0 =
+        Some((window.window_handle().window_id(), section, true));
     window.dispatch_action(Box::new(crate::actions::OpenSettings), cx);
     window.refresh();
 }
 
-pub(crate) fn take_requested_section(window: &Window, cx: &mut App) -> Option<registry::Section> {
+/// Scrolls the open panel to a section it shows (its head comes into view
+/// when it is above), keeping the search: for a module whose page changes
+/// in place, as the Skill page opening one Skill.
+pub fn reveal_section(section: registry::Section, window: &mut Window, cx: &mut App) {
+    cx.default_global::<RequestedSection>().0 =
+        Some((window.window_handle().window_id(), section, false));
+    window.refresh();
+}
+
+/// The section asked for in this window, and whether to clear the search.
+pub(crate) fn take_requested_section(
+    window: &Window,
+    cx: &mut App,
+) -> Option<(registry::Section, bool)> {
     let requested = &mut cx.default_global::<RequestedSection>().0;
-    if requested.is_some_and(|(id, _)| id == window.window_handle().window_id()) {
-        requested.take().map(|(_, section)| section)
+    if requested.is_some_and(|(id, ..)| id == window.window_handle().window_id()) {
+        requested.take().map(|(_, section, clear)| (section, clear))
     } else {
         None
     }

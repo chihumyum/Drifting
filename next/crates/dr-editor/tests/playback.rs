@@ -104,6 +104,7 @@ fn runtime_commit_is_durable_before_reveal_and_input_finishes_without_rewriting(
     .unwrap();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {

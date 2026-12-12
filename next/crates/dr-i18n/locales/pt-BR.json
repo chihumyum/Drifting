@@ -1831,6 +1831,31 @@
   "sidebarLayout": {
     "split": "Restaurar duas colunas"
   },
+  "skills": {
+    "body": "Corpo",
+    "description": "Descrição",
+    "export": "Exportar",
+    "files": "Anexos",
+    "import": "Importar…",
+    "importPrompt": "Importar",
+    "keepBoth": "Manter as duas",
+    "leftOut": "Não importados",
+    "name": "Nome",
+    "ok": "OK",
+    "refused": {
+      "noDescription": "Falta a descrição (description) no início do SKILL.md de {{source}}.",
+      "noSkillMd": "{{source}} não tem SKILL.md.",
+      "notUtf8": "O SKILL.md de {{source}} não é texto UTF-8.",
+      "tooLarge": "{{source}} é grande demais.",
+      "unreadable": "Não foi possível abrir {{source}}."
+    },
+    "removed": "“{{name}}” excluída.",
+    "replace": "Substituir",
+    "sameName": "Já existe uma Skill com este nome.",
+    "thisBook": "Este livro",
+    "title": "Skill",
+    "undo": "Desfazer"
+  },
   "snapshotHistory": {
     "confirmRestore": "Confirmar substituição da versão atual",
     "empty": "Ainda não há snapshots. Após editar o texto, um é salvo automaticamente a cada 15 minutos aproximadamente.",

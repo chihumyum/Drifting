@@ -2,7 +2,8 @@
 //! links in Unicode text, and opening a read-only link without editing its card.
 use std::{cell::RefCell, rc::Rc};
 
-use dr_ui::linked::{AtItem, Draft, Link, LinkedArea};
+use dr_ui::linked::{AtItem, Draft, Link, LinkedArea, Trigger};
+use gpui::EntityInputHandler as _;
 use gpui::{
     AppContext as _, Context, Entity, InteractiveElement as _, IntoElement, ParentElement as _,
     Render, Styled as _, TestAppContext, VisualTestContext, Window, div, point, px,
@@ -72,7 +73,8 @@ fn the_list_scrolls_and_keyboard_selection_keeps_a_unicode_link(cx: &mut TestApp
                     target: format!("item-{i}").into(),
                     label: format!("甲😀{i}").into(),
                     detail: None,
-                    mark: dr_ui::sand::Kind::Element,
+                    description: None,
+                    mark: Some(dr_ui::sand::Kind::Element),
                 })
                 .collect()
         });
@@ -125,4 +127,92 @@ fn the_list_scrolls_and_keyboard_selection_keeps_a_unicode_link(cx: &mut TestApp
         host.read_with(cx, |h, _| h.opened.borrow().clone()),
         ["chosen"]
     );
+}
+
+/// The Agent composer's `/` list (`skills.md` §4): it opens only where a
+/// `/` starts a word, typing filters it, Tab picks unless a composition is
+/// open, the pick is `/` and the name then a space, and Backspace at the
+/// link's end takes the whole link.
+#[gpui::test]
+fn a_slash_list_picks_with_tab_and_backspace_takes_the_whole_link(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        dr_ui::init(cx).unwrap();
+    });
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let candidates = Rc::new(|query: &str, _: &gpui::App| {
+            ["去 AI 味", "对话节奏"]
+                .into_iter()
+                .filter(|name| name.contains(query.trim()))
+                .map(|name| AtItem {
+                    target: format!("skill-{name}").into(),
+                    label: name.into(),
+                    detail: None,
+                    description: Some("改稿时去掉套话。".into()),
+                    mark: None,
+                })
+                .collect()
+        });
+        Host {
+            area: cx.new(|cx| {
+                LinkedArea::new("slash", Draft::default(), candidates, |a| a, window, cx)
+                    .with_trigger(Trigger::Slash)
+            }),
+            opened: Rc::default(),
+        }
+    });
+    let area = host.read_with(cx, |h, _| h.area.clone());
+    cx.update(|window, cx| {
+        window.activate_window();
+        area.update(cx, |a, cx| a.focus(window, cx));
+    });
+    draw(cx);
+    let items = |cx: &mut VisualTestContext| area.read_with(cx, |a, _| a.at_items().len());
+    // Inside a word a slash is a slash.
+    cx.simulate_input("1/");
+    draw(cx);
+    assert_eq!(items(cx), 0);
+    cx.simulate_input(" /");
+    draw(cx);
+    assert_eq!(items(cx), 2);
+    cx.simulate_input("对");
+    draw(cx);
+    assert_eq!(items(cx), 1);
+    // A composition open: Tab is the input method's, nothing is picked.
+    let field = area.read_with(cx, |a, _| a.area().clone());
+    cx.update(|window, cx| {
+        field.update(cx, |f, cx| {
+            f.replace_and_mark_text_in_range(None, "hua", Some(3..3), window, cx)
+        })
+    });
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert!(area.read_with(cx, |a, _| a.draft().links.is_empty()));
+    // (This bare host lets the Tab through as text; the Agent panel moves
+    // the focus instead.) Start the word again, committed.
+    area.update(cx, |a, cx| a.set_text("1/ /对", cx));
+    cx.simulate_input("话");
+    draw(cx);
+    assert_eq!(items(cx), 1);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    let draft = area.read_with(cx, |a, _| a.draft().clone());
+    assert_eq!(draft.text, "1/ /对话节奏 ");
+    assert_eq!(draft.char_links(), vec![(3, 8, "skill-对话节奏".into())]);
+    assert_eq!(items(cx), 0);
+    // Words after it stay plain; nothing matching closes the list.
+    cx.simulate_input("看一下 /xyz");
+    draw(cx);
+    assert_eq!(items(cx), 0);
+    for _ in 0.."看一下 /xyz ".chars().count() {
+        cx.simulate_keystrokes("backspace");
+    }
+    draw(cx);
+    assert_eq!(area.read_with(cx, |a, _| a.text()), "1/ /对话节奏");
+    // At the link's end, one Backspace takes all of it.
+    cx.simulate_keystrokes("backspace");
+    draw(cx);
+    let draft = area.read_with(cx, |a, _| a.draft().clone());
+    assert_eq!(draft.text, "1/ ");
+    assert!(draft.links.is_empty());
+    assert_eq!(field.read_with(cx, |f, _| f.text()), "1/ ");
 }

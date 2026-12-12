@@ -86,6 +86,7 @@ fn attach(images: &[&Vec<u8>]) -> ImageAttachments {
 
 fn start(book: &BookId, conversation: &ConversationId, config: RunConfig, text: &str) -> Start {
     Start {
+        skills: Vec::new(),
         config,
         book: book.clone(),
         conversation: conversation.clone(),

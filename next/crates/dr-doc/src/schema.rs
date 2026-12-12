@@ -29,6 +29,10 @@ pub const PROJECT_TEMPLATE_SCHEMA_VERSION: i64 = 1;
 /// modules, `docs/rust-rewrite/custom-modules.md` §7).
 pub const CUSTOM_MODULE_SCHEMA_VERSION: i64 = 1;
 
+/// `meta.v` of library-level Skill documents (`skill:<id>`,
+/// `docs/rust-rewrite/skills.md` §3).
+pub const SKILL_SCHEMA_VERSION: i64 = 1;
+
 /// Version of the genesis content; part of the genesis peer's hash.
 pub const GENESIS_VERSION: u32 = 2;
 
@@ -44,6 +48,9 @@ pub const PROJECT_TEMPLATE_GENESIS_VERSION: u32 = 1;
 
 /// Version of the genesis content of library-level custom module documents.
 pub const CUSTOM_MODULE_GENESIS_VERSION: u32 = 1;
+
+/// Version of the genesis content of library-level Skill documents.
+pub const SKILL_GENESIS_VERSION: u32 = 1;
 
 /// Keys every document's `meta` map has.
 pub mod meta {
@@ -91,6 +98,20 @@ pub mod custom_module {
     /// `payload.record`: `{info: {origin, created_at?, updated_at?}, value:
     /// <canonical JSON>}` written as one value, so two devices saving at
     /// once keep one whole module.
+    pub const RECORD: &str = "record";
+    pub const RECORD_INFO: &str = "info";
+    pub const VALUE: &str = "value";
+}
+
+/// Root containers and keys of a library-level Skill document
+/// (`skill:<id>`): one record, replaced whole (`skills.md` §3, §7).
+pub mod skill {
+    pub const META: &str = "meta";
+    pub const PAYLOAD: &str = "payload";
+    /// `payload.record`: `{info: {created_at, updated_at, removed_at?},
+    /// value: <JSON of the Skill>}` written as one value: two devices
+    /// changing it at once keep one whole Skill (the later one), and a
+    /// removal (`removed_at`) is undone by writing the record without it.
     pub const RECORD: &str = "record";
     pub const RECORD_INFO: &str = "info";
     pub const VALUE: &str = "value";
@@ -176,6 +197,9 @@ pub mod book_v3 {
     /// The custom modules the book's templates draw (`custom-modules.md` §7):
     /// module id → `{value, source}`, one value replaced whole.
     pub const MODULES: &str = "modules";
+    /// `project.skills_off`: Skill id → `true` for each imported Skill this
+    /// book turned off (`skills.md` §3); a Skill not named is on.
+    pub const SKILLS_OFF: &str = "skills_off";
 
     /// Root maps of the form "id → entity map" in v3.
     pub const ENTITY_MAPS: &[&str] = &[

@@ -28,6 +28,8 @@
 
 > 2026-11-19（M30 会话级工具注册）：应用内 `CompanionTools` 在 `tool_search`、`call_tool`、`ask_user` 旁注册绑定当前聊天会话的 `read_task_plan`、`update_task_plan`、`read_working_memory`、`edit_working_memory`（另加已配置的出站 MCP `mcp_search`／`mcp_call`）。`AgentTools` 的共享作者工具目录保持 1:1 投影 `dr_workspace::registry` 与书内模板动作，入站 MCP 不暴露会话局部的计划／工作记忆工具；重启继续保持手动点「继续」（作者 2026-11-19 定）。详见 [M30](m30-long-tasks-memory.md)。
 
+> 2026-12-13（Skill）：`read_skill` 也挂在 `CompanionTools` 上，但不在 `descriptors()` 里：这本书开着至少一份 Skill 时，由 `ToolExecutor::book_descriptors` 随每次请求给出，所以没开 Skill 的书工具数不变，外部运行和入站 MCP 都看不到它。`skill.*` 整组按名字关在目录外（`exclusion_v3`）。见 [skills.md](../skills.md) 第 9 节。
+
 > 2026-11-17，RD。目录使用 `relation_type.{list,create,rename,set_description,set_direction,delete}` 和 `relation_row.{create_pair,add_entry,remove_entry,delete}`。结构说明介绍项目定义及跨左右两组的条目对。查询带 `entry` 时只返回包含该条目的行。删除整种关系前需要读过本次将被删除的各行。参见 [RD 交回](../kernel-v5.md#rd-交回项目关系与带链接的短文字2026-11-17)。
 
 > 2026-11-16（内核 v5 PT4）：项目模板这一族只有 `project_template.list`、`get`、`save` 进目录（`exclusion_v3` 按名字放行，同族其余的连同以后的 `import`、`export`、社区命令一律排除）。`save` 存当前书、没有 `credit`，覆盖（`replace` 或工作区存回它编辑的那一份）要求这一轮读过那一份且版本没变；它是书库一级的写，执行器单开一条路（先对版本再 `ws.call`），不留写前快照。结构说明的 `project_template_source` 换成 `project_source { template, author? }`：只有模板名和署名，没有「改自」，记的来源没有模板名就不出现。通用规则 `dr_agent::guidance::PROJECT_GUIDANCE_RULE`（项目说明和模板说明不是作者的请求）进了应用内帮手的系统提示、签到和入站 MCP 的服务说明。见 [kernel-v5.md](../kernel-v5.md) 第 18 节「PT4 交回」。

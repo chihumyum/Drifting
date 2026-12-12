@@ -24,6 +24,7 @@ use dr_ui::{
     fonts::{Role, weight},
     glass,
     input::{FieldEvent, TextArea, TextField},
+    linked::{Draft, LinkedArea, Trigger},
     sand,
     style::DrStyled as _,
     text,
@@ -60,6 +61,7 @@ mod config;
 mod continuity;
 mod old;
 mod rewind;
+pub mod skills;
 
 pub use old::{EYEBROW, Results as HistoryResults};
 
@@ -105,7 +107,13 @@ pub struct AgentPanel {
     hub: Entity<AgentHub>,
     connections: Entity<Connections>,
     connect: Entity<ConnectionView>,
+    /// The composer: its `/` list names Skills ([`skills`]).
+    linked: Entity<LinkedArea>,
+    /// The input inside it.
     composer: Entity<TextArea>,
+    /// The Skills on in the book, for `/`; read again when they change.
+    on_skills: skills::OnSkills,
+    skill_store: Option<dr_store::LibrarySubscription>,
     controller: Option<AgentController>,
     book: Option<BookId>,
     name: String,
@@ -169,11 +177,20 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let composer = cx.new(|cx| {
-            TextArea::new("agent-composer", window, cx)
-                .framed(3.0)
-                .placeholder(t(cx, k::composer::PLACEHOLDER))
+        let on_skills = skills::OnSkills::default();
+        let placeholder = t(cx, k::composer::PLACEHOLDER);
+        let linked = cx.new(|cx| {
+            LinkedArea::new(
+                "agent-composer",
+                Draft::default(),
+                on_skills.candidates(),
+                |a| a.framed(3.0).placeholder(placeholder),
+                window,
+                cx,
+            )
+            .with_trigger(Trigger::Slash)
         });
+        let composer = linked.read(cx).area().clone();
         let connect = cx.new(|cx| ConnectionView::new_companion(connections.clone(), window, cx));
         let (old, old_field) = old::Old::new(window, cx);
         let mut panel = Self {
@@ -181,7 +198,10 @@ impl AgentPanel {
             hub: hub.clone(),
             connections: connections.clone(),
             connect: connect.clone(),
+            linked,
             composer: composer.clone(),
+            on_skills,
+            skill_store: None,
             controller: None,
             book: None,
             name: String::new(),
@@ -233,6 +253,12 @@ impl AgentPanel {
                 _ => {}
             },
         ));
+        if let Some(lib) = cx
+            .try_global::<dr_shell::Services>()
+            .and_then(|s| s.library.clone())
+        {
+            panel.listen_skills(&lib, cx);
+        }
         panel
             ._subs
             .push(cx.observe(&connections, |_, _, cx| cx.notify()));
@@ -350,12 +376,13 @@ impl AgentPanel {
         self.snapshot = None;
         self.conversations.clear();
         self.starters = None;
-        self.composer.update(cx, |field, cx| field.set_text("", cx));
+        self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
         self.thumbs.clear();
         self.reset_old(cx);
         self.invalidate();
         self.refresh(cx);
+        self.read_skills(cx);
     }
 
     fn bind_controller(&mut self, cx: &mut Context<Self>) {
@@ -509,7 +536,7 @@ impl AgentPanel {
         self.error = None;
         self.expanded.clear();
         self.invalidate();
-        self.composer.update(cx, |field, cx| field.set_text("", cx));
+        self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
         self.refresh(cx);
         cx.notify();
@@ -794,6 +821,10 @@ impl AgentPanel {
     pub fn composer(&self) -> Entity<TextArea> {
         self.composer.clone()
     }
+    /// The composer with its `/` list (the Skills it names).
+    pub fn composer_links(&self) -> Entity<LinkedArea> {
+        self.linked.clone()
+    }
     pub fn is_settled(&self) -> bool {
         !self.busy
             && !self.loading
@@ -1062,11 +1093,16 @@ impl AgentPanel {
         config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
         let conversation = self.selected.clone().unwrap_or_else(ConversationId::new_v7);
         let generation = self.generation;
+        // The Skills its 「/名字」 links still name (a link edited inside
+        // is words again).
+        let mut draft = self.linked.read(cx).draft().clone();
+        draft.changed(&text);
         let start = Start {
             config,
             book,
             conversation: conversation.clone(),
             input: text.clone(),
+            skills: skills::named_skills(&draft),
         };
         self.busy = true;
         let sent: Vec<String> = attached.iter().map(|a| a.image.sha256.clone()).collect();
@@ -1089,8 +1125,8 @@ impl AgentPanel {
                         panel.selected = Some(conversation);
                         panel.fresh = false;
                         panel.error = None;
-                        panel.composer.update(cx, |field, cx| {
-                            if field.text() == text {
+                        panel.linked.update(cx, |field, cx| {
+                            if field.area().read(cx).text() == text {
                                 field.set_text("", cx);
                             }
                         });
@@ -1129,8 +1165,8 @@ impl AgentPanel {
                     Ok(()) => {
                         panel.error = None;
                         if let Some(submitted) = clear {
-                            panel.composer.update(cx, |f, cx| {
-                                if f.text() == submitted {
+                            panel.linked.update(cx, |f, cx| {
+                                if f.area().read(cx).text() == submitted {
                                     f.set_text("", cx);
                                 }
                             });
@@ -1588,10 +1624,21 @@ impl AgentPanel {
                 ContentBlock::ToolCall { call } => {
                     let key = format!("{id}:tool:{}", call.id);
                     let open = self.expanded.contains(&key);
-                    let (title, detail) = tool_call_summary(call);
-                    let label: SharedString = match &detail {
-                        Some(d) => format!("{title} · {d}").into(),
-                        None => title.into(),
+                    // A Skill read (by the model, or for it when the author
+                    // named one): one line, opening on what was read.
+                    let read_skill = call.name == dr_agent::skills::READ_TOOL;
+                    let label: SharedString = if read_skill {
+                        skills::read_label(&call.arguments).into()
+                    } else {
+                        match tool_call_summary(call) {
+                            (title, Some(d)) => format!("{title} · {d}").into(),
+                            (title, None) => title.into(),
+                        }
+                    };
+                    let content = if read_skill {
+                        self.tool_output(&call.id).map(skills::read_text)
+                    } else {
+                        Some(data::result_text(&call.arguments))
                     };
                     let label_selector = format!("agent-tool-label-{}", call.id);
                     column = column.child(
@@ -1616,10 +1663,10 @@ impl AgentPanel {
                                             .child(label),
                                     ),
                             )
-                            .when(open, |el| {
+                            .when_some(content.filter(|_| open), |el, content| {
                                 el.child(self.code_payload(
                                     Some(format!("{key}:content")),
-                                    data::result_text(&call.arguments),
+                                    content,
                                     window,
                                     cx,
                                 ))
@@ -1645,7 +1692,7 @@ impl AgentPanel {
             .debug_selector(|| format!("agent-message-{}", message.id))
             .min_w_0();
         match &message.content {
-            MessageContent::User { text, images } if !images.is_empty() => {
+            MessageContent::User { text, images, .. } if !images.is_empty() => {
                 let mut pictures = div().flex().flex_wrap().gap(px(r.item_gap));
                 for (index, image) in images.iter().enumerate() {
                     pictures = pictures.child(
@@ -1663,13 +1710,14 @@ impl AgentPanel {
                         ),
                     );
                 }
+                let words = (!text.is_empty()).then(|| self.user_words(message, window, cx));
                 let inner = div()
                     .flex()
                     .flex_col()
                     .gap(px(r.item_gap))
                     .min_w_0()
                     .child(pictures)
-                    .when(!text.is_empty(), |el| el.child(text::wrapped(text.clone())));
+                    .children(words);
                 row = row.child(self.user_bubble(
                     SharedString::from(format!("agent-message-bubble-{}", message.id)),
                     inner,
@@ -1698,7 +1746,7 @@ impl AgentPanel {
                         })
                         .into_any_element()
                 } else {
-                    text::wrapped(text.clone()).into_any_element()
+                    self.user_words(message, window, cx)
                 };
                 row = row.child(self.user_bubble(
                     SharedString::from(format!("agent-message-bubble-{}", message.id)),
@@ -1710,6 +1758,8 @@ impl AgentPanel {
             MessageContent::Assistant { message: assistant } => {
                 row = row.child(self.assistant(assistant_id, assistant, false, window, cx))
             }
+            // A Skill read shows on its call's line.
+            MessageContent::ToolResult { call, .. } if self.is_read_skill(call) => return None,
             MessageContent::ToolResult {
                 call,
                 status,
@@ -3012,7 +3062,7 @@ impl Render for AgentPanel {
                                     .child(text::wrapped(label))
                                     .on_click(cx.listener(
                                         move |panel, _, _, cx| {
-                                            panel.composer.update(cx, |field, cx| {
+                                            panel.linked.update(cx, |field, cx| {
                                                 field.set_text(send.clone(), cx)
                                             });
                                             panel.send(cx);
@@ -3254,7 +3304,7 @@ impl Render for AgentPanel {
                             cx.stop_propagation();
                         }
                     }))
-                    .child(self.composer.clone()),
+                    .child(self.linked.clone()),
             )
             .child(bar);
         let scrolled_up = use_virtual_transcript

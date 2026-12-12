@@ -127,6 +127,13 @@ pub trait ToolExecutor: Send + Sync + 'static {
     ) -> Option<ToolDescriptor> {
         self.describe(call)
     }
+    /// Tools only some books have (the in-app Agent's `read_skill`, while the
+    /// book has a Skill on): offered with each request of a run in `book`
+    /// after [`Self::descriptors`], whose names they never repeat. External
+    /// runs never see them.
+    fn book_descriptors(&self, _workspace: &Workspace, _book: &BookId) -> Vec<ToolDescriptor> {
+        Vec::new()
+    }
     /// Discard per-run observations after entered tools and writes settle.
     fn finish_session(&self, _session: &str) {}
     /// Product-owned local context. Runs on the existing runtime worker, never

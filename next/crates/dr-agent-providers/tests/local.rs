@@ -722,7 +722,7 @@ async fn a_local_model_that_sees_gets_image_url_parts() {
     let image = dr_agent::images::inspect(&png).unwrap();
     let mut seeing = request(&fake.url, false);
     seeing.conversation[0].payload =
-        dr_agent::images::user_payload("照这张草图", std::slice::from_ref(&image));
+        dr_agent::images::user_payload("照这张草图", std::slice::from_ref(&image), &[]);
     seeing
         .images
         .insert("session:1", 0, Arc::from(png.as_slice()));

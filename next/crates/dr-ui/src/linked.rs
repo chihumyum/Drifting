@@ -11,8 +11,9 @@
 //!   The links ride along as the words around them change; typing inside
 //!   one undoes it. `@` followed by a few letters opens a list of entries at
 //!   the `@` (its owner says which, [`Candidates`]); picking one (a press,
-//!   or Enter for the first) puts the entry's name there as a link. Esc
-//!   closes the list first.
+//!   Enter or Tab) puts the entry's name there as a link. Esc closes the
+//!   list first. With [`Trigger::Slash`] the list opens at a `/` instead
+//!   (the Agent composer's Skills).
 //!
 //! Positions here are UTF-8 byte offsets; [`Draft::from_chars`] and
 //! [`Draft::char_links`] convert from and to the Unicode scalar offsets the
@@ -31,16 +32,46 @@ use gpui::{
 use prose_linebreak as linebreak;
 
 use crate::{
-    components::{Layer, Menu, MenuItem, Place, RowIcon, float},
+    components::{Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, float},
     input::{
         FieldEvent, TextArea,
         area::{Down, Newline, Up},
-        field::{Cancel, Submit},
+        field::{Backspace, Cancel, Submit},
     },
     sand::{self, SandMask},
     text::{Paragraph, shape},
     theme::Theme,
 };
+
+/// What opens a [`LinkedArea`]'s list, and what a pick puts in the text.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Trigger {
+    /// `@` (or `＠`) and the letters after it, anywhere: a pick puts the
+    /// entry's name in their place.
+    #[default]
+    At,
+    /// `/` at the start of the text or after whitespace, and what follows
+    /// it on its line (a Skill's name may have spaces): a pick puts `/` and
+    /// the name there, then a space; Backspace right after such a link
+    /// removes it whole (`skills.md` §4, 「作者点名」).
+    Slash,
+}
+
+impl Trigger {
+    /// The words a pick of `label` puts in the text, as the link.
+    fn token(self, label: &str) -> String {
+        match self {
+            Trigger::At => label.to_owned(),
+            Trigger::Slash => format!("/{label}"),
+        }
+    }
+
+    /// Whether a link is one piece: a space after it when picked, and
+    /// Backspace at its end takes it whole.
+    fn whole(self) -> bool {
+        self == Trigger::Slash
+    }
+}
 
 /// One link: a byte range of the text and what it opens (an entry's id).
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,22 +228,42 @@ impl Draft {
         self.text = text.to_owned();
     }
 
-    /// The `@` and the letters after it that end at `cursor`, if the caret
-    /// is right after such a run (no space or second `@` in it) and the `@`
-    /// is not inside a link: its range (the `@` included) and the letters.
-    pub fn at_query(&self, cursor: usize) -> Option<(Range<usize>, String)> {
+    /// The sign that opens `trigger`'s list and what was typed after it,
+    /// ending at `cursor`, if the caret is right after such a run and the
+    /// sign is not inside a link: its range (the sign included) and the
+    /// words after the sign. An `@` run has no space or second `@` in it; a
+    /// `/` stands at the text's start or after whitespace, and its run ends
+    /// at the line.
+    pub fn query(&self, cursor: usize, trigger: Trigger) -> Option<(Range<usize>, String)> {
         let cursor = cursor.min(self.text.len());
         if !self.text.is_char_boundary(cursor) {
             return None;
         }
         let before = &self.text[..cursor];
-        let (at, sign) = before
-            .char_indices()
-            .rev()
-            .find(|(_, c)| *c == '@' || *c == '＠' || c.is_whitespace())?;
-        if sign.is_whitespace() {
-            return None;
-        }
+        let at = match trigger {
+            Trigger::At => {
+                let (at, sign) = before
+                    .char_indices()
+                    .rev()
+                    .find(|(_, c)| *c == '@' || *c == '＠' || c.is_whitespace())?;
+                if sign.is_whitespace() {
+                    return None;
+                }
+                at
+            }
+            Trigger::Slash => {
+                let line = before.rfind('\n').map_or(0, |n| n + 1);
+                let at = line + before[line..].rfind('/')?;
+                if !before[..at]
+                    .chars()
+                    .next_back()
+                    .is_none_or(char::is_whitespace)
+                {
+                    return None;
+                }
+                at
+            }
+        };
         if self
             .links
             .iter()
@@ -220,8 +271,14 @@ impl Draft {
         {
             return None;
         }
-        let query = before[at + sign.len_utf8()..].to_owned();
+        let sign = self.text[at..].chars().next().map_or(1, char::len_utf8);
+        let query = before[at + sign..].to_owned();
         Some((at..cursor, query))
+    }
+
+    /// The link that ends right at `cursor`.
+    pub fn link_ending_at(&self, cursor: usize) -> Option<&Link> {
+        self.links.iter().find(|l| l.range.end == cursor)
     }
 
     /// Puts `label` over `range` as a link to `target`; links the range
@@ -575,14 +632,19 @@ impl gpui::Element for LinkedText {
     }
 }
 
-/// One entry the `@` list offers.
+/// One entry the list offers.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AtItem {
     pub target: SharedString,
     pub label: SharedString,
     /// A faint word at the row's end (the entry's template).
     pub detail: Option<SharedString>,
-    pub mark: sand::Kind,
+    /// A fainter line under the label, cut to one line (a Skill's
+    /// description).
+    pub description: Option<SharedString>,
+    /// The entry's mark at the row's start; `None` for a list of names
+    /// alone (a menu's rows all have a mark or none do).
+    pub mark: Option<sand::Kind>,
 }
 
 /// The entries the `@` list offers for the letters typed after `@` (all of
@@ -603,7 +665,7 @@ pub enum LinkedEvent {
     Blurred,
 }
 
-/// An `@` being typed: where it is and the entries it offers.
+/// A sign being typed: where it is and the entries it offers.
 struct At {
     range: Range<usize>,
     items: Vec<AtItem>,
@@ -617,6 +679,7 @@ pub struct LinkedArea {
     area: Entity<TextArea>,
     draft: Draft,
     candidates: Candidates,
+    trigger: Trigger,
     at: Option<At>,
     _area: Subscription,
 }
@@ -674,9 +737,16 @@ impl LinkedArea {
             area,
             draft,
             candidates,
+            trigger: Trigger::At,
             at: None,
             _area: sub,
         }
+    }
+
+    /// Opens the list at `trigger`'s sign instead of `@`.
+    pub fn with_trigger(mut self, trigger: Trigger) -> Self {
+        self.trigger = trigger;
+        self
     }
 
     /// The text and its links now.
@@ -733,7 +803,7 @@ impl LinkedArea {
         let committed_cursor = cursor.unwrap_or(self.draft.text.len());
         self.at = self
             .draft
-            .at_query(committed_cursor)
+            .query(committed_cursor, self.trigger)
             .map(|(range, query)| At {
                 range,
                 items: (self.candidates)(&query, cx),
@@ -749,21 +819,60 @@ impl LinkedArea {
         self.area.update(cx, |a, cx| a.set_links(links, cx));
     }
 
-    /// Puts `item` where the `@` is, as a link.
+    /// Puts `item` where the sign is, as a link.
     pub fn pick(&mut self, item: &AtItem, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.at.take() else {
             return;
         };
         let mut next = self.draft.clone();
-        let caret = next.insert_link(at.range.clone(), &item.label, item.target.clone());
+        let mut words = self.trigger.token(&item.label);
+        let mut caret = next.insert_link(at.range.clone(), &words, item.target.clone());
+        if self.trigger.whole()
+            && next.text[caret..]
+                .chars()
+                .next()
+                .is_none_or(|c| !c.is_whitespace())
+        {
+            let mut spaced = next.text.clone();
+            spaced.insert(caret, ' ');
+            caret += 1;
+            next.changed_at(&spaced, Some(caret));
+            words.push(' ');
+        }
         self.draft = next;
-        let label = item.label.to_string();
         self.area.update(cx, |a, cx| {
-            a.replace_committed(at.range.clone(), &label, window, cx);
+            a.replace_committed(at.range.clone(), &words, window, cx);
             a.move_caret(caret, cx);
         });
         self.push_links(cx);
         cx.notify();
+    }
+
+    /// Backspace right after a whole link ([`Trigger::Slash`]) with nothing
+    /// selected: the link goes, all of it. Whether it did.
+    fn remove_whole_link(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        let area = self.area.read(cx);
+        if !self.trigger.whole() || area.is_composing() || !area.composer().selection().is_empty() {
+            return false;
+        }
+        let Some(range) = self
+            .draft
+            .link_ending_at(area.composer().cursor())
+            .map(|l| l.range.clone())
+        else {
+            return false;
+        };
+        let mut next = self.draft.clone();
+        next.insert_link(range.clone(), "", "");
+        self.draft = next;
+        self.at = None;
+        self.area.update(cx, |a, cx| {
+            a.replace_committed(range.clone(), "", window, cx);
+            a.move_caret(range.start, cx);
+        });
+        self.push_links(cx);
+        cx.notify();
+        true
     }
 
     fn pick_first(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
@@ -815,11 +924,15 @@ impl Render for LinkedArea {
                 .track_scroll(&at.scroll);
             for (ix, item) in at.items.iter().enumerate() {
                 let picked = item.clone();
-                let row = MenuItem::new(
-                    crate::style::child_id(&self.id, format!("at-{ix}")),
-                    RowIcon::Mark(item.mark, None),
-                    item.label.clone(),
-                )
+                let id = crate::style::child_id(&self.id, format!("at-{ix}"));
+                let row = match item.mark {
+                    Some(mark) => MenuItem::new(id, RowIcon::Mark(mark, None), item.label.clone()),
+                    None => MenuItem::plain(id, item.label.clone()),
+                };
+                let row = match &item.description {
+                    Some(d) => row.description(d.clone()),
+                    None => row,
+                }
                 .current(at.selected == ix)
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.pick(&picked, window, cx);
@@ -830,9 +943,12 @@ impl Render for LinkedArea {
                     None => row,
                 });
             }
-            let menu = Menu::new(crate::style::child_id(&self.id, "at"))
-                .exactly(220.0)
-                .child(rows);
+            let menu = Menu::new(crate::style::child_id(&self.id, "at"));
+            let menu = match self.trigger {
+                Trigger::At => menu.exactly(220.0),
+                Trigger::Slash => menu.width(MenuWidth::Wide),
+            }
+            .child(rows);
             float(Place::below(rect, 4.0), Layer::Popover, menu)
         });
         let _ = window;
@@ -848,6 +964,23 @@ impl Render for LinkedArea {
             }))
             .capture_action(cx.listener(|this, _: &Submit, window, cx| {
                 if this.at.is_some() && this.pick_first(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            .capture_action(cx.listener(|this, _: &Backspace, window, cx| {
+                if this.remove_whole_link(window, cx) {
+                    cx.stop_propagation();
+                }
+            }))
+            // Tab picks too (there is no Tab binding in the input; the
+            // panel around it moves the focus on Tab otherwise).
+            .capture_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                let m = &event.keystroke.modifiers;
+                if event.keystroke.key == "tab"
+                    && !(m.shift || m.control || m.alt || m.platform || m.function)
+                    && this.at.is_some()
+                    && this.pick_first(window, cx)
+                {
                     cx.stop_propagation();
                 }
             }))
@@ -931,14 +1064,43 @@ mod tests {
 
     #[test]
     fn an_at_and_its_letters_before_the_caret() {
+        let at = |d: &Draft, cursor| d.query(cursor, Trigger::At);
         let d = Draft::plain("写给 @小");
-        assert_eq!(d.at_query(d.text.len()), Some((7..11, "小".to_owned())));
+        assert_eq!(at(&d, d.text.len()), Some((7..11, "小".to_owned())));
         let d = Draft::plain("写给 ＠");
-        assert_eq!(d.at_query(d.text.len()), Some((7..10, String::new())));
+        assert_eq!(at(&d, d.text.len()), Some((7..10, String::new())));
         // A space ends it; an @ inside a link is not one.
-        assert_eq!(Draft::plain("@小 尼").at_query(10), None);
+        assert_eq!(at(&Draft::plain("@小 尼"), 10), None);
         let d = Draft::new("a@b", vec![link(0..3, "x")]);
-        assert_eq!(d.at_query(3), None);
+        assert_eq!(at(&d, 3), None);
+    }
+
+    #[test]
+    fn a_slash_opens_at_the_start_or_after_a_space_and_runs_to_the_line_end() {
+        let slash = |d: &Draft, cursor| d.query(cursor, Trigger::Slash);
+        let d = Draft::plain("/去 AI");
+        assert_eq!(
+            slash(&d, d.text.len()),
+            Some((0..d.text.len(), "去 AI".to_owned()))
+        );
+        let d = Draft::plain("看一下 /");
+        assert_eq!(slash(&d, d.text.len()), Some((10..11, String::new())));
+        // Not inside a word (a path, a fraction), not past a line's end,
+        // not a slash already picked.
+        assert_eq!(slash(&Draft::plain("1/2"), 3), None);
+        assert_eq!(slash(&Draft::plain("/去\n味"), 8), None);
+        let d = Draft::new("/去 AI 味 再", vec![link(0..11, "s1")]);
+        assert_eq!(slash(&d, d.text.len()), None);
+        // `@` does not open the slash list, nor `/` the `@` one.
+        assert_eq!(slash(&Draft::plain("@小"), 4), None);
+        assert_eq!(Draft::plain("/小").query(4, Trigger::At), None);
+    }
+
+    #[test]
+    fn the_link_that_ends_at_the_caret() {
+        let d = Draft::new("/去 AI 味 看", vec![link(0..11, "s1")]);
+        assert_eq!(d.link_ending_at(11).map(|l| l.target.as_ref()), Some("s1"));
+        assert_eq!(d.link_ending_at(12), None);
     }
 
     #[test]

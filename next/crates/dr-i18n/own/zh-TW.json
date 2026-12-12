@@ -562,6 +562,31 @@
     "unsplit": "關閉分欄",
     "words_short": "{{count}} 字"
   },
+  "skills": {
+    "title": "Skill",
+    "import": "匯入…",
+    "importPrompt": "匯入",
+    "thisBook": "這本書",
+    "export": "匯出",
+    "undo": "復原",
+    "ok": "好",
+    "replace": "取代",
+    "keepBoth": "都留著",
+    "sameName": "已有同名的 Skill。",
+    "removed": "已刪除「{{name}}」。",
+    "name": "名字",
+    "description": "說明",
+    "body": "正文",
+    "files": "附帶",
+    "leftOut": "沒帶進來",
+    "refused": {
+      "noSkillMd": "{{source}} 裡沒有 SKILL.md。",
+      "noDescription": "{{source}} 的 SKILL.md 開頭缺一句說明（description）。",
+      "notUtf8": "{{source}} 的 SKILL.md 不是 UTF-8 文字。",
+      "tooLarge": "{{source}} 太大了。",
+      "unreadable": "{{source}} 打不開。"
+    }
+  },
   "templateEditor": {
     "accept": "收別處的條目",
     "action_name": "動作名稱",

@@ -88,6 +88,7 @@ impl Fixture {
         .unwrap();
         let run = runtime
             .start(Start {
+                skills: Vec::new(),
                 book,
                 conversation: ConversationId::new_v7(),
                 input: self.text.clone(),

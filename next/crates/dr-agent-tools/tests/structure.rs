@@ -104,6 +104,7 @@ impl Fixture {
             ..Default::default()
         });
         Start {
+            skills: Vec::new(),
             config,
             book: self.book.clone(),
             conversation: ConversationId::new_v7(),

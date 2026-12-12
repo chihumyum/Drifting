@@ -392,6 +392,7 @@ fn whole_book_review_plan_and_working_memory_slice_and_keep_restart_manual() {
     let conversation = ConversationId::new_v7();
     let session = controller
         .start(Start {
+            skills: Vec::new(),
             config: f.config(Some(4)),
             book: f.book.clone(),
             conversation: conversation.clone(),
@@ -669,6 +670,7 @@ fn targets_edit_plan_accepts_entry_module_writes_and_working_memory_enforces_cas
     let conv1 = ConversationId::new_v7();
     let s1 = controller
         .start(Start {
+            skills: Vec::new(),
             config: f.config(None),
             book: f.book.clone(),
             conversation: conv1.clone(),
@@ -698,6 +700,7 @@ fn targets_edit_plan_accepts_entry_module_writes_and_working_memory_enforces_cas
     let conv2 = ConversationId::new_v7();
     controller
         .start(Start {
+            skills: Vec::new(),
             config: f.config(None),
             book: f.book.clone(),
             conversation: conv2.clone(),

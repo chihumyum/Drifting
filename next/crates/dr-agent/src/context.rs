@@ -1,5 +1,7 @@
 //! Deterministic bounded provider projections. Canonical history and evidence
 //! stay intact; this is not a literary summary and makes no fidelity claim.
+use std::collections::HashSet;
+
 use dr_model::conversation::{ConversationEntry, ConversationEntryKind};
 use dr_store::Library;
 use serde::{Deserialize, Serialize};
@@ -356,6 +358,52 @@ struct Unit {
     entries: Vec<ConversationEntry>,
     complete: bool,
 }
+/// The runtime's own tool calls ([`crate::AssistantMessage::runtime`]: the
+/// Skills an author named) are not shown as calls: a provider would refuse
+/// or misread a call its model did not make. Each result goes, as text, at
+/// the end of the author's message before it; the marked message goes.
+fn fold_runtime_calls(history: Vec<ConversationEntry>) -> Vec<ConversationEntry> {
+    let mut runtime_calls = HashSet::new();
+    let mut out: Vec<ConversationEntry> = Vec::with_capacity(history.len());
+    for entry in history {
+        if entry.kind == ConversationEntryKind::Assistant
+            && entry.payload["runtime"].as_bool() == Some(true)
+        {
+            runtime_calls.extend(
+                entry.payload["blocks"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|block| block["call"]["id"].as_str().map(str::to_owned)),
+            );
+            continue;
+        }
+        if entry.kind == ConversationEntryKind::ToolResult
+            && let Some(call) = entry.payload["call"].as_str()
+            && runtime_calls.remove(call)
+        {
+            if let Some(author) = out
+                .iter_mut()
+                .rev()
+                .find(|e| e.kind == ConversationEntryKind::User)
+                && let Some(text) = author.payload.get("text").and_then(Value::as_str)
+            {
+                let folded = format!(
+                    "{text}{}",
+                    crate::skills::folded_result(
+                        &entry.payload["status"],
+                        &entry.payload["output"]
+                    )
+                );
+                author.payload["text"] = Value::String(folded);
+            }
+            continue;
+        }
+        out.push(entry);
+    }
+    out
+}
+
 fn units(history: Vec<ConversationEntry>) -> Vec<Unit> {
     let mut units: Vec<Unit> = Vec::new();
     for row in history {
@@ -464,7 +512,7 @@ pub fn prepare_with_budget_scale(
         .into_iter()
         .filter(|entry| entry.kind.as_str() != CHECKPOINT_ENTRY_KIND)
         .collect();
-    let mut units = units(history);
+    let mut units = units(fold_runtime_calls(history));
     let mut covered = Vec::new();
     loop {
         let mut conversation = vec![pinned.clone()];

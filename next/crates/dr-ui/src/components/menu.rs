@@ -73,6 +73,7 @@ pub struct MenuItem {
     current: bool,
     disabled: bool,
     trailing: Option<SharedString>,
+    description: Option<SharedString>,
     opens: bool,
     on_click: Option<OnClick>,
 }
@@ -101,6 +102,7 @@ impl MenuItem {
             current: false,
             disabled: false,
             trailing: None,
+            description: None,
             opens: false,
             on_click: None,
         }
@@ -132,6 +134,13 @@ impl MenuItem {
     /// A faint word at the row's end (a kind, a shortcut).
     pub fn trailing(mut self, text: impl Into<SharedString>) -> Self {
         self.trailing = Some(text.into());
+        self
+    }
+
+    /// A fainter second line under the label, cut to one line (what a
+    /// Skill in the Agent composer's `/` list is for).
+    pub fn description(mut self, text: impl Into<SharedString>) -> Self {
+        self.description = Some(text.into());
         self
     }
 
@@ -220,7 +229,21 @@ impl RenderOnce for MenuItem {
         .when_some(self.icon, |el, icon| {
             el.child(row_icon(icon, &id, ink.solid()))
         })
-        .child(div().flex_1().min_w_0().child(self.label))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(self.label)
+                .when_some(self.description, |el, d| {
+                    el.flex().flex_col().child(
+                        div()
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(3).solid())
+                            .truncate()
+                            .child(d),
+                    )
+                }),
+        )
         .when_some(self.trailing, |el, t| {
             el.child(
                 div()

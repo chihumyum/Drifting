@@ -18334,6 +18334,733 @@ expression: json
     "summary": "Change the direction of every row of a relation, preserving its left and right entries."
   },
   {
+    "access": "read",
+    "book_version": 5,
+    "concurrency": "shared",
+    "input": {
+      "properties": {
+        "path": {
+          "description": "The `.zip` to write (`skill_zip_filename` suggests its name).",
+          "type": "string"
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill",
+        "path"
+      ],
+      "title": "ExportIn",
+      "type": "object"
+    },
+    "kind": "query",
+    "name": "skill.export",
+    "output": {
+      "properties": {
+        "bytes": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "path",
+        "bytes"
+      ],
+      "title": "ExportOut",
+      "type": "object"
+    },
+    "summary": "Write an imported Skill to a .zip: <name>/SKILL.md with its name and description, and its attached files (not the ones left out)."
+  },
+  {
+    "access": "read",
+    "book_version": 5,
+    "concurrency": "shared",
+    "input": {
+      "properties": {
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill"
+      ],
+      "title": "SkillIn",
+      "type": "object"
+    },
+    "kind": "query",
+    "name": "skill.get",
+    "output": {
+      "$defs": {
+        "SkillFile": {
+          "description": "One text file that came with a Skill, by its path relative to the folder\nthat holds `SKILL.md` (`/`-separated).",
+          "properties": {
+            "path": {
+              "type": "string"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "text"
+          ],
+          "type": "object"
+        },
+        "SkillValue": {
+          "description": "One Skill (§2).",
+          "properties": {
+            "body": {
+              "description": "`SKILL.md` without its frontmatter.",
+              "type": "string"
+            },
+            "description": {
+              "description": "When to use it: the one line the Agent sees of every Skill.",
+              "type": "string"
+            },
+            "files": {
+              "description": "The text files that came with it, sorted by path.",
+              "items": {
+                "$ref": "#/$defs/SkillFile"
+              },
+              "type": "array"
+            },
+            "left_out": {
+              "description": "The paths of the files that did not come in (no content), sorted.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "description": "One line; Skills are told apart by it (§7 「名字不重复」).",
+              "type": "string"
+            }
+          },
+          "required": [
+            "name",
+            "description",
+            "body"
+          ],
+          "type": "object"
+        }
+      },
+      "description": "One Skill, whole.",
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "id": {
+          "type": "string"
+        },
+        "removed_at": {
+          "description": "Set while it is removed (`skill.restore` brings it back).",
+          "format": "int64",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "value": {
+          "$ref": "#/$defs/SkillValue"
+        }
+      },
+      "required": [
+        "id",
+        "value",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "SkillDetail",
+      "type": "object"
+    },
+    "summary": "Read one imported Skill whole: name, description, body, attached files and the paths left out (a removed one too)."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
+      "$defs": {
+        "OnSameName": {
+          "description": "What to do when an imported Skill has a name a Skill already has.",
+          "oneOf": [
+            {
+              "const": "replace",
+              "description": "「替换」: the existing Skill takes the new value and keeps its id, so\nevery book's switch for it stays.",
+              "type": "string"
+            },
+            {
+              "const": "keep_both",
+              "description": "「都留着」: the new one is stored as `<name> 2` (then 3, …).",
+              "type": "string"
+            }
+          ]
+        }
+      },
+      "properties": {
+        "book": {
+          "description": "The book the import starts from: the Skill in the answer then says\nwhether it is on there (a new Skill is on in every book; one replaced\nkeeps each book's switch).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "on_same_name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnSameName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Left out: a name already taken answers `same_name` and stores nothing."
+        },
+        "path": {
+          "description": "A folder or a `.zip` (or a `SKILL.md` in its folder).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "title": "ImportIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "skill.import",
+    "output": {
+      "$defs": {
+        "SkillRefusalReason": {
+          "description": "Why a folder or a `.zip` is not a Skill (§7 「导不进来的几种情况」).",
+          "oneOf": [
+            {
+              "const": "no_skill_md",
+              "description": "No `SKILL.md` at the root or in the one folder it holds.",
+              "type": "string"
+            },
+            {
+              "const": "no_description",
+              "description": "The frontmatter has no description.",
+              "type": "string"
+            },
+            {
+              "const": "not_utf8",
+              "description": "`SKILL.md` is not UTF-8 text.",
+              "type": "string"
+            },
+            {
+              "const": "too_large",
+              "description": "`SKILL.md` past 256 KiB, the text past 2 MiB, or too many files.",
+              "type": "string"
+            },
+            {
+              "const": "unreadable",
+              "description": "A folder that cannot be read or a damaged `.zip`.",
+              "type": "string"
+            }
+          ]
+        },
+        "SkillSummary": {
+          "description": "One Skill, as lists show it.",
+          "properties": {
+            "created_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": {
+              "type": "string"
+            },
+            "files": {
+              "description": "The attached text files, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "left_out": {
+              "description": "The files that did not come in, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "type": "string"
+            },
+            "on": {
+              "description": "Whether it is on in the book `skill.list` was asked about; absent\nwhen no book was given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "updated_at": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "files",
+            "left_out",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "description": "What `skill.import` did.",
+      "oneOf": [
+        {
+          "description": "Stored (new, or over the Skill of the same name).",
+          "properties": {
+            "outcome": {
+              "const": "imported",
+              "type": "string"
+            },
+            "skill": {
+              "$ref": "#/$defs/SkillSummary"
+            }
+          },
+          "required": [
+            "outcome",
+            "skill"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A Skill already has this name; nothing stored. Ask, then import again\nwith `on_same_name`.",
+          "properties": {
+            "existing": {
+              "$ref": "#/$defs/SkillSummary"
+            },
+            "outcome": {
+              "const": "same_name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "existing"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Not a Skill; nothing stored.",
+          "properties": {
+            "outcome": {
+              "const": "refused",
+              "type": "string"
+            },
+            "reason": {
+              "$ref": "#/$defs/SkillRefusalReason"
+            },
+            "source": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "reason",
+            "source"
+          ],
+          "type": "object"
+        }
+      ],
+      "title": "ImportOutcome"
+    },
+    "summary": "Import a Skill from a folder or a .zip (SKILL.md and its text files; other files are listed, not kept). It is on in every book."
+  },
+  {
+    "access": "read",
+    "book_version": 5,
+    "concurrency": "shared",
+    "input": {
+      "properties": {
+        "book": {
+          "description": "A book: each Skill then says whether it is on there.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "title": "ListIn",
+      "type": "object"
+    },
+    "kind": "query",
+    "name": "skill.list",
+    "output": {
+      "$defs": {
+        "SkillSummary": {
+          "description": "One Skill, as lists show it.",
+          "properties": {
+            "created_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": {
+              "type": "string"
+            },
+            "files": {
+              "description": "The attached text files, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "left_out": {
+              "description": "The files that did not come in, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "type": "string"
+            },
+            "on": {
+              "description": "Whether it is on in the book `skill.list` was asked about; absent\nwhen no book was given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "updated_at": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "files",
+            "left_out",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "items": {
+        "$ref": "#/$defs/SkillSummary"
+      },
+      "title": "Array_of_SkillSummary",
+      "type": "array"
+    },
+    "summary": "List the imported Skills (not removed), the newest first; with a book, whether each is on in it."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
+      "properties": {
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill"
+      ],
+      "title": "SkillIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "skill.remove",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Remove an imported Skill: lists, books and the Agent no longer see it; skill.restore brings it back as it was."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
+      "properties": {
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill"
+      ],
+      "title": "SkillIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "skill.restore",
+    "output": {
+      "description": "One Skill, as lists show it.",
+      "properties": {
+        "created_at": {
+          "format": "int64",
+          "type": "integer"
+        },
+        "description": {
+          "type": "string"
+        },
+        "files": {
+          "description": "The attached text files, by path.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "type": "string"
+        },
+        "left_out": {
+          "description": "The files that did not come in, by path.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "on": {
+          "description": "Whether it is on in the book `skill.list` was asked about; absent\nwhen no book was given.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "updated_at": {
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "description",
+        "files",
+        "left_out",
+        "created_at",
+        "updated_at"
+      ],
+      "title": "SkillSummary",
+      "type": "object"
+    },
+    "summary": "Bring a removed Skill back with its name, text and every book's switch; if another Skill took its name meanwhile, it comes back as \"<name> 2\"."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "book",
+    "input": {
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "on": {
+          "type": "boolean"
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "book",
+        "skill",
+        "on"
+      ],
+      "title": "SetOnIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "skill.set_on",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Turn an imported Skill on or off in this book (a new Skill is on in every book)."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "library",
+    "input": {
+      "properties": {
+        "body": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Left out: kept.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skill": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "skill"
+      ],
+      "title": "UpdateIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "skill.update",
+    "output": {
+      "$defs": {
+        "SkillSummary": {
+          "description": "One Skill, as lists show it.",
+          "properties": {
+            "created_at": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "description": {
+              "type": "string"
+            },
+            "files": {
+              "description": "The attached text files, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "id": {
+              "type": "string"
+            },
+            "left_out": {
+              "description": "The files that did not come in, by path.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "name": {
+              "type": "string"
+            },
+            "on": {
+              "description": "Whether it is on in the book `skill.list` was asked about; absent\nwhen no book was given.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "updated_at": {
+              "format": "int64",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "id",
+            "name",
+            "description",
+            "files",
+            "left_out",
+            "created_at",
+            "updated_at"
+          ],
+          "type": "object"
+        }
+      },
+      "description": "What `skill.update` did.",
+      "oneOf": [
+        {
+          "properties": {
+            "outcome": {
+              "const": "saved",
+              "type": "string"
+            },
+            "skill": {
+              "$ref": "#/$defs/SkillSummary"
+            }
+          },
+          "required": [
+            "outcome",
+            "skill"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Another Skill has the new name: nothing saved.",
+          "properties": {
+            "existing": {
+              "$ref": "#/$defs/SkillSummary"
+            },
+            "outcome": {
+              "const": "same_name",
+              "type": "string"
+            }
+          },
+          "required": [
+            "outcome",
+            "existing"
+          ],
+          "type": "object"
+        }
+      ],
+      "title": "UpdateOutcome"
+    },
+    "summary": "Change an imported Skill's name, description or body; a name another Skill has is not saved."
+  },
+  {
     "access": "write",
     "book_version": 5,
     "concurrency": "book",

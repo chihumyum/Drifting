@@ -116,6 +116,7 @@ fn author_and_resume_requests_use_current_book_guidance_without_legacy_prompt() 
     let conversation = ConversationId::new_v7();
     let first = controller
         .start(Start {
+            skills: Vec::new(),
             book: f.book.clone(),
             conversation: conversation.clone(),
             config: config(),
@@ -192,6 +193,7 @@ fn the_guidance_rule_stays_in_the_system_prompt_with_all_guidance_cleared() {
     .unwrap();
     let session = controller
         .start(Start {
+            skills: Vec::new(),
             book: f.book.clone(),
             conversation: ConversationId::new_v7(),
             config: config(),
