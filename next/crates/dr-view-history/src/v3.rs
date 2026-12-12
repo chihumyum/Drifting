@@ -4,6 +4,7 @@ use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
     components::{Button, Dialog, Loading, scroll_y},
+    sand::{self, Icon},
     style::DrStyled,
 };
 use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api};
@@ -394,10 +395,36 @@ impl Render for EntryHistoryDialog {
                             .flex()
                             .flex_col()
                             .gap(px(rail.item_gap));
-                    for (section, (label, text)) in preview_sections(preview, &self.strings)
+                    for (section, (label, value)) in preview_entries(preview, &self.strings)
                         .into_iter()
                         .enumerate()
                     {
+                        let content_el = match value {
+                            PreviewValue::Text(text) => div()
+                                .id(ElementId::Name(
+                                    format!("entry-history-content-{i}-{section}").into(),
+                                ))
+                                .role(gpui::Role::Label)
+                                .aria_label(text.clone())
+                                .child(text),
+                            PreviewValue::Bool(true) => div()
+                                .id(ElementId::Name(
+                                    format!("entry-history-content-{i}-{section}").into(),
+                                ))
+                                .role(gpui::Role::Label)
+                                .aria_label("true")
+                                .flex()
+                                .items_center()
+                                .child(sand::icon(Icon::Check, 12.0, p.ink(2).solid())),
+                            PreviewValue::Bool(false) => div()
+                                .id(ElementId::Name(
+                                    format!("entry-history-content-{i}-{section}").into(),
+                                ))
+                                .role(gpui::Role::Label)
+                                .aria_label("false")
+                                .text_color(p.ink(4).solid())
+                                .child("—"),
+                        };
                         detail = detail
                             .child(
                                 div()
@@ -409,15 +436,7 @@ impl Render for EntryHistoryDialog {
                                     .text_color(p.ink(2).solid())
                                     .child(label),
                             )
-                            .child(
-                                div()
-                                    .id(ElementId::Name(
-                                        format!("entry-history-content-{i}-{section}").into(),
-                                    ))
-                                    .role(gpui::Role::Label)
-                                    .aria_label(text.clone())
-                                    .child(text),
-                            );
+                            .child(content_el);
                     }
                     let mut body = div()
                         .flex()
@@ -487,12 +506,15 @@ impl Render for EntryHistoryDialog {
     }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum PreviewValue {
+    Text(String),
+    Bool(bool),
+}
+
 /// Display historical definitions and stored content, without current-template
 /// filtering. Unnamed retained modules still show all their content.
-pub(crate) fn preview_sections(
-    p: &api::PreviewOut,
-    strings: &dr_i18n::I18n,
-) -> Vec<(String, String)> {
+fn preview_entries(p: &api::PreviewOut, strings: &dr_i18n::I18n) -> Vec<(String, PreviewValue)> {
     let modules = p
         .template
         .as_ref()
@@ -515,7 +537,7 @@ pub(crate) fn preview_sections(
     for b in &p.bodies {
         out.push((
             name(b.doc.rsplit('/').next().unwrap_or_default()),
-            b.text.clone(),
+            PreviewValue::Text(b.text.clone()),
         ));
     }
     if let Some(fields) = p.metadata.get("fields").and_then(|v| v.as_object()) {
@@ -529,10 +551,9 @@ pub(crate) fn preview_sections(
                     let is_enum = def.map_or(id == "status", |d| {
                         matches!(d.field_type.as_str(), "select" | "multi_select")
                     });
-                    let rendered = format_field_value(value, is_enum, strings);
-                    if rendered.trim().is_empty() {
+                    let Some(rendered) = format_field_value(value, is_enum, strings) else {
                         continue;
-                    }
+                    };
                     let label = def.map(|d| d.name.clone()).unwrap_or_else(|| id.clone());
                     out.push((label, rendered));
                 }
@@ -548,7 +569,7 @@ pub(crate) fn preview_sections(
                     .unwrap_or_else(|| name(&key[3..]));
                 let v_str = value.get("value").map(&text).unwrap_or_default();
                 if !k_str.trim().is_empty() || !v_str.trim().is_empty() {
-                    out.push((k_str, v_str));
+                    out.push((k_str, PreviewValue::Text(v_str)));
                 }
             }
         }
@@ -557,7 +578,7 @@ pub(crate) fn preview_sections(
         for row in patches.values() {
             out.push((
                 row.get("title").map(&text).unwrap_or_default(),
-                row.get("body").map(&text).unwrap_or_default(),
+                PreviewValue::Text(row.get("body").map(&text).unwrap_or_default()),
             ));
         }
     }
@@ -571,7 +592,10 @@ pub(crate) fn preview_sections(
                     .collect::<Vec<_>>()
                     .join("\n");
                 if !joined.is_empty() {
-                    out.push((name(id.rsplit('/').next().unwrap_or_default()), joined));
+                    out.push((
+                        name(id.rsplit('/').next().unwrap_or_default()),
+                        PreviewValue::Text(joined),
+                    ));
                 }
             }
         }
@@ -592,31 +616,42 @@ fn option_label(raw: &str, strings: &dr_i18n::I18n) -> String {
     strings.t(key).to_owned()
 }
 
-fn format_field_value(v: &serde_json::Value, is_enum: bool, strings: &dr_i18n::I18n) -> String {
+fn format_field_value(
+    v: &serde_json::Value,
+    is_enum: bool,
+    strings: &dr_i18n::I18n,
+) -> Option<PreviewValue> {
     match v {
-        serde_json::Value::Null => String::new(),
+        serde_json::Value::Null => None,
+        serde_json::Value::Bool(b) => Some(PreviewValue::Bool(*b)),
         serde_json::Value::String(s) => {
-            if is_enum {
+            let rendered = if is_enum {
                 option_label(s, strings)
             } else {
                 s.clone()
-            }
+            };
+            (!rendered.trim().is_empty()).then_some(PreviewValue::Text(rendered))
         }
-        serde_json::Value::Array(items) => items
-            .iter()
-            .filter_map(|x| x.as_str())
-            .map(|s| {
-                if is_enum {
-                    option_label(s, strings)
-                } else {
-                    s.to_owned()
-                }
-            })
-            .collect::<Vec<_>>()
-            .join(" · "),
-        serde_json::Value::Bool(b) => if *b { "✓" } else { "—" }.into(),
-        serde_json::Value::Number(n) => n.to_string(),
-        other => other.to_string(),
+        serde_json::Value::Array(items) => {
+            let rendered = items
+                .iter()
+                .filter_map(|x| x.as_str())
+                .map(|s| {
+                    if is_enum {
+                        option_label(s, strings)
+                    } else {
+                        s.to_owned()
+                    }
+                })
+                .collect::<Vec<_>>()
+                .join(" · ");
+            (!rendered.trim().is_empty()).then_some(PreviewValue::Text(rendered))
+        }
+        serde_json::Value::Number(n) => Some(PreviewValue::Text(n.to_string())),
+        other => {
+            let rendered = other.to_string();
+            (!rendered.trim().is_empty()).then_some(PreviewValue::Text(rendered))
+        }
     }
 }
 
@@ -638,4 +673,24 @@ fn point_summary(p: &api::PreviewOut) -> (u64, String) {
         }
     }
     (words, excerpt)
+}
+
+#[cfg(test)]
+mod preview_value_tests {
+    use super::{PreviewValue, format_field_value};
+    use serde_json::json;
+
+    #[test]
+    fn boolean_fields_decode_as_typed_booleans_for_sand_icon_rendering() {
+        let strings = dr_i18n::I18n::new(dr_i18n::Locale::En, dr_i18n::Platform::Mac);
+        assert_eq!(
+            format_field_value(&json!(true), false, &strings),
+            Some(PreviewValue::Bool(true))
+        );
+        assert_eq!(
+            format_field_value(&json!(false), false, &strings),
+            Some(PreviewValue::Bool(false))
+        );
+        assert_eq!(format_field_value(&json!(null), false, &strings), None);
+    }
 }

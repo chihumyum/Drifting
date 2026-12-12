@@ -207,6 +207,8 @@ impl DockSpace {
 /// Shared spacing scale for right-rail panels at one [`Density`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RailSpace {
+    /// Header bar height (40 standard, 34 dense).
+    pub head_height: f32,
     /// Horizontal outer inset of rail content (12 standard, 10 dense).
     pub pad_x: f32,
     /// Vertical outer padding of rail content (10 standard, 8 dense).
@@ -227,6 +229,7 @@ pub struct RailSpace {
 
 impl RailSpace {
     pub const STANDARD: RailSpace = RailSpace {
+        head_height: 40.0,
         pad_x: 12.0,
         pad_y: 10.0,
         card_pad_x: 10.0,
@@ -238,6 +241,7 @@ impl RailSpace {
     };
 
     pub const DENSE: RailSpace = RailSpace {
+        head_height: 34.0,
         pad_x: 10.0,
         pad_y: 8.0,
         card_pad_x: 8.0,
@@ -247,6 +251,11 @@ impl RailSpace {
         section_gap: 10.0,
         row_gap: 3.0,
     };
+
+    /// Right-rail header height adjusted for larger interface text scales.
+    pub fn header_height(self, scale: TypeScale) -> f32 {
+        self.head_height + (scale.row_height - TypeScale::STANDARD.row_height).max(0.0)
+    }
 }
 
 /// Spacing for standalone pages (Settings, All Projects, etc.) at one [`Density`].

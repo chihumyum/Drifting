@@ -147,6 +147,7 @@ impl FindBar {
                 .placeholder(placeholder)
                 .icon(Icon::Search)
                 .small()
+                .bare()
                 .with_text(query)
         });
         let replace_hint = t(cx, keys::find_panel::REPLACE_PLACEHOLDER);
@@ -154,6 +155,7 @@ impl FindBar {
             TextField::new("replace-field", window, cx)
                 .placeholder(replace_hint)
                 .small()
+                .bare()
         });
         let subscriptions = vec![
             cx.subscribe_in(
@@ -401,11 +403,23 @@ impl Render for FindBar {
         let replace_row = replacing.then(|| {
             div()
                 .w_full()
+                .pt(px(4.0))
+                .border_t(px(dr_ui::tokens::surface::HAIRLINE))
+                .border_color(p.subtle_hairline())
                 .flex()
                 .flex_row()
                 .items_center()
                 .gap(px(6.0))
-                .child(div().flex_1().min_w_0().child(self.replace_field.clone()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .pl(px(10.0))
+                        .pr(px(4.0))
+                        .font_role(Role::Ui)
+                        .type_px(s.secondary, s.line_body)
+                        .child(self.replace_field.clone()),
+                )
                 .child(
                     Button::new("replace-one", t(cx, keys::find_panel::REPLACE))
                         .small()
@@ -513,12 +527,17 @@ impl Render for FindBar {
             list
         });
         let find_row = div().w_full().flex().flex_row().items_center().gap(px(2.0));
+        let bar_radius = if self.results_open || replacing {
+            radius::SHEET
+        } else {
+            (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0
+        };
         let bar = glass::glass_box(
             "find-bar",
             Kind::Surface,
             Mode::default(),
             false,
-            Spec::new(Tone::Clear, (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0)
+            Spec::new(Tone::Clear, bar_radius)
                 .origin(glass::SAMPLE_ORIGINS[0])
                 .rim(12.0)
                 .ground(Ground::Uneven)
@@ -539,14 +558,19 @@ impl Render for FindBar {
         .flex_col()
         .gap(px(4.0))
         .p(px(g::TRAY_PADDING))
-        .rounded(px(if self.results_open {
-            radius::SHEET
-        } else {
-            (g::PILL_HEIGHT + 2.0 * g::TRAY_PADDING) / 2.0
-        }))
+        .rounded(px(bar_radius))
         .bg(p.page.solid());
         let find_row = find_row
-            .child(div().flex_1().min_w_0().child(self.field.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .pl(px(10.0))
+                    .pr(px(4.0))
+                    .font_role(Role::Ui)
+                    .type_px(s.secondary, s.line_body)
+                    .child(self.field.clone()),
+            )
             .child(
                 div()
                     .px(px(6.0))

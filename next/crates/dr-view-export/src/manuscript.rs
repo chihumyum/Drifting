@@ -1096,13 +1096,7 @@ fn tick(
             el.child(sand::icon(Icon::Check, 14.0, p.ink(1).solid()))
         })
         .when(state == gpui::Toggled::Mixed, |el| {
-            el.child(
-                div()
-                    .w(px(9.0))
-                    .h(px(2.0))
-                    .rounded(px(1.0))
-                    .bg(p.ink(1).solid()),
-            )
+            el.child(sand::icon(Icon::Minus, 14.0, p.ink(1).solid()))
         })
 }
 

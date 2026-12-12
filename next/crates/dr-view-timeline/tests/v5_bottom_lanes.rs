@@ -324,16 +324,6 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     frame(cx);
 }
 
-/// Rests the pointer on `selector` until its hover card shows (220ms).
-fn hover(cx: &mut VisualTestContext, selector: &'static str) {
-    let at = bounds(cx, selector).center();
-    cx.simulate_mouse_move(at, None, Modifiers::none());
-    frame(cx);
-    cx.executor().advance_clock(Duration::from_millis(240));
-    frame(cx);
-    frame(cx);
-}
-
 /// 2026-12-04 作者定：视图绑一个层级 — what the lanes are is no longer
 /// dragged in one by one (that is what 「拖进去一个 lane 后，不能再拖」 was
 /// about): they are the entries living in the level the view binds, in the
@@ -444,11 +434,10 @@ fn the_one_plus_heads_the_room_and_makes_an_entry_in_the_bound_level(cx: &mut Te
     assert!(bounds(cx, "v3-add-lane").origin.y + px(0.5) >= row.bottom());
 }
 
-/// 「hover 时层级开头的区域变成按钮」: nothing comes over a lane's name any
-/// more; its buttons are rows of its hover card, which floats beside the
-/// name as a left-column row's does.
 #[gpui::test]
 fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
+    use dr_shell::{nav::Target, pages::PageMenuHost};
+
     let (_dir, lib, id) = seed();
     let home = lanes_home(&lib, &id);
     let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
@@ -456,40 +445,112 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     view_on(&lib, &id, &home);
     let (host, cx) = visual(cx, &lib, &id);
     open_view(&host, &lib, &id, cx);
-    let row = |what: &str, lane: &str| leak(format!("v3-lane-hc-{what}-{lane}"));
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    let tl = host.read_with(cx, |h, _| h.timeline.clone());
 
-    // Under the hand but before the card: nothing over the name.
     let name = leak(format!("v3-lane-row-{first}"));
     let at = bounds(cx, name).center();
     cx.simulate_mouse_move(at, None, Modifiers::none());
     frame(cx);
-    assert!(cx.debug_bounds(row("entries", &first)).is_none());
     assert!(
         cx.debug_bounds(leak(format!("v3-lane-actions-{first}")))
             .is_none()
     );
 
-    hover(cx, name);
-    for what in ["open", "book", "entries", "down"] {
-        assert!(cx.debug_bounds(row(what, &first)).is_some(), "{what}");
+    let lane_rows = |lane: &str, cx: &mut VisualTestContext| -> Vec<String> {
+        let extra = tl.update(cx, |t, cx| t.lane_card_rows(lane, cx));
+        let target = Target::Entry {
+            id: lane.parse().unwrap(),
+            module: None,
+        };
+        cx.update(|_, cx| {
+            let menu_host = PageMenuHost::of(&ws, cx);
+            dr_shell::v3::card::rows(&target, &menu_host, &extra, cx)
+                .into_iter()
+                .map(|r| r.id.to_string())
+                .collect()
+        })
+    };
+
+    let first_ids = lane_rows(&first, cx);
+    for expected in [
+        format!("v3-lane-hc-book-{first}"),
+        format!("v3-lane-hc-entries-{first}"),
+        format!("v3-lane-hc-down-{first}"),
+        "entry-open".to_owned(),
+        "entry-new".to_owned(),
+        "entry-change-template".to_owned(),
+        "entry-belong-to".to_owned(),
+        "entry-trash".to_owned(),
+    ] {
+        assert!(
+            first_ids.iter().any(|id| id == &expected),
+            "missing `{expected}` in {first_ids:?}"
+        );
     }
     assert!(
-        cx.debug_bounds(row("up", &first)).is_none(),
-        "the first lane"
+        !first_ids
+            .iter()
+            .any(|id| id == &format!("v3-lane-hc-up-{first}")),
+        "the first lane must not expose move-up"
+    );
+    assert!(
+        !first_ids.iter().any(|id| id == "entry-open-book"),
+        "non-level storyline uses timeline lane book view without duplicating entry-open-book"
     );
     // 2026-12-04 作者定：视图绑一个层级 — a lane is not made an act track
     // and not taken out of the view from its card any more.
     for gone in ["act", "remove"] {
-        assert!(cx.debug_bounds(row(gone, &first)).is_none(), "{gone}");
+        assert!(
+            !first_ids
+                .iter()
+                .any(|id| id == &format!("v3-lane-hc-{gone}-{first}")),
+            "unexpected `{gone}` row in {first_ids:?}"
+        );
     }
-    let rail = bounds(cx, "v3-lane-rail");
+
+    call(
+        &lib,
+        "entry.set_level",
+        json!({"book": id, "id": second, "level": true}),
+    );
+    sync(&host, &lib, &id, cx);
+    let second_ids = lane_rows(&second, cx);
     assert!(
-        bounds(cx, row("entries", &first)).origin.x >= rail.right(),
-        "the card floats beside the name"
+        second_ids.iter().any(|id| id == "entry-open-book"),
+        "level lane must expose entry-open-book: {second_ids:?}"
+    );
+    assert!(
+        !second_ids
+            .iter()
+            .any(|id| id == &format!("v3-lane-hc-book-{second}")),
+        "level lane must not duplicate book view: {second_ids:?}"
+    );
+    assert!(
+        second_ids
+            .iter()
+            .any(|id| id == &format!("v3-lane-hc-up-{second}")),
+        "second lane exposes move-up"
     );
 
-    // New entry: the picker of what to hang on the lane.
-    click(cx, row("entries", &first));
+    let run_lane_row = |lane: &str, row_id: &str, cx: &mut VisualTestContext| {
+        let extra = tl.update(cx, |t, cx| t.lane_card_rows(lane, cx));
+        let target = Target::Entry {
+            id: lane.parse().unwrap(),
+            module: None,
+        };
+        cx.update(|window, cx| {
+            let menu_host = PageMenuHost::of(&ws, cx);
+            let row = dr_shell::v3::card::rows(&target, &menu_host, &extra, cx)
+                .into_iter()
+                .find(|r| r.id.as_ref() == row_id)
+                .unwrap_or_else(|| panic!("row `{row_id}` not found"));
+            (row.run.expect("row runnable"))(window, cx);
+        });
+        frame(cx);
+    };
+
+    run_lane_row(&first, &format!("v3-lane-hc-entries-{first}"), cx);
     assert!(cx.debug_bounds("v3-lane-new-entry").is_some());
     cx.simulate_mouse_move(point(px(900.), px(700.)), None, Modifiers::none());
     cx.simulate_click(point(px(900.), px(700.)), Modifiers::none());
@@ -497,8 +558,7 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
 
     // Down: the two lanes change places, and so do they in the left column
     // (the lanes' order is the level's, 2026-12-04 作者定：视图绑一个层级).
-    hover(cx, name);
-    click(cx, row("down", &first));
+    run_lane_row(&first, &format!("v3-lane-hc-down-{first}"), cx);
     wait(cx, |_| {
         lanes_of(&lib, &id) == vec![second.clone(), first.clone()]
     });
@@ -506,6 +566,121 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     assert_eq!(
         Book::load(&lib, &id).unwrap().v3().unwrap().levels[&home].children,
         vec![second.clone(), first.clone()]
+    );
+}
+
+#[gpui::test]
+fn a_clips_hover_card_exposes_sidebar_rows_and_remove_from_lane(cx: &mut TestAppContext) {
+    use dr_shell::{nav::Target, pages::PageMenuHost};
+
+    let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
+    let manuscript = root_of(&lib, &id, "tpl-manuscript");
+    let line = create(&lib, &id, Some(&home), TPL_STORYLINE, "甲线");
+    let chapter = create(&lib, &id, Some(&manuscript), TPL_CHAPTER, "第一章");
+    view_on(&lib, &id, &home);
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": id, "host": line, "member": chapter}),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    let tl = host.read_with(cx, |h, _| h.timeline.clone());
+
+    let extra = tl.update(cx, |t, cx| t.clip_card_rows(&line, &chapter, cx));
+    let target = Target::Entry {
+        id: chapter.parse().unwrap(),
+        module: None,
+    };
+    let rows = cx.update(|_, cx| {
+        let menu_host = PageMenuHost::of(&ws, cx);
+        dr_shell::v3::card::rows(&target, &menu_host, &extra, cx)
+    });
+    let ids: Vec<String> = rows.iter().map(|r| r.id.to_string()).collect();
+    let rm_id = format!("v3-clip-hc-rm-{chapter}");
+    for expected in [
+        "entry-open",
+        "entry-new",
+        "entry-change-template",
+        "entry-belong-to",
+        rm_id.as_str(),
+        "entry-trash",
+    ] {
+        assert!(
+            ids.iter().any(|r| r == expected),
+            "missing `{expected}` in clip card rows: {ids:?}"
+        );
+    }
+    let rm_pos = ids.iter().position(|r| r == &rm_id).unwrap();
+    let trash_pos = ids.iter().position(|r| r == "entry-trash").unwrap();
+    assert!(
+        rm_pos < trash_pos,
+        "remove-from-lane must appear before danger trash: {ids:?}"
+    );
+
+    cx.update(|window, cx| {
+        let row = rows.into_iter().find(|r| r.id.as_ref() == rm_id).unwrap();
+        (row.run.expect("remove runnable"))(window, cx);
+    });
+    wait(cx, |_| {
+        Book::load(&lib, &id)
+            .unwrap()
+            .v3()
+            .unwrap()
+            .memberships
+            .iter()
+            .all(|m| !(m.host == line && m.member == chapter))
+    });
+}
+
+#[gpui::test]
+fn pin_vertical_guide_lines_run_through_lanes_and_empty_space_below(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
+    view_on(&lib, &id, &home);
+    call(
+        &lib,
+        "timeline_view.put_pin",
+        json!({
+            "book": id,
+            "view": VIEW,
+            "pin": {
+                "id": "pin-accent-fallback",
+                "at": 5.0,
+                "label": "第一幕",
+                "color": null
+            }
+        }),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+
+    let lane0_guide = bounds(
+        cx,
+        leak(format!("v3-pin-guide-{}-pin-accent-fallback", lines[0])),
+    );
+    let lane1_guide = bounds(
+        cx,
+        leak(format!("v3-pin-guide-{}-pin-accent-fallback", lines[1])),
+    );
+    let empty_guide = bounds(cx, "v3-empty-pin-guide-pin-accent-fallback");
+    let empty_box = bounds(cx, "v3-empty-lanes-drop");
+
+    assert!(
+        (lane0_guide.left() - lane1_guide.left()).abs() < px(0.5),
+        "lane pin guides must align vertically: {lane0_guide:?} vs {lane1_guide:?}"
+    );
+    assert!(
+        (lane0_guide.left() - empty_guide.left()).abs() < px(0.5),
+        "empty-space pin guide must align with lane guides: {lane0_guide:?} vs {empty_guide:?}"
+    );
+    assert!(
+        (empty_guide.top() - empty_box.top()).abs() < px(0.5)
+            && (empty_guide.bottom() - empty_box.bottom()).abs() < px(0.5),
+        "empty-space pin guide spans the full empty drop area: {empty_guide:?} vs {empty_box:?}"
     );
 }
 

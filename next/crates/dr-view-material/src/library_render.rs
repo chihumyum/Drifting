@@ -41,29 +41,14 @@ use crate::library_data::CurrentItem;
 use crate::page::{MediaKind, MediaPage};
 use crate::previews;
 
-const FILLED_MASONRY_MAX_COL_W: f32 = 220.0;
-const FILLED_MASONRY_TARGET_COL_W: f32 = 160.0;
+const MASONRY_MAX_COL_W: f32 = 220.0;
+const MASONRY_TARGET_COL_W: f32 = 160.0;
 
-pub(crate) fn masonry_columns_and_width(
-    list_width: f32,
-    pad_x: f32,
-    col_gap: f32,
-    filled: bool,
-) -> (usize, f32) {
+pub(crate) fn masonry_columns_and_width(list_width: f32, pad_x: f32, col_gap: f32) -> (usize, f32) {
     let avail = (list_width - pad_x * 2.0).max(160.0);
-    let count = if filled {
-        ((list_width - pad_x * 2.0) / FILLED_MASONRY_TARGET_COL_W)
-            .floor()
-            .clamp(2.0, 10.0) as usize
-    } else {
-        2
-    };
+    let count = (avail / MASONRY_TARGET_COL_W).floor().clamp(2.0, 10.0) as usize;
     let raw_col_w = ((avail - col_gap * (count - 1) as f32) / count as f32).max(96.0);
-    let col_w = if filled {
-        raw_col_w.min(FILLED_MASONRY_MAX_COL_W)
-    } else {
-        raw_col_w
-    };
+    let col_w = raw_col_w.min(MASONRY_MAX_COL_W);
     (count, col_w)
 }
 
@@ -472,9 +457,7 @@ impl LibraryPanel {
     ) -> AnyElement {
         let rail = Theme::of(window, cx).density.rail();
         let col_gap = rail.item_gap;
-        let filled = self.filled(cx);
-        let (count, col_w) =
-            masonry_columns_and_width(self.list_width, rail.pad_x, col_gap, filled);
+        let (count, col_w) = masonry_columns_and_width(self.list_width, rail.pad_x, col_gap);
         let pic_w = (col_w - 12.0).max(76.0);
         let mut columns: Vec<(f32, Vec<AnyElement>)> =
             (0..count).map(|_| (0.0, Vec::new())).collect();
@@ -513,7 +496,7 @@ impl LibraryPanel {
                 div()
                     .flex_1()
                     .min_w_0()
-                    .when(filled, |d| d.max_w(px(FILLED_MASONRY_MAX_COL_W)))
+                    .max_w(px(MASONRY_MAX_COL_W))
                     .flex()
                     .flex_col()
                     .gap(px(col_gap))
@@ -1656,7 +1639,7 @@ impl Render for LibraryPanel {
                     let other_tree = Tree::new_ordered(&live_folders, &live_materials, Some(&rest));
                     match self.view_mode {
                         ViewMode::List => {
-                            for entry in other_tree.entries(&self.expanded, false) {
+                            for entry in other_tree.entries(&self.collapsed, false) {
                                 children.push(self.list_row(
                                     &entry,
                                     active.as_deref(),
@@ -1690,7 +1673,7 @@ impl Render for LibraryPanel {
                 let full_tree = Tree::new_ordered(&live_folders, &live_materials, None);
                 match self.view_mode {
                     ViewMode::List => {
-                        let entries = full_tree.entries(&self.expanded, false);
+                        let entries = full_tree.entries(&self.collapsed, false);
                         if entries.is_empty()
                             && trashed_folders.is_empty()
                             && trashed_assets.is_empty()
@@ -1780,25 +1763,27 @@ impl Render for LibraryPanel {
                 .child(t(cx, keys::material_editor::embed::IMPORTING))
         });
 
-        let width_entity = cx.entity();
-        let width_probe = canvas(
-            move |bounds, _, cx| {
-                let w = f32::from(bounds.size.width);
-                if w > 40.0 {
-                    width_entity.update(cx, |p, cx| {
-                        if (p.list_width - w).abs() > 1.0 {
-                            p.list_width = w;
-                            cx.notify();
-                        }
-                    });
-                }
-            },
-            |_, _, _, _| {},
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
+        let width_probe = self.pane_width.is_none().then(|| {
+            let width_entity = cx.entity();
+            canvas(
+                move |bounds, _, cx| {
+                    let w = f32::from(bounds.size.width);
+                    if w > 40.0 {
+                        width_entity.update(cx, |p, cx| {
+                            if p.pane_width.is_none() && (p.list_width - w).abs() > 1.0 {
+                                p.list_width = w;
+                                cx.notify();
+                            }
+                        });
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full()
+        });
 
         let wash = p.wash_accent();
         let ring = p.accent.alpha(0.55);
@@ -1836,7 +1821,7 @@ impl Render for LibraryPanel {
                         let folder = p.target_folder();
                         p.import_paths(paths.paths().to_vec(), folder, cx)
                     }))
-                    .child(width_probe)
+                    .children(width_probe)
                     .children(children)
                     .child(
                         div()
@@ -1904,7 +1889,6 @@ impl Render for LibraryPanel {
     }
 }
 
-/// The 素材库 tab's head row: `[列表 | 瀑布流]`, count, 新建素材夹, `+`.
 pub struct LibraryHead {
     panel: Entity<LibraryPanel>,
     _sub: Subscription,
@@ -1925,8 +1909,12 @@ impl Render for LibraryHead {
         let panel = self.panel.read(cx);
         let count = panel.live_count();
         let mode = panel.view_mode();
-        let (toggle_view, folder, plus) =
-            (self.panel.clone(), self.panel.clone(), self.panel.clone());
+        let (toggle_view, toggle_all, folder, plus) = (
+            self.panel.clone(),
+            self.panel.clone(),
+            self.panel.clone(),
+            self.panel.clone(),
+        );
 
         let view_toggle = Segmented::new(
             "library-view-mode",
@@ -1937,6 +1925,7 @@ impl Render for LibraryHead {
             if mode == ViewMode::List { 0 } else { 1 },
         )
         .pad_x(7.0)
+        .shorter(2.0)
         .on_change(move |ix, _, cx| {
             let target = if ix == 0 {
                 ViewMode::List
@@ -1968,6 +1957,13 @@ impl Render for LibraryHead {
                     )),
             )
             .child(
+                PanelIconButton::new("library-toggle-all", Icon::ViewList)
+                    .label(t(cx, keys::left_sidebar::actions::COLLAPSE_ALL))
+                    .on_click(move |_, _, cx| {
+                        toggle_all.update(cx, |p, cx| p.collapse_or_expand_all(cx))
+                    }),
+            )
+            .child(
                 PanelIconButton::new("library-new-folder", Icon::FolderPlus)
                     .label(t(cx, keys::v5_files::NEW_FOLDER))
                     .on_click(move |_, _, cx| {
@@ -1987,23 +1983,34 @@ impl Render for LibraryHead {
 
 #[cfg(test)]
 mod masonry_layout_tests {
-    use super::{masonry_columns_and_width, masonry_pic_height};
+    use super::{MASONRY_MAX_COL_W, masonry_columns_and_width, masonry_pic_height};
 
     #[test]
-    fn filled_masonry_adds_columns_and_caps_card_width() {
-        assert_eq!(masonry_columns_and_width(300.0, 12.0, 6.0, false).0, 2);
-        let (cols_800, w_800) = masonry_columns_and_width(800.0, 12.0, 6.0, true);
-        assert_eq!(cols_800, 4);
-        assert!(w_800 <= 220.0);
-        let (cols_1300, w_1300) = masonry_columns_and_width(1300.0, 12.0, 6.0, true);
-        assert_eq!(cols_1300, 7);
-        assert!(w_1300 <= 220.0);
-        let (cols_2600, w_2600) = masonry_columns_and_width(2600.0, 12.0, 6.0, true);
-        assert_eq!(cols_2600, 10);
-        assert_eq!(w_2600, 220.0);
-        let (cols_narrow_fill, w_narrow_fill) = masonry_columns_and_width(480.0, 12.0, 6.0, true);
-        assert_eq!(cols_narrow_fill, 2);
-        assert_eq!(w_narrow_fill, 220.0);
+    fn masonry_adds_columns_and_caps_card_width() {
+        for (width, expected_cols) in [
+            (276.0_f32, 2),
+            (300.0, 2),
+            (480.0, 2),
+            (800.0, 4),
+            (1100.0, 6),
+            (1300.0, 7),
+            (2600.0, 10),
+        ] {
+            let (cols, col_w) = masonry_columns_and_width(width, 12.0, 6.0);
+            assert_eq!(cols, expected_cols, "width {width}");
+            assert!(
+                col_w <= MASONRY_MAX_COL_W,
+                "col_w at width {width} must stay capped at {MASONRY_MAX_COL_W}, got {col_w}"
+            );
+        }
+        assert_eq!(
+            masonry_columns_and_width(480.0, 12.0, 6.0).1,
+            MASONRY_MAX_COL_W
+        );
+        assert_eq!(
+            masonry_columns_and_width(2600.0, 12.0, 6.0).1,
+            MASONRY_MAX_COL_W
+        );
     }
 
     #[test]

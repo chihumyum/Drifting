@@ -3529,12 +3529,13 @@ impl Render for PanelHead {
             let back_label = t(cx, dr_i18n::keys::v3_review::BACK_TO_REVIEW);
             let theme = Theme::of(window, cx);
             let (p, s) = (theme.palette, theme.scale);
+            let rail = theme.density.rail();
             return div()
                 .debug_selector(|| "agent-panel-head".into())
                 .size_full()
                 .flex()
                 .items_center()
-                .gap(px(6.))
+                .gap(px(rail.item_gap))
                 .min_w_0()
                 .child(
                     div()
@@ -3562,6 +3563,7 @@ impl Render for PanelHead {
         }
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
         let state = self.panel.read(cx);
         let renaming_field = state.renaming.as_ref().map(|(_, f, _)| f.clone());
         let renaming_focus = renaming_field.as_ref().map(|f| f.focus_handle(cx));
@@ -3659,7 +3661,7 @@ impl Render for PanelHead {
                 .size_full()
                 .flex()
                 .items_center()
-                .gap(px(4.))
+                .gap(px(rail.item_gap))
                 .min_w_0()
                 .child(title_el)
                 .children(ring_el)

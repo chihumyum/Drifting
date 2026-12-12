@@ -31,8 +31,9 @@ use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
 use dr_ui::components::{Button, CardBody, HoverCard, paper};
 use dr_ui::fonts::Role;
+use dr_ui::glass;
 use dr_ui::input::field::{FieldEvent, TextField};
-use dr_ui::sand::{Icon, KindMark};
+use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
 use dr_ui::tokens::{Rgb, radius, surface};
 use dr_view_elements::data::v3 as g2_data;
@@ -1477,7 +1478,8 @@ impl ElementOverview {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<AnyElement> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         let can_toggle_close = {
             let peek = self.peek.read(cx);
             peek.direct_sheet() || peek.mode() == PeekMode::Peek
@@ -1505,11 +1507,8 @@ impl ElementOverview {
         // r1206 FH: what a legend holds, measured, so that it keeps to its
         // island's column (`view/legend.rs`).
         let normal = gpui::FontWeight::NORMAL;
-        let plus_w = legend::PLUS_MARGIN
-            + 2.0 * legend::CONTROL_PAD_X
-            + legend::text_width(window, &SharedString::from("+"), legend::PLUS_SIZE, normal);
-        let unpin_w = 2.0 * legend::CONTROL_PAD_X
-            + legend::text_width(window, &SharedString::from("×"), legend::UNPIN_SIZE, normal);
+        let plus_w = legend::PLUS_MARGIN + 2.0 * legend::CONTROL_PAD_X + legend::PLUS_SIZE.ceil();
+        let unpin_w = 2.0 * legend::CONTROL_PAD_X + legend::UNPIN_SIZE.ceil();
         let name_line = legend::line_height(window, legend::NAME_SIZE);
         let empty_text = t(cx, k_empty::CATEGORY_NO_ELEMENTS);
         let empty_w = legend::text_width(window, &empty_text, legend::EMPTY_SIZE, normal);
@@ -1666,10 +1665,13 @@ impl ElementOverview {
                                 move || format!("se-cat-unpin-{isl_id}")
                             })
                             .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .px(px(legend::CONTROL_PAD_X))
+                            .py(px(2.0))
                             .rounded(px(radius::SM))
-                            .text_size(px(legend::UNPIN_SIZE))
-                            .text_color(p.accent.solid())
+                            .hover(|s| s.bg(p.wash_hover()))
                             .cursor_pointer()
                             .aria_label(unpin_tip.clone())
                             .tooltip(dr_ui::components::tooltip::tooltip(unpin_tip))
@@ -1677,29 +1679,41 @@ impl ElementOverview {
                                 cx.stop_propagation();
                                 this.unpin_island(&unpin_isl_id, cx);
                             }))
-                            .child("×"),
+                            .child(sand::icon(
+                                Icon::Close,
+                                legend::UNPIN_SIZE,
+                                p.accent.solid(),
+                            )),
                     )
                 })
                 .when_some(create_level_opt, |el, level_id| {
+                    let add_group = SharedString::from(format!("se-cat-new-el-grp-{isl_id}"));
                     el.child(
                         div()
                             .id(ElementId::Name(format!("se-cat-new-el-{isl_id}").into()))
+                            .group(add_group.clone())
                             .debug_selector({
                                 let isl_id = isl_id.clone();
                                 move || format!("se-cat-new-el-{isl_id}")
                             })
                             .flex_none()
+                            .flex()
+                            .items_center()
+                            .justify_center()
                             .ml(px(legend::PLUS_MARGIN))
                             .px(px(legend::CONTROL_PAD_X))
+                            .py(px(2.0))
                             .rounded(px(radius::SM))
-                            .text_size(px(legend::PLUS_SIZE))
-                            .text_color(p.ink(3).solid())
-                            .hover(|s| s.text_color(p.ink(1).solid()))
+                            .cursor_pointer()
+                            .hover(|s| s.bg(p.wash_hover()))
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
                                 this.create_element(&level_id, window, cx);
                             }))
-                            .child("+"),
+                            .child(
+                                sand::icon(Icon::Plus, legend::PLUS_SIZE, p.ink(3).solid())
+                                    .group_hover(add_group, |s| s.text_color(p.ink(1).solid())),
+                            ),
                     )
                 })
                 .into_any_element();
@@ -1866,29 +1880,57 @@ impl ElementOverview {
                     } else {
                         row_face(mark, name)
                     };
-                    let card_hover = HoverCard::new(
-                        ElementId::Name(format!("se-isles-hc-{isl_id}-{g_idx}-{el_id}").into()),
-                        card_inner,
-                        move |_, cx| {
-                            let mut body = CardBody::new(
-                                ElementId::Name(format!("se-hc-body-{hover_title}").into()),
-                                hover_title.clone(),
-                            )
-                            .mark(hover_kind, Some(card_color))
-                            .meta(hover_cat.clone());
-                            if hover_mentions > 0 {
-                                body = body.count(tf(
-                                    cx,
-                                    keys::super_element::isles::island::MENTIONS,
-                                    &[("count", &hover_mentions)],
-                                ));
-                            }
-                            if !hover_summary.trim().is_empty() {
-                                body = body.summary(hover_summary.clone());
-                            }
-                            body.into_any_element()
-                        },
+                    let hover_card_id = format!("se-isles-hc-{isl_id}-{g_idx}-{el_id}");
+                    let card_hover = match (self.ws.upgrade(), el_id.parse::<EntryId>().ok()) {
+                        (Some(ws), Some(entry_id)) => dr_shell::workspace::page_hover_card(
+                            hover_card_id,
+                            card_inner,
+                            &Target::Entry {
+                                id: entry_id,
+                                module: None,
+                            },
+                            &ws,
+                            dr_shell::pages::CardRows::default(),
+                            cx,
+                        ),
+                        _ => HoverCard::new(
+                            ElementId::Name(hover_card_id.into()),
+                            card_inner,
+                            move |_, cx| {
+                                let mut body = CardBody::new(
+                                    ElementId::Name(format!("se-hc-body-{hover_title}").into()),
+                                    hover_title.clone(),
+                                )
+                                .mark(hover_kind, Some(card_color))
+                                .meta(hover_cat.clone());
+                                if hover_mentions > 0 {
+                                    body = body.count(tf(
+                                        cx,
+                                        keys::super_element::isles::island::MENTIONS,
+                                        &[("count", &hover_mentions)],
+                                    ));
+                                }
+                                if !hover_summary.trim().is_empty() {
+                                    body = body.summary(hover_summary.clone());
+                                }
+                                body.into_any_element()
+                            },
+                        )
+                        .into_any_element(),
+                    };
+                    let glass_id =
+                        ElementId::Name(format!("se-isles-glass-{isl_id}-{g_idx}-{el_id}").into());
+                    let glass_state = glass::use_state(
+                        glass_id,
+                        glass::Kind::Hidden,
+                        glass::Mode::default(),
+                        false,
+                        theme,
+                        window,
+                        cx,
                     );
+                    let show_glass = glass_state.read(cx).is_visible(dr_ui::anim::now());
+                    let glass_hover = glass_state.clone();
                     let card = div()
                         .id(ElementId::Name(card_dom_id.into()))
                         .role(gpui::Role::Button)
@@ -1908,14 +1950,27 @@ impl ElementOverview {
                         .when(is_dim, |d| d.opacity(0.32))
                         .cursor_pointer()
                         .overflow_hidden()
+                        .when(show_glass, |d| {
+                            d.child(glass::layer(
+                                glass_state,
+                                glass::Spec::new(glass::Tone::Clear, radius::SM)
+                                    .ground(glass::Ground::Uneven),
+                                theme,
+                            ))
+                        })
                         .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                            let glass_changed = glass_hover.update(cx, |s, _| s.set_hover(*over));
+                            let mut changed = glass_changed;
                             if *over {
                                 if this.hovered_element.as_deref() != Some(hover_id.as_str()) {
                                     this.hovered_element = Some(hover_id.clone());
-                                    cx.notify();
+                                    changed = true;
                                 }
                             } else if this.hovered_element.as_deref() == Some(hover_id.as_str()) {
                                 this.hovered_element = None;
+                                changed = true;
+                            }
+                            if changed {
                                 cx.notify();
                             }
                         }))
@@ -2093,7 +2148,8 @@ impl ElementOverview {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Canvas<()> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
         let sand_color = p.ink(3).solid();
         let zoom = self.zoom;
         let pan = self.pan;

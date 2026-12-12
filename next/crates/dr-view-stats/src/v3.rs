@@ -13,7 +13,7 @@ use dr_workspace::{Actor, Result, Workspace, WsError};
 
 use crate::model::Live;
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum Scope {
     Book,
     Entry { id: String, module: Option<String> },

@@ -1146,6 +1146,7 @@ pub(super) fn head(
     };
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
+    let rail = theme.density.rail();
     let title: SharedString = if !title.is_empty() {
         title.into()
     } else if let Some(ret) = &ret
@@ -1179,7 +1180,7 @@ pub(super) fn head(
             .size_full()
             .flex()
             .items_center()
-            .gap(px(6.))
+            .gap(px(rail.item_gap))
             .min_w_0()
             .child(back_button)
             .child(

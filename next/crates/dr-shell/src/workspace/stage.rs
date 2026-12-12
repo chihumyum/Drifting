@@ -556,8 +556,7 @@ fn paper(
     // its prose is written on a raised sheet of its own and its other
     // modules lie on slips (`v3/page.rs`), so the stage draws no sheet
     // under it.
-    let on_desk = matches!(target, Some(Target::Entry { .. }))
-        && target.is_some_and(|t| ws.read(cx).module_page(t).is_some());
+    let on_desk = matches!(target, Some(Target::Entry { .. })) && ws.read(cx).book.v3().is_some();
     // GPUI clips a scrolling column at its sides too, so on the desk the
     // page scrolls in a layer wider than the column by the sheet's shadow at
     // each side and keeps that much room (`v3/page.rs`). The column itself
@@ -816,11 +815,11 @@ fn home(ws: &Entity<Workspace>, window: &mut Window, cx: &mut App) -> AnyElement
 /// menu's commands handed to it.
 fn document(ws: &Entity<Workspace>, target: &Target, _: &mut Window, cx: &mut App) -> AnyElement {
     if ws.read(cx).book.v3().is_some()
-        && let Some(view) = ws.read(cx).module_page(target)
+        && let Some(view) = ws.read(cx).turning_module_page(target)
     {
         return view.clone().into_any_element();
     }
-    let Some(view) = ws.read(cx).page_view(target).map(|v| v.view()) else {
+    let Some(view) = ws.read(cx).turning_page_view(target).map(|v| v.view()) else {
         return div().into_any_element();
     };
     let id = ElementId::Name(format!("editor-{}", target.key()).into());

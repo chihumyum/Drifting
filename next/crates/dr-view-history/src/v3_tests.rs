@@ -421,18 +421,22 @@ fn preview_shows_each_body_once_by_its_module_name() {
         .output;
     assert!(preview.bodies.len() >= 2);
     let strings = dr_i18n::I18n::new(dr_i18n::Locale::ZhCn, dr_i18n::Platform::Mac);
-    let sections = super::preview_sections(&preview, &strings);
-    assert!(!sections.iter().any(|(title, _)| title.starts_with("body:")));
-    let shown: Vec<_> = sections
+    let entries = super::preview_entries(&preview, &strings);
+    assert!(!entries.iter().any(|(title, _)| title.starts_with("body:")));
+    let shown: Vec<_> = entries
         .iter()
         .filter(|(t, _)| t == "Synthetic aside")
         .collect();
     assert_eq!(shown.len(), 1);
-    assert!(shown[0].1.contains("Synthetic aside text"));
+    assert!(
+        matches!(&shown[0].1, super::PreviewValue::Text(t) if t.contains("Synthetic aside text")),
+        "expected aside text in {:?}",
+        shown[0].1
+    );
 }
 
 #[test]
-fn preview_sections_localizes_builtin_status_enum_values() {
+fn preview_entries_localizes_builtin_status_enum_values() {
     let (_dir, ws, target) = setup();
     let book = target.book.clone();
     call(
@@ -457,22 +461,24 @@ fn preview_sections_localizes_builtin_status_enum_values() {
         .t(dr_i18n::keys::editor_top_bar::status::DRAFT)
         .to_owned();
     assert_ne!(draft_zh, "draft");
-    let sections = super::preview_sections(&preview, &zh);
+    let entries = super::preview_entries(&preview, &zh);
     assert!(
-        sections.iter().any(|(_, v)| v == &draft_zh),
-        "expected localized status `{draft_zh}` in {sections:?}"
+        entries
+            .iter()
+            .any(|(_, v)| matches!(v, super::PreviewValue::Text(s) if s == &draft_zh)),
+        "expected localized status `{draft_zh}` in {entries:?}"
     );
     assert!(
-        !sections.iter().any(|(_, v)| v == "draft"),
-        "raw enum key `draft` must not leak into preview: {sections:?}"
+        !entries
+            .iter()
+            .any(|(_, v)| matches!(v, super::PreviewValue::Text(s) if s == "draft")),
+        "raw enum key `draft` must not leak into preview: {entries:?}"
     );
     // Even without template metadata (e.g. orphan/legacy snapshot), `status` still localizes.
     preview.template = None;
-    let sections = super::preview_sections(&preview, &zh);
-    assert!(
-        sections
-            .iter()
-            .any(|(k, v)| k == "status" && v == &draft_zh)
-    );
+    let entries = super::preview_entries(&preview, &zh);
+    assert!(entries.iter().any(|(k, v)| {
+        k == "status" && matches!(v, super::PreviewValue::Text(s) if s == &draft_zh)
+    }));
     ws.close();
 }

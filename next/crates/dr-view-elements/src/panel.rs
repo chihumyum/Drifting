@@ -2590,12 +2590,7 @@ pub mod v3 {
                     let hovered_row = key.clone();
                     let card = hover_card::SidebarCard {
                         cards: self.sidebar_cards.clone(),
-                        // The compact index: a tile, a framed row or a
-                        // frame's name stops short of the column's edge.
-                        edge: self
-                            .column_right
-                            .get()
-                            .filter(|_| self.display == Display::Compact),
+                        edge: self.column_right.get().filter(|_| self.dressed_tree()),
                         on_pointer_open: Some(Rc::new(move |window, cx| {
                             let _ = me.update(cx, |this, cx| {
                                 if let Some(open_row) = this.card_row(cx)
@@ -3011,6 +3006,7 @@ pub mod v3 {
                             Shape::Row
                         };
                         return row
+                            .pr(px(index::FRAME_RIGHT))
                             .children(arrow)
                             .child(div().flex_1().min_w_0().child(self.entry_at(
                                 id,
@@ -3575,7 +3571,13 @@ pub mod v3 {
                 // tree list so its children indent with vertical guides like
                 // 「全部」 (2026-12-09).
                 if !self.list_embeds_root() {
-                    root = root.child(self.entry(&self.host.level, 0, false, window, cx));
+                    root = root.child(div().w_full().pr(px(index::FRAME_RIGHT)).child(self.entry(
+                        &self.host.level,
+                        0,
+                        false,
+                        window,
+                        cx,
+                    )));
                 }
             }
             if matches!(self.display, Display::List | Display::Grid)

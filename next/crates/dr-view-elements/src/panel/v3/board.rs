@@ -40,8 +40,8 @@ use super::preview::{self, CARD_CAP, FADE, Marks, Preview, Shown};
 use super::*;
 use crate::data::v3::Drop;
 use dr_ui::{
-    components::paper,
     fonts::weight,
+    glass,
     sand::SandMask,
     tokens::{radius, surface},
 };
@@ -120,6 +120,34 @@ fn fade_in() -> dr_ui::anim::Tween {
         duration: blend.duration,
         easing: blend.easing,
     }
+}
+
+fn glass_slip_box(
+    id: impl Into<ElementId>,
+    paper: dr_ui::tokens::Rgb,
+    border: Hsla,
+    window: &mut Window,
+    cx: &mut App,
+) -> Stateful<Div> {
+    glass::glass_box(
+        id,
+        glass::Kind::Hidden,
+        glass::Mode::default(),
+        false,
+        glass::Spec::new(glass::Tone::Clear, surface::PAGE_RADIUS).filled(paper),
+        window,
+        cx,
+    )
+    .w_full()
+    .min_w_0()
+    .flex()
+    .bg(paper.solid())
+    .border(px(surface::HAIRLINE))
+    .border_color(border)
+    .rounded(px(surface::PAGE_RADIUS))
+    .overflow_hidden()
+    .cursor_pointer()
+    .role(gpui::Role::Button)
 }
 
 /// One card as its section lays it out.
@@ -1257,51 +1285,52 @@ impl LevelDisplay {
             .map(|strip| strip.debug_selector(move || psel.clone()))
         });
         let has_preview = preview_strip.is_some();
-        let slip = paper::slip_box(SharedString::from(id.clone()), p)
-            .debug_selector(move || sel.clone())
-            .relative()
-            .flex_row()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(TITLE_PAD.1))
-            .border_color(level_border)
-            .h(px(HEAD_HEIGHT))
-            .overflow_hidden()
-            .cursor_pointer()
-            .role(gpui::Role::Button)
-            .aria_label(entry.title.clone())
-            .aria_selected(selected)
-            .on_click(on_click)
-            .child(
-                SandFrame::new(
-                    SharedString::from(format!("v3-board-head-frame-{key}")),
-                    selected,
-                )
-                .when_some(color, |frame, color| frame.color(color)),
+        let slip = glass_slip_box(
+            SharedString::from(id.clone()),
+            p.paper,
+            level_border,
+            window,
+            cx,
+        )
+        .debug_selector(move || sel.clone())
+        .flex_row()
+        .items_center()
+        .gap(px(10.0))
+        .px(px(TITLE_PAD.1))
+        .h(px(HEAD_HEIGHT))
+        .aria_label(entry.title.clone())
+        .aria_selected(selected)
+        .on_click(on_click)
+        .child(
+            SandFrame::new(
+                SharedString::from(format!("v3-board-head-frame-{key}")),
+                selected,
             )
-            .child(head_title_cluster(
-                &format!("{id}-mark"),
-                level,
-                &title,
-                below.as_ref(),
-                level_label,
-                color,
-                title_sel,
-                below_sel,
-                has_preview,
-                &Marks::Drawn(&self.host.page.book),
-                &theme,
-            ))
-            .when_some(preview_strip, |el, strip| {
-                el.child(
-                    div()
-                        .flex_none()
-                        .w(px(surface::HAIRLINE))
-                        .h(px(16.0))
-                        .bg(p.hairline()),
-                )
-                .child(strip)
-            });
+            .when_some(color, |frame, color| frame.color(color)),
+        )
+        .child(head_title_cluster(
+            &format!("{id}-mark"),
+            level,
+            &title,
+            below.as_ref(),
+            level_label,
+            color,
+            title_sel,
+            below_sel,
+            has_preview,
+            &Marks::Drawn(&self.host.page.book),
+            &theme,
+        ))
+        .when_some(preview_strip, |el, strip| {
+            el.child(
+                div()
+                    .flex_none()
+                    .w(px(surface::HAIRLINE))
+                    .h(px(16.0))
+                    .bg(p.hairline()),
+            )
+            .child(strip)
+        });
         let card_id = format!("v3-board-head-hover-{key}");
         let cell = match card_ws {
             Some(ws) if surface.is_sidebar() => dr_shell::workspace::sidebar_page_hover_card(
@@ -1488,57 +1517,60 @@ impl LevelDisplay {
         let into_page = page.clone();
         let into = resolve.clone();
         let level_badge = is_level.then(|| (t(cx, keys::v3_shell::LEVEL_SWITCH), color));
-        let slip = paper::slip_box(SharedString::from(format!("v3-board-card-{key}")), p)
-            .debug_selector(move || card_sel.clone())
-            .relative()
-            .gap(px(0.0))
-            .when(is_level, |el| {
-                el.border_color(
-                    color
-                        .map(|c| c.alpha(0.32))
-                        .unwrap_or_else(|| p.rule.alpha(0.65)),
-                )
+        let card_border = if is_level {
+            color
+                .map(|c| c.alpha(0.32))
+                .unwrap_or_else(|| p.rule.alpha(0.65))
+        } else {
+            p.hairline()
+        };
+        let slip = glass_slip_box(
+            SharedString::from(format!("v3-board-card-{key}")),
+            p.paper,
+            card_border,
+            window,
+            cx,
+        )
+        .debug_selector(move || card_sel.clone())
+        .flex_col()
+        .gap(px(0.0))
+        .aria_label(entry.title.clone())
+        .aria_selected(selected)
+        .on_click(on_click)
+        // On a level's middle the card itself is lit: the drop goes
+        // into it.
+        .can_drop(move |value, window, cx| {
+            value.downcast_ref::<EntryDrag>().is_some_and(|drag| {
+                drag.matches(&into_page)
+                    && drag.timeline_clip.is_none()
+                    && matches!(into(drag, window, cx), (DropSlot::Into, Some(_)))
             })
-            .cursor_pointer()
-            .role(gpui::Role::Button)
-            .aria_label(entry.title.clone())
-            .aria_selected(selected)
-            .on_click(on_click)
-            // On a level's middle the card itself is lit: the drop goes
-            // into it.
-            .can_drop(move |value, window, cx| {
-                value.downcast_ref::<EntryDrag>().is_some_and(|drag| {
-                    drag.matches(&into_page)
-                        && drag.timeline_clip.is_none()
-                        && matches!(into(drag, window, cx), (DropSlot::Into, Some(_)))
-                })
+        })
+        .drag_over::<EntryDrag>(move |style, _, _, _| style.shadow(ring.clone()))
+        .child(
+            SandFrame::new(
+                SharedString::from(format!("v3-board-frame-{key}")),
+                selected,
+            )
+            .when_some(color, |frame, color| frame.color(color)),
+        )
+        .h(px(layout.height))
+        .child(
+            title_line(
+                &format!("v3-board-mark-{key}"),
+                id,
+                &title,
+                level_badge,
+                &Marks::Drawn(&self.host.page.book),
+                &theme,
+            )
+            .debug_selector({
+                let sel = format!("v3-board-card-name-{id}");
+                move || sel.clone()
             })
-            .drag_over::<EntryDrag>(move |style, _, _, _| style.shadow(ring.clone()))
-            .child(
-                SandFrame::new(
-                    SharedString::from(format!("v3-board-frame-{key}")),
-                    selected,
-                )
-                .when_some(color, |frame, color| frame.color(color)),
-            )
-            .h(px(layout.height))
-            .overflow_hidden()
-            .child(
-                title_line(
-                    &format!("v3-board-mark-{key}"),
-                    id,
-                    &title,
-                    level_badge,
-                    &Marks::Drawn(&self.host.page.book),
-                    &theme,
-                )
-                .debug_selector({
-                    let sel = format!("v3-board-card-name-{id}");
-                    move || sel.clone()
-                })
-                .flex_none(),
-            )
-            .when_some(body, |el, body| el.child(rule(&theme)).child(body));
+            .flex_none(),
+        )
+        .when_some(body, |el, body| el.child(rule(&theme)).child(body));
         let card_id = format!("v3-board-hover-{key}");
         let cell = match card_ws {
             Some(ws) if surface.is_sidebar() => dr_shell::workspace::sidebar_page_hover_card(
@@ -1700,7 +1732,7 @@ fn level_pill(label: SharedString, color: Option<dr_ui::tokens::Rgb>, theme: &Th
         .tabular_nums()
         .type_px(s.caption - 1.0, s.line_caption - 1.0)
         .text_color(tint.solid())
-        .child(sand::icon(Icon::Layers, 10.0, tint.solid()))
+        .child(sand::icon(Icon::Layers, 12.0, tint.solid()))
         .child(label)
 }
 

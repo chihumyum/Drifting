@@ -9,6 +9,7 @@ pub mod v3;
 pub mod v3_panel;
 
 use std::collections::HashMap;
+use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use dr_model::Day;
@@ -26,6 +27,27 @@ struct Hub {
     recorder: Option<Recorder>,
     subscription: Option<Subscription>,
     v3_views: HashMap<SharedString, Entity<v3_panel::View>>,
+    in_flight: Arc<(Mutex<usize>, Condvar)>,
+}
+
+pub(crate) struct LoadGuard(Arc<(Mutex<usize>, Condvar)>);
+
+impl LoadGuard {
+    pub(crate) fn enter(counter: &Arc<(Mutex<usize>, Condvar)>) -> Self {
+        let mut n = counter.0.lock().unwrap_or_else(|e| e.into_inner());
+        *n += 1;
+        Self(Arc::clone(counter))
+    }
+}
+
+impl Drop for LoadGuard {
+    fn drop(&mut self) {
+        let mut n = self.0.0.lock().unwrap_or_else(|e| e.into_inner());
+        *n = n.saturating_sub(1);
+        if *n == 0 {
+            self.0.1.notify_all();
+        }
+    }
 }
 
 impl Global for Hub {}
@@ -68,6 +90,7 @@ pub fn init(lib: Option<Workspace>, cx: &mut App) {
         recorder,
         subscription,
         v3_views: HashMap::new(),
+        in_flight: Arc::new((Mutex::new(0), Condvar::new())),
     });
     // Ends once [`release`] drops the recorder and the subscription (the
     // last senders).
@@ -147,12 +170,36 @@ pub fn flush(cx: &mut App) {
 /// subscription and the tabs go, so nothing here keeps the library open.
 /// Call after [`flush`].
 pub fn release(cx: &mut App) {
-    if cx.has_global::<Hub>() {
+    let in_flight = if cx.has_global::<Hub>() {
         let hub = cx.global_mut::<Hub>();
         hub.recorder = None;
         hub.subscription = None;
-        hub.v3_views.clear();
+        let views: Vec<_> = hub.v3_views.drain().map(|(_, v)| v).collect();
         hub.lib = None;
+        let counter = Arc::clone(&hub.in_flight);
+        for v in views {
+            v.update(cx, |v, _| v.release());
+        }
+        Some(counter)
+    } else {
+        None
+    };
+    if let Some(counter) = in_flight {
+        let deadline = std::time::Instant::now() + Duration::from_secs(2);
+        let mut guard = counter.0.lock().unwrap_or_else(|e| e.into_inner());
+        while *guard > 0 {
+            let Some(left) = deadline.checked_duration_since(std::time::Instant::now()) else {
+                break;
+            };
+            let (next, res) = counter
+                .1
+                .wait_timeout(guard, left)
+                .unwrap_or_else(|e| e.into_inner());
+            guard = next;
+            if res.timed_out() {
+                break;
+            }
+        }
     }
 }
 

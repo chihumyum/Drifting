@@ -119,7 +119,19 @@
         "opsz": 16
       },
       "cjk": "noto-serif-sc",
-      "sha256": "122d9f05f2d075fd3680304e539190441d783c87efa052a455077d5595516164"
+      "line_box": {
+        "hhea": [
+          1151,
+          -400,
+          0
+        ],
+        "typo": [
+          880,
+          -265,
+          0
+        ]
+      },
+      "sha256": "b4f573b11bc670d298eaefe2ef7111a3dfe3595f55df9ec2aeefc45a767b23aa"
     },
     {
       "file": "DriftingSerif-Bold.ttf",
@@ -130,7 +142,19 @@
         "opsz": 16
       },
       "cjk": "noto-serif-sc",
-      "sha256": "12bb995e0f2dcfe3e47bbe865574181db77fd0c2a55c5f253f1522a01b7445da"
+      "line_box": {
+        "hhea": [
+          1151,
+          -400,
+          0
+        ],
+        "typo": [
+          880,
+          -265,
+          0
+        ]
+      },
+      "sha256": "344e9014917489fed562b5cf421f6872d3a531216568576907c7e19f4aa5196e"
     },
     {
       "file": "SarasaMonoSC-Regular.ttf",

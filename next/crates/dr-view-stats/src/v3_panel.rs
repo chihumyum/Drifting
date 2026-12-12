@@ -65,6 +65,7 @@ pub struct View {
     open_history: Option<OpenHistory>,
     fill_width: Option<f32>,
     loaded: Option<Loaded>,
+    cache: std::collections::HashMap<(String, Scope), Loaded>,
     mine: Option<i64>,
     task: Option<Task<()>>,
     revision: u64,
@@ -94,6 +95,7 @@ impl View {
             open_history: None,
             fill_width: None,
             loaded: None,
+            cache: std::collections::HashMap::new(),
             mine: None,
             task: None,
             revision: 0,
@@ -259,41 +261,85 @@ impl View {
         open: Option<Open>,
         cx: &mut Context<Self>,
     ) {
-        self.i18n = I18n::new(locale, platform);
         self.open = open;
+        self.sync(book, scope, locale, platform, cx);
+    }
+
+    pub fn sync(
+        &mut self,
+        book: &str,
+        scope: Scope,
+        locale: Locale,
+        platform: Platform,
+        cx: &mut Context<Self>,
+    ) {
+        self.i18n = I18n::new(locale, platform);
         let book_changed = self.book != book;
         if book_changed || self.scope != scope {
             self.book = book.into();
-            self.scope = scope;
-            self.loaded = None;
-            self.mine = None;
+            self.scope = scope.clone();
             self.clear_hovers();
             if book_changed {
                 self.dashboard_scope = DashboardScope::Project;
+                self.mine = None;
             }
-            self.reload(cx);
+            if let Some(cached) = self.cache.get(&(self.book.clone(), scope)).cloned() {
+                self.loaded = Some(cached);
+            } else if book_changed {
+                self.loaded = None;
+            }
+            self.reload_now(cx);
+        } else if self.loaded.is_none() && self.task.is_none() && !self.book.is_empty() {
+            self.reload_now(cx);
         }
     }
 
+    pub(crate) fn release(&mut self) {
+        self.revision += 1;
+        self.task = None;
+        self.lib = None;
+    }
+
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
+        self.reload_inner(false, cx);
+    }
+
+    fn reload_now(&mut self, cx: &mut Context<Self>) {
+        self.reload_inner(true, cx);
+    }
+
+    fn reload_inner(&mut self, immediate: bool, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else {
             return;
         };
         if self.book.is_empty() {
             return;
         }
+        let counter = cx
+            .try_global::<crate::Hub>()
+            .map(|h| std::sync::Arc::clone(&h.in_flight));
         self.revision += 1;
         let revision = self.revision;
         let (book, scope) = (self.book.clone(), self.scope.clone());
         self.task = Some(cx.spawn(async move |this, cx| {
-            // Coalesce a burst of prose/index/book events; a newer request
-            // cancels this task and cannot receive this request's result.
-            cx.background_executor()
-                .timer(std::time::Duration::from_millis(300))
-                .await;
+            if !immediate {
+                // Coalesce a burst of prose/index/book events; a newer request
+                // cancels this task and cannot receive this request's result.
+                cx.background_executor()
+                    .timer(std::time::Duration::from_millis(300))
+                    .await;
+            }
+            let scope_key = scope.clone();
+            let book_key = book.clone();
+            let guard = counter.as_ref().map(crate::LoadGuard::enter);
             let result = cx
                 .background_executor()
-                .spawn(async move { v3::load(&lib, &book, scope) })
+                .spawn(async move {
+                    let _guard = guard;
+                    let out = v3::load(&lib, &book, scope);
+                    drop(lib);
+                    out
+                })
                 .await;
             this.update(cx, |v, cx| {
                 if v.revision != revision {
@@ -301,7 +347,15 @@ impl View {
                 }
                 v.task = None;
                 match result {
-                    Ok(data) => v.loaded = Some(data),
+                    Ok(data) => {
+                        if v.cache.len() >= 32
+                            && !v.cache.contains_key(&(book_key.clone(), scope_key.clone()))
+                        {
+                            v.cache.retain(|(b, _), _| b == &v.book);
+                        }
+                        v.cache.insert((book_key, scope_key), data.clone());
+                        v.loaded = Some(data);
+                    }
                     Err(error) => {
                         v.loaded = None;
                         log::warn!("v3 stats: {error}");
@@ -926,18 +980,19 @@ impl View {
             })
         });
 
+        let rail = ui.theme.density.rail();
         let header = div()
             .id(ui.id("dash-header"))
             .debug_selector(|| "stats-dash-header".into())
             .w_full()
-            .pb(px(12.0))
+            .pb(px(rail.pad_y))
             .border_b(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .flex()
             .flex_row()
             .items_end()
             .justify_between()
-            .gap(px(16.0))
+            .gap(px(rail.section_gap))
             .child(
                 div()
                     .min_w_0()
@@ -1819,21 +1874,9 @@ pub fn set_fill_width(id: &str, width: Option<f32>, cx: &mut App) {
     }
 }
 
-/// Version-specific host API; the caller passes the actual entry/module
-/// before any legacy nav_target conversion and maps Open directly to Target.
-pub fn panel(
-    id: &str,
-    book: &str,
-    scope: Scope,
-    locale: Locale,
-    platform: Platform,
-    open: Option<Open>,
-    cx: &mut App,
-) -> gpui::AnyElement {
+fn ensure_view(id: &str, book: &str, cx: &mut App) -> Option<(Entity<View>, Option<i64>)> {
     let key: SharedString = id.to_owned().into();
-    let Some(hub) = cx.try_global::<crate::Hub>() else {
-        return gpui::Empty.into_any_element();
-    };
+    let hub = cx.try_global::<crate::Hub>()?;
     let lib = hub.lib.clone();
     let existing = hub.v3_views.get(&key).cloned();
     let mine = hub.recorder.as_ref().and_then(|r| r.today(book));
@@ -1856,6 +1899,38 @@ pub fn panel(
             .insert(key, v.clone());
         v
     });
+    Some((view, mine))
+}
+
+/// Keeps the stats view hydrated in the background for `(book, scope)` so
+/// opening the Stats tab renders immediately without a loading flash.
+pub fn warm(id: &str, book: &str, scope: Scope, locale: Locale, platform: Platform, cx: &mut App) {
+    if book.is_empty() {
+        return;
+    }
+    let Some((view, mine)) = ensure_view(id, book, cx) else {
+        return;
+    };
+    view.update(cx, |v, cx| {
+        v.sync(book, scope, locale, platform, cx);
+        v.set_mine(mine, cx);
+    });
+}
+
+/// Version-specific host API; the caller passes the actual entry/module
+/// before any legacy nav_target conversion and maps Open directly to Target.
+pub fn panel(
+    id: &str,
+    book: &str,
+    scope: Scope,
+    locale: Locale,
+    platform: Platform,
+    open: Option<Open>,
+    cx: &mut App,
+) -> gpui::AnyElement {
+    let Some((view, mine)) = ensure_view(id, book, cx) else {
+        return gpui::Empty.into_any_element();
+    };
     view.update(cx, |v, cx| {
         v.show(book, scope, locale, platform, open, cx);
         v.set_mine(mine, cx);

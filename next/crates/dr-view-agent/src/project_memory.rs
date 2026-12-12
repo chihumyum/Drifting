@@ -49,6 +49,7 @@ pub struct ProjectMemoryView {
     busy: bool,
     loading: bool,
     visible: bool,
+    embedded: bool,
     closed: bool,
     serial: u64,
     next_reveal: u64,
@@ -103,6 +104,7 @@ impl ProjectMemoryView {
             busy: false,
             loading: false,
             visible: true,
+            embedded: false,
             closed: false,
             serial: 0,
             next_reveal: 0,
@@ -113,6 +115,18 @@ impl ProjectMemoryView {
             _input: input,
             subscription: None,
         }
+    }
+    /// Inline variant for Settings: flows inside the outer Settings scroll
+    /// container without claiming `.size_full()` or swallowing scroll events.
+    pub fn embedded(
+        controller: AgentController,
+        book: BookId,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let mut view = Self::new(controller, book, window, cx);
+        view.embedded = true;
+        view
     }
     fn watch(&mut self, cx: &mut Context<Self>) {
         let book = self.book.clone();
@@ -422,7 +436,9 @@ impl Render for ProjectMemoryView {
                     .filter(|r| r.loaded && r.id == entry.id)
                 {
                     if !request.scrolled {
-                        self.scroll.scroll_to_top_of_item(rows.len());
+                        if !self.embedded {
+                            self.scroll.scroll_to_top_of_item(rows.len());
+                        }
                         request.scrolled = true;
                     }
                     let serial = request.serial;
@@ -470,9 +486,24 @@ impl Render for ProjectMemoryView {
                 rows.push(row.into_any_element());
             }
         }
+        let list = if self.embedded {
+            div().id("project-memory-list").w_full().flex().flex_col()
+        } else {
+            scroll_y("project-memory-list")
+                .flex_1()
+                .min_h_0()
+                .track_scroll(&self.scroll)
+        }
+        .when(rows.is_empty() && !self.loading, |list| {
+            list.child(
+                EmptyState::new("project-memory-empty", t(cx, k::EMPTY)).icon(sand::Icon::OpenBook),
+            )
+        })
+        .children(rows);
         let mut body = div()
             .id("project-memory")
-            .size_full()
+            .when(self.embedded, |el| el.w_full())
+            .when(!self.embedded, |el| el.size_full())
             .flex()
             .flex_col()
             .gap(px(r.card_gap))
@@ -499,19 +530,7 @@ impl Render for ProjectMemoryView {
                             .child(text::wrapped(t(cx, k::DESC))),
                     ),
             )
-            .child(
-                scroll_y("project-memory-list")
-                    .flex_1()
-                    .min_h_0()
-                    .track_scroll(&self.scroll)
-                    .when(rows.is_empty() && !self.loading, |list| {
-                        list.child(
-                            EmptyState::new("project-memory-empty", t(cx, k::EMPTY))
-                                .icon(sand::Icon::OpenBook),
-                        )
-                    })
-                    .children(rows),
-            );
+            .child(list);
         if self.draft.is_some() {
             body = body.child(self.editor.clone()).child(
                 div()

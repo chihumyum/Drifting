@@ -33,9 +33,10 @@ use dr_i18n::keys;
 use dr_model::v3::RelationDirection;
 use dr_shell::strings::t;
 use dr_ui::{
-    Theme,
+    Theme, anim,
     components::{PanelIconButton, tooltip},
     fonts::{Role, weight},
+    glass,
     sand::{self, Icon, MarkLook},
     style::DrStyled as _,
     tokens::{Rgb, radius, surface},
@@ -236,6 +237,7 @@ pub struct RelationGraph {
     peek: Option<Entity<EntryPeek>>,
     /// The names the last frame drew lit.
     lit: Vec<String>,
+    node_glass: HashMap<String, glass::GlassState>,
 }
 
 impl RelationGraph {
@@ -261,6 +263,7 @@ impl RelationGraph {
             pick: Rc::new(|_, _, _| {}),
             peek: None,
             lit: Vec::new(),
+            node_glass: HashMap::new(),
         }
     }
 
@@ -572,6 +575,8 @@ impl RelationGraph {
         self.dirty = false;
         self.names
             .retain(|id, _| self.input.nodes.iter().any(|n| &n.id == id));
+        self.node_glass
+            .retain(|id, _| self.input.nodes.iter().any(|n| &n.id == id));
         let specs: Vec<NodeSpec> = self
             .input
             .nodes
@@ -817,6 +822,7 @@ struct PaintNode {
     mark: sand::Kind,
     mark_color: Rgb,
     mark_level: f32,
+    glass: glass::GlassState,
 }
 
 /// One link as painted.
@@ -992,11 +998,18 @@ impl Render for RelationGraph {
             // The name the card is open on is drawn selected, as the hovered
             // one is, and never fades.
             let selected = peeked.as_deref() == Some(n.id.as_str());
-            let lit = selected || hover.as_deref() == Some(n.id.as_str());
+            let hovered = hover.as_deref() == Some(n.id.as_str());
+            let lit = selected || hovered;
             let dim = hover.is_some() && !near.contains(n.id.as_str()) && !selected;
             if lit {
                 lit_names.push(n.id.clone());
             }
+            let glass_state = self.node_glass.entry(n.id.clone()).or_insert_with(|| {
+                glass::GlassState::new(glass::Kind::Hidden, glass::Mode::default(), selected)
+            });
+            glass_state.set_reduce_motion(theme.reduce_motion);
+            glass_state.set_hover(hovered);
+            glass_state.set_selected(selected);
             nodes.push(PaintNode {
                 bounds: local,
                 text: m.shown.clone(),
@@ -1012,6 +1025,7 @@ impl Render for RelationGraph {
                 mark: n.mark,
                 mark_color: if lit { p.accent } else { p.ink(3) },
                 mark_level: if dim { 0.4 } else { 1.0 },
+                glass: *glass_state,
             });
             hits.push((n.id.clone(), window_box));
             let selector = format!("relations-graph-node-{}", n.id);
@@ -1125,6 +1139,8 @@ impl Render for RelationGraph {
                         cx,
                     );
                 }
+                let now = anim::now();
+                let node_glass_spec = glass::Spec::new(glass::Tone::Clear, radius::MD);
                 for n in &nodes {
                     let b = Bounds::new(o + n.bounds.origin, n.bounds.size);
                     window.paint_quad(gpui::quad(
@@ -1135,6 +1151,9 @@ impl Render for RelationGraph {
                         n.border,
                         gpui::BorderStyle::Solid,
                     ));
+                    let look = node_glass_spec.look(&n.glass, now, palette);
+                    glass::paint_rim(b, radius::MD, &look, glass::Ground::Uneven, window, cx);
+                    glass::request_frames(&n.glass, now, window, cx);
                     let slot = MARK * zoom;
                     let mark_at = b.origin
                         + point(

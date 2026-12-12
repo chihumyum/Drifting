@@ -40,7 +40,7 @@ use dr_model::shared::normalize_relation_type_name;
 use dr_model::v3::RelationDirection;
 use dr_text::autolink::LinkTarget;
 use dr_ui::components::menu::{float_shadow, slab_edge};
-use dr_ui::components::{Align, Button, Layer, Place, scroll_y};
+use dr_ui::components::{Align, Button, IconButton, Layer, Place, scroll_y};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextField};
@@ -273,6 +273,14 @@ impl Dir {
             Dir::To => "→",
             Dir::From => "←",
             Dir::Both => "↔",
+        }
+    }
+
+    pub fn icon(self) -> Icon {
+        match self {
+            Dir::To => Icon::ArrowForward,
+            Dir::From => Icon::ArrowBack,
+            Dir::Both => Icon::BothWays,
         }
     }
 }
@@ -1095,11 +1103,11 @@ impl Assist {
         // The names already used.
         let mut kinds = div().flex().flex_row().flex_wrap().gap(px(4.));
         for (ix, (name, on)) in state.names.iter().enumerate() {
-            let glyph = index
+            let dir_icon = index
                 .kind_named(name)
                 .map(|k| if k.symmetric { Dir::Both } else { Dir::To })
                 .unwrap_or(Dir::To)
-                .glyph();
+                .icon();
             let picked = name.clone();
             let this = this.clone();
             let on = *on;
@@ -1128,13 +1136,11 @@ impl Assist {
                     .role(gpui::Role::Button)
                     .aria_label(SharedString::from(name.clone()))
                     .child(SharedString::from(name.clone()))
-                    .child(
-                        div()
-                            .ml(px(4.))
-                            .font_role(Role::Index)
-                            .text_color(p.ink(4).solid())
-                            .child(glyph),
-                    )
+                    .child(div().ml(px(4.)).flex().items_center().child(sand::icon(
+                        dir_icon,
+                        12.0,
+                        p.ink(4).solid(),
+                    )))
                     .on_click(move |_, _, cx| {
                         this.update(cx, |a, cx| a.set_relation_name(&picked, cx));
                     }),
@@ -1209,8 +1215,8 @@ impl Assist {
                     .role(gpui::Role::Group)
                     .aria_label(labels.direction.clone())
                     .child(
-                        Button::new("dr-editor-relation-dir", state.dir.glyph())
-                            .small()
+                        IconButton::new("dr-editor-relation-dir", state.dir.icon())
+                            .label(labels.direction.clone())
                             .disabled(state.dir_locked)
                             .on_click(move |_, _, cx| flip.update(cx, |a, cx| a.relation_flip(cx))),
                     ),

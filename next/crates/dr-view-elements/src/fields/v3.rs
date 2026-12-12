@@ -1059,8 +1059,11 @@ impl TypedFields {
         };
         let picked = text(value);
         if picked.is_empty() {
-            return AddMark::new(id, def.name.clone())
-                .on_press(open)
+            return div()
+                .min_h(px(WORDS.1))
+                .flex()
+                .items_center()
+                .child(AddMark::new(id, def.name.clone()).on_press(open))
                 .into_any_element();
         }
         let book = &self.host.page.book;
@@ -1114,7 +1117,7 @@ impl TypedFields {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let id = def.id.clone();
         let aliases: Vec<String> = match value {
             FieldValue::List(xs) => xs.clone(),
@@ -1123,6 +1126,7 @@ impl TypedFields {
         };
         let weak = cx.weak_entity();
         let mut names = div()
+            .min_h(px(WORDS.1))
             .flex()
             .flex_row()
             .flex_wrap()
@@ -1156,19 +1160,21 @@ impl TypedFields {
                             .role(gpui::Role::Button)
                             .aria_label(rm_label)
                             .cursor_pointer()
-                            .font_role(Role::Ui)
-                            .type_px(s.caption, s.line_body)
-                            .text_color(p.ink(4).solid())
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .p(px(2.0))
+                            .rounded(px(radius::XS))
                             .invisible()
                             .group_hover(group, |st| st.visible())
-                            .hover(|st| st.text_color(p.ink(2).solid()))
+                            .hover(|st| st.bg(p.wash_hover()))
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
                                 let _ = weak_rm.update(cx, |v, cx| {
                                     v.remove_alias(&remove_id, &remove_alias, cx);
                                 });
                             })
-                            .child("×"),
+                            .child(sand::icon(Icon::Close, 10.0, p.ink(4).solid())),
                     ),
             );
             if ix + 1 < count {

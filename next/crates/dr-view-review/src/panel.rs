@@ -2696,11 +2696,13 @@ impl ReviewView {
             keys::comment_rail::actions::RESOLVE
         };
         let aria: SharedString = self.i18n.t(label_key).into();
+        let clickable = !self.writing.contains(&item.id);
         div()
             .id(ElementId::Name(
                 format!("{}-check-wrap-{}", self.id, item.id).into(),
             ))
             .flex_none()
+            .when(clickable, |d| d.cursor_pointer())
             .on_hover(move |on, _, cx| {
                 hover_entity.update(cx, |this, cx| {
                     if *on {
@@ -2726,7 +2728,7 @@ impl ReviewView {
                 .size(px(size))
                 .flex_none()
                 .rounded_full()
-                .when(!self.writing.contains(&item.id), |d| d.cursor_pointer())
+                .when(clickable, |d| d.cursor_pointer())
                 .child(
                     div()
                         .absolute()
@@ -3021,6 +3023,7 @@ impl Render for ReviewView {
                 self.status_filter.index(),
             )
             .pad_x(7.0)
+            .shorter(2.0)
             .on_change(move |ix, _, cx| {
                 entity.update(cx, |this, cx| {
                     this.set_status_filter(StatusFilter::ALL[ix], cx)
@@ -3058,7 +3061,8 @@ impl Render for ReviewView {
                 self.origin_filter.index(),
             )
             .pad_x(5.5)
-            .text_size(13.5)
+            .text_size(s.caption)
+            .shorter(2.0)
             .on_change(move |ix, _, cx| {
                 entity.update(cx, |this, cx| {
                     this.set_origin_filter(OriginFilter::ALL[ix], cx)
@@ -3122,7 +3126,7 @@ impl Render for ReviewView {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(4.0))
+            .gap(px(rail.item_gap))
             .child(scope)
             .child(new_comment_btn);
         if narrow {
@@ -3141,12 +3145,16 @@ impl Render for ReviewView {
                 }),
             );
         }
+        let header_h = rail.header_height(s);
+        let row1_h = (s.control_height - 6.0).max(24.0);
+        let top_pad = ((header_h - row1_h) * 0.5).max(rail.row_gap);
         let mut toolbar = div()
             .flex()
             .flex_col()
             .gap(px(rail.item_gap))
             .px(px(rail.pad_x))
-            .py(px(rail.card_pad_y))
+            .pt(px(top_pad))
+            .pb(px(rail.card_pad_y))
             .child(
                 div()
                     .flex()
@@ -3177,7 +3185,7 @@ impl Render for ReviewView {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(rail.item_gap))
                     .child(
                         Button::new(
                             ElementId::Name(format!("{}-narrow-sort", self.id).into()),

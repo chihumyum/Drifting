@@ -9,8 +9,8 @@
 //!
 //! - [`Seal`]: a toggle. Off, a hollow square seal at 40%; on, the seal
 //!   stamped solid.
-//! - [`Choices`]: one of a few. The chosen word is circled by an ensō, in
-//!   ink; pressing it again clears the choice.
+//! - [`Choices`]: one of a few. The chosen word is circled by a brushed oval,
+//!   in ink; pressing it again clears the choice.
 //! - [`Ticks`]: several of a few. A chosen word carries a tick before it
 //!   and darkens; the others are faint.
 //! - [`Leaf`]: a date, a calendar leaf: year · month above a dotted rule,
@@ -26,14 +26,14 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, ElementId, InteractiveElement as _, IntoElement, ParentElement, RenderOnce,
-    SharedString, StatefulInteractiveElement as _, Styled, TransformationMatrix, Window, canvas,
-    div, prelude::FluentBuilder as _, px,
+    SharedString, StatefulInteractiveElement as _, Styled, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     fonts::Role,
     glass::{self, Kind, Mode, Spec, Tone},
-    sand::{self, Icon, KindMark, SandMask},
+    sand::{self, Icon, KindMark, SandFrame, SandMask},
     style::{DrStyled as _, child_id},
     theme::Theme,
     tokens::{Rgb, radius, surface},
@@ -48,11 +48,6 @@ const REACH: f32 = 4.0;
 pub const SEAL_SIZE: f32 = 20.0;
 pub const SEAL_OFF: f32 = 0.4;
 pub const SEAL_ON: f32 = 0.9;
-
-/// The ensō round a chosen word: its reach past the word's box on each side
-/// (top, right, bottom, left) and its strength.
-pub const ENSO_REACH: [f32; 4] = [5.0, 5.0, 6.0, 6.0];
-pub const ENSO_STRENGTH: f32 = 0.85;
 
 /// The calendar leaf's width.
 pub const LEAF_WIDTH: f32 = 92.0;
@@ -102,29 +97,6 @@ fn mask_layer(mask: SandMask, color: Rgb, strength: f32) -> impl IntoElement {
             let p = Theme::of(window, cx).palette;
             let tint = sand::sand_color(p, color).alpha(strength);
             sand::paint_mask(mask, bounds, tint, window, cx);
-        },
-    )
-    .absolute()
-    .top_0()
-    .left_0()
-    .size_full()
-}
-
-/// A brush icon stretched over the whole of the element it is put in.
-fn icon_layer(icon: Icon, color: Rgb, strength: f32) -> impl IntoElement {
-    canvas(
-        |_, _, _| (),
-        move |bounds, _, window, cx| {
-            let p = Theme::of(window, cx).palette;
-            let tint = sand::sand_color(p, color).alpha(strength);
-            let _ = window.paint_svg(
-                bounds,
-                icon.shared_path(),
-                None,
-                TransformationMatrix::unit(),
-                tint,
-                cx,
-            );
         },
     )
     .absolute()
@@ -304,10 +276,10 @@ impl RenderOnce for Choices {
         for (ix, label) in self.options.into_iter().enumerate() {
             let on = self.chosen == Some(ix);
             let id = option_id(&self.id, ix);
+            let ring_id = child_id(&id, "ring");
             let selector = format!("{id}{}", if on { "-chosen" } else { "" });
             let pick = f.clone();
             let hover = p.ink(1).solid();
-            let [top, right, bottom, left] = ENSO_REACH;
             row = row.child(
                 pressable(id, self.disabled, window, cx)
                     .debug_selector(move || selector)
@@ -318,17 +290,7 @@ impl RenderOnce for Choices {
                     .role(gpui::Role::RadioButton)
                     .aria_label(label.clone())
                     .aria_selected(on)
-                    .when(on, |el| {
-                        el.child(
-                            div()
-                                .absolute()
-                                .top(px(-top))
-                                .right(px(-right))
-                                .bottom(px(-bottom))
-                                .left(px(-left))
-                                .child(icon_layer(Icon::Enso, p.ink(3), ENSO_STRENGTH)),
-                        )
-                    })
+                    .child(SandFrame::new(ring_id, on).oval().color(p.ink(3)))
                     .child(div().relative().child(label))
                     .when_some(pick, |el, f| {
                         el.cursor_pointer()

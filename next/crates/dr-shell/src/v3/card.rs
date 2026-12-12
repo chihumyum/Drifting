@@ -10,7 +10,7 @@ use dr_ui::{
     Theme,
     components::{CardAction, CardBody, CardKeys, menu::RowIcon},
     fonts::Role,
-    sand::Icon,
+    sand::{self, Icon},
     style::DrStyled as _,
     tokens::menu as menu_tok,
 };
@@ -187,6 +187,35 @@ pub fn body(
 /// [`body`], its rows walked by the keyboard when `keys` is given (KB): they
 /// are lit by it, in [`rows`]' order, and a row that does nothing is passed
 /// over.
+const AUTO_LINK_ROW_ID: &str = "entry-toggle-auto-link";
+
+fn render_card_action(
+    prefix: &str,
+    row: &Row,
+    keys: Option<(&Entity<CardKeys>, usize)>,
+) -> AnyElement {
+    let mut action = CardAction::new(
+        SharedString::from(format!("{prefix}-{}", row.id)),
+        row.icon,
+        row.label.clone(),
+    )
+    .current(row.checked);
+    if let Some((keys, index)) = keys {
+        action = action.keys(keys, index);
+    }
+    if row.danger {
+        action = action.danger();
+    }
+    if let Some(run) = &row.run {
+        let run = run.clone();
+        action
+            .on_click(move |_, window, cx| run(window, cx))
+            .into_any_element()
+    } else {
+        div().opacity(0.4).child(action).into_any_element()
+    }
+}
+
 pub fn body_keyed(
     id: &str,
     target: &Target,
@@ -258,28 +287,7 @@ pub fn body_keyed(
         all.iter()
             .enumerate()
             .filter(|(_, r)| r.danger == danger)
-            .map(|(index, row)| {
-                let mut action = CardAction::new(
-                    SharedString::from(format!("{id}-{}", row.id)),
-                    row.icon,
-                    row.label.clone(),
-                )
-                .current(row.checked);
-                if let Some(keys) = keys {
-                    action = action.keys(keys, index);
-                }
-                if danger {
-                    action = action.danger();
-                }
-                if let Some(run) = &row.run {
-                    let run = run.clone();
-                    action
-                        .on_click(move |_, window, cx| run(window, cx))
-                        .into_any_element()
-                } else {
-                    div().opacity(0.4).child(action).into_any_element()
-                }
-            })
+            .map(|(index, row)| render_card_action(id, row, keys.map(|k| (k, index))))
             .collect()
     };
     let primary_actions = build_section(false);
@@ -311,7 +319,11 @@ pub fn body_keyed(
                     .into_any_element(),
             );
         }
-        let mut preview_rows: Vec<(String, String)> = Vec::new();
+        enum PreviewVal {
+            Text(String),
+            Bool(bool),
+        }
+        let mut preview_rows: Vec<(String, PreviewVal)> = Vec::new();
         if let Some(tpl) = v.template_of(eid) {
             for m in &tpl.modules {
                 if m.kind == "fields"
@@ -332,10 +344,14 @@ pub fn body_keyed(
                             continue;
                         };
                         let rendered = match val {
-                            FieldValue::Text(t) if !t.trim().is_empty() => t.trim().to_owned(),
-                            FieldValue::Number(n) => n.to_string(),
-                            FieldValue::Bool(b) => if *b { "✓" } else { "—" }.to_owned(),
-                            FieldValue::List(xs) if !xs.is_empty() => xs.join(" · "),
+                            FieldValue::Text(t) if !t.trim().is_empty() => {
+                                PreviewVal::Text(t.trim().to_owned())
+                            }
+                            FieldValue::Number(n) => PreviewVal::Text(n.to_string()),
+                            FieldValue::Bool(b) => PreviewVal::Bool(*b),
+                            FieldValue::List(xs) if !xs.is_empty() => {
+                                PreviewVal::Text(xs.join(" · "))
+                            }
                             _ => continue,
                         };
                         preview_rows.push((def.name.clone(), rendered));
@@ -348,19 +364,38 @@ pub fn body_keyed(
                             break;
                         }
                         if !row.key.trim().is_empty() && !row.value.trim().is_empty() {
-                            preview_rows.push((row.key.clone(), row.value.clone()));
+                            preview_rows
+                                .push((row.key.clone(), PreviewVal::Text(row.value.clone())));
                         }
                     }
                 }
             }
         }
         for (k, val) in preview_rows {
+            let value_el = match val {
+                PreviewVal::Text(text) => div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .text_color(p.ink(2).solid())
+                    .child(text)
+                    .into_any_element(),
+                PreviewVal::Bool(true) => div()
+                    .flex()
+                    .items_center()
+                    .child(sand::icon(Icon::Check, 12.0, p.ink(2).solid()))
+                    .into_any_element(),
+                PreviewVal::Bool(false) => div()
+                    .text_color(p.ink(4).solid())
+                    .child("—")
+                    .into_any_element(),
+            };
             info_els.push(
                 div()
                     .px(px(menu_tok::HOVER_CARD_PAD))
                     .py(px(2.0))
                     .flex()
-                    .items_baseline()
+                    .items_center()
                     .gap(px(6.0))
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
@@ -370,14 +405,7 @@ pub fn body_keyed(
                             .text_color(p.ink(3).solid())
                             .child(format!("{k}:")),
                     )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .truncate()
-                            .text_color(p.ink(2).solid())
-                            .child(val),
-                    )
+                    .child(value_el)
                     .into_any_element(),
             );
         }
@@ -391,4 +419,25 @@ pub fn body_keyed(
     }
     let _ = window;
     body.into_any_element()
+}
+
+pub(crate) fn link_card_actions(
+    entry_id: &str,
+    ws: &Entity<crate::workspace::Workspace>,
+    cx: &App,
+) -> (Vec<AnyElement>, Vec<AnyElement>) {
+    let Ok(id) = entry_id.parse() else {
+        return (Vec::new(), Vec::new());
+    };
+    let target = Target::Entry { id, module: None };
+    let host = PageMenuHost::of(ws, cx);
+    let all = rows(&target, &host, &CardRows::default(), cx);
+    let prefix = format!("link-card-{entry_id}");
+    let build = |danger: bool| -> Vec<AnyElement> {
+        all.iter()
+            .filter(|r| r.danger == danger && r.id.as_ref() != AUTO_LINK_ROW_ID)
+            .map(|row| render_card_action(&prefix, row, None))
+            .collect()
+    };
+    (build(false), build(true))
 }

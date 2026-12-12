@@ -20,6 +20,7 @@
 //! assist's ([`crate::assist`]).
 
 use std::path::PathBuf;
+use std::rc::Rc;
 
 use dr_model::kind::{AssetKind, EntityKind};
 use dr_store::asset::Variant;
@@ -96,9 +97,36 @@ fn rgb(hex: &str) -> Option<Rgb> {
     (hex.trim_start_matches('#').len() == 6).then(|| Rgb::hex(v))
 }
 
+type ExtraEntryActions =
+    Rc<dyn Fn(&str, &mut Window, &mut App) -> (Vec<AnyElement>, Vec<AnyElement>)>;
+
+struct EntryActionsHook(ExtraEntryActions);
+
+impl gpui::Global for EntryActionsHook {}
+
+/// Registers full entry-menu rows (normal, danger) appended to prose entity
+/// link hover cards so prose link cards share the sidebar entry menu.
+pub fn set_entry_actions(
+    cx: &mut App,
+    build: impl Fn(&str, &mut Window, &mut App) -> (Vec<AnyElement>, Vec<AnyElement>) + 'static,
+) {
+    cx.set_global(EntryActionsHook(Rc::new(build)));
+}
+
+pub(crate) fn extra_entry_actions(
+    entry_id: &str,
+    window: &mut Window,
+    cx: &mut App,
+) -> (Vec<AnyElement>, Vec<AnyElement>) {
+    let Some(hook) = cx.try_global::<EntryActionsHook>().map(|h| h.0.clone()) else {
+        return (Vec::new(), Vec::new());
+    };
+    hook(entry_id, window, cx)
+}
+
 /// The card, as dr-ui draws hover cards.
 pub fn card_element(facts: &CardFacts) -> AnyElement {
-    card_body(facts, Vec::new())
+    card_body(facts, Vec::new(), Vec::new())
 }
 
 /// [`card_element_in`] with `actions` as the card's last rows (an entry
@@ -109,13 +137,27 @@ pub fn card_element_with(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    if facts.asset.is_some() || actions.is_empty() {
-        return card_element_in(facts, window, cx);
-    }
-    card_body(facts, actions)
+    card_element_with_sections(facts, actions, Vec::new(), window, cx)
 }
 
-fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
+pub(crate) fn card_element_with_sections(
+    facts: &CardFacts,
+    actions: Vec<AnyElement>,
+    danger_actions: Vec<AnyElement>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    if facts.asset.is_some() || (actions.is_empty() && danger_actions.is_empty()) {
+        return card_element_in(facts, window, cx);
+    }
+    card_body(facts, actions, danger_actions)
+}
+
+fn card_body(
+    facts: &CardFacts,
+    actions: Vec<AnyElement>,
+    danger_actions: Vec<AnyElement>,
+) -> AnyElement {
     let id = SharedString::from(format!("dr-editor-link-card-{}", facts.target.id));
     let mut body = CardBody::new(id, facts.title.clone())
         .mark(facts.mark, facts.color.as_deref().and_then(rgb));
@@ -183,6 +225,9 @@ fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
     }
     if !actions.is_empty() {
         body = body.section(actions);
+    }
+    if !danger_actions.is_empty() {
+        body = body.section(danger_actions);
     }
     body.into_any_element()
 }

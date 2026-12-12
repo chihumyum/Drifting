@@ -501,3 +501,52 @@ fn the_registered_manuscript_uses_the_shared_find_and_reading_position(cx: &mut 
         editor.read_with(cx, |e, _| e.editor().entity_id())
     );
 }
+
+#[gpui::test]
+fn preview_entry_switch_keeps_outgoing_page_on_desk_without_top_paper_flash(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, book, first_entry) = fixture();
+    let entries = call(&lib, "entry.list", json!({"book": book, "all": true}));
+    let second_entry = entries
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["template"] == "tpl-chapter")
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .find(|id| id != &first_entry)
+        .expect("a second chapter entry");
+    let (view, _bodies, cx) = setup(cx, &lib, &book, None);
+    let first = target(&first_entry, None);
+    let second = target(&second_entry, None);
+    view.update(cx, |w, cx| {
+        w.open(first.clone(), Open::PREVIEW, cx);
+    });
+    wait(&view, cx, |w, _| w.editors.contains_key(&first.key()));
+    draw(cx);
+    let t0 = Instant::now();
+    dr_ui::anim::freeze(Some(t0));
+    view.update(cx, |w, cx| {
+        w.open(second.clone(), Open::PREVIEW, cx);
+    });
+    draw(cx);
+    let top_flush_paper_quads = cx.update(|window, cx| {
+        let page: gpui::Background = dr_ui::Theme::of(window, cx).palette.page.solid().into();
+        let scale = window.scale_factor();
+        let vp_h = f32::from(window.viewport_size().height) * scale;
+        window
+            .painted_quads()
+            .iter()
+            .filter(|q| {
+                q.background == page
+                    && q.bounds.origin.y.0 <= scale
+                    && q.bounds.size.height.0 >= vp_h * 0.85
+            })
+            .count()
+    });
+    dr_ui::anim::freeze(None);
+    assert_eq!(
+        top_flush_paper_quads, 0,
+        "preview switch must never flash a full-height top-aligned raised paper sheet"
+    );
+}

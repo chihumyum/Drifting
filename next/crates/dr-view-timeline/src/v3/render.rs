@@ -1,6 +1,10 @@
 use super::interaction::{MIN_SPAN, PinDrag, PinEdit, PinEnd, Resizing};
 use super::*;
-use dr_shell::{book::color_of, workspace::FillPlace};
+use dr_shell::{
+    book::color_of,
+    pages::{CardRows, PageMenuItem, PageMenuSection},
+    workspace::FillPlace,
+};
 use dr_ui::{
     Theme,
     components::{
@@ -503,94 +507,156 @@ impl Timeline {
             )
     }
 
-    /// The rows of a lane's hover card (2026-12-03: they were buttons that
-    /// came over the lane's name under the hand).
-    fn lane_card_rows(weak: &WeakEntity<Self>, lane: &LaneCard, cx: &App) -> Vec<Vec<AnyElement>> {
-        let id = &lane.id;
-        let row = |suffix: &str, icon: Icon, label: SharedString| {
-            let selector = format!("v3-lane-hc-{suffix}-{id}");
-            (
-                selector.clone(),
-                CardAction::new(SharedString::from(selector), icon, label),
-            )
+    #[doc(hidden)]
+    pub fn lane_card_rows(&self, lane_id: &str, cx: &Context<Self>) -> CardRows {
+        let lanes = self.lanes();
+        let Some(index) = lanes.iter().position(|l| l.id == lane_id) else {
+            return CardRows::default();
         };
-        let wrap = |selector: String, action: CardAction| {
-            div()
-                .debug_selector(move || selector.clone())
-                .child(action)
-                .into_any_element()
-        };
-        let mut sections = Vec::new();
-        let (sel, open) = row("open", Icon::ArrowIn, t(cx, keys::v3_shell::OPEN));
-        let (sel_book, book_view) = row("book", Icon::OpenBook, t(cx, keys::v3_shell::BOOK_VIEW));
-        let (open_weak, open_id) = (weak.clone(), id.clone());
-        let (book_weak, book_id) = (weak.clone(), id.clone());
-        sections.push(vec![
-            wrap(
-                sel,
-                open.on_click(move |e, _, cx| {
-                    let _ = open_weak.update(cx, |this, cx| this.open(&open_id, e, cx));
+        self.lane_card_rows_at(
+            &cx.weak_entity(),
+            lane_id,
+            index > 0,
+            index + 1 < lanes.len(),
+            self.view_scope(),
+            cx,
+        )
+    }
+
+    fn lane_card_rows_at(
+        &self,
+        weak: &WeakEntity<Self>,
+        lane_id: &str,
+        can_up: bool,
+        can_down: bool,
+        scope: Option<write::ViewScope>,
+        cx: &App,
+    ) -> CardRows {
+        let is_level = self
+            .book
+            .v3()
+            .and_then(|b| b.entry(lane_id))
+            .is_some_and(|e| e.level);
+        let mut lead = Vec::new();
+        if !is_level {
+            let (book_weak, book_id) = (weak.clone(), lane_id.to_owned());
+            lead.push(PageMenuItem {
+                id: SharedString::from(format!("v3-lane-hc-book-{lane_id}")),
+                icon: Icon::OpenBook.into(),
+                label: t(cx, keys::v3_shell::BOOK_VIEW),
+                checked: false,
+                danger: false,
+                run: Rc::new(move |_, cx| {
+                    let _ = book_weak.update(cx, |this, cx| {
+                        this.open_lane_book_view(book_id.clone(), cx);
+                    });
                 }),
-            ),
-            wrap(
-                sel_book,
-                book_view.on_click(move |_, _, cx| {
-                    let _ = book_weak
-                        .update(cx, |this, cx| this.open_lane_book_view(book_id.clone(), cx));
-                }),
-            ),
-        ]);
+            });
+        }
         // What goes on the lane is hung on it, a new entry or one picked
         // (DV, 2026-11-16).
-        let (sel, new_entry) = row(
-            "entries",
-            Icon::Plus,
-            t(cx, keys::v3_timeline::NEW_ENTRY_IN_LANE),
-        );
-        let (entries_weak, entries_id) = (weak.clone(), id.clone());
-        let mut order = vec![wrap(
-            sel,
-            new_entry.on_click(move |e: &ClickEvent, _, cx| {
+        let (entries_weak, entries_id) = (weak.clone(), lane_id.to_owned());
+        lead.push(PageMenuItem {
+            id: SharedString::from(format!("v3-lane-hc-entries-{lane_id}")),
+            icon: Icon::Plus.into(),
+            label: t(cx, keys::v3_timeline::NEW_ENTRY_IN_LANE),
+            checked: false,
+            danger: false,
+            run: Rc::new(move |window, cx| {
+                let at = window.mouse_position();
                 let _ = entries_weak.update(cx, |this, cx| {
-                    this.popup = Some(Popup::new(
-                        MenuOf::Entries(entries_id.clone()),
-                        e.position(),
-                    ));
+                    this.popup = Some(Popup::new(MenuOf::Entries(entries_id.clone()), at));
                     cx.notify();
                 });
             }),
-        )];
+        });
         for (dir, can, icon, label) in [
-            (-1, lane.can_up, Icon::ChevronUp, keys::v3_timeline::MOVE_UP),
-            (
-                1,
-                lane.can_down,
-                Icon::ChevronDown,
-                keys::v3_timeline::MOVE_DOWN,
-            ),
+            (-1, can_up, Icon::ChevronUp, keys::v3_timeline::MOVE_UP),
+            (1, can_down, Icon::ChevronDown, keys::v3_timeline::MOVE_DOWN),
         ] {
             if !can {
                 continue;
             }
-            let (sel, action) = row(if dir < 0 { "up" } else { "down" }, icon, t(cx, label));
-            let (w, lane_id, scope) = (weak.clone(), id.clone(), lane.scope.clone());
-            order.push(wrap(
-                sel,
-                action.on_click(move |_, _, cx| {
+            let suffix = if dir < 0 { "up" } else { "down" };
+            let (w, lane_id_owned, scope) = (weak.clone(), lane_id.to_owned(), scope.clone());
+            lead.push(PageMenuItem {
+                id: SharedString::from(format!("v3-lane-hc-{suffix}-{lane_id}")),
+                icon: icon.into(),
+                label: t(cx, label),
+                checked: false,
+                danger: false,
+                run: Rc::new(move |_, cx| {
                     if let Some(shown) = &scope {
                         let _ = w.update(cx, |this, cx| {
                             this.edit_view_at(
                                 shown.clone(),
-                                write::ViewEdit::Reorder(lane_id.clone(), dir),
+                                write::ViewEdit::Reorder(lane_id_owned.clone(), dir),
                                 cx,
                             );
                         });
                     }
                 }),
-            ));
+            });
         }
-        sections.push(order);
-        sections
+        CardRows {
+            lead: vec![PageMenuSection {
+                title: None,
+                items: lead,
+            }],
+            before_danger: Vec::new(),
+        }
+    }
+
+    fn can_edit_placement(&self, lane_id: &str, entry_id: &str) -> bool {
+        !self.pending.contains_key(entry_id)
+            && self.book.v3().is_some_and(|b| {
+                b.memberships
+                    .iter()
+                    .any(|m| m.host == lane_id && m.member == entry_id)
+            })
+    }
+
+    #[doc(hidden)]
+    pub fn clip_card_rows(&self, lane_id: &str, entry_id: &str, cx: &Context<Self>) -> CardRows {
+        self.clip_card_rows_for(
+            &cx.weak_entity(),
+            lane_id,
+            entry_id,
+            self.can_edit_placement(lane_id, entry_id),
+            cx,
+        )
+    }
+
+    fn clip_card_rows_for(
+        &self,
+        weak: &WeakEntity<Self>,
+        lane_id: &str,
+        entry_id: &str,
+        can_edit_placement: bool,
+        cx: &App,
+    ) -> CardRows {
+        if !can_edit_placement {
+            return CardRows::default();
+        }
+        let (w_rm, eid, lid) = (weak.clone(), entry_id.to_owned(), lane_id.to_owned());
+        CardRows {
+            lead: Vec::new(),
+            before_danger: vec![PageMenuSection {
+                title: None,
+                items: vec![PageMenuItem {
+                    id: SharedString::from(format!("v3-clip-hc-rm-{entry_id}")),
+                    icon: Icon::Minus.into(),
+                    label: t(cx, keys::v3_timeline::REMOVE_ENTRY),
+                    checked: false,
+                    danger: false,
+                    run: Rc::new(move |_, cx| {
+                        let _ = w_rm.update(cx, |this, cx| {
+                            this.remove_entry(eid.clone(), lid.clone(), cx);
+                        });
+                    }),
+                }],
+            }],
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -769,11 +835,6 @@ impl Timeline {
             // `W9Bottom` draws the column as the lane's mark and name only
             // (the count only once filled); what can be done to the lane is
             // on its hover card, beside the name (2026-12-03).
-            let lane_words: u64 = self
-                .book
-                .v3()
-                .map(|b| lane.clips.iter().map(|c| b.entry_words(&c.entry)).sum())
-                .unwrap_or(0);
             let lane_cell = SandCell::new(
                 SharedString::from(format!("v3-lane-name-{id}")),
                 lane.title.clone(),
@@ -785,39 +846,30 @@ impl Timeline {
                 let id = id.clone();
                 move |this, e, _, cx| this.open(&id, e, cx)
             }));
-            let weak_lane = cx.weak_entity();
-            let card = LaneCard {
-                id: id.clone(),
-                title: SharedString::from(lane.title.clone()),
-                can_up: i > 0,
-                can_down: i + 1 < lanes.len(),
-                scope: scope.clone(),
+            let lane_cell_hover = match (
+                self.ws.upgrade(),
+                id.parse().ok().map(|entry_id| Target::Entry {
+                    id: entry_id,
+                    module: None,
+                }),
+            ) {
+                (Some(ws), Some(target)) => dr_shell::workspace::page_hover_card_beside(
+                    SharedString::from(format!("v3-lane-hc-{id}")),
+                    lane_cell,
+                    &target,
+                    &ws,
+                    self.lane_card_rows_at(
+                        &cx.weak_entity(),
+                        &id,
+                        i > 0,
+                        i + 1 < lanes.len(),
+                        scope.clone(),
+                        cx,
+                    ),
+                    cx,
+                ),
+                _ => lane_cell.into_any_element(),
             };
-            let card_count = count.clone();
-            let lane_cell_hover = HoverCard::new(
-                SharedString::from(format!("v3-lane-hc-{id}")),
-                lane_cell,
-                move |_, cx| {
-                    let mut body = CardBody::new(
-                        SharedString::from(format!("v3-lane-hc-body-{}", card.id)),
-                        card.title.clone(),
-                    )
-                    .mark(mark, color)
-                    .meta(card_count.clone());
-                    if lane_words > 0 {
-                        body = body.count(dr_shell::strings::tf(
-                            cx,
-                            keys::shell_ui::WORDS_SHORT,
-                            &[("count", &lane_words)],
-                        ));
-                    }
-                    for section in Self::lane_card_rows(&weak_lane, &card, cx) {
-                        body = body.section(section);
-                    }
-                    body.into_any_element()
-                },
-            )
-            .beside();
             let row_selector = format!("v3-lane-row-{id}");
             let row = div()
                 .id(SharedString::from(row_selector.clone()))
@@ -953,11 +1005,7 @@ impl Timeline {
             }
             let x = (pin.at - min) as f32 * unit;
             if x >= left && x <= left + visible {
-                let pin_color = pin
-                    .color
-                    .as_deref()
-                    .and_then(color_of)
-                    .unwrap_or(palette.accent);
+                let pin_color = pin_color(pin, palette);
                 let stem_top = model::ruler_layer_top(row) + PIN_PILL_TOP + PIN_PILL_H;
                 ruler = ruler.child(
                     div()
@@ -966,7 +1014,7 @@ impl Timeline {
                         .top(px(stem_top))
                         .bottom_0()
                         .w(px(1.0))
-                        .bg(pin_color.alpha(0.32)),
+                        .bg(pin_color.alpha(PIN_GUIDE_ALPHA)),
                 );
             }
         }
@@ -1226,6 +1274,12 @@ impl Timeline {
             .flex_col();
         self.lane_rows.borrow_mut().clear();
         let active_entry = self.active_entry_id(cx);
+        let pin_viewport = PinViewport {
+            min,
+            unit,
+            left,
+            visible,
+        };
         for lane in lanes {
             let color = lane
                 .color
@@ -1295,41 +1349,13 @@ impl Timeline {
                 .on_drop::<EntryDrag>(cx.listener(move |this, drag, w, cx| {
                     this.dropped_entry(drag, lane_id.clone(), w, cx)
                 }));
-            if let Some(guide_x) = self.pin_drag_x {
-                row = row.child(
-                    div()
-                        .absolute()
-                        .left(px(guide_x))
-                        .top_0()
-                        .bottom_0()
-                        .w(px(1.5))
-                        .bg(palette.accent.alpha(0.7)),
-                );
-            }
-            // Each single-point pin drops one subtle vertical guide line across
-            // every lane at `pin.at` (2026-12-09).
-            for pin in &view.pins {
-                if !pin.at.is_finite() {
-                    continue;
-                }
-                let color = pin
-                    .color
-                    .as_deref()
-                    .and_then(color_of)
-                    .unwrap_or(palette.rule);
-                let x = (pin.at - min) as f32 * unit;
-                if x >= left && x <= left + visible {
-                    row = row.child(
-                        div()
-                            .absolute()
-                            .left(px(x))
-                            .top_0()
-                            .bottom_0()
-                            .w(px(1.))
-                            .bg(color.alpha(0.32)),
-                    );
-                }
-            }
+            row = row.children(pin_guide_lines(
+                &view.pins,
+                self.pin_drag_x,
+                pin_viewport,
+                palette,
+                &format!("v3-pin-guide-{}", lane.id),
+            ));
             for clip in &lane.clips {
                 let effective_span = clip.span.unwrap_or(model::DEFAULT_SPAN);
                 let x = (clip.at - min) as f32 * unit;
@@ -1356,28 +1382,19 @@ impl Timeline {
                         window,
                     ))
                 };
-                let full_summary = self
-                    .book
-                    .v3()
-                    .and_then(|b| model::entry_summary(b, &clip.entry));
                 let summary = (w >= 104. && lane_h >= 68.)
-                    .then(|| full_summary.clone())
+                    .then(|| {
+                        self.book
+                            .v3()
+                            .and_then(|b| model::entry_summary(b, &clip.entry))
+                    })
                     .flatten();
-                let entry_words = self
-                    .book
-                    .v3()
-                    .map(|b| b.entry_words(&clip.entry))
-                    .unwrap_or(0);
-                let entry_status = self
-                    .book
-                    .v3()
-                    .and_then(|b| b.entry_status(&clip.entry))
-                    .map(str::to_owned);
                 let muted_clip = self
                     .book
                     .v3()
                     .is_some_and(|b| b.is_resting_or_discarded(&clip.entry));
-                let finished_clip = entry_status.as_deref() == Some("finished");
+                let finished_clip =
+                    self.book.v3().and_then(|b| b.entry_status(&clip.entry)) == Some("finished");
                 let is_active = active_entry.as_deref() == Some(clip.entry.as_str());
                 let is_dragging_self = self
                     .clip_drag
@@ -1386,12 +1403,7 @@ impl Timeline {
                 let id = clip.entry.clone();
                 // A preview can arrive before its hang is in the book.
                 // Wait for the committed placement before editing it again.
-                let can_edit_placement = !self.pending.contains_key(&id)
-                    && self.book.v3().is_some_and(|b| {
-                        b.memberships
-                            .iter()
-                            .any(|m| m.host == lane.id && m.member == id)
-                    });
+                let can_edit_placement = self.can_edit_placement(&lane.id, &id);
                 let drag = self.page_host().filter(|_| can_edit_placement).map(|page| {
                     let mut drag = EntryDrag::new(page, id.clone(), title.clone())
                         .with_timeline_clip(view.id.clone(), lane.id.clone());
@@ -1599,76 +1611,30 @@ impl Timeline {
                             .into_any_element()
                     })
                     .collect();
-                let weak_clip = cx.weak_entity();
-                let hc_entry = id.clone();
-                let hc_lane = lane.id.clone();
-                let hc_title = title.clone();
-                let hc_summary = full_summary.clone();
-                let hc_status = entry_status.clone();
-                let hc_mark = self
-                    .book
-                    .v3()
-                    .and_then(|b| b.appearance(&clip.entry))
-                    .map_or_else(
-                        || sand::Kind::Chapter(dr_shell::book::seal_of(&clip.entry)),
-                        |a| a.sand,
-                    );
-                let clip_hover = HoverCard::new(
-                    SharedString::from(format!("v3-clip-hc-{}-{id}", lane.id)),
-                    div().w(px(w)).h(px(spring_h)).child(clip_body),
-                    move |_, cx| {
-                        let mut body = CardBody::new(
-                            SharedString::from(format!("v3-clip-hc-body-{hc_lane}-{hc_entry}")),
-                            hc_title.clone(),
-                        )
-                        .mark(hc_mark, Some(color));
-                        if entry_words > 0 {
-                            body = body.count(dr_shell::strings::tf(
-                                cx,
-                                keys::shell_ui::WORDS_SHORT,
-                                &[("count", &entry_words)],
-                            ));
-                        }
-                        if let Some(st) = &hc_status {
-                            body = body.meta(st.clone());
-                        }
-                        if let Some(sum) = &hc_summary {
-                            body = body.summary(sum.clone());
-                        }
-                        let mut rows = vec![{
-                            let w_open = weak_clip.clone();
-                            let eid = hc_entry.clone();
-                            CardAction::new(
-                                SharedString::from(format!("v3-clip-hc-open-{hc_entry}")),
-                                Icon::ArrowIn,
-                                t(cx, keys::v3_shell::OPEN),
-                            )
-                            .on_click(move |e, _, cx| {
-                                let _ = w_open.update(cx, |this, cx| this.open(&eid, e, cx));
-                            })
-                            .into_any_element()
-                        }];
-                        if can_edit_placement {
-                            let w_rm = weak_clip.clone();
-                            let eid = hc_entry.clone();
-                            let lid = hc_lane.clone();
-                            rows.push(
-                                CardAction::new(
-                                    SharedString::from(format!("v3-clip-hc-rm-{hc_entry}")),
-                                    Icon::Minus,
-                                    t(cx, keys::v3_timeline::REMOVE_ENTRY),
-                                )
-                                .on_click(move |_, _, cx| {
-                                    let _ = w_rm.update(cx, |this, cx| {
-                                        this.remove_entry(eid.clone(), lid.clone(), cx)
-                                    });
-                                })
-                                .into_any_element(),
-                            );
-                        }
-                        body.section(rows).into_any_element()
-                    },
-                );
+                let clip_trigger = div().w(px(w)).h(px(spring_h)).child(clip_body);
+                let clip_hover = match (
+                    self.ws.upgrade(),
+                    id.parse().ok().map(|entry_id| Target::Entry {
+                        id: entry_id,
+                        module: None,
+                    }),
+                ) {
+                    (Some(ws), Some(target)) => dr_shell::workspace::page_hover_card(
+                        SharedString::from(format!("v3-clip-hc-{}-{id}", lane.id)),
+                        clip_trigger,
+                        &target,
+                        &ws,
+                        self.clip_card_rows_for(
+                            &cx.weak_entity(),
+                            &lane.id,
+                            &id,
+                            can_edit_placement,
+                            cx,
+                        ),
+                        cx,
+                    ),
+                    _ => clip_trigger.into_any_element(),
+                };
                 let mut slab = div()
                     .id(SharedString::from(format!(
                         "v3-placement-{}-{}",
@@ -1698,8 +1664,16 @@ impl Timeline {
             div()
                 .id("v3-empty-lanes-drop")
                 .debug_selector(|| "v3-empty-lanes-drop".into())
+                .relative()
                 .flex_1()
-                .min_h(px(lane_h.max(model::PLUS_ROW))),
+                .min_h(px(lane_h.max(model::PLUS_ROW)))
+                .children(pin_guide_lines(
+                    &view.pins,
+                    self.pin_drag_x,
+                    pin_viewport,
+                    palette,
+                    "v3-empty-pin-guide",
+                )),
         );
         div()
             .id("v3-timeline-scroll")
@@ -1717,13 +1691,68 @@ impl Timeline {
     }
 }
 
-/// What a lane's hover card needs, built while the column is drawn.
-struct LaneCard {
-    id: String,
-    title: SharedString,
-    can_up: bool,
-    can_down: bool,
-    scope: Option<write::ViewScope>,
+const PIN_GUIDE_ALPHA: f32 = 0.48;
+
+fn pin_color(
+    pin: &dr_workspace::commands::v3::types::TimelinePin,
+    palette: &dr_ui::tokens::Palette,
+) -> dr_ui::tokens::Rgb {
+    pin.color
+        .as_deref()
+        .and_then(color_of)
+        .unwrap_or(palette.accent)
+}
+
+#[derive(Clone, Copy)]
+struct PinViewport {
+    min: f64,
+    unit: f32,
+    left: f32,
+    visible: f32,
+}
+
+fn pin_guide_lines(
+    pins: &[dr_workspace::commands::v3::types::TimelinePin],
+    pin_drag_x: Option<f32>,
+    viewport: PinViewport,
+    palette: &dr_ui::tokens::Palette,
+    selector_prefix: &str,
+) -> Vec<AnyElement> {
+    let mut lines = Vec::new();
+    if let Some(guide_x) = pin_drag_x {
+        lines.push(
+            div()
+                .absolute()
+                .left(px(guide_x))
+                .top_0()
+                .bottom_0()
+                .w(px(1.5))
+                .bg(palette.accent.alpha(0.7))
+                .into_any_element(),
+        );
+    }
+    for pin in pins {
+        if !pin.at.is_finite() {
+            continue;
+        }
+        let x = (pin.at - viewport.min) as f32 * viewport.unit;
+        if x >= viewport.left && x <= viewport.left + viewport.visible {
+            let color = pin_color(pin, palette);
+            let sel = format!("{selector_prefix}-{}", pin.id);
+            lines.push(
+                div()
+                    .debug_selector(move || sel.clone())
+                    .absolute()
+                    .left(px(x))
+                    .top_0()
+                    .bottom_0()
+                    .w(px(1.0))
+                    .bg(color.alpha(PIN_GUIDE_ALPHA))
+                    .into_any_element(),
+            );
+        }
+    }
+    lines
 }
 
 const PIN_PILL_H: f32 = 20.0;

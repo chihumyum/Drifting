@@ -42,8 +42,8 @@ use dr_ui::tokens::ColumnSpace;
 use super::{FramePart, Guide, Row, RowLook, stop_key};
 use crate::panel::{MARK_ROOM, tile_basis_in, too_long_in};
 
-/// A frame outside other frames stops this far left of the column's edge.
-const FRAME_RIGHT: f32 = 6.0;
+/// Right clearance so `SandFrame` strokes clear the list mask.
+pub(super) const FRAME_RIGHT: f32 = 6.0;
 /// The legend starts this far into its frame, and leaves this much of the
 /// top edge showing on its right.
 pub(super) const LEGEND_AT: f32 = 5.0;
@@ -155,7 +155,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                 };
                 let (body_left, body_right, guides) = match open.last() {
                     Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
-                    None => (step * depth as f32, 0.0, path_guides(&above, depth)),
+                    None => (step * depth as f32, FRAME_RIGHT, path_guides(&above, depth)),
                 };
                 let inside = !open.is_empty();
                 if at.framing && !hung && framed(v, id) {
@@ -213,7 +213,7 @@ pub(super) fn lay_out(v: &BookV3, raw: Vec<Row>, at: &Layout) -> (Vec<Row>, Vec<
                 above.truncate(depth);
                 let (left, right, guides) = match open.last() {
                     Some(f) => (f.left + inset, f.right + inset, open[0].guides.clone()),
-                    None => (step * depth as f32, 0.0, path_guides(&above, depth)),
+                    None => (step * depth as f32, FRAME_RIGHT, path_guides(&above, depth)),
                 };
                 let frames: Vec<FramePart> = open.iter().map(Open::part).collect();
                 let width = at.space.map(|(width, body)| (width - left - right, body));
@@ -334,5 +334,125 @@ fn close(looks: &mut [RowLook], row: f32, room: &ColumnSpace) {
             };
             at.insert(frame.level.clone(), frame.phase + height);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use dr_shell::book::Book;
+    use dr_ui::tokens::ColumnSpace;
+
+    use super::{Layout, Row, lay_out};
+
+    #[test]
+    fn unframed_rows_reserve_sand_frame_right_clearance() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = dr_store::Library::open(dir.path(), dr_workspace::library_options("0.2.0-dev"))
+            .unwrap();
+        let made = dr_testkit::seed::generate_v3(
+            dr_testkit::seed::Preset::Tiny,
+            dr_testkit::seed::DEFAULT_SEED,
+        )
+        .unwrap();
+        let book_id = made.books[0].book_id().to_string();
+        made.write_to(&store).unwrap();
+        store.close().unwrap();
+        let ws = dr_workspace::Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
+        let book = Book::load(&ws, &book_id).unwrap();
+        let v = book.v3().unwrap();
+
+        let manuscript = v
+            .entries
+            .iter()
+            .find(|e| e.title.starts_with("书稿"))
+            .unwrap()
+            .id
+            .clone();
+        let act1 = v
+            .entries
+            .iter()
+            .find(|e| e.title.starts_with("第一幕"))
+            .unwrap()
+            .id
+            .clone();
+        let ch1 = v
+            .entries
+            .iter()
+            .find(|e| e.title.starts_with("第1章"))
+            .unwrap()
+            .id
+            .clone();
+
+        let empty = BTreeSet::new();
+        let raw_list = vec![
+            Row::Entry {
+                id: manuscript.clone(),
+                depth: 0,
+            },
+            Row::Entry {
+                id: act1.clone(),
+                depth: 1,
+            },
+            Row::Entry {
+                id: ch1.clone(),
+                depth: 2,
+            },
+        ];
+        let (_, list_looks) = lay_out(
+            v,
+            raw_list,
+            &Layout {
+                header: None,
+                space: Some((240.0, 14.0)),
+                folded: &empty,
+                marked: &empty,
+                framing: false,
+                room: ColumnSpace::STANDARD,
+            },
+        );
+        assert_eq!(list_looks.len(), 3);
+        for (idx, look) in list_looks.iter().enumerate() {
+            assert!(
+                look.frames.is_empty(),
+                "list row {idx} should be unframed: {look:?}"
+            );
+            assert!(
+                look.right >= 6.0,
+                "unframed list row {idx} must reserve >= 6px right clearance, got {}",
+                look.right
+            );
+        }
+
+        let mut folded = BTreeSet::new();
+        folded.insert(act1.clone());
+        let (_, compact_looks) = lay_out(
+            v,
+            vec![
+                Row::Entry {
+                    id: manuscript,
+                    depth: 0,
+                },
+                Row::Entry { id: act1, depth: 1 },
+                Row::Tiles {
+                    ids: vec![ch1],
+                    depth: 0,
+                    host: None,
+                },
+            ],
+            &Layout {
+                header: None,
+                space: Some((240.0, 14.0)),
+                folded: &folded,
+                marked: &empty,
+                framing: true,
+                room: ColumnSpace::STANDARD,
+            },
+        );
+        assert!(compact_looks[0].right >= 6.0);
+        let (_, folded_right) = compact_looks[1].row_at.expect("folded legend row_at");
+        assert!(folded_right >= 6.0);
+        assert!(compact_looks[2].right >= 6.0);
     }
 }

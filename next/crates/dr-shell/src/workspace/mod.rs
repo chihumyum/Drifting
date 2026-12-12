@@ -86,7 +86,8 @@ pub use fill::FillPlace;
 pub use fill::{FilledModule, MODULE_FILL_INSET, ModuleFill};
 pub use sea::{FIRST_RUN_DONE, SeaState};
 pub use sidebar::{
-    LeftTab, RightTab, Side, page_hover_card, page_hover_card_keyed, sidebar_page_hover_card,
+    LeftTab, RightTab, Side, page_hover_card, page_hover_card_beside, page_hover_card_keyed,
+    sidebar_page_hover_card,
 };
 pub use stage::{EditorLook, NEW_PAGE, SPLIT_SEAM, SPLIT_SEAM_CONTROLS};
 
@@ -505,6 +506,8 @@ pub struct Workspace {
     pub book_reads: usize,
     /// Every open tab's editor (by target key), once its page was shown.
     pub editors: HashMap<String, PageEditor>,
+    turning_editors: HashMap<String, PageEditor>,
+    turning_cleanup: Option<Task<()>>,
     /// What new editors are opened with; kept in step by
     /// [`Workspace::style_editors`].
     editor_settings: dr_editor::EditorSettings,
@@ -758,6 +761,8 @@ impl Workspace {
             book_stale: false,
             book_reads: 0,
             editors: HashMap::new(),
+            turning_editors: HashMap::new(),
+            turning_cleanup: None,
             editor_settings,
             editor_base,
             touched: None,
@@ -843,6 +848,13 @@ impl Workspace {
         ws.listen_to_library(cx);
         ws.v3_home = pages::make_v3_home(cx.weak_entity(), window, cx);
         ws.v3_create = pages::make_v3_create(cx.weak_entity(), window, cx);
+        let link_ws = cx.weak_entity();
+        dr_editor::link_card::set_entry_actions(cx, move |entry_id, _, cx| {
+            let Some(ws) = link_ws.upgrade() else {
+                return (Vec::new(), Vec::new());
+            };
+            crate::v3::card::link_card_actions(entry_id, &ws, cx)
+        });
         if shelf_first {
             ws.show_shelf(window, cx);
             ws.sea_first_run(window, cx);
@@ -909,6 +921,7 @@ impl Workspace {
         self.outline_hidden = outline_hidden;
         self.book_positions = positions;
         self.editors.clear();
+        self.clear_turning_editors();
         self.page_panels.clear();
         self.page_tabs.clear();
         self.v3_sidebar = None;
@@ -1176,6 +1189,8 @@ impl Workspace {
         }
         if book_purged {
             self.editors.clear();
+            self.turning_editors.clear();
+            self.turning_cleanup = None;
             self.page_panels.clear();
             self.page_tabs.clear();
             self.release_words(cx);
@@ -1199,6 +1214,7 @@ impl Workspace {
                 self.nav.forget(target);
                 let key = target.key();
                 self.editors.remove(&key);
+                self.turning_editors.remove(&key);
                 self.page_panels.remove(&key);
                 self.page_tabs.remove(&key);
             }
@@ -1251,6 +1267,15 @@ impl Workspace {
 
     /// Opens the editors of the pages on screen and lets go of those whose
     /// tabs closed.
+    fn clear_turning_editors(&mut self) -> bool {
+        self.turning_cleanup = None;
+        if self.turning_editors.is_empty() {
+            return false;
+        }
+        self.turning_editors.clear();
+        true
+    }
+
     fn ensure_pages(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let open: HashSet<String> = self
             .nav
@@ -1259,13 +1284,54 @@ impl Workspace {
             .flat_map(|t| t.leaves())
             .map(|l| l.target.key())
             .collect();
+        let shown: Vec<Target> = match self.nav.active_tab() {
+            Some(tab) => tab.leaves().map(|l| l.target.clone()).collect(),
+            None => Vec::new(),
+        };
+        let reduce = Theme::of(window, cx).reduce_motion;
         if self.editors.keys().any(|k| !open.contains(k)) && self.keep_reading_position(cx) {
             self.layout_dirty = true;
         }
-        let prev_editors = self.editors.len();
-        self.editors.retain(|key, _| open.contains(key));
+        let now = dr_ui::anim::now();
+        let mut released =
+            (reduce || shown.is_empty() || self.turning_until.is_none_or(|until| now > until))
+                && self.clear_turning_editors();
+        let closing: Vec<String> = self
+            .editors
+            .keys()
+            .filter(|k| !open.contains(*k))
+            .cloned()
+            .collect();
+        let mut kept_for_turn = false;
+        for key in closing {
+            let Some(editor) = self.editors.remove(&key) else {
+                continue;
+            };
+            let keep = !reduce
+                && !shown.is_empty()
+                && self.shown_pages.iter().any(|s| s == &key)
+                && Target::from_key(&key).is_some_and(|t| self.book.exists(&t));
+            if keep {
+                self.turning_editors.insert(key, editor);
+                kept_for_turn = true;
+            } else {
+                released = true;
+            }
+        }
+        if kept_for_turn {
+            let wait = motion::PAGE_BLEND.duration + Duration::from_millis(40);
+            self.turning_cleanup = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(wait).await;
+                let _ = this.update(cx, |ws, cx| {
+                    if ws.clear_turning_editors() {
+                        crate::sync::notify_holder_released(cx);
+                        cx.notify();
+                    }
+                });
+            }));
+        }
         self.release_words(cx);
-        if self.editors.len() < prev_editors {
+        if released {
             crate::sync::notify_holder_released(cx);
         }
         if self.book.is_empty() {
@@ -1273,10 +1339,6 @@ impl Workspace {
         }
         self.open_pending_v3_links(window, cx);
         self.touch_front(cx);
-        let shown: Vec<Target> = match self.nav.active_tab() {
-            Some(tab) => tab.leaves().map(|l| l.target.clone()).collect(),
-            None => Vec::new(),
-        };
         self.ensure_editors(&shown, window, cx);
     }
 
@@ -1377,6 +1439,7 @@ impl Workspace {
         }
         self.store_layout(cx);
         self.editors.clear();
+        self.clear_turning_editors();
         self.page_panels.clear();
         self.page_tabs.clear();
         self.release_words(cx);
@@ -1470,6 +1533,7 @@ impl Workspace {
             // Search results belong to the book that opened the panel.
             self.search = None;
             self.pending_v3_links.clear();
+            self.clear_turning_editors();
             self.book_id = book.to_owned();
             self.book = Rc::new(Book::default());
             self.restore_layout(cx);
@@ -1525,6 +1589,7 @@ impl Workspace {
         self.pending_v3_links.clear();
         self.touched = None;
         self.editors.clear();
+        self.clear_turning_editors();
         self.page_panels.clear();
         self.page_tabs.clear();
         self.v3_sidebar = None;
@@ -2273,6 +2338,9 @@ impl Render for Workspace {
         }
         self.ensure_pages(window, cx);
         self.ensure_page_panels(window, cx);
+        if self.library.is_some() && !self.book.is_empty() {
+            sidebar::warm_stats(self, cx);
+        }
         // M24: while a full-window wait holds the sea, only the sea shows
         // (the page in front gets ready under it).
         if self.sea_settle(window, cx) {
