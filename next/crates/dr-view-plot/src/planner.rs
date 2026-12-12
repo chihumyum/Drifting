@@ -10,13 +10,13 @@ use dr_i18n::keys::plot_grid as k;
 use dr_model::id::{PlotColId, PlotRowId};
 use dr_shell::strings::{t, tf};
 use dr_ui::components::overlay::{self, Align, Layer, Place};
-use dr_ui::components::{Button, Menu, MenuItem};
+use dr_ui::components::{BarHeader, Button, Menu, MenuItem, paper, scroll_both};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
-use dr_ui::tokens::{Rgb, radius, space, surface};
+use dr_ui::tokens::{Density, DockSpace, Rgb, radius, space, surface};
 use dr_ui::{Theme, sand::Kind as MarkKind};
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::commands::v3::plot::{Axis, PlotGridInfo};
@@ -48,8 +48,6 @@ pub fn ratio_key(node: &str) -> String {
     format!("ratio:{node}")
 }
 
-/// The panel's header row.
-pub const BAR_H: f32 = 34.0;
 /// The space right of and below the table (the grip sits on its corner).
 const TABLE_MARGIN: f32 = 12.0;
 /// Label type: lanes in the structure face, columns in the index face.
@@ -239,6 +237,7 @@ pub struct PlotPlanner {
     shell_book: Option<std::rc::Rc<dr_shell::book::Book>>,
     selected_cell: Option<(String, String)>,
     _review_focus: Subscription,
+    _theme: Subscription,
     _events: Option<dr_workspace::events::Subscription>,
     _receiver: Option<Task<()>>,
 }
@@ -345,6 +344,7 @@ impl PlotPlanner {
     ) -> PlotPlanner {
         settlement::register(&host.library, window.window_handle(), cx);
         let review_focus = cx.observe_global::<dr_shell::ReviewFocus>(|_, cx| cx.notify());
+        let theme_sub = cx.observe_global::<dr_ui::theme::ThemeSettings>(|_, cx| cx.notify());
 
         let body = cx.new(|_| None);
         let mut planner = PlotPlanner {
@@ -384,6 +384,7 @@ impl PlotPlanner {
             shell_book: None,
             selected_cell: None,
             _review_focus: review_focus,
+            _theme: theme_sub,
             _events: None,
             _receiver: None,
         };
@@ -1429,48 +1430,50 @@ impl Render for PlotPlanner {
         }
         let menu = self.menu_float(window, cx);
         let dragging = self.drag.is_some();
-        div()
-            .id("plot-planner")
-            .key_context("PlotPlanner")
-            .track_focus(&self.focus)
-            .on_action(cx.listener(|p, _: &dr_shell::NewComment, window, cx| {
-                cx.stop_propagation();
-                p.comment_selected_cell(None, window, cx);
-            }))
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .overflow_hidden()
-            .bg(p.desk.solid())
-            .font_role(Role::Ui)
-            .child(self.bar(window, cx))
-            .when(self.save_failed || self.ratio_failed, |el| {
-                el.child(
+        paper::flat_surface(
+            p.desk,
+            div()
+                .id("plot-planner")
+                .key_context("PlotPlanner")
+                .track_focus(&self.focus)
+                .on_action(cx.listener(|p, _: &dr_shell::NewComment, window, cx| {
+                    cx.stop_propagation();
+                    p.comment_selected_cell(None, window, cx);
+                }))
+                .relative()
+                .size_full()
+                .flex()
+                .flex_col()
+                .overflow_hidden()
+                .font_role(Role::Ui)
+                .child(self.bar(window, cx))
+                .when(self.save_failed || self.ratio_failed, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .items_center()
+                            .gap(px(8.0))
+                            .px(px(14.0))
+                            .child(t(cx, keys::k4_pages::SAVE_FAILED))
+                            .child(
+                                Button::new("retry-plot", t(cx, keys::markdown_share::RETRY))
+                                    .on_click(cx.listener(|p, _, _, cx| p.retry_save(cx))),
+                            ),
+                    )
+                })
+                // The column heads sit on the header's colour: a hairline parts
+                // them.
+                .child(
                     div()
-                        .flex()
-                        .items_center()
-                        .gap(px(8.0))
-                        .px(px(14.0))
-                        .child(t(cx, keys::k4_pages::SAVE_FAILED))
-                        .child(
-                            Button::new("retry-plot", t(cx, keys::markdown_share::RETRY))
-                                .on_click(cx.listener(|p, _, _, cx| p.retry_save(cx))),
-                        ),
+                        .h(px(surface::HAIRLINE))
+                        .w_full()
+                        .flex_none()
+                        .bg(p.hairline()),
                 )
-            })
-            // The column heads sit on the header's colour: a hairline parts
-            // them.
-            .child(
-                div()
-                    .h(px(surface::HAIRLINE))
-                    .w_full()
-                    .flex_none()
-                    .bg(p.hairline()),
-            )
-            .child(self.body(size, head_w, window, cx))
-            .children(menu)
-            .when(dragging, |el| el.child(self.drag_capture(cx)))
+                .child(self.body(size, head_w, window, cx))
+                .children(menu)
+                .when(dragging, |el| el.child(self.drag_capture(cx))),
+        )
     }
 }
 
@@ -1480,6 +1483,7 @@ impl PlotPlanner {
     fn bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
+        let dock = theme.density.dock();
         let title: SharedString = if self.host.title.trim().is_empty() {
             t(cx, keys::common::UNTITLED)
         } else {
@@ -1489,30 +1493,22 @@ impl PlotPlanner {
         if let Some(color) = self.host.color {
             mark = mark.color(color);
         }
-        div()
-            .min_h(px(BAR_H))
-            .flex_none()
-            .pl(px(space::S6))
-            .pr(px(space::S3))
-            .py(px(space::S0))
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(px(space::S0))
-            .child(
+        BarHeader::new("plot-bar")
+            .debug_selector("plot-bar")
+            .pad_x(dock.pad_x)
+            .leading(mark)
+            .title(
                 div()
-                    .flex_1()
-                    .min_w(px(100.0))
+                    .w_full()
+                    .min_w_0()
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(space::S2))
+                    .gap(px(dock.gap))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .type_px(s.secondary, s.line_body)
                     .text_color(p.muted().solid())
-                    .child(mark)
                     .child(
                         div()
                             .min_w_0()
@@ -1524,12 +1520,11 @@ impl PlotPlanner {
                     )
                     .child(div().flex_none().child(t(cx, k::TITLE))),
             )
-            .child(
+            .trailing(
                 div()
                     .flex_none()
                     .flex()
                     .flex_row()
-                    .flex_wrap()
                     .items_center()
                     .gap(px(space::S0))
                     .child(
@@ -1589,17 +1584,22 @@ impl PlotPlanner {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
+        let display = CellSize {
+            w: size.w,
+            h: display_cell_height(size.h, theme.density),
+        };
+        let col_head_h = display_col_header_height(theme.density);
         let cols = self.grid.cols.clone();
         let rows = self.grid.rows.clone();
-        let table_w = head_w + size.w * cols.len() as f32;
+        let table_w = head_w + display.w * cols.len() as f32;
         let mut header = div()
             .flex()
             .flex_row()
-            .h(px(COL_HEADER_H))
+            .h(px(col_head_h))
             .child(div().w(px(head_w)).h_full().flex_none());
         for c in &cols {
-            header = header.child(self.col_head(c, size.w, window, cx));
+            header = header.child(self.col_head(c, display.w, window, cx));
         }
         let mut table = div()
             .relative()
@@ -1614,10 +1614,10 @@ impl PlotPlanner {
             let mut row = div()
                 .flex()
                 .flex_row()
-                .h(px(size.h))
-                .child(self.row_head(r, head_w, size.h, window, cx));
+                .h(px(display.h))
+                .child(self.row_head(r, head_w, display.h, window, cx));
             for c in &cols {
-                row = row.child(self.cell(r, c, ri, size, window, cx));
+                row = row.child(self.cell(r, c, ri, display, window, cx));
             }
             table = table.child(row);
         }
@@ -1629,11 +1629,13 @@ impl PlotPlanner {
                 .top(px(4.0))
                 .left(px(2.0))
                 .h(px(22.0))
+                .flex()
+                .items_center()
                 .px(px(4.0))
                 .rounded(px(radius::XS))
                 .bg(p.desk.solid())
                 .font_role(Role::Index)
-                .type_px(11.0, 22.0)
+                .type_px(s.micro, s.line_micro)
                 .text_color(p.muted().solid())
                 .child(format!("{} × {}", live.w, live.h))
         });
@@ -1669,14 +1671,12 @@ impl PlotPlanner {
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(overlay::probe(self.body.clone()))
             .child(
-                div()
-                    .id("plot-scroll")
+                scroll_both("plot-scroll")
                     .debug_selector(|| "plot-scroll".into())
                     .absolute()
                     .top_0()
                     .left_0()
                     .size_full()
-                    .overflow_scroll()
                     .track_scroll(&self.scroll)
                     .child(table),
             )
@@ -1824,6 +1824,17 @@ impl PlotPlanner {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let dense = theme.density == Density::Dense;
+        let (cell_px, cell_py) = if dense {
+            (space::S1, space::S0)
+        } else {
+            (5.0, 3.0)
+        };
+        let (slip_px, slip_py) = if dense {
+            (space::S3, space::S1)
+        } else {
+            (9.0, 6.0)
+        };
         let field = Field::Cell(row.id.clone(), col.id.clone());
         let area = self.fields.get(&field).cloned();
         let empty = self.grid.cell(&row.id, &col.id).is_empty();
@@ -1849,8 +1860,8 @@ impl PlotPlanner {
         let placeholder = (empty && area.is_some()).then(|| {
             div()
                 .absolute()
-                .top(px(6.0))
-                .left(px(9.0))
+                .top(px(slip_py))
+                .left(px(slip_px))
                 .text_color(p.ink(5).solid())
                 .when(!focused, |el| {
                     el.invisible().group_hover(id.clone(), |s| s.visible())
@@ -1876,77 +1887,79 @@ impl PlotPlanner {
             .map(|ul| {
                 div()
                     .absolute()
-                    .left(px(9.0))
-                    .right(px(9.0))
-                    .bottom(px(2.0))
+                    .left(px(slip_px))
+                    .right(px(slip_px))
+                    .bottom(px(space::S0))
                     .child(ul)
             });
         let select_r = row.id.clone();
         let select_c = col.id.clone();
-        div()
-            .w(px(size.w))
-            .h(px(size.h))
-            .flex_none()
-            .px(px(5.0))
-            .py(px(3.0))
-            .bg(p.page.solid())
-            .border_l(px(surface::HAIRLINE))
-            .when(row_index > 0, |el| el.border_t(px(surface::HAIRLINE)))
-            .border_color(p.desk.solid())
-            .child(
-                slip.group(id.clone())
-                    .debug_selector(move || id.to_string())
-                    .role(gpui::Role::Group)
-                    .aria_label(if empty {
-                        t(cx, k::EMPTY_CELL)
-                    } else {
-                        self.grid.cell(&row.id, &col.id).to_owned().into()
-                    })
-                    .relative()
-                    .size_full()
-                    .px(px(9.0))
-                    .py(px(6.0))
-                    .rounded(px(radius::SM))
-                    // Long text is cut at the bottom. Closing punctuation
-                    // wraps inside the slip, as in the old contenteditable.
-                    .overflow_y_hidden()
-                    .cursor_text()
-                    .font_role(Role::Ui)
-                    .type_px(CELL_PX, CELL_LINE)
-                    .text_color(p.ink(2).solid())
-                    .capture_action(cx.listener(
-                        move |p, _: &dr_ui::input::field::Paste, window, cx| {
-                            if let Some(text) =
-                                cx.read_from_clipboard().and_then(|item| item.text())
-                                && p.paste_block(&field, &text, window, cx)
-                            {
-                                cx.stop_propagation();
-                            }
-                        },
-                    ))
-                    // A press anywhere on the slip types into it: off the
-                    // text (its padding, the space below the last row) the
-                    // caret lands nearest the point. The field itself takes
-                    // presses on its text and stops the planner taking
-                    // focus back; a press beside it must stop that too.
-                    .when_some(pressed_area, |el, area| {
-                        el.on_mouse_down(
-                            MouseButton::Left,
-                            cx.listener(move |p, event: &MouseDownEvent, window, cx| {
-                                p.selected_cell = Some((select_r.clone(), select_c.clone()));
-                                if !window.default_prevented() {
-                                    area.update(cx, |a, cx| a.press_beside(event, window, cx));
-                                    window.prevent_default();
+        paper::flat_surface(
+            p.page,
+            div()
+                .w(px(size.w))
+                .h(px(size.h))
+                .flex_none()
+                .px(px(cell_px))
+                .py(px(cell_py))
+                .border_l(px(surface::HAIRLINE))
+                .when(row_index > 0, |el| el.border_t(px(surface::HAIRLINE)))
+                .border_color(p.desk.solid())
+                .child(
+                    slip.group(id.clone())
+                        .debug_selector(move || id.to_string())
+                        .role(gpui::Role::Group)
+                        .aria_label(if empty {
+                            t(cx, k::EMPTY_CELL)
+                        } else {
+                            self.grid.cell(&row.id, &col.id).to_owned().into()
+                        })
+                        .relative()
+                        .size_full()
+                        .px(px(slip_px))
+                        .py(px(slip_py))
+                        .rounded(px(radius::SM))
+                        // Long text is cut at the bottom. Closing punctuation
+                        // wraps inside the slip, as in the old contenteditable.
+                        .overflow_y_hidden()
+                        .cursor_text()
+                        .font_role(Role::Ui)
+                        .type_px(CELL_PX, CELL_LINE)
+                        .text_color(p.ink(2).solid())
+                        .capture_action(cx.listener(
+                            move |p, _: &dr_ui::input::field::Paste, window, cx| {
+                                if let Some(text) =
+                                    cx.read_from_clipboard().and_then(|item| item.text())
+                                    && p.paste_block(&field, &text, window, cx)
+                                {
+                                    cx.stop_propagation();
                                 }
-                                cx.notify();
-                            }),
-                        )
-                    })
-                    .children(placeholder)
-                    .children(area)
-                    .children(cell_ul),
-            )
-            .into_any_element()
+                            },
+                        ))
+                        // A press anywhere on the slip types into it: off the
+                        // text (its padding, the space below the last row) the
+                        // caret lands nearest the point. The field itself takes
+                        // presses on its text and stops the planner taking
+                        // focus back; a press beside it must stop that too.
+                        .when_some(pressed_area, |el, area| {
+                            el.on_mouse_down(
+                                MouseButton::Left,
+                                cx.listener(move |p, event: &MouseDownEvent, window, cx| {
+                                    p.selected_cell = Some((select_r.clone(), select_c.clone()));
+                                    if !window.default_prevented() {
+                                        area.update(cx, |a, cx| a.press_beside(event, window, cx));
+                                        window.prevent_default();
+                                    }
+                                    cx.notify();
+                                }),
+                            )
+                        })
+                        .children(placeholder)
+                        .children(area)
+                        .children(cell_ul),
+                ),
+        )
+        .into_any_element()
     }
 
     /// The grip on the table's corner: drag to size the cells by hand.
@@ -2118,6 +2131,26 @@ impl PlotPlanner {
             )
             .into_any_element(),
         )
+    }
+}
+
+fn display_cell_height(cell_h: f32, density: Density) -> f32 {
+    if density == Density::Standard {
+        cell_h
+    } else {
+        let dock = density.dock();
+        (cell_h * (dock.cell_height / DockSpace::STANDARD.cell_height))
+            .round()
+            .max(dock.cell_height)
+    }
+}
+
+fn display_col_header_height(density: Density) -> f32 {
+    if density == Density::Standard {
+        COL_HEADER_H
+    } else {
+        let dock = density.dock();
+        (COL_HEADER_H - (DockSpace::STANDARD.head_height - dock.head_height)).max(24.0)
     }
 }
 

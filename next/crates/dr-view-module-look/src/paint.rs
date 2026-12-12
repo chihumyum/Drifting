@@ -18,9 +18,9 @@ use dr_model::custom_module::{
 };
 use dr_ui::{
     Theme,
-    components::traces,
+    components::{paper, traces},
     fonts::Role,
-    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, SandFrame, SandMask},
     style::{DrStyled, child_id},
     text::wrapped,
@@ -95,8 +95,6 @@ pub trait Edit {
     ) -> Option<AnyElement>;
 }
 
-/// The wash of ink a box's 「淡墨」 ground is (`--wash`, the prototype's).
-pub const WASH: f32 = 0.04;
 /// The resting strength of a box's 「砂笔框」 edge (a region comment's).
 pub const SAND_REST: f32 = 0.5;
 /// A dot of a number shown as dots, and the gap after it.
@@ -276,13 +274,18 @@ impl Painter<'_> {
         cx: &mut App,
     ) -> AnyElement {
         let p = self.theme.palette;
+        let paper_glass = b.bg == Background::Paper && b.border == Border::Glass;
         let el = if b.border == Border::Glass {
+            let mut spec = Spec::new(Tone::Clear, b.radius);
+            if b.bg == Background::Paper {
+                spec = spec.filled(p.page);
+            }
             glass::glass_box(
                 id.clone(),
                 GlassKind::Still,
                 Mode::default(),
                 false,
-                Spec::new(Tone::Clear, b.radius),
+                spec,
                 window,
                 cx,
             )
@@ -296,8 +299,9 @@ impl Painter<'_> {
             .when_some(b.max, |el, max| el.max_w(px(max)));
         el = match b.bg {
             Background::None => el,
+            Background::Paper if !paper_glass => el,
             Background::Paper => el.bg(p.page.solid()),
-            Background::Wash => el.bg(p.ink(1).alpha(WASH)),
+            Background::Wash => el.bg(p.wash_subtle()),
         };
         if b.border == Border::Hair {
             el = el.border(px(surface::HAIRLINE)).border_color(p.hairline());
@@ -323,6 +327,11 @@ impl Painter<'_> {
                     };
                     let kid_id = child_id(&id, format!("{}", r * cols.len() + c));
                     let kid = self.node(kid, kid_id, false, window, cx);
+                    let kid = if paper_glass {
+                        glass::surface(Ground::flat(p.page), kid).into_any_element()
+                    } else {
+                        kid
+                    };
                     line = line.child(cell.flex().flex_col().child(kid));
                 }
                 el = el.child(line);
@@ -330,6 +339,11 @@ impl Painter<'_> {
         } else {
             for (i, kid) in b.kids.iter().enumerate() {
                 let kid = self.node(kid, child_id(&id, format!("{i}")), kids_in_row, window, cx);
+                let kid = if paper_glass {
+                    glass::surface(Ground::flat(p.page), kid).into_any_element()
+                } else {
+                    kid
+                };
                 el = el.child(kid);
             }
         }
@@ -343,7 +357,12 @@ impl Painter<'_> {
         if b.deco == Decoration::Arc {
             el = el.child(arc(child_id(&id, "arc"), self.sand(p.ink(3))));
         }
-        self.pickable(el, &b.node, &id).into_any_element()
+        let out = self.pickable(el, &b.node, &id);
+        if b.bg == Background::Paper && !paper_glass {
+            paper::flat_surface(p.page, out).into_any_element()
+        } else {
+            out.into_any_element()
+        }
     }
 
     fn each(

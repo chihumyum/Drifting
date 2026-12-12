@@ -6,8 +6,7 @@ use dr_model::{shared::normalize_relation_type_name, v3::RelationDirection};
 use dr_shell::strings::t;
 use dr_ui::{
     Theme,
-    components::Button,
-    glass::{self, Ground},
+    components::{Button, paper, scroll_y},
     input::field::{FieldEvent, TextField},
     style::DrStyled as _,
     tokens::{radius, surface},
@@ -258,9 +257,7 @@ impl ElementOverview {
                     .border(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .type_px(s.label, s.line_caption)
-                    .when(selected == Some(r.id.as_str()), |el| {
-                        el.bg(p.ink(4).alpha(0.14))
-                    })
+                    .when(selected == Some(r.id.as_str()), |el| el.bg(p.wash_active()))
                     .on_click(cx.listener(move |this, _, _, cx| this.set_relation_name(&name, cx)))
                     .child(SharedString::from(r.name.clone()))
                     .into_any_element()
@@ -278,13 +275,12 @@ impl ElementOverview {
                 .justify_center()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_scroll(|_, _, cx| cx.stop_propagation())
-                .child(glass::surface(
-                    Ground::flat(p.paper),
+                .child(paper::flat_surface(
+                    p.paper,
                     div()
                         .w(px(348.0))
                         .p(px(16.0))
                         .rounded(px(radius::MD))
-                        .bg(p.paper.solid())
                         .border(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .flex()
@@ -321,10 +317,8 @@ impl ElementOverview {
                                 ))),
                         )
                         .child(
-                            div()
-                                .id("se-relation-used-names")
+                            scroll_y("se-relation-used-names")
                                 .max_h(px(144.0))
-                                .overflow_y_scroll()
                                 .flex()
                                 .flex_wrap()
                                 .gap(px(6.0))

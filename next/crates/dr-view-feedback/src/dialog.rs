@@ -29,7 +29,7 @@ use dr_shell::notifications::Notifications;
 use dr_shell::{ShellInfo, Strings, t};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Switch},
+    components::{Button, Dialog, Switch, scroll_y},
     fonts::Role,
     input::{
         area::TextArea,
@@ -41,8 +41,8 @@ use dr_ui::{
 };
 use gpui::{
     AppContext as _, Context, Entity, Focusable as _, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement as _, Styled, Subscription,
-    Task, Window, div, prelude::FluentBuilder as _, px,
+    ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::Service;
@@ -462,10 +462,8 @@ impl Render for FeedbackDialog {
                 }),
             );
         let preview = (self.attach && self.preview).then(|| {
-            div()
-                .id("feedback-preview-card")
+            scroll_y("feedback-preview-card")
                 .max_h(px(200.0))
-                .overflow_y_scroll()
                 .p(px(space::S4))
                 .border(px(0.5))
                 .border_color(p.hairline())

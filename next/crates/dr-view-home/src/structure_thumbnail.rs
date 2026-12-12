@@ -27,7 +27,6 @@ const PAD: f32 = 10.0;
 const BOARD_TOP: f32 = 30.0;
 /// The visual minimum; the localized counts can require more room.
 pub const MIN_W: f32 = 170.0;
-const META_SIZE: f32 = 13.0;
 
 pub(crate) fn render(home: &Home, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let book = home.source.as_ref()?;
@@ -52,7 +51,9 @@ pub(crate) fn render(home: &Home, window: &mut Window, cx: &mut App) -> Option<A
     let scale = (BOARD_W / layout.width.max(1.0)).min(BOARD_H / layout.height.max(1.0));
     let drawn_w = (layout.width * scale).min(BOARD_W);
     let drawn_h = (layout.height * scale).min(BOARD_H);
-    let p = Theme::of(window, cx).palette;
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    let meta_size = theme.scale.caption;
     let routes: Vec<(Route, EdgeKind)> = graph
         .edges
         .iter()
@@ -104,7 +105,7 @@ pub(crate) fn render(home: &Home, window: &mut Window, cx: &mut App) -> Option<A
         .text_system()
         .shape_line(
             meta.clone(),
-            px(META_SIZE),
+            px(meta_size),
             &[TextRun {
                 len: meta.len(),
                 font: Role::Index.font(dr_ui::fonts::weight::REGULAR),
@@ -165,7 +166,7 @@ pub(crate) fn render(home: &Home, window: &mut Window, cx: &mut App) -> Option<A
                 .items_center()
                 .whitespace_nowrap()
                 .font_role(Role::Index)
-                .type_px(META_SIZE, META_SIZE)
+                .type_px(meta_size, meta_size)
                 .text_color(p.ink(4).solid())
                 .child(
                     div()

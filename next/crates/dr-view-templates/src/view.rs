@@ -12,7 +12,10 @@ use dr_ui::{
     Theme,
     components::color,
     components::overlay::{self, Layer, Place},
-    components::{Button, Choice, ColorSwatch, Dialog, Menu, MenuItem, Select, Switch},
+    components::{
+        Button, Choice, ColorSwatch, Dialog, Menu, MenuItem, SectionHeader, Select, Switch,
+        scroll_y,
+    },
     fonts::Role,
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon},
@@ -839,10 +842,8 @@ impl TemplateEditor {
         }
         let theme = Theme::of(window, cx);
         menu = self.my_modules_menu(menu, &theme, cx);
-        let list = div()
-            .id("k5-menu-scroll")
+        let list = scroll_y("k5-menu-scroll")
             .max_h(px(560.))
-            .overflow_y_scroll()
             .occlude()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.picker = None;
@@ -922,6 +923,7 @@ impl TemplateEditor {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let rail = theme.density.rail();
         let mid = module.id.clone();
         let owner = cx.entity_id();
         let label: SharedString = module.name.clone().into();
@@ -934,9 +936,9 @@ impl TemplateEditor {
             .aria_label(label.clone())
             .flex()
             .flex_col()
-            .gap(px(8.))
-            .py(px(6.))
-            .drag_over::<ModuleDrag>(|s, _, _, _| s.bg(theme.palette.accent.alpha(0.07)))
+            .gap(px(rail.card_pad_y))
+            .py(px(rail.item_gap))
+            .drag_over::<ModuleDrag>(move |s, _, _, _| s.bg(p.wash_accent()))
             .on_drop(cx.listener(move |this, drag: &ModuleDrag, _, cx| {
                 if drag.owner == owner {
                     model::move_module(&mut this.draft, &drag.module, Some(&before));
@@ -954,7 +956,7 @@ impl TemplateEditor {
             div()
                 .flex()
                 .items_center()
-                .gap(px(8.))
+                .gap(px(rail.card_pad_y))
                 .child(
                     div()
                         .id(SharedString::from(format!("k5-grip-{mid}")))
@@ -1004,7 +1006,7 @@ impl TemplateEditor {
                     .pl(px(22.))
                     .flex()
                     .items_center()
-                    .gap(px(12.))
+                    .gap(px(rail.pad_x))
                     .child(
                         div()
                             .id(SharedString::from(format!("k5-in-book-toggle-{mid}")))
@@ -1045,10 +1047,10 @@ impl TemplateEditor {
                 row = row.child(
                     div()
                         .pl(px(22.))
-                        .pt(px(4.))
+                        .pt(px(rail.row_gap))
                         .flex()
                         .flex_col()
-                        .gap(px(4.))
+                        .gap(px(rail.row_gap))
                         .child(
                             div()
                                 .font_role(Role::Ui)
@@ -1096,7 +1098,7 @@ impl TemplateEditor {
                     .pl(px(22.))
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(rail.card_pad_y))
                     .child(name)
                     .child(
                         self.select(
@@ -1151,7 +1153,7 @@ impl TemplateEditor {
                         .pl(px(22.))
                         .flex()
                         .items_center()
-                        .gap(px(8.))
+                        .gap(px(rail.card_pad_y))
                         .child(
                             div()
                                 .flex_none()
@@ -1172,6 +1174,7 @@ impl Render for TemplateEditor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let (page_space, rail) = (theme.density.page(), theme.density.rail());
         let name = self.field(Binding::Name, t(cx, k::TEMPLATE_NAME), false, window, cx);
         let compact = self.compact.is_some();
         let color =
@@ -1199,8 +1202,8 @@ impl Render for TemplateEditor {
             .debug_selector(|| "k5-head".into())
             .flex()
             .items_center()
-            .gap(px(12.))
-            .py(px(12.))
+            .gap(px(rail.pad_x))
+            .py(px(page_space.row_pad_y + 1.0))
             .child(
                 div()
                     .id("k5-mark")
@@ -1210,7 +1213,13 @@ impl Render for TemplateEditor {
                     .on_click(cx.listener(|this, _, w, cx| this.show_marks(w, cx)))
                     .child(mark_symbol),
             )
-            .child(div().flex_1().min_w_0().type_px(28., 40.).child(name))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .type_px(theme.scale.title + 8.0, theme.scale.line_title + 14.0)
+                    .child(name),
+            )
             .child(
                 div()
                     .id("k5-status")
@@ -1255,7 +1264,7 @@ impl Render for TemplateEditor {
             .aria_label(t(cx, k::LEVEL))
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(rail.pad_x))
             .child(
                 div()
                     .id("k5-toggle-level")
@@ -1295,7 +1304,7 @@ impl Render for TemplateEditor {
             .aria_label(t(cx, k::LINKABLE))
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(rail.pad_x))
             .child(
                 div()
                     .id("k5-toggle-linkable")
@@ -1327,11 +1336,11 @@ impl Render for TemplateEditor {
         let mut content = div()
             .flex()
             .flex_col()
-            .gap(px(16.))
+            .gap(px(page_space.card_gap + 2.0))
             .children(color.map(|color| {
                 div()
                     .flex()
-                    .gap(px(12.))
+                    .gap(px(rail.pad_x))
                     .items_center()
                     .child(t(cx, k::COLOR))
                     .child(
@@ -1380,19 +1389,19 @@ impl Render for TemplateEditor {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(24.))
+                    .gap(px(page_space.section_gap - 2.0))
                     .child(level_switch)
-                    .child(self.accept_switch(cx)),
+                    .child(self.accept_switch(&theme, cx)),
             )
             .children(
                 self.draft
                     .settings
                     .accept
                     .unwrap_or(false)
-                    .then(|| self.home_setting(cx)),
+                    .then(|| self.home_setting(&theme, cx)),
             )
             .when(!compact, |el| el.child(linkable_switch));
-        content = content.child(t(cx, k::MODULES));
+        content = content.child(SectionHeader::new(t(cx, k::MODULES)).structure());
         if compact {
             content = content.children(
                 self.draft
@@ -1408,7 +1417,7 @@ impl Render for TemplateEditor {
             content = content.child(
                 div()
                     .id("k5-module-end")
-                    .min_h(px(36.))
+                    .min_h(px(36.0 - page_space.rail_row_less))
                     .on_drop(cx.listener(move |this, drag: &ModuleDrag, _, cx| {
                         if drag.owner == owner {
                             model::move_module(&mut this.draft, &drag.module, None);
@@ -1429,7 +1438,7 @@ impl Render for TemplateEditor {
         // The settings for what lives below show while either switch is on
         // (both lists read them); their values stay when they are off.
         if self.draft.level || self.draft.settings.accept.unwrap_or(false) {
-            content = content.child(self.level_settings(cx));
+            content = content.child(self.level_settings(&theme, cx));
         }
         if !compact {
             if self.draft.level {
@@ -1447,13 +1456,11 @@ impl Render for TemplateEditor {
                 },
             )));
         }
-        let body = div()
-            .id("k5-body")
+        let body = scroll_y("k5-body")
             .track_scroll(&self.scroll)
-            .overflow_y_scroll()
             .min_h_0()
             .flex_1()
-            .child(content.pb(px(80.)));
+            .child(content.pb(px(page_space.page_inset * 2.0)));
         let page = div()
             .id("k5-editor")
             .key_context("K5Template")
@@ -1461,7 +1468,11 @@ impl Render for TemplateEditor {
             .size_full()
             .flex()
             .flex_col()
-            .px(px(if compact { 6. } else { 48. }))
+            .px(px(if compact {
+                rail.item_gap
+            } else {
+                page_space.page_inset + 8.0
+            }))
             // Clear the title bar's band, where the Tab dock's marks and
             // pills sit over the paper (the material page does the same).
             .when(!compact, |el| {

@@ -111,6 +111,8 @@ pub struct Timeline {
     /// The bottom panel fills, and how far it has grown (read each frame).
     filled: bool,
     fill_t: f32,
+    /// Active interface density (read from `Theme` each frame).
+    density: dr_ui::tokens::Density,
     kept_for: Option<String>,
     popup: Option<Popup>,
     editing: Option<Editing>,
@@ -144,7 +146,13 @@ pub fn init(cx: &mut App) {
         let refresh = weak.clone();
         Some(
             BottomPanel::new(timeline)
-                .min_height(move |cx| weak.upgrade().map_or(180.0, |t| t.read(cx).min_height()))
+                .min_height(move |cx| {
+                    let density = cx
+                        .try_global::<dr_ui::theme::ThemeSettings>()
+                        .map_or(dr_ui::tokens::Density::Standard, |s| s.density);
+                    weak.upgrade()
+                        .map_or(180.0, |t| t.read(cx).min_height_for(density))
+                })
                 .on_refresh(move |host, cx| {
                     refresh.update(cx, |t, cx| t.refresh(host, cx)).ok();
                 }),
@@ -166,6 +174,7 @@ impl Timeline {
             filled_scale: model::FILLED,
             filled: false,
             fill_t: 0.0,
+            density: dr_ui::tokens::Density::Standard,
             kept_for: None,
             popup: None,
             editing: None,
@@ -385,10 +394,35 @@ impl Timeline {
             model::BAR
         }
     }
+    /// The scale drawn now at `dock`: between the bar's and the filled
+    /// panel's while the panel grows or shrinks, scaling base lane heights
+    /// from `dock` while keeping the user's vertical pinch ratio intact.
+    pub fn scale_for(&self, dock: dr_ui::tokens::DockSpace) -> model::Scale {
+        let scaled_band = |band: f32, base: f32, target: f32| {
+            if target == base {
+                band
+            } else {
+                (target * (band / base)).clamp(model::BAND_RANGE.0, model::BAND_RANGE.1)
+            }
+        };
+        let bar = model::Scale {
+            step: self.bar.step,
+            band: scaled_band(self.bar.band, model::BAR.band, dock.row_height),
+        };
+        let filled = model::Scale {
+            step: self.filled_scale.step,
+            band: scaled_band(
+                self.filled_scale.band,
+                model::FILLED.band,
+                dock.fill_row_height,
+            ),
+        };
+        bar.toward(filled, self.fill_t)
+    }
     /// The scale drawn now: between the bar's and the filled panel's while
     /// the panel grows or shrinks.
     pub fn scale(&self) -> model::Scale {
-        self.bar.toward(self.filled_scale, self.fill_t)
+        self.scale_for(self.density.dock())
     }
     /// The lane-name column's width now (`W9Bottom`: 96 in the bar, 140
     /// filled, at first; the author drags it, 2026-12-06), between the two
@@ -397,7 +431,12 @@ impl Timeline {
         self.bar_rail + (self.fill_rail - self.bar_rail) * self.fill_t
     }
     pub fn min_height(&self) -> f32 {
-        (model::HEAD + model::RULER + model::ROW * self.lanes().len().min(4) as f32).max(180.0)
+        self.min_height_for(self.density)
+    }
+    pub fn min_height_for(&self, density: dr_ui::tokens::Density) -> f32 {
+        let dock = density.dock();
+        (dock.head_height + model::RULER + dock.row_height * self.lanes().len().min(4) as f32)
+            .max(180.0)
     }
     /// Display label for 0-based ruler `layer`: custom name from
     /// `view.layer_names` when non-empty, otherwise localized `Layer N`.

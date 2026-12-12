@@ -19,8 +19,8 @@ pub const RAIL_MAX: f32 = 320.0;
 /// How much of the scale stays beside the column however wide it is
 /// dragged, so the ruler is never squeezed out of sight.
 pub const TRACKS_MIN: f32 = 240.0;
-/// The panel's header row (aligned with `dr-view-plot`'s `BAR_H`).
-pub const HEAD: f32 = 34.0;
+/// The panel's header row (`DockSpace::STANDARD.head_height`).
+pub const HEAD: f32 = dr_ui::tokens::DockSpace::STANDARD.head_height;
 /// Top and bottom padding inside the ruler around its stacked layer boxes.
 pub const RULER_PAD: f32 = 5.0;
 /// Vertical gap between stacked ruler layer boxes.
@@ -30,10 +30,10 @@ pub const PIN_ROW: f32 = 30.0;
 /// Default 1-layer ruler height.
 pub const RULER: f32 = 2.0 * RULER_PAD + PIN_ROW;
 /// A lane in the bar at first. `W9Bottom` drew 36; the author found lanes
-/// dragged into the bar too low (2026-12-03), so 48.
-pub const ROW: f32 = 48.0;
-/// A lane in the filled panel at first (`W9Bottom`: 76).
-pub const FILLED_ROW: f32 = 76.0;
+/// dragged into the bar too low (2026-12-03), so 48 (`DockSpace::STANDARD.row_height`).
+pub const ROW: f32 = dr_ui::tokens::DockSpace::STANDARD.row_height;
+/// A lane in the filled panel at first (`W9Bottom`: 76, `DockSpace::STANDARD.fill_row_height`).
+pub const FILLED_ROW: f32 = dr_ui::tokens::DockSpace::STANDARD.fill_row_height;
 /// The row with the one plus of the lane-name column: under the last lane,
 /// its plus at the start of the row (2026-12-03; 2026-12-04 作者定：视图绑
 /// 一个层级, so it makes an entry in the level the view binds).

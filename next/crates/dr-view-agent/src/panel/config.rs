@@ -16,6 +16,7 @@ use dr_agent::Provider;
 use dr_ui::{
     components::{
         Align, Choice, IconButton, Menu, MenuItem, MenuWidth, Select, menu::section_label, overlay,
+        scroll_y,
     },
     tokens::menu as m,
 };
@@ -310,11 +311,9 @@ impl AgentPanel {
             .iter()
             .flat_map(|group| &group.routes)
             .any(|route| is_current(state, route));
-        let mut list = div()
-            .id("agent-config-models")
+        let mut list = scroll_y("agent-config-models")
             .debug_selector(|| "agent-config-models".into())
             .max_h(px(MODELS_MAX_HEIGHT))
-            .overflow_y_scroll()
             .flex()
             .flex_col();
         if !found {

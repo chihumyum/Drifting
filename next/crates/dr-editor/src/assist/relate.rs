@@ -40,7 +40,7 @@ use dr_model::shared::normalize_relation_type_name;
 use dr_model::v3::RelationDirection;
 use dr_text::autolink::LinkTarget;
 use dr_ui::components::menu::{float_shadow, slab_edge};
-use dr_ui::components::{Align, Button, Layer, Place};
+use dr_ui::components::{Align, Button, Layer, Place, scroll_y};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextField};
@@ -1008,7 +1008,7 @@ impl Assist {
         };
         let labels = self.relate.labels.clone();
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let this = cx.entity();
         let mark = |id: &str, key: &str| {
             let color = index.entry(id).and_then(|e| e.color);
@@ -1039,19 +1039,17 @@ impl Assist {
                 .rounded_full()
                 .bg(p.page.solid())
                 .font_role(Role::Ui)
-                .type_px(14., 22.)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(1).solid())
                 .child(mark(id, key))
                 .child(title(id))
         };
         // The list of the @ field, above everything.
-        let mut list = div()
-            .id("dr-editor-relation-candidates")
+        let mut list = scroll_y("dr-editor-relation-candidates")
             .debug_selector(|| "dr-editor-relation-candidates".into())
             .flex()
             .flex_col()
-            .max_h(px(124.))
-            .overflow_y_scroll();
+            .max_h(px(124.));
         for (ix, id) in state.candidates.iter().enumerate() {
             let entry = id.clone();
             let this = this.clone();
@@ -1073,10 +1071,10 @@ impl Assist {
                     .py(px(3.))
                     .rounded(px(radius::MENU_ROW))
                     .font_role(Role::Ui)
-                    .type_px(15., 22.)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(2).solid())
                     .cursor_pointer()
-                    .hover(move |s| s.bg(p.ink(1).alpha(0.05)).text_color(p.ink(1).solid()))
+                    .hover(move |s| s.bg(p.wash_hover()).text_color(p.ink(1).solid()))
                     .role(gpui::Role::Button)
                     .aria_label(title(id))
                     .child(mark(id, "row"))
@@ -1085,7 +1083,7 @@ impl Assist {
                         div()
                             .flex_none()
                             .font_role(Role::Index)
-                            .type_px(13., 18.)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(kind),
                     )
@@ -1116,7 +1114,7 @@ impl Assist {
                     .items_center()
                     .bg(p.page.solid())
                     .font_role(Role::Ui)
-                    .type_px(13., 24.)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(if on { p.ink(1) } else { p.ink(2) }.solid())
                     .when(on, |d| d.border(px(surface::HAIRLINE)).border_color(ring))
                     .when(!on, |d| {
@@ -1187,7 +1185,7 @@ impl Assist {
                 .child(
                     div()
                         .font_role(Role::Index)
-                        .type_px(14., 22.)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .child("@"),
                 )
@@ -1368,7 +1366,7 @@ fn painted_layer(
     cx: &App,
 ) -> gpui::Div {
     let theme = Theme::of(window, cx);
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     let dark = if p.dark { 0.72 } else { 1.0 };
     let ink = p.sand_on(p.ink(2), p.page).to_u8();
     let mut scene = paint::Scene::default();
@@ -1425,12 +1423,12 @@ fn painted_layer(
             .flex()
             .flex_row()
             .items_center()
-            .h(px(14.))
+            .min_h(px(14.))
             .px(px(3.))
             .rounded_full()
             .bg(halo)
             .font_role(Role::Ui)
-            .type_px(11.5, 14.)
+            .type_px(s.micro, s.line_micro)
             .weight(weight::MEDIUM)
             .text_color(label_ink)
             .whitespace_nowrap();

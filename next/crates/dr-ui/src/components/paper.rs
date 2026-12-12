@@ -13,16 +13,17 @@
 //! the slip the paper token, as everywhere else.
 
 use gpui::{
-    BoxShadow, Div, ElementId, InteractiveElement as _, IntoElement, ParentElement as _,
-    SharedString, Stateful, Styled, div, point, px, relative,
+    AnyElement, BoxShadow, Div, ElementId, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Stateful, Styled, div, point, prelude::FluentBuilder as _,
+    px, relative,
 };
 
 use crate::{
-    fonts::Role,
+    fonts::{Role, weight},
     glass::{self, Ground, GroundScope},
     style::DrStyled as _,
     theme::Theme,
-    tokens::{Palette, surface},
+    tokens::{Palette, Rgb, radius, space, surface},
 };
 
 /// How much of the sheet's width a slip takes (576 of the prototype's 720
@@ -128,6 +129,69 @@ pub fn slip_box(id: impl Into<ElementId>, p: &Palette) -> Stateful<Div> {
         .border(px(surface::HAIRLINE))
         .border_color(p.hairline())
         .rounded(px(surface::PAGE_RADIUS))
+}
+
+/// Paints `ground` as a solid flat background and declares it as the active
+/// [`Ground`] for nested glass and sand controls in one step.
+pub fn flat_surface<E: Styled + IntoElement>(ground: Rgb, el: E) -> GroundScope {
+    glass::surface(Ground::flat(ground), el.bg(ground.solid()))
+}
+
+/// A flat paper-slip card with optional bold structure heading and trailing
+/// control, wrapped in `glass::surface(Ground::flat(p.paper), ...)`.
+pub fn slip_card(
+    id: impl Into<ElementId>,
+    selector: Option<&'static str>,
+    theme: &Theme,
+    title: Option<SharedString>,
+    trailing: Option<AnyElement>,
+    body: impl IntoIterator<Item = AnyElement>,
+) -> GroundScope {
+    let (p, s) = (theme.palette, theme.scale);
+    let pad = if theme.density == crate::tokens::Density::Dense {
+        space::S5
+    } else {
+        space::S6
+    };
+    let mut card = div()
+        .id(id.into())
+        .when_some(selector, |el, sel| el.debug_selector(move || sel.into()))
+        .w_full()
+        .min_w_0()
+        .p(px(pad))
+        .rounded(px(radius::SM))
+        .border(px(surface::HAIRLINE))
+        .border_color(p.hairline())
+        .flex()
+        .flex_col()
+        .gap(px(space::S4));
+    if title.is_some() || trailing.is_some() {
+        let mut head = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .items_center()
+            .justify_between()
+            .gap(px(space::S3));
+        if let Some(t) = title {
+            head = head.child(
+                div()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child(t),
+            );
+        }
+        if let Some(right) = trailing {
+            head = head.child(div().flex_shrink_0().child(right));
+        }
+        card = card.child(head);
+    }
+    card = card.children(body);
+    flat_surface(p.paper, card)
 }
 
 /// `el` at the slip's share of the column, centred in it.

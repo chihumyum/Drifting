@@ -378,7 +378,7 @@ fn highlight_style(kind: InlineKind, window: &Window, cx: &App) -> HighlightStyl
             ..Default::default()
         },
         InlineKind::Code => HighlightStyle {
-            background_color: Some(p.ink(1).alpha(0.06)),
+            background_color: Some(p.wash_subtle()),
             color: Some(p.ink(1).solid()),
             ..Default::default()
         },
@@ -464,7 +464,7 @@ fn render_inline(
                     .text_color(accent)
                     .px(px(2.0))
                     .rounded(px(radius::SM))
-                    .hover(move |st| st.bg(p.accent.alpha(0.08)))
+                    .hover(move |st| st.bg(p.wash_accent()))
                     .child(styled_link);
                 if let Some(target) = target {
                     if let Some(open) = opener {
@@ -557,7 +557,7 @@ pub fn render_markdown(
                         .px(px(10.0))
                         .py(px(7.0))
                         .rounded(px(radius::SM))
-                        .bg(p.ink(1).alpha(0.035))
+                        .bg(p.wash_subtle())
                         .text_color(p.ink(2).solid())
                         .child(render_inline(
                             &block_id,

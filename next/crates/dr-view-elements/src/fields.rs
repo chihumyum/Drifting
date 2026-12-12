@@ -453,7 +453,7 @@ impl Render for Fields {
         }
         self.sync(window, cx);
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let look = page::look(cx);
         let entity = cx.entity();
         let remove_label = t(cx, keys::kv_editor::REMOVE_ROW);
@@ -640,7 +640,7 @@ impl Render for Fields {
                         .flex_shrink(1.0)
                         .min_w_0()
                         .font_role(Role::Prose)
-                        .type_px(14.0, 14.0 * 1.6)
+                        .type_px(s.caption, s.caption * 1.6)
                         .text_color(p.ink(1).solid())
                         .when(matches!(self.owner, Owner::Module { .. }), |d| {
                             d.role(gpui::Role::Group)

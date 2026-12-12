@@ -15,7 +15,7 @@ use dr_model::custom_module::{
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::Segmented,
+    components::{Segmented, paper, scroll_y},
     fonts::Role,
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, KindMark},
@@ -156,7 +156,7 @@ fn make_input<V: 'static>(
 fn caption(text: SharedString, theme: &Theme) -> gpui::Div {
     div()
         .font_role(Role::Index)
-        .type_px(12.5, 18.0)
+        .type_px(theme.scale.micro, theme.scale.line_micro)
         .text_color(theme.palette.ink(3).solid())
         .child(text)
 }
@@ -282,7 +282,7 @@ impl Render for BlocksPanel {
                         },
                         move |_, _, _, cx| cx.new(|_| Ghost(drag_label.clone())),
                     )
-                    .drag_over::<BlockDrag>(move |st, _, _, _| st.bg(p.accent.alpha(0.07)))
+                    .drag_over::<BlockDrag>(move |st, _, _, _| st.bg(p.wash_accent()))
                     .on_drop(move |drag: &BlockDrag, _, cx| {
                         if drag.bench == bench_id {
                             let (block, to) = (drag.block.clone(), drop_to.clone());
@@ -308,7 +308,7 @@ impl Render for BlocksPanel {
                         div()
                             .flex_none()
                             .font_role(Role::Index)
-                            .type_px(12.5, 16.0)
+                            .type_px(s.micro, s.line_micro)
                             .text_color(p.ink(4).solid())
                             .child(kind_name(block.kind, cx)),
                     )
@@ -403,12 +403,10 @@ impl Render for BlocksPanel {
         }
         self.inputs.retain(|key, _| keep.contains(key));
         let e_end = self.bench.clone();
-        let list = div()
-            .id("module-bench-blocks")
+        let list = scroll_y("module-bench-blocks")
             .debug_selector(|| "module-bench-blocks".into())
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .px(px(8.0))
             .py(px(4.0))
             .flex()
@@ -420,7 +418,7 @@ impl Render for BlocksPanel {
                     .id("module-bench-blocks-end")
                     .min_h(px(36.0))
                     .flex_1()
-                    .drag_over::<BlockDrag>(move |st, _, _, _| st.bg(p.accent.alpha(0.05)))
+                    .drag_over::<BlockDrag>(move |st, _, _, _| st.bg(p.wash_accent()))
                     .on_drop(move |drag: &BlockDrag, _, cx| {
                         if drag.bench == bench_id {
                             let block = drag.block.clone();
@@ -439,7 +437,7 @@ impl Render for BlocksPanel {
                 .debug_selector(move || sel.clone())
                 .role(gpui::Role::Button)
                 .aria_label(name.clone())
-                .h(px(24.0))
+                .min_h(px(24.0))
                 .px(px(8.0))
                 .rounded_full()
                 .border(px(surface::HAIRLINE))
@@ -451,7 +449,7 @@ impl Render for BlocksPanel {
                 } else {
                     Role::Ui
                 })
-                .type_px(13.0, 24.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(2).solid())
                 .hover(move |st| st.text_color(p.ink(1).solid()))
                 .cursor_pointer()
@@ -611,7 +609,7 @@ fn prop_row(
                     labels,
                     at,
                 )
-                .text_size(13.0)
+                .text_size(theme.scale.caption)
                 .pad_x(6.0)
                 .on_change(move |i, _, cx| {
                     if let Some(prop) = props.get(i).cloned() {
@@ -657,7 +655,7 @@ impl Render for LookPanel {
             .child(
                 div()
                     .font_role(Role::Ui)
-                    .type_px(14.0, 24.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(1).solid())
                     .child(size_name),
             )
@@ -673,7 +671,7 @@ impl Render for LookPanel {
                     [t(cx, k::FOLLOW), t(cx, k::OWN)],
                     usize::from(own),
                 )
-                .text_size(13.0)
+                .text_size(s.caption)
                 .pad_x(6.0)
                 .on_change(move |i, _, cx| {
                     e.update(cx, |b, cx| {
@@ -684,11 +682,9 @@ impl Render for LookPanel {
                 }),
             );
         }
-        let mut col = div()
-            .id("module-bench-look-panel")
+        let mut col = scroll_y("module-bench-look-panel")
             .debug_selector(|| "module-bench-look-panel".into())
             .size_full()
-            .overflow_y_scroll()
             .px(px(10.0))
             .pt(px(8.0))
             .pb(px(16.0))
@@ -707,7 +703,7 @@ impl Render for LookPanel {
                         .px(px(2.0))
                         .py(px(8.0))
                         .font_role(Role::Index)
-                        .type_px(13.0, 18.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .child(t(
                             cx,
@@ -747,7 +743,7 @@ impl Render for LookPanel {
                             .rounded(px(2.0))
                             .cursor_pointer()
                             .font_role(Role::Ui)
-                            .type_px(13.5, 20.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(if on { 1 } else { 2 }).solid())
                             .when(on, |el| {
                                 el.bg(p.page.solid())
@@ -766,7 +762,7 @@ impl Render for LookPanel {
                                     div()
                                         .flex_none()
                                         .font_role(Role::Index)
-                                        .type_px(12.0, 16.0)
+                                        .type_px(s.micro, s.line_micro)
                                         .text_color(p.ink(4).solid())
                                         .child(tag),
                                 )
@@ -793,7 +789,6 @@ impl Render for LookPanel {
             }
         }
         self.inputs.retain(|key, _| keep.contains(key));
-        let _ = s;
         col
     }
 }
@@ -1063,7 +1058,7 @@ impl LookPanel {
                     let on = m.mark == name;
                     let bench = me.clone();
                     let sel = format!("module-bench-mark-{name}");
-                    div()
+                    let btn = div()
                         .id(SharedString::from(sel.clone()))
                         .debug_selector(move || sel.clone())
                         .role(gpui::Role::Button)
@@ -1074,11 +1069,7 @@ impl LookPanel {
                         .justify_center()
                         .rounded(px(2.0))
                         .cursor_pointer()
-                        .when(on, |el| {
-                            el.bg(p.page.solid())
-                                .border(px(0.5))
-                                .border_color(p.hairline())
-                        })
+                        .when(on, |el| el.border(px(0.5)).border_color(p.hairline()))
                         .on_click(move |_, _, cx| set_prop(&bench, Prop::Mark(name.to_owned()), cx))
                         .child(
                             KindMark::new(
@@ -1086,7 +1077,12 @@ impl LookPanel {
                                 dr_view_module_look::paint::mark_kind(name),
                             )
                             .color(p.ink(2)),
-                        )
+                        );
+                    if on {
+                        paper::flat_surface(p.page, btn).into_any_element()
+                    } else {
+                        btn.into_any_element()
+                    }
                 });
                 rows.push(
                     div()
@@ -1299,11 +1295,9 @@ impl Render for GuidePanel {
         let Some(value) = self.bench.read(cx).value.clone() else {
             return div().into_any_element();
         };
-        let mut col = div()
-            .id("module-bench-guide")
+        let mut col = scroll_y("module-bench-guide")
             .debug_selector(|| "module-bench-guide".into())
             .size_full()
-            .overflow_y_scroll()
             .px(px(12.0))
             .pt(px(10.0))
             .pb(px(16.0))
@@ -1360,7 +1354,7 @@ impl Render for GuidePanel {
                     .child(
                         div()
                             .font_role(Role::Ui)
-                            .type_px(13.5, 20.0)
+                            .type_px(theme.scale.caption, theme.scale.line_caption)
                             .text_color(theme.palette.ink(2).solid())
                             .child(block.name.clone()),
                     )

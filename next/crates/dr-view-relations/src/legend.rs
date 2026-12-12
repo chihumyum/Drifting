@@ -38,7 +38,7 @@ pub struct Legend {
 pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
     let theme = Theme::of(window, cx);
     let locale = dr_shell::strings::Strings::get(cx).locale();
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     let mut surface = glass::glass_box(
         legend.id,
         GlassKind::Rest,
@@ -63,7 +63,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
                 .px(px(6.0))
                 .py(px(3.0))
                 .font_role(Role::Index)
-                .type_px(10.5, 15.0)
+                .type_px(s.micro, s.line_micro)
                 .text_color(p.muted().solid())
                 .child(legend.empty),
         );
@@ -86,7 +86,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
                 .py(px(3.0))
                 .rounded(px(radius::SM))
                 .cursor_pointer()
-                .hover(|s| s.bg(p.rule.alpha(0.18)))
+                .hover(|s| s.bg(p.wash_hover()))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -97,7 +97,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
                     div()
                         .flex_1()
                         .font_role(Role::Ui)
-                        .type_px(11.0, 15.0)
+                        .type_px(s.micro, s.line_micro)
                         .text_color(p.ink(2).alpha(if row.visible { 1.0 } else { 0.45 }))
                         .child(row.label),
                 )
@@ -105,7 +105,7 @@ pub fn render(legend: Legend, window: &mut Window, cx: &mut App) -> AnyElement {
                     div()
                         .font_role(Role::Index)
                         .tabular_nums()
-                        .type_px(10.0, 14.0)
+                        .type_px(s.micro, s.line_micro)
                         .text_color(p.muted().alpha(if row.visible { 1.0 } else { 0.45 }))
                         .child(dr_i18n::number::grouped(row.count as u64, locale)),
                 ),

@@ -16,7 +16,7 @@ use dr_shell::strings::{tf, tp};
 use dr_shell::{Settings, t};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Progress as Bar},
+    components::{Button, Dialog, Progress as Bar, scroll_y},
     fonts::{Role, weight},
     sand::{self, Icon},
     style::DrStyled,
@@ -132,10 +132,8 @@ fn ready(r: &Ready, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
         .when(!pending.is_empty(), |d| {
             d.body(quiet(t(cx, keys::import::v3::PENDING), window, cx))
                 .body(
-                    div()
-                        .id("v3-import-pending")
+                    scroll_y("v3-import-pending")
                         .max_h(px(LIST_MAX_H))
-                        .overflow_y_scroll()
                         .children(pending),
                 )
         })
@@ -233,12 +231,10 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
     let p = theme.palette;
     let entity = cx.entity();
     let now = now_ms();
-    let mut rows = div()
-        .id("legacy-import-found")
+    let mut rows = scroll_y("legacy-import-found")
         .w_full()
         .min_w_0()
         .max_h(px(LIST_MAX_H))
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .py(px(4.0))
@@ -272,7 +268,7 @@ fn found(f: &Found, window: &mut Window, cx: &mut Context<LegacyImport>) -> AnyE
                 .px(px(8.0))
                 .py(px(8.0))
                 .cursor_pointer()
-                .hover(|el| el.bg(p.ink(1).alpha(0.05)))
+                .hover(|el| el.bg(p.wash_hover()))
                 .on_click(move |_, window, cx| {
                     entity.update(cx, |import, cx| import.pick(i, window, cx))
                 })
@@ -368,10 +364,8 @@ fn blocked(b: &Blocked, window: &mut Window, cx: &mut Context<LegacyImport>) -> 
         }
         by_book.entry(d.book.as_str()).or_default().push(d);
     }
-    let mut list = div()
-        .id("legacy-import-doubtful")
+    let mut list = scroll_y("legacy-import-doubtful")
         .max_h(px(LIST_MAX_H))
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -507,7 +501,7 @@ fn differences_line(
         .mx(px(-4.0))
         .px(px(4.0))
         .cursor_pointer()
-        .hover(|el| el.bg(p.ink(1).alpha(0.04)).text_color(p.ink(1).solid()))
+        .hover(|el| el.bg(p.wash_hover()).text_color(p.ink(1).solid()))
         .on_click(move |_, _, cx| entity.update(cx, |import, cx| import.toggle_differences(cx)))
         .child(div().flex_1().min_w_0().child(label))
         .child(sand::icon(
@@ -533,11 +527,9 @@ fn differences(d: &Done, window: &Window, cx: &App) -> AnyElement {
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
     let strings = dr_shell::Strings::get(cx);
-    let mut list = div()
-        .id("legacy-import-differences")
+    let mut list = scroll_y("legacy-import-differences")
         .debug_selector(|| "legacy-import-differences".into())
         .max_h(px(LIST_MAX_H))
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(10.0))
@@ -654,12 +646,10 @@ fn done(d: &Done, open: bool, window: &mut Window, cx: &mut Context<LegacyImport
             ("words", &grouped(words, locale)),
         ],
     );
-    let mut rows = div()
-        .id("legacy-import-books")
+    let mut rows = scroll_y("legacy-import-books")
         .w_full()
         .min_w_0()
         .max_h(px(LIST_MAX_H))
-        .overflow_y_scroll()
         .flex()
         .flex_col()
         .gap(px(4.0))

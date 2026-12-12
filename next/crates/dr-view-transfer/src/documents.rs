@@ -20,7 +20,7 @@ use dr_export::import::{
     import_docs, order_import_files, parse_file,
 };
 use dr_i18n::{I18n, Key, keys};
-use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select};
+use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select, scroll_y};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
@@ -29,8 +29,7 @@ use dr_ui::{Theme, fonts::Role};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
-    px,
+    PathPromptOptions, Render, SharedString, Styled, Task, Window, div, px,
 };
 
 use keys::import_dialog as k;
@@ -529,10 +528,8 @@ impl Render for DocumentsDialog {
                     .on_click(move |_, _, cx| clear_btn.update(cx, |d, cx| d.clear(cx))),
             );
         }
-        let mut list = div()
-            .id("import-files-list")
+        let mut list = scroll_y("import-files-list")
             .max_h(px(LIST_MAX_HEIGHT))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(space::S2));
@@ -574,9 +571,9 @@ impl Render for DocumentsDialog {
                                     .px(px(5.0))
                                     .py(px(1.0))
                                     .rounded(px(3.0))
-                                    .bg(p.ink(1).alpha(0.06))
+                                    .bg(p.wash_subtle())
                                     .font_role(Role::Index)
-                                    .type_px(10.0, 14.0)
+                                    .type_px(s.micro, s.line_micro)
                                     .text_color(p.ink(2).solid())
                                     .child(ext_badge),
                             )

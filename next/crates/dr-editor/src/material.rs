@@ -571,7 +571,7 @@ impl MaterialBlock {
                             .gap(px(2.))
                             .p(px(2.))
                             .rounded(px(radius::MD))
-                            .bg(p.ink(1).alpha(0.06))
+                            .bg(p.wash_subtle())
                             .child(make_size_seg(
                                 EmbedSize::Small,
                                 strings.size_small.clone(),
@@ -639,7 +639,7 @@ impl MaterialBlock {
                             .gap(px(2.))
                             .p(px(2.))
                             .rounded(px(radius::MD))
-                            .bg(p.ink(1).alpha(0.06))
+                            .bg(p.wash_subtle())
                             .child(make_align_seg(
                                 EmbedAlign::Left,
                                 strings.align_left.clone(),
@@ -665,7 +665,7 @@ impl MaterialBlock {
                     .h(px(124.))
                     .rounded(px(radius::SM))
                     .overflow_hidden()
-                    .bg(p.ink(1).alpha(0.05))
+                    .bg(p.wash_subtle())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -734,7 +734,7 @@ impl Render for MaterialBlock {
                     .border_dashed()
                     .border_color(p.hairline())
                     .when(selected, |d| d.border_color(ring))
-                    .bg(p.ink(1).alpha(0.02))
+                    .bg(p.wash_subtle())
                     .flex()
                     .items_center()
                     .gap(px(8.))
@@ -963,7 +963,7 @@ impl Render for MaterialBlock {
                         .w(px(44.))
                         .h(px(60.))
                         .rounded(px(radius::MENU_ROW))
-                        .bg(p.ink(1).alpha(0.05))
+                        .bg(p.wash_subtle())
                         .flex()
                         .items_center()
                         .justify_center()
@@ -983,8 +983,8 @@ impl Render for MaterialBlock {
                     .rounded(px(radius::SM))
                     .border(px(surface::HAIRLINE))
                     .border_color(if selected { ring } else { p.hairline() })
-                    .bg(p.ink(1).alpha(0.025))
-                    .hover(|st| st.bg(p.ink(1).alpha(0.05)))
+                    .bg(p.wash_subtle())
+                    .hover(|st| st.bg(p.wash_hover()))
                     .cursor_pointer()
                     .on_click(move |_, _, cx| open_ent.update(cx, |b, cx| b.open(cx)))
                     .child(thumb)
@@ -999,7 +999,7 @@ impl Render for MaterialBlock {
                             .child(
                                 div()
                                     .font_role(Role::Ui)
-                                    .type_px(13.5, 19.)
+                                    .type_px(s.caption, s.line_caption)
                                     .weight(weight::MEDIUM)
                                     .text_color(ink)
                                     .truncate()
@@ -1008,7 +1008,7 @@ impl Render for MaterialBlock {
                             .child(
                                 div()
                                     .font_role(Role::Index)
-                                    .type_px(11., 15.)
+                                    .type_px(s.micro, s.line_micro)
                                     .text_color(muted)
                                     .truncate()
                                     .child(sub_parts.join(" · ")),

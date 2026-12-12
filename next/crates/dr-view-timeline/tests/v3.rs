@@ -2470,6 +2470,13 @@ fn ruler_layer_rename_persists_displays_clears_undoes_and_shifts_on_remove(
     cx.simulate_click(label2_pt, Modifiers::none());
     frame(cx);
     cx.simulate_input("Milestones");
+    let inside = cx.debug_bounds("v3-timeline-editor").unwrap().center();
+    cx.simulate_click(inside, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-timeline-editor").is_some(),
+        "clicking inside the inline editor must not prematurely blur it"
+    );
     // Clicking outside the inline editor blurs and commits as well.
     let outside = point(px(640.0), px(200.0));
     cx.simulate_click(outside, Modifiers::none());

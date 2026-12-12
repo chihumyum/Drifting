@@ -28,13 +28,14 @@ use dr_ui::{
     components::{
         Button, Dialog, Menu, MenuItem,
         overlay::{self, Align, Place},
+        paper, scroll_y,
     },
     fonts::Role,
-    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, KindMark},
     style::DrStyled,
-    tokens::{Palette, Rgb, radius, surface},
+    tokens::{Rgb, radius, surface},
 };
 use dr_workspace::{
     Actor, Workspace as Library, WsError,
@@ -867,6 +868,8 @@ impl SaveTemplateDialog {
         };
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let s = theme.scale;
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let entity = cx.entity();
 
         for id in ids {
@@ -970,16 +973,16 @@ impl SaveTemplateDialog {
                 cx,
             )
             .debug_selector(move || row_sel.clone())
-            .min_h(px(30.0))
-            .pl(px(4.0 + depth as f32 * 16.0))
-            .pr(px(8.0))
+            .min_h(px(30.0 - page.rail_row_less))
+            .pl(px(rail.row_gap + depth as f32 * 16.0))
+            .pr(px(rail.card_pad_y))
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(6.0))
+            .gap(px(rail.item_gap))
             .rounded(px(radius::MENU_ROW))
             .font_role(Role::Ui)
-            .type_px(15.0, 20.0)
+            .type_px(s.secondary, s.line_body)
             .text_color(if checked {
                 p.ink(1).solid()
             } else {
@@ -1001,7 +1004,7 @@ impl SaveTemplateDialog {
                     div()
                         .flex_none()
                         .font_role(Role::Index)
-                        .type_px(13.0, 18.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .child(reasons.join(" · ")),
                 )
@@ -1060,35 +1063,37 @@ impl SaveTemplateDialog {
     }
 }
 
-fn label_above(label: SharedString, body: AnyElement, p: &Palette) -> gpui::Div {
+fn label_above(label: SharedString, body: AnyElement, theme: &Theme) -> gpui::Div {
+    let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
     div()
         .flex()
         .flex_col()
-        .gap(px(5.0))
+        .gap(px(rail.row_gap + 1.0))
         .child(
             div()
                 .font_role(Role::Index)
-                .type_px(14.0, 18.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(label),
         )
         .child(body)
 }
 
-fn agent_subrow(label: SharedString, field: AnyElement, top: bool, p: &Palette) -> gpui::Div {
+fn agent_subrow(label: SharedString, field: AnyElement, top: bool, theme: &Theme) -> gpui::Div {
+    let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
     div()
         .flex()
         .flex_row()
         .when(top, |d| d.items_start())
         .when(!top, |d| d.items_center())
-        .gap(px(10.0))
+        .gap(px(rail.card_pad_x))
         .child(
             div()
                 .w(px(98.0))
                 .flex_none()
                 .when(top, |d| d.pt(px(5.0)))
                 .font_role(Role::Index)
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(label),
         )
@@ -1099,6 +1104,8 @@ impl Render for SaveTemplateDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let s = theme.scale;
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let entity = cx.entity();
         // Keep the header and actions visible on shorter windows and when
         // the project's instructions take many lines. Both panes can scroll.
@@ -1112,18 +1119,15 @@ impl Render for SaveTemplateDialog {
         // As tall as the right column (UP, kernel-v5 §15 item 50): the row
         // stretches both, up to the panes' height; it stopped short of the
         // right column at a fixed height before.
-        let tree_box = div()
-            .id("v3-save-tpl-tree")
+        let tree_box = scroll_y("v3-save-tpl-tree")
             .debug_selector(|| "v3-save-tpl-tree".into())
             .w_full()
             .flex_1()
             .min_h_0()
             .p(px(4.0))
-            .bg(p.page.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .rounded(px(radius::MD))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .children(tree_rows);
@@ -1137,8 +1141,8 @@ impl Render for SaveTemplateDialog {
             .child(
                 label_above(
                     t(cx, keys::k4_pages::ENTRIES),
-                    glass::surface(Ground::flat(p.page), tree_box).into_any_element(),
-                    p,
+                    paper::flat_surface(p.page, tree_box).into_any_element(),
+                    &theme,
                 )
                 .flex_1()
                 .min_h_0(),
@@ -1174,15 +1178,15 @@ impl Render for SaveTemplateDialog {
                     cx,
                 )
                 .debug_selector(move || pin_sel.clone())
-                .min_h(px(30.0))
-                .px(px(8.0))
+                .min_h(px(30.0 - page.rail_row_less))
+                .px(px(rail.card_pad_y))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(rail.card_pad_y))
                 .rounded(px(radius::MENU_ROW))
                 .font_role(Role::Ui)
-                .type_px(15.0, 20.0)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(1).solid())
                 .role(gpui::Role::CheckBox)
                 .aria_label(vname.clone())
@@ -1213,7 +1217,7 @@ impl Render for SaveTemplateDialog {
         let agent_box = div()
             .flex()
             .flex_col()
-            .gap(px(6.0))
+            .gap(px(rail.item_gap))
             .child(agent_subrow(
                 t(cx, keys::template_editor::NAME),
                 div()
@@ -1222,7 +1226,7 @@ impl Render for SaveTemplateDialog {
                     .child(self.agent_name.clone())
                     .into_any_element(),
                 false,
-                p,
+                &theme,
             ))
             .child(agent_subrow(
                 t(cx, keys::template_editor::DESCRIPTION),
@@ -1232,7 +1236,7 @@ impl Render for SaveTemplateDialog {
                     .child(self.agent_description.clone())
                     .into_any_element(),
                 false,
-                p,
+                &theme,
             ))
             .child(agent_subrow(
                 t(cx, keys::template_editor::INSTRUCTIONS),
@@ -1242,14 +1246,14 @@ impl Render for SaveTemplateDialog {
                     .child(self.agent_instructions.clone())
                     .into_any_element(),
                 true,
-                p,
+                &theme,
             ));
 
         let right_form = div()
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(rail.card_gap))
             .child(label_above(
                 t(cx, keys::template_editor::NAME),
                 div()
@@ -1257,7 +1261,7 @@ impl Render for SaveTemplateDialog {
                     .debug_selector(|| "v3-save-tpl-name".into())
                     .child(self.name.clone())
                     .into_any_element(),
-                p,
+                &theme,
             ))
             .child(label_above(
                 t(cx, keys::project_templates::DESCRIPTION),
@@ -1266,13 +1270,19 @@ impl Render for SaveTemplateDialog {
                     .debug_selector(|| "v3-save-tpl-description".into())
                     .child(self.description.clone())
                     .into_any_element(),
-                p,
+                &theme,
             ))
-            .child(div().my(px(4.0)).h(px(0.5)).w_full().bg(p.hairline()))
+            .child(
+                div()
+                    .my(px(rail.row_gap))
+                    .h(px(surface::HAIRLINE))
+                    .w_full()
+                    .bg(p.hairline()),
+            )
             .child(label_above(
                 t(cx, keys::template_editor::FOR_AGENT),
                 agent_box.into_any_element(),
-                p,
+                &theme,
             ))
             .child(label_above(
                 t(cx, keys::project_home::project_template::BOOK),
@@ -1280,11 +1290,11 @@ impl Render for SaveTemplateDialog {
                     .id("v3-save-tpl-book-summary")
                     .debug_selector(|| "v3-save-tpl-book-summary".into())
                     .font_role(Role::Ui)
-                    .type_px(15.0, 22.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(2).solid())
                     .child(book_summary)
                     .into_any_element(),
-                p,
+                &theme,
             ))
             .child(label_above(
                 t(cx, keys::project_templates::LEFT_RAIL),
@@ -1292,11 +1302,11 @@ impl Render for SaveTemplateDialog {
                     .id("v3-save-tpl-rail-summary")
                     .debug_selector(|| "v3-save-tpl-rail-summary".into())
                     .font_role(Role::Ui)
-                    .type_px(15.0, 22.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(2).solid())
                     .child(rail_summary)
                     .into_any_element(),
-                p,
+                &theme,
             ))
             .when(!pin_rows.is_empty(), |col| {
                 col.child(label_above(
@@ -1307,7 +1317,7 @@ impl Render for SaveTemplateDialog {
                         .gap(px(2.0))
                         .children(pin_rows)
                         .into_any_element(),
-                    p,
+                    &theme,
                 ))
             });
 
@@ -1316,7 +1326,7 @@ impl Render for SaveTemplateDialog {
             .flex()
             .flex_row()
             .items_stretch()
-            .gap(px(20.0))
+            .gap(px(page.card_gap + 6.0))
             .on_mouse_down(MouseButton::Left, {
                 let entity = entity.clone();
                 move |_, _, cx| {
@@ -1330,13 +1340,11 @@ impl Render for SaveTemplateDialog {
             })
             .child(left_col)
             .child(
-                div()
-                    .id("v3-save-tpl-form-scroll")
+                scroll_y("v3-save-tpl-form-scroll")
                     .debug_selector(|| "v3-save-tpl-form-scroll".into())
                     .flex_1()
                     .min_w_0()
                     .max_h(pane_height)
-                    .overflow_y_scroll()
                     .child(right_form),
             );
 

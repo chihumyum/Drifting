@@ -45,7 +45,9 @@ use dr_model::pos::{PosKey, cmp_pos};
 use dr_store::asset::Variant;
 use dr_text::autolink::LinkTarget;
 use dr_ui::components::menu::{float_shadow, slab_edge};
-use dr_ui::components::{Align, IconButton, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon};
+use dr_ui::components::{
+    Align, IconButton, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, paper, scroll_y,
+};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
@@ -2385,9 +2387,9 @@ impl Assist {
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .bg(if all_selected {
-                    p.accent.alpha(0.16)
+                    p.wash_accent_strong()
                 } else {
-                    p.ink(1).alpha(0.04)
+                    p.wash_subtle()
                 })
                 .font_role(Role::Index)
                 .type_px(s.caption, s.line_caption)
@@ -2420,9 +2422,9 @@ impl Assist {
                     .cursor_pointer()
                     .role(gpui::Role::Button)
                     .bg(if selected {
-                        p.accent.alpha(0.16)
+                        p.wash_accent_strong()
                     } else {
-                        p.ink(1).alpha(0.04)
+                        p.wash_subtle()
                     })
                     .font_role(Role::Index)
                     .type_px(s.caption, s.line_caption)
@@ -2439,10 +2441,8 @@ impl Assist {
         }
 
         let shown = self.filtered_picker_assets();
-        let mut grid = div()
-            .id("dr-editor-file-pick-grid")
+        let mut grid = scroll_y("dr-editor-file-pick-grid")
             .max_h(px(248.))
-            .overflow_y_scroll()
             .flex()
             .flex_row()
             .flex_wrap()
@@ -2474,11 +2474,11 @@ impl Assist {
                         .role(gpui::Role::Button)
                         .aria_label(asset.name.clone())
                         .when(is_current, |d| {
-                            d.bg(p.accent.alpha(0.12))
+                            d.bg(p.wash_accent())
                                 .border(px(surface::HAIRLINE))
                                 .border_color(p.accent.alpha(0.45))
                         })
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .flex()
                         .flex_col()
                         .gap(px(3.))
@@ -2488,7 +2488,7 @@ impl Assist {
                                 .h(px(70.))
                                 .rounded(px(radius::MENU_ROW))
                                 .overflow_hidden()
-                                .bg(p.ink(1).alpha(0.05))
+                                .bg(p.wash_subtle())
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -2531,48 +2531,50 @@ impl Assist {
         }
 
         let chapter = menu.chapter;
-        div()
-            .id("dr-editor-file-picker")
-            .relative()
-            .occlude()
-            .w(px(340.))
-            .p(px(10.))
-            .rounded(px(radius::SHEET))
-            .bg(p.desk.solid())
-            .shadow(float_shadow(p))
-            .flex()
-            .flex_col()
-            .gap(px(8.))
-            .child(slab_edge(p, radius::SHEET))
-            .on_mouse_down_out(cx.listener(|a, _, _, cx| a.dismiss(cx)))
-            .child(picker.search.clone())
-            .child(chips)
-            .child(grid)
-            .child(div().h(px(1.)).w_full().bg(p.hairline()))
-            .child(
-                div()
-                    .id("dr-editor-file-pick-from-disk")
-                    .px(px(8.))
-                    .py(px(5.))
-                    .rounded(px(radius::MENU_ROW))
-                    .cursor_pointer()
-                    .role(gpui::Role::MenuItem)
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.))
-                    .font_role(Role::Index)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(2).solid())
-                    .weight(weight::MEDIUM)
-                    .child(sand::icon(Icon::ImagePlus, 14., p.ink(2).solid()))
-                    .child(strings.pick_from_computer)
-                    .on_click(cx.listener(move |a, _, window, cx| {
-                        a.pick_material_from_computer(chapter, window, cx);
-                    })),
-            )
-            .into_any_element()
+        paper::flat_surface(
+            p.desk,
+            div()
+                .id("dr-editor-file-picker")
+                .relative()
+                .occlude()
+                .w(px(340.))
+                .p(px(10.))
+                .rounded(px(radius::SHEET))
+                .shadow(float_shadow(p))
+                .flex()
+                .flex_col()
+                .gap(px(8.))
+                .child(slab_edge(p, radius::SHEET))
+                .on_mouse_down_out(cx.listener(|a, _, _, cx| a.dismiss(cx)))
+                .child(picker.search.clone())
+                .child(chips)
+                .child(grid)
+                .child(div().h(px(1.)).w_full().bg(p.hairline()))
+                .child(
+                    div()
+                        .id("dr-editor-file-pick-from-disk")
+                        .px(px(8.))
+                        .py(px(5.))
+                        .rounded(px(radius::MENU_ROW))
+                        .cursor_pointer()
+                        .role(gpui::Role::MenuItem)
+                        .hover(move |st| st.bg(p.wash_hover()))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.))
+                        .font_role(Role::Index)
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(2).solid())
+                        .weight(weight::MEDIUM)
+                        .child(sand::icon(Icon::ImagePlus, 14., p.ink(2).solid()))
+                        .child(strings.pick_from_computer)
+                        .on_click(cx.listener(move |a, _, window, cx| {
+                            a.pick_material_from_computer(chapter, window, cx);
+                        })),
+                ),
+        )
+        .into_any_element()
     }
 
     fn bar_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {

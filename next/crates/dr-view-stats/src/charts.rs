@@ -9,18 +9,17 @@ use std::rc::Rc;
 
 use dr_i18n::keys;
 use dr_ui::{
-    Theme,
-    components::Segmented,
+    charts::{heat_level_color, paint_dashed_hline, paint_dashed_vline},
+    components::{Segmented, paper},
     fonts::{Role, weight},
-    glass::{self, Ground},
     style::DrStyled as _,
     tokens::{radius, surface},
 };
 use gpui::{
     AnyElement, Bounds, Context, Corners, ElementId, Hsla, InteractiveElement as _,
     IntoElement as _, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels,
-    StatefulInteractiveElement as _, Styled as _, Window, canvas, div, point,
-    prelude::FluentBuilder as _, px, relative, size,
+    StatefulInteractiveElement as _, Styled as _, canvas, div, point, prelude::FluentBuilder as _,
+    px, relative, size,
 };
 
 use crate::{
@@ -33,63 +32,6 @@ use crate::{
     v3::{ChapterBar, Document, GroupRhythm, StructureSummary, TemplateBreakdown},
     v3_panel::{Open, View},
 };
-
-/// Paper-slip card container matching Drifting's desk-and-paper surface grammar.
-/// Wraps content in `Ground::flat(p.paper)` so glass controls (like `Segmented`)
-/// rim accurately against the card surface.
-pub(crate) fn slip_card(
-    id: ElementId,
-    selector: &'static str,
-    theme: &Theme,
-    title: Option<SharedTitle>,
-    right: Option<AnyElement>,
-    children: Vec<AnyElement>,
-) -> AnyElement {
-    let p = theme.palette;
-    let s = theme.scale;
-    let mut inner = div()
-        .id(id)
-        .debug_selector(move || selector.into())
-        .w_full()
-        .min_w_0()
-        .bg(p.paper.solid())
-        .border(px(surface::HAIRLINE))
-        .border_color(p.hairline())
-        .rounded(px(radius::SM))
-        .px(px(18.0))
-        .py(px(16.0))
-        .flex()
-        .flex_col()
-        .gap(px(12.0));
-
-    if title.is_some() || right.is_some() {
-        inner = inner.child(
-            div()
-                .w_full()
-                .min_w_0()
-                .flex()
-                .flex_row()
-                .items_center()
-                .justify_between()
-                .gap(px(12.0))
-                .children(title.map(|t| {
-                    div()
-                        .min_w_0()
-                        .font_role(Role::Structure)
-                        .weight(weight::BOLD)
-                        .type_px(s.secondary, s.line_body)
-                        .text_color(p.ink(1).solid())
-                        .child(t.0)
-                }))
-                .children(right),
-        );
-    }
-
-    inner = inner.children(children);
-    glass::surface(Ground::flat(p.paper), inner).into_any_element()
-}
-
-pub(crate) struct SharedTitle(pub gpui::SharedString);
 
 /// Compact KPI tile on a paper slip with optional caption and sand `Readout` progress bar.
 pub(crate) fn kpi_tile(
@@ -106,7 +48,6 @@ pub(crate) fn kpi_tile(
         .id(id)
         .flex_1()
         .min_w(px(148.0))
-        .bg(p.paper.solid())
         .border(px(surface::HAIRLINE))
         .border_color(p.hairline())
         .rounded(px(radius::SM))
@@ -151,7 +92,7 @@ pub(crate) fn kpi_tile(
                 .child(ui.stroke(&stroke_name, frac, Some(p.accent))),
         );
     }
-    tile.into_any_element()
+    paper::flat_surface(p.paper, tile).into_any_element()
 }
 
 pub(crate) fn format_reading_time(ui: &Ui<'_>, rt: ReadingTime) -> gpui::SharedString {
@@ -165,23 +106,6 @@ pub(crate) fn format_reading_time(ui: &Ui<'_>, rt: ReadingTime) -> gpui::SharedS
             v5_stats::READING_HOURS_MINUTES,
             &[("hours", &rt.hours), ("minutes", &rt.minutes)],
         )
-    }
-}
-
-/// Paints a crisp horizontal dashed reference line across `[x0, x1]` at `y`.
-fn paint_dashed_hline(window: &mut Window, x0: f32, x1: f32, y: f32, color: Hsla) {
-    let dash = 4.0f32;
-    let gap = 3.0f32;
-    let mut x = x0;
-    while x < x1 {
-        let seg = (x1 - x).min(dash);
-        if seg > 0.25 {
-            window.paint_quad(gpui::fill(
-                Bounds::new(point(px(x), px(y)), size(px(seg), px(1.0))),
-                color,
-            ));
-        }
-        x += dash + gap;
     }
 }
 
@@ -293,7 +217,7 @@ pub(crate) fn render_length_rhythm(
             .flex_col()
             .justify_end()
             .rounded_t(px(radius::SM))
-            .when(is_hovered, |el| el.bg(p.accent.alpha(0.09)))
+            .when(is_hovered, |el| el.bg(p.wash_accent()))
             .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
                 this.set_hovered_rhythm(i, *hovered, cx);
             }))
@@ -367,9 +291,11 @@ pub(crate) fn render_length_rhythm(
             .w_full()
             .min_w_0()
             .rounded(px(radius::SM))
-            .bg(p
-                .ink(1)
-                .alpha(if hovered_idx.is_some() { 0.04 } else { 0.025 }))
+            .bg(if hovered_idx.is_some() {
+                p.wash_hover()
+            } else {
+                p.wash_subtle()
+            })
             .px(px(8.0))
             .py(px(6.0))
             .flex()
@@ -452,7 +378,7 @@ pub(crate) fn render_length_rhythm(
             .w_full()
             .min_w_0()
             .rounded(px(radius::SM))
-            .bg(p.ink(1).alpha(0.025))
+            .bg(p.wash_subtle())
             .px(px(8.0))
             .py(px(6.0))
             .flex()
@@ -599,14 +525,15 @@ pub(crate) fn render_length_rhythm(
         body_children.push(grp_box.into_any_element());
     }
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-length-rhythm"),
-        "dash-length-rhythm",
+        Some("dash-length-rhythm"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::LENGTH_DISTRIBUTION))),
+        Some(ui.t(v5_stats::LENGTH_DISTRIBUTION)),
         Some(avg_legend.into_any_element()),
         body_children,
     )
+    .into_any_element()
 }
 
 /// 53×7 Writing Activity Heatmap card (sand-ink 5-level scale, interactive hover readout).
@@ -702,13 +629,7 @@ pub(crate) fn render_activity_heatmap(
             }),
         );
 
-    let level_colors: [Hsla; 5] = [
-        p.ink(5).alpha(if p.dark { 0.35 } else { 0.45 }),
-        p.accent.alpha(0.26),
-        p.accent.alpha(0.48),
-        p.accent.alpha(0.72),
-        p.accent.solid(),
-    ];
+    let level_colors: [Hsla; 5] = [0, 1, 2, 3, 4].map(|l| heat_level_color(p, l));
     let ring_color = p.ink(1).alpha(0.75);
     let paint_levels: Vec<u8> = grid.cells.iter().map(|c| c.level).collect();
     let paint_bounds = bounds_slot.clone();
@@ -806,11 +727,11 @@ pub(crate) fn render_activity_heatmap(
                 .map(|c| div().w(px(10.0)).h(px(10.0)).rounded(px(radius::SM)).bg(c)),
         );
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-heatmap-card"),
-        "dash-heatmap-card",
+        Some("dash-heatmap-card"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::ACTIVITY_HEATMAP))),
+        Some(ui.t(v5_stats::ACTIVITY_HEATMAP)),
         Some(header_right.into_any_element()),
         vec![
             div()
@@ -833,6 +754,7 @@ pub(crate) fn render_activity_heatmap(
             legend.into_any_element(),
         ],
     )
+    .into_any_element()
 }
 
 pub(crate) fn render_daily_trend(
@@ -960,7 +882,7 @@ pub(crate) fn render_daily_trend(
     let line_color = p.ink(1).alpha(0.85);
     let target_color = p.warning.alpha(0.82);
     let grid_color = p.subtle_hairline();
-    let hover_wash = p.accent.alpha(0.08);
+    let hover_wash = p.wash_accent();
 
     let chart_canvas = canvas(
         |_, _, _| (),
@@ -1102,11 +1024,11 @@ pub(crate) fn render_daily_trend(
         trend.points.last().map(|p| p.day.as_str()),
     );
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-daily-trend-card"),
-        "dash-daily-trend-card",
+        Some("dash-daily-trend-card"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::DAILY_TREND))),
+        Some(ui.t(v5_stats::DAILY_TREND)),
         Some(switcher.into_any_element()),
         vec![
             readout.into_any_element(),
@@ -1114,6 +1036,7 @@ pub(crate) fn render_daily_trend(
             axis_row.into_any_element(),
         ],
     )
+    .into_any_element()
 }
 
 pub(crate) fn render_cumulative_growth(
@@ -1282,12 +1205,8 @@ pub(crate) fn render_cumulative_growth(
                 paint_dashed_hline(window, ox, ox + w, ty, target_color);
             }
 
-            // Hover vertical hairline + active dot.
             if let Some(&(hx, hy)) = hovered.and_then(|i| coords.get(i)) {
-                window.paint_quad(gpui::fill(
-                    Bounds::new(point(px(hx), px(oy)), size(px(1.0), px(h))),
-                    guide_color,
-                ));
+                paint_dashed_vline(window, hx, oy, oy + h, guide_color);
                 window.paint_quad(
                     gpui::fill(
                         Bounds::new(point(px(hx - 3.5), px(hy - 3.5)), size(px(7.0), px(7.0))),
@@ -1335,11 +1254,11 @@ pub(crate) fn render_cumulative_growth(
         series.points.last().map(|p| p.day.as_str()),
     );
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-cumulative-card"),
-        "dash-cumulative-card",
+        Some("dash-cumulative-card"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::CUMULATIVE_GROWTH))),
+        Some(ui.t(v5_stats::CUMULATIVE_GROWTH)),
         Some(range_badge.into_any_element()),
         vec![
             readout.into_any_element(),
@@ -1347,6 +1266,7 @@ pub(crate) fn render_cumulative_growth(
             axis_row.into_any_element(),
         ],
     )
+    .into_any_element()
 }
 
 fn axis_dates_row(
@@ -1463,7 +1383,7 @@ pub(crate) fn render_weekday_distribution(
                 .justify_end()
                 .gap(px(4.0))
                 .rounded(px(radius::SM))
-                .when(is_hot, |el| el.bg(p.accent.alpha(0.08)))
+                .when(is_hot, |el| el.bg(p.wash_accent()))
                 .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                     this.set_hovered_weekday(i, *on, cx);
                 }))
@@ -1499,14 +1419,15 @@ pub(crate) fn render_weekday_distribution(
         );
     }
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-weekday-card"),
-        "dash-weekday-card",
+        Some("dash-weekday-card"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::WEEKDAY_DISTRIBUTION))),
+        Some(ui.t(v5_stats::WEEKDAY_DISTRIBUTION)),
         Some(header_right.into_any_element()),
         vec![cols.into_any_element()],
     )
+    .into_any_element()
 }
 
 /// Auto-binned Document Length Distribution Histogram with Mean & Median readouts.
@@ -1604,7 +1525,7 @@ pub(crate) fn render_length_histogram(
                     .justify_end()
                     .gap(px(4.0))
                     .rounded(px(radius::SM))
-                    .when(is_hot, |el| el.bg(p.accent.alpha(0.08)))
+                    .when(is_hot, |el| el.bg(p.wash_accent()))
                     .on_hover(cx.listener(move |this, on: &bool, _, cx| {
                         this.set_hovered_hist(i, *on, cx);
                     }))
@@ -1665,14 +1586,15 @@ pub(crate) fn render_length_histogram(
         cols.into_any_element()
     };
 
-    slip_card(
+    paper::slip_card(
         ui.id("dash-length-hist-card"),
-        "dash-length-hist-card",
+        Some("dash-length-hist-card"),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::LENGTH_DISTRIBUTION))),
+        Some(ui.t(v5_stats::LENGTH_DISTRIBUTION)),
         Some(header_right.into_any_element()),
         vec![body],
     )
+    .into_any_element()
 }
 
 pub(crate) fn render_structure_reading(
@@ -1794,12 +1716,13 @@ pub(crate) fn render_structure_reading(
         children.push(tpl_block.into_any_element());
     }
 
-    slip_card(
+    paper::slip_card(
         ui.id(&format!("dash-structure-{id_suffix}")),
-        selector,
+        Some(selector),
         &ui.theme,
-        Some(SharedTitle(ui.t(v5_stats::STRUCTURE_DENSITY))),
+        Some(ui.t(v5_stats::STRUCTURE_DENSITY)),
         None,
         children,
     )
+    .into_any_element()
 }

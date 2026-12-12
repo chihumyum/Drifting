@@ -15,10 +15,9 @@ use crate::{pages::PageViewHost, strings::t};
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
-    components::{DraggedPill, Pill, SandCell},
-    fonts::{Role, weight},
+    components::{DraggedPill, Pill, SandCell, SectionHeader, scroll_y},
     sand::{self, Icon},
-    style::DrStyled,
+    tokens::space,
 };
 use dr_workspace::commands::v3::types::TabMount;
 use gpui::{prelude::*, *};
@@ -219,27 +218,22 @@ impl Structure {
             .role(gpui::Role::Button)
             .aria_label(label.clone())
             .aria_expanded(!folded)
-            .px(px(10.0))
-            .pt(px(8.0))
-            .pb(px(4.0))
-            .flex()
-            .flex_row()
-            .items_center()
+            .pt(px(space::S3))
+            .pb(px(space::S1))
             .cursor_pointer()
-            .font_role(Role::Ui)
-            .type_px(theme.scale.caption, theme.scale.line_caption)
-            .weight(weight::MEDIUM)
-            .text_color(ink)
-            .child(div().flex_1().child(label))
-            .child(sand::icon(
-                if folded {
-                    Icon::ChevronRight
-                } else {
-                    Icon::ChevronDown
-                },
-                11.0,
-                ink,
-            ))
+            .child(
+                SectionHeader::new(label)
+                    .pad_x(space::S4)
+                    .trailing(sand::icon(
+                        if folded {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        11.0,
+                        ink,
+                    )),
+            )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.folded = !this.folded;
                 cx.notify();
@@ -327,10 +321,8 @@ impl Render for Structure {
             return div().into_any_element();
         };
         let all = t(cx, keys::v3_shell::OUTERMOST);
-        let mut list = div()
-            .id("v3-structure")
+        let mut list = scroll_y("v3-structure")
             .size_full()
-            .overflow_y_scroll()
             .px(px(8.0))
             .pb(px(8.0))
             .flex()

@@ -7,7 +7,7 @@ use dr_model::id::BookId;
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, EmptyState, Layer, Place, float},
+    components::{Button, Dialog, EmptyState, Layer, Place, float, scroll_y},
     fonts::{Role, weight},
     input::{FieldEvent, TextArea},
     sand,
@@ -405,11 +405,9 @@ impl Render for WorkingMemoryView {
             } else {
                 body = body
                     .child(
-                        div()
-                            .id("working-content")
+                        scroll_y("working-content")
                             .flex_1()
                             .min_h_0()
-                            .overflow_y_scroll()
                             .track_scroll(&self.scroll)
                             .child(if snapshot.exists {
                                 crate::markdown::render_markdown(

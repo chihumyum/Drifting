@@ -519,7 +519,7 @@ impl Render for Patches {
                                 .group_hover(patch_group.clone(), |st| st.visible())
                         }
                     })
-                    .hover(|st| st.bg(theme.palette.ink(1).alpha(0.05)))
+                    .hover(|st| st.bg(theme.palette.wash_hover()))
                     .on_click(move |e, window, cx| {
                         cx.stop_propagation();
                         if let Some(ws) = ws.upgrade() {

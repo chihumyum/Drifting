@@ -12,12 +12,14 @@ impl TemplateEditor {
     }
 
     pub(super) fn guidance(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (s, page) = (theme.scale, theme.density.page());
         let mut section = div()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .mt(px(12.))
-            .child(t(cx, k::FOR_AGENT));
+            .gap(px(page.row_pad_y + 1.0))
+            .mt(px(page.sub_heading_top - 2.0))
+            .child(SectionHeader::new(t(cx, k::FOR_AGENT)).structure());
         for (binding, key, multiline) in [
             (Binding::AgentName, k::NAME, false),
             (Binding::AgentDescription, k::DESCRIPTION, false),
@@ -27,7 +29,7 @@ impl TemplateEditor {
             section = section.child(
                 div()
                     .flex()
-                    .gap(px(16.))
+                    .gap(px(page.card_gap + 2.0))
                     .items_start()
                     .child(div().w(px(120.)).child(t(cx, key)))
                     .child(field),
@@ -44,7 +46,7 @@ impl TemplateEditor {
             section = section.child(
                 div()
                     .flex()
-                    .gap(px(16.))
+                    .gap(px(page.card_gap + 2.0))
                     .items_start()
                     .child(div().w(px(120.)).child(module.name))
                     .child(field),
@@ -92,9 +94,9 @@ impl TemplateEditor {
                     .id("k5-preview")
                     .role(gpui::Role::Group)
                     .aria_label(t(cx, k::AGENT_PREVIEW))
-                    .p(px(16.))
+                    .p(px(page.slip_pad_x - 2.0))
                     .font_role(Role::Index)
-                    .type_px(13., 21.)
+                    .type_px(s.caption, s.line_body)
                     .child(body),
             );
         }

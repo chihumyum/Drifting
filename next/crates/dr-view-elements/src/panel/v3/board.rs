@@ -1072,7 +1072,7 @@ impl LevelDisplay {
         let (can_page, over_page) = (page.clone(), page.clone());
         let (can_section, over_section, drop_section) =
             (section.clone(), section.clone(), section.clone());
-        let wash = p.ink(1).alpha(0.04);
+        let wash = p.wash_subtle();
         let sidebar = surface.is_sidebar();
         let focus = self.focus.clone();
         div()
@@ -1693,7 +1693,9 @@ fn level_pill(label: SharedString, color: Option<dr_ui::tokens::Rgb>, theme: &Th
         .px(px(6.0))
         .py(px(1.5))
         .rounded(px(radius::SM))
-        .bg(tint.alpha(0.10))
+        .bg(color
+            .map(|c| c.alpha(0.10))
+            .unwrap_or_else(|| p.wash_subtle()))
         .font_role(Role::Index)
         .tabular_nums()
         .type_px(s.caption - 1.0, s.line_caption - 1.0)
@@ -1818,7 +1820,7 @@ fn head_preview_strip(
                         .px(px(6.0))
                         .py(px(1.5))
                         .rounded(px(radius::SM))
-                        .bg(p.ink(1).alpha(0.035))
+                        .bg(p.wash_subtle())
                         .when(!t.is_empty(), |el| {
                             el.child(
                                 div()
@@ -1954,7 +1956,7 @@ fn head_kv_chip(name: &str, value: AnyElement, theme: &Theme) -> AnyElement {
         .px(px(6.0))
         .py(px(1.5))
         .rounded(px(radius::SM))
-        .bg(p.ink(1).alpha(0.035))
+        .bg(p.wash_subtle())
         .when(!label.is_empty(), |el| {
             el.child(
                 div()

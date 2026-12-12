@@ -20,7 +20,7 @@
 use dr_i18n::keys;
 use dr_ui::{
     Theme,
-    components::{Button, IconButton},
+    components::{Button, IconButton, scroll_y},
     fonts::Role,
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     input::field::{FieldEvent, TextField},
@@ -456,11 +456,9 @@ impl Render for FindBar {
         });
         let results_list = (self.results_open && has_hits).then(|| {
             let excerpts = self.collect_excerpts(cx);
-            let mut list = div()
-                .id("find-results-list")
+            let mut list = scroll_y("find-results-list")
                 .w_full()
                 .max_h(px(220.0))
-                .overflow_y_scroll()
                 .border_t(px(0.5))
                 .border_color(p.subtle_hairline())
                 .pt(px(4.0))
@@ -495,8 +493,8 @@ impl Render for FindBar {
                         .py(px(4.0))
                         .rounded(px(radius::SM))
                         .cursor_pointer()
-                        .when(is_current, |el| el.bg(p.accent.alpha(0.12)))
-                        .hover(|st| st.bg(p.ink(1).alpha(0.05)))
+                        .when(is_current, |el| el.bg(p.wash_accent()))
+                        .hover(|st| st.bg(p.wash_hover()))
                         .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(2).solid())

@@ -30,7 +30,7 @@ use std::{
 use dr_i18n::keys;
 use dr_import_v1::agent_archive::{self as archive, Archive, Conversation, Matches, Speaker, Turn};
 use dr_ui::{
-    components::{EmptyState, PanelIconButton},
+    components::{EmptyState, PanelIconButton, SectionHeader},
     fonts::weight,
     input::{FieldEvent, TextField},
     sand::Icon,
@@ -648,7 +648,7 @@ impl AgentPanel {
             .rounded(px(radius::SM))
             .cursor_pointer()
             .text_color(p.ink(2).solid())
-            .hover(move |st| st.bg(p.ink(1).alpha(0.04)).text_color(p.ink(1).solid()))
+            .hover(move |st| st.bg(p.wash_hover()).text_color(p.ink(1).solid()))
             .child(
                 div()
                     .min_w_0()
@@ -697,8 +697,20 @@ impl AgentPanel {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let collapsed = self.old.collapsed;
+        let mut header = SectionHeader::new(EYEBROW).count(count.to_string());
+        if folds {
+            header = header.trailing(sand::icon(
+                if collapsed {
+                    Icon::ChevronRight
+                } else {
+                    Icon::ChevronDown
+                },
+                11.,
+                p.ink(4).solid(),
+            ));
+        }
         div()
             .id("agent-history-old")
             .debug_selector(|| "agent-history-old".into())
@@ -710,42 +722,15 @@ impl AgentPanel {
             .aria_label(EYEBROW)
             .when(folds, |el| el.aria_expanded(!collapsed))
             .mt(px(10.))
-            .h(px(24.))
+            .min_h(px(24.))
             .px(px(6.))
             .rounded(px(radius::SM))
             .flex()
-            .flex_row()
             .items_center()
-            .gap(px(5.))
-            .child(
-                div()
-                    .font_role(Role::Ui)
-                    .type_px(s.caption, s.line_caption)
-                    .weight(weight::MEDIUM)
-                    .text_color(p.ink(3).solid())
-                    .child(EYEBROW),
-            )
-            .child(
-                div()
-                    .font_role(Role::Index)
-                    .tabular_nums()
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(4).solid())
-                    .child(count.to_string()),
-            )
+            .child(header)
             .when(folds, |el| {
                 el.cursor_pointer()
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.04)))
-                    .child(div().flex_1())
-                    .child(sand::icon(
-                        if collapsed {
-                            Icon::ChevronRight
-                        } else {
-                            Icon::ChevronDown
-                        },
-                        11.,
-                        p.ink(4).solid(),
-                    ))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .on_click(cx.listener(|panel, _, _, cx| {
                         panel.old.collapsed = !panel.old.collapsed;
                         cx.notify();
@@ -905,8 +890,8 @@ impl AgentPanel {
                     .px(px(r.item_gap))
                     .py(px(r.row_gap + 1.0))
                     .rounded(px(radius::SM))
-                    .when(is_current, |el| el.bg(p.accent.alpha(0.08)))
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                    .when(is_current, |el| el.bg(p.wash_accent()))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .child(
                         div()
                             .id(SharedString::from(format!("agent-history-open-{id}")))

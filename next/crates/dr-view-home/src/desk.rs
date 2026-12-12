@@ -13,10 +13,9 @@
 //! E, 「纸片一摞」) are to share one piece with it in `dr-ui`.
 
 use dr_ui::{
-    fonts::{Role, weight},
-    glass::{self, Ground},
-    style::DrStyled,
-    tokens::{Palette, radius, surface},
+    Theme,
+    components::{SectionHeader, paper},
+    tokens::{Palette, radius, space, surface},
 };
 use gpui::{
     AnyElement, Div, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
@@ -50,12 +49,19 @@ pub fn room(width: f32, page_width: f32) -> (f32, bool) {
     (gutter, width - 2.0 * gutter < TWO_COLUMNS_MIN)
 }
 
-/// Between the head (name, synopsis, numbers) and the slips, and between
-/// the slips of a column (the prototype's 22 and 18).
+/// Standard gap between the head (name, synopsis, numbers) and the slips
+/// (the prototype's 22).
 pub const HEAD_GAP: f32 = 22.0;
-pub const SLIP_GAP: f32 = 18.0;
-/// Between the two columns.
-pub const COLUMN_GAP: f32 = 14.0;
+
+/// Density-aware space between the head and the slips (22 standard, 16 dense).
+pub fn head_gap(theme: &Theme) -> f32 {
+    theme.density.page().section_gap.min(HEAD_GAP)
+}
+
+/// Density-aware space between stacked slips (18 standard, 14 dense).
+pub fn slip_gap(theme: &Theme) -> f32 {
+    theme.density.page().card_gap + 4.0
+}
 
 /// A module on the desk: its name (and, at the right, one action) above its
 /// slip.
@@ -64,70 +70,60 @@ pub fn module(
     name: SharedString,
     action: Option<AnyElement>,
     body: impl IntoElement,
-    p: &Palette,
+    theme: &Theme,
 ) -> Div {
+    let page = theme.density.page();
+    let mut header = SectionHeader::new(name).structure().pad_x(space::S0);
+    if let Some(action) = action {
+        header = header.trailing(action);
+    }
     div()
         .debug_selector(move || id.into())
         .w_full()
         .min_w_0()
         .flex()
         .flex_col()
-        .gap(px(7.0))
-        .child(
-            div()
-                .h(px(22.0))
-                .px(px(2.0))
-                .flex()
-                .items_center()
-                .gap(px(8.0))
-                .font_role(Role::Structure)
-                .weight(weight::BOLD)
-                .type_px(15.0, 20.0)
-                .text_color(p.ink(3).solid())
-                .child(name)
-                .child(div().flex_1())
-                .children(action),
-        )
-        .child(slip(body, p))
+        .gap(px(page.slip_pad_top + 3.0))
+        .child(div().min_h(px(22.0)).flex().items_center().child(header))
+        .child(slip(body, theme))
 }
 
 /// A slip: the paper colour flat on the desk, a hairline round it. Glass
 /// inside it (fields, buttons) lies on the paper. The same paper as the
 /// entry page's slips (`dr_ui::components::paper`).
-pub fn slip(body: impl IntoElement, p: &Palette) -> impl IntoElement {
-    use dr_ui::components::paper;
-    glass::surface(
-        Ground::flat(p.paper),
+pub fn slip(body: impl IntoElement, theme: &Theme) -> impl IntoElement {
+    let p = theme.palette;
+    let page = theme.density.page();
+    paper::flat_surface(
+        p.paper,
         div()
             .w_full()
             .min_w_0()
             .rounded(px(surface::PAGE_RADIUS))
-            .bg(p.paper.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
-            .px(px(paper::SLIP_PAD_X))
-            .py(px(paper::SLIP_PAD_Y))
+            .px(px(page.slip_pad_x))
+            .py(px(page.row_pad_y + 5.0))
             .flex()
             .flex_col()
-            .gap(px(paper::SLIP_GAP))
+            .gap(px(page.card_gap - 2.0))
             .child(body),
     )
 }
 
 /// One of 全书's tiles inside its slip: the page colour, a fainter
 /// hairline.
-pub fn tile(p: &Palette) -> Div {
-    div()
-        .min_w_0()
-        .rounded(px(radius::SM))
-        .bg(p.page.solid())
-        .border(px(0.5))
-        .border_color(p.subtle_hairline())
-        .px(px(12.0))
-        .py(px(10.0))
-        .flex()
-        .flex_col()
-        .gap(px(6.0))
+pub fn tile(body: impl IntoElement, p: &Palette) -> impl IntoElement {
+    paper::flat_surface(
+        p.page,
+        div()
+            .min_w_0()
+            .rounded(px(radius::SM))
+            .overflow_hidden()
+            .border(px(surface::HAIRLINE))
+            .border_color(p.subtle_hairline())
+            .child(body),
+    )
 }
 
 /// The slips' two columns, or one when `stacked`: `left` then `right`, and
@@ -137,14 +133,17 @@ pub fn columns(
     left: Vec<AnyElement>,
     right: Vec<AnyElement>,
     wide: Option<AnyElement>,
+    theme: &Theme,
 ) -> Div {
+    let sgap = slip_gap(theme);
+    let cgap = theme.density.page().card_gap;
     let column = |id: &'static str, items: Vec<AnyElement>| {
         div()
             .debug_selector(move || id.into())
             .min_w_0()
             .flex()
             .flex_col()
-            .gap(px(SLIP_GAP))
+            .gap(px(sgap))
             .when(!stacked, |el| el.flex_1().flex_basis(px(0.0)))
             .children(items)
     };
@@ -156,7 +155,7 @@ pub fn columns(
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(SLIP_GAP))
+            .gap(px(sgap))
             .when(!left.is_empty(), |el| {
                 el.child(column("v3-home-left", left))
             })
@@ -169,7 +168,7 @@ pub fn columns(
             .flex()
             .flex_row()
             .items_start()
-            .gap(px(COLUMN_GAP))
+            .gap(px(cgap))
             .child(column("v3-home-left", left))
             .child(column("v3-home-right", right))
     };
@@ -178,7 +177,7 @@ pub fn columns(
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(SLIP_GAP))
+        .gap(px(sgap))
         .when(any, |el| el.child(pair))
         .children(wide)
 }

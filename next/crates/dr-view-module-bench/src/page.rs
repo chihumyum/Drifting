@@ -17,7 +17,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::Segmented,
+    components::{Segmented, paper, scroll_y},
     fonts::Role,
     input::{FieldEvent, TextField},
     sand::{self, Icon},
@@ -154,7 +154,7 @@ impl Render for BenchPage {
                     .flex_1()
                     .min_w_0()
                     .font_role(Role::Prose)
-                    .type_px(26.0, 34.0)
+                    .type_px(s.title + 6.0, s.line_title + 8.0)
                     .text_color(p.ink(1).solid())
                     .child(self.title.clone()),
             );
@@ -166,7 +166,7 @@ impl Render for BenchPage {
             .items_center()
             .gap(px(10.0))
             .font_role(Role::Index)
-            .type_px(13.0, 18.0)
+            .type_px(s.caption, s.line_caption)
             .text_color(p.ink(4).solid())
             .child(match bench.uses {
                 Some(n) if n > 0 => tp(cx, k::USED_IN, n as u64, &[("count", &n)]),
@@ -186,8 +186,7 @@ impl Render for BenchPage {
             );
         let controls = self.controls(window, cx);
         let preview = self.preview(window, cx);
-        div()
-            .id("module-bench")
+        scroll_y("module-bench")
             .debug_selector(|| "module-bench".into())
             .key_context("ModuleBench")
             .track_focus(&focus)
@@ -225,13 +224,12 @@ impl Render for BenchPage {
             )
             // Files dropped anywhere on the paper (the Agent column's wash
             // while they are over it).
-            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.ink(1).alpha(0.05)))
+            .drag_over::<ExternalPaths>(move |style, _, _, _| style.bg(p.wash_hover()))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, window, cx| {
                 this.give(AgentImages::Files(paths.paths().to_vec()), window, cx)
             }))
             .size_full()
             .track_scroll(&self.scroll)
-            .overflow_y_scroll()
             .pt(px(TITLEBAR_HEIGHT + 28.0))
             .px(px(36.0))
             .pb(px(90.0))
@@ -277,7 +275,9 @@ impl BenchPage {
         let dark = bench.dark.unwrap_or(theme.dark());
         let full = bench.size == LookSize::Full;
         let seg = |id: &'static str, labels: Vec<SharedString>, at: usize| {
-            Segmented::new(id, labels, at).text_size(13.5).pad_x(7.0)
+            Segmented::new(id, labels, at)
+                .text_size(theme.scale.caption)
+                .pad_x(7.0)
         };
         let gap = || div().w(px(1.0)).h(px(16.0)).bg(p.hairline());
         let e = self.bench.clone();
@@ -373,7 +373,7 @@ impl BenchPage {
                 .border(px(surface::HAIRLINE))
                 .border_color(wp.hairline())
                 .text_color(wp.ink(4).solid())
-                .type_px(14.0, 20.0)
+                .type_px(window_theme.scale.caption, window_theme.scale.line_caption)
                 .child(sand::icon(Icon::ImagePlus, 24.0, wp.ink(4).solid()))
                 .child(t(cx, k::DROP_SKETCH))
                 .into_any_element();
@@ -428,7 +428,6 @@ impl BenchPage {
                 .mx_auto()
                 .p(px(12.0))
                 .rounded(px(radius::MD))
-                .bg(p.page.solid())
                 .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .flex()
@@ -447,7 +446,6 @@ impl BenchPage {
             _ => div()
                 .w_full()
                 .rounded(px(radius::MD))
-                .bg(p.page.solid())
                 .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .pt(px(22.0))
@@ -465,7 +463,9 @@ impl BenchPage {
                 )
                 .child(look),
         };
-        frame.child(body).into_any_element()
+        frame
+            .child(paper::flat_surface(p.page, body))
+            .into_any_element()
     }
 }
 

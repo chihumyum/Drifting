@@ -41,8 +41,10 @@ impl TemplateEditor {
         label: dr_i18n::Key,
         value: AnyElement,
         own: bool,
+        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let page = theme.density.page();
         let name = div()
             .w(px(170.))
             .flex_none()
@@ -68,7 +70,7 @@ impl TemplateEditor {
             .aria_label(t(cx, label))
             .flex()
             .items_center()
-            .gap(px(16.))
+            .gap(px(page.card_gap + 2.0))
             .child(name)
             .child(div().flex_1().min_w_0().child(value))
             .child(restore)
@@ -79,8 +81,10 @@ impl TemplateEditor {
         key: &'static str,
         label: dr_i18n::Key,
         inherits: bool,
+        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let rail = theme.density.rail();
         let settings = &self.draft.settings;
         let own = match key {
             "auto_link" => settings.auto_link,
@@ -91,7 +95,7 @@ impl TemplateEditor {
         let control = div()
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(rail.pad_x))
             .child(
                 div()
                     .id(SharedString::from(format!("k5-toggle-{key}")))
@@ -120,7 +124,14 @@ impl TemplateEditor {
                     ),
             )
             .children((inherits && own.is_none()).then(|| t(cx, k::INHERIT)));
-        self.setting_row(key, label, control.into_any_element(), own.is_some(), cx)
+        self.setting_row(
+            key,
+            label,
+            control.into_any_element(),
+            own.is_some(),
+            theme,
+            cx,
+        )
     }
     fn template_options(&self) -> Vec<(String, String)> {
         let mut options: Vec<_> = self
@@ -136,7 +147,7 @@ impl TemplateEditor {
         options
     }
     /// 「新条目住在」: it follows 「收别处的条目」 (`kernel-v5.md` §16).
-    pub(super) fn home_setting(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn home_setting(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
         let mut homes: Vec<(Option<String>, SharedString)> = vec![(None, t(cx, k::THIS_LEVEL))];
         if let Some(book) = self.host.book.v3() {
             homes.extend(
@@ -169,12 +180,14 @@ impl TemplateEditor {
             k::HOME,
             select.into_any_element(),
             self.draft.settings.home.is_some(),
+            theme,
             cx,
         )
     }
     /// 「收别处的条目」, beside the default 「层级」 (`kernel-v5.md` §16
     /// 「两个开关」).
-    pub(super) fn accept_switch(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn accept_switch(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let rail = theme.density.rail();
         let on = self.draft.settings.accept.unwrap_or(false);
         let entity = cx.entity();
         div()
@@ -183,7 +196,7 @@ impl TemplateEditor {
             .aria_label(t(cx, k::ACCEPT))
             .flex()
             .items_center()
-            .gap(px(12.))
+            .gap(px(rail.pad_x))
             .child(
                 div()
                     .id("k5-toggle-accept")
@@ -206,13 +219,14 @@ impl TemplateEditor {
             .child(t(cx, k::ACCEPT))
             .into_any_element()
     }
-    pub(super) fn level_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    pub(super) fn level_settings(&mut self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let page = theme.density.page();
         let mut section = div()
             .flex()
             .flex_col()
-            .gap(px(16.))
-            .mt(px(12.))
-            .child(t(cx, k::THIS_LEVEL));
+            .gap(px(page.row_pad_y + 5.0))
+            .mt(px(page.sub_heading_top - 2.0))
+            .child(SectionHeader::new(t(cx, k::THIS_LEVEL)).structure());
         let options = self.template_options();
         let mut choices = vec![
             Choice::plain(t(cx, k::INHERIT)),
@@ -246,6 +260,7 @@ impl TemplateEditor {
             k::DEFAULT_TEMPLATE,
             select.into_any_element(),
             self.draft.settings.default_template.is_some(),
+            theme,
             cx,
         ));
         let displays = ["list", "grid", "board", "island"];
@@ -276,12 +291,13 @@ impl TemplateEditor {
             k::DISPLAY,
             select.into_any_element(),
             self.draft.settings.display.is_some(),
+            theme,
             cx,
         ));
         // 「自动链接」 only manages what lives below: not shown while the
         // default 「层级」 is off (`kernel-v5.md` §16 「两个开关」).
         if self.draft.level {
-            section = section.child(self.bool_setting("auto_link", k::AUTO_LINK, true, cx));
+            section = section.child(self.bool_setting("auto_link", k::AUTO_LINK, true, theme, cx));
         }
         let formats = ["full", "notes", "plain"];
         let mut choices = vec![Choice::plain(t(cx, k::INHERIT))];
@@ -312,17 +328,20 @@ impl TemplateEditor {
             k::FORMAT_SHORTCUTS,
             select.into_any_element(),
             self.draft.settings.format_shortcuts.is_some(),
+            theme,
             cx,
         ));
         section.into_any_element()
     }
     pub(super) fn actions(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let mut section = div()
             .flex()
             .flex_col()
-            .gap(px(12.))
-            .mt(px(12.))
-            .child(t(cx, k::ACTIONS));
+            .gap(px(page.row_pad_y + 1.0))
+            .mt(px(page.sub_heading_top - 2.0))
+            .child(SectionHeader::new(t(cx, k::ACTIONS)).structure());
         let options = self.template_options();
         for verb in self.draft.verbs.clone() {
             let id = verb.id.clone();
@@ -368,7 +387,7 @@ impl TemplateEditor {
                     .aria_label(verb.name)
                     .flex()
                     .items_center()
-                    .gap(px(8.))
+                    .gap(px(rail.card_pad_y))
                     .child(name)
                     .child(select)
                     .child(

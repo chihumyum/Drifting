@@ -13,8 +13,9 @@ use dr_shell::t;
 use dr_ui::Theme;
 use dr_ui::components::{
     Button, CardAction, CardBody, EmptyState, HoverCard, OnSheetResize, PanelIconButton,
-    SHEET_MIN_WIDTH, SandCell, Segmented, SheetPlacement, SheetResizeDrag, docked_sheet_wrap,
-    floating_sheet_area, sheet_placement, side_sheet_frame, side_sheet_header, with_side_sheet,
+    SHEET_MIN_WIDTH, SandCell, SectionHeader, Segmented, SheetPlacement, SheetResizeDrag,
+    docked_sheet_wrap, floating_sheet_area, scroll_y, sheet_placement, side_sheet_frame,
+    side_sheet_header, with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
@@ -349,7 +350,7 @@ impl LibraryPanel {
             Entry::Material { id, .. } => Some(id.clone()),
             Entry::Folder { .. } => None,
         };
-        let wash = p.accent.alpha(0.12);
+        let wash = p.wash_accent();
         let with_card = self.wrap_hover_card(id_prefix, &key, cell, cx);
         let debug_mat = material_target.clone();
         div()
@@ -359,7 +360,7 @@ impl LibraryPanel {
             })
             .pl(px(entry.depth() as f32 * 18.0))
             .rounded(px(radius::SM))
-            .when(selected && !is_active, |d| d.bg(p.accent.alpha(0.08)))
+            .when(selected && !is_active, |d| d.bg(p.wash_accent()))
             .on_drag(drag, |drag, _, _, cx| {
                 cx.new(|_| DragGhost {
                     label: drag.label.clone(),
@@ -451,7 +452,7 @@ impl LibraryPanel {
         div()
             .id(rid("row"))
             .rounded(px(radius::SM))
-            .when(selected && !is_active, |d| d.bg(p.accent.alpha(0.08)))
+            .when(selected && !is_active, |d| d.bg(p.wash_accent()))
             .on_drag(drag, |drag, _, _, cx| {
                 cx.new(|_| DragGhost {
                     label: drag.label.clone(),
@@ -652,7 +653,7 @@ impl LibraryPanel {
             .folder
             .clone()
             .filter(|fid| self.live_folders().iter().any(|f| &f.id == fid));
-        let wash = p.accent.alpha(0.12);
+        let wash = p.wash_accent();
         let with_card = self.wrap_hover_card(id_prefix, &key, card_box, cx);
         div()
             .id(rid("wrap"))
@@ -812,7 +813,7 @@ impl LibraryPanel {
         );
         let into_a = Some(folder.id.clone());
         let into_b = Some(folder.id.clone());
-        let wash = p.accent.alpha(0.12);
+        let wash = p.wash_accent();
         let with_card = self.wrap_hover_card(id_prefix, &key, card_box, cx);
         div()
             .id(rid("wrap"))
@@ -907,46 +908,29 @@ impl LibraryPanel {
         on_toggle: impl Fn(&mut Self, &mut Context<Self>) + 'static,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
+        let mut header = SectionHeader::new(title).structure().trailing(sand::icon(
+            if collapsed {
+                Icon::ChevronRight
+            } else {
+                Icon::ChevronDown
+            },
+            11.0,
+            p.ink(4).solid(),
+        ));
+        if let Some(n) = count {
+            header = header.count(n.to_string());
+        }
         div()
             .id(id)
-            .h(px(24.0))
+            .min_h(px(24.0))
             .px(px(6.0))
             .rounded(px(radius::SM))
             .cursor_pointer()
-            .hover(move |st| st.bg(p.ink(1).alpha(0.04)))
+            .hover(move |st| st.bg(p.wash_hover()))
             .flex()
-            .flex_row()
             .items_center()
-            .gap(px(5.0))
-            .child(
-                div()
-                    .font_role(Role::Structure)
-                    .type_px(s.caption, s.line_caption)
-                    .weight(weight::BOLD)
-                    .text_color(p.ink(3).solid())
-                    .child(title),
-            )
-            .when_some(count, |d, n| {
-                d.child(
-                    div()
-                        .font_role(Role::Index)
-                        .tabular_nums()
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.ink(4).solid())
-                        .child(n.to_string()),
-                )
-            })
-            .child(div().flex_1())
-            .child(sand::icon(
-                if collapsed {
-                    Icon::ChevronRight
-                } else {
-                    Icon::ChevronDown
-                },
-                11.0,
-                p.ink(4).solid(),
-            ))
+            .child(header)
             .on_click(cx.listener(move |p, _: &ClickEvent, _, cx| on_toggle(p, cx)))
             .into_any_element()
     }
@@ -1083,7 +1067,7 @@ impl LibraryPanel {
                 .cursor_pointer()
                 .role(gpui::Role::MenuItem)
                 .aria_label(t(cx, keys::v5_files::MOVE_TO_FOLDER))
-                .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                .hover(move |st| st.bg(p.wash_hover()))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1299,7 +1283,7 @@ impl LibraryPanel {
                         .cursor_pointer()
                         .role(gpui::Role::MenuItem)
                         .aria_label(format!("{entry_title} {mod_name}"))
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .flex()
                         .flex_row()
                         .items_center()
@@ -1563,7 +1547,7 @@ impl Render for LibraryPanel {
                     .self_start()
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -1816,7 +1800,7 @@ impl Render for LibraryPanel {
         .left_0()
         .size_full();
 
-        let wash = p.accent.alpha(0.06);
+        let wash = p.wash_accent();
         let ring = p.accent.alpha(0.55);
 
         let main = div()
@@ -1825,12 +1809,10 @@ impl Render for LibraryPanel {
             .flex_col()
             .children(importing)
             .child(
-                div()
-                    .id("material-library-rows")
+                scroll_y("material-library-rows")
                     .relative()
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .px(px(rail.pad_x))
                     .pt(px(rail.item_gap))

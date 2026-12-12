@@ -268,7 +268,7 @@ cargo xtask check --skip audit         # 离线时跳过漏洞审计（它要联
 | large-files | 同一范围里，大于 1 MiB 的二进制文件（字体这类大资源是构建产物，不提交） | — |
 | retired | `next/` 里不出现已退役的产品：云盘同步、旧的应用内 AI 及其 BYOK 路由、三个独立的帮手产品、独立 Apple 前端、旧对象存储、旧 SDK 会话。名单照搬旧版的三份守护测试。导入器和数据模型需要读旧库里存的退役取值，这几个文件按旧守护测试的做法列为例外 | 6 |
 | terms | 构想的两个旧中文名在 `next/` 里一处都不许有；产品文字里不用 inspiration 指构想；**H1/H2/H3 不叫 scene、beat、场景、节拍**（这一条以前没有任何检查）。「产品文字」是测试、夹具、基准以外的 Rust 字符串字面量，加上 `locales/`、`prompts/`、`templates/` 里的文件；注释和文档可以解释规则 | 7 |
-| design-system | 守住 `next/crates/`（`dr-ui` 与 `examples/` 外）的 `dr-ui` 设计系统令牌，全工作区零白名单：全局禁止在 `glass_box(...)` 上链 `.opacity(...)`、禁止 Tailwind 字号与间距速记（`.text_xs()`、`.gap_2()`、`.px_2()` 等）、禁止硬编码强调色/警告色、禁止非语法圆角、禁止原始 `.text_size(px(N))` 与 `.border(?:_[tblr])?_1()`；跳过行内 `#[cfg(test)] mod ... {` 但保留外部 `#[cfg(test)] #[path = ...] mod ...;` 之后的产品代码 | — |
+| design-system | 守住 `next/crates/`（`dr-ui` 与 `examples/` 外）的 `dr-ui` 设计系统令牌，全工作区零白名单：全局禁止在 `glass_box(...)` 上链 `.opacity(...)`、禁止 Tailwind 字号与间距速记（`.text_xs()`、`.gap_2()`、`.px_2()` 等）、禁止硬编码强调色/警告色、禁止非语法圆角、禁止原始 `.text_size(px(N))` 与硬编码 `.type_px(N, ...)`、禁止 `.border(?:_[tblr])?_1()`、禁止无 `on_scroll`/`stop_propagation` 的裸 `.overflow_*_scroll()`；跳过行内 `#[cfg(test)] mod ... {` 但保留外部 `#[cfg(test)] #[path = ...] mod ...;` 之后的产品代码 | — |
 | migrations | `crates/*/migrations/` 下的每个迁移都登记在 `xtask/src/gates/migrations.rs`；已发布的钉住 SHA-256，改了、删了、没登记、编号不连续都算失败。`0000_baseline.sql` 还没发布，登记为「未冻结」，检查时打印它现在的哈希 | 10 |
 | licenses | 用 `cargo metadata` 查：工作区默认 AGPL-3.0-or-later；`gpui-prose` 是 MIT OR Apache-2.0，它的任何依赖（包括 dev-dependencies）都不能是 `dr-*`；第三方 crate 的许可证表达式必须能用白名单满足（813 个全过） | 3 |
 | layers | 依赖方向：界面 → 应用服务 → 数据，平台和工具在旁边。数据、应用服务、平台和工具都不能编进 GPUI，直接间接都不行；产品 crate 不依赖工具和探针（dev-dependencies 用测试工具可以）；每个成员都要在 `layers.rs` 里归了类 | 4 |

@@ -35,12 +35,12 @@ use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
     Button, CardAction, CardBody, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
-    PanelIconButton, ScopeToggle, Segmented, SheetPlacement, SheetResizeDrag,
+    PanelIconButton, ScopeToggle, SectionHeader, Segmented, SheetPlacement, SheetResizeDrag,
     menu::{float_shadow, slab_edge},
     overlay::{self, Layer, Place as OverlayPlace},
-    resize_ratio_from_drag, sheet_placement, with_side_sheet,
+    resize_ratio_from_drag, scroll_x, scroll_y, sheet_placement, with_side_sheet,
 };
-use dr_ui::fonts::{Role, weight};
+use dr_ui::fonts::Role;
 use dr_ui::glass::{self, Ground, Kind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea, TextField};
 use dr_ui::linked::{LinkedArea, LinkedEvent};
@@ -2844,93 +2844,68 @@ impl ReviewView {
                 let fold_entity = entity.clone();
                 let fold_gk = group_key.clone();
                 let jump_entity = entity.clone();
-                let header_row = div()
+                let fold_btn = div()
+                    .id(ElementId::Name(
+                        format!("{}-gfold-{group_key}", self.id).into(),
+                    ))
+                    .size(px(16.0))
                     .flex_none()
-                    .pt(px(4.0))
                     .flex()
-                    .flex_row()
                     .items_center()
-                    .gap(px(5.0))
-                    .child(
-                        div()
-                            .id(ElementId::Name(
-                                format!("{}-gfold-{group_key}", self.id).into(),
-                            ))
-                            .size(px(16.0))
-                            .flex_none()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .cursor_pointer()
-                            .child(sand::icon(
-                                if *collapsed {
-                                    Icon::ChevronRight
-                                } else {
-                                    Icon::ChevronDown
-                                },
-                                11.0,
-                                p.ink(3).solid(),
-                            ))
-                            .on_click(move |_, _, cx| {
-                                fold_entity.update(cx, |this, cx| {
-                                    this.toggle_group_collapse(&fold_gk, cx)
-                                });
-                            }),
+                    .justify_center()
+                    .cursor_pointer()
+                    .child(sand::icon(
+                        if *collapsed {
+                            Icon::ChevronRight
+                        } else {
+                            Icon::ChevronDown
+                        },
+                        11.0,
+                        p.ink(3).solid(),
+                    ))
+                    .on_click(move |_, _, cx| {
+                        fold_entity.update(cx, |this, cx| this.toggle_group_collapse(&fold_gk, cx));
+                    });
+                let mut header = SectionHeader::new(title.clone())
+                    .structure()
+                    .count(count.to_string());
+                if let Some(kind) = *mark {
+                    let km = KindMark::new(
+                        ElementId::Name(format!("{}-gmark-{group_key}", self.id).into()),
+                        kind,
                     );
+                    header = header.leading(match *mark_color {
+                        Some(c) => km.color(c),
+                        None => km,
+                    });
+                }
                 let mut title_box = div()
                     .id(ElementId::Name(
                         format!("{}-gjump-{group_key}", self.id).into(),
                     ))
                     .flex_1()
                     .min_w_0()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
-                    .when_some(*mark, |el, kind| {
-                        let km = KindMark::new(
-                            ElementId::Name(format!("{}-gmark-{group_key}", self.id).into()),
-                            kind,
-                        );
-                        el.child(match *mark_color {
-                            Some(c) => km.color(c),
-                            None => km,
-                        })
-                    })
-                    .child(
-                        div()
-                            .min_w_0()
-                            .truncate()
-                            .font_role(Role::Structure)
-                            .type_px(s.secondary, s.line_body)
-                            .weight(weight::BOLD)
-                            .text_color(p.ink(2).solid())
-                            .child(title.clone()),
-                    );
+                    .child(header);
                 if let Some(target) = jump_target.clone() {
                     title_box = title_box
                         .cursor_pointer()
-                        .hover(move |st| st.text_color(p.ink(1).solid()))
+                        .rounded(px(radius::SM))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .on_click(move |_, window, cx| {
                             jump_entity.update(cx, |this, cx| {
                                 this.jump_to_group(target.clone(), window, cx)
                             });
                         });
                 }
-                header_row
+                div()
+                    .flex_none()
+                    .pt(px(4.0))
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(5.0))
+                    .child(fold_btn)
                     .child(title_box)
-                    .child(
-                        div()
-                            .flex_none()
-                            .px(px(6.0))
-                            .rounded_full()
-                            .bg(p.ink(1).alpha(0.06))
-                            .font_role(Role::Index)
-                            .tabular_nums()
-                            .type_px(10.0, 14.0)
-                            .text_color(p.muted().solid())
-                            .child(count.to_string()),
-                    )
                     .into_any_element()
             }
             ReviewRow::Item {
@@ -2968,13 +2943,9 @@ impl ReviewView {
                     .aria_label(fold_label.clone())
                     .aria_expanded(*open)
                     .flex_none()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(6.0))
                     .py(px(2.0))
                     .cursor_pointer()
-                    .child(sand::icon(
+                    .child(SectionHeader::new(fold_label).leading(sand::icon(
                         if *open {
                             Icon::ChevronDown
                         } else {
@@ -2982,15 +2953,7 @@ impl ReviewView {
                         },
                         11.0,
                         p.ink(3).solid(),
-                    ))
-                    .child(
-                        div()
-                            .font_role(Role::Index)
-                            .tabular_nums()
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.ink(3).solid())
-                            .child(fold_label),
-                    )
+                    )))
                     .on_click(move |_, _, cx| {
                         toggle.update(cx, |this, cx| this.toggle_task_fold(&gk, cx));
                     })
@@ -3195,14 +3158,12 @@ impl Render for ReviewView {
                     .child(row1_right),
             )
             .child(
-                div()
-                    .id(ElementId::Name(format!("{}-origin-scroll", self.id).into()))
+                scroll_x(ElementId::Name(format!("{}-origin-scroll", self.id).into()))
                     .w_full()
                     .flex()
                     .flex_row()
                     .items_center()
                     .gap(px(rail.item_gap))
-                    .overflow_x_scroll()
                     .child(origin_seg)
                     .when(!narrow, |el| {
                         el.child(div().flex_1()).child(sort_btn).child(group_btn)
@@ -3490,13 +3451,12 @@ impl Render for ReviewView {
             let e_close = entity.clone();
             let e_unbind = entity.clone();
             let cid_unbind = cid.clone();
-            let mut list_box = div()
-                .id(ElementId::Name(format!("{}-retarget-list", self.id).into()))
-                .max_h(px(260.0))
-                .overflow_y_scroll()
-                .flex()
-                .flex_col()
-                .gap(px(4.0));
+            let mut list_box =
+                scroll_y(ElementId::Name(format!("{}-retarget-list", self.id).into()))
+                    .max_h(px(260.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(4.0));
             for (eid, etitle) in entries {
                 let e_pick = entity.clone();
                 let cid_pick = cid.clone();
@@ -3514,7 +3474,7 @@ impl Render for ReviewView {
                         .py(px(5.0))
                         .rounded(px(radius::SM))
                         .cursor_pointer()
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .font_role(Role::Ui)
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(1).solid())
@@ -3584,10 +3544,8 @@ impl Render for ReviewView {
                 .i18n
                 .t(keys::comment_rail::snapshot::EMPTY_BLOCK)
                 .to_owned();
-            let mut body_col = div()
-                .id(ElementId::Name(format!("{}-snap-scroll", self.id).into()))
+            let mut body_col = scroll_y(ElementId::Name(format!("{}-snap-scroll", self.id).into()))
                 .max_h(px(320.0))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .gap(px(8.0));

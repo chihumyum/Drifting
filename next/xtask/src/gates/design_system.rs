@@ -7,8 +7,9 @@
 //! - no Tailwind spacing shorthands (`.gap_2()`, `.px_2()`, `.mt_0()`, etc.)
 //! - no hardcoded accent/warning colors
 //! - no non-grammar radii (`.rounded(px(5|6|8|10|11|12|999))`)
-//! - no raw pixel `.text_size(px(N))`
+//! - no raw pixel `.text_size(px(N))` or hardcoded numeric `.type_px(N, ...)`
 //! - no `.border_1()` or `.border_[tblr]_1()` (use `surface::HAIRLINE` or `glass_box`)
+//! - no unisolated `.overflow_*_scroll()` (use `dr_ui::components::{scroll_y, scroll_x, scroll_both}` or `.on_scroll(...)`)
 
 use regex::Regex;
 
@@ -157,6 +158,26 @@ fn glass_box_opacity_lines(src: &str) -> Vec<usize> {
     hits
 }
 
+/// Return 1-based line numbers where `.overflow_scroll()` / `.overflow_y_scroll()`
+/// / `.overflow_x_scroll()` appears without an `.on_scroll(` handler in the
+/// surrounding `[idx - 2, idx + 12]` line window.
+fn unisolated_scroll_lines(src: &str, scroll_re: &Regex) -> Vec<usize> {
+    let lines: Vec<&str> = src.lines().map(strip_line_comment).collect();
+    let mut hits = Vec::new();
+    for (idx, line) in lines.iter().enumerate() {
+        if !scroll_re.is_match(line) {
+            continue;
+        }
+        let lo = idx.saturating_sub(2);
+        let hi = (idx + 12).min(lines.len().saturating_sub(1));
+        let isolated = lines[lo..=hi].iter().any(|l| l.contains(".on_scroll("));
+        if !isolated {
+            hits.push(idx + 1);
+        }
+    }
+    hits
+}
+
 pub fn run(repo: &Repo) -> Result<Outcome, String> {
     let mut o = Outcome::default();
     let files = repo.files(&["next/crates"])?;
@@ -171,7 +192,10 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
     let bad_radius =
         Regex::new(r"\.rounded\(px\((?:5|6|8|10|11|12|999)(?:\.0?)?\)\)").expect("radius regex");
     let raw_text_size = Regex::new(r"\.text_size\(px\(\d").expect("raw text_size regex");
+    let hardcoded_type_px = Regex::new(r"\.type_px\(\s*[0-9]").expect("hardcoded type_px regex");
     let border_1 = Regex::new(r"\.border(?:_[tblr])?_1\(\)").expect("border_1 regex");
+    let overflow_scroll =
+        Regex::new(r"\.overflow_(?:y_|x_)?scroll\(\)").expect("overflow_scroll regex");
 
     let mut checked = 0usize;
 
@@ -196,6 +220,15 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
                 "{}:{line}: do not chain `.opacity()` onto `glass_box()` (f5-ui.md: dims the center mask and leaks texture); dim inner content or use `Mode {{ disabled: true, .. }}` instead",
                 f.path
             ));
+        }
+
+        if krate != "gpui-prose" {
+            for line in unisolated_scroll_lines(code, &overflow_scroll) {
+                o.fail(format!(
+                    "{}:{line}: unisolated scroll container; use `dr_ui::components::{{scroll_y, scroll_x, scroll_both}}` or add `.on_scroll(|_, _, cx| cx.stop_propagation())`",
+                    f.path
+                ));
+            }
         }
 
         for (idx, raw_line) in code.lines().enumerate() {
@@ -237,6 +270,15 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
                     m.as_str()
                 ));
             }
+            if krate != "gpui-prose"
+                && let Some(m) = hardcoded_type_px.find(line)
+            {
+                o.fail(format!(
+                    "{}:{line_no}: hardcoded `{}` bypasses `TypeScale`; use `theme.scale.{{micro, caption, secondary, body, emphasis, heading, title}}`",
+                    f.path,
+                    m.as_str()
+                ));
+            }
             if let Some(m) = border_1.find(line) {
                 o.fail(format!(
                     "{}:{line_no}: `{}` bypasses `surface::HAIRLINE` (0.5px); use `.border*(px(surface::HAIRLINE))` or `glass_box`",
@@ -253,7 +295,9 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{glass_box_opacity_lines, product_prefix};
+    use regex::Regex;
+
+    use super::{glass_box_opacity_lines, product_prefix, unisolated_scroll_lines};
 
     #[test]
     fn flags_direct_and_conditional_opacity_on_glass_box_but_allows_children() {
@@ -296,5 +340,26 @@ mod inline_tests {
         let prefix = product_prefix(src);
         assert!(prefix.contains("border_b_1"));
         assert!(!prefix.contains("inline_tests"));
+    }
+
+    #[test]
+    fn flags_unisolated_overflow_scroll_and_allows_stop_propagation() {
+        let re = Regex::new(r"\.overflow_(?:y_|x_)?scroll\(\)").unwrap();
+        let bad = r#"
+let x = div()
+    .id("list")
+    .overflow_y_scroll()
+    .child(div());
+"#;
+        assert_eq!(unisolated_scroll_lines(bad, &re), vec![4]);
+
+        let ok = r#"
+let x = div()
+    .id("list")
+    .overflow_y_scroll()
+    .on_scroll(|_, _, cx| cx.stop_propagation())
+    .child(div());
+"#;
+        assert!(unisolated_scroll_lines(ok, &re).is_empty());
     }
 }

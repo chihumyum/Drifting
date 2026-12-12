@@ -17,7 +17,10 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, EmptyState, Layer, PanelIconButton, Place, float, tooltip},
+    components::{
+        Button, Dialog, EmptyState, InlineEdit, Layer, PanelIconButton, Place, float, scroll_y,
+        tooltip,
+    },
     fonts::{Role, weight},
     glass,
     input::{FieldEvent, TextArea, TextField},
@@ -541,13 +544,17 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let field =
-            cx.new(|cx| TextField::new("agent-rename-title", window, cx).with_text(current_title));
+        let field = cx.new(|cx| {
+            TextField::new("agent-rename-title", window, cx)
+                .small()
+                .with_text(current_title)
+        });
         let sub = cx.subscribe(&field, |panel, _, event, cx| match event {
-            FieldEvent::Submitted(_) => panel.commit_rename(cx),
+            FieldEvent::Submitted(_) | FieldEvent::Blurred => panel.commit_rename(cx),
             FieldEvent::Cancelled => panel.cancel_rename(cx),
             _ => {}
         });
+        field.update(cx, |f, cx| f.select_all_text(cx));
         window.focus(&field.focus_handle(cx), cx);
         self.renaming = Some((id, field, sub));
         cx.notify();
@@ -1454,7 +1461,7 @@ impl AgentPanel {
             .px(px(4.))
             .py(px(2.))
             .rounded(px(radius::SM))
-            .hover(move |st| st.bg(p.ink(1).alpha(0.04)))
+            .hover(move |st| st.bg(p.wash_hover()))
             .focus(|el| el.bg(p.paper.solid()))
             .child(sand::icon(
                 if open {
@@ -2570,7 +2577,7 @@ impl AgentPanel {
             .h(px(10.0))
             .rounded(px(radius::SM))
             .overflow_hidden()
-            .bg(p.ink(1).alpha(0.08))
+            .bg(p.wash_active())
             .flex()
             .flex_row()
             .child(div().h_full().w(relative(frac(used))).bg(p.accent.solid()))
@@ -2754,7 +2761,7 @@ impl AgentPanel {
                                 safety,
                             ))
                             .child(legend_item(
-                                p.ink(1).alpha(0.14),
+                                p.hairline(),
                                 t(cx, k::context::allocation::FREE),
                                 free,
                             )),
@@ -2830,48 +2837,52 @@ impl Render for AgentPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
-        let root = div()
-            .id("agent-panel")
-            .tab_group()
-            .on_key_down(|event, window, cx| {
-                let modifiers = &event.keystroke.modifiers;
-                if event.keystroke.key == "tab"
-                    && !(modifiers.control
-                        || modifiers.alt
-                        || modifiers.platform
-                        || modifiers.function)
-                {
-                    cx.stop_propagation();
-                    if modifiers.shift {
-                        window.focus_prev(cx);
-                    } else {
-                        window.focus_next(cx);
+        let rename_focus = self.renaming.as_ref().map(|(_, f, _)| f.focus_handle(cx));
+        let root = InlineEdit::wrap_outside_blur(
+            div()
+                .id("agent-panel")
+                .tab_group()
+                .on_key_down(|event, window, cx| {
+                    let modifiers = &event.keystroke.modifiers;
+                    if event.keystroke.key == "tab"
+                        && !(modifiers.control
+                            || modifiers.alt
+                            || modifiers.platform
+                            || modifiers.function)
+                    {
+                        cx.stop_propagation();
+                        if modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
                     }
-                }
-            })
-            // Esc closes the open 「模型与推理」 menu (the composer's own
-            // Esc arrives as its `Cancelled`).
-            .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
-                if panel.config.open && event.keystroke.key == "escape" {
-                    cx.stop_propagation();
-                    panel.close_config(cx);
-                }
-            }))
-            .size_full()
-            .flex()
-            .flex_col()
-            .min_h_0()
-            .min_w_0()
-            .font_role(Role::Ui)
-            .type_px(s.body, s.line_body)
-            .text_color(p.ink(1).solid());
+                })
+                // Esc closes the open 「模型与推理」 menu (the composer's own
+                // Esc arrives as its `Cancelled`).
+                .on_key_down(cx.listener(|panel, event: &gpui::KeyDownEvent, _, cx| {
+                    if panel.config.open && event.keystroke.key == "escape" {
+                        cx.stop_propagation();
+                        panel.close_config(cx);
+                    }
+                }))
+                .size_full()
+                .flex()
+                .flex_col()
+                .min_h_0()
+                .min_w_0()
+                .font_role(Role::Ui)
+                .type_px(s.body, s.line_body)
+                .text_color(p.ink(1).solid()),
+            rename_focus,
+        );
         // A 0.1 conversation is read only: no input block at all (四甲).
         if self.old.is_open() {
             return root.child(self.old_transcript(window, cx));
         }
         // Images are dropped anywhere on the Agent column (CM4a;
         // custom-modules.md §8: 「拖进 Agent 那一栏」), the composer included.
-        let wash = p.ink(1).alpha(0.05);
+        let wash = p.wash_hover();
         let root = root
             .drag_over::<gpui::ExternalPaths>(move |style, _, _, _| style.bg(wash))
             .on_drop(cx.listener(|panel, paths: &gpui::ExternalPaths, _, cx| {
@@ -3280,10 +3291,8 @@ impl Render for AgentPanel {
                     )
                     .into_any_element()
             } else {
-                div()
-                    .id("agent-transcript")
+                scroll_y("agent-transcript")
                     .size_full()
-                    .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .px(px(r.pad_x))
                     .pt(px(r.pad_x))
@@ -3555,6 +3564,7 @@ impl Render for PanelHead {
         let (p, s) = (theme.palette, theme.scale);
         let state = self.panel.read(cx);
         let renaming_field = state.renaming.as_ref().map(|(_, f, _)| f.clone());
+        let renaming_focus = renaming_field.as_ref().map(|f| f.focus_handle(cx));
         let selected_id = state.selected.clone();
         let current_title = state.current_title(cx);
         let metrics = state.context_metrics();
@@ -3588,7 +3598,7 @@ impl Render for PanelHead {
                     el.ml(px(-4.))
                         .px(px(4.))
                         .cursor_pointer()
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .tooltip(tooltip(tip))
                         .on_click(move |_, window, cx| {
                             if let Some(id) = selected_id.clone() {
@@ -3634,44 +3644,43 @@ impl Render for PanelHead {
                     .items_center()
                     .justify_center()
                     .cursor_pointer()
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .tooltip(tooltip(tip))
                     .on_click(move |_, _, cx| {
                         ring_panel.update(cx, |p, cx| p.toggle_context_modal(cx));
                     })
-                    .child(paint_context_ring(
-                        percent,
-                        p.ink(1).alpha(0.14),
-                        ring_color,
-                    ))
+                    .child(paint_context_ring(percent, p.hairline(), ring_color))
                     .into_any_element()
             });
 
-        div()
-            .debug_selector(|| "agent-panel-head".into())
-            .size_full()
-            .flex()
-            .items_center()
-            .gap(px(4.))
-            .min_w_0()
-            .child(title_el)
-            .children(ring_el)
-            .child(
-                Button::new("agent-chat-list", t(cx, k::toolbar::HISTORY))
-                    .text()
-                    .small()
-                    .tooltip(history_tip)
-                    .on_click(move |_, _, cx| {
-                        panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
-                    }),
-            )
-            .child(
-                Button::new("agent-new-chat", t(cx, k::NEW_CONVERSATION))
-                    .text()
-                    .small()
-                    .tooltip(new_tip)
-                    .on_click(move |_, _, cx| new.update(cx, |p, cx| p.new_conversation(cx))),
-            )
-            .into_any_element()
+        InlineEdit::wrap_outside_blur(
+            div()
+                .debug_selector(|| "agent-panel-head".into())
+                .size_full()
+                .flex()
+                .items_center()
+                .gap(px(4.))
+                .min_w_0()
+                .child(title_el)
+                .children(ring_el)
+                .child(
+                    Button::new("agent-chat-list", t(cx, k::toolbar::HISTORY))
+                        .text()
+                        .small()
+                        .tooltip(history_tip)
+                        .on_click(move |_, _, cx| {
+                            panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
+                        }),
+                )
+                .child(
+                    Button::new("agent-new-chat", t(cx, k::NEW_CONVERSATION))
+                        .text()
+                        .small()
+                        .tooltip(new_tip)
+                        .on_click(move |_, _, cx| new.update(cx, |p, cx| p.new_conversation(cx))),
+                ),
+            renaming_focus,
+        )
+        .into_any_element()
     }
 }

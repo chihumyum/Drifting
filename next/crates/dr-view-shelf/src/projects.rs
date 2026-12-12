@@ -41,6 +41,7 @@ use dr_ui::{
     components::{
         Menu, MenuItem, MenuWidth,
         overlay::{self, Align, Place},
+        paper, scroll_x,
     },
     fonts::{Role, weight},
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
@@ -413,8 +414,7 @@ impl Render for Projects {
 
         let head = head(self, window, cx);
         let current = self.current(cx);
-        let mut row = div()
-            .id("projects-row")
+        let mut row = scroll_x("projects-row")
             .track_scroll(&self.scroll)
             .flex_1()
             .min_h_0()
@@ -424,8 +424,7 @@ impl Render for Projects {
             .gap(px(theme.density.page().card_gap))
             .px(px(18.0))
             .pt(px(2.0))
-            .pb(px(14.0))
-            .overflow_x_scroll();
+            .pb(px(14.0));
         for book in books {
             row = row.child(card(
                 self,
@@ -436,23 +435,25 @@ impl Render for Projects {
                 cx,
             ));
         }
-        let body = div()
-            .relative()
-            .top(px(-(1.0 - down) * SHEET_H))
-            .h(px(SHEET_H))
-            .w_full()
-            .flex()
-            .flex_col()
-            .bg(p.desk.solid())
-            .border_b(px(0.5))
-            .border_color(p.hairline())
-            .child(
-                div()
-                    .flex_none()
-                    .h(px(dr_shell::workspace::TITLEBAR_HEIGHT)),
-            )
-            .child(head)
-            .child(row);
+        let body = paper::flat_surface(
+            p.desk,
+            div()
+                .relative()
+                .top(px(-(1.0 - down) * SHEET_H))
+                .h(px(SHEET_H))
+                .w_full()
+                .flex()
+                .flex_col()
+                .border_b(px(0.5))
+                .border_color(p.hairline())
+                .child(
+                    div()
+                        .flex_none()
+                        .h(px(dr_shell::workspace::TITLEBAR_HEIGHT)),
+                )
+                .child(head)
+                .child(row),
+        );
         let menu = self.menu_open.then(|| import_menu(self, window, cx));
         let form = self.form.clone();
         div()
@@ -608,9 +609,9 @@ fn card(
             .child(cover)
             .child(
                 div()
-                    .h(px(40.0))
+                    .h(px(s.line_body * 2.0))
                     .font_role(Role::Ui)
-                    .type_px(s.secondary, 20.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(1).solid())
                     .line_clamp(2)
                     .text_ellipsis()
@@ -621,7 +622,7 @@ fn card(
                     .mt(px(-6.0))
                     .font_role(Role::Index)
                     .tabular_nums()
-                    .type_px(13.0, 16.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .whitespace_nowrap()
                     .children(book.edited_ms.map(|at| format::ago(at, now, cx))),
@@ -639,9 +640,9 @@ fn card(
             .child(
                 div()
                     .mt(px(4.0))
-                    .h(px(20.0))
+                    .h(px(s.line_body))
                     .font_role(Role::Ui)
-                    .type_px(s.secondary, 20.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(1).solid())
                     .line_clamp(1)
                     .text_ellipsis()
@@ -655,7 +656,7 @@ fn card(
                     .debug_selector(move || format!("projects-entry-count-{book_id}"))
                     .font_role(Role::Index)
                     .tabular_nums()
-                    .type_px(12.0, 15.0)
+                    .type_px(s.micro, s.line_micro)
                     .text_color(p.ink(3).solid())
                     .whitespace_nowrap()
                     .child(tp(
@@ -669,7 +670,7 @@ fn card(
                 div()
                     .font_role(Role::Index)
                     .tabular_nums()
-                    .type_px(12.0, 15.0)
+                    .type_px(s.micro, s.line_micro)
                     .text_color(p.ink(4).solid())
                     .whitespace_nowrap()
                     .children(book.edited_ms.map(|at| format::ago(at, now, cx))),
@@ -741,7 +742,7 @@ fn more(
         div()
             .font_role(Role::Index)
             .tabular_nums()
-            .type_px(13.0, 16.0)
+            .type_px(s.caption, s.line_caption)
             .text_color(ink.solid())
             .whitespace_nowrap()
             .child(text)
@@ -788,7 +789,7 @@ fn more(
                                     .flex_none()
                                     .font_role(Role::Index)
                                     .tabular_nums()
-                                    .type_px(11.0, 14.0)
+                                    .type_px(s.micro, s.line_micro)
                                     .text_color(p.ink(4).solid())
                                     .child(format::ago(at, now, cx)),
                             )
@@ -823,7 +824,7 @@ fn more(
                     .font_role(Role::Structure)
                     .weight(weight::BOLD)
                     .tabular_nums()
-                    .type_px(19.0, 23.0)
+                    .type_px(s.title, s.line_title)
                     .text_color(p.ink(1).solid())
                     .child(tp(
                         cx,
@@ -932,7 +933,7 @@ fn more(
                         .font_role(Role::Structure)
                         .weight(weight::BOLD)
                         .tabular_nums()
-                        .type_px(22.0, 26.0)
+                        .type_px(s.title + 2.0, s.line_title)
                         .text_color(p.ink(1).solid())
                         .child(words),
                 )

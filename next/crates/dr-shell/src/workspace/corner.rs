@@ -101,7 +101,7 @@ pub fn corner(
     cx: &mut App,
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     // A filled panel covers the paper: the corner would stand on the
     // filled panel's own foot (the left column's 进模板结构 and 新建模板).
     // Immersed, it fades away with the other floating controls (2026-12-06).
@@ -236,8 +236,8 @@ pub fn corner(
                         .absolute()
                         .top(px(-2.0))
                         .right(px(-2.0))
-                        .min_w(px(14.0))
-                        .h(px(14.0))
+                        .min_w(px(s.line_micro))
+                        .h(px(s.line_micro))
                         .px(px(3.0))
                         .rounded_full()
                         .bg(p.accent.solid())
@@ -246,7 +246,7 @@ pub fn corner(
                         .justify_center()
                         .font_role(dr_ui::fonts::Role::Index)
                         .tabular_nums()
-                        .type_px(9.0, 9.0)
+                        .type_px(s.micro, s.line_micro)
                         .text_color(p.page.solid())
                         .child(text),
                 )

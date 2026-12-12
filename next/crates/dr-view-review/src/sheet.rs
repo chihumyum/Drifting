@@ -12,7 +12,8 @@ use dr_i18n::keys;
 use dr_ui::Theme;
 use dr_ui::components::{
     Button, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SheetPlacement, SheetResizeDrag,
-    docked_sheet_wrap, floating_sheet_area, sheet_placement, side_sheet_frame, side_sheet_header,
+    docked_sheet_wrap, floating_sheet_area, scroll_y, sheet_placement, side_sheet_frame,
+    side_sheet_header,
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::input::TextField;
@@ -190,11 +191,9 @@ impl ReviewView {
         let header = self.sheet_header(&ctx, docked, &theme, window, cx);
         let entity = cx.entity();
 
-        let body = div()
-            .id(ElementId::Name(format!("{}-sheet-scroll", self.id).into()))
+        let body = scroll_y(ElementId::Name(format!("{}-sheet-scroll", self.id).into()))
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .px(px(rail.pad_x))
             .py(px(rail.pad_y))
             .flex()

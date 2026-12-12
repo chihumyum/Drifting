@@ -10,20 +10,21 @@ use dr_shell::strings::{t, tf, tp};
 use dr_ui::{
     Theme, anim,
     components::{
-        Button, Layer, Menu, MenuItem, PanelIconButton, Place, RowIcon, ScopeToggle, float,
+        Button, InlineEdit, Layer, Menu, MenuItem, PanelIconButton, Place, RowIcon, ScopeToggle,
+        SectionHeader, float, paper, scroll_y,
     },
     fonts::{Role, weight},
-    glass::{self, Ground, Kind, Mode, Spec, Tone},
+    glass::{self, Kind, Mode, Spec, Tone},
     linked,
     sand::{self, Icon, KindMark},
     style::DrStyled as _,
     tokens::{radius, space, surface},
 };
 use gpui::{
-    AnyElement, Bounds, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
-    IntoElement, ListOffset, MouseButton, ParentElement as _, Render, SharedString,
-    StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas, div, list,
-    prelude::FluentBuilder as _, px, size,
+    AnyElement, Bounds, ClickEvent, Context, ElementId, Entity, Focusable as _,
+    InteractiveElement as _, IntoElement, ListOffset, MouseButton, ParentElement as _, Render,
+    SharedString, StatefulInteractiveElement as _, Styled as _, Subscription, Window, canvas, div,
+    list, prelude::FluentBuilder as _, px, size,
 };
 
 use crate::rail::{Card, DraftRow, RelItemKey, RelationsRail, RowKey, shown_text};
@@ -66,9 +67,7 @@ impl RailHead {
 }
 
 impl Render for RailHead {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let rail = self.rail.read(cx);
         let shown = rail.cards().len();
         let current = rail.current_only();
@@ -79,22 +78,11 @@ impl Render for RailHead {
             &[("count", &shown)],
         );
         let (on_scope, on_new) = (self.rail.clone(), self.rail.clone());
-        div()
-            .size_full()
+        let trailing = div()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(8.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .font_role(Role::Index)
-                    .tabular_nums()
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.muted().solid())
-                    .child(count),
-            )
+            .gap(px(space::S3))
             .child(
                 ScopeToggle::new(
                     "relations-current",
@@ -111,7 +99,12 @@ impl Render for RailHead {
                     .on_click(move |_, window, cx| {
                         on_new.update(cx, |rail, cx| rail.new_card(window, cx));
                     }),
-            )
+            );
+        div()
+            .size_full()
+            .flex()
+            .items_center()
+            .child(SectionHeader::new(count).trailing(trailing))
     }
 }
 
@@ -158,7 +151,7 @@ fn wash(hovered: bool, fade: f32) -> impl IntoElement {
             );
             let mut layers = vec![ground.solid()];
             if hovered {
-                layers.push(p.ink(1).alpha(0.045));
+                layers.push(p.wash_hover());
             }
             for color in layers {
                 let clear = gpui::Hsla { a: 0.0, ..color };
@@ -344,15 +337,23 @@ impl Render for RelationsRail {
             cards_column.size_full().into_any_element()
         };
 
-        div()
-            .id("relations-rail")
-            .track_focus(&self.focus)
-            .size_full()
-            .relative()
-            .role(gpui::Role::Group)
-            .aria_label(t(cx, keys::v5_relations::TAB))
-            .child(body)
-            .children(picker)
+        let rename_focus = self
+            .rename
+            .as_ref()
+            .filter(|r| !r.pending)
+            .map(|r| r.field.focus_handle(cx));
+        InlineEdit::wrap_outside_blur(
+            div()
+                .id("relations-rail")
+                .track_focus(&self.focus)
+                .size_full()
+                .relative()
+                .role(gpui::Role::Group)
+                .aria_label(t(cx, keys::v5_relations::TAB))
+                .child(body)
+                .children(picker),
+            rename_focus,
+        )
     }
 }
 
@@ -576,8 +577,8 @@ impl RelationsRail {
             .as_ref()
             .filter(|r| r.relation.as_deref() == rel_id.as_deref());
         let name: AnyElement = match renaming {
-            Some(r) => glass::surface(
-                Ground::flat(p.page),
+            Some(r) => paper::flat_surface(
+                p.page,
                 div()
                     .w(px(140.0))
                     .h(px(24.0))
@@ -585,7 +586,6 @@ impl RelationsRail {
                     .flex()
                     .items_center()
                     .rounded(px(radius::SM))
-                    .bg(p.page.solid())
                     .font_role(Role::Prose)
                     .weight(weight::SEMIBOLD)
                     .type_px(s.secondary, s.line_body)
@@ -595,18 +595,9 @@ impl RelationsRail {
             None => {
                 let name = relation.map(|r| r.name.clone()).unwrap_or_default();
                 let target = rel_id.clone();
-                div()
-                    .id(id("name"))
-                    .px(px(2.0))
-                    .rounded(px(radius::SM))
-                    .cursor_pointer()
-                    .font_role(Role::Prose)
-                    .weight(weight::SEMIBOLD)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(1).solid())
+                InlineEdit::display_trigger(id("name"), name.clone(), &theme, Role::Prose, true)
                     .role(gpui::Role::Button)
-                    .aria_label(SharedString::from(name.clone()))
-                    .child(name)
+                    .aria_label(SharedString::from(name))
                     .on_click(cx.listener(move |rail, _, window, cx| {
                         rail.start_rename(target.clone(), window, cx);
                     }))
@@ -778,14 +769,13 @@ impl RelationsRail {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(glass::surface(
-                        Ground::flat(p.page),
+                    .child(paper::flat_surface(
+                        p.page,
                         div()
                             .w_full()
                             .px(px(4.0))
                             .py(px(2.0))
                             .rounded(px(radius::SM))
-                            .bg(p.page.solid())
                             .border(px(surface::HAIRLINE))
                             .border_color(p.hairline())
                             .font_role(Role::Ui)
@@ -937,7 +927,7 @@ impl RelationsRail {
             .mx(px(-6.0))
             .rounded(px(3.0))
             .role(gpui::Role::Group)
-            .when(hovered, |d| d.bg(p.ink(1).alpha(0.045)))
+            .when(hovered, |d| d.bg(p.wash_hover()))
             .when_some(flash, |d, t| d.bg(p.accent.alpha(flash_alpha(t))))
             .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
                 if *hovered {
@@ -976,7 +966,7 @@ impl RelationsRail {
                     .justify_center()
                     .opacity(level)
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(1).alpha(0.06)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .role(gpui::Role::Button)
                     .aria_label(t(cx, keys::v5_relations::DIRECTION))
                     .child(sand::icon(Icon::Swap, 11.0, p.ink(4).solid()))
@@ -999,7 +989,7 @@ impl RelationsRail {
                     .justify_center()
                     .when(!bare, |d| d.opacity(level))
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(1).alpha(0.06)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .role(gpui::Role::Button)
                     .aria_label(t(cx, keys::v5_relations::DELETE_ROW))
                     .child(sand::icon(Icon::Trash, 11.0, p.ink(4).solid()))
@@ -1207,7 +1197,7 @@ impl RelationsRail {
             .items_center()
             .justify_center()
             .cursor_pointer()
-            .hover(|s| s.bg(p.ink(1).alpha(0.06)))
+            .hover(|s| s.bg(p.wash_hover()))
             .role(gpui::Role::Button)
             .aria_label(t(cx, keys::v5_relations::ADD_ENTRY))
             .child(sand::icon(Icon::Plus, 11.0, p.ink(4).solid()))
@@ -1226,8 +1216,8 @@ impl RelationsRail {
         let picker = self.picker.as_ref()?;
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let field = glass::surface(
-            Ground::flat(p.page),
+        let field = paper::flat_surface(
+            p.page,
             div()
                 .mx(px(8.0))
                 .mb(px(6.0))
@@ -1238,7 +1228,6 @@ impl RelationsRail {
                 .items_center()
                 .gap(px(8.0))
                 .rounded(px(radius::SM))
-                .bg(p.page.solid())
                 .font_role(Role::Ui)
                 .type_px(s.body, s.line_body)
                 .text_color(p.ink(1).solid())
@@ -1251,10 +1240,8 @@ impl RelationsRail {
                 )
                 .child(div().flex_1().min_w_0().child(picker.field.clone())),
         );
-        let mut list = div()
-            .id("relations-pick-list")
+        let mut list = scroll_y("relations-pick-list")
             .max_h(px(196.0))
-            .overflow_y_scroll()
             .flex()
             .flex_col();
         for (ix, item) in self.picker_items().into_iter().take(60).enumerate() {

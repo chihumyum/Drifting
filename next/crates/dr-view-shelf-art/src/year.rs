@@ -9,10 +9,10 @@ use std::collections::HashMap;
 use dr_workspace::{Actor, Workspace};
 use serde_json::json;
 
-use crate::format::{day_number, day_of_number, weekday};
+use crate::format::{day_number, day_of_number};
 
 /// The heat map's weeks.
-pub const WEEKS: usize = 53;
+pub const WEEKS: usize = dr_ui::charts::HEATMAP_WEEKS;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct WritingYear {
@@ -26,7 +26,7 @@ pub struct WritingYear {
 
 /// The Monday that starts the heat map whose last week holds `today`.
 pub fn year_start(today: &str) -> String {
-    day_of_number(day_number(today) - weekday(today) as i64 - (WEEKS as i64 - 1) * 7)
+    dr_ui::charts::heatmap_start(today)
 }
 
 impl WritingYear {
@@ -168,6 +168,7 @@ pub fn level(words: u64, thresholds: [u64; 3]) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::format::weekday;
 
     #[test]
     fn the_year_runs_from_a_monday_to_today() {

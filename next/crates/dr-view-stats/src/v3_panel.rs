@@ -6,7 +6,7 @@ use std::rc::Rc;
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, Segmented},
+    components::{Button, Segmented, paper, scroll_y},
     fonts::{Role, weight},
     sand::Icon,
     style::DrStyled,
@@ -22,7 +22,7 @@ use gpui::{
 use crate::{
     LiveWords,
     analytics::{self, TrendRange},
-    charts::{self, SharedTitle},
+    charts,
     model::Live,
     sections::Ui,
     v3::{self, Loaded, RefEntry, Scope, StructureSummary},
@@ -314,18 +314,7 @@ impl View {
     }
 
     fn format_unix_date(secs: i64) -> String {
-        // Howard Hinnant civil-from-days conversion (UTC date YYYY-MM-DD).
-        let z = secs.div_euclid(86_400) + 719_468;
-        let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
-        let doe = (z - era * 146_097) as u64;
-        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
-        let y = (yoe as i64) + era * 400;
-        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-        let mp = (5 * doy + 2) / 153;
-        let d = doy - (153 * mp + 2) / 5 + 1;
-        let m = if mp < 10 { mp + 3 } else { mp - 9 };
-        let year = if m <= 2 { y + 1 } else { y };
-        format!("{year:04}-{m:02}-{d:02}")
+        analytics::day_of_number(secs.div_euclid(86_400))
     }
 
     fn format_bytes(bytes: i64) -> String {
@@ -396,7 +385,7 @@ impl View {
                     .rounded(px(radius::SM))
                     .px(px(4.0))
                     .py(px(2.0))
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .when_some(open, move |el, open| {
                         el.cursor_pointer().on_click(move |_, window, cx| {
                             open(
@@ -544,7 +533,7 @@ impl View {
                         .rounded(px(radius::SM))
                         .px(px(4.0))
                         .py(px(2.0))
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .when_some(open, move |el, open| {
                             el.cursor_pointer().on_click(move |_, window, cx| {
                                 open(
@@ -741,7 +730,7 @@ impl View {
                             .rounded(px(radius::SM))
                             .px(px(4.0))
                             .py(px(1.5))
-                            .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                            .hover(move |st| st.bg(p.wash_hover()))
                             .when_some(open, move |el, open| {
                                 el.cursor_pointer().on_click(move |_, window, cx| {
                                     open(
@@ -870,11 +859,9 @@ impl View {
 
         // Material scope in filled mode: centered paper slips.
         if matches!(data.scope, Scope::Material(_)) {
-            return div()
-                .id(ElementId::Name(self.id.clone()))
+            return scroll_y(ElementId::Name(self.id.clone()))
                 .debug_selector(|| "stats-filled-root".into())
                 .size_full()
-                .overflow_y_scroll()
                 .child(
                     div()
                         .w_full()
@@ -886,11 +873,11 @@ impl View {
                         .flex()
                         .flex_col()
                         .gap(px(16.0))
-                        .child(charts::slip_card(
+                        .child(paper::slip_card(
                             ui.id("dash-material-card"),
-                            "dash-material-card",
+                            Some("dash-material-card"),
                             &ui.theme,
-                            Some(SharedTitle(data.title.clone().into())),
+                            Some(data.title.clone().into()),
                             None,
                             self.render_material(ui, data),
                         )),
@@ -1236,14 +1223,15 @@ impl View {
                             .children(self.ref_rows(ui, "dash-proj-ref", &data.project_top_links))
                             .into_any_element(),
                     );
-                    let refs_card = charts::slip_card(
+                    let refs_card = paper::slip_card(
                         ui.id("dash-completion-refs"),
-                        "dash-completion-refs",
+                        Some("dash-completion-refs"),
                         &ui.theme,
-                        Some(SharedTitle(ui.t(stats::REFERENCES))),
+                        Some(ui.t(stats::REFERENCES)),
                         None,
                         right_children,
-                    );
+                    )
+                    .into_any_element();
                     stack.push(pair_row(struct_card, refs_card));
                 } else {
                     // Bookless / flat Markdown vault filled dashboard.
@@ -1311,14 +1299,17 @@ impl View {
                     stack.push(pair_row(hist_card, struct_card));
 
                     if !data.project_top_links.is_empty() {
-                        stack.push(charts::slip_card(
-                            ui.id("dash-vault-refs"),
-                            "dash-vault-refs",
-                            &ui.theme,
-                            Some(SharedTitle(ui.t(stats::REFERENCES))),
-                            None,
-                            self.ref_rows(ui, "dash-vault-ref", &data.project_top_links),
-                        ));
+                        stack.push(
+                            paper::slip_card(
+                                ui.id("dash-vault-refs"),
+                                Some("dash-vault-refs"),
+                                &ui.theme,
+                                Some(ui.t(stats::REFERENCES)),
+                                None,
+                                self.ref_rows(ui, "dash-vault-ref", &data.project_top_links),
+                            )
+                            .into_any_element(),
+                        );
                     }
                 }
             }
@@ -1473,20 +1464,21 @@ impl View {
                     );
                 }
 
-                let coords_card = charts::slip_card(
+                let coords_card = paper::slip_card(
                     ui.id("dash-entry-coords"),
-                    "dash-entry-coords",
+                    Some("dash-entry-coords"),
                     &ui.theme,
-                    Some(SharedTitle(ui.t(v5_stats::ENTRY_COORDINATES))),
+                    Some(ui.t(v5_stats::ENTRY_COORDINATES)),
                     None,
                     coord_children,
-                );
+                )
+                .into_any_element();
 
-                let refs_card = charts::slip_card(
+                let refs_card = paper::slip_card(
                     ui.id("dash-entry-refs"),
-                    "dash-entry-refs",
+                    Some("dash-entry-refs"),
                     &ui.theme,
-                    Some(SharedTitle(ui.t(stats::REFERENCES))),
+                    Some(ui.t(stats::REFERENCES)),
                     None,
                     vec![
                         div()
@@ -1507,7 +1499,8 @@ impl View {
                             .children(self.ref_rows(ui, "dash-cur-in", &data.inbound_links))
                             .into_any_element(),
                     ],
-                );
+                )
+                .into_any_element();
 
                 stack.push(pair_row(coords_card, refs_card));
                 stack.push(charts::render_structure_reading(
@@ -1538,11 +1531,9 @@ impl View {
             }
         }
 
-        div()
-            .id(ElementId::Name(self.id.clone()))
+        scroll_y(ElementId::Name(self.id.clone()))
             .debug_selector(|| "stats-filled-root".into())
             .size_full()
-            .overflow_y_scroll()
             .child(
                 div()
                     .w_full()
@@ -1584,10 +1575,8 @@ impl Render for View {
         if let Some(data) = data.as_ref()
             && matches!(data.scope, Scope::Material(_))
         {
-            return div()
-                .id(ElementId::Name(self.id.clone()))
+            return scroll_y(ElementId::Name(self.id.clone()))
                 .size_full()
-                .overflow_y_scroll()
                 .px(px(r.pad_x))
                 .pt(px(r.pad_y))
                 .pb(px(r.pad_y + 14.0))
@@ -1602,10 +1591,8 @@ impl Render for View {
         if let Some(data) = data.as_ref()
             && !data.has_book
         {
-            let mut body = div()
-                .id(ElementId::Name(self.id.clone()))
+            let mut body = scroll_y(ElementId::Name(self.id.clone()))
                 .size_full()
-                .overflow_y_scroll()
                 .px(px(r.pad_x))
                 .pt(px(r.pad_y))
                 .pb(px(r.pad_y + 14.0))
@@ -1805,10 +1792,8 @@ impl Render for View {
             }
         }
 
-        div()
-            .id(ElementId::Name(self.id.clone()))
+        scroll_y(ElementId::Name(self.id.clone()))
             .size_full()
-            .overflow_y_scroll()
             .px(px(r.pad_x))
             .pt(px(r.pad_y))
             .pb(px(r.pad_y + 14.0))

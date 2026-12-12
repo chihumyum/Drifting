@@ -234,7 +234,7 @@ pub fn card_element_in(facts: &CardFacts, window: &Window, cx: &App) -> AnyEleme
         return card_element(facts);
     };
     let theme = Theme::of(window, cx);
-    let p = theme.palette;
+    let (p, s) = (theme.palette, theme.scale);
     let strings = crate::file_host::strings(cx);
     let mut meta_parts = vec![if asset.is_pdf {
         strings.kind_pdf.to_string()
@@ -287,7 +287,7 @@ pub fn card_element_in(facts: &CardFacts, window: &Window, cx: &App) -> AnyEleme
                     .h(px(156.))
                     .rounded(px(radius::MD))
                     .overflow_hidden()
-                    .bg(p.ink(4).alpha(0.08))
+                    .bg(p.wash_subtle())
                     .child(thumb),
             )
             .child(
@@ -299,7 +299,7 @@ pub fn card_element_in(facts: &CardFacts, window: &Window, cx: &App) -> AnyEleme
                     .child(
                         div()
                             .font_role(Role::Ui)
-                            .type_px(12.5, 17.)
+                            .type_px(s.caption, s.line_caption)
                             .weight(weight::MEDIUM)
                             .text_color(p.ink(1).solid())
                             .truncate()
@@ -308,7 +308,7 @@ pub fn card_element_in(facts: &CardFacts, window: &Window, cx: &App) -> AnyEleme
                     .child(
                         div()
                             .font_role(Role::Index)
-                            .type_px(11., 15.)
+                            .type_px(s.micro, s.line_micro)
                             .text_color(p.ink(3).solid())
                             .truncate()
                             .child(meta_parts.join(" · ")),

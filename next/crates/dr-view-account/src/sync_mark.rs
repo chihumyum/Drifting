@@ -17,6 +17,7 @@ use dr_sync::{
 };
 use dr_ui::{
     Theme,
+    components::paper,
     fonts::Role,
     style::DrStyled,
     tokens::{radius, space, surface},
@@ -247,7 +248,6 @@ pub fn render_paper_sync_mark(
             .w(px(236.0))
             .p(px(space::S3))
             .rounded(px(radius::MD))
-            .bg(p.page.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .flex()
@@ -302,7 +302,7 @@ pub fn render_paper_sync_mark(
             }
             card = card.child(row);
         }
-        root = root.child(card);
+        root = root.child(paper::flat_surface(p.page, card));
     }
 
     let seal = div()

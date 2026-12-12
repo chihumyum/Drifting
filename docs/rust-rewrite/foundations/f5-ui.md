@@ -1,5 +1,19 @@
 # F5 dr-ui：设计系统
 
+## 2026-12-12 设计系统深化三波（Wave A / B / C）
+
+- **Wave A（字号阶梯、深浅色洗色、默认滚动隔离与平色底绑定）**：
+  - `TypeScale` 补齐 `micro` / `line_micro`（标准档 `12/16 px`）与 `title` / `line_title`（标准档 `20/26 px`）形成完整 7 档字号阶梯，全工作区 `next/crates/` 产品代码 117 处硬编码 `.type_px(<数字>)` 全部归零。
+  - `Palette` 新增语义成功色 `success` 与 8 个按深浅色分别调校的洗色方法（`wash_subtle`、`wash_hover`、`wash_active`、`wash_accent`、`wash_accent_strong`、`wash_danger`、`wash_warning`、`wash_success`），替换各视图 110 余处手写悬停/状态 `.alpha(0.04..0.16)`。
+  - 新增 `dr_ui::components::{scroll_y, scroll_x, scroll_both}`（默认内置 `on_scroll(|_, _, cx| cx.stop_propagation())`），全工作区 68 处未隔离 `overflow_*_scroll()` 全部归零；`paper` 新增 `flat_surface(ground, el)` 与 `slip_card(...)`，将「画平色底」与 `glass::surface(Ground::flat(...))` 绑定，并收拢 `dr-view-stats` 私有 `slip_card`。
+  - `cargo xtask check` 的 `design-system` 门禁同步升级，全局零容忍禁止硬编码 `.type_px(<数字>)` 与未隔离 `.overflow_*_scroll()`（见 [F8](f8-testkit.md)）。
+- **Wave B（共享骨架件与全量 `Density::Dense` 覆盖）**：
+  - 新增 `dr_ui::components::chrome`（`BarHeader`、`SectionHeader::{Caption, Structure}`、`InlineEdit` 与捕获阶段外部点击失焦 `wrap_outside_blur`），在 `dr-shell`、`dr-view-timeline`、`dr-view-plot`、`dr-view-material`、`dr-view-review`、`dr-view-relations`、`dr-view-agent`、`dr-view-home`、`dr-view-templates` 统一采用。
+  - 新增 `Density::dock() -> DockSpace`（标准/较密：`head_height 34/30`、`row_height 48/40`、`fill_row_height 76/64`、`cell_height 36/30`），补齐此前未响应「较密」的全部 7 个视图 crate（`dr-view-home`、`dr-view-timeline`、`dr-view-plot`、`dr-view-templates`、`dr-view-account`、`dr-view-history`、`dr-view-export`），全工作区 15 个主要视图 crate 全部支持 `Standard | Dense` 两档密度。
+- **Wave C（共享图表/日历底件与活样张升级）**：
+  - 新增 `dr_ui::charts`（`HEATMAP_WEEKS`、`ymd`/`day_number`/`day_of_number`/`weekday`/`heatmap_start`/`short_date`、`quartile_level`、`heat_level_color`、`paint_dashed_hline`/`paint_dashed_vline`）与 `dr_i18n::date::short_month`（九语种缩略月份），合并 `dr-view-stats` 与 `dr-view-shelf-art` 两处重复实现（净删 248 行）。
+  - 升级 `dr-ui/examples/gallery`：顶栏新增 `标准 | 较密` 密度切换，令牌页展示 7 档 `TypeScale`、粗衬线/`tabular_nums`/`Role::Code` 与 8 档洗色，新增「纸与栏」展示页覆盖 `BarHeader`、`SectionHeader`、`InlineEdit`、`Button::text()`、`paper::slip_card`、`scroll_y`、`traces`、`sheet` 与 `dr_ui::charts`，离线 `--capture` 同步验证浅/深色与标准/较密渲染。
+
 ## 2026-12-12 设计系统第二波全量清零与浮层收口
 
 - **全工作区零白名单清零**：清空 `next/xtask/src/gates/design_system.rs` 全部三份遗留 crate 白名单（非语法圆角、`raw_text_size`、`.border_1()`），全工作区 `next/crates/` 产品代码对 `.rounded(px(5|6|8|10|11|12|999))`、`.text_size(px(N))`、`.border(?:_[tblr])?_1()` 与 Tailwind 间距速记（`.gap_2()`、`.px_2()`、`.mt_0()` 等）全面归零；修复 `product_prefix` 仅截断行内 `#[cfg(test)] mod ... {` 块，避免漏检顶层外部 `#[cfg(test)] #[path = ...] mod tests;` 之后的产品代码（顺手清掉 `dr-view-history` 与 `dr-view-material` 中两处潜伏违规）。

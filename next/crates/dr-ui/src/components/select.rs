@@ -458,6 +458,7 @@ impl RenderOnce for Select {
                             .min(f32::from(window.viewport_size().height) - 32.0)
                             .max(32.0)))
                         .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .children(items),
                 )
                 .into_any_element()

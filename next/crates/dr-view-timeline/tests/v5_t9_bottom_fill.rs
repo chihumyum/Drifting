@@ -330,3 +330,72 @@ fn the_narrowest_drawn_card_still_shows_a_whole_first_character(cx: &mut TestApp
     assert!(title.starts_with(&fits));
     assert!(!fits.contains('…'));
 }
+
+/// `Density::Dense` tightens the timeline header bar and lane row heights
+/// (both bar and filled) via `Density::dock()`, while `Density::Standard`
+/// keeps exact baseline dimensions.
+#[gpui::test]
+fn dense_density_tightens_timeline_header_and_lane_heights(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (host, ws, cx) = visual(cx, &lib, &id);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let lane = t.read_with(cx, |t, _| t.lanes()[0].id.clone());
+    let track = leak(format!("v3-track-{lane}"));
+    let rail_row = leak(format!("v3-lane-row-{lane}"));
+
+    let set_density = |cx: &mut VisualTestContext, value: &str| {
+        cx.update(|_, cx| {
+            dr_shell::Settings::update(cx, |f| {
+                f.set(dr_shell::settings::registry::DENSITY, json!(value), None)
+                    .unwrap()
+            });
+        });
+        cx.update(|window, _| window.refresh());
+        frame(cx);
+    };
+
+    let measure = |cx: &mut VisualTestContext| {
+        let head = cx
+            .debug_bounds("v3-timeline-header")
+            .expect("timeline header is drawn");
+        let row = cx.debug_bounds(track).expect("lane track is drawn");
+        let rail = cx.debug_bounds(rail_row).expect("lane rail row is drawn");
+        (
+            f32::from(head.size.height),
+            f32::from(row.size.height),
+            f32::from(rail.size.height),
+        )
+    };
+
+    let std_dock = dr_ui::tokens::Density::Standard.dock();
+    let dense_dock = dr_ui::tokens::Density::Dense.dock();
+
+    let (std_head, std_row, std_rail) = measure(cx);
+    assert_eq!(std_head, std_dock.head_height);
+    assert_eq!(std_row, std_dock.row_height);
+    assert_eq!(std_rail, std_row);
+
+    set_density(cx, "dense");
+    let (dense_head, dense_row, dense_rail) = measure(cx);
+    assert_eq!(dense_head, dense_dock.head_height);
+    assert_eq!(dense_row, dense_dock.row_height);
+    assert_eq!(dense_rail, dense_row);
+    assert!(dense_head < std_head);
+    assert!(dense_row < std_row);
+    assert_eq!(
+        t.read_with(cx, |t, _| t.scale().band),
+        dense_dock.row_height
+    );
+
+    fill(&ws, true, cx);
+    let (_, dense_filled_row, dense_filled_rail) = measure(cx);
+    assert_eq!(dense_filled_row, dense_dock.fill_row_height);
+    assert_eq!(dense_filled_rail, dense_filled_row);
+    assert!(dense_filled_row < std_dock.fill_row_height);
+
+    set_density(cx, "standard");
+    let (restored_head, std_filled_row, std_filled_rail) = measure(cx);
+    assert_eq!(restored_head, std_dock.head_height);
+    assert_eq!(std_filled_row, std_dock.fill_row_height);
+    assert_eq!(std_filled_rail, std_filled_row);
+}

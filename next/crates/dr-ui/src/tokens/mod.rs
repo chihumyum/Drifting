@@ -8,7 +8,7 @@ pub mod page;
 
 pub use color::{Palette, Rgb, Story};
 pub use metrics::{
-    ColumnSpace, Density, PageSpace, RailSpace, TextSize, TypeScale, glass, menu, radius, space,
-    surface,
+    ColumnSpace, Density, DockSpace, PageSpace, RailSpace, TextSize, TypeScale, glass, menu,
+    radius, space, surface,
 };
 pub use motion::{Easing, Motion};
