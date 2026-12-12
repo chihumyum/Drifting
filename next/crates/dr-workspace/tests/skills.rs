@@ -206,6 +206,20 @@ fn what_is_not_a_skill_is_refused_by_name_and_nothing_is_stored() {
     std::fs::write(d.join("broken.zip"), b"not a zip at all").unwrap();
     refused(d.join("broken.zip"), "unreadable", "broken.zip");
     refused(d.join("missing"), "unreadable", "missing");
+    // Links are not followed: a linked SKILL.md is not read, another linked
+    // file is only listed.
+    #[cfg(unix)]
+    {
+        let outside = folder(d, "outside", &[("SKILL.md", SKILL_MD.as_bytes())]);
+        let linked = folder(d, "linked", &[]);
+        std::os::unix::fs::symlink(outside.join("SKILL.md"), linked.join("SKILL.md")).unwrap();
+        refused(linked, "unreadable", "linked");
+        let listed = folder(d, "listed", &[("SKILL.md", SKILL_MD.as_bytes())]);
+        std::os::unix::fs::symlink(outside.join("SKILL.md"), listed.join("ref.md")).unwrap();
+        let out = import(&e, &listed);
+        assert_eq!(out["skill"]["left_out"], json!(["ref.md"]));
+        e.call("skill.remove", json!({"skill": out["skill"]["id"]}));
+    }
     assert_eq!(e.out("skill.list", json!({})), json!([]));
 }
 

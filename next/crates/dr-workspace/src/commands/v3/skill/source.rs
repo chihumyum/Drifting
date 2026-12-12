@@ -19,8 +19,8 @@ use std::io::{Cursor, Read, Seek, Write as _};
 use std::path::Path;
 
 use dr_model::skill::{
-    MAX_SKILL_FILE_BYTES, MAX_SKILL_MD_BYTES, MAX_SKILL_PATHS, SkillError, SkillFile, SkillValue,
-    has_kept_extension, is_skill_path, validate_skill_value,
+    MAX_SKILL_FILE_BYTES, MAX_SKILL_MD_BYTES, MAX_SKILL_PATHS, MAX_SKILL_TEXT_BYTES, SkillError,
+    SkillFile, SkillValue, has_kept_extension, is_skill_path, validate_skill_value,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -159,6 +159,9 @@ pub fn read_skill_source(path: &Path) -> Result<SkillValue, SkillRefusal> {
         .iter()
         .find(|f| f.path.strip_prefix(&root).is_some_and(is_skill_md))
         .expect("skill_root found it");
+    if !skill_md.regular {
+        return Err(unreadable());
+    }
     if skill_md.size > MAX_SKILL_MD_BYTES as u64 {
         return Err(too_large());
     }
@@ -177,6 +180,7 @@ pub fn read_skill_source(path: &Path) -> Result<SkillValue, SkillRefusal> {
     }
     let mut files = Vec::new();
     let mut left_out = Vec::new();
+    let mut text_bytes = body.len();
     for f in &found {
         let Some(rel) = f.path.strip_prefix(&root) else {
             continue;
@@ -190,10 +194,16 @@ pub fn read_skill_source(path: &Path) -> Result<SkillValue, SkillRefusal> {
             .filter(|b| b.len() <= MAX_SKILL_FILE_BYTES)
             .and_then(|b| String::from_utf8(b).ok());
         match text {
-            Some(text) => files.push(SkillFile {
-                path: rel.to_owned(),
-                text,
-            }),
+            Some(text) => {
+                text_bytes += text.len();
+                if text_bytes > MAX_SKILL_TEXT_BYTES {
+                    return Err(too_large());
+                }
+                files.push(SkillFile {
+                    path: rel.to_owned(),
+                    text,
+                });
+            }
             None => left_out.push(rel.to_owned()),
         }
     }
@@ -328,37 +338,52 @@ fn split_frontmatter(text: &str) -> (Front, &str) {
     (Front::default(), text)
 }
 
+/// `name` and `description`, each read on its own: as YAML when its value
+/// is a scalar (plain, quoted, `>` or `|`), as the rest of its line when
+/// that fails (hand-written frontmatter is often not YAML: `description: Use
+/// when: …`). The frontmatter as a whole never goes to the YAML loader, so
+/// no anchor, alias or nesting in it can cost anything.
 fn read_front(yaml: &str) -> Front {
-    use yaml_rust2::{Yaml, YamlLoader};
-    let scalar = |y: &Yaml| match y {
-        Yaml::String(s) | Yaml::Real(s) => Some(s.clone()),
-        Yaml::Integer(i) => Some(i.to_string()),
-        Yaml::Boolean(b) => Some(b.to_string()),
-        _ => None,
+    Front {
+        name: field(yaml, "name"),
+        description: field(yaml, "description"),
+    }
+}
+
+/// The value of the top-level `key` (the first one), if there is one.
+fn field(yaml: &str, key: &str) -> Option<String> {
+    let mut lines = yaml.lines();
+    let rest = lines.find_map(|line| line.strip_prefix(key)?.strip_prefix(':'))?;
+    let mut snippet = format!("{key}:{rest}\n");
+    let mut node = None;
+    let mut seen = |text: &str| {
+        let text = text.trim_start();
+        if node.is_none() && !text.is_empty() && !text.starts_with('#') {
+            node = text.chars().next();
+        }
     };
-    if let Ok(docs) = YamlLoader::load_from_str(yaml)
+    seen(rest);
+    for line in lines.take_while(|l| l.is_empty() || l.starts_with([' ', '\t'])) {
+        seen(line);
+        snippet.push_str(line);
+        snippet.push('\n');
+    }
+    let scalar = node.is_some_and(|c| !"[]{}*&!%@`#,?:-".contains(c))
+        && (rest.is_empty() || rest.starts_with([' ', '\t']));
+    if scalar
+        && let Ok(docs) = yaml_rust2::YamlLoader::load_from_str(&snippet)
         && let Some(doc) = docs.first()
     {
-        return Front {
-            name: scalar(&doc["name"]),
-            description: scalar(&doc["description"]),
-        };
-    }
-    // Hand-written frontmatter is often not YAML (`description: Use when:
-    // …`): read top-level `key: value` lines as they are.
-    let mut front = Front::default();
-    for line in yaml.lines() {
-        let Some((key, value)) = line.split_once(':') else {
-            continue;
-        };
-        let value = unquote(value.trim());
-        match key {
-            "name" => front.name = Some(value),
-            "description" => front.description = Some(value),
+        use yaml_rust2::Yaml;
+        match &doc[key] {
+            Yaml::String(s) | Yaml::Real(s) => return Some(s.clone()),
+            Yaml::Integer(i) => return Some(i.to_string()),
+            Yaml::Boolean(b) => return Some(b.to_string()),
             _ => {}
         }
     }
-    front
+    let line = unquote(rest.trim());
+    (!line.is_empty()).then_some(line)
 }
 
 fn unquote(v: &str) -> String {
@@ -488,6 +513,26 @@ mod tests {
         // Not YAML (a second `: ` in a plain scalar): read line by line.
         let (f, _) = split_frontmatter("---\nname: x\ndescription: Use when: writing\n---\n");
         assert_eq!(f.description.as_deref(), Some("Use when: writing"));
+        // Aliases, anchors and nesting are never expanded: a value that is
+        // not a scalar is the rest of its line.
+        let mut bomb = String::from("---\nname: x\na: &a [\"lol\",\"lol\"]\n");
+        for n in 1..40 {
+            bomb.push_str(&format!(
+                "a{n}: &a{n} [*a{p},*a{p}]\n",
+                p = if n == 1 {
+                    String::new()
+                } else {
+                    (n - 1).to_string()
+                }
+            ));
+        }
+        bomb.push_str(&format!("description: {}\n---\n", "[".repeat(200_000)));
+        let (f, _) = split_frontmatter(&bomb);
+        assert_eq!(f.name.as_deref(), Some("x"));
+        assert_eq!(f.description.as_deref(), Some("[".repeat(200_000).as_str()));
+        let (f, _) = split_frontmatter("---\nname: *a\ndescription: &d long\n---\n");
+        assert_eq!(f.name.as_deref(), Some("*a"));
+        assert_eq!(f.description.as_deref(), Some("&d long"));
         // No frontmatter, or one never closed: all body.
         assert!(split_frontmatter("# 标题\n").0.description.is_none());
         assert_eq!(split_frontmatter("---\nname: x\n").1, "---\nname: x\n");
