@@ -1,6 +1,6 @@
-# Skill 导入（设计稿）
+# Skill 导入
 
-**存储、命令和 Agent 一侧已做，界面还没做（第 9 节）。** 2026-12-13，有用户想把现成的写作 Skill 导进来给 Agent 用。作者先照监管会话的五条推荐定了方向，又在整窗原型上把六处界面都选了推荐（<https://claude.ai/artifact/6usooDBdQhyDN7ZkYRktmH>，第 1 版）。排在 Rust 版首发之后，规模大约一路。0.1 客户端不做。
+**已做（第 9 节）。** 2026-12-13，有用户想把现成的写作 Skill 导进来给 Agent 用。作者先照监管会话的五条推荐定了方向，又在整窗原型上把六处界面都选了推荐（<https://claude.ai/artifact/6usooDBdQhyDN7ZkYRktmH>，第 2 版定稿）。原本排在 Rust 版首发之后，作者接着说「设计完直接做。做完自己验收。」，当晚做完、真窗口验收过。0.1 客户端不做。
 
 作者的原话在末尾的「输入」。作者定下的在第 8 节；原型没画到、监管会话替作者定的在第 7 节。
 
@@ -133,7 +133,7 @@
 - **存储**：每份 Skill 一篇 `skill:<id>` 书库文档，整份记录后写的赢，删除是记一个删除时间（`dr-doc/src/skill.rs`，[loro-schema.md](loro-schema.md)「Skill 文档」）；一份 Skill 的形状和唯一的校验在 `dr-model/src/skill.rs`。每本书关掉的在书目 `project.skills_off`，不进项目模板。
 - **读和写文件夹、`.zip`**：`dr-workspace/src/commands/v3/skill/source.rs`。它在 `dr-workspace` 而不在 `dr-export`，因为 `dr-export` 依赖 `dr-workspace`，`skill.import` 够不到它。
 - **命令**：`skill.list`、`skill.get`、`skill.import`、`skill.update`、`skill.remove`、`skill.restore`、`skill.export`、`skill.set_on`（`dr-workspace/src/commands/v3/skill.rs`）。导入答 `imported`、`same_name`（什么都没存）或 `refused`（第 7 节第 2 条那五种）；改名撞上已有的答 `same_name`，名字不存；撤销删除时名字已被占就叫「名字 2」。写的命令不收 Agent 发来的调用；整组不进 Agent 的书工具目录。
-- **Agent**（`dr-agent/src/skills.rs`）：单子和项目记忆一起由 `CompanionTools::context` 给出；`read_skill` 由新的 `ToolExecutor::book_descriptors` 随请求给出，这本书一份都没开着时两样都没有。`PROJECT_GUIDANCE_RULE` 点名导入的 Skill，并说没带进来的脚本和文件要照实说。
+- **Agent**（`dr-agent/src/skills.rs`）：单子和项目记忆一起由 `CompanionTools::context` 给出；`read_skill` 由新的 `ToolExecutor::book_descriptors` 随请求给出，这本书一份都没开着时两样都没有。`PROJECT_GUIDANCE_RULE` 点名导入的 Skill；「脚本和文件可能没带进来，要照实说」只写在单子的最后一行，不进每次都带的那条规矩，一份都没开着时一个字也不多。
 - **作者点名**：`Start.skills` 和 `UserMessage` 的 `skills` 带着点名的 Skill（id 和名字，对话里那条消息的 payload 也有）。程序在第一次问模型之前用真正的 `read_skill` 调用读它们，挂在一条标了 `runtime` 的 Agent 消息下面；发给模型时这几次调用不以调用出现，读到的内容接在作者那条消息后面，所以哪家模型都不会看到一个不是它自己发的调用（开了思考的 Anthropic、Responses、DeepSeek 会拒绝这种调用）。这本书一份都没开着时什么都不读。
 
 界面这一路（同一分支）做了的：
@@ -143,7 +143,7 @@
 - **对话里**：作者那条消息照 payload 里的 `skills` 画同样的「/名字」；`read_skill` 一行写「read_skill · 名字」（读附带文件时再加「· 文件」），点开是读到的内容；它的结果不再单出一行，程序替 Agent 调的和模型自己调的都一样。
 - **文案**：九种语言，「Skill」不翻译（`dr-i18n` 的 `skills.*`）。
 
-界面这一路自己定的几处小事（原型没画到）：「/」后面一直到行尾都算筛的字（名字里能有空格），一个都对不上就收起；选中后自动补一个空格；只有「/」的单子能用 Tab 选、退格整块删掉，「@」不变。详情里改的字停手半秒或离开那一格就存，名字或说明删空了不存。「导入…」和这一页别处的按钮一样占满一行。
+界面这一路自己定的几处小事（原型没画到）：「/」后面一直到行尾都算筛的字（名字里能有空格），一个都对不上就收起；选中后自动补一个空格；只有「/」的单子能用 Tab 选、退格整块删掉，「@」不变。详情里改的字停手半秒或离开那一格就存，名字或说明删空了不存。「导入…」照 Agent 那一节的「管理 API Key」，按字的宽度，不占满一行（监管会话看截图时改的）。
 
 验收：`crates/dr-view-agent/tests/skill_settings.rs`、`tests/skill_composer.rs` 在 GPUI 测试里走完设置页（含「替换」）和点名；真窗口走 `crates/dr-view-agent/scenarios/skills.json`，`--app target/debug/examples/skills-acceptance`（要 `debug-bridge` 特性；本机起一个假的 Anthropic，Skill 文件夹是 `scenarios/skills-fixture/` 里编的）。
 
@@ -152,6 +152,7 @@
 - 点名只在作者新发的消息上有，「继续」那条路还不带。
 - 真窗口没跑「替换」（GPUI 测试里有），也没接真的模型；详情里的三格不在无障碍树里，调试桥打不进字。
 - 设置面板第一次被 `open_section` 打开时停在最上面，不在要的那一节（不是这一路带来的，`skills-acceptance` 里打开两次绕过去）。
+- 设置左栏的高亮在面板滚到一节以后，要等下一次重画才跟上，所以刚打开「Skill」时亮的还是「Agent」。哪一节都这样，不是这一路带来的：`settings/panel.rs` 在同一次绘制里先滚、再读滚动位置。
 
 ## 输入
 
