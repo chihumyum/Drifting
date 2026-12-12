@@ -791,3 +791,500 @@ fn create_from_level_hangs_dwellers_places_members_and_undoes_atomically() {
     let lane_a_undone = f.e.out("entry.get", json!({"book": f.book, "id": lane_a}));
     assert_ne!(lane_a_undone["overrides"]["accept"], json!(true));
 }
+
+#[test]
+fn hide_lane_prunes_exclusive_placements_keeps_shared_and_writes_back_on_last_view() {
+    let mut f = Fixture::new();
+    f.e.call(
+        "timeline_view.delete",
+        json!({"book": f.book, "id": "other-view"}),
+    );
+    let narrative =
+        f.e.out("timeline_view.list", json!({"book": f.book}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] != "edit-view")
+            .unwrap()["id"]
+            .clone();
+    f.e.call(
+        "timeline_view.delete",
+        json!({"book": f.book, "id": narrative}),
+    );
+
+    f.call(
+        "timeline_view.place",
+        json!({"entry": f.leaves[2], "at": -3}),
+    );
+    let before = f.raw();
+
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown["lanes"], json!([f.lanes[1], f.lanes[3]]));
+    assert_eq!(shown["hidden_lanes"], json!([f.lanes[0]]));
+
+    let raw_after = f.raw();
+    let placements = raw_after["timeline_views"]["edit-view"]["placements"]
+        .as_object()
+        .unwrap();
+    assert!(!placements.contains_key(&f.leaves[0]));
+    assert!(placements.contains_key(&f.leaves[1]));
+    assert!(placements.contains_key(&f.leaves[2]));
+    assert!(placements.contains_key(&f.leaves[3]));
+    assert_eq!(
+        placements["future-record"],
+        json!("unreadable but retained")
+    );
+    assert_eq!(
+        shown["placements"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|p| p["entry"].as_str().unwrap())
+            .collect::<Vec<_>>(),
+        vec![f.leaves[1].as_str()]
+    );
+
+    let members: Vec<String> =
+        f.e.out("entry.get", json!({"book": f.book, "id": f.lanes[0]}))["below"]["members"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|x| x["id"].as_str().unwrap().to_owned())
+            .collect();
+    assert_eq!(
+        members,
+        vec![
+            f.leaves[2].clone(),
+            f.leaves[0].clone(),
+            f.leaves[1].clone()
+        ]
+    );
+    assert!(raw_after["memberships"][format!("{}|{}", f.lanes[0], f.leaves[2])]["pos"].is_string());
+
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+    assert_eq!(raw_after, f.raw());
+
+    f.e.ws()
+        .call(
+            &Actor::agent("peer", 1, "pin"),
+            "timeline_view.put_pin",
+            json!({"book": f.book, "view": "edit-view", "pin": {"id": "peer-pin", "at": 9, "label": "Peer"}}),
+        )
+        .unwrap();
+    let peer_pin = f.raw()["timeline_views"]["edit-view"]["pins"]["peer-pin"].clone();
+
+    f.undo();
+    let mut expected_undone = before.clone();
+    expected_undone["timeline_views"]["edit-view"]["hidden_lanes"] = json!({});
+    expected_undone["timeline_views"]["edit-view"]["pins"]["peer-pin"] = peer_pin.clone();
+    assert_eq!(expected_undone, f.raw());
+    let listed_undone = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown_undone = listed_undone
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(
+        shown_undone["lanes"],
+        json!([f.lanes[0], f.lanes[1], f.lanes[3]])
+    );
+    assert!(shown_undone.get("hidden_lanes").is_none());
+
+    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
+    let mut expected_redone = raw_after;
+    expected_redone["timeline_views"]["edit-view"]["pins"]["peer-pin"] = peer_pin;
+    assert_eq!(expected_redone, f.raw());
+    f.e.reopen();
+    assert_eq!(expected_redone, f.raw());
+}
+
+#[test]
+fn hide_lane_is_scoped_to_one_view_and_restoring_replaces_unplaced_members() {
+    let f = Fixture::new();
+
+    let before_mpos =
+        f.raw()["memberships"][format!("{}|{}", f.lanes[0], f.leaves[0])]["pos"].clone();
+    let other_view_before = f.raw()["timeline_views"]["other-view"].clone();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+
+    assert_eq!(f.raw()["timeline_views"]["other-view"], other_view_before);
+    assert_eq!(
+        f.raw()["memberships"][format!("{}|{}", f.lanes[0], f.leaves[0])]["pos"],
+        before_mpos
+    );
+    let mid = f.raw();
+    assert!(
+        mid["timeline_views"]["edit-view"]["placements"]
+            .get(&f.leaves[0])
+            .is_none()
+    );
+    assert_eq!(
+        mid["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["at"],
+        json!(1.0)
+    );
+    assert_eq!(
+        mid["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["span"],
+        json!(2.0)
+    );
+
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": false}),
+    );
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown["lanes"], json!([f.lanes[0], f.lanes[1], f.lanes[3]]));
+    assert!(shown.get("hidden_lanes").is_none());
+    let restored_raw = f.raw();
+    let orphan_at = restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[0]]["at"]
+        .as_f64()
+        .expect("Orphan placed on restore");
+    assert_eq!(orphan_at, 4.0 + dr_model::v3::PLACEMENT_GAP);
+    assert_eq!(
+        restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[1]]["at"],
+        json!(1.0)
+    );
+    assert_eq!(
+        restored_raw["timeline_views"]["edit-view"]["placements"][&f.leaves[2]]["at"],
+        json!(2.0)
+    );
+
+    f.undo();
+    assert_eq!(mid, f.raw());
+
+    for invalid_lane in [
+        f.lanes[4].as_str(),  // lives in `second`, not `lines`
+        f.lanes[2].as_str(),  // trashed
+        f.leaves[0].as_str(), // lives in manuscript
+        "missing-lane",
+    ] {
+        no_change(&f, || {
+            f.e.try_call(
+                "timeline_view.set_lane_hidden",
+                json!({"book": f.book, "view": "edit-view", "lane": invalid_lane, "hidden": true}),
+            )
+        });
+    }
+
+    let before_noop = f.raw();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[1], "hidden": false}),
+    );
+    assert_eq!(before_noop, f.raw());
+}
+
+#[test]
+fn restore_hidden_lanes_unhides_all_places_unplaced_and_undoes_in_one_step() {
+    let mut f = Fixture::new();
+    let manuscript =
+        f.e.out("entry.list", json!({"book": f.book}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|x| x["template"] == "tpl-manuscript")
+            .unwrap()["id"]
+            .as_str()
+            .unwrap()
+            .to_string();
+    let extra_b = f.e.out(
+        "entry.create",
+        json!({"book": f.book, "parent": manuscript, "template": "tpl-chapter", "title": "Only B"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.e.call(
+        "membership.add",
+        json!({"book": f.book, "host": f.lanes[1], "member": extra_b}),
+    );
+
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[1], "hidden": true}),
+    );
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[3], "hidden": true}),
+    );
+    f.e.call("entry.trash", json!({"book": f.book, "id": f.lanes[3]}));
+
+    let view_key = dr_workspace::RecordKey::timeline_view("edit-view");
+    let stale_obs =
+        f.e.ws()
+            .observe_records(&format!("book:{}", f.book), std::slice::from_ref(&view_key))
+            .unwrap();
+    f.e.ws()
+        .call(
+            &Actor::agent("peer", 1, "pin"),
+            "timeline_view.put_pin",
+            json!({"book": f.book, "view": "edit-view", "pin": {"id": "concurrent-pin", "at": 8, "label": "Concurrent"}}),
+        )
+        .unwrap();
+    let before_restore = f.raw();
+
+    let stale = f.e.ws().call_guarded(
+        &Actor::User,
+        "timeline_view.restore_hidden_lanes",
+        json!({"book": f.book, "view": "edit-view"}),
+        WritePreconditions::default().with_shown(stale_obs.into_iter().map(Into::into)),
+    );
+    assert!(matches!(stale, Err(WsError::Conflict(_))));
+    assert_eq!(before_restore, f.raw());
+
+    let fresh_obs =
+        f.e.ws()
+            .observe_records(&format!("book:{}", f.book), std::slice::from_ref(&view_key))
+            .unwrap();
+    f.e.ws()
+        .call_guarded(
+            &Actor::User,
+            "timeline_view.restore_hidden_lanes",
+            json!({"book": f.book, "view": "edit-view"}),
+            WritePreconditions::default().with_shown(fresh_obs.into_iter().map(Into::into)),
+        )
+        .unwrap();
+
+    let after_restore = f.raw();
+    assert_eq!(
+        after_restore["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({})
+    );
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown["lanes"], json!([f.lanes[0], f.lanes[1]]));
+    assert!(shown.get("hidden_lanes").is_none());
+
+    let placements = &after_restore["timeline_views"]["edit-view"]["placements"];
+    assert_eq!(placements[&f.leaves[2]]["at"], json!(2.0));
+    let scale_end = 4.0 + dr_model::v3::PLACEMENT_GAP;
+    assert_eq!(placements[&f.leaves[0]]["at"], json!(scale_end));
+    assert_eq!(
+        placements[&f.leaves[1]]["at"],
+        json!(scale_end + dr_model::v3::PLACEMENT_STEP)
+    );
+    assert_eq!(
+        placements[&extra_b]["at"],
+        json!(scale_end + dr_model::v3::PLACEMENT_STEP * 2.0)
+    );
+
+    f.call("timeline_view.restore_hidden_lanes", json!({}));
+    assert_eq!(after_restore, f.raw());
+
+    f.e.ws()
+        .call(
+            &Actor::agent("peer", 2, "pin"),
+            "timeline_view.put_pin",
+            json!({"book": f.book, "view": "edit-view", "pin": {"id": "peer-pin", "at": 9, "label": "Peer"}}),
+        )
+        .unwrap();
+    let peer_pin = f.raw()["timeline_views"]["edit-view"]["pins"]["peer-pin"].clone();
+
+    f.undo();
+    let mut expected_undone = before_restore;
+    expected_undone["timeline_views"]["edit-view"]["pins"]["peer-pin"] = peer_pin.clone();
+    assert_eq!(expected_undone, f.raw());
+    let listed_undone = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown_undone = listed_undone
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown_undone["lanes"], json!([]));
+    let mut expected_hidden = vec![f.lanes[0].clone(), f.lanes[1].clone(), f.lanes[3].clone()];
+    expected_hidden.sort();
+    assert_eq!(shown_undone["hidden_lanes"], json!(expected_hidden));
+
+    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
+    let mut expected_redone = after_restore;
+    expected_redone["timeline_views"]["edit-view"]["pins"]["peer-pin"] = peer_pin;
+    assert_eq!(expected_redone, f.raw());
+    f.e.reopen();
+    assert_eq!(expected_redone, f.raw());
+}
+
+#[test]
+fn set_level_clears_stale_hidden_lanes_and_undo_restores_them() {
+    let mut f = Fixture::new();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[0], "hidden": true}),
+    );
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[1], "hidden": true}),
+    );
+    let before_set_level = f.raw();
+    assert_eq!(
+        before_set_level["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({ f.lanes[0].clone(): true, f.lanes[1].clone(): true })
+    );
+
+    f.call("timeline_view.set_level", json!({"level": f.second}));
+    let after_set_level = f.raw();
+    assert_eq!(
+        after_set_level["timeline_views"]["edit-view"]["level"],
+        json!(f.second)
+    );
+    assert_eq!(
+        after_set_level["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({})
+    );
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown["lanes"], json!([f.lanes[4]]));
+    assert!(shown.get("hidden_lanes").is_none());
+
+    f.undo();
+    assert_eq!(before_set_level, f.raw());
+    let listed_undone = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown_undone = listed_undone
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert_eq!(shown_undone["lanes"], json!([f.lanes[3]]));
+    let mut expected_hidden = vec![f.lanes[0].clone(), f.lanes[1].clone()];
+    expected_hidden.sort();
+    assert_eq!(shown_undone["hidden_lanes"], json!(expected_hidden));
+
+    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
+    assert_eq!(after_set_level, f.raw());
+    f.e.reopen();
+    assert_eq!(after_set_level, f.raw());
+}
+
+#[test]
+fn purging_a_hidden_lane_clears_it_from_view_hidden_lanes() {
+    let f = Fixture::new();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[3], "hidden": true}),
+    );
+    assert_eq!(
+        f.raw()["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({ f.lanes[3].clone(): true })
+    );
+    f.e.call("entry.trash", json!({"book": f.book, "id": f.lanes[3]}));
+    let placements_before = f.raw()["timeline_views"]["edit-view"]["placements"].clone();
+    f.call(
+        "timeline_view.set_lane_hidden",
+        json!({"lane": f.lanes[3], "hidden": false}),
+    );
+    assert_eq!(
+        f.raw()["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({})
+    );
+    assert_eq!(
+        f.raw()["timeline_views"]["edit-view"]["placements"],
+        placements_before
+    );
+    f.undo();
+    assert_eq!(
+        f.raw()["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({ f.lanes[3].clone(): true })
+    );
+    f.e.call("entry.purge", json!({"book": f.book, "id": f.lanes[3]}));
+    assert_eq!(
+        f.raw()["timeline_views"]["edit-view"]["hidden_lanes"],
+        json!({})
+    );
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "edit-view")
+        .unwrap();
+    assert!(shown.get("hidden_lanes").is_none());
+}
+
+#[test]
+fn timeline_view_put_syncs_hidden_lanes() {
+    let f = Fixture::new();
+    let mut put_view =
+        f.e.out("timeline_view.list", json!({"book": f.book}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == "other-view")
+            .unwrap()
+            .clone();
+    put_view["hidden_lanes"] = json!([f.lanes[1]]);
+    f.e.call(
+        "timeline_view.put",
+        json!({"book": f.book, "view": put_view}),
+    );
+    let listed = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "other-view")
+        .unwrap()
+        .clone();
+    assert_eq!(shown["hidden_lanes"], json!([f.lanes[1]]));
+    assert_eq!(shown["lanes"], json!([f.lanes[0], f.lanes[3]]));
+
+    let mut cleared = shown;
+    cleared["hidden_lanes"] = json!([]);
+    f.e.call(
+        "timeline_view.put",
+        json!({"book": f.book, "view": cleared}),
+    );
+    assert_eq!(
+        f.raw()["timeline_views"]["other-view"]["hidden_lanes"],
+        json!({})
+    );
+    let after = f.e.out("timeline_view.list", json!({"book": f.book}));
+    let shown_after = after
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == "other-view")
+        .unwrap();
+    assert!(shown_after.get("hidden_lanes").is_none());
+    assert_eq!(
+        shown_after["lanes"],
+        json!([f.lanes[0], f.lanes[1], f.lanes[3]])
+    );
+}

@@ -2564,3 +2564,85 @@ fn esc_takes_the_graphs_detail_card_before_the_right_fill(cx: &mut TestAppContex
     cx.simulate_keystrokes("escape");
     wait_for(cx, "the fill gone", |cx| filled(cx).is_none());
 }
+
+#[gpui::test]
+fn filled_graph_node_hover_keeps_regular_weight_while_selected_uses_medium(
+    cx: &mut TestAppContext,
+) {
+    use dr_ui::fonts::weight;
+    use gpui::{Modifiers, MouseButton, point};
+
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 悬停字重", "directed");
+    let (rail, mut cx, _) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    until_still(&rail, cx);
+
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let blank = point(vp.left() + px(6.0), vp.bottom() - px(6.0));
+    cx.simulate_mouse_move(blank, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.node_weight(a)),
+        Some(weight::REGULAR),
+        "resting node text stays regular"
+    );
+
+    let at_a = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
+    cx.simulate_mouse_move(at_a, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned)),
+        Some(a.clone())
+    );
+    assert!(
+        graph.read_with(cx, |g, _| g.lit_names().contains(a)),
+        "hovered node remains lit"
+    );
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.node_weight(a)),
+        Some(weight::REGULAR),
+        "hovered-only node must not become bold/medium"
+    );
+
+    cx.simulate_click(at_a, Modifiers::default());
+    draw(cx);
+    assert_eq!(rail.read_with(cx, |r, cx| r.peeked(cx)), Some(a.clone()));
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.node_weight(a)),
+        Some(weight::MEDIUM),
+        "selected node uses medium weight"
+    );
+
+    let mut at_b = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
+    if let Some(sheet) = cx.debug_bounds("peek-sheet")
+        && at_b.x >= sheet.left() - px(16.0)
+    {
+        let dx = (vp.left() + px(64.0)) - at_b.x;
+        cx.simulate_event(gpui::ScrollEvent {
+            position: blank,
+            delta: gpui::ScrollDelta::Pixels(point(dx, px(0.0))),
+            ..Default::default()
+        });
+        draw(cx);
+        at_b = graph.read_with(cx, |g, _| g.node_bounds(b).unwrap().center());
+    }
+    cx.simulate_mouse_move(at_b, None::<MouseButton>, Modifiers::default());
+    draw(cx);
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.hovered().map(str::to_owned)),
+        Some(b.clone())
+    );
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.node_weight(b)),
+        Some(weight::REGULAR),
+        "hovered sibling must stay regular"
+    );
+    assert_eq!(
+        graph.read_with(cx, |g, _| g.node_weight(a)),
+        Some(weight::MEDIUM),
+        "selected node stays medium when another node is hovered"
+    );
+}

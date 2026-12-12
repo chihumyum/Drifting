@@ -8,8 +8,8 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{
-        CardAction, CardBody, HoverCard, InlineEdit, Layer, Menu, MenuItem, PanelIconButton,
-        RowIcon, SandCell,
+        Button, CardAction, CardBody, HoverCard, InlineEdit, Layer, Menu, MenuItem,
+        PanelIconButton, RowIcon, SandCell,
         menu::{section_label, separator},
         overlay::{self, Place},
         paper, scroll_y, tooltip,
@@ -213,6 +213,7 @@ impl Timeline {
                     );
             }
             MenuOf::ViewActions => {
+                let hidden_count = self.hidden_lane_count();
                 menu = menu
                     .child(
                         MenuItem::new(
@@ -240,6 +241,22 @@ impl Timeline {
                             },
                         )),
                     )
+                    .when(hidden_count > 0, |menu| {
+                        menu.child(
+                            MenuItem::new(
+                                "v3-view-restore-hidden-lanes",
+                                Icon::Rotate,
+                                dr_shell::strings::tf(
+                                    cx,
+                                    keys::v3_timeline::RESTORE_HIDDEN_LANES,
+                                    &[("count", &hidden_count)],
+                                ),
+                            )
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.restore_hidden_lanes(cx);
+                            })),
+                        )
+                    })
                     .child(
                         MenuItem::new(
                             "v3-view-delete",
@@ -598,12 +615,35 @@ impl Timeline {
                 }),
             });
         }
+        let mut before_danger = Vec::new();
+        if let Some(shown) = scope {
+            let (w, lane_id_owned) = (weak.clone(), lane_id.to_owned());
+            before_danger.push(PageMenuSection {
+                title: None,
+                items: vec![PageMenuItem {
+                    id: SharedString::from(format!("v3-lane-hc-remove-{lane_id}")),
+                    icon: Icon::Minus.into(),
+                    label: t(cx, keys::v3_timeline::REMOVE_LANE),
+                    checked: false,
+                    danger: false,
+                    run: Rc::new(move |_, cx| {
+                        let _ = w.update(cx, |this, cx| {
+                            this.edit_view_at(
+                                shown.clone(),
+                                write::ViewEdit::SetLaneHidden(lane_id_owned.clone(), true),
+                                cx,
+                            );
+                        });
+                    }),
+                }],
+            });
+        }
         CardRows {
             lead: vec![PageMenuSection {
                 title: None,
                 items: lead,
             }],
-            before_danger: Vec::new(),
+            before_danger,
         }
     }
 
@@ -1660,6 +1700,7 @@ impl Timeline {
         // The room under the last lane, where the name column's plus
         // stands: nothing is dropped there any more (2026-12-04 作者定：
         // a lane joins the view by moving into the bound level).
+        let hidden_count = self.hidden_lane_count();
         tracks_col = tracks_col.child(
             div()
                 .id("v3-empty-lanes-drop")
@@ -1673,7 +1714,28 @@ impl Timeline {
                     pin_viewport,
                     palette,
                     "v3-empty-pin-guide",
-                )),
+                ))
+                .when(lanes.is_empty() && hidden_count > 0, |el| {
+                    el.flex()
+                        .items_start()
+                        .pt(px(space::S3))
+                        .pl(px(left.max(0.0) + space::S3))
+                        .child(
+                            Button::new(
+                                "v3-empty-restore-hidden-lanes",
+                                dr_shell::strings::tf(
+                                    cx,
+                                    keys::v3_timeline::RESTORE_HIDDEN_LANES,
+                                    &[("count", &hidden_count)],
+                                ),
+                            )
+                            .small()
+                            .icon(Icon::Rotate)
+                            .on_click(cx.listener(|this, _, _, cx| {
+                                this.restore_hidden_lanes(cx);
+                            })),
+                        )
+                }),
         );
         div()
             .id("v3-timeline-scroll")

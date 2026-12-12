@@ -1626,3 +1626,122 @@ fn review_card_omits_header_arrow_and_view_original_jumps_to_passage(cx: &mut Te
     }));
     let _ = view;
 }
+
+#[gpui::test]
+fn filled_review_sheet_omits_go_to_source_and_view_original_jumps_for_quoted_and_unquoted(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let quoted = comment(&e, Some(&ch), "comment", "开头节奏再紧一点");
+    let unquoted = out(
+        &e.ws,
+        "comment.create",
+        json!({
+            "book": e.book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": ch},
+            "body": "整章氛围很好"
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let floating = comment(&e, None, "comment", "全书统一称呼");
+
+    let (view, opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+
+    let quoted_sel: &'static str =
+        Box::leak(format!("review-test-comment-{quoted}").into_boxed_str());
+    let unquoted_sel: &'static str =
+        Box::leak(format!("review-test-comment-{unquoted}").into_boxed_str());
+    let floating_sel: &'static str =
+        Box::leak(format!("review-test-comment-{floating}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(quoted_sel).is_some()
+            && cx.debug_bounds(unquoted_sel).is_some()
+            && cx.debug_bounds(floating_sel).is_some()
+    }));
+
+    let click = |cx: &mut VisualTestContext, pos| {
+        cx.simulate_mouse_move(pos, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(pos, Modifiers::default());
+        redraw(cx);
+    };
+
+    let quoted_pos = cx.debug_bounds(quoted_sel).unwrap().center();
+    click(cx, quoted_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+            && cx.debug_bounds("review-sheet-view-original").is_some()
+    }));
+    assert!(
+        cx.debug_bounds("review-sheet-jump").is_none(),
+        "filled review sheet must not render Go to source (review-sheet-jump)"
+    );
+    assert!(cx.debug_bounds("review-sheet-retarget").is_some());
+    assert!(cx.debug_bounds("review-sheet-unbind").is_some());
+
+    let orig_pos = cx
+        .debug_bounds("review-sheet-view-original")
+        .unwrap()
+        .center();
+    click(cx, orig_pos);
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [format!("entry:{ch}/mod-prose")]
+    );
+    let jump = cx.update(|_, cx| ReviewFocus::get(cx).jump.map(|j| j.comment));
+    assert_eq!(jump.as_deref(), Some(quoted.as_str()));
+
+    assert!(cx.update(|_, cx| dr_view_review::v3_panel::dismiss_sheet("review-test", cx)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_none()
+    }));
+    let unquoted_pos = cx.debug_bounds(unquoted_sel).unwrap().center();
+    click(cx, unquoted_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+            && cx.debug_bounds("review-sheet-view-original").is_some()
+    }));
+    assert!(cx.debug_bounds("review-sheet-jump").is_none());
+
+    let orig_pos = cx
+        .debug_bounds("review-sheet-view-original")
+        .unwrap()
+        .center();
+    click(cx, orig_pos);
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [format!("entry:{ch}/mod-prose"), format!("entry:{ch}")]
+    );
+    let jump = cx.update(|_, cx| ReviewFocus::get(cx).jump.map(|j| j.comment));
+    assert_eq!(jump.as_deref(), Some(unquoted.as_str()));
+
+    assert!(cx.update(|_, cx| dr_view_review::v3_panel::dismiss_sheet("review-test", cx)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_none()
+    }));
+    let floating_pos = cx.debug_bounds(floating_sel).unwrap().center();
+    click(cx, floating_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("peek-sheet").is_some()
+    }));
+    assert!(cx.debug_bounds("review-sheet-jump").is_none());
+    assert!(cx.debug_bounds("review-sheet-view-original").is_none());
+    assert!(cx.debug_bounds("review-sheet-retarget").is_some());
+    assert!(cx.debug_bounds("review-sheet-unbind").is_none());
+
+    let _ = view;
+}

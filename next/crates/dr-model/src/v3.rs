@@ -1323,6 +1323,10 @@ pub struct TimelineView {
     pub pins: Vec<TimelinePin>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layer_names: BTreeMap<u32, String>,
+    /// Entries living in `level` that are hidden from this view alone (still
+    /// live in the book and visible in other views binding the same level).
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub hidden_lanes: BTreeSet<EntryId>,
     #[serde(default)]
     pub deleted_at: Option<Timestamp>,
 }
@@ -1858,6 +1862,7 @@ impl ProjectTemplate {
         for v in &mut out.views {
             v.id = view(&v.id);
             v.level = v.level.as_ref().map(&entry);
+            v.hidden_lanes = v.hidden_lanes.iter().map(&entry).collect();
             for placement in &mut v.placements {
                 placement.entry = entry(&placement.entry);
             }
@@ -2400,14 +2405,18 @@ pub fn check_view_level(
 }
 
 /// Whether `entry_id` is a lane of `view` (`V3-TIMELINE-LANES-FROM-LEVEL`):
-/// it lives directly in the level the view binds ([`view_level`]), and is
-/// live. Its own switches do not count: an entry that does not take entries
-/// from elsewhere is a lane all the same, with nothing hung on it yet.
+/// it lives directly in the level the view binds ([`view_level`]), is live,
+/// and is not hidden in `view.hidden_lanes`. Its own switches do not count:
+/// an entry that does not take entries from elsewhere is a lane all the same,
+/// with nothing hung on it yet.
 pub fn is_view_lane(
     view: &TimelineView,
     entry_id: &EntryId,
     entries: &BTreeMap<EntryId, Entry>,
 ) -> bool {
+    if view.hidden_lanes.contains(entry_id) {
+        return false;
+    }
     let Some(level) = view_level(view, entries) else {
         return false;
     };
@@ -2436,16 +2445,20 @@ pub fn check_timeline_lane(
 }
 
 /// The lanes of `view`, in no particular order (`V3-TIMELINE-LANES-FROM-LEVEL`):
-/// every live entry living directly in the level it binds. Their order is
-/// the level's manual order, which only a reader of the tree knows
-/// (`dr_doc`'s `timeline_view_lanes`).
+/// every live entry living directly in the level it binds that is not in
+/// `view.hidden_lanes`. Their order is the level's manual order, which only
+/// a reader of the tree knows (`dr_doc`'s `timeline_view_lanes`).
 pub fn view_lane_ids(view: &TimelineView, entries: &BTreeMap<EntryId, Entry>) -> BTreeSet<EntryId> {
     let Some(level) = view_level(view, entries) else {
         return BTreeSet::new();
     };
     entries
         .values()
-        .filter(|e| !e.is_trashed() && effective_parent_id(e, entries).as_ref() == Some(level))
+        .filter(|e| {
+            !e.is_trashed()
+                && !view.hidden_lanes.contains(&e.id)
+                && effective_parent_id(e, entries).as_ref() == Some(level)
+        })
         .map(|e| e.id.clone())
         .collect()
 }
@@ -2514,16 +2527,20 @@ pub fn is_entry_in_lane(
             .any(|m| &m.host == lane_id && &m.member == entry_id)
 }
 
-/// Whether `entry_id` lives directly in the level `view` stores as bound,
-/// in Recently Deleted or not, whether or not that level is live: a lane
-/// the view would show again once it comes back. A place such a lane gives
-/// is kept when its other lanes let it go, so the card is on the lane again
-/// where it was (the raw backup `V3-TIMELINE-PLACEMENT-IN-LANE` keeps).
+/// Whether `entry_id` lives directly in the level `view` stores as bound
+/// (and is not in `view.hidden_lanes`), in Recently Deleted or not, whether
+/// or not that level is live: a lane the view would show again once it comes
+/// back. A place such a lane gives is kept when its other lanes let it go, so
+/// the card is on the lane again where it was (the raw backup
+/// `V3-TIMELINE-PLACEMENT-IN-LANE` keeps).
 pub fn is_stored_view_lane(
     view: &TimelineView,
     entry_id: &EntryId,
     entries: &BTreeMap<EntryId, Entry>,
 ) -> bool {
+    if view.hidden_lanes.contains(entry_id) {
+        return false;
+    }
     view.level.as_ref().is_some_and(|level| {
         entries
             .get(entry_id)
@@ -3446,6 +3463,7 @@ mod tests {
             placements: Vec::new(),
             pins: Vec::new(),
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         }];
         let memberships = vec![
@@ -3993,6 +4011,7 @@ mod tests {
             }],
             pins: Vec::new(),
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         };
         let read = |entries: &BTreeMap<EntryId, Entry>| {
@@ -4086,6 +4105,7 @@ mod tests {
             }],
             pins: Vec::new(),
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         };
 
@@ -4483,6 +4503,7 @@ mod tests {
             ],
             pins: Vec::new(),
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         };
         // Its lanes: what lives directly in `lines`, live, whatever its
@@ -4890,6 +4911,7 @@ mod tests {
                 placements: Vec::new(),
                 pins: Vec::new(),
                 layer_names: BTreeMap::new(),
+                hidden_lanes: BTreeSet::new(),
                 deleted_at: None,
             },
         )]);
@@ -5262,5 +5284,151 @@ mod tests {
         assert!(!is_valid_mark("Book"));
         assert!(!is_valid_mark("-bad"));
         assert!(!is_valid_mark("bad-"));
+    }
+
+    #[test]
+    fn hidden_lanes_excludes_only_that_lane_from_that_view_and_skips_empty_serde() {
+        let mut tpl_line = template("tpl-line", "故事线");
+        tpl_line.settings.accept = Some(true);
+        let templates = BTreeMap::from([
+            (tid("tpl-line"), tpl_line),
+            (tid("tpl-ch"), template("tpl-ch", "章")),
+        ]);
+        let entries = BTreeMap::from([
+            (eid("lines"), level_with("lines", None, "故事线", None)),
+            (
+                eid("lane-a"),
+                entry_with("lane-a", Some("lines"), "主线", Some("tpl-line")),
+            ),
+            (
+                eid("lane-b"),
+                entry_with("lane-b", Some("lines"), "暗线", Some("tpl-line")),
+            ),
+            (
+                eid("ch-a"),
+                entry_with("ch-a", None, "第一章", Some("tpl-ch")),
+            ),
+            (
+                eid("ch-b"),
+                entry_with("ch-b", None, "第二章", Some("tpl-ch")),
+            ),
+        ]);
+        let memberships = vec![membership("lane-a", "ch-a"), membership("lane-b", "ch-b")];
+        let placements = vec![
+            TimelinePlacement {
+                entry: eid("ch-a"),
+                at: 1.0,
+                span: None,
+            },
+            TimelinePlacement {
+                entry: eid("ch-b"),
+                at: 2.0,
+                span: None,
+            },
+        ];
+        let view_hidden = TimelineView {
+            id: TimelineViewId::parse("v-hidden").unwrap(),
+            name: "视图一".into(),
+            pos: None,
+            level: Some(eid("lines")),
+            placements: placements.clone(),
+            pins: Vec::new(),
+            layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::from([eid("lane-a")]),
+            deleted_at: None,
+        };
+        let view_other = TimelineView {
+            id: TimelineViewId::parse("v-other").unwrap(),
+            name: "视图二".into(),
+            pos: None,
+            level: Some(eid("lines")),
+            placements,
+            pins: Vec::new(),
+            layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
+            deleted_at: None,
+        };
+
+        assert!(!is_view_lane(&view_hidden, &eid("lane-a"), &entries));
+        assert!(is_view_lane(&view_hidden, &eid("lane-b"), &entries));
+        assert_eq!(
+            view_lane_ids(&view_hidden, &entries),
+            BTreeSet::from([eid("lane-b")])
+        );
+        assert!(!is_stored_view_lane(&view_hidden, &eid("lane-a"), &entries));
+        assert!(is_stored_view_lane(&view_hidden, &eid("lane-b"), &entries));
+        assert_eq!(
+            effective_timeline_placements(&view_hidden, &memberships, &entries, &templates)
+                .into_iter()
+                .map(|p| p.entry)
+                .collect::<Vec<_>>(),
+            vec![eid("ch-b")]
+        );
+        assert!(!is_in_any_view(
+            &eid("lane-a"),
+            std::slice::from_ref(&view_hidden),
+            &entries,
+        ));
+
+        assert!(is_entry_live(&eid("lane-a"), &entries));
+        assert!(is_view_lane(&view_other, &eid("lane-a"), &entries));
+        assert!(is_stored_view_lane(&view_other, &eid("lane-a"), &entries));
+        assert_eq!(
+            view_lane_ids(&view_other, &entries),
+            BTreeSet::from([eid("lane-a"), eid("lane-b")])
+        );
+        assert!(is_in_any_view(
+            &eid("lane-a"),
+            &[view_hidden.clone(), view_other.clone()],
+            &entries,
+        ));
+
+        let empty_json = serde_json::to_value(&view_other).unwrap();
+        assert!(empty_json.get("hidden_lanes").is_none());
+        let decoded_empty: TimelineView = serde_json::from_value(empty_json).unwrap();
+        assert_eq!(decoded_empty, view_other);
+
+        let non_empty_json = serde_json::to_value(&view_hidden).unwrap();
+        assert_eq!(
+            non_empty_json.get("hidden_lanes"),
+            Some(&serde_json::json!(["lane-a"]))
+        );
+        let decoded_non_empty: TimelineView = serde_json::from_value(non_empty_json).unwrap();
+        assert_eq!(decoded_non_empty, view_hidden);
+
+        let pt = ProjectTemplate {
+            project: ProjectDefinition::default(),
+            templates: Vec::new(),
+            entries: vec![
+                ProjectSeedEntry {
+                    id: eid("lines"),
+                    parent: None,
+                    title: "故事线".into(),
+                    template: None,
+                    level: true,
+                    mark: None,
+                    overrides: None,
+                    fields: BTreeMap::new(),
+                },
+                ProjectSeedEntry {
+                    id: eid("lane-a"),
+                    parent: Some(eid("lines")),
+                    title: "主线".into(),
+                    template: None,
+                    level: false,
+                    mark: None,
+                    overrides: None,
+                    fields: BTreeMap::new(),
+                },
+            ],
+            views: vec![view_hidden],
+        };
+        let fresh = pt.with_fresh_ids();
+        let fresh_lane = &fresh.entries[1].id;
+        assert_ne!(fresh_lane, &eid("lane-a"));
+        assert_eq!(
+            fresh.views[0].hidden_lanes,
+            BTreeSet::from([fresh_lane.clone()])
+        );
     }
 }

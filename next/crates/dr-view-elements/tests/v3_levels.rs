@@ -696,8 +696,13 @@ fn lane_setting_override_toggles_swimlane_and_allow_is_retired() {
 }
 
 #[gpui::test]
-fn entry_card_exposes_level_switch_row_for_every_entry(cx: &mut gpui::TestAppContext) {
-    use dr_shell::{Services, ShellInfo, nav::Target, pages::PageMenuHost, settings::SettingsFile};
+fn entry_card_omits_level_switch_row_for_every_entry(cx: &mut gpui::TestAppContext) {
+    use dr_shell::{
+        Services, ShellInfo,
+        nav::Target,
+        pages::{CardRows, PageMenuHost},
+        settings::SettingsFile,
+    };
     use gpui::WeakEntity;
     use std::rc::Rc;
 
@@ -729,31 +734,70 @@ fn entry_card_exposes_level_switch_row_for_every_entry(cx: &mut gpui::TestAppCon
             book: snapshot.clone(),
         };
 
-        let on_rows = dr_shell::v3::entry_card_rows(
+        let on_rows = dr_shell::v3::card::rows(
             &Target::from_key(&format!("entry:{level_entry}")).unwrap(),
             &host,
+            &CardRows::default(),
             cx,
         );
-        let on_item = on_rows
-            .before_danger
-            .iter()
-            .flat_map(|s| &s.items)
-            .find(|i| i.id.as_ref() == "entry-toggle-level")
-            .expect("entry-toggle-level row on level entry");
-        assert!(on_item.checked);
+        assert!(
+            on_rows
+                .iter()
+                .all(|r| r.id.as_ref() != "entry-toggle-level"),
+            "entry-toggle-level must not appear on level entry hover card"
+        );
+        assert!(
+            on_rows
+                .iter()
+                .any(|r| r.id.as_ref() == "entry-toggle-auto-link"),
+            "entry-toggle-auto-link remains on level entry hover card"
+        );
+        assert!(on_rows.iter().any(|r| r.id.as_ref() == "entry-open-book"));
 
-        let off_rows = dr_shell::v3::entry_card_rows(
+        let off_rows = dr_shell::v3::card::rows(
             &Target::from_key(&format!("entry:{non_level_entry}")).unwrap(),
             &host,
+            &CardRows::default(),
             cx,
         );
-        let off_item = off_rows
-            .before_danger
-            .iter()
-            .flat_map(|s| &s.items)
-            .find(|i| i.id.as_ref() == "entry-toggle-level")
-            .expect("entry-toggle-level row on non-level entry");
-        assert!(!off_item.checked);
+        assert!(
+            off_rows
+                .iter()
+                .all(|r| r.id.as_ref() != "entry-toggle-level"),
+            "entry-toggle-level must not appear on non-level entry hover card"
+        );
+        assert!(
+            off_rows
+                .iter()
+                .any(|r| r.id.as_ref() == "entry-toggle-auto-link"),
+            "entry-toggle-auto-link remains on non-level entry hover card"
+        );
+        assert!(off_rows.iter().all(|r| r.id.as_ref() != "entry-open-book"));
     });
+
+    call(
+        &lib,
+        "entry.set_level",
+        json!({"book": book, "id": non_level_entry, "level": true}),
+    );
+    let toggled = Rc::new(Book::load(&lib, &book).unwrap());
+    assert!(toggled.v3().unwrap().entry(&non_level_entry).unwrap().level);
+    cx.update(|cx| {
+        let host = PageMenuHost {
+            workspace: WeakEntity::new_invalid(),
+            library: Some(lib.clone()),
+            book_id: book.clone(),
+            book: toggled.clone(),
+        };
+        let rows = dr_shell::v3::card::rows(
+            &Target::from_key(&format!("entry:{non_level_entry}")).unwrap(),
+            &host,
+            &CardRows::default(),
+            cx,
+        );
+        assert!(rows.iter().all(|r| r.id.as_ref() != "entry-toggle-level"));
+        assert!(rows.iter().any(|r| r.id.as_ref() == "entry-open-book"));
+    });
+
     lib.shutdown().unwrap();
 }

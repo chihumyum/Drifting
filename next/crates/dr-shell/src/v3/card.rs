@@ -39,21 +39,13 @@ pub struct Row {
     pub checked: bool,
     /// None means the owning group has no handler for this entry yet.
     pub run: Option<RunRow>,
-    /// A switch that goes nowhere (「层级」): run from the keyboard, the
-    /// card stays open with the keyboard on it, its tick turned at once
-    /// (KB, `kernel-v5.md` §15 item 48). Every other row closes the card.
-    pub stays_open: bool,
 }
-/// The rows that are switches the card stays open for (KB): only 「层级」
-/// (`dr-view-elements`' `entry-toggle-level`).
-pub const STAYS_OPEN: &[&str] = &["entry-toggle-level"];
 /// The row that puts the entry into Recently Deleted.
 pub const TRASH: &str = "entry-trash";
 /// The row that opens the entry (not on its own page's ⋯ menu).
 pub const OPEN: &str = "entry-open";
 impl From<PageMenuItem> for Row {
     fn from(row: PageMenuItem) -> Self {
-        let stays_open = STAYS_OPEN.contains(&row.id.as_ref());
         Self {
             id: row.id,
             label: row.label,
@@ -61,7 +53,6 @@ impl From<PageMenuItem> for Row {
             danger: row.danger,
             checked: row.checked,
             run: Some(row.run),
-            stays_open,
         }
     }
 }
@@ -94,7 +85,6 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
         danger: false,
         checked: false,
         run,
-        stays_open: false,
     };
     let mut extensions = super::entry_card_rows(target, host, cx);
     extensions.lead.extend(extra.lead.clone());

@@ -8,6 +8,8 @@ pub(super) fn register(r: &mut Registry) {
     r.add::<ViewRename>()
         .add::<ViewSetLevel>()
         .add::<ViewSetLayerName>()
+        .add::<ViewSetLaneHidden>()
+        .add::<ViewRestoreHiddenLanes>()
         .add::<RestoreFields>();
 }
 
@@ -23,6 +25,9 @@ pub enum Field {
     LayerName {
         layer: u32,
     },
+    HiddenLane {
+        lane: String,
+    },
 }
 impl Field {
     fn key(&self) -> Result<TimelineFieldV3> {
@@ -31,6 +36,7 @@ impl Field {
             Self::Level => TimelineFieldV3::Level,
             Self::Placement { entry } => TimelineFieldV3::Placement(pid("entry", entry)?),
             Self::LayerName { layer } => TimelineFieldV3::LayerName(*layer),
+            Self::HiddenLane { lane } => TimelineFieldV3::HiddenLane(pid("lane", lane)?),
         })
     }
 }
@@ -48,6 +54,20 @@ pub struct LayerNameIn {
     /// Custom name for `layer`, or `None`/blank to restore the default label.
     #[serde(default)]
     pub name: Option<String>,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct LaneHiddenIn {
+    pub book: String,
+    pub view: String,
+    /// The lane entry in this view's bound level to hide or restore.
+    pub lane: String,
+    /// `true` hides the lane from this view alone; `false` restores it.
+    pub hidden: bool,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct RestoreHiddenLanesIn {
+    pub book: String,
+    pub view: String,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct LevelIn {
@@ -152,6 +172,210 @@ op! {
     }
 }
 op! {
+    ViewSetLaneHidden = "timeline_view.set_lane_hidden", Write, Book,
+    "Hide or restore one lane in this timeline view alone without affecting the entry or other views. Hiding takes off places only this lane gave and saves the scale order of what is hung on it back to the memberships' manual order when it leaves its last live view; restoring places its unplaced members at the scale's end. One undo takes it all back.",
+    fn(cx, input: LaneHiddenIn) -> Done {
+        let slot = cx.book_v3(&input.book)?;
+        let id: TimelineViewId = pid("timeline view", &input.view)?;
+        let lane: EntryId = pid("lane", &input.lane)?;
+        let hidden = input.hidden;
+        let replaced = rec(CollectionV3::TimelineViews, &id).at(["hidden_lanes", lane.as_str()]);
+        let ((fields, extra, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
+            let v = tx.view();
+            let tv = view(&v, id.as_str())?;
+            v.timeline_field_restore_state(&id, &TimelineFieldV3::HiddenLane(lane.clone()))?;
+            let already_hidden = tv.hidden_lanes.contains(&lane);
+            if already_hidden == hidden {
+                return Ok((vec![], UndoExtra::default(), frontiers_hex(&tx.view().state_frontiers())));
+            }
+            let entries = v.entries_map();
+            let templates = v.templates_map();
+            let ms = v.memberships_raw();
+            let snapshot = v.structure_snapshot();
+            let mut bound = tv.clone();
+            if hidden {
+                m::check_timeline_lane(&tv, &lane, &entries)?;
+                bound.hidden_lanes.insert(lane.clone());
+                // A place only this lane gave goes with it
+                // (`V3-TIMELINE-PLACEMENT-IN-LANE`); one another stored lane of
+                // this view still gives stays.
+                let prune: Vec<EntryId> =
+                    m::effective_timeline_placements(&tv, &ms, &entries, &templates)
+                        .into_iter()
+                        .map(|p| p.entry)
+                        .filter(|entry| !m::is_on_stored_view_lane(&bound, entry, &ms, &entries))
+                        .collect();
+                let writebacks = super::exit_writebacks(
+                    &snapshot,
+                    &tv,
+                    std::iter::once(lane.clone()),
+                    &super::lanes_elsewhere(&v, &id, &entries),
+                )?;
+                let mut fields = vec![Field::HiddenLane {
+                    lane: lane.to_string(),
+                }];
+                fields.extend(prune.iter().map(|entry| Field::Placement {
+                    entry: entry.to_string(),
+                }));
+                for field in &fields {
+                    v.timeline_field_restore_state(&id, &field.key()?)?;
+                }
+                for (host, wb) in &writebacks {
+                    for (member, _) in &wb.member_pos {
+                        v.membership_pos_restore_state(host, member)?;
+                    }
+                }
+                {
+                    let w = tx.timeline_view(&id)?;
+                    w.set_lane_hidden(&lane, true)?;
+                    for entry in &prune {
+                        w.remove_placement(entry)?;
+                    }
+                }
+                let mut membership_pos = Vec::new();
+                for (host, wb) in writebacks {
+                    for (member, pos) in wb.member_pos {
+                        tx.restore_membership_pos(
+                            &host,
+                            &member,
+                            Some(&loro::LoroValue::from(pos.as_str())),
+                        )?;
+                        membership_pos.push((host.to_string(), member.to_string()));
+                    }
+                }
+                Ok((
+                    fields,
+                    UndoExtra { membership_pos },
+                    frontiers_hex(&tx.view().state_frontiers()),
+                ))
+            } else {
+                bound.hidden_lanes.remove(&lane);
+                // If the lane is live in this view's bound level again, place
+                // any member not yet on the scale at its end
+                // (`VIEW-LANE-MEMBERS-PLACED`).
+                let mut unplaced = Vec::new();
+                if m::is_view_lane(&bound, &lane, &entries) {
+                    let mut seen = BTreeSet::new();
+                    for item in snapshot.lane_members_order(&lane) {
+                        if seen.insert(item.id.clone())
+                            && v.timeline_field_snapshot(
+                                &id,
+                                &TimelineFieldV3::Placement(item.id.clone()),
+                            )?
+                            .is_none()
+                        {
+                            unplaced.push(item.id.clone());
+                        }
+                    }
+                }
+                let mut fields = vec![Field::HiddenLane {
+                    lane: lane.to_string(),
+                }];
+                fields.extend(unplaced.iter().map(|entry| Field::Placement {
+                    entry: entry.to_string(),
+                }));
+                for field in &fields {
+                    v.timeline_field_restore_state(&id, &field.key()?)?;
+                }
+                let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
+                    &bound, &ms, &entries, &templates,
+                ));
+                {
+                    let w = tx.timeline_view(&id)?;
+                    w.set_lane_hidden(&lane, false)?;
+                    for (i, member) in unplaced.iter().enumerate() {
+                        w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
+                    }
+                }
+                Ok((
+                    fields,
+                    UndoExtra::default(),
+                    frontiers_hex(&tx.view().state_frontiers()),
+                ))
+            }
+        })?;
+        finish(cx, &slot, input.view, fields, extra, before, expected)
+    }
+}
+op! {
+    ViewRestoreHiddenLanes = "timeline_view.restore_hidden_lanes", Write, Book,
+    "Unhide every hidden lane in a timeline view and place any unplaced live members at the scale's end in one undo step.",
+    fn(cx, input: RestoreHiddenLanesIn) -> Done {
+        let slot = cx.book_v3(&input.book)?;
+        let id: TimelineViewId = pid("timeline view", &input.view)?;
+        let replaced = rec(CollectionV3::TimelineViews, &id).at(["hidden_lanes"]);
+        let ((fields, expected), before) =
+            cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
+                let v = tx.view();
+                let tv = view(&v, id.as_str())?;
+                if tv.hidden_lanes.is_empty() {
+                    return Ok((vec![], frontiers_hex(&tx.view().state_frontiers())));
+                }
+                let lanes: Vec<EntryId> = tv.hidden_lanes.iter().cloned().collect();
+                let entries = v.entries_map();
+                let templates = v.templates_map();
+                let ms = v.memberships_raw();
+                let snapshot = v.structure_snapshot();
+                let mut bound = tv.clone();
+                bound.hidden_lanes.clear();
+                let restored_live_lanes: Vec<EntryId> = v
+                    .timeline_view_lanes(&bound)
+                    .into_iter()
+                    .filter(|lane| tv.hidden_lanes.contains(lane))
+                    .collect();
+                let mut unplaced = Vec::new();
+                let mut seen = BTreeSet::new();
+                for lane in &restored_live_lanes {
+                    for item in snapshot.lane_members_order(lane) {
+                        if seen.insert(item.id.clone())
+                            && v.timeline_field_snapshot(
+                                &id,
+                                &TimelineFieldV3::Placement(item.id.clone()),
+                            )?
+                            .is_none()
+                        {
+                            unplaced.push(item.id.clone());
+                        }
+                    }
+                }
+                let mut fields: Vec<Field> = lanes
+                    .iter()
+                    .map(|lane| Field::HiddenLane {
+                        lane: lane.to_string(),
+                    })
+                    .collect();
+                fields.extend(unplaced.iter().map(|entry| Field::Placement {
+                    entry: entry.to_string(),
+                }));
+                for field in &fields {
+                    v.timeline_field_restore_state(&id, &field.key()?)?;
+                }
+                let start_at = m::timeline_scale_end(&m::effective_timeline_placements(
+                    &bound, &ms, &entries, &templates,
+                ));
+                {
+                    let w = tx.timeline_view(&id)?;
+                    for lane in &lanes {
+                        w.set_lane_hidden(lane, false)?;
+                    }
+                    for (i, member) in unplaced.iter().enumerate() {
+                        w.put_placement(member, start_at + m::PLACEMENT_STEP * (i as f64), None)?;
+                    }
+                }
+                Ok((fields, frontiers_hex(&tx.view().state_frontiers())))
+            })?;
+        finish(
+            cx,
+            &slot,
+            input.view,
+            fields,
+            UndoExtra::default(),
+            before,
+            expected,
+        )
+    }
+}
+op! {
     ViewSetLevel = "timeline_view.set_level", Write, Book,
     "Bind a view to a level (「泳道来自」): its lanes become the entries living in that level, in the left column's order, whether or not they take entries from elsewhere. What is hung on the new lanes and not yet on this view's scale is placed at its end; places only the old lanes gave are taken off; a lane leaving its last live view saves the scale order of what is hung on it back to the memberships' manual order. One undo takes it all back.",
     fn(cx, input: LevelIn) -> Done {
@@ -174,6 +398,8 @@ op! {
             m::check_view_level(&level, &entries)?;
             let mut bound = tv.clone();
             bound.level = Some(level.clone());
+            let cleared_hidden: Vec<EntryId> = bound.hidden_lanes.iter().cloned().collect();
+            bound.hidden_lanes.clear();
             let new_lanes = v.timeline_view_lanes(&bound);
             let new_set: BTreeSet<EntryId> = new_lanes.iter().cloned().collect();
             let snapshot = v.structure_snapshot();
@@ -205,6 +431,13 @@ op! {
                 &super::lanes_elsewhere(&v, &id, &entries),
             )?;
             let mut fields = vec![Field::Level];
+            fields.extend(
+                cleared_hidden
+                    .iter()
+                    .map(|lane| Field::HiddenLane {
+                        lane: lane.to_string(),
+                    }),
+            );
             fields.extend(unplaced.iter().chain(&prune).map(|entry| Field::Placement { entry: entry.to_string() }));
             for field in &fields {
                 v.timeline_field_restore_state(&id, &field.key()?)?;
@@ -220,6 +453,9 @@ op! {
             {
                 let w = tx.timeline_view(&id)?;
                 w.level(Some(&level))?;
+                for lane in &cleared_hidden {
+                    w.set_lane_hidden(lane, false)?;
+                }
                 for entry in &prune {
                     w.remove_placement(entry)?;
                 }

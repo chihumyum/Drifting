@@ -258,3 +258,8 @@ kernel-v5 第 15 节第 52 条，作者「全照建议」，`handoff/v5-followup
 - 批注里 @ 出来的链接记成手动的（`entity_manual`，对外 JSON 里 `manual: true`），不受开关影响；自动的链接在条目自己的「自动链接」关着时读成普通字（`resolve_linked_text`），作者的总开关关着时审阅栏只留手动的（`v3.rs` 的 `load`）。改字时看不见的自动链接照留在数据里，开关再打开就回来。
 - 总开关一变，外壳把设置交给书库后调 `dr_view_review::auto_links_changed`，每个审阅栏当场重读（测试 `tests/v3.rs` 的 `the_review_tab_follows_the_authors_setting_at_once`）。
 - 规则在 [kernel-v5.md 第 16 节「自动链接」](../kernel-v5.md#自动链接)。
+
+## 2026-12-13：铺满审阅右侧编辑区收敛（r1213-polish2）
+
+- **移除「跳到此处」并统一「查看原文」直跳**（`dr-view-review/src/sheet.rs`）：删除右侧临时编辑区中的 `review-sheet-jump`（Go to source）与可折叠快照抽屉；「查看原文」（`review-sheet-view-original`）与未铺满批注卡一致，点击直接跳转到批注对应的条目或正文位置（有摘录时位于摘录区，无摘录但可跳转的条目/素材/任务批注位于来源上下文区）。
+- **字体与操作行统一**：`sheet.rs` 与 `panel.rs` 全面退出 `Role::Index` 改用 `Role::Ui`（页脚时间戳保留 `.tabular_nums()`）；上下文区的「改挂别处 / 取消挂载」改为与「查看原文」同基线、常规字重的 `Role::Ui` 行内操作项（测试 `dr-view-review/tests/review.rs::filled_review_sheet_omits_go_to_source_and_view_original_jumps_for_quoted_and_unquoted`）。

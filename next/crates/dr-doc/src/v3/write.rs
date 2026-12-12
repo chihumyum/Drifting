@@ -1187,6 +1187,20 @@ impl TimelineViewWriterV3 {
         }
         Ok(self)
     }
+
+    pub fn set_lane_hidden(&self, lane: &EntryId, hidden: bool) -> Result<&Self> {
+        let key = lane.as_str();
+        if hidden {
+            let hidden_map = self.map.ensure_mergeable_map("hidden_lanes")?;
+            set(&hidden_map, key, true)?;
+        } else if let Some(loro::ValueOrContainer::Container(loro::Container::Map(hidden_map))) =
+            self.map.get("hidden_lanes")
+            && hidden_map.get(key).is_some()
+        {
+            hidden_map.delete(key)?;
+        }
+        Ok(self)
+    }
 }
 
 /// Writes one v3 patch (`patches` map).

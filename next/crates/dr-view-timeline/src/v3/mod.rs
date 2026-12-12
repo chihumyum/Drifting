@@ -305,6 +305,20 @@ impl Timeline {
             .and_then(|id| views.iter().find(|v| &v.id == id && v.deleted_at.is_none()))
             .or_else(|| views.iter().find(|v| v.deleted_at.is_none()))
     }
+    /// Live entries living in the active view's bound level that are currently
+    /// hidden from this view.
+    pub fn hidden_lane_count(&self) -> usize {
+        let (Some(book), Some(view)) = (self.book.v3(), self.view()) else {
+            return 0;
+        };
+        let Some(level) = view.level.as_deref().and_then(|id| book.levels.get(id)) else {
+            return 0;
+        };
+        view.hidden_lanes
+            .iter()
+            .filter(|id| level.children.iter().any(|child| child == *id))
+            .count()
+    }
     pub fn lanes(&self) -> Vec<model::Lane> {
         match (self.book.v3(), self.view()) {
             (Some(b), Some(v)) => {

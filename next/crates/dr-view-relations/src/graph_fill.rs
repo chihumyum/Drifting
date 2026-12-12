@@ -237,6 +237,7 @@ pub struct RelationGraph {
     peek: Option<Entity<EntryPeek>>,
     /// The names the last frame drew lit.
     lit: Vec<String>,
+    bold_node: Option<String>,
     node_glass: HashMap<String, glass::GlassState>,
 }
 
@@ -263,6 +264,7 @@ impl RelationGraph {
             pick: Rc::new(|_, _, _| {}),
             peek: None,
             lit: Vec::new(),
+            bold_node: None,
             node_glass: HashMap::new(),
         }
     }
@@ -307,6 +309,17 @@ impl RelationGraph {
     /// The names the last frame drew lit (hovered, or the detail card's).
     pub fn lit_names(&self) -> &[String] {
         &self.lit
+    }
+
+    /// The text weight the last frame painted for node `id`.
+    pub fn node_weight(&self, id: &str) -> Option<FontWeight> {
+        self.hits.iter().any(|(hit_id, _)| hit_id == id).then(|| {
+            if self.bold_node.as_deref() == Some(id) {
+                weight::MEDIUM
+            } else {
+                weight::REGULAR
+            }
+        })
     }
 
     /// The detail card a click on a name opens and what that click does;
@@ -990,13 +1003,14 @@ impl Render for RelationGraph {
         let mut hits = Vec::with_capacity(order.len());
         let mut overlays = Vec::with_capacity(order.len());
         let mut lit_names = Vec::new();
+        let mut bold_node = None;
         for n in order {
             let (Some(window_box), Some(m)) = (self.name_box(&n.id), self.names.get(&n.id)) else {
                 continue;
             };
             let local = Bounds::new(window_box.origin - origin, window_box.size);
-            // The name the card is open on is drawn selected, as the hovered
-            // one is, and never fades.
+            // The card's entry stays un-dimmed with medium weight and accent;
+            // hovering lights border and mark while keeping regular weight.
             let selected = peeked.as_deref() == Some(n.id.as_str());
             let hovered = hover.as_deref() == Some(n.id.as_str());
             let lit = selected || hovered;
@@ -1004,6 +1018,14 @@ impl Render for RelationGraph {
             if lit {
                 lit_names.push(n.id.clone());
             }
+            if selected {
+                bold_node = Some(n.id.clone());
+            }
+            let node_weight = if selected {
+                weight::MEDIUM
+            } else {
+                weight::REGULAR
+            };
             let glass_state = self.node_glass.entry(n.id.clone()).or_insert_with(|| {
                 glass::GlassState::new(glass::Kind::Hidden, glass::Mode::default(), selected)
             });
@@ -1014,7 +1036,7 @@ impl Render for RelationGraph {
                 bounds: local,
                 text: m.shown.clone(),
                 font_size,
-                weight: if lit { weight::MEDIUM } else { weight::REGULAR },
+                weight: node_weight,
                 text_color: p.ink(1).alpha(if dim { 0.36 } else { 1.0 }),
                 bg: p.paper.alpha(if dim { 0.45 } else { 0.94 }),
                 border: if lit {
@@ -1045,6 +1067,7 @@ impl Render for RelationGraph {
         }
         self.hits = hits;
         self.lit = lit_names;
+        self.bold_node = bold_node;
 
         let dot = p.ink(4).alpha(0.18);
         let paper = p.paper;

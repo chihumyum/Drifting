@@ -1309,14 +1309,14 @@ fn exclusion_v3(spec: &Spec) -> Option<&'static str> {
     if spec.name.starts_with("entry_snapshot.") {
         return Some("entry snapshots need facade coverage and guarded whole-entry restore wiring");
     }
-    // Binding a view to a level (「泳道来自」) is the one lane edit left
-    // (2026-12-04 作者定：视图绑一个层级); like the old lane commands it
-    // stays out until the facade covers it.
+    // Field-scoped timeline edits stay out until the facade covers them.
     if matches!(
         spec.name,
         "timeline_view.rename"
             | "timeline_view.set_level"
             | "timeline_view.set_layer_name"
+            | "timeline_view.set_lane_hidden"
+            | "timeline_view.restore_hidden_lanes"
             | "timeline_view.create_from_level"
     ) {
         return Some("local timeline edits need exact level, placement, and pin read coverage");

@@ -20,6 +20,8 @@ pub(super) enum ViewEdit {
         layer: u32,
         name: Option<String>,
     },
+    SetLaneHidden(String, bool),
+    RestoreHiddenLanes,
     /// A lane one place up (-1) or down (1): the lanes are the left
     /// column's order of the bound level, so this moves where the entry
     /// lives in that level (`entry.move`).
@@ -46,6 +48,14 @@ fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), 
         ViewEdit::SetLayerName { layer, name } => (
             "timeline_view.set_layer_name",
             serde_json::json!({"book":scope.book,"view":scope.view,"layer":layer,"name":name}),
+        ),
+        ViewEdit::SetLaneHidden(lane, hidden) => (
+            "timeline_view.set_lane_hidden",
+            serde_json::json!({"book":scope.book,"view":scope.view,"lane":lane,"hidden":hidden}),
+        ),
+        ViewEdit::RestoreHiddenLanes => (
+            "timeline_view.restore_hidden_lanes",
+            serde_json::json!({"book":scope.book,"view":scope.view}),
         ),
         ViewEdit::Reorder(lane, delta) => {
             // Moving a lane up or down is moving where it lives in the
@@ -285,6 +295,7 @@ impl Timeline {
                         // (2026-12-04 作者定：视图绑一个层级).
                         level,
                         lanes: vec![],
+                        hidden_lanes: vec![],
                         placements: vec![],
                         pins: vec![],
                         layer_names: std::collections::BTreeMap::new(),
@@ -311,6 +322,22 @@ impl Timeline {
         if let Some(id) = self.view().map(|v| v.id.clone()) {
             self.edit_view(id, ViewEdit::Reorder(lane, delta), cx);
         }
+    }
+    pub fn set_lane_hidden(&mut self, lane: String, hidden: bool, cx: &mut Context<Self>) {
+        if let Some(id) = self.view().map(|v| v.id.clone()) {
+            self.edit_view(id, ViewEdit::SetLaneHidden(lane, hidden), cx);
+        }
+    }
+    pub fn restore_hidden_lanes(&mut self, cx: &mut Context<Self>) {
+        let Some(view) = self.view() else {
+            return;
+        };
+        if view.hidden_lanes.is_empty() {
+            return;
+        }
+        let id = view.id.clone();
+        self.edit_view(id, ViewEdit::RestoreHiddenLanes, cx);
+        cx.notify();
     }
     /// Create a brand-new timeline view bound to `level` via the atomic
     /// `timeline_view.create_from_level` command and switch selection to it
