@@ -449,7 +449,7 @@ impl Patches {
 impl Render for Patches {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
-        let mut list = div().flex().flex_col().gap_4();
+        let mut list = div().flex().flex_col().gap(px(16.0));
         // A deleted record with a refused draft must remain visible and editable.
         let ids = self
             .records
@@ -583,13 +583,13 @@ impl Render for Patches {
                     })
                     .flex()
                     .flex_col()
-                    .gap_2()
+                    .gap(px(8.0))
                     .child(
                         div()
                             .flex()
                             .flex_row()
                             .items_start()
-                            .gap_2()
+                            .gap(px(8.0))
                             .child(
                                 div()
                                     .id(SharedString::from(format!("patch-title-group-{id}")))

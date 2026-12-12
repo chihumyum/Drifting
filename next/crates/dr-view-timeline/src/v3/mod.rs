@@ -26,10 +26,9 @@ use std::{
 #[derive(Clone)]
 enum MenuOf {
     Views,
+    NewViewMenu,
     ViewActions,
-    /// 「泳道来自」: which level the view binds, so its lanes are what lives
-    /// there (2026-12-04 作者定：视图绑一个层级).
-    LaneLevel,
+    NewViewFromLanes,
     Entries(String),
     Pin(String),
     Bind(String),
@@ -49,10 +48,40 @@ impl Popup {
     }
 }
 #[derive(Clone, Copy)]
-enum EditKind {
+pub(super) enum EditKind {
     View { new: bool },
     PinLabel,
     PinColor,
+    RulerLayer(usize),
+}
+pub(super) struct EditStart {
+    id: String,
+    kind: EditKind,
+    text: String,
+    placeholder: Option<SharedString>,
+    fallback_layer: usize,
+    fallback_at: Option<f64>,
+}
+impl EditStart {
+    pub(super) fn new(id: String, kind: EditKind, text: String) -> Self {
+        Self {
+            id,
+            kind,
+            text,
+            placeholder: None,
+            fallback_layer: 0,
+            fallback_at: None,
+        }
+    }
+    pub(super) fn placeholder(mut self, text: SharedString) -> Self {
+        self.placeholder = Some(text);
+        self
+    }
+    pub(super) fn fallback(mut self, layer: usize, at: f64) -> Self {
+        self.fallback_layer = layer;
+        self.fallback_at = Some(at);
+        self
+    }
 }
 struct Editing {
     id: String,
@@ -370,9 +399,23 @@ impl Timeline {
     pub fn min_height(&self) -> f32 {
         (model::HEAD + model::RULER + model::ROW * self.lanes().len().min(4) as f32).max(180.0)
     }
+    /// Display label for 0-based ruler `layer`: custom name from
+    /// `view.layer_names` when non-empty, otherwise localized `Layer N`.
+    pub fn ruler_layer_label(view: &TimelineView, layer: usize, cx: &App) -> SharedString {
+        if let Some(custom) = view
+            .layer_names
+            .get(&(layer as u32))
+            .map(|s| s.trim())
+            .filter(|s| !s.is_empty())
+        {
+            SharedString::from(custom.to_owned())
+        } else {
+            dr_shell::strings::tf(cx, keys::v3_timeline::RULER_LAYER, &[("n", &(layer + 1))])
+        }
+    }
     /// Number of ruler layers drawn for `view`: at least `1`, at least enough
-    /// to cover the deepest pin's explicit `row`, and at least the author's
-    /// explicit layer count for this view.
+    /// to cover the deepest pin's explicit `row` and deepest custom layer name,
+    /// and at least the author's explicit layer count for this view.
     pub fn ruler_layer_count(&self, view: &TimelineView) -> usize {
         let from_pins = view
             .pins
@@ -381,8 +424,15 @@ impl Timeline {
             .map(model::pin_layer)
             .max()
             .map_or(1, |m| m + 1);
+        let from_names = view
+            .layer_names
+            .keys()
+            .copied()
+            .map(|l| l as usize + 1)
+            .max()
+            .unwrap_or(1);
         let explicit = self.ruler_layers.get(&view.id).copied().unwrap_or(1);
-        from_pins.max(explicit).max(1)
+        from_pins.max(from_names).max(explicit).max(1)
     }
     pub fn add_ruler_layer(&mut self, cx: &mut Context<Self>) {
         let Some(view) = self.view() else {
@@ -398,7 +448,7 @@ impl Timeline {
         cx.notify();
     }
     /// Removes an empty extra ruler layer (`layer > 0`) from the active view,
-    /// shifting any pins on higher layers down by 1.
+    /// shifting any pins and custom layer names on higher layers down by 1.
     pub fn remove_ruler_layer(&mut self, layer: usize, cx: &mut Context<Self>) {
         let Some(view) = self.view() else {
             return;
@@ -421,6 +471,14 @@ impl Timeline {
             .filter(|p| p.at.is_finite() && model::pin_layer(p) > layer)
             .map(|p| p.id.clone())
             .collect();
+        let has_names_to_shift = view.layer_names.keys().any(|&l| (l as usize) >= layer);
+        if matches!(
+            self.editing.as_ref().map(|e| e.kind),
+            Some(EditKind::RulerLayer(editing_layer)) if editing_layer >= layer
+        ) {
+            self.editing = None;
+            self.latest_edit = None;
+        }
         let next = current.saturating_sub(1).max(1);
         if next <= 1 {
             self.ruler_layers.remove(&view_id);
@@ -428,7 +486,7 @@ impl Timeline {
             self.ruler_layers.insert(view_id.clone(), next);
         }
         self.remember(cx);
-        if !to_shift.is_empty() {
+        if !to_shift.is_empty() || has_names_to_shift {
             self.write(cx, move |lib, book| {
                 for pin_id in to_shift {
                     let stored = write::observe_pin(&lib, &book, &view_id, &pin_id)?;
@@ -456,6 +514,44 @@ impl Timeline {
                             serde_json::json!({"book": book, "view": view_id, "pin": pin}),
                             stored,
                         )?;
+                    }
+                }
+                if has_names_to_shift {
+                    let old_names = lib
+                        .run::<dr_workspace::commands::v3::timeline::ViewList>(
+                            &dr_workspace::Actor::User,
+                            dr_workspace::commands::BookIn { book: book.clone() },
+                        )?
+                        .output
+                        .into_iter()
+                        .find(|v| v.id == view_id && v.deleted_at.is_none())
+                        .map(|v| v.layer_names)
+                        .unwrap_or_default();
+                    let removed = layer as u32;
+                    let mut next_names = std::collections::BTreeMap::new();
+                    for (k, name) in &old_names {
+                        if *k < removed {
+                            next_names.insert(*k, name.clone());
+                        } else if *k > removed {
+                            next_names.insert(*k - 1, name.clone());
+                        }
+                    }
+                    let all_keys: std::collections::BTreeSet<u32> =
+                        old_names.keys().chain(next_names.keys()).copied().collect();
+                    for k in all_keys {
+                        let next_name = next_names.get(&k).cloned();
+                        if old_names.get(&k).cloned() != next_name {
+                            lib.call(
+                                &dr_workspace::Actor::User,
+                                "timeline_view.set_layer_name",
+                                serde_json::json!({
+                                    "book": book,
+                                    "view": view_id,
+                                    "layer": k,
+                                    "name": next_name,
+                                }),
+                            )?;
+                        }
                     }
                 }
                 Ok(())
@@ -655,34 +751,52 @@ impl Timeline {
             let Some(v) = self.view() else { return };
             (v.id.clone(), v.name.clone())
         };
-        self.start_edit(id, EditKind::View { new }, text, window, cx);
+        self.start_edit(EditStart::new(id, EditKind::View { new }, text), window, cx);
     }
-    fn start_edit(
+    pub fn rename_ruler_layer(
         &mut self,
-        id: String,
-        kind: EditKind,
-        text: String,
+        layer: usize,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_edit_at(id, kind, text, 0, None, window, cx);
+        let Some(v) = self.view() else { return };
+        let id = v.id.clone();
+        let initial = v
+            .layer_names
+            .get(&(layer as u32))
+            .cloned()
+            .unwrap_or_default();
+        let placeholder =
+            dr_shell::strings::tf(cx, keys::v3_timeline::RULER_LAYER, &[("n", &(layer + 1))]);
+        self.start_edit(
+            EditStart::new(id, EditKind::RulerLayer(layer), initial).placeholder(placeholder),
+            window,
+            cx,
+        );
     }
-    #[allow(clippy::too_many_arguments)]
-    fn start_edit_at(
+    pub(super) fn start_edit(
         &mut self,
-        id: String,
-        kind: EditKind,
-        text: String,
-        fallback_layer: usize,
-        fallback_at: Option<f64>,
+        spec: EditStart,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let EditStart {
+            id,
+            kind,
+            text,
+            placeholder,
+            fallback_layer,
+            fallback_at,
+        } = spec;
         self.popup = None;
         let field = cx.new(|cx| {
-            TextField::new("v3-timeline-name", window, cx)
+            let mut f = TextField::new("v3-timeline-name", window, cx)
                 .small()
-                .with_text(text)
+                .with_text(text);
+            if let Some(ph) = placeholder {
+                f = f.placeholder(ph);
+            }
+            f
         });
         let sub = cx.subscribe_in(&field, window, |t, field, event, _, cx| match event {
             FieldEvent::Submitted(_) | FieldEvent::Blurred => {
@@ -697,7 +811,7 @@ impl Timeline {
                     return;
                 }
                 let mut name = field.read(cx).text().trim().to_owned();
-                if name.is_empty() {
+                if !matches!(edit.kind, EditKind::RulerLayer(_)) && name.is_empty() {
                     return;
                 }
                 if matches!(edit.kind, EditKind::PinColor) {
@@ -726,6 +840,14 @@ impl Timeline {
                     EditKind::View { new: false } => {
                         t.edit_view(id, write::ViewEdit::Rename(name), cx)
                     }
+                    EditKind::RulerLayer(layer) => t.edit_view(
+                        id,
+                        write::ViewEdit::SetLayerName {
+                            layer: layer as u32,
+                            name: (!name.is_empty()).then_some(name),
+                        },
+                        cx,
+                    ),
                 }
                 if let Some(draft) = t.submitting.take() {
                     t.editing = Some(draft);

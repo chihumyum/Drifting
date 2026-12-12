@@ -23,7 +23,7 @@ use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::radius;
+use dr_ui::tokens::{radius, surface};
 use gpui::{
     AnyElement, App, ClickEvent, ElementId, IntoElement, ObjectFit, ParentElement, RenderOnce,
     SharedString, StatefulInteractiveElement, Styled, StyledImage as _, Window, div, img,
@@ -70,7 +70,7 @@ pub fn thumb(material: &MaterialInfo, side: f32, window: &mut Window, cx: &mut A
         .justify_center()
         .overflow_hidden()
         .rounded(px(radius::SM))
-        .border_1()
+        .border(px(surface::HAIRLINE))
         .border_color(p.hairline())
         .bg(p.desk.alpha(0.5));
     match picture {

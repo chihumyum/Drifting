@@ -244,7 +244,7 @@ impl ConnectionView {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let state = self.connections.read(cx);
         let ready = state.readiness(provider) == Readiness::Ready;
         let checking = state.readiness(provider) == Readiness::Checking;
@@ -307,16 +307,19 @@ impl ConnectionView {
         cell = cell.child(
             div()
                 .font_role(Role::Index)
-                .text_color(p.muted().solid())
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.ink(3).solid())
                 .child(source),
         );
+        let row_selector = format!("connection-row-{id}");
         let mut col = div()
             .id(format!("connection-{id}"))
+            .debug_selector(move || row_selector.clone())
             .w_full()
             .flex()
             .flex_col()
             .gap(px(6.0))
-            .py(px(6.0))
+            .when(settings, |el| el.py(px(6.0)))
             .child(cell);
         if settings && ready {
             let connections = self.connections.clone();
@@ -537,13 +540,29 @@ impl ConnectionView {
 
 impl Render for ConnectionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let settings = self.settings_provider.is_some();
         let providers = self
             .settings_provider
             .map(|provider| vec![provider])
             .unwrap_or_else(|| PROVIDERS.to_vec());
-        let mut content = div().w_full().flex().flex_col().gap(px(6.0));
-        if self.settings_provider.is_none() {
-            content = content.child(t(cx, keys::agent_panel::onboarding::CONNECT));
+        let mut content =
+            div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(if settings { 6.0 } else { r.row_gap }));
+        if !settings {
+            content = content.child(
+                div()
+                    .debug_selector(|| "agent-connect-heading".into())
+                    .pb(px(2.0))
+                    .font_role(Role::Ui)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
+                    .child(t(cx, keys::agent_panel::onboarding::CONNECT)),
+            );
         }
         for provider in providers {
             content = content.child(self.cell(provider, window, cx));

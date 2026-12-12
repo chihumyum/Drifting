@@ -14,8 +14,10 @@ use dr_shell::book::color_of;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::Button;
+use dr_ui::glass::{self, Ground};
 use dr_ui::sand::{self, Icon, KindMark};
-use dr_ui::tokens::radius;
+use dr_ui::style::DrStyled as _;
+use dr_ui::tokens::{radius, surface};
 use dr_view_peek::{Facts, PeekMode, Peer};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
@@ -218,7 +220,8 @@ impl ElementOverview {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let Some(model) = self.island_models.iter().find(|m| m.island_id == island_id) else {
             return div().into_any_element();
         };
@@ -292,14 +295,14 @@ impl ElementOverview {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .type_px(s.label, s.line_caption)
                                     .text_color(p.ink(1).solid())
                                     .child(SharedString::from(ename.to_owned())),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .type_px(s.label, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(aside),
                     )
@@ -315,7 +318,7 @@ impl ElementOverview {
         let is_island_pinned = self.pinned_islands.contains_key(island_id);
         let unpin_island_id = island_id.to_owned();
 
-        div()
+        let card = div()
             .id("se-island-category-peek")
             .absolute()
             .top(px(16.0))
@@ -324,7 +327,7 @@ impl ElementOverview {
             .p(px(12.0))
             .rounded(px(radius::MD))
             .bg(p.paper.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -350,7 +353,7 @@ impl ElementOverview {
                             )
                             .child(
                                 div()
-                                    .text_size(px(13.5))
+                                    .type_px(s.secondary, s.line_caption)
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(p.ink(1).solid())
                                     .child(title_str),
@@ -364,7 +367,7 @@ impl ElementOverview {
                             .gap(px(6.0))
                             .child(
                                 div()
-                                    .text_size(px(11.0))
+                                    .type_px(s.label, s.line_caption)
                                     .text_color(p.ink(3).solid())
                                     .child(meta_label),
                             )
@@ -383,7 +386,7 @@ impl ElementOverview {
                 d.child(
                     div()
                         .pt(px(6.0))
-                        .border_t_1()
+                        .border_t(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .flex()
                         .flex_col()
@@ -397,7 +400,7 @@ impl ElementOverview {
                     d.child(
                         div()
                             .pt(px(6.0))
-                            .border_t_1()
+                            .border_t(px(surface::HAIRLINE))
                             .border_color(p.hairline())
                             .flex()
                             .flex_wrap()
@@ -448,7 +451,7 @@ impl ElementOverview {
                             }),
                     )
                 },
-            )
-            .into_any_element()
+            );
+        glass::surface(Ground::flat(p.paper), card).into_any_element()
     }
 }

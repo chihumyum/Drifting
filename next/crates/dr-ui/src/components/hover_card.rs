@@ -909,7 +909,7 @@ impl RenderOnce for CardAction {
             .role(gpui::Role::MenuItem)
             .aria_label(self.label.clone())
             .child(row_icon(self.icon, &id, ink.solid()))
-            .child(self.label)
+            .child(div().flex_1().min_w_0().truncate().child(self.label))
             .when_some(self.on_click, |el, f| {
                 el.on_click(move |e, w, cx| f(e, w, cx))
             })
@@ -1106,6 +1106,9 @@ impl RenderOnce for CardBody {
             });
         let mut body = div()
             .relative()
+            .w_full()
+            .min_w_0()
+            .overflow_x_hidden()
             .flex()
             .flex_col()
             .pb(px(6.0))
@@ -1116,6 +1119,8 @@ impl RenderOnce for CardBody {
             .when(!self.meta.is_empty(), |el| {
                 el.child(
                     div()
+                        .w_full()
+                        .min_w_0()
                         .px(px(pad))
                         .pt(px(2.0))
                         .flex()
@@ -1165,7 +1170,7 @@ impl RenderOnce for CardBody {
         for rows in self.sections {
             body = body
                 .child(rule())
-                .child(div().flex().flex_col().children(rows));
+                .child(div().w_full().min_w_0().flex().flex_col().children(rows));
         }
         glass::surface(
             Ground::flat(p.desk),

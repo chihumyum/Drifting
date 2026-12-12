@@ -1321,6 +1321,8 @@ pub struct TimelineView {
     pub placements: Vec<TimelinePlacement>,
     #[serde(default)]
     pub pins: Vec<TimelinePin>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layer_names: BTreeMap<u32, String>,
     #[serde(default)]
     pub deleted_at: Option<Timestamp>,
 }
@@ -3443,6 +3445,7 @@ mod tests {
             level: Some(eid("lines")),
             placements: Vec::new(),
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         }];
         let memberships = vec![
@@ -3989,6 +3992,7 @@ mod tests {
                 span: None,
             }],
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         };
         let read = |entries: &BTreeMap<EntryId, Entry>| {
@@ -4081,6 +4085,7 @@ mod tests {
                 span: None,
             }],
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         };
 
@@ -4477,6 +4482,7 @@ mod tests {
                 },
             ],
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         };
         // Its lanes: what lives directly in `lines`, live, whatever its
@@ -4883,6 +4889,7 @@ mod tests {
                 level: Some(eid("lines")),
                 placements: Vec::new(),
                 pins: Vec::new(),
+                layer_names: BTreeMap::new(),
                 deleted_at: None,
             },
         )]);

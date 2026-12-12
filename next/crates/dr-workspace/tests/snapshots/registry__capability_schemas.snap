@@ -14870,6 +14870,16 @@ expression: json
               },
               "type": "array"
             },
+            "layer_names": {
+              "additionalProperties": false,
+              "description": "Optional custom labels for 0-based ruler layers; omitted keys use the default layer label.",
+              "patternProperties": {
+                "^\\d+$": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
+            },
             "level": {
               "default": null,
               "description": "The level the view binds (「泳道来自」): a live entry with its level\nswitch on. Its lanes are the entries living there.",
@@ -18634,6 +18644,52 @@ expression: json
     "book_version": 5,
     "concurrency": "book",
     "input": {
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "level": {
+          "description": "The level whose direct dwellers become the new view's lanes.",
+          "type": "string"
+        },
+        "name": {
+          "default": null,
+          "description": "Optional view name; defaults to the level's title.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "book",
+        "level"
+      ],
+      "title": "CreateFromLevelIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "timeline_view.create_from_level",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Create a new timeline view bound to `level`, hanging each lane's direct subordinate entries onto that lane and placing every lane's entries on the new view in one undoable commit."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "book",
+    "input": {
       "description": "One entity of a book.",
       "properties": {
         "book": {
@@ -18788,6 +18844,16 @@ expression: json
                 "type": "string"
               },
               "type": "array"
+            },
+            "layer_names": {
+              "additionalProperties": false,
+              "description": "Optional custom labels for 0-based ruler layers; omitted keys use the default layer label.",
+              "patternProperties": {
+                "^\\d+$": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
             },
             "level": {
               "default": null,
@@ -19008,6 +19074,16 @@ expression: json
                 "type": "string"
               },
               "type": "array"
+            },
+            "layer_names": {
+              "additionalProperties": false,
+              "description": "Optional custom labels for 0-based ruler layers; omitted keys use the default layer label.",
+              "patternProperties": {
+                "^\\d+$": {
+                  "type": "string"
+                }
+              },
+              "type": "object"
             },
             "level": {
               "default": null,
@@ -19352,6 +19428,24 @@ expression: json
                 "entry"
               ],
               "type": "object"
+            },
+            {
+              "properties": {
+                "field": {
+                  "const": "layer_name",
+                  "type": "string"
+                },
+                "layer": {
+                  "format": "uint32",
+                  "minimum": 0,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "field",
+                "layer"
+              ],
+              "type": "object"
             }
           ]
         }
@@ -19421,6 +19515,57 @@ expression: json
       "type": "object"
     },
     "summary": "Restore selected stored timeline fields for undo or redo without replacing the rest of a view."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "book",
+    "input": {
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "layer": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "name": {
+          "default": null,
+          "description": "Custom name for `layer`, or `None`/blank to restore the default label.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "view": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "book",
+        "view",
+        "layer"
+      ],
+      "title": "LayerNameIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "timeline_view.set_layer_name",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Set or clear the custom label of one 0-based ruler layer in a timeline view without replacing sibling fields."
   },
   {
     "access": "write",

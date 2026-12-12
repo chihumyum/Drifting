@@ -2014,7 +2014,7 @@ fn card(
     let has_recent = recent_list.is_some();
     let progress_row = progress_row.map(|row| {
         if has_strip {
-            row.mt_0().pt(px(12.0))
+            row.mt(px(0.0)).pt(px(12.0))
         } else {
             row
         }

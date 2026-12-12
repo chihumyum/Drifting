@@ -103,7 +103,13 @@ impl Render for MarkPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
-        let mut grid = div().flex().flex_row().flex_wrap().gap_1().px_3().py_1();
+        let mut grid = div()
+            .flex()
+            .flex_row()
+            .flex_wrap()
+            .gap(px(4.0))
+            .px(px(12.0))
+            .py(px(4.0));
         for name in SAND_MARKS {
             let selected = self.current.as_deref() == Some(name);
             let kind = mark(Some(name), &self.owner);
@@ -137,7 +143,13 @@ impl Render for MarkPicker {
             .child(grid)
             .child(separator(p))
             .child(section_label(t(cx, keys::v3_shell::MARK_GLYPH), &theme))
-            .child(div().px_3().py_1().w(px(96.0)).child(self.glyph.clone()));
+            .child(
+                div()
+                    .px(px(12.0))
+                    .py(px(4.0))
+                    .w(px(96.0))
+                    .child(self.glyph.clone()),
+            );
         if self.template_row {
             menu = menu.child(separator(p)).item(
                 MenuItem::new(

@@ -743,6 +743,7 @@ pub fn validate_project_template_value(
             level,
             placements: Vec::new(),
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         };
 

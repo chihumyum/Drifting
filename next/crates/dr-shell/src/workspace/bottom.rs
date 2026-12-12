@@ -32,7 +32,10 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dr_ui::{Theme, anim, tokens::motion};
+use dr_ui::{
+    Theme, anim,
+    tokens::{motion, surface},
+};
 use gpui::{
     AnyElement, App, AppContext as _, Context, DragMoveEvent, InteractiveElement as _,
     IntoElement as _, MouseButton, ParentElement as _, StatefulInteractiveElement as _,
@@ -375,7 +378,7 @@ pub(super) fn panel(
             .h(px(visible))
             .overflow_hidden()
             .when(!ws.ebbing(), |el| el.bg(p.desk.solid()))
-            .border_t_1()
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .child(
                 div()

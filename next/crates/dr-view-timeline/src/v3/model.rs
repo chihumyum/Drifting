@@ -19,7 +19,8 @@ pub const RAIL_MAX: f32 = 320.0;
 /// How much of the scale stays beside the column however wide it is
 /// dragged, so the ruler is never squeezed out of sight.
 pub const TRACKS_MIN: f32 = 240.0;
-pub const HEAD: f32 = 30.0;
+/// The panel's header row (aligned with `dr-view-plot`'s `BAR_H`).
+pub const HEAD: f32 = 34.0;
 /// Top and bottom padding inside the ruler around its stacked layer boxes.
 pub const RULER_PAD: f32 = 5.0;
 /// Vertical gap between stacked ruler layer boxes.

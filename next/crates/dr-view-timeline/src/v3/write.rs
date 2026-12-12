@@ -16,9 +16,10 @@ use serde_json::{Map, Value};
 pub(super) type Job = Box<dyn FnOnce() + Send>;
 pub(super) enum ViewEdit {
     Rename(String),
-    /// The level the view binds (「泳道来自」, 2026-12-04 作者定：视图绑一个
-    /// 层级): its lanes become the entries living there.
-    SetLevel(String),
+    SetLayerName {
+        layer: u32,
+        name: Option<String>,
+    },
     /// A lane one place up (-1) or down (1): the lanes are the left
     /// column's order of the bound level, so this moves where the entry
     /// lives in that level (`entry.move`).
@@ -42,9 +43,9 @@ fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), 
             "timeline_view.rename",
             serde_json::json!({"book":scope.book,"view":scope.view,"name":name}),
         ),
-        ViewEdit::SetLevel(level) => (
-            "timeline_view.set_level",
-            serde_json::json!({"book":scope.book,"view":scope.view,"level":level}),
+        ViewEdit::SetLayerName { layer, name } => (
+            "timeline_view.set_layer_name",
+            serde_json::json!({"book":scope.book,"view":scope.view,"layer":layer,"name":name}),
         ),
         ViewEdit::Reorder(lane, delta) => {
             // Moving a lane up or down is moving where it lives in the
@@ -155,6 +156,24 @@ pub(super) fn replace(
 }
 
 impl Timeline {
+    fn ensure_writer(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> &futures::channel::mpsc::UnboundedSender<write::Job> {
+        // Closing the panel drops the sender. Drain accepted author writes
+        // before releasing the jobs' library handles.
+        self.writer.get_or_insert_with(|| {
+            let (tx, mut rx) = futures::channel::mpsc::unbounded::<Job>();
+            cx.background_executor()
+                .spawn(async move {
+                    while let Some(job) = rx.next().await {
+                        job();
+                    }
+                })
+                .detach();
+            tx
+        })
+    }
     pub(super) fn write(
         &mut self,
         cx: &mut Context<Self>,
@@ -173,26 +192,13 @@ impl Timeline {
             self.editing = draft.or(self.editing.take());
             return;
         };
-        if self.writer.is_none() {
-            let (tx, mut rx) = futures::channel::mpsc::unbounded::<Job>();
-            cx.background_executor()
-                .spawn(async move {
-                    while let Some(job) = rx.next().await {
-                        job();
-                    }
-                })
-                .detach();
-            // Closing the panel drops the sender. Drain accepted author writes
-            // before releasing the jobs' library handles.
-            self.writer = Some(tx);
-        }
         let book = self.book.id.clone();
         let submitted_book = book.clone();
         let (tx, rx) = futures::channel::oneshot::channel();
         let job = Box::new(move || {
             let _ = tx.send(f(lib, book));
         });
-        if self.writer.as_ref().unwrap().unbounded_send(job).is_err() {
+        if self.ensure_writer(cx).unbounded_send(job).is_err() {
             self.editing = draft.or(self.editing.take());
             return;
         }
@@ -281,6 +287,7 @@ impl Timeline {
                         lanes: vec![],
                         placements: vec![],
                         pins: vec![],
+                        layer_names: std::collections::BTreeMap::new(),
                         deleted_at: None,
                     },
                 })
@@ -305,12 +312,62 @@ impl Timeline {
             self.edit_view(id, ViewEdit::Reorder(lane, delta), cx);
         }
     }
-    /// 「泳道来自」: the view binds `level`, so its lanes become the entries
-    /// living there (2026-12-04 作者定：视图绑一个层级).
-    pub fn set_lane_level(&mut self, level: String, cx: &mut Context<Self>) {
-        if let Some(id) = self.view().map(|v| v.id.clone()) {
-            self.edit_view(id, ViewEdit::SetLevel(level), cx);
+    /// Create a brand-new timeline view bound to `level` via the atomic
+    /// `timeline_view.create_from_level` command and switch selection to it
+    /// without mutating the previously selected view.
+    pub fn create_view_from_level(&mut self, level: String, cx: &mut Context<Self>) {
+        self.popup = None;
+        let Some(lib) = self.lib.clone() else {
+            cx.notify();
+            return;
+        };
+        let book = self.book.id.clone();
+        let submitted_book = book.clone();
+        let (tx, rx) = futures::channel::oneshot::channel();
+        let job = Box::new(move || {
+            let result = lib
+                .run::<timeline::ViewCreateFromLevel>(
+                    &Actor::User,
+                    timeline::CreateFromLevelIn {
+                        book,
+                        level,
+                        name: None,
+                    },
+                )
+                .map(|receipt| receipt.output.id);
+            let _ = tx.send(result);
+        });
+        if self.ensure_writer(cx).unbounded_send(job).is_err() {
+            cx.notify();
+            return;
         }
+        cx.spawn(async move |this, cx| {
+            let result = rx
+                .await
+                .unwrap_or_else(|_| Err(WsError::Internal("timeline write queue closed".into())));
+            this.update(cx, |timeline, cx| {
+                match result {
+                    Ok(id) => {
+                        if timeline.book.id == submitted_book {
+                            timeline.selected = Some(id);
+                            timeline.remember(cx);
+                        }
+                    }
+                    Err(error) => {
+                        log::warn!("v3 timeline create_from_level failed: {error}");
+                        let text = t(cx, keys::common::SAVE_FAILED);
+                        timeline
+                            .ws
+                            .update(cx, |ws, cx| ws.toast_error(text, cx))
+                            .ok();
+                    }
+                }
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+        cx.notify();
     }
     /// The one plus of the lane-name column: a new entry in the level the
     /// view binds, with that level's default template and 「未命名条目」, as

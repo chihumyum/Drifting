@@ -549,7 +549,7 @@ impl Render for PageHead {
             .gap_y(px(tk::FOLIO_ROW_GAP))
             .pb(px(tk::FOLIO_PAD))
             .mb(px(tk::FOLIO_MARGIN))
-            .border_b_1()
+            .border_b(px(dr_ui::tokens::surface::HAIRLINE))
             .border_dashed()
             .border_color(p.rule.solid())
             .font_role(Role::Index)

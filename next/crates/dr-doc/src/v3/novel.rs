@@ -1026,6 +1026,7 @@ pub fn novel_project_template_with(ids: &NovelRootEntries) -> ProjectTemplate {
         level: Some(ids.storylines.clone()),
         placements: Vec::new(),
         pins: Vec::new(),
+        layer_names: BTreeMap::new(),
         deleted_at: None,
     }];
 
@@ -1092,6 +1093,9 @@ pub fn apply_project_template(txn: &mut BookTxnV3<'_>, pt: &ProjectTemplate) -> 
         }
         for pin in &view.pins {
             w.put_pin(pin)?;
+        }
+        for (&layer, name) in &view.layer_names {
+            w.set_layer_name(layer, Some(name))?;
         }
     }
     Ok(())

@@ -20,6 +20,7 @@ use dr_ui::{
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, KindMark},
     style::DrStyled,
+    tokens::{space, surface},
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EntityId, Focusable as _,
@@ -440,8 +441,8 @@ impl Render for BlocksPanel {
                 .aria_label(name.clone())
                 .h(px(24.0))
                 .px(px(8.0))
-                .rounded(px(12.0))
-                .border(px(0.5))
+                .rounded_full()
+                .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .flex()
                 .items_center()
@@ -467,7 +468,7 @@ impl Render for BlocksPanel {
             .px(px(12.0))
             .pt(px(8.0))
             .pb(px(12.0))
-            .border_t(px(0.5))
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .flex()
             .flex_col()
@@ -490,7 +491,7 @@ impl Render for BlocksPanel {
             .child(
                 div()
                     .flex_none()
-                    .px_2()
+                    .px(px(space::S3))
                     .flex()
                     .flex_row()
                     .items_center()

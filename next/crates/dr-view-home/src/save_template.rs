@@ -30,11 +30,11 @@ use dr_ui::{
         overlay::{self, Align, Place},
     },
     fonts::Role,
-    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, KindMark},
     style::DrStyled,
-    tokens::{Palette, Rgb, radius},
+    tokens::{Palette, Rgb, radius, surface},
 };
 use dr_workspace::{
     Actor, Workspace as Library, WsError,
@@ -1120,9 +1120,9 @@ impl Render for SaveTemplateDialog {
             .min_h_0()
             .p(px(4.0))
             .bg(p.page.solid())
-            .border(px(0.5))
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
-            .rounded(px(10.0))
+            .rounded(px(radius::MD))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -1137,7 +1137,7 @@ impl Render for SaveTemplateDialog {
             .child(
                 label_above(
                     t(cx, keys::k4_pages::ENTRIES),
-                    tree_box.into_any_element(),
+                    glass::surface(Ground::flat(p.page), tree_box).into_any_element(),
                     p,
                 )
                 .flex_1()

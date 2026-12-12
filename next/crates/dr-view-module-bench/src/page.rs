@@ -23,6 +23,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     theme::Appearance,
+    tokens::{radius, surface},
 };
 use dr_view_module_look::{AppWords, Blanks, Picking, Scope, paint, plan};
 use gpui::{
@@ -368,8 +369,8 @@ impl BenchPage {
                 .gap(px(12.0))
                 .py(px(60.0))
                 .px(px(20.0))
-                .rounded(px(6.0))
-                .border(px(1.0))
+                .rounded(px(radius::MD))
+                .border(px(surface::HAIRLINE))
                 .border_color(wp.hairline())
                 .text_color(wp.ink(4).solid())
                 .type_px(14.0, 20.0)
@@ -426,9 +427,9 @@ impl BenchPage {
                 .w(px(300.0))
                 .mx_auto()
                 .p(px(12.0))
-                .rounded(px(8.0))
+                .rounded(px(radius::MD))
                 .bg(p.page.solid())
-                .border(px(0.5))
+                .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .flex()
                 .flex_col()
@@ -445,9 +446,9 @@ impl BenchPage {
                 .child(look),
             _ => div()
                 .w_full()
-                .rounded(px(3.0))
+                .rounded(px(radius::MD))
                 .bg(p.page.solid())
-                .border(px(0.5))
+                .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .pt(px(22.0))
                 .px(px(24.0))

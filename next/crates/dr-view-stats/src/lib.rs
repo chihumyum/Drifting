@@ -1,3 +1,5 @@
+pub mod analytics;
+mod charts;
 pub mod clock;
 pub mod live;
 pub mod model;

@@ -915,21 +915,7 @@ pub mod v3 {
                 BTreeMap::new()
             };
             let timestamp_reads = usize::from(sort == SortOrder::Updated);
-            // 「全部」 (the root's list in the left column) opens with the
-            // outermost entries folded, as the Tab prototype draws it.
-            let folded: BTreeSet<String> = match host.page.book.v3() {
-                Some(v) if host.level == ROOT_LEVEL && host.surface == DisplaySurface::Sidebar => v
-                    .roots
-                    .iter()
-                    .filter(|id| {
-                        v.levels
-                            .get(*id)
-                            .is_some_and(|l| !l.children.is_empty() || !l.members.is_empty())
-                    })
-                    .cloned()
-                    .collect(),
-                _ => BTreeSet::new(),
-            };
+            let folded: BTreeSet<String> = BTreeSet::new();
             let mut this = Self {
                 host,
                 display,
@@ -2806,9 +2792,13 @@ pub mod v3 {
                     if slot == DropSlot::Into || tile {
                         style.bg(wash)
                     } else if slot == DropSlot::Before {
-                        style.border_t_1().border_color(line)
+                        style
+                            .border_t(px(dr_ui::tokens::surface::INDICATOR))
+                            .border_color(line)
                     } else {
-                        style.border_b_1().border_color(line)
+                        style
+                            .border_b(px(dr_ui::tokens::surface::INDICATOR))
+                            .border_color(line)
                     }
                 })
                 .on_drop(move |drag: &EntryDrag, window, cx| {
@@ -3151,7 +3141,7 @@ pub mod v3 {
                         .flex()
                         .flex_wrap()
                         .gap(px(super::TILE_GAP))
-                        .py_1()
+                        .py(px(4.0))
                         .pl(px(inset))
                         .children(ids.iter().map(|id| {
                             let key = list_row.and_then(|i| self.stop_of(i, id));
@@ -3182,9 +3172,9 @@ pub mod v3 {
                             move || format!("g2-island-{id}")
                         })
                         .relative()
-                        .mx_2()
-                        .my_2()
-                        .p_2()
+                        .mx(px(8.0))
+                        .my(px(8.0))
+                        .p(px(8.0))
                         .child(
                             div().absolute().inset_0().child(
                                 SandFrame::new(SharedString::from(format!("g2-island-{id}")), true)
@@ -3216,9 +3206,9 @@ pub mod v3 {
                                         .fold(0.0, f32::max)
                                 })
                                 .unwrap_or(0.0);
-                            // `mx_2` (16px) + `p_2` (16px) horizontal inset inside the island card.
+                            const ISLAND_CARD_INSET: f32 = 32.0;
                             let width = self.tile_space.map(|(w, body)| {
-                                super::tile_columns((w - 32.0).max(0.0), units, body).1
+                                super::tile_columns((w - ISLAND_CARD_INSET).max(0.0), units, body).1
                             });
                             div()
                                 .relative()

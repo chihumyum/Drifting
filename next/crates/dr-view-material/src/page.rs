@@ -43,7 +43,7 @@ use dr_ui::input::{FieldEvent, TextArea};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame, SandMask};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::color::Rgb;
-use dr_ui::tokens::{Story, glass as g, radius};
+use dr_ui::tokens::{Story, glass as g, radius, surface};
 use dr_view_review::{CommentComposer, ComposerEvent};
 use dr_workspace::commands::asset::{AssetRename, AssetRenameIn};
 use dr_workspace::commands::comment::{CommentUpdate, CommentUpdateIn};
@@ -1294,8 +1294,8 @@ impl MediaPage {
                         .id(("material-page-usage", i))
                         .h(px(24.0))
                         .px(px(8.0))
-                        .rounded(px(999.0))
-                        .border_1()
+                        .rounded_full()
+                        .border(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .bg(p.page.alpha(0.65))
                         .hover(move |st| st.bg(p.page.solid()).border_color(p.ink(3).alpha(0.35)))
@@ -1680,7 +1680,7 @@ impl MediaPage {
                         .top(px(frame.y + r.y * frame.h))
                         .w(px(r.w * frame.w))
                         .h(px(r.h * frame.h))
-                        .border_1()
+                        .border(px(surface::INDICATOR))
                         .border_dashed()
                         .border_color(c.alpha(0.7))
                         .bg(c.alpha(0.08)),
@@ -1768,7 +1768,7 @@ impl MediaPage {
             .flex()
             .flex_col()
             .gap(px(8.0))
-            .border_l_1()
+            .border_l(px(surface::HAIRLINE))
             .border_color(p.local_hairline());
         if self.comments.is_empty() {
             list = list.child(
@@ -2127,18 +2127,22 @@ impl MediaPage {
                 )
                 .w_full()
                 .p(px(10.0))
-                .flex()
-                .flex_col()
-                .gap(px(4.0))
-                .when(done, |d| d.opacity(0.55))
-                .child(head)
-                .children(where_row)
                 .child(
                     div()
-                        .font_role(Role::Ui)
-                        .type_px(s.secondary, s.line_body)
-                        .text_color(p.ink(1).solid())
-                        .child(body),
+                        .w_full()
+                        .flex()
+                        .flex_col()
+                        .gap(px(4.0))
+                        .when(done, |d| d.opacity(0.55))
+                        .child(head)
+                        .children(where_row)
+                        .child(
+                            div()
+                                .font_role(Role::Ui)
+                                .type_px(s.secondary, s.line_body)
+                                .text_color(p.ink(1).solid())
+                                .child(body),
+                        ),
                 ),
             )
             .into_any_element()

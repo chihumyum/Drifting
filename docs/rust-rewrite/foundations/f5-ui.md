@@ -1,14 +1,19 @@
 # F5 dr-ui：设计系统
 
+## 2026-12-12 设计系统第二波全量清零与浮层收口
+
+- **全工作区零白名单清零**：清空 `next/xtask/src/gates/design_system.rs` 全部三份遗留 crate 白名单（非语法圆角、`raw_text_size`、`.border_1()`），全工作区 `next/crates/` 产品代码对 `.rounded(px(5|6|8|10|11|12|999))`、`.text_size(px(N))`、`.border(?:_[tblr])?_1()` 与 Tailwind 间距速记（`.gap_2()`、`.px_2()`、`.mt_0()` 等）全面归零；修复 `product_prefix` 仅截断行内 `#[cfg(test)] mod ... {` 块，避免漏检顶层外部 `#[cfg(test)] #[path = ...] mod tests;` 之后的产品代码（顺手清掉 `dr-view-history` 与 `dr-view-material` 中两处潜伏违规）。
+- **浮层与非桌面表面 `glass::surface` 补齐**：为 `FindBar`、审阅撰写框、`dr-view-peek`、`dr-view-element-overview` 拖拽与浮卡、书架与主页模板预览、关系编辑区补齐 `glass::surface(Ground::flat(...))`，并统一底栏顶线与 `dr-view-timeline`/`dr-view-plot` 表头高度（`34 px`）和发丝线（`surface::HAIRLINE`）。
+- **悬停卡防溢出与图片预览选择器**：`CardBody` 与 `CardAction` 补齐 `w_full().min_w_0()` 与水平溢出裁切，`dr-editor/src/link_card.rs` 补齐 `HOVER_CARD_PAD` 内边距与 `text::wrapped` 多行折行；`dr-view-page::custom` 提供共享 3 列图片缩略图网格选择器 `image_picker_menu`（`MenuWidth::Wide`、`94 px` 瓦片、`76 px` `ObjectFit::Contain` 完整预览），同时服务于自定义模块图片块与 `dr-view-elements` 类型化立绘/图片字段。
+
 ## 2026-12-11 设计系统收口与排版整理
 
 - **文字按钮收敛（`Button::text()`）**：改为紧凑胶囊式交互（`.small()` 高 `24 px`、`scale.caption` 字号、`radius::SM` 圆角、悬停 5% 墨底且图标随 `group_hover` 加深），统一右侧临时编辑区头部（`Float / Open in a tab / Close`）、通知中心 `Clear` 与 Agent 面板头部文字操作。
 - **等宽字体退场与等宽数字**：拆出 `Role::Code`（`Sarasa Mono SC`，仅保留给代码、快捷键、色值、URL/ID、编辑正文代码块与 `Font::Mono`）；`Role::Index` 切至 `Drifting Sans`，并新增 `DrStyled::tabular_nums()`（OpenType `tnum=1`，已内置于打包的 `Drifting Sans` 与 `Drifting Serif` 字体中），用于左右栏计数、统计、时间戳与进度数字。
 - **`Drifting Serif Bold` 标题层级**：利用已打包的 `DriftingSerif-Bold.ttf`，将 `Role::Structure` + `weight::BOLD` 推广至对话框、浮层、设置页、独立页、右侧临时编辑区主标题，看板/素材库/审阅分区组头，以及作品主页和统计的大号数字（正文与列表行保持常规字重）。
-- **共享令牌与抽屉底座**：新增 `Density::rail() -> RailSpace` 统一右栏和侧栏内边距与卡片节奏；新增 `Palette::warning`（浅/深色琥珀色）；抽出 `dr_ui::components::sheet`（`SheetPlacement`、`with_side_sheet`、`side_sheet_frame`、`side_sheet_header`、`SHEET_MIN_WIDTH`、`REVIEW_SHEET_MIN_WIDTH`），供 `dr-view-peek`、`dr-view-material` 与 `dr-view-review` 共享。
-- **清理与门禁**：移除未使用的 `Chip`、`Push`、`TaskBox`、`Palette::surface` 及 `tokens::page::{HINTS_*, ACT_*}`；修复全部 4 处 `glass_box(...).opacity(...)` 违规；新增 `cargo xtask check` 的 `design-system` 门禁（见 [F8](f8-testkit.md)）。
-- **下一波设计系统清扫清单（留给后续迭代）**：
-  - 其余未触及 crate 中仍存 `.border_1()`（12 个 crate 共 51 处）、非语法圆角 `.rounded(px(5|6|8|10|11|12|999))`（7 个 crate 共 17 处）、原始 `.text_size(px(N))`（`dr-editor` / `dr-view-element-overview` / `dr-view-peek` 共 25 处）以及 Tailwind 间距速记（9 个 crate 共 69 处）；每清空一个 crate，`design-system` 门禁会提示从白名单移除。
+- **共享令牌与抽屉底座**：新增 `Density::rail() -> RailSpace` 统一右栏和侧栏内边距与卡片节奏；新增 `Palette::warning`（浅/深色琥珀色）；抽出 `dr_ui::components::sheet`（`SheetPlacement`、`with_side_sheet`、`side_sheet_header`、`side_sheet_frame`、`SHEET_MIN_WIDTH`、`REVIEW_SHEET_MIN_WIDTH`），供 `dr-view-peek`、`dr-view-material` 与 `dr-view-review` 共享。
+- **清理与门禁**：移除未使用的 `Chip`、`Push`、`TaskBox`、`Palette::surface` 及 `tokens::page::{HINTS_*, ACT_*}`；修复全部 `glass_box(...).opacity(...)` 违规；新增 `cargo xtask check` 的 `design-system` 门禁（见 [F8](f8-testkit.md)）。
+- ~~下一波设计系统清扫清单~~：已于 2026-12-12 全部清零并收紧为零容忍门禁。
 
 2026-11-07 起，分支 `claude/f5-ui-254e54`。代码在 `next/crates/dr-ui`，样张程序是它的 `examples/gallery`，截图在 [f5/](f5/)。第二个里程碑（同日）把 F6 外壳用底层件拼的几样收了进来：Panel Tab 用的推进版多选一、cell 的悬停环、数值滑块和数字框、图标按钮的读屏名字、能拖的药丸组。第三个里程碑（11-08）：单行输入的组字改用 F4 拆出来的共用 crate `gpui-ime`，失焦一律「清掉 + 让系统丢弃」；标签坞整个做成了组件 `TabDock`（小点长成药丸、其余药丸让位、拖离药丸行时原位收拢）。第四个里程碑（同日，main `15299820` 之后）给书架、作品主页和章节页出了三样：没有边框、字号字重跟着外面的字走的单行输入（`TextField::bare`），同样没有边框、自动换行、按内容长高的多行输入 `TextArea`（回车换段，或者对标题来说回车就是提交），悬停变危险色的图标按钮（`PanelIconButton::danger`）；还查了 GPUI 读屏树的缓存视图问题 G7，dr-ui 碰不到。第五轮（同日，main `1652a95e` 之后）：对话框的「点 ✕」和「点外面的雾」分成两个回调；界面文字有了按中文规则换行的文字元素 `text::wrapped`（「，」「。」不落行首）；章节页的章首章末（M03）做成了新 crate `dr-view-page`，见 [m03-page.md](../modules/m03-page.md)，dr-ui 为它加了页面的字号间距令牌 `tokens::page`、带图标的紧凑 cell、多行输入的「↓ 到底」事件。第六轮（同日，main `60d510a6` 之后，先合进了 F4e 第四批）：章节页接上 F4 的幕扉页数据和构想页；翻页叠化把进度交给页面（`PageTurn::with_level`）；带框的多行输入（`TextArea::framed`）；色标和取色器（`ColorSwatch`，点开系统自己的取色板，和旧版一样）；书架的封面、写作热力图和近 30 天砂条（M25）做成新 crate `dr-view-shelf-art`，见 [m25-shelf-art.md](../modules/m25-shelf-art.md)。第七轮（同日，main `2eb865fa` 之后）：界面语言的数字写法（分组、紧凑的「12.3万」）收成 `dr_i18n::number` 一份；字海、整窗等待、首次运行和导览（M24）做成新 crate `dr-view-sea`，内置样书做成新 crate `dr-samples`，见 [m24-sea.md](../modules/m24-sea.md)。
 

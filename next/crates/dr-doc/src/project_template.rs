@@ -1369,6 +1369,7 @@ where
             level,
             placements: Vec::new(),
             pins: Vec::new(),
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         };
 
@@ -2338,6 +2339,7 @@ pub fn materialize_project_template(
             level: v.level.as_ref().map(|sym| entry_map[sym].clone()),
             placements,
             pins,
+            layer_names: BTreeMap::new(),
             deleted_at: None,
         });
     }

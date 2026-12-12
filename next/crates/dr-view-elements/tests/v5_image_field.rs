@@ -211,3 +211,226 @@ fn image_field_shows_gone_placeholder_restores_trashed_folder_and_clears_purged_
         "expected cleared image field to be null, got {stored}"
     );
 }
+
+#[gpui::test]
+fn image_field_picker_shows_thumbnail_grid_and_selects_or_clears_image(cx: &mut TestAppContext) {
+    use gpui::Modifiers;
+
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::open(
+        dr_store::Library::open(
+            dir.path().join("lib"),
+            dr_workspace::library_options("test"),
+        )
+        .unwrap(),
+        Default::default(),
+    )
+    .unwrap();
+    let book = call(&ws, "project.create", json!({"name": "肖像选择"}))["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let entry =
+        dr_testkit::seed::acceptance::novel_entry(&ws, &book, "tpl-idea", "守塔人", None)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+
+    let def: FieldDef =
+        serde_json::from_value(json!({"id": "avatar", "name": "肖像", "field_type": "image"}))
+            .unwrap();
+    let module = json!({
+        "id": "mod-profile",
+        "name": "档案",
+        "kind": "fields",
+        "config": { "defs": [def] }
+    });
+    call(
+        &ws,
+        "entry_template.put_module",
+        json!({"book": book, "template": "tpl-idea", "module": module}),
+    );
+
+    let import_image = |name: &str, file: &str, width: u32, height: u32| -> String {
+        let path = dir.path().join(file);
+        std::fs::write(&path, dr_testkit::media::png(width, height)).unwrap();
+        let asset_id = dr_model::id::new_uuid_v7();
+        let stored = ws
+            .library()
+            .import_asset(&dr_store::asset::SourceImport {
+                book_id: &book,
+                asset_id: &asset_id,
+                source: &path,
+                mime: "image/png",
+                ext: "png",
+                dimensions: Some((width, height)),
+                limit: dr_store::asset::MAX_COPY_BYTES,
+            })
+            .unwrap();
+        call(
+            &ws,
+            "asset.put",
+            json!({
+                "book": book,
+                "id": asset_id,
+                "name": name,
+                "kind": "image",
+                "mime": "image/png",
+                "size": stored.size,
+                "sha256": stored.sha256,
+                "width": width,
+                "height": height,
+            }),
+        )["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+
+    let first = import_image("海边肖像", "portrait-a.png", 240, 240);
+    let second = import_image("雨夜侧影", "portrait-b.png", 320, 240);
+    assert_ne!(first, second);
+
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "test",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(dr_ui::Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+    });
+
+    let loaded = Rc::new(Book::load(&ws, &book).unwrap());
+    let host = ModuleHost {
+        page: PageViewHost {
+            workspace: WeakEntity::new_invalid(),
+            library: ws.clone(),
+            book_id: book.clone(),
+            book: loaded,
+        },
+        entry: entry.clone(),
+        module: serde_json::from_value(module).unwrap(),
+    };
+    let window = cx.add_window(|w, cx| TypedFields::new(host, w, cx));
+    let view = window.root(cx).unwrap();
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    vcx.update(|w, _| w.activate_window());
+    vcx.simulate_resize(size(px(1000.0), px(700.0)));
+
+    let wait_until =
+        |vcx: &mut VisualTestContext, what: &str, cond: &dyn Fn(&mut VisualTestContext) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            loop {
+                draw(vcx);
+                if cond(vcx) {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "timed out: {what}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+
+    let click_selector = |vcx: &mut VisualTestContext, sel: &'static str| {
+        draw(vcx);
+        let pos = vcx
+            .debug_bounds(sel)
+            .unwrap_or_else(|| panic!("missing selector {sel}"))
+            .center();
+        vcx.simulate_mouse_move(pos, None, Modifiers::none());
+        draw(vcx);
+        vcx.simulate_click(pos, Modifiers::none());
+        draw(vcx);
+    };
+
+    wait_until(&mut vcx, "mount rendered and images loaded", &|vcx| {
+        vcx.debug_bounds("v3-mount-mod-profile-avatar-empty")
+            .is_some()
+            && view.read_with(vcx, |v, _| v.is_settled())
+    });
+
+    // Click the image field mount to open the visual thumbnail grid picker.
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-empty");
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        draw(&mut vcx);
+        if vcx
+            .debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_some()
+            && vcx.debug_bounds("v3-field-image-menu-row-0").is_some()
+            && vcx.debug_bounds("v3-field-image-menu-row-1").is_some()
+            && vcx.debug_bounds("v3-field-image-menu-row-2").is_some()
+        {
+            break;
+        }
+        if Instant::now() >= deadline {
+            panic!(
+                "timed out: visual image picker tiles rendered: menu={:?}, row0={:?}, row1={:?}, row2={:?}, mount_empty={:?}",
+                vcx.debug_bounds("v3-field-menu-mod-profile-avatar"),
+                vcx.debug_bounds("v3-field-image-menu-row-0"),
+                vcx.debug_bounds("v3-field-image-menu-row-1"),
+                vcx.debug_bounds("v3-field-image-menu-row-2"),
+                vcx.debug_bounds("v3-mount-mod-profile-avatar-empty"),
+            );
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    let tile1 = vcx.debug_bounds("v3-field-image-menu-row-1").unwrap();
+    let tile2 = vcx.debug_bounds("v3-field-image-menu-row-2").unwrap();
+    assert!(
+        tile1.size.height >= px(80.0) && tile2.size.height >= px(80.0),
+        "image tiles render thumbnail previews (76px preview + label): tile1={tile1:?}, tile2={tile2:?}"
+    );
+    assert!(
+        (tile1.origin.y - tile2.origin.y).abs() <= px(2.0) && tile2.left() > tile1.right(),
+        "image tiles sit side-by-side in the visual grid: tile1={tile1:?}, tile2={tile2:?}"
+    );
+
+    // Selecting the second tile writes that asset id, closes the picker, and shows the picture in the mount.
+    click_selector(&mut vcx, "v3-field-image-menu-row-2");
+    wait_until(&mut vcx, "second image persisted and rendered", &|vcx| {
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+            && vcx
+                .debug_bounds("v3-mount-mod-profile-avatar-picture")
+                .is_some()
+            && view.read_with(vcx, |v, _| v.is_settled())
+            && call(
+                &ws,
+                "module.read",
+                json!({"book": book, "entry": entry, "module": "mod-profile"}),
+            )["fields"]["avatar"]
+                == second
+    });
+    assert_ne!(first, second);
+
+    // Re-opening the picker and selecting the Unset row clears the field cleanly.
+    click_selector(&mut vcx, "v3-mount-mod-profile-avatar-picture");
+    wait_until(&mut vcx, "picker re-opened", &|vcx| {
+        vcx.debug_bounds("v3-field-image-menu-row-0").is_some()
+    });
+    click_selector(&mut vcx, "v3-field-image-menu-row-0");
+    wait_until(&mut vcx, "image field cleared", &|vcx| {
+        vcx.debug_bounds("v3-field-menu-mod-profile-avatar")
+            .is_none()
+            && vcx
+                .debug_bounds("v3-mount-mod-profile-avatar-empty")
+                .is_some()
+            && view.read_with(vcx, |v, _| v.is_settled())
+            && call(
+                &ws,
+                "module.read",
+                json!({"book": book, "entry": entry, "module": "mod-profile"}),
+            )["fields"]["avatar"]
+                .is_null()
+    });
+}

@@ -570,12 +570,12 @@ fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_
         "timeline_view.put",
         json!({"book": id, "view": {"id": "t4-folder-view", "name": "Folder Scale View"}}),
     );
-    let lanes_of = |lib: &Library| -> Vec<String> {
+    let lanes_of = |lib: &Library, view_id: &str| -> Vec<String> {
         call(lib, "timeline_view.list", json!({"book": id}))
             .as_array()
             .unwrap()
             .iter()
-            .find(|v| v["id"] == "t4-folder-view")
+            .find(|v| v["id"] == view_id)
             .unwrap()["lanes"]
             .as_array()
             .unwrap()
@@ -592,27 +592,41 @@ fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_
     sync_all(&host, &ws, &lib, &id, cx);
 
     // 1. A view that binds nothing has no lanes, and its plus makes nothing.
-    assert!(lanes_of(&lib).is_empty());
+    assert!(lanes_of(&lib, "t4-folder-view").is_empty());
     let plus = cx.debug_bounds("v3-add-lane").unwrap().center();
     cx.simulate_click(plus, Modifiers::none());
     sync_all(&host, &ws, &lib, &id, cx);
     assert!(
-        lanes_of(&lib).is_empty(),
+        lanes_of(&lib, "t4-folder-view").is_empty(),
         "with no level bound the plus makes nothing"
     );
 
-    // 2. 「泳道来自」 binds the level: what already lives there is a lane.
-    t.update(cx, |t, cx| t.set_lane_level(lanes_home.clone(), cx));
-    wait(cx, |_| lanes_of(&lib) == vec![storyline.clone()]);
+    // 2. 「从层级新建视图…」 creates and selects a new view bound to `lanes_home`
+    //    without modifying `t4-folder-view`.
+    t.update(cx, |t, cx| t.create_view_from_level(lanes_home.clone(), cx));
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["level"] == lanes_home)
+    });
     sync_all(&host, &ws, &lib, &id, cx);
+    let bound_view_id = t.read_with(cx, |t, _| t.view().unwrap().id.clone());
+    assert_ne!(bound_view_id, "t4-folder-view");
+    assert!(
+        lanes_of(&lib, "t4-folder-view").is_empty(),
+        "the previous blank view stays untouched"
+    );
+    assert_eq!(lanes_of(&lib, &bound_view_id), vec![storyline.clone()]);
 
     // 3. The plus makes an entry in that level, with its default template,
     //    and it is the last lane.
     let plus = cx.debug_bounds("v3-add-lane").unwrap().center();
     cx.simulate_click(plus, Modifiers::none());
-    wait(cx, |_| lanes_of(&lib).len() == 2);
+    wait(cx, |_| lanes_of(&lib, &bound_view_id).len() == 2);
     sync_all(&host, &ws, &lib, &id, cx);
-    let made = lanes_of(&lib)[1].clone();
+    let made = lanes_of(&lib, &bound_view_id)[1].clone();
     let made_entry = call(&lib, "entry.get", json!({"book": id, "id": made}));
     assert_eq!(made_entry["template"], TPL_STORYLINE);
     assert_eq!(made_entry["parent"], json!(lanes_home));
@@ -631,9 +645,9 @@ fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_
         call(&lib, "entry.get", json!({"book": id, "id": plain}))["below"]["settings"]["accept"],
         false
     );
-    wait(cx, |_| lanes_of(&lib).len() == 3);
+    wait(cx, |_| lanes_of(&lib, &bound_view_id).len() == 3);
     sync_all(&host, &ws, &lib, &id, cx);
-    assert!(lanes_of(&lib).contains(&plain));
+    assert!(lanes_of(&lib, &bound_view_id).contains(&plain));
     t.read_with(cx, |t, _| {
         assert!(
             t.lanes().iter().any(|l| l.id == plain),
@@ -643,7 +657,7 @@ fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_
 
     // 5. The room under the last lane takes nothing: neither the manuscript
     //    folder nor a storyline becomes a lane by being dropped there.
-    let before = lanes_of(&lib);
+    let before = lanes_of(&lib, &bound_view_id);
     for (entry, title) in [(&manuscript, "书稿"), (&storyline, "新故事线")] {
         let page = page_host(&ws, &lib, &id, cx);
         drag_entry_to(
@@ -654,7 +668,11 @@ fn the_plus_makes_a_lane_in_the_bound_level_and_nothing_dropped_under_the_lanes_
             cx,
         );
         sync_all(&host, &ws, &lib, &id, cx);
-        assert_eq!(lanes_of(&lib), before, "nothing is dropped in as a lane");
+        assert_eq!(
+            lanes_of(&lib, &bound_view_id),
+            before,
+            "nothing is dropped in as a lane"
+        );
     }
 }
 

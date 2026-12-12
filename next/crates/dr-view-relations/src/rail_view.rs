@@ -13,11 +13,11 @@ use dr_ui::{
         Button, Layer, Menu, MenuItem, PanelIconButton, Place, RowIcon, ScopeToggle, float,
     },
     fonts::{Role, weight},
-    glass::{self, Kind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind, Mode, Spec, Tone},
     linked,
     sand::{self, Icon, KindMark},
     style::DrStyled as _,
-    tokens::radius,
+    tokens::{radius, space, surface},
 };
 use gpui::{
     AnyElement, Bounds, ClickEvent, Context, ElementId, Entity, InteractiveElement as _,
@@ -406,10 +406,12 @@ impl RelationsRail {
                         r.card_pad_y + 2.0
                     }))
                     .rounded_t(px(radius::MD))
-                    .when(!has_rows, |el| el.rounded_b(px(radius::MD)).border_b_1())
-                    .border_t_1()
-                    .border_l_1()
-                    .border_r_1()
+                    .when(!has_rows, |el| {
+                        el.rounded_b(px(radius::MD)).border_b(px(surface::HAIRLINE))
+                    })
+                    .border_t(px(surface::HAIRLINE))
+                    .border_l(px(surface::HAIRLINE))
+                    .border_r(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .text_color(p.ink(1).solid())
                     .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
@@ -455,11 +457,11 @@ impl RelationsRail {
                     .when(*is_last, |el| {
                         el.pb(px(r.card_pad_y + 2.0))
                             .rounded_b(px(radius::MD))
-                            .border_b_1()
+                            .border_b(px(surface::HAIRLINE))
                             .mb(px(card_gap))
                     })
-                    .border_l_1()
-                    .border_r_1()
+                    .border_l(px(surface::HAIRLINE))
+                    .border_r(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .child(inner)
                     .into_any_element()
@@ -483,11 +485,11 @@ impl RelationsRail {
                     .when(*is_last, |el| {
                         el.pb(px(r.card_pad_y + 2.0))
                             .rounded_b(px(radius::MD))
-                            .border_b_1()
+                            .border_b(px(surface::HAIRLINE))
                             .mb(px(card_gap))
                     })
-                    .border_l_1()
-                    .border_r_1()
+                    .border_l(px(surface::HAIRLINE))
+                    .border_r(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .child(inner)
                     .into_any_element()
@@ -563,7 +565,8 @@ impl RelationsRail {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let relation = card.relation.as_ref();
         let rel_id = relation.map(|r| r.id.clone());
         let key = rel_id.clone().unwrap_or_else(|| "new".into());
@@ -573,19 +576,22 @@ impl RelationsRail {
             .as_ref()
             .filter(|r| r.relation.as_deref() == rel_id.as_deref());
         let name: AnyElement = match renaming {
-            Some(r) => div()
-                .w(px(140.0))
-                .h(px(24.0))
-                .px(px(6.0))
-                .flex()
-                .items_center()
-                .rounded(px(radius::SM))
-                .bg(p.page.solid())
-                .font_role(Role::Prose)
-                .weight(weight::SEMIBOLD)
-                .type_px(15.0, 22.0)
-                .child(r.field.clone())
-                .into_any_element(),
+            Some(r) => glass::surface(
+                Ground::flat(p.page),
+                div()
+                    .w(px(140.0))
+                    .h(px(24.0))
+                    .px(px(6.0))
+                    .flex()
+                    .items_center()
+                    .rounded(px(radius::SM))
+                    .bg(p.page.solid())
+                    .font_role(Role::Prose)
+                    .weight(weight::SEMIBOLD)
+                    .type_px(s.secondary, s.line_body)
+                    .child(r.field.clone()),
+            )
+            .into_any_element(),
             None => {
                 let name = relation.map(|r| r.name.clone()).unwrap_or_default();
                 let target = rel_id.clone();
@@ -596,7 +602,7 @@ impl RelationsRail {
                     .cursor_pointer()
                     .font_role(Role::Prose)
                     .weight(weight::SEMIBOLD)
-                    .type_px(15.0, 22.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(1).solid())
                     .role(gpui::Role::Button)
                     .aria_label(SharedString::from(name.clone()))
@@ -628,7 +634,7 @@ impl RelationsRail {
         .items_center()
         .justify_center()
         .font_role(Role::Index)
-        .type_px(15.0, 26.0)
+        .type_px(s.secondary, 26.0)
         .text_color(
             if relation.is_some() {
                 p.ink(2)
@@ -661,7 +667,7 @@ impl RelationsRail {
                     .id(id("pairs"))
                     .font_role(Role::Index)
                     .tabular_nums()
-                    .type_px(12.0, 16.0)
+                    .type_px(s.label, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .role(gpui::Role::Label)
                     .aria_label(tp(
@@ -737,7 +743,7 @@ impl RelationsRail {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap(px(space::S3))
             .font_role(Role::Ui)
             .type_px(theme.scale.caption, theme.scale.line_caption)
             .text_color(theme.palette.danger.solid())
@@ -761,7 +767,7 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let relation = card.relation.as_ref()?;
         let rel = relation.id.clone();
         let id = |part: &str| ElementId::Name(format!("relations-card-{rel}-{part}").into());
@@ -772,20 +778,21 @@ impl RelationsRail {
                     .flex()
                     .flex_col()
                     .gap(px(2.0))
-                    .child(
+                    .child(glass::surface(
+                        Ground::flat(p.page),
                         div()
                             .w_full()
                             .px(px(4.0))
                             .py(px(2.0))
                             .rounded(px(radius::SM))
                             .bg(p.page.solid())
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_color(p.hairline())
                             .font_role(Role::Ui)
-                            .type_px(14.0, 20.0)
+                            .type_px(s.caption, s.line_body)
                             .text_color(p.ink(2).solid())
                             .child(d.area.clone()),
-                    )
+                    ))
                     .when(failed, |el| {
                         el.child(self.save_failed(&rel, "description", window, cx))
                     })
@@ -807,7 +814,7 @@ impl RelationsRail {
                 .px(px(2.0))
                 .cursor_text()
                 .font_role(Role::Ui)
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_body)
                 .text_color(p.ink(3).solid())
                 .role(gpui::Role::Button)
                 .aria_label(t(cx, keys::v5_relations::DESCRIPTION))
@@ -834,7 +841,7 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let rel = card
             .relation
             .as_ref()
@@ -950,7 +957,7 @@ impl RelationsRail {
                     .flex_none()
                     .px(px(2.0))
                     .font_role(Role::Index)
-                    .type_px(14.0, 24.0)
+                    .type_px(s.caption, 24.0)
                     .text_color(p.ink(3).solid())
                     .child(glyph(direction))
             })
@@ -1055,7 +1062,7 @@ impl RelationsRail {
                     div()
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(space::S3))
                         .text_color(Theme::of(window, cx).palette.danger.solid())
                         .child(t(cx, keys::k4_pages::SAVE_FAILED))
                         .child(
@@ -1086,7 +1093,7 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let id =
             |part: &str| ElementId::Name(format!("relations-row-{slug}-{entry}-{part}").into());
         let Some(look) = self.entry_look(entry) else {
@@ -1111,7 +1118,7 @@ impl RelationsRail {
             .gap(px(4.0))
             .h(px(24.0))
             .px(px(2.0))
-            .rounded(px(3.0))
+            .rounded(px(radius::MD))
             .child(
                 div()
                     .id(id("open"))
@@ -1122,7 +1129,7 @@ impl RelationsRail {
                     .gap(px(5.0))
                     .cursor_pointer()
                     .font_role(Role::Ui)
-                    .type_px(15.0, 22.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(1).solid())
                     .role(gpui::Role::Button)
                     .aria_label(look.title.clone())
@@ -1219,28 +1226,31 @@ impl RelationsRail {
         let picker = self.picker.as_ref()?;
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let field = div()
-            .mx(px(8.0))
-            .mb(px(6.0))
-            .h(px(30.0))
-            .px(px(10.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .rounded(px(radius::SM))
-            .bg(p.page.solid())
-            .font_role(Role::Ui)
-            .type_px(s.body, s.line_body)
-            .text_color(p.ink(1).solid())
-            .child(
-                div()
-                    .font_role(Role::Index)
-                    .type_px(14.0, 18.0)
-                    .text_color(p.ink(4).solid())
-                    .child("@"),
-            )
-            .child(div().flex_1().min_w_0().child(picker.field.clone()));
+        let field = glass::surface(
+            Ground::flat(p.page),
+            div()
+                .mx(px(8.0))
+                .mb(px(6.0))
+                .h(px(30.0))
+                .px(px(10.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .rounded(px(radius::SM))
+                .bg(p.page.solid())
+                .font_role(Role::Ui)
+                .type_px(s.body, s.line_body)
+                .text_color(p.ink(1).solid())
+                .child(
+                    div()
+                        .font_role(Role::Index)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(4).solid())
+                        .child("@"),
+                )
+                .child(div().flex_1().min_w_0().child(picker.field.clone())),
+        );
         let mut list = div()
             .id("relations-pick-list")
             .max_h(px(196.0))

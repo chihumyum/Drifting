@@ -28,10 +28,10 @@ use dr_ui::{
     Theme,
     components::{Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex},
     fonts::{Role, weight},
-    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark},
     style::DrStyled,
-    tokens::{Palette, Rgb, radius},
+    tokens::{Palette, Rgb, radius, surface},
 };
 use dr_workspace::{
     Actor, Workspace as Library,
@@ -402,9 +402,9 @@ impl NewProjectModal {
             .flex_none()
             .p(px(6.0))
             .bg(p.page.solid())
-            .border(px(0.5))
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
-            .rounded(px(10.0))
+            .rounded(px(radius::MD))
             .overflow_y_scroll()
             .flex()
             .flex_col()
@@ -467,7 +467,13 @@ impl NewProjectModal {
                 );
 
             pane = pane
-                .child(div().mx(px(8.0)).my(px(6.0)).h(px(0.5)).bg(p.hairline()))
+                .child(
+                    div()
+                        .mx(px(8.0))
+                        .my(px(6.0))
+                        .h(px(surface::HAIRLINE))
+                        .bg(p.hairline()),
+                )
                 .child(toggle_header);
 
             if self.my_open {
@@ -538,7 +544,7 @@ impl NewProjectModal {
             }
         }
 
-        pane.into_any_element()
+        glass::surface(Ground::flat(p.page), pane).into_any_element()
     }
 
     fn render_right_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
@@ -590,9 +596,9 @@ impl NewProjectModal {
             .px(px(10.0))
             .py(px(8.0))
             .bg(p.page.solid())
-            .border(px(0.5))
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
-            .rounded(px(10.0))
+            .rounded(px(radius::MD))
             .overflow_y_scroll()
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
@@ -716,7 +722,7 @@ impl NewProjectModal {
             })
             .child(preview_section(
                 t(cx, keys::project_templates::STRUCTURE),
-                tree_box.into_any_element(),
+                glass::surface(Ground::flat(p.page), tree_box).into_any_element(),
                 p,
             ))
             .when_some(agent_section, |el, sec| el.child(sec))

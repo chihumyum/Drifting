@@ -15,6 +15,7 @@ use dr_ui::components::{
     with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
+use dr_ui::glass::{self, Ground};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
@@ -72,7 +73,8 @@ impl Render for EntryPeek {
 
 impl EntryPeek {
     fn card(&self, facts: &Facts, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let color = facts.color.unwrap_or_else(|| p.ink(2));
         let mentions_label = tf(cx, k_island::MENTIONS, &[("count", &facts.mentions)]);
 
@@ -100,7 +102,7 @@ impl EntryPeek {
                     .flex()
                     .items_center()
                     .gap(px(5.0))
-                    .text_size(px(11.5))
+                    .type_px(s.label, s.line_caption)
                     .text_color(p.ink(1).solid())
                     .on_click(cx.listener(move |_, _, _, cx| {
                         cx.emit(PeekEvent::Pick(target.clone()));
@@ -165,14 +167,14 @@ impl EntryPeek {
                             )
                             .child(
                                 div()
-                                    .text_size(px(11.5))
+                                    .type_px(s.label, s.line_caption)
                                     .text_color(p.ink(1).solid())
                                     .child(SharedString::from(peer.name.clone())),
                             ),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .type_px(s.label, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(times_label),
                     )
@@ -195,7 +197,7 @@ impl EntryPeek {
             })
             .collect();
 
-        div()
+        let card = div()
             .id("se-island-peek")
             .debug_selector(|| "peek-card".into())
             .absolute()
@@ -205,7 +207,7 @@ impl EntryPeek {
             .p(px(12.0))
             .rounded(px(radius::MD))
             .bg(p.paper.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -238,7 +240,7 @@ impl EntryPeek {
                                 div()
                                     .debug_selector(|| "peek-name".into())
                                     .truncate()
-                                    .text_size(px(13.5))
+                                    .type_px(s.secondary, s.line_caption)
                                     .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(p.ink(1).solid())
                                     .child(SharedString::from(facts.name.clone())),
@@ -281,7 +283,7 @@ impl EntryPeek {
                                 .child(
                                     div()
                                         .truncate()
-                                        .text_size(px(11.0))
+                                        .type_px(s.label, s.line_caption)
                                         .text_color(p.ink(2).solid())
                                         .child(SharedString::from(home)),
                                 )
@@ -291,7 +293,7 @@ impl EntryPeek {
                         div()
                             .debug_selector(|| "peek-mentions".into())
                             .flex_none()
-                            .text_size(px(11.0))
+                            .type_px(s.label, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(mentions_label),
                     ),
@@ -299,7 +301,7 @@ impl EntryPeek {
             .when(!facts.summary.trim().is_empty(), |d| {
                 d.child(
                     div()
-                        .text_size(px(11.5))
+                        .type_px(s.label, s.line_caption)
                         .text_color(p.ink(2).solid())
                         .child(SharedString::from(facts.summary.clone())),
                 )
@@ -308,14 +310,14 @@ impl EntryPeek {
                 d.child(
                     div()
                         .pt(px(6.0))
-                        .border_t_1()
+                        .border_t(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .flex()
                         .flex_col()
                         .gap(px(3.0))
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .type_px(s.label, s.line_caption)
                                 .text_color(p.ink(3).solid())
                                 .child(t(cx, k_relation::RELATIONS)),
                         )
@@ -335,14 +337,14 @@ impl EntryPeek {
                 d.child(
                     div()
                         .pt(px(6.0))
-                        .border_t_1()
+                        .border_t(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .flex()
                         .flex_col()
                         .gap(px(3.0))
                         .child(
                             div()
-                                .text_size(px(10.5))
+                                .type_px(s.label, s.line_caption)
                                 .text_color(p.ink(3).solid())
                                 .child(t(cx, k_detail::COMPANIONS)),
                         )
@@ -352,7 +354,7 @@ impl EntryPeek {
             .child(
                 div()
                     .pt(px(6.0))
-                    .border_t_1()
+                    .border_t(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .flex()
                     .flex_wrap()
@@ -371,8 +373,8 @@ impl EntryPeek {
                             .icon(Icon::Edit)
                             .on_click(cx.listener(|this, _, _, cx| this.grow(cx))),
                     ),
-            )
-            .into_any_element()
+            );
+        glass::surface(Ground::flat(p.paper), card).into_any_element()
     }
 
     fn sheet(
@@ -382,7 +384,8 @@ impl EntryPeek {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let color = facts.color.unwrap_or_else(|| p.ink(2));
         let actions: Vec<AnyElement> = self
             .actions
@@ -416,7 +419,7 @@ impl EntryPeek {
                     .px(px(6.0))
                     .py(px(2.0))
                     .rounded(px(radius::SM))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(c.alpha(0.28))
                     .cursor_pointer()
                     .hover(|s| s.bg(p.ink(4).alpha(0.12)))
@@ -436,7 +439,7 @@ impl EntryPeek {
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
+                            .type_px(s.label, s.line_caption)
                             .text_color(p.ink(2).solid())
                             .child(SharedString::from(peer.name.clone())),
                     )
@@ -457,7 +460,6 @@ impl EntryPeek {
             })
             .unwrap_or_else(|| div().into_any_element());
 
-        let s = Theme::of(window, cx).scale;
         let leading = div()
             .min_w_0()
             .flex_1()

@@ -7,6 +7,7 @@ use dr_doc::v3::TimelineFieldV3;
 pub(super) fn register(r: &mut Registry) {
     r.add::<ViewRename>()
         .add::<ViewSetLevel>()
+        .add::<ViewSetLayerName>()
         .add::<RestoreFields>();
 }
 
@@ -19,6 +20,9 @@ pub enum Field {
     Placement {
         entry: String,
     },
+    LayerName {
+        layer: u32,
+    },
 }
 impl Field {
     fn key(&self) -> Result<TimelineFieldV3> {
@@ -26,6 +30,7 @@ impl Field {
             Self::Name => TimelineFieldV3::Name,
             Self::Level => TimelineFieldV3::Level,
             Self::Placement { entry } => TimelineFieldV3::Placement(pid("entry", entry)?),
+            Self::LayerName { layer } => TimelineFieldV3::LayerName(*layer),
         })
     }
 }
@@ -34,6 +39,15 @@ pub struct RenameIn {
     pub book: String,
     pub view: String,
     pub name: String,
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct LayerNameIn {
+    pub book: String,
+    pub view: String,
+    pub layer: u32,
+    /// Custom name for `layer`, or `None`/blank to restore the default label.
+    #[serde(default)]
+    pub name: Option<String>,
 }
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct LevelIn {
@@ -106,6 +120,33 @@ op! {
             if tv.name == name { return Ok((vec![], frontiers_hex(&tx.view().state_frontiers()))); }
             tx.timeline_view(&id)?.name(&name)?;
             Ok((vec![Field::Name], frontiers_hex(&tx.view().state_frontiers())))
+        })?;
+        finish(cx, &slot, input.view, fields, UndoExtra::default(), before, expected)
+    }
+}
+op! {
+    ViewSetLayerName = "timeline_view.set_layer_name", Write, Book,
+    "Set or clear the custom label of one 0-based ruler layer in a timeline view without replacing sibling fields.",
+    fn(cx, input: LayerNameIn) -> Done {
+        let slot = cx.book_v3(&input.book)?;
+        let id: TimelineViewId = pid("timeline view", &input.view)?;
+        let layer = input.layer;
+        let layer_key = layer.to_string();
+        let next = input
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned);
+        let replaced = rec(CollectionV3::TimelineViews, &id).at(["layer_names", layer_key.as_str()]);
+        let ((fields, expected), before) = cx.write_book_v3(&slot, Replaces::records([replaced]), move |tx| {
+            let tv = view(&tx.view(), id.as_str())?;
+            tx.view().timeline_field_restore_state(&id, &TimelineFieldV3::LayerName(layer))?;
+            if tv.layer_names.get(&layer).cloned() == next {
+                return Ok((vec![], frontiers_hex(&tx.view().state_frontiers())));
+            }
+            tx.timeline_view(&id)?.set_layer_name(layer, next.as_deref())?;
+            Ok((vec![Field::LayerName { layer }], frontiers_hex(&tx.view().state_frontiers())))
         })?;
         finish(cx, &slot, input.view, fields, UndoExtra::default(), before, expected)
     }

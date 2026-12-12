@@ -1,55 +1,50 @@
 //! Design-system token guardrails for `next/crates/`.
 //!
-//! Enforces zero-tolerance invariants across all UI product code (no
-//! `.opacity()` chained on `glass_box`, no Tailwind text-size shorthands, no
-//! hardcoded accent/warning colors) and locks down cleaned crates against
-//! regressions in non-grammar radii, raw `.text_size(px(N))`, and `.border_1()`.
-
-use std::collections::BTreeSet;
+//! Enforces zero-tolerance invariants across all UI product code (outside
+//! `dr-ui` and `examples/`):
+//! - no `.opacity()` chained on `glass_box(...)`
+//! - no Tailwind text-size shorthands (`.text_xs()`..`.text_3xl()`)
+//! - no Tailwind spacing shorthands (`.gap_2()`, `.px_2()`, `.mt_0()`, etc.)
+//! - no hardcoded accent/warning colors
+//! - no non-grammar radii (`.rounded(px(5|6|8|10|11|12|999))`)
+//! - no raw pixel `.text_size(px(N))`
+//! - no `.border_1()` or `.border_[tblr]_1()` (use `surface::HAIRLINE` or `glass_box`)
 
 use regex::Regex;
 
 use super::{Outcome, is_test_path};
 use crate::repo::Repo;
 
-/// Legacy crates that still carry non-grammar `.rounded(px(5|6|8|10|11|12|999))`.
-/// Clean crates and new crates cannot introduce them; removing the last hit in
-/// a legacy crate prints a note to drop it from this list.
-const LEGACY_BAD_RADIUS_CRATES: &[&str] = &[
-    "dr-editor",
-    "dr-shell",
-    "dr-view-account",
-    "dr-view-home",
-    "dr-view-module-bench",
-    "dr-view-page",
-    "dr-view-shelf",
-];
-
-const LEGACY_RAW_TEXT_SIZE_CRATES: &[&str] =
-    &["dr-editor", "dr-view-element-overview", "dr-view-peek"];
-
-const LEGACY_BORDER_1_CRATES: &[&str] = &[
-    "dr-editor",
-    "dr-shell",
-    "dr-view-account",
-    "dr-view-element-overview",
-    "dr-view-elements",
-    "dr-view-material",
-    "dr-view-page",
-    "dr-view-peek",
-    "dr-view-relations",
-    "dr-view-review",
-    "dr-view-shelf-art",
-    "dr-view-timeline",
-];
-
 fn crate_name(path: &str) -> Option<&str> {
     let rest = path.strip_prefix("next/crates/")?;
     rest.split('/').next()
 }
 
+/// Slice off a trailing inline `#[cfg(test)] mod ... {` section while keeping
+/// product code that follows top-of-file external `#[cfg(test)] #[path = ...] mod ...;`
+/// declarations.
 fn product_prefix(src: &str) -> &str {
-    src.find("#[cfg(test)]").map_or(src, |idx| &src[..idx])
+    let mut pos = 0;
+    while let Some(rel) = src[pos..].find("#[cfg(test)]") {
+        let idx = pos + rel;
+        let mut rest = src[idx + "#[cfg(test)]".len()..].trim_start();
+        while rest.starts_with("#[") {
+            let Some(end) = rest.find(']') else { break };
+            rest = rest[end + 1..].trim_start();
+        }
+        if let Some(after_mod) = rest
+            .strip_prefix("mod ")
+            .or_else(|| rest.strip_prefix("pub mod "))
+        {
+            let semi = after_mod.find(';').unwrap_or(usize::MAX);
+            let brace = after_mod.find('{').unwrap_or(usize::MAX);
+            if brace < semi {
+                return &src[..idx];
+            }
+        }
+        pos = idx + "#[cfg(test)]".len();
+    }
+    src
 }
 
 fn strip_line_comment(line: &str) -> &str {
@@ -168,16 +163,16 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
 
     let tailwind_text =
         Regex::new(r"\.text_(?:xs|sm|base|lg|xl|2xl|3xl)\(\)").expect("tailwind text regex");
+    let tailwind_spacing =
+        Regex::new(r"\.(?:gap|p|px|py|pt|pb|pl|pr|m|mx|my|mt|mb|ml|mr)_[0-9]+(?:_[0-9]+)?\(\)")
+            .expect("tailwind spacing regex");
     let hardcoded_color =
         Regex::new(r"Rgb::hex\(0x3b82f6\)|hsla\(36\.").expect("hardcoded color regex");
     let bad_radius =
         Regex::new(r"\.rounded\(px\((?:5|6|8|10|11|12|999)(?:\.0?)?\)\)").expect("radius regex");
     let raw_text_size = Regex::new(r"\.text_size\(px\(\d").expect("raw text_size regex");
-    let border_1 = Regex::new(r"\.border_1\(\)").expect("border_1 regex");
+    let border_1 = Regex::new(r"\.border(?:_[tblr])?_1\(\)").expect("border_1 regex");
 
-    let mut seen_bad_radius = BTreeSet::new();
-    let mut seen_raw_text = BTreeSet::new();
-    let mut seen_border_1 = BTreeSet::new();
     let mut checked = 0usize;
 
     for f in &files {
@@ -214,6 +209,13 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
                     m.as_str()
                 ));
             }
+            if let Some(m) = tailwind_spacing.find(line) {
+                o.fail(format!(
+                    "{}:{line_no}: Tailwind spacing helper `{}` bypasses explicit pixel tokens; use `px(dr_ui::tokens::space::*)` or explicit `px(...)`",
+                    f.path,
+                    m.as_str()
+                ));
+            }
             if let Some(m) = hardcoded_color.find(line) {
                 o.fail(format!(
                     "{}:{line_no}: hardcoded color `{}` bypasses `Palette`; use `theme.palette.accent` or `theme.palette.warning`",
@@ -222,56 +224,26 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
                 ));
             }
             if let Some(m) = bad_radius.find(line) {
-                seen_bad_radius.insert(krate.to_string());
-                if !LEGACY_BAD_RADIUS_CRATES.contains(&krate) {
-                    o.fail(format!(
-                        "{}:{line_no}: non-grammar radius `{}`; use `dr_ui::tokens::radius::{{XS, SM, MD, MENU_ITEM, SHEET}}` or `rounded_full()`",
-                        f.path,
-                        m.as_str()
-                    ));
-                }
+                o.fail(format!(
+                    "{}:{line_no}: non-grammar radius `{}`; use `dr_ui::tokens::radius::{{XS, SM, MD, MENU_ROW, SHEET}}` or `rounded_full()`",
+                    f.path,
+                    m.as_str()
+                ));
             }
             if let Some(m) = raw_text_size.find(line) {
-                seen_raw_text.insert(krate.to_string());
-                if !LEGACY_RAW_TEXT_SIZE_CRATES.contains(&krate) {
-                    o.fail(format!(
-                        "{}:{line_no}: raw pixel text size `{}`; use `theme.scale.*` or `type_px(...)`",
-                        f.path,
-                        m.as_str()
-                    ));
-                }
+                o.fail(format!(
+                    "{}:{line_no}: raw pixel text size `{}`; use `theme.scale.*` or `type_px(...)`",
+                    f.path,
+                    m.as_str()
+                ));
             }
-            if border_1.is_match(line) {
-                seen_border_1.insert(krate.to_string());
-                if !LEGACY_BORDER_1_CRATES.contains(&krate) {
-                    o.fail(format!(
-                        "{}:{line_no}: `.border_1()` bypasses `surface::HAIRLINE` (0.5px); use `.border(px(surface::HAIRLINE))` or `glass_box`",
-                        f.path
-                    ));
-                }
+            if let Some(m) = border_1.find(line) {
+                o.fail(format!(
+                    "{}:{line_no}: `{}` bypasses `surface::HAIRLINE` (0.5px); use `.border*(px(surface::HAIRLINE))` or `glass_box`",
+                    f.path,
+                    m.as_str()
+                ));
             }
-        }
-    }
-
-    for &krate in LEGACY_BAD_RADIUS_CRATES {
-        if !seen_bad_radius.contains(krate) {
-            o.note(format!(
-                "{krate} has no remaining non-grammar radii; remove it from LEGACY_BAD_RADIUS_CRATES"
-            ));
-        }
-    }
-    for &krate in LEGACY_RAW_TEXT_SIZE_CRATES {
-        if !seen_raw_text.contains(krate) {
-            o.note(format!(
-                "{krate} has no remaining raw `.text_size(px(...))`; remove it from LEGACY_RAW_TEXT_SIZE_CRATES"
-            ));
-        }
-    }
-    for &krate in LEGACY_BORDER_1_CRATES {
-        if !seen_border_1.contains(krate) {
-            o.note(format!(
-                "{krate} has no remaining `.border_1()`; remove it from LEGACY_BORDER_1_CRATES"
-            ));
         }
     }
 
@@ -281,7 +253,7 @@ pub fn run(repo: &Repo) -> Result<Outcome, String> {
 
 #[cfg(test)]
 mod tests {
-    use super::glass_box_opacity_lines;
+    use super::{glass_box_opacity_lines, product_prefix};
 
     #[test]
     fn flags_direct_and_conditional_opacity_on_glass_box_but_allows_children() {
@@ -305,5 +277,24 @@ let x = glass_box("a", Kind::Rest, Mode::default(), false, spec, window, cx)
     .child(div().opacity(0.5).child("dimmed ink"));
 "#;
         assert!(glass_box_opacity_lines(ok_child).is_empty());
+    }
+
+    #[test]
+    fn product_prefix_keeps_code_after_external_test_mod_and_strips_inline_test_mod() {
+        let src = r#"
+#[cfg(test)]
+#[path = "foo_tests.rs"]
+mod tests;
+
+pub fn ui() { let _ = div().border_b_1(); }
+
+#[cfg(test)]
+mod inline_tests {
+    fn helper() { let _ = div().border_1(); }
+}
+"#;
+        let prefix = product_prefix(src);
+        assert!(prefix.contains("border_b_1"));
+        assert!(!prefix.contains("inline_tests"));
     }
 }

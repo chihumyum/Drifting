@@ -427,6 +427,8 @@ pub mod menu {
 pub mod surface {
     /// A top-level module border, and the hairlines inside a sidebar.
     pub const HAIRLINE: f32 = 0.5;
+    /// A 1px drag-drop insertion bar, hover selection ring, or region frame.
+    pub const INDICATOR: f32 = 1.0;
     /// The page's corner (`--workspace-corner-radius`).
     pub const PAGE_RADIUS: f32 = 2.0;
 }

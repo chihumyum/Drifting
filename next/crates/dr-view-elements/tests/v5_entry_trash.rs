@@ -435,7 +435,10 @@ fn restoring_a_row_puts_it_back_where_it_says_and_the_count_drops(cx: &mut TestA
     let d = delete_some(&ws, &book);
     let (view, list, cx) = tree(cx, &ws, &book, ROOT_LEVEL);
     let shell = view.read_with(cx, |t, _| t.workspace.clone());
-    // 「全部」 opens with the outermost entries folded: 书稿 is.
+    // 「全部」 opens expanded by default; fold 书稿 first so restoring a
+    // trashed child proves the reveal path unfolds its parent.
+    list.update(cx, |l, cx| l.toggle(&d.manuscript, cx));
+    frame(cx);
     assert!(list.read_with(cx, |l, _| l.folded.contains(&d.manuscript)));
     let host = list.read_with(cx, |l, _| l.host.page.clone());
     let reveal = list.downgrade();

@@ -137,7 +137,7 @@ pub mod v3 {
             let Some(level) = v.levels.get(&self.host.level) else {
                 return div().into_any_element();
             };
-            let mut settings = div().flex().flex_col().gap_3();
+            let mut settings = div().flex().flex_col().gap(px(12.0));
             // 「自动链接」, 「收别处的条目」 and 「新条目住在」 are on the
             // page's two blocks (`kernel-v5.md` §16 「条目页」).
             for key in ["default_template", "display", "format_shortcuts"] {
@@ -150,7 +150,7 @@ pub mod v3 {
                     .aria_label(label.clone())
                     .flex()
                     .items_center()
-                    .gap_3()
+                    .gap(px(12.0))
                     .child(div().flex_1().min_w_0().child(label.clone()))
                     .child(
                         Button::new(
@@ -185,18 +185,19 @@ pub mod v3 {
                     );
                 }
                 let shown_source = level.sources.get(key);
-                settings = settings.child(div().flex().flex_col().gap_1().child(row).children(
-                    shown_source.map(|s| {
-                        let provenance = source(&book, s, cx);
-                        div()
-                            .id(SharedString::from(format!("g2-setting-source-{key}")))
-                            .role(gpui::Role::Note)
-                            .aria_label(provenance.clone())
-                            .font_role(Role::Index)
-                            .text_color(theme.palette.muted().solid())
-                            .child(provenance)
-                    }),
-                ));
+                settings =
+                    settings.child(div().flex().flex_col().gap(px(4.0)).child(row).children(
+                        shown_source.map(|s| {
+                            let provenance = source(&book, s, cx);
+                            div()
+                                .id(SharedString::from(format!("g2-setting-source-{key}")))
+                                .role(gpui::Role::Note)
+                                .aria_label(provenance.clone())
+                                .font_role(Role::Index)
+                                .text_color(theme.palette.muted().solid())
+                                .child(provenance)
+                        }),
+                    ));
             }
 
             settings.id("g2-level-settings").into_any_element()

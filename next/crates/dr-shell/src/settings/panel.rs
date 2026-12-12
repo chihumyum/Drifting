@@ -821,7 +821,7 @@ impl SettingsPanel {
                                 .p(px(10.0))
                                 .rounded(px(radius::MD))
                                 .bg(p.ink(1).alpha(0.03))
-                                .border_1()
+                                .border(px(surface::HAIRLINE))
                                 .border_color(p.subtle_hairline())
                                 .font_role(Role::Ui)
                                 .type_px(s.caption, s.line_caption)

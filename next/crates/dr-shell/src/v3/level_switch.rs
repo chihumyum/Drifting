@@ -467,7 +467,7 @@ impl Render for TurnOffLevelDialog {
             .id("v3-turn-off-level-body")
             .flex()
             .flex_col()
-            .gap_3()
+            .gap(px(12.0))
             .child(
                 div()
                     .id("v3-turn-off-level-copy")

@@ -46,24 +46,83 @@ pub struct Structure {
     shut: BTreeSet<String>,
 }
 
+fn is_draggable(v: &crate::book::v3::BookV3, id: &str) -> bool {
+    v.has_below(id)
+}
+
+fn default_shut(v: &crate::book::v3::BookV3) -> BTreeSet<String> {
+    fn walk(
+        v: &crate::book::v3::BookV3,
+        ids: &[String],
+        path: &mut Vec<String>,
+        shut: &mut BTreeSet<String>,
+    ) -> bool {
+        let mut any_draggable = false;
+        for id in ids {
+            if v.entry(id).is_none() || path.contains(id) {
+                continue;
+            }
+            let children = v
+                .levels
+                .get(id)
+                .map(|l| l.children.as_slice())
+                .unwrap_or(&[]);
+            let has_live_children = children
+                .iter()
+                .any(|c| v.entry(c).is_some() && !path.contains(c) && c != id);
+            let child_draggable = if has_live_children {
+                path.push(id.clone());
+                let found = walk(v, children, path, shut);
+                path.pop();
+                found
+            } else {
+                false
+            };
+            if has_live_children && !child_draggable {
+                shut.insert(id.clone());
+            }
+            if is_draggable(v, id) || child_draggable {
+                any_draggable = true;
+            }
+        }
+        any_draggable
+    }
+
+    let mut shut = BTreeSet::new();
+    let mut path = Vec::new();
+    walk(v, &v.roots, &mut path, &mut shut);
+    shut
+}
+
 impl Structure {
     pub fn new(host: PageViewHost, owner: EntityId) -> Self {
+        let shut = host.book.v3().map(default_shut).unwrap_or_default();
         Self {
             host,
             owner,
             folded: false,
-            shut: BTreeSet::new(),
+            shut,
         }
+    }
+
+    /// Resets the fold state to the default: open down to the lowest draggable
+    /// level, non-draggable leaves folded away.
+    pub fn reset(&mut self, cx: &mut Context<Self>) {
+        self.shut = self.host.book.v3().map(default_shut).unwrap_or_default();
+        self.folded = false;
+        cx.notify();
     }
 
     /// Takes the latest book; redraws when it changed.
     pub fn sync(&mut self, host: PageViewHost, cx: &mut Context<Self>) {
         let changed = !Rc::ptr_eq(&self.host.book, &host.book) || self.host.book_id != host.book_id;
-        if self.host.book_id != host.book_id {
-            self.shut.clear();
+        let reset = self.host.book_id != host.book_id
+            || (self.host.book.v3().is_none() && host.book.v3().is_some());
+        self.host = host;
+        if reset {
+            self.shut = self.host.book.v3().map(default_shut).unwrap_or_default();
             self.folded = false;
         }
-        self.host = host;
         if changed {
             cx.notify();
         }
@@ -80,7 +139,8 @@ impl Structure {
         })];
         if !self.folded {
             for (id, depth) in self.tree() {
-                let lit = v.has_below(&id) && !self.mounted(&TabMount::Entry { entry: id.clone() });
+                let lit =
+                    is_draggable(v, &id) && !self.mounted(&TabMount::Entry { entry: id.clone() });
                 rows.push(serde_json::json!({ "row": id, "lit": lit, "depth": depth }));
             }
         }
@@ -160,8 +220,8 @@ impl Structure {
             .aria_label(label.clone())
             .aria_expanded(!folded)
             .px(px(10.0))
-            .pt_2()
-            .pb_1()
+            .pt(px(8.0))
+            .pb(px(4.0))
             .flex()
             .flex_row()
             .items_center()
@@ -206,6 +266,7 @@ impl Structure {
         let ink = theme.palette.ink(3).solid();
         let lit = mount.as_ref().is_some_and(|m| !self.mounted(m));
         let lead_id = SharedString::from(format!("v3-structure-fold-{id}"));
+        let fold_selector = lead_id.clone();
         let fold_id = id.clone();
         let lead = div()
             .id(lead_id)
@@ -215,7 +276,8 @@ impl Structure {
             .items_center()
             .justify_center()
             .when_some(fold, |el, open| {
-                el.cursor_pointer()
+                el.debug_selector(move || fold_selector.to_string())
+                    .cursor_pointer()
                     .child(sand::icon(
                         if open {
                             Icon::ChevronDown
@@ -269,8 +331,8 @@ impl Render for Structure {
             .id("v3-structure")
             .size_full()
             .overflow_y_scroll()
-            .px_2()
-            .pb_2()
+            .px(px(8.0))
+            .pb(px(8.0))
             .flex()
             .flex_col()
             .child(self.row(
@@ -299,9 +361,7 @@ impl Render for Structure {
                     .map(|target| book.mark(&target))
                     .unwrap_or((sand::Kind::Element, None));
                 let has_children = v.levels.get(&id).is_some_and(|l| !l.children.is_empty());
-                let mount = v
-                    .has_below(&id)
-                    .then(|| TabMount::Entry { entry: id.clone() });
+                let mount = is_draggable(v, &id).then(|| TabMount::Entry { entry: id.clone() });
                 let cell = SandCell::new(
                     SharedString::from(format!("v3-structure-entry-{id}")),
                     entry.title.clone(),
@@ -315,7 +375,7 @@ impl Render for Structure {
         }
         if v.project.book.is_some() {
             let name = t(cx, keys::v3_tabs::BOOK);
-            list = list.child(div().pt_2()).child(self.row(
+            list = list.child(div().pt(px(8.0))).child(self.row(
                 "book".into(),
                 SandCell::new("v3-structure-book", name.clone()).mark(sand::Kind::All),
                 0,

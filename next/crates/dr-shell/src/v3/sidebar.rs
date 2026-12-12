@@ -45,7 +45,7 @@ use dr_ui::{
     fonts::Role,
     sand::{self, Icon},
     style::DrStyled,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use dr_workspace::commands::v3::types::{ProjectTab, TabMount};
 use gpui::{prelude::*, *};
@@ -688,6 +688,7 @@ impl Sidebar {
         self.managing = on.then(anim::now);
         self.row_drag = None;
         if on {
+            self.structure.update(cx, |s, cx| s.reset(cx));
             self.managing_return = window.focused(cx).filter(|f| *f != self.focus);
             window.focus(&self.focus, cx);
         } else if let Some(back) = self.managing_return.take()
@@ -1144,11 +1145,11 @@ impl Sidebar {
                     }))
             })
             .flex_shrink_0()
-            .px_2()
+            .px(px(8.0))
             .flex()
             .flex_row()
             .items_center()
-            .gap_1()
+            .gap(px(4.0))
             .child(
                 // Keep the Tabs strip and its manage button paired on the left
                 // so filling the column leaves the manage button right beside
@@ -1160,7 +1161,7 @@ impl Sidebar {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_1()
+                    .gap(px(4.0))
                     .child(
                         // A row, not a block: a block stretches the Tabs to the
                         // strip's width, so nothing would be left over to scroll.
@@ -1344,7 +1345,7 @@ impl Sidebar {
                 .w(px(width))
                 .h(px(26.0))
                 .rounded(px(radius::SM))
-                .border_1()
+                .border(px(surface::HAIRLINE))
                 .border_dashed()
                 .border_color(p.accent.alpha(0.55))
         };
@@ -1525,12 +1526,12 @@ impl Sidebar {
                 move || sel.to_string()
             })
             .flex_shrink_0()
-            .px_2()
-            .pb_1()
+            .px(px(8.0))
+            .pb(px(4.0))
             .flex()
             .flex_row()
             .items_start()
-            .gap_1()
+            .gap(px(4.0))
             .child(wrap)
             .child(self.manage_button(cx))
             .child(
@@ -1685,11 +1686,11 @@ impl Sidebar {
             let id = tab.id.clone();
             return div()
                 .id("v3-tab-gone")
-                .p_2()
+                .p(px(8.0))
                 .flex()
                 .flex_col()
                 .items_start()
-                .gap_2()
+                .gap(px(8.0))
                 .child(
                     div()
                         .id("v3-tab-gone-text")
@@ -1857,13 +1858,13 @@ impl Sidebar {
             return div()
                 .id(self.id_of("v5-template-collection"))
                 .flex_none()
-                .border_t(px(0.5))
+                .border_t(px(surface::HAIRLINE))
                 .border_color(p.subtle_hairline())
-                .px_2()
+                .px(px(8.0))
                 .py(px(6.0))
                 .flex()
                 .items_center()
-                .gap_2()
+                .gap(px(8.0))
                 .child(
                     div()
                         .id(self.id_of("v5-template-collection-count"))
@@ -1876,7 +1877,7 @@ impl Sidebar {
                         .truncate()
                         .font_role(Role::Index)
                         .tabular_nums()
-                        .type_px(12.0, 16.0)
+                        .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(p.ink(3).solid())
                         .child(if in_structure {
                             format!(
@@ -1928,14 +1929,14 @@ impl Sidebar {
         div()
             .id(self.id_of("v5-template-collection"))
             .flex_none()
-            .border_t(px(0.5))
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.subtle_hairline())
-            .px_2()
+            .px(px(8.0))
             .py(px(6.0))
             .flex()
             .items_center()
             .justify_end()
-            .gap_2()
+            .gap(px(8.0))
             .child(
                 Button::new(
                     self.id_of("v5-templates-plain"),

@@ -35,7 +35,7 @@ use dr_ui::{
     glass::{self, Ground},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{Rgb, menu as m, radius},
+    tokens::{Rgb, menu as m, radius, surface},
 };
 use dr_workspace::dto::GroupInfo;
 use gpui::{
@@ -555,22 +555,25 @@ fn page_panes(
     let companion = agent
         .then(|| companion_panel(ws, crate::panes::PaneId::Primary, window, cx))
         .flatten();
+    let r = theme.density.rail();
     let header = agent.then(|| {
         div()
             .flex_none()
             .h(px(header_h))
-            .pl(px(12.0))
+            .pl(px(r.pad_x))
             .pr(px(10.0))
-            .border_t(px(0.5))
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .flex()
             .flex_row()
             .items_center()
-            .children(
-                companion
-                    .as_ref()
-                    .map(|c| div().size_full().child(c.head.clone())),
-            )
+            .children(companion.as_ref().map(|c| {
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .child(c.head.clone())
+            }))
     });
     // The panel changes in place; only the Tab's glass block glides.
     let shown = slugs.get(selected).cloned().unwrap_or_default();
@@ -995,14 +998,15 @@ where
         tab_row = tab_row.child(tabs).child(div().flex_1());
     }
     let tab_row = chrome::drag_region(tab_row, cx);
+    let r = theme.density.rail();
     let header_h = (theme.scale.row_height * 1.25).max(40.0);
     let header = tab.header(ws, pane, window, cx).map(|head| {
         div()
             .flex_none()
             .h(px(header_h))
-            .pl(px(12.0))
+            .pl(px(r.pad_x))
             .pr(px(10.0))
-            .border_t(px(0.5))
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .flex()
             .flex_row()
@@ -1129,12 +1133,26 @@ fn right_header(
         RightTab::Review => None,
         RightTab::Relations => match relations_panel(ws, pane, window, cx) {
             // RL: the module's head row.
-            Some(panel) => Some(div().size_full().child(panel.head).into_any_element()),
+            Some(panel) => Some(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .child(panel.head)
+                    .into_any_element(),
+            ),
             None => None,
         },
         RightTab::Library => match library_panel(ws, pane, window, cx) {
             // M19: the module's head row.
-            Some(panel) => Some(div().size_full().child(panel.head).into_any_element()),
+            Some(panel) => Some(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .child(panel.head)
+                    .into_any_element(),
+            ),
             None => Some(
                 row.child(meta(t(cx, keys::right_sidebar::kickers::LIBRARY), &theme))
                     .into_any_element(),
@@ -1154,7 +1172,14 @@ fn right_header(
             Some(row.child(meta(t(cx, key), &theme)).into_any_element())
         }
         RightTab::Companion => match companion_panel(ws, pane, window, cx) {
-            Some(panel) => Some(div().size_full().child(panel.head).into_any_element()),
+            Some(panel) => Some(
+                div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .child(panel.head)
+                    .into_any_element(),
+            ),
             None => None,
         },
     }

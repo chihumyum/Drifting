@@ -535,7 +535,7 @@ impl EntryPage {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .min_h(px(22.0))
             .child(
                 div()
@@ -823,7 +823,7 @@ impl EntryPage {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap_2()
+                    .gap(px(8.0))
                     .child(kind_mark)
                     .child(
                         div()
@@ -936,7 +936,7 @@ impl EntryPage {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .py(px(9.0))
             .border_b(px(dr_ui::tokens::surface::HAIRLINE))
             .border_color(p.hairline())
@@ -975,7 +975,7 @@ impl EntryPage {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .font_role(FontRole::Ui)
             .type_px(theme.scale.body, theme.scale.line_body)
             .text_color(theme.palette.ink(2).solid());
@@ -1075,7 +1075,7 @@ impl EntryPage {
             .id(SharedString::from(format!("section:{}", section.id)))
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(8.0))
             .child(self.block_head(id, block, &section.name, window, cx))
             .children(setting)
             .children(list)
@@ -1095,7 +1095,7 @@ pub fn view_tag(name: impl Into<SharedString>, window: &Window, cx: &App) -> Any
         .flex()
         .flex_row()
         .items_center()
-        .gap_1()
+        .gap(px(4.0))
         .font_role(FontRole::Ui)
         .type_px(theme.scale.caption, theme.scale.line_caption)
         .text_color(ink)
@@ -1254,7 +1254,7 @@ impl EntryPage {
             .flex()
             .flex_row()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .py(px(9.0))
             .border_b(px(dr_ui::tokens::surface::HAIRLINE))
             .border_color(p.hairline())
@@ -1278,14 +1278,14 @@ impl EntryPage {
             .get("head")
             .map(|(_, part)| part.view.clone().into_any_element())
             .unwrap_or_else(|| self.plain_head(id, window, cx));
-        let mut body = div().flex().flex_col().gap_3().child(head);
+        let mut body = div().flex().flex_col().gap(px(12.0)).child(head);
         for block in [Block::Below, Block::Attached] {
             let (switch, label) = self.block_switch(id, block, cx);
             body = body.child(
                 div()
                     .flex()
                     .items_center()
-                    .gap_2()
+                    .gap(px(8.0))
                     .child(switch)
                     .child(label),
             );
@@ -1343,7 +1343,7 @@ impl Render for EntryPage {
             if on_desk {
                 el.gap(px(paper::STACK_GAP))
             } else {
-                el.gap_4()
+                el.gap(px(16.0))
             }
         });
         let Some(v3) = book.v3() else {
@@ -1391,7 +1391,7 @@ impl Render for EntryPage {
                                 .flex_row()
                                 .items_start()
                                 .justify_between()
-                                .gap_4()
+                                .gap(px(16.0))
                                 .mb(px(6.0))
                                 .child(div().flex_1().min_w_0().child(head))
                                 .child(div().flex_none().children(open_book)),
@@ -1424,7 +1424,7 @@ impl Render for EntryPage {
                                 div()
                                     .flex()
                                     .flex_col()
-                                    .gap_4()
+                                    .gap(px(16.0))
                                     .child(self.render_block(
                                         id.as_str(),
                                         Block::Attached,
@@ -1452,7 +1452,7 @@ impl Render for EntryPage {
                                     .id("section:settings")
                                     .flex()
                                     .flex_col()
-                                    .gap_2()
+                                    .gap(px(8.0))
                                     .child(t(cx, keys::v3_shell::SETTINGS))
                                     .child(settings)
                                     .into_any_element()
@@ -1544,7 +1544,7 @@ impl Render for EntryPage {
                 if on_desk {
                     page.px(px(paper::SHEET_REACH))
                 } else {
-                    page.px_8()
+                    page.px(px(32.0))
                 }
             })
             .font_role(FontRole::Structure)
@@ -1619,7 +1619,7 @@ pub fn placeholder_display(host: &PageViewHost, level: &str, cx: &App) -> AnyEle
     div()
         .flex()
         .flex_col()
-        .gap_2()
+        .gap(px(8.0))
         .children(
             level
                 .children

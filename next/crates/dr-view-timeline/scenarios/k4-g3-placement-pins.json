@@ -66,7 +66,7 @@
         "level": true
       },
       "save": "created_home",
-      "note": "这一期的两条泳道住在自己的一层里：视图绑这一层，底栏就只有这两条，不跟着种子书的故事线（2026-12-04 作者定：视图绑一个层级）。它排在根的第二位，「泳道来自」那一列才不用往下滚就看得到。"
+      "note": "这一期的两条泳道住在自己的一层里：从这一层新建视图，底栏就只有这两条，不跟着种子书的故事线。它排在根的第二位，「从层级新建视图…」那一列才不用往下滚就看得到。"
     },
     {
       "call": "entry.move",
@@ -169,54 +169,9 @@
       }
     },
     {
-      "app": "input.type",
-      "params": {
-        "text": "Synthetic placement view"
-      }
-    },
-    {
-      "app": "input.key",
-      "params": {
-        "keys": "enter"
-      }
-    },
-    {
-      "app": "ui.find",
-      "params": {
-        "label": "Synthetic placement view",
-        "role": "Button"
-      }
-    },
-    {
-      "call": "timeline_view.list",
-      "input": {
-        "book": "${books.0.id}"
-      },
-      "save": "made_level",
-      "expect": {
-        "/1/level": "${original.0.level}"
-      },
-      "note": "新视图跟着当前视图绑同一个层级，住在那一层里的两条新条目当场就是它的泳道。"
-    },
-    {
-      "app": "input.move",
-      "params": {
-        "x": 640,
-        "y": 20
-      },
-      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
-    },
-    {
       "app": "ui.press",
       "params": {
-        "label": "View actions",
-        "role": "Button"
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "Lanes from",
+        "label": "New view from level…",
         "role": "MenuItem",
         "timeout_ms": 6000
       }
@@ -227,12 +182,12 @@
         "label": "${lanes_home.title}",
         "role": "MenuItem",
         "within": {
-          "label": "Lanes from",
+          "label": "New view from level…",
           "role": "Group"
         },
         "timeout_ms": 6000
       },
-      "note": "「泳道来自」把这个视图换绑到那一层，它的泳道就是住在那里的两条。"
+      "note": "「从层级新建视图…」基于那一层直接新建并切到新视图，原视图不动。"
     },
     {
       "app": "ui.wait",
@@ -242,7 +197,14 @@
           "/v3/timeline_views/1/level": "${lanes_home.id}"
         }
       },
-      "note": "换绑是后台写，等它落到窗口里再往下走。"
+      "note": "新建视图是后台写，等它落到窗口里再往下走。"
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "${lanes_home.title}",
+        "role": "Button"
+      }
     },
     {
       "app": "ui.find",

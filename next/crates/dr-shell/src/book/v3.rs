@@ -450,15 +450,16 @@ impl BookV3 {
     /// each once; unplaced ones last, ties by id. What only lives under it is
     /// not on the lane (DV, 2026-11-16).
     pub fn lane_entries(&self, view: &types::TimelineView, lane: &str) -> Vec<String> {
-        let Some(level) = self.levels.get(lane) else {
+        if !self.accepts_members(lane) {
             return Vec::new();
-        };
+        }
         let mut seen = BTreeSet::new();
-        let mut ids: Vec<String> = level
-            .members
+        let mut ids: Vec<String> = self
+            .memberships
             .iter()
-            .filter(|id| seen.insert(id.as_str()))
-            .cloned()
+            .filter(|m| m.host == lane && self.entry(&m.member).is_some())
+            .filter(|m| seen.insert(m.member.as_str()))
+            .map(|m| m.member.clone())
             .collect();
         let at: BTreeMap<&str, f64> = view
             .placements

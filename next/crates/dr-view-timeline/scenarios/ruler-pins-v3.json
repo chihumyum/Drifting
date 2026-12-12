@@ -1,5 +1,5 @@
 {
-  "about": "视图绑一个层级、幕变成标尺钉（2026-12-04 作者定）真窗口往返验收：泳道就是住在视图绑着的层级里的条目 → 泳道名那一栏唯一的加号在那一层里新建条目，它当场成了一条泳道 → 视图的 ⋯ 菜单里「泳道来自」换绑另一个层级，泳道整批换、挂名和标尺钉不动 → 在刻度尺上按住横拉出一个带长度的标尺钉并起名 → 关掉重开，绑着的层级、泳道和标尺钉原样在盘。",
+  "about": "视图绑一个层级、从层级新建视图与标尺钉往返验收：泳道就是住在视图绑着的层级里的条目 → 泳道名那一栏唯一的加号在那一层里新建条目，它当场成了一条泳道 → 视图的 ⋯ 菜单里「从层级新建视图…」基于另一层级新建独立视图（原视图、挂名和标尺钉不动） → 切回原视图、双击刻度尺加标尺钉并起名 → 关掉重开，所有视图、泳道和标尺钉原样在盘。",
   "steps": [
     {
       "seed": "tiny"
@@ -158,7 +158,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Lanes from",
+        "label": "New view from level…",
         "role": "MenuItem",
         "timeout_ms": 6000
       }
@@ -169,22 +169,22 @@
         "label": "${manuscript.title}",
         "role": "MenuItem",
         "within": {
-          "label": "Lanes from",
+          "label": "New view from level…",
           "role": "Group"
         },
         "timeout_ms": 6000
       },
-      "note": "4. 「泳道来自」换绑到「书稿」这一层：泳道整批换成住在书稿里的条目。"
+      "note": "4. 「从层级新建视图…」基于「书稿」新建独立视图，原视图保持绑定故事线不动。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views/0/level": "${manuscript.id}"
+          "/v3/timeline_views/1/level": "${manuscript.id}"
         }
       },
-      "note": "换绑是后台写，等它落到窗口里再读契约。"
+      "note": "新建视图是后台写，等它落到窗口里再读契约。"
     },
     {
       "call": "timeline_view.list",
@@ -192,8 +192,9 @@
         "book": "${books.0.id}"
       },
       "expect": {
-        "/0/level": "${entries.[template=tpl-manuscript].id}",
-        "/0/lanes/0": "${manuscript.below.children.0.id}"
+        "/0/level": "${entries.[template=tpl-storylines].id}",
+        "/1/level": "${entries.[template=tpl-manuscript].id}",
+        "/1/lanes/0": "${manuscript.below.children.0.id}"
       }
     },
     {
@@ -205,7 +206,7 @@
         "/[member=${memberships_start.0.member}]/host": "${memberships_start.0.host}",
         "/[member=${memberships_start.1.member}]/host": "${memberships_start.1.host}"
       },
-      "note": "换绑不动挂名本身（挂在哪条还是哪条）；只有从最后一个视图里出去的泳道，会把挂在它上面的条目在刻度上的先后写回挂名自己的顺序。",
+      "note": "原有挂名不受影响。",
       "save": "memberships_bound"
     },
     {
@@ -235,45 +236,23 @@
         "x": 640,
         "y": 20
       },
-      "note": "把指针挪开再开视图菜单：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
+      "note": "把指针挪开再切回原视图：指针留在泳道那一片时，那条泳道的悬停卡挡着底栏头部的按钮（真窗口实测）。"
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "View actions",
+        "label": "${manuscript.title}",
         "role": "Button"
       }
     },
     {
       "app": "ui.press",
       "params": {
-        "label": "Lanes from",
+        "label": "${views_start.0.name}",
         "role": "MenuItem",
         "timeout_ms": 6000
-      }
-    },
-    {
-      "app": "ui.press",
-      "params": {
-        "label": "${storylines.title}",
-        "role": "MenuItem",
-        "within": {
-          "label": "Lanes from",
-          "role": "Group"
-        },
-        "timeout_ms": 6000
       },
-      "note": "5. 换回「故事线」：泳道回到故事线，刚才新建的那条也在。"
-    },
-    {
-      "app": "ui.wait",
-      "params": {
-        "timeout_ms": 30000,
-        "state": {
-          "/v3/timeline_views/0/level": "${storylines.id}"
-        }
-      },
-      "note": "换绑是后台写，等它落到窗口里再读契约。"
+      "note": "5. 切回原视图：泳道仍是故事线，刚才新建的那条也在。"
     },
     {
       "call": "membership.list",
@@ -283,7 +262,7 @@
       "expect": {
         "": "${memberships_bound}"
       },
-      "note": "换回来也不动挂名。"
+      "note": "切回视图不动挂名。"
     },
     {
       "call": "timeline_view.list",
@@ -313,19 +292,13 @@
       "save": "ruler"
     },
     {
-      "app": "input.drag",
+      "app": "input.click",
       "params": {
-        "from": [
-          300,
-          "${ruler.nodes.0.center.1}"
-        ],
-        "to": [
-          700,
-          "${ruler.nodes.0.center.1}"
-        ],
-        "steps": 12
+        "x": 450,
+        "y": "${ruler.nodes.0.center.1}",
+        "count": 2
       },
-      "note": "6. 在刻度尺上按住横着拉：拉出的那一段就是一个带长度的标尺钉，名字框当场选中（2026-12-04 作者定：幕变成标尺钉）。"
+      "note": "6. 双击刻度尺落下一枚单点标尺钉，名字框当场选中。"
     },
     {
       "app": "input.type",

@@ -482,7 +482,7 @@ impl Render for EntryHead {
                     .flex()
                     .flex_row()
                     .items_start()
-                    .gap_2()
+                    .gap(px(8.0))
                     .child(
                         div()
                             .id("v3-entry-mark")
@@ -540,7 +540,7 @@ impl Render for EntryHead {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap_2()
+                        .gap(px(8.0))
                         .font_role(Role::Ui)
                         .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(theme.palette.danger.solid())

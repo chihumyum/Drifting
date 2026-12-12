@@ -7,8 +7,10 @@ use dr_shell::strings::t;
 use dr_ui::{
     Theme,
     components::Button,
+    glass::{self, Ground},
     input::field::{FieldEvent, TextField},
-    tokens::radius,
+    style::DrStyled as _,
+    tokens::{radius, surface},
 };
 use dr_workspace::{
     Actor,
@@ -229,7 +231,8 @@ impl ElementOverview {
     ) -> Option<AnyElement> {
         let draft = self.relation_draft.as_ref()?;
         let field = self.relation_name.as_ref()?;
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let entry_name = |id: &str, saved: &str| {
             self.book
                 .v3()
@@ -252,9 +255,9 @@ impl ElementOverview {
                     .py(px(4.0))
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(p.hairline())
-                    .text_size(px(11.5))
+                    .type_px(s.label, s.line_caption)
                     .when(selected == Some(r.id.as_str()), |el| {
                         el.bg(p.ink(4).alpha(0.14))
                     })
@@ -275,20 +278,21 @@ impl ElementOverview {
                 .justify_center()
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_scroll(|_, _, cx| cx.stop_propagation())
-                .child(
+                .child(glass::surface(
+                    Ground::flat(p.paper),
                     div()
                         .w(px(348.0))
                         .p(px(16.0))
                         .rounded(px(radius::MD))
                         .bg(p.paper.solid())
-                        .border_1()
+                        .border(px(surface::HAIRLINE))
                         .border_color(p.hairline())
                         .flex()
                         .flex_col()
                         .gap(px(12.0))
                         .child(
                             div()
-                                .text_size(px(13.0))
+                                .type_px(s.secondary, s.line_body)
                                 .text_color(p.ink(1).solid())
                                 .child(t(cx, k::TITLE)),
                         )
@@ -330,7 +334,7 @@ impl ElementOverview {
                         .when(self.relation_error, |el| {
                             el.child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(2).solid())
                                     .child(t(cx, common::SAVE_FAILED)),
                             )
@@ -362,7 +366,7 @@ impl ElementOverview {
                                         })),
                                 ),
                         ),
-                )
+                ))
                 .into_any_element(),
         )
     }

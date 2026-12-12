@@ -46,7 +46,7 @@ use dr_ui::input::{FieldEvent, TextArea, TextField};
 use dr_ui::linked::{LinkedArea, LinkedEvent};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::{Easing, Rgb, menu as menu_tokens, motion, radius};
+use dr_ui::tokens::{Easing, Rgb, menu as menu_tokens, motion, radius, surface};
 use dr_workspace::commands::comment::{CommentCreateIn, CommentUpdateIn};
 use dr_workspace::dto::{CommentInfo, LinkedTextIn, Target as WsTarget};
 use dr_workspace::{Actor, Workspace};
@@ -1998,7 +1998,9 @@ impl ReviewView {
         let origin_word = self.origin_word(item);
         let strike_where = target_missing && quote_text.is_none();
 
+        let meta_sel = format!("{}-card-meta-{}", self.id, item.id);
         let head_meta = div()
+            .debug_selector(move || meta_sel.clone())
             .flex_1()
             .min_w_0()
             .flex()
@@ -2031,44 +2033,21 @@ impl ReviewView {
             });
 
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
-        let mut head = div()
+        let done = item.status == "resolved";
+        let check_sel = format!("{}-card-check-{}", self.id, item.id);
+        let head = div()
             .debug_selector(move || head_sel.clone())
             .flex()
             .flex_row()
             .items_center()
             .gap(px(4.0))
-            .child(head_meta);
-        if can_jump {
-            let (entity, comment) = (entity.clone(), comment.clone());
-            let jump_label: SharedString = self.i18n.t(keys::v3_review::JUMP_TO_PLACE).into();
-            head = head.child(
+            .child(head_meta)
+            .child(
                 div()
-                    .id(id("jump"))
-                    .role(gpui::Role::Button)
-                    .aria_label(jump_label)
+                    .debug_selector(move || check_sel.clone())
                     .flex_none()
-                    .size(px(20.0))
-                    .rounded_full()
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .cursor_pointer()
-                    .child(sand::icon(Icon::ArrowForward, 13.0, p.ink(3).solid()))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_click(move |_: &ClickEvent, window, cx| {
-                        cx.stop_propagation();
-                        entity.update(cx, |this, cx| this.jump(&comment, window, cx));
-                    }),
+                    .child(self.check(item, done, window, cx)),
             );
-        }
-        let done = item.status == "resolved";
-        let check_sel = format!("{}-card-check-{}", self.id, item.id);
-        head = head.child(
-            div()
-                .debug_selector(move || check_sel.clone())
-                .flex_none()
-                .child(self.check(item, done, window, cx)),
-        );
 
         let mut body = div().flex().flex_col().gap(px(4.0)).child(head);
         if self.write_errors.contains_key(&item.id) {
@@ -2079,11 +2058,10 @@ impl ReviewView {
             );
         }
 
-        let has_snapshots = v3_item.is_some_and(|i| !i.comment.snapshots.is_empty());
         let orig_changed = self
             .original_of(&item.id)
             .is_some_and(|o| o.changed == Some(true));
-        let show_orig = orig_changed || (has_snapshots && item.origin != "marker");
+        let show_orig = can_jump;
         if quote_text.is_some() || target_missing || show_orig {
             let mut q_col = div().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
@@ -2112,9 +2090,10 @@ impl ReviewView {
                 );
             }
             if show_orig {
-                let modal_entity = entity.clone();
-                let modal_cid = comment.clone();
-                let modal_label: SharedString = if orig_changed {
+                let jump_entity = entity.clone();
+                let jump_cid = comment.clone();
+                let orig_sel = format!("{}-card-view-orig-{}", self.id, item.id);
+                let jump_label: SharedString = if orig_changed {
                     self.i18n.t(keys::comment_rail::original::CHANGED).into()
                 } else {
                     self.i18n.t(keys::v3_review::VIEW_ORIGINAL).into()
@@ -2122,16 +2101,19 @@ impl ReviewView {
                 q_col = q_col.child(
                     div()
                         .id(id("view-orig"))
+                        .debug_selector(move || orig_sel.clone())
+                        .role(gpui::Role::Button)
+                        .aria_label(jump_label.clone())
+                        .self_start()
                         .cursor_pointer()
                         .font_role(Role::Index)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.accent.solid())
-                        .child(modal_label)
+                        .child(jump_label)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(move |_, _, cx| {
+                        .on_click(move |_, window, cx| {
                             cx.stop_propagation();
-                            modal_entity
-                                .update(cx, |this, cx| this.open_snapshot_modal(&modal_cid, cx));
+                            jump_entity.update(cx, |this, cx| this.jump(&jump_cid, window, cx));
                         }),
                 );
             }
@@ -2151,7 +2133,7 @@ impl ReviewView {
                     .py(px(6.0))
                     .rounded(px(radius::SM))
                     .bg(p.page.solid())
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(p.hairline())
                     .font_role(Role::Ui)
                     .type_px(s.secondary, s.line_body)
@@ -2782,61 +2764,68 @@ impl ReviewView {
                 let e_save = entity.clone();
                 let e_cancel = entity.clone();
                 let is_empty = field.read(cx).text().trim().is_empty();
-                div()
-                    .flex_none()
-                    .p(px(10.0))
-                    .rounded(px(radius::MD))
-                    .bg(p.page.solid())
-                    .border_1()
-                    .border_color(p.hairline())
-                    .flex()
-                    .flex_col()
-                    .gap(px(8.0))
-                    .child(
-                        div()
-                            .font_role(Role::Index)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.muted().solid())
-                            .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
-                    )
-                    .child(field.clone())
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_end()
-                            .gap(px(6.0))
-                            .child(
-                                Button::new(
-                                    ElementId::Name(format!("{}-float-cancel", self.id).into()),
-                                    self.i18n.t(keys::common::CANCEL).to_owned(),
+                glass::surface(
+                    Ground::flat(p.page),
+                    div()
+                        .flex_none()
+                        .p(px(10.0))
+                        .rounded(px(radius::MD))
+                        .bg(p.page.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .flex()
+                        .flex_col()
+                        .gap(px(8.0))
+                        .child(
+                            div()
+                                .font_role(Role::Index)
+                                .type_px(s.caption, s.line_caption)
+                                .text_color(p.muted().solid())
+                                .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
+                        )
+                        .child(field.clone())
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .justify_end()
+                                .gap(px(6.0))
+                                .child(
+                                    Button::new(
+                                        ElementId::Name(format!("{}-float-cancel", self.id).into()),
+                                        self.i18n.t(keys::common::CANCEL).to_owned(),
+                                    )
+                                    .text()
+                                    .small()
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            e_cancel.update(cx, |this, cx| {
+                                                this.floating_composer = None;
+                                                cx.notify();
+                                            });
+                                        },
+                                    ),
                                 )
-                                .text()
-                                .small()
-                                .on_click(move |_, _, cx| {
-                                    e_cancel.update(cx, |this, cx| {
-                                        this.floating_composer = None;
-                                        cx.notify();
-                                    });
-                                }),
-                            )
-                            .child(
-                                Button::new(
-                                    ElementId::Name(format!("{}-float-save", self.id).into()),
-                                    self.i18n.t(keys::common::SAVE).to_owned(),
-                                )
-                                .primary()
-                                .small()
-                                .disabled(is_empty)
-                                .on_click(move |_, _, cx| {
-                                    let text = f_save.read(cx).text();
-                                    e_save.update(cx, |this, cx| {
-                                        this.submit_floating_comment(text, cx);
-                                    });
-                                }),
-                            ),
-                    )
-                    .into_any_element()
+                                .child(
+                                    Button::new(
+                                        ElementId::Name(format!("{}-float-save", self.id).into()),
+                                        self.i18n.t(keys::common::SAVE).to_owned(),
+                                    )
+                                    .primary()
+                                    .small()
+                                    .disabled(is_empty)
+                                    .on_click(
+                                        move |_, _, cx| {
+                                            let text = f_save.read(cx).text();
+                                            e_save.update(cx, |this, cx| {
+                                                this.submit_floating_comment(text, cx);
+                                            });
+                                        },
+                                    ),
+                                ),
+                        ),
+                )
+                .into_any_element()
             }
             ReviewRow::Empty => EmptyState::new(
                 ElementId::Name(format!("{}-empty", self.id).into()),
@@ -3624,7 +3613,7 @@ impl Render for ReviewView {
                             .p(px(8.0))
                             .rounded(px(radius::SM))
                             .bg(p.page.solid())
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_color(p.hairline())
                             .font_role(Role::Prose)
                             .type_px(s.secondary, s.line_body)
@@ -4191,7 +4180,7 @@ fn source_card(
                                     .min_h(px(64.0))
                                     .rounded(px(radius::MD))
                                     .bg(p.page.solid())
-                                    .border_1()
+                                    .border(px(surface::HAIRLINE))
                                     .border_color(p.hairline())
                                     .font_role(Role::Ui)
                                     .type_px(s.secondary, s.line_body)
