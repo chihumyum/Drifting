@@ -25,6 +25,9 @@ pub const CONTEXT_SOURCE: &str = "IMPORTED_SKILLS (on in this project; read_skil
 pub const MAX_LISTED: usize = 30;
 /// A description longer than this many characters is cut in the list.
 pub const DESCRIPTION_CHARS: usize = 200;
+/// The last line of the Skill list: a Skill written for another Agent may
+/// name scripts or files that were not imported (`skills.md` §1).
+pub const SCRIPTS_NOTE: &str = "A skill's scripts and files may not have been imported: say so rather than pretend to run them.\n";
 
 /// A Skill the author named with a message (the composer's `/`): the
 /// runtime reads it before the model is asked.
@@ -105,6 +108,7 @@ pub fn contribution(skills: &[StoredSkill]) -> Option<Contribution> {
             skills.len()
         ));
     }
+    text.push_str(SCRIPTS_NOTE);
     Some(Contribution {
         source: CONTEXT_SOURCE.into(),
         text,

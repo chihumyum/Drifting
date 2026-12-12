@@ -56,7 +56,7 @@ fn the_list_is_one_line_each_cut_and_capped() {
     let list = contribution(&skills).unwrap();
     assert_eq!(list.source, CONTEXT_SOURCE);
     let lines: Vec<_> = list.text.lines().collect();
-    assert_eq!(lines.len(), MAX_LISTED + 1);
+    assert_eq!(lines.len(), MAX_LISTED + 2);
     assert_eq!(
         lines[0],
         format!("- skill 0: {}…", "说".repeat(DESCRIPTION_CHARS))
@@ -73,9 +73,11 @@ fn the_list_is_one_line_each_cut_and_capped() {
             MAX_LISTED + 3
         )
     );
+    // Last, what only Skills need saying: it never rides on a book with none.
+    assert_eq!(format!("{}\n", lines[MAX_LISTED + 1]), SCRIPTS_NOTE);
     // Exactly the cap: no overflow line.
     let list = contribution(&skills[..MAX_LISTED]).unwrap();
-    assert_eq!(list.text.lines().count(), MAX_LISTED);
+    assert_eq!(list.text.lines().count(), MAX_LISTED + 1);
 }
 
 #[test]
