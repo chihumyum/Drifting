@@ -709,9 +709,9 @@ impl SkillsView {
         let (p, s) = (theme.palette, theme.scale);
         let book = self.book.is_some();
         let mut column = div().w_full().flex().flex_col().child(
-            div().px(px(ROW_PAD_X)).py(px(4.0)).child(
+            // Sized to its words, as 「管理 API Key」 on the Agent page.
+            div().flex().px(px(ROW_PAD_X)).py(px(4.0)).child(
                 Button::new("skill-import", t(cx, k::IMPORT))
-                    .small()
                     .on_click(cx.listener(|view, _, _, cx| view.import(cx))),
             ),
         );
