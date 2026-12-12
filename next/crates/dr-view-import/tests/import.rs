@@ -527,6 +527,55 @@ fn interrupted_target_resumes_only_with_the_same_explicit_choices_and_no_source_
     ws.shutdown().unwrap();
 }
 
+#[test]
+fn later_handoff_at_the_same_path_preserves_the_interrupted_target() {
+    let (_dir, ws) = library();
+    let old = common::build_v3(true);
+    let picked = dr_import_v1::locate::resolve(&old.root).unwrap();
+    let original = ws.library().paths().root.clone();
+    let mut job = Destination::prepare(&original, &picked).unwrap();
+    job.set_choices(common::v3_choices()).unwrap();
+    let target = job.target();
+    let cancel = dr_import_v1::run::Cancel::default();
+    let stop = cancel.clone();
+    dr_view_import::reimport::import(
+        job,
+        VERSION,
+        dr_import_v1::gate::Accept::NOTHING,
+        cancel,
+        &mut |p| {
+            if p.step == dr_import_v1::progress::Step::Bodies && p.done == 1 {
+                stop.now();
+            }
+        },
+    )
+    .unwrap();
+    let before = sha(&target.join("library.sqlite"));
+    let db = rusqlite::Connection::open(&old.db).unwrap();
+    db.execute(
+        "UPDATE book_node SET title='改过的标题' WHERE id=?1",
+        [common::CHAPTER],
+    )
+    .unwrap();
+    drop(db);
+    let resumed = Destination::prepare(&original, &picked).unwrap();
+    let ResultOfImport::Imported { job, receipt, .. } = dr_view_import::reimport::import(
+        resumed,
+        VERSION,
+        dr_import_v1::gate::Accept::NOTHING,
+        Default::default(),
+        &mut |_| {},
+    )
+    .unwrap() else {
+        panic!("expected a fresh import")
+    };
+    assert!(job.completed);
+    assert_ne!(job.target(), target);
+    assert_eq!(job.source_sha256.as_ref(), Some(&receipt.source_sha256));
+    assert_eq!(sha(&target.join("library.sqlite")), before);
+    assert_eq!(ws.library().paths().root, original);
+}
+
 #[gpui::test]
 fn an_interrupted_new_target_is_a_startup_reminder_and_carries_on(cx: &mut TestAppContext) {
     let (_dir, ws) = library();
@@ -849,6 +898,7 @@ fn reimport_v5_continuation_preserves_unfinished_earlier_targets_and_refuses_to_
         source_root: picked.root.clone(),
         left: picked.left.clone(),
         choices: common::v3_choices(),
+        source_sha256: None,
         completed: false,
     };
     std::fs::write(
@@ -872,6 +922,7 @@ fn reimport_v5_continuation_preserves_unfinished_earlier_targets_and_refuses_to_
         source_root: picked.root.clone(),
         left: picked.left.clone(),
         choices: common::v3_choices(),
+        source_sha256: None,
         completed: false,
     };
     std::fs::write(

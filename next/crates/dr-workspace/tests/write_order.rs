@@ -281,3 +281,80 @@ fn a_refused_shutdown_hands_the_workspace_back() {
     );
     ws.shutdown().unwrap();
 }
+
+#[test]
+fn evicting_a_dirty_body() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("scratch");
+    let ws = Workspace::open_dir(&path, "test").unwrap();
+    for n in 0..3 {
+        ws.call(
+            &Actor::User,
+            "project.create",
+            json!({"name":format!("Shelf {n}")}),
+        )
+        .unwrap();
+    }
+    let docs = ws.library().docs(None, Some("body")).unwrap();
+    let limit = dr_workspace::WorkspaceOptions::default().max_open_prose;
+    assert!(docs.len() > limit);
+    let doc = &docs[0].doc_id;
+    let session = ws.prose_session(doc).unwrap();
+    let before = session.reader().view().plain_text();
+    // Same fault as dr-view-history's close test, allowing initial body creation.
+    ws.library()
+        .local_transaction(|tx| {
+            tx.execute_batch(
+                "CREATE TRIGGER reject_body BEFORE INSERT ON loro_update
+               WHEN NEW.doc_id LIKE 'body:%' AND NEW.seq > 1
+               BEGIN SELECT RAISE(ABORT,'body fault'); END;",
+            )?;
+            Ok(())
+        })
+        .unwrap();
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _sub = ws.subscribe(move |event| {
+        if let dr_workspace::WsEvent::SaveFailed(book) = event {
+            tx.send(book.to_string()).unwrap();
+        }
+    });
+    let r = session.edit(|txn| txn.insert_text(0, "第一章"));
+    assert!(r.is_err());
+    assert_eq!(rx.try_recv().unwrap(), docs[0].book_id.as_deref().unwrap());
+    let live = session.reader().view().plain_text();
+    assert_ne!(live, before);
+    drop(session);
+    for info in docs.iter().skip(1).take(limit) {
+        drop(ws.prose_session(&info.doc_id).unwrap());
+    }
+    assert!(!ws.release_idle_doc_for_remote_purge(doc));
+    assert!(ws.flush_unsaved().is_err());
+    let ws = ws.try_shutdown().unwrap_err().workspace.unwrap();
+    assert_eq!(
+        ws.prose_session(doc).unwrap().reader().view().plain_text(),
+        live
+    );
+    let on_disk = ws.library().head(doc).unwrap().unwrap().seq;
+    ws.library()
+        .local_transaction(|tx| {
+            tx.execute_batch("DROP TRIGGER reject_body")?;
+            Ok(())
+        })
+        .unwrap();
+    // No edit or holder read should be needed to restart persistence.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    while ws.library().head(doc).unwrap().unwrap().seq == on_disk {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "idle retry did not commit"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(25));
+    }
+    ws.flush_unsaved().unwrap();
+    ws.shutdown().unwrap();
+    let ws = Workspace::open_dir(&path, "test").unwrap();
+    assert_eq!(
+        ws.prose_session(doc).unwrap().reader().view().plain_text(),
+        live
+    );
+}

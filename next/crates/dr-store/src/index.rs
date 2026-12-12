@@ -1927,6 +1927,42 @@ impl Library {
     }
 }
 
+/// The durable inputs of a per-book summary, including index catch-up.
+/// Missing heads are registered documents that have no stored updates yet.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SummaryRevision {
+    pub seq: Option<i64>,
+    pub ts: Option<i64>,
+    pub words: Option<u64>,
+}
+
+impl Library {
+    /// Read all revisions and current word counts in one SQLite snapshot.
+    pub fn summary_revisions(
+        &self,
+        book_id: &str,
+    ) -> Result<std::collections::BTreeMap<String, SummaryRevision>> {
+        let conn = self.reader();
+        let mut stmt = conn.prepare_cached(
+            "SELECT d.doc_id, h.seq, h.ts, i.words FROM loro_doc d
+             LEFT JOIN loro_head h ON h.doc_id = d.doc_id
+             LEFT JOIN index_state i ON i.doc_id = d.doc_id AND i.indexed_seq = h.seq
+             WHERE d.book_id = ?1 OR d.doc_id = 'book:' || ?1",
+        )?;
+        let rows = stmt.query_map([book_id], |r| {
+            Ok((
+                r.get(0)?,
+                SummaryRevision {
+                    seq: r.get(1)?,
+                    ts: r.get(2)?,
+                    words: r.get::<_, Option<i64>>(3)?.map(|n| n as u64),
+                },
+            ))
+        })?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

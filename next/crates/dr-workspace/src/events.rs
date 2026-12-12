@@ -1,6 +1,6 @@
 //! The workspace event bus.
 //!
-//! One source: dr-store's library bus, which delivers every persisted Loro
+//! Durable changes come from dr-store's library bus, which delivers every persisted Loro
 //! change of every open document and every committed local-table change
 //! (dr-store's own and the workspace journal's, announced through
 //! `Library::notify_local`). The workspace turns them into fine-grained
@@ -9,7 +9,8 @@
 //! events only: there is no optimistic update and no rollback, because a
 //! command returns after its commit is durable and its events delivered.
 //!
-//! Events arrive on the thread that persisted the change (a document holder
+//! SaveFailed reports an editor error while its append is awaiting retry.
+//! Change events arrive on the thread that persisted the change (a document holder
 //! thread for Loro changes). A subscriber must not block on a document
 //! holder; hand work to another thread if it needs one.
 
@@ -179,6 +180,8 @@ pub struct RemovedEntity {
 
 #[derive(Clone, Debug)]
 pub enum WsEvent {
+    /// The editor has live changes awaiting a successful append.
+    SaveFailed(BookId),
     Book(BookChanged),
     /// A book's writing days changed (`stats:<book>`).
     Stats(StatsChanged),

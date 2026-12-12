@@ -69,6 +69,8 @@ struct CatalogReplay {
 /// How to import.
 #[derive(Clone, Debug)]
 pub struct Options {
+    /// Snapshot the caller validated before choosing this destination.
+    pub expected_source_sha256: Option<String>,
     /// The canonical v3 import has explicit author policy and a
     /// separate integrity preflight; no novel defaults are inferred here.
     pub v3: crate::v3::MappingChoices,
@@ -139,6 +141,7 @@ impl Cancel {
 impl Options {
     pub fn new(app_version: impl Into<String>) -> Self {
         Self {
+            expected_source_sha256: None,
             v3: crate::v3::MappingChoices::default(),
             accept: Accept::NOTHING,
             app_version: app_version.into(),
@@ -812,13 +815,22 @@ fn stage_and_gate(
     let (staged, legacy, owners, gate) = analyse_reporting(source, &staging_dir, reporter)?;
     timing.stage_ms = ms(started);
     let cancelled = options.cancel.requested();
-    if cancelled || !gate.allows(options.accept) {
+    let changed = options
+        .expected_source_sha256
+        .as_ref()
+        .is_some_and(|expected| *expected != staged.source.sha256);
+    if cancelled || changed || !gate.allows(options.accept) {
         drop(legacy);
         if !options.keep_staging {
             let _ = std::fs::remove_dir_all(&staging_dir);
             let _ = std::fs::remove_dir(receipt::directory(root));
         }
         reporter.done();
+        if changed && !cancelled {
+            return Err(ImportError::Blocked(
+                "source changed after validation; select the source again".into(),
+            ));
+        }
         return Ok(if cancelled {
             Gated::Cancelled
         } else {
@@ -863,7 +875,24 @@ fn write_library(
         gate,
     } = *analysed;
     let run_id = lib.local_transaction(|tx| {
-        Ok(receipt::begin_run(
+        // Body updates have deterministic peer IDs. Replaying a different
+        // source over a prefix can silently keep the first source's suffix,
+        // even before a catalog checkpoint exists. Check the entire batch.
+        let mismatch: bool = tx.query_row(
+            "SELECT EXISTS (
+                SELECT 1 FROM import_book b LEFT JOIN import_run r ON r.id=b.run_id
+                WHERE b.status IN ('importing', 'cancelled')
+                  AND NOT EXISTS (SELECT 1 FROM import_book d
+                                  WHERE d.book_id=b.book_id AND d.status='imported')
+                  AND r.source_sha256 IS NOT ?1
+            )",
+            [&staged.source.sha256],
+            |row| row.get(0),
+        )?;
+        if mismatch {
+            return Ok(None);
+        }
+        Ok(Some(receipt::begin_run(
             tx,
             &receipt::RunStart {
                 started_ms,
@@ -875,8 +904,10 @@ fn write_library(
                 gate: &gate,
                 accepted: options.accept,
             },
-        )?)
-    })?;
+        )?))
+    })?.ok_or_else(|| ImportError::Blocked(
+        "unfinished import belongs to a different source snapshot; preserve this target and import into a new target".into()
+    ))?;
 
     let (_, orphans) = legacy.prose_owners()?;
     let history = legacy.history()?;
@@ -1256,8 +1287,6 @@ fn write_library(
             });
             r?;
             let back: Vec<Para> = read::read_paras_v3(&doc.view());
-            let stored_exactly = back == current.paras;
-            let round_trips = prose::round_trips_v3(&back, b.profile);
             if options.verify_history && !versions.is_empty() {
                 // Every version checks out on a detached copy.
                 let bytes = vec![doc.export_snapshot()?];
@@ -1416,6 +1445,27 @@ fn write_library(
                 dr_doc::prose::genesis(&b.doc_id),
                 bytes,
             )?;
+            // Verify the durable result, including repairs, before claiming
+            // fidelity to the source. A previous import can already own ops.
+            let stored = lib.load_copy(&id_s)?;
+            let reader = dr_doc::prose::ProseReader::from_loro(b.doc_id.clone(), &stored)?;
+            let saved = read::read_paras_v3(&reader.view());
+            let repaired_view = (repaired > 0).then(|| read::read_paras_v3(&doc.view()));
+            if &saved != repaired_view.as_ref().unwrap_or(&back) {
+                return Err(ImportError::Blocked(format!(
+                    "{id_s}: stored body differs from the import; preserve this target and import into a new target"
+                )));
+            }
+            // The receipt compares source IDs before deterministic duplicate
+            // ID repair. Restore only those IDs after verifying the stored body.
+            let mut source_view = saved;
+            if repaired > 0 {
+                for (saved, original) in source_view.iter_mut().zip(back) {
+                    saved.id = original.id;
+                }
+            }
+            let stored_exactly = source_view == current.paras;
+            let round_trips = prose::round_trips_v3(&source_view, b.profile);
             timing.store_ms += ms(t1);
             let mut doc_notes = current.notes.clone();
             notes.merge(&doc_notes);
@@ -1441,8 +1491,8 @@ fn write_library(
                 revision: b.owner.revision,
                 cache_sha256: b.owner.cache_sha256(),
                 history_versions: versions.len(),
-                paragraphs: back.len(),
-                chars: back.iter().map(Para::len).sum(),
+                paragraphs: source_view.len(),
+                chars: source_view.iter().map(Para::len).sum(),
                 stored_exactly,
                 round_trips,
                 repaired_block_ids: repaired,

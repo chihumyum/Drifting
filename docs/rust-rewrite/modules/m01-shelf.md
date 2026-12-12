@@ -1,5 +1,7 @@
 # M01 书架（基础）
 
+> 2026-12-13　书架卡片、封面和写作日使用只读数据，自动清理过期项目时也不会逐本打开编辑会话。详见[恢复与同步](../recovery-and-sync.md)。下文的交回记录保留当时的状态。
+
 2026-11-08，分支 `chihumyum/m01-shelf-home-3bf938`。第一个里程碑从 main `07964df6` 开工（已合进 main `15299820`）；第二轮从 main `1652a95e`（第十批：F3 的 `book.shelf`、`book.purge`，F5 的无框输入和危险色图标按钮，F6 的共用账户菜单已合）接着做；第三轮从 main `2eb865fa`（第十三批：F5 的 M25 和带框多行输入已合）把封面、热力图、砂条和换画风放了进来；第四轮从 main `0f9b86b0` 把书架这一侧接到 M24 的字海上。计划见 [modules.md 的 M01](../modules.md#阶段-2写作闭环)。代码在 `next/crates/dr-view-shelf/`，外壳里的接入点在 `next/crates/dr-shell/src/pages.rs`。作品主页（M02）在同一个分支上，见 [m02-home.md](m02-home.md)。
 
 ## 一句话

@@ -4,7 +4,8 @@
 //! - [`Library::purge_doc`] deletes a document with everything stored for it
 //!   and, in the same transaction, records it here.
 //! - A **book** counts as purged once its last stored document has been
-//!   purged: some purged document names it and no stored one does. Its
+//!   purged locally or its remote catalog purge has arrived and no stored
+//!   document remains. Remote child tombstones alone do not close it. Its
 //!   device-local state ([`crate::local_state`]), its Agent journals
 //!   ([`crate::agent`]) and the Agent settlements of its documents go then
 //!   too. Purging a document an Agent session names as its conversation
@@ -25,9 +26,9 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::Library;
 use crate::error::{Result, StoreError};
 use crate::events::{LocalChange, LocalChangeKind};
-use crate::{Library, now_ms};
 
 /// The table name purge records carry ([`LocalChange::table`]).
 pub const TABLE: &str = "purged_doc";
@@ -61,7 +62,7 @@ pub(crate) fn is_purged(conn: &Connection, doc_id: &str) -> Result<bool> {
 pub(crate) fn book_purged(conn: &Connection, book_id: &str) -> Result<bool> {
     Ok(conn
         .prepare_cached(
-            "SELECT EXISTS (SELECT 1 FROM purged_doc WHERE book_id = ?1)
+            "SELECT EXISTS (SELECT 1 FROM purged_doc WHERE book_id = ?1 AND closes_book = 1)
                AND NOT EXISTS (SELECT 1 FROM loro_doc WHERE book_id = ?1)",
         )?
         .query_row([book_id], |r| r.get(0))?)
@@ -89,12 +90,12 @@ pub(crate) fn record(
     doc_id: &str,
     kind: &str,
     book_id: Option<&str>,
+    purged_ms: i64,
+    closes_book: bool,
 ) -> Result<Vec<LocalChange>> {
     conn.execute(
-        "INSERT INTO purged_doc (doc_id, kind, book_id, purged_ms) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (doc_id) DO UPDATE SET kind = excluded.kind, book_id = excluded.book_id,
-           purged_ms = excluded.purged_ms",
-        params![doc_id, kind, book_id, now_ms()],
+        "INSERT INTO purged_doc (doc_id, kind, book_id, purged_ms, closes_book) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![doc_id, kind, book_id, purged_ms, closes_book],
     )?;
     let mut changes = vec![LocalChange::new(TABLE, doc_id, LocalChangeKind::Insert)];
     // The Agent sessions whose conversation this document was. By the id
@@ -163,7 +164,7 @@ impl Library {
         Ok(rows)
     }
 
-    /// Whether `book_id` was purged: a document of it was, and none is
+    /// Whether `book_id` was purged locally or by a remote catalog purge and none is
     /// stored any more.
     pub fn book_purged(&self, book_id: &str) -> Result<bool> {
         book_purged(&self.reader(), book_id)

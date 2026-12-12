@@ -28,7 +28,7 @@ use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use dr_store::asset::{
     MAX_COPY_BYTES, SourceImport, Variant, VariantBytes, sanitized_extension, sanitized_segment,
 };
-use dr_store::{DocInfo, Library, OpenDoc, Origin};
+use dr_store::{DocInfo, Library};
 use loro::{ExportMode, LoroDoc, VersionVector};
 use serde::{Deserialize, Serialize};
 
@@ -98,7 +98,6 @@ pub struct SyncCycleReport {
 
 pub type BeforeRemotePurgeHook = Arc<dyn Fn(&str) + Send + Sync>;
 pub type AfterRemotePurgeHook = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
-pub type AfterRemoteImportHook = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Hosted Sync v2 engine coordinating incremental upload, download, restore,
 /// quota enforcement and sync health tracking for a [`Library`].
@@ -112,7 +111,7 @@ pub struct SyncEngine {
     cancel: Arc<AtomicBool>,
     before_remote_purge: Option<BeforeRemotePurgeHook>,
     after_remote_purge: Option<AfterRemotePurgeHook>,
-    after_remote_import: Option<AfterRemoteImportHook>,
+    pub(crate) workspace: Option<dr_workspace::WeakWorkspace>,
 }
 
 impl SyncEngine {
@@ -133,7 +132,7 @@ impl SyncEngine {
             cancel: Arc::new(AtomicBool::new(false)),
             before_remote_purge: None,
             after_remote_purge: None,
-            after_remote_import: None,
+            workspace: None,
         })
     }
 
@@ -143,10 +142,6 @@ impl SyncEngine {
 
     pub fn set_after_remote_purge(&mut self, hook: Option<AfterRemotePurgeHook>) {
         self.after_remote_purge = hook;
-    }
-
-    pub fn set_after_remote_import(&mut self, hook: Option<AfterRemoteImportHook>) {
-        self.after_remote_import = hook;
     }
 
     /// Return `(pending_docs, pending_assets, pending_purges)` waiting to be uploaded.
@@ -475,7 +470,7 @@ impl SyncEngine {
         }
         self.register_docs(library, known_remotely)?;
         for info in unregistered {
-            let doc = library.load_copy(&info.doc_id)?;
+            let doc = dr_workspace::sync::upload_copy(library, info)?;
             let vv = doc.oplog_vv();
             let bytes = doc.export(ExportMode::all_updates())?;
             let vv_base64 = URL_SAFE_NO_PAD.encode(vv.encode());
@@ -682,44 +677,25 @@ impl SyncEngine {
                     return Err(missing());
                 }
 
-                let handle = library.open_doc(
+                let workspace = self
+                    .workspace
+                    .as_ref()
+                    .map(|weak| weak.upgrade().ok_or(SyncError::Cancelled))
+                    .transpose()?;
+                let waiting = dr_workspace::sync::apply_remote_update(
+                    workspace.as_ref(),
+                    library,
                     doc_id,
-                    OpenDoc::CreateIfMissing {
-                        kind,
-                        book_id: book_id.as_deref(),
-                        genesis: &|_| {},
-                    },
+                    kind,
+                    book_id.as_deref(),
+                    bytes,
                 )?;
-                let (applied, waiting) = if bytes.is_empty() {
-                    (false, false)
-                } else {
-                    let imported = handle.import(bytes, Origin::Sync)?;
-                    (
-                        imported.committed.seq.is_some(),
-                        imported.status.pending.is_some(),
-                    )
-                };
                 if waiting {
-                    // Loro keeps the waiting part in memory only (dr-store
-                    // stores what was applied and nothing else): neither
-                    // acknowledge the update nor pass its record, so it is
-                    // fetched again. Whatever part did apply is stored, so
-                    // derived data follows it as for any import.
-                    handle.close();
-                    if applied {
-                        let _ = library.reindex_doc(doc_id);
-                        if let Some(cb) = &self.after_remote_import {
-                            cb(doc_id);
-                        }
-                    }
+                    // Only the applied prefix is durable. Replay the whole
+                    // record until all its dependencies have arrived.
                     return Err(missing());
                 }
                 library.mark_uploaded(doc_id, &remote_vv)?;
-                handle.close();
-                let _ = library.reindex_doc(doc_id);
-                if let Some(cb) = &self.after_remote_import {
-                    cb(doc_id);
-                }
                 self.register_doc(library, doc_id)?;
                 report.downloaded_docs += 1;
             }
@@ -817,13 +793,20 @@ impl SyncEngine {
                     if let Some(cb) = &self.before_remote_purge {
                         cb(doc_id);
                     }
-                    if library.doc_info(doc_id)?.is_none() {
-                        library.register(doc_id, kind, book_id.as_deref())?;
-                    }
-                    // In-use documents and storage failures must block this
-                    // record. Advancing the cursor here would acknowledge a
-                    // deletion that never reached the local store.
-                    library.purge_doc(doc_id)?;
+                    let catalog = book_id
+                        .as_ref()
+                        .is_some_and(|b| doc_id == &format!("book:{b}"));
+                    // Never register a missing document just to delete it.
+                    // Live handles and failed transactions still block the cursor.
+                    library.apply_remote_purge(
+                        &dr_store::purge::PurgedDoc {
+                            doc_id: doc_id.clone(),
+                            book_id: book_id.clone(),
+                            kind: kind.clone(),
+                            purged_ms: *purged_ms,
+                        },
+                        catalog,
+                    )?;
                     report.applied_purges += 1;
                 }
                 let effective_book = match book_id.as_deref() {

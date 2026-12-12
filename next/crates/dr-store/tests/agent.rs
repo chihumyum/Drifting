@@ -154,13 +154,36 @@ fn concurrent_writers_cannot_fork_the_durable_sequence() {
 fn migration_protects_the_old_library_and_keeps_documents() {
     let dir = tempfile::tempdir().unwrap();
     let lib = Library::open_with_migrations(dir.path(), options(), &MIGRATIONS[..7]).unwrap();
-    create(&lib, "node:one").close();
+    // Write a historical document before the book purge scope exists.
+    lib.open_doc(
+        "node:one",
+        OpenDoc::CreateIfMissing {
+            kind: "node",
+            book_id: None,
+            genesis: &common::genesis,
+        },
+    )
+    .unwrap()
+    .close();
+    lib.local_transaction(|tx| {
+        tx.execute(
+            "UPDATE loro_doc SET book_id = 'book-1' WHERE doc_id = 'node:one'",
+            [],
+        )?;
+        tx.execute(
+            "INSERT INTO purged_doc VALUES ('node:gone', 'node', 'old-book', 42)",
+            [],
+        )?;
+        Ok(())
+    })
+    .unwrap();
     let old_head = lib.head("node:one").unwrap();
     lib.close().unwrap();
     let lib = open(dir.path());
     assert_eq!(lib.open_report().migrations_applied, MIGRATIONS.len() - 7);
     assert!(lib.open_report().safety_snapshot.as_ref().unwrap().exists());
     assert_eq!(lib.head("node:one").unwrap(), old_head);
+    assert!(lib.book_purged("old-book").unwrap());
     lib.agent_create_session("session-1", "conversation:one", "book-1")
         .unwrap();
     lib.agent_append_event(&request("session-1", 0)).unwrap();

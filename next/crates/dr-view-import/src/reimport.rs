@@ -41,6 +41,8 @@ pub struct Destination {
     pub source_root: PathBuf,
     pub left: Vec<String>,
     pub choices: MappingChoices,
+    #[serde(default)]
+    pub source_sha256: Option<String>,
     pub completed: bool,
 }
 impl Destination {
@@ -115,6 +117,7 @@ impl Destination {
             source_root: picked.root.clone(),
             left: picked.left.clone(),
             choices: MappingChoices::default(),
+            source_sha256: None,
             completed: false,
         };
         job.validate()?;
@@ -446,7 +449,7 @@ pub fn import_for(
     // Validate before even recording this job or touching a device identity.
     // Actual import stages and validates again: this is not write authorization.
     let staging = tempfile::tempdir_in(&job.data)?;
-    let (_, legacy, _, gate) = run::analyse(&job.database, staging.path())?;
+    let (staged, legacy, _, gate) = run::analyse(&job.database, staging.path())?;
     let pending = dr_import_v1::v3::pending(&legacy, &job.choices)?;
     if !pending.is_empty() {
         return Err(ImportError::V3Pending(pending));
@@ -457,10 +460,24 @@ pub fn import_for(
     if !gate.allows(accept) {
         return Ok(ResultOfImport::Blocked(gate));
     }
+    // A path can point at a later handoff. Leave the partial target
+    // intact and move the pending pointer only after validation succeeds.
+    if job.target().exists() && job.source_sha256.as_ref() != Some(&staged.source.sha256) {
+        job.id = format!("{PREFIX}{}", dr_model::id::new_uuid_v7());
+        job.completed = false;
+        job.validate().map_err(ImportError::Invalid)?;
+        if job.target().exists() || job.manifest().exists() {
+            return Err(ImportError::Invalid(
+                "import destination already exists".into(),
+            ));
+        }
+    }
+    job.source_sha256 = Some(staged.source.sha256);
     drop(legacy);
     drop(staging);
     job.save().map_err(ImportError::Invalid)?;
     let mut options = Options::new(version);
+    options.expected_source_sha256 = job.source_sha256.clone();
     options.v3 = job.choices.clone();
     options.old_root = Some(job.source_root.clone());
     options.device_dir = Some(job.data.clone());

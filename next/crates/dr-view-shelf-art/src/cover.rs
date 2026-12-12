@@ -80,60 +80,26 @@ pub fn cover_request(ws: &Workspace, book: &str, title: &str) -> CoverRequest {
         words: Vec::new(),
         latin: is_latin(title),
     };
-    let Ok(snapshot) = dr_shell::book::Book::load(ws, book) else {
+    let Ok(row) = dr_workspace::commands::book::stored_shelf_book(ws, book) else {
         return empty();
     };
-    let Some(v) = snapshot.v3() else {
-        return empty();
-    };
-    if v.project.book.is_none() {
+    if !row.details.has_book {
         return empty();
     }
-    // The manuscript sequence: each entry with book prose, in order, and the
-    // words of that prose.
-    let mut chapters: Vec<&dr_workspace::commands::v3::types::Entry> = Vec::new();
-    let mut words: Vec<u64> = Vec::new();
-    for body in &v.manuscript {
-        let count = ws
-            .library()
-            .doc_stats(&format!("body:{}/{}", body.entry, body.module))
-            .ok()
-            .flatten()
-            .map_or(0, |s| s.words);
-        if chapters.last().is_some_and(|c| c.id == body.entry) {
-            if let Some(last) = words.last_mut() {
-                *last += count;
-            }
-        } else if let Some(entry) = v.entry(&body.entry) {
-            chapters.push(entry);
-            words.push(count);
-        }
-    }
-    let storylines = v
-        .entries
-        .iter()
-        .filter(|e| v.is_lane(&e.id))
+    let words = row.details.chapter_words;
+    let storylines = row
+        .details
+        .lanes
+        .into_iter()
         .take(MAX_STORYLINES)
         .map(|lane| StorylineCover {
-            color: v
-                .appearance(&lane.id)
-                .and_then(|a| a.color)
-                .unwrap_or_default(),
-            chapters: chapters
-                .iter()
-                .enumerate()
-                .filter(|(_, e)| {
-                    v.memberships
-                        .iter()
-                        .any(|m| m.host == lane.id && m.member == e.id)
-                })
-                .map(|(i, _)| i)
-                .collect(),
+            color: lane.color,
+            chapters: lane.chapters,
         })
         .collect();
     CoverRequest {
         seed: cover_seed(book),
-        chapters: chapters.len(),
+        chapters: words.len(),
         storylines,
         words,
         latin: is_latin(title),

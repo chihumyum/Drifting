@@ -71,6 +71,93 @@ pub trait SyncController: Send + Sync {
     fn sync_now(&self) -> Result<SyncNowOutput>;
 }
 
+/// A project may register a body or template before the first editor opens
+/// it. Only that exact registration can stand in for a missing stored head.
+/// Build the same deterministic empty paragraph as the editor on a copy.
+pub fn upload_copy(
+    lib: &dr_store::Library,
+    info: &dr_store::DocInfo,
+) -> dr_store::Result<loro::LoroDoc> {
+    match lib.load_copy(&info.doc_id) {
+        Err(e @ dr_store::StoreError::NotFound(_)) => {
+            let Some(id) = lazy_prose(info) else {
+                return Err(e);
+            };
+            if lib.head(&info.doc_id)?.is_some()
+                || lib.doc_info(&info.doc_id)?.as_ref() != Some(info)
+            {
+                return Err(e);
+            }
+            let doc = loro::LoroDoc::new();
+            dr_doc::schema::configure(&doc);
+            doc.import(&dr_doc::prose::genesis(&id))?;
+            Ok(doc)
+        }
+        other => other,
+    }
+}
+
+fn lazy_prose(info: &dr_store::DocInfo) -> Option<dr_model::DocId> {
+    use dr_model::DocId;
+    let id = DocId::parse(&info.doc_id).ok()?;
+    dr_model::id::BookId::parse(info.book_id.as_deref()?).ok()?;
+    (matches!(id, DocId::Body(_) | DocId::Template(_)) && id.kind().prefix() == info.kind)
+        .then_some(id)
+}
+
+/// Apply a downloaded update on the local side of the network boundary.
+/// Loro may commit a prefix and keep a suffix waiting for dependencies.
+pub fn apply_remote_update(
+    workspace: Option<&crate::Workspace>,
+    lib: &dr_store::Library,
+    doc_id: &str,
+    kind: &str,
+    book_id: Option<&str>,
+    bytes: Vec<u8>,
+) -> dr_store::Result<bool> {
+    let apply = || {
+        let lazy = if lib.head(doc_id)?.is_none() {
+            lib.doc_info(doc_id)?.as_ref().and_then(lazy_prose)
+        } else {
+            None
+        };
+        let handle = lib.open_doc(
+            doc_id,
+            dr_store::OpenDoc::CreateIfMissing {
+                kind,
+                book_id,
+                genesis: &|doc| {
+                    if let Some(id) = &lazy {
+                        doc.import(&dr_doc::prose::genesis(id))
+                            .expect("deterministic prose genesis");
+                    }
+                },
+            },
+        )?;
+        let (applied, waiting) = if bytes.is_empty() {
+            (false, false)
+        } else {
+            let imported = handle.import(bytes, dr_store::Origin::Sync)?;
+            (
+                imported.committed.seq.is_some(),
+                imported.status.pending.is_some(),
+            )
+        };
+        handle.close();
+        if applied || !waiting {
+            let _ = lib.reindex_doc(doc_id);
+            if let Some(ws) = workspace {
+                ws.repair_after_sync(doc_id);
+            }
+        }
+        Ok(waiting)
+    };
+    match workspace {
+        Some(ws) => ws.with_remote_write(doc_id, book_id, apply),
+        None => apply(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use serde_json::json;

@@ -1473,6 +1473,26 @@ fn cancelling_finishes_the_book_being_written_and_leaves_the_rest() {
     assert!(lib.doc_info(&format!("book:{second}")).unwrap().is_none());
     lib.close().unwrap();
 
+    // Even the book not started yet belongs to this batch. An edit
+    // between books cannot create a mixed-source target.
+    let changed = build_v3(true);
+    add_second_book(&changed);
+    let db = rusqlite::Connection::open(&changed.db).unwrap();
+    db.execute(
+        "UPDATE book_node SET title='改过的标题' WHERE id=?1",
+        [CHAPTER],
+    )
+    .unwrap();
+    drop(db);
+    assert!(matches!(
+        run::import(
+            &changed.db,
+            &new.root,
+            &options(&changed, &new, Accept::NOTHING)
+        ),
+        Err(dr_import_v1::ImportError::Blocked(_))
+    ));
+
     // Later, the same library again: the first is done, the second comes.
     let opts = options(&old, &new, Accept::NOTHING);
     let receipt = imported(run::import(&old.db, &new.root, &opts).unwrap().0);
@@ -1648,4 +1668,124 @@ fn default_unaffiliated_lane_binds_allocated_roots_and_resumes_identically() {
     );
     lib.close().unwrap();
     assert_eq!(sha_of(&old.db), before);
+}
+
+#[test]
+fn changed_source_before_catalog() {
+    let old = build_v3(true);
+    let new = new_library();
+    let opts = options(&old, &new, Accept::NOTHING);
+    let cancel = opts.cancel.clone();
+    let (outcome, _) = run::import_with(&old.db, &new.root, &opts, &mut |p| {
+        if p.step == Step::Bodies && p.done == p.total && p.total > 0 {
+            cancel.now();
+        }
+    })
+    .unwrap();
+    let receipt = imported(outcome);
+    assert_eq!(receipt.books[0].status, "importing");
+    let id = format!("body:{CHAPTER}/mod-prose");
+    let lib = open_library(&new.root, LibraryOptions::new("0.2.0-test"));
+    assert!(lib.doc_info(&format!("book:{BOOK}")).unwrap().is_none());
+    let initial = prose_doc(&lib, &id).view().plain_text();
+    assert!(initial.contains("引文第一段"));
+    lib.close().unwrap();
+    let same_size = CHAPTER_JSON.replace("引文第一段", "引文新一段");
+    assert_eq!(same_size.len(), CHAPTER_JSON.len());
+    for content in [same_size.as_str(), CHAPTER_V2] {
+        let db = rusqlite::Connection::open(&old.db).unwrap();
+        db.execute(
+            "UPDATE node_content SET content_json=?2 WHERE node_id=?1",
+            [CHAPTER, content],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE book_node SET word_count_basis_revision=4 WHERE id=?1",
+            [CHAPTER],
+        )
+        .unwrap();
+        db.execute(
+            "UPDATE yjs_document_revision SET revision=4 WHERE document_id=?1",
+            [format!("node-content:{CHAPTER}")],
+        )
+        .unwrap();
+        // Keep the changed source at a valid handoff.
+        let raw: String = db
+            .query_row(
+                "SELECT value_json FROM library_state WHERE key='v2-handoff'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let mut stamp: serde_json::Value = serde_json::from_str(&raw).unwrap();
+        stamp["documents"][format!("node-content:{CHAPTER}")] = serde_json::json!({
+            "revision":4,"sha256":dr_import_v1::handoff::sha256_hex(content)
+        });
+        db.execute(
+            "UPDATE library_state SET value_json=?1 WHERE key='v2-handoff'",
+            [stamp.to_string()],
+        )
+        .unwrap();
+        drop(db);
+        let attempt = run::import(&old.db, &new.root, &options(&old, &new, Accept::NOTHING));
+        assert!(matches!(
+            attempt,
+            Err(dr_import_v1::ImportError::Blocked(_))
+        ));
+        let lib = open_library(&new.root, LibraryOptions::new("0.2.0-test"));
+        assert_eq!(prose_doc(&lib, &id).view().plain_text(), initial);
+        assert!(lib.doc_info(&format!("book:{BOOK}")).unwrap().is_none());
+        lib.close().unwrap();
+    }
+    let fresh = new_library();
+    let fresh_receipt = imported(
+        run::import(
+            &old.db,
+            &fresh.root,
+            &options(&old, &fresh, Accept::NOTHING),
+        )
+        .unwrap()
+        .0,
+    );
+    let lib = open_library(&fresh.root, LibraryOptions::new("0.2.0-test"));
+    let expected = prose_doc(&lib, &id).view().plain_text();
+    assert!(!expected.contains("引文第一段"));
+    assert_ne!(receipt.source_sha256, fresh_receipt.source_sha256);
+}
+
+#[test]
+fn same_source_cannot_certify_a_different_stored_body() {
+    let old = build_v3(true);
+    let id = format!("body:{CHAPTER}/mod-prose");
+    // A prior run could already have written extra operations. Even with
+    // the same fingerprint, the receipt must never certify that body.
+    let contaminated = new_library();
+    let opts = options(&old, &contaminated, Accept::NOTHING);
+    let stop = opts.cancel.clone();
+    run::import_with(&old.db, &contaminated.root, &opts, &mut |p| {
+        if p.step == Step::Bodies && p.done == p.total && p.total > 0 {
+            stop.now();
+        }
+    })
+    .unwrap();
+    let lib = open_library(&contaminated.root, LibraryOptions::new("0.2.0-test"));
+    let mut extra = prose_doc(&lib, &id);
+    extra
+        .edit(dr_model::Origin::User, |t| t.insert_text(0, "额外文字"))
+        .0
+        .unwrap();
+    let handle = lib.open_doc(&id, dr_store::OpenDoc::Existing).unwrap();
+    handle
+        .import(extra.export_snapshot().unwrap(), dr_store::Origin::Import)
+        .unwrap();
+    handle.close();
+    lib.close().unwrap();
+    let attempt = run::import(
+        &old.db,
+        &contaminated.root,
+        &options(&old, &contaminated, Accept::NOTHING),
+    );
+    assert!(
+        matches!(attempt, Err(dr_import_v1::ImportError::Blocked(reason)) if reason.contains("stored body"))
+    );
 }

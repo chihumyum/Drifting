@@ -212,7 +212,7 @@ impl ProseSession {
         R: Send + 'static,
     {
         let doc_id = self.slot.doc.clone();
-        holder::write(
+        let result = holder::write(
             &self.slot.handle,
             dr_store::Origin::User,
             None,
@@ -221,7 +221,14 @@ impl ProseSession {
                 let mut txn = b.txn();
                 Ok(f(&mut txn)?)
             },
-        )
+        );
+        if result.is_err()
+            && self.slot.handle.has_unpersisted()
+            && let (Some(ws), Some(book)) = (self.workspace.upgrade(), self.slot.book.clone())
+        {
+            crate::events::publish(&ws.bus, &crate::WsEvent::SaveFailed(book));
+        }
+        result
     }
 
     /// Undo the author's last step; false when there is none.

@@ -6,8 +6,7 @@
 
 use std::collections::HashMap;
 
-use dr_workspace::{Actor, Workspace};
-use serde_json::json;
+use dr_workspace::Workspace;
 
 use crate::format::{day_number, day_of_number};
 
@@ -67,32 +66,13 @@ impl WritingYear {
     /// cannot be read counts as nothing written.
     pub fn load(ws: &Workspace, books: &[String], today: &str) -> WritingYear {
         let mut year = WritingYear::empty(today);
-        let span = year.days.len();
         for book in books {
-            if dr_shell::book::Book::load(ws, book)
-                .ok()
-                .and_then(|b| b.v3().map(|v| v.project.book.is_some()))
-                == Some(false)
+            if let Ok(row) = dr_workspace::commands::book::stored_shelf_book(ws, book)
+                && row.details.has_book
+                && let Ok(days) = dr_workspace::commands::stats::stored_writing_days(ws, book)
             {
-                continue;
+                year.add(book, days);
             }
-            let out = ws.call(
-                &Actor::User,
-                "book.writing_days",
-                json!({ "book": book, "today": today, "days": span }),
-            );
-            let Ok(out) = out else {
-                continue;
-            };
-            let days = out["output"]["days"]
-                .as_array()
-                .into_iter()
-                .flatten()
-                .filter_map(|d| {
-                    let words = d["words"].as_i64().unwrap_or(0).max(0) as u64;
-                    Some((d["day"].as_str()?.to_owned(), words))
-                });
-            year.add(book, days.collect::<Vec<_>>());
         }
         year
     }
