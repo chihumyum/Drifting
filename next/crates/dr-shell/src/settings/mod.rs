@@ -143,21 +143,37 @@ pub(crate) fn has_module_section(section: registry::Section, cx: &App) -> bool {
         || registry::info_in(section).any(|row| rows.0.contains_key(row.id))
 }
 
+/// A section to scroll to at the panel's next frame, and whether the
+/// search is cleared first.
 #[derive(Default)]
-struct RequestedSection(Option<(gpui::WindowId, registry::Section)>);
+struct RequestedSection(Option<(gpui::WindowId, registry::Section, bool)>);
 impl Global for RequestedSection {}
 
 /// Opens a settings section, including when the panel is already open.
 pub fn open_section(section: registry::Section, window: &mut Window, cx: &mut App) {
-    cx.default_global::<RequestedSection>().0 = Some((window.window_handle().window_id(), section));
+    cx.default_global::<RequestedSection>().0 =
+        Some((window.window_handle().window_id(), section, true));
     window.dispatch_action(Box::new(crate::actions::OpenSettings), cx);
     window.refresh();
 }
 
-pub(crate) fn take_requested_section(window: &Window, cx: &mut App) -> Option<registry::Section> {
+/// Scrolls the open panel to a section it shows (its head comes into view
+/// when it is above), keeping the search: for a module whose page changes
+/// in place, as the Skill page opening one Skill.
+pub fn reveal_section(section: registry::Section, window: &mut Window, cx: &mut App) {
+    cx.default_global::<RequestedSection>().0 =
+        Some((window.window_handle().window_id(), section, false));
+    window.refresh();
+}
+
+/// The section asked for in this window, and whether to clear the search.
+pub(crate) fn take_requested_section(
+    window: &Window,
+    cx: &mut App,
+) -> Option<(registry::Section, bool)> {
     let requested = &mut cx.default_global::<RequestedSection>().0;
-    if requested.is_some_and(|(id, _)| id == window.window_handle().window_id()) {
-        requested.take().map(|(_, section)| section)
+    if requested.is_some_and(|(id, ..)| id == window.window_handle().window_id()) {
+        requested.take().map(|(_, section, clear)| (section, clear))
     } else {
         None
     }

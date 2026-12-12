@@ -322,10 +322,11 @@ impl SettingsPanel {
 impl Render for SettingsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let requested = super::take_requested_section(window, cx);
-        if requested.is_some() {
+        if requested.is_some_and(|(_, clear)| clear) {
             self.query.clear();
             self.search.update(cx, |field, cx| field.set_text("", cx));
         }
+        let requested = requested.map(|(section, _)| section);
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let page = theme.density.page();

@@ -552,6 +552,8 @@ impl SkillsView {
                     edits: 0,
                     _fields: fields,
                 });
+                // In place of the list: its head (「‹ Skill」) in view.
+                dr_shell::settings::reveal_section(Section::Skill, window, cx);
                 cx.notify();
             })
             .ok();
@@ -886,6 +888,10 @@ impl SkillsView {
                 move || format!("skill-row-{id}")
             })
             .group(group)
+            // One Skill's controls together (VoiceOver; the bridge's
+            // `within`).
+            .role(gpui::Role::Group)
+            .aria_label(SharedString::from(skill.name.clone()))
             .relative()
             .w_full()
             .px(px(ROW_PAD_X))

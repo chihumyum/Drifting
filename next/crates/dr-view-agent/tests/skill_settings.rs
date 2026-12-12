@@ -197,6 +197,22 @@ fn importing_answers_in_place_and_a_deleted_skill_comes_back(cx: &mut TestAppCon
     });
     assert_eq!(note(&view, cx), None);
 
+    // Once more: 「替换」 puts the new one in its place.
+    let newer = f.folder("talk-3", "对话节奏", "检查对话；只看节奏。");
+    import(&view, &newer, cx);
+    wait(cx, |cx| note(&view, cx).is_some());
+    click(cx, "skill-note-replace");
+    wait(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.list().is_some_and(|list| {
+                list.iter()
+                    .any(|s| s.id == first.id && s.description == "检查对话；只看节奏。")
+            })
+        })
+    });
+    assert_eq!(names(&view, cx).len(), 3);
+    assert_eq!(note(&view, cx), None);
+
     // Off in this book: the switch writes the book.
     click(cx, &format!("skill-on-{}", first.id));
     wait(cx, |_| {

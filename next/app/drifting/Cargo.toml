@@ -149,3 +149,10 @@ required-features = ["debug-bridge"]
 [[example]]
 name = "agent-images-acceptance"
 required-features = ["debug-bridge"]
+
+# Skills: the settings page, the composer's /, the read_skill lines, over
+# synthetic Skill folders and a loopback stand-in for the model
+# (`dr-view-agent/scenarios/skills.json`).
+[[example]]
+name = "skills-acceptance"
+required-features = ["debug-bridge"]

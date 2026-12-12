@@ -136,7 +136,22 @@
 - **Agent**（`dr-agent/src/skills.rs`）：单子和项目记忆一起由 `CompanionTools::context` 给出；`read_skill` 由新的 `ToolExecutor::book_descriptors` 随请求给出，这本书一份都没开着时两样都没有。`PROJECT_GUIDANCE_RULE` 点名导入的 Skill，并说没带进来的脚本和文件要照实说。
 - **作者点名**：`Start.skills` 和 `UserMessage` 的 `skills` 带着点名的 Skill（id 和名字，对话里那条消息的 payload 也有）。程序在第一次问模型之前用真正的 `read_skill` 调用读它们，挂在一条标了 `runtime` 的 Agent 消息下面；发给模型时这几次调用不以调用出现，读到的内容接在作者那条消息后面，所以哪家模型都不会看到一个不是它自己发的调用（开了思考的 Anthropic、Responses、DeepSeek 会拒绝这种调用）。这本书一份都没开着时什么都不读。
 
-还没做的（交给界面那一路）：设置 →「智能」→「Skill」那一页、输入框的「/」菜单（发送时把选中的填进 `Start.skills`）、对话里 `read_skill · 名字` 那一行（`AssistantMessage.runtime` 标着哪些是程序替 Agent 调的）、各处文案。点名只在作者新发的消息上有，「继续」那条路还不带。
+界面这一路（同一分支）做了的：
+
+- **设置 →「智能」→「Skill」**（`dr-view-agent/src/skill_settings.rs`，注册进 `dr-shell` 设置的 `skill.library` 一行）：第 5 节和第 7 节说的都在这一页，导入、同名三选一、五种导不进来、删除和撤销、这本书的开关、详情里就地改、导出。详情顶上的「‹ Skill」是这一节的节头（`dr-shell` 新加的 `set_section_head`），点开一份时页面滚到它（`reveal_section`，不清搜索）。
+- **输入框的「/」**（`dr-ui` 的 `LinkedArea` 加了 `Trigger::Slash`，`dr-view-agent/src/panel/skills.rs`）：单子是这本书开着的 Skill，名字加一行说明；选中的是一个链接「/名字」，发送时变成 `Start.skills`。
+- **对话里**：作者那条消息照 payload 里的 `skills` 画同样的「/名字」；`read_skill` 一行写「read_skill · 名字」（读附带文件时再加「· 文件」），点开是读到的内容；它的结果不再单出一行，程序替 Agent 调的和模型自己调的都一样。
+- **文案**：九种语言，「Skill」不翻译（`dr-i18n` 的 `skills.*`）。
+
+界面这一路自己定的几处小事（原型没画到）：「/」后面一直到行尾都算筛的字（名字里能有空格），一个都对不上就收起；选中后自动补一个空格；只有「/」的单子能用 Tab 选、退格整块删掉，「@」不变。详情里改的字停手半秒或离开那一格就存，名字或说明删空了不存。「导入…」和这一页别处的按钮一样占满一行。
+
+验收：`crates/dr-view-agent/tests/skill_settings.rs`、`tests/skill_composer.rs` 在 GPUI 测试里走完设置页（含「替换」）和点名；真窗口走 `crates/dr-view-agent/scenarios/skills.json`，`--app target/debug/examples/skills-acceptance`（要 `debug-bridge` 特性；本机起一个假的 Anthropic，Skill 文件夹是 `scenarios/skills-fixture/` 里编的）。
+
+还没做的：
+
+- 点名只在作者新发的消息上有，「继续」那条路还不带。
+- 真窗口没跑「替换」（GPUI 测试里有），也没接真的模型；详情里的三格不在无障碍树里，调试桥打不进字。
+- 设置面板第一次被 `open_section` 打开时停在最上面，不在要的那一节（不是这一路带来的，`skills-acceptance` 里打开两次绕过去）。
 
 ## 输入
 
