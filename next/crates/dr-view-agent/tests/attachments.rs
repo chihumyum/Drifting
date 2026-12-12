@@ -539,7 +539,7 @@ fn a_model_that_cannot_see_is_not_asked_and_the_agent_says_so(cx: &mut TestAppCo
     assert_eq!(attached(&views, cx), 0, "what was sent left the composer");
     assert_eq!(composer_text(&views, cx), "");
     let snapshot = snapshot(&views, cx).unwrap();
-    let MessageContent::User { text, images } = &snapshot.messages[0].content else {
+    let MessageContent::User { text, images, .. } = &snapshot.messages[0].content else {
         panic!("the author's message comes first");
     };
     assert_eq!(text, "照这张草图建一个模块");

@@ -474,6 +474,7 @@ fn session_turn_slots_preserve_model_rounds_and_messages_without_a_local_run() {
             content: MessageContent::User {
                 text: text.clone(),
                 images: Vec::new(),
+                skills: Vec::new(),
             },
         },
     );

@@ -1,0 +1,377 @@
+//! Skills in the Agent panel (`docs/rust-rewrite/skills.md` §4):
+//!
+//! - the composer's `/` list: the Skills on in this book, filtered by what
+//!   is typed after the `/`; a pick is a 「/名字」 link, and every one still
+//!   in the words when they are sent names that Skill (`Start.skills`);
+//! - the author's message draws each Skill it named as the same link;
+//! - a `read_skill` call is one line, 「read_skill · 名字」, which opens on
+//!   what was read; its result has no line of its own.
+
+use std::{cell::RefCell, rc::Rc};
+
+use dr_agent::{NamedSkill, skills::READ_TOOL};
+use dr_model::id::{BookId, SkillId};
+use dr_ui::linked::{AtItem, Candidates, Draft, Link};
+use dr_workspace::{
+    Actor, Workspace,
+    commands::v3::skill::{ListIn, SkillList, SkillSummary, is_skill_store_event},
+};
+use gpui::{AppContext as _, Context, SharedString};
+use serde_json::Value;
+
+use super::AgentPanel;
+use crate::state::{ChatMessage, MessageContent};
+
+/// The Skills on in the panel's book, as last read: what `/` offers.
+#[derive(Clone, Default)]
+pub(super) struct OnSkills(Rc<RefCell<Vec<SkillSummary>>>);
+
+impl OnSkills {
+    /// The composer's `/` list, reading these.
+    pub(super) fn candidates(&self) -> Candidates {
+        let skills = self.0.clone();
+        Rc::new(move |query, _| slash_items(&skills.borrow(), query))
+    }
+}
+
+/// What the `/` list offers after `/query`: the Skills whose name holds
+/// the words typed (case aside), in the list's order (the newest first),
+/// each with its description on one line.
+pub fn slash_items(skills: &[SkillSummary], query: &str) -> Vec<AtItem> {
+    let query = query.trim_start().to_lowercase();
+    skills
+        .iter()
+        .filter(|s| s.name.to_lowercase().contains(&query))
+        .map(|s| AtItem {
+            target: s.id.clone().into(),
+            label: s.name.clone().into(),
+            detail: None,
+            description: Some(
+                s.description
+                    .split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .into(),
+            ),
+            mark: None,
+        })
+        .collect()
+}
+
+/// The Skills the composer's words still name: each 「/名字」 link, once,
+/// in order.
+pub fn named_skills(draft: &Draft) -> Vec<NamedSkill> {
+    let mut named: Vec<NamedSkill> = Vec::new();
+    for link in &draft.links {
+        let Ok(id) = SkillId::parse(&link.target) else {
+            continue;
+        };
+        let words = &draft.text[link.range.clone()];
+        let name = words.strip_prefix('/').unwrap_or(words).to_owned();
+        if !named.iter().any(|n| n.id == id) {
+            named.push(NamedSkill { id, name });
+        }
+    }
+    named
+}
+
+/// `text` with each Skill it names as a link: 「/名字」 where it starts the
+/// text or follows whitespace, as the composer drew it.
+pub fn message_draft(text: &str, skills: &[NamedSkill]) -> Draft {
+    let mut links = Vec::new();
+    for skill in skills {
+        let token = format!("/{}", skill.name);
+        for (at, _) in text.match_indices(&token) {
+            if text[..at]
+                .chars()
+                .next_back()
+                .is_none_or(char::is_whitespace)
+            {
+                links.push(Link {
+                    range: at..at + token.len(),
+                    target: SharedString::from(skill.id.to_string()),
+                });
+            }
+        }
+    }
+    Draft::new(text, links)
+}
+
+/// What a `read_skill` result shows when its line is opened: the Skill's
+/// instructions, the attached file's text, the Skills listed, or what
+/// went wrong.
+pub fn read_text(output: &Value) -> String {
+    if let Some(text) = output["instructions"]
+        .as_str()
+        .or_else(|| output["text"].as_str())
+    {
+        return text.to_owned();
+    }
+    if let Some(list) = output["skills"].as_array() {
+        return list
+            .iter()
+            .map(|s| {
+                format!(
+                    "{}: {}",
+                    s["name"].as_str().unwrap_or_default(),
+                    s["description"].as_str().unwrap_or_default()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join("\n");
+    }
+    output["error"]["message"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| crate::data::result_text(output))
+}
+
+/// 「read_skill · 名字」, and the file when one was read.
+pub fn read_label(arguments: &Value) -> String {
+    let mut label = READ_TOOL.to_owned();
+    for part in [&arguments["name"], &arguments["file"]] {
+        if let Some(part) = part.as_str().map(str::trim).filter(|p| !p.is_empty()) {
+            label.push_str(" · ");
+            label.push_str(part);
+        }
+    }
+    label
+}
+
+impl AgentPanel {
+    /// Reads the Skills on in `book` again whenever they or the book's
+    /// switches change.
+    pub(super) fn listen_skills(&mut self, lib: &Workspace, cx: &mut Context<Self>) {
+        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
+        self.skill_store = Some(lib.library().subscribe(move |event| {
+            let book =
+                matches!(event, dr_store::StoreEvent::Doc(ev) if ev.doc_id.starts_with("book:"));
+            if book || is_skill_store_event(event) {
+                let _ = tx.unbounded_send(());
+            }
+        }));
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while rx.next().await.is_some() {
+                while rx.try_recv().is_ok() {}
+                if this.update(cx, |panel, cx| panel.read_skills(cx)).is_err() {
+                    break;
+                }
+            }
+        })
+        .detach();
+        self.read_skills(cx);
+    }
+
+    /// The Skills on in the panel's book, for `/`.
+    pub(super) fn read_skills(&mut self, cx: &mut Context<Self>) {
+        let (Some(lib), Some(book)) = (self.library(cx), self.book.clone()) else {
+            self.on_skills.0.borrow_mut().clear();
+            return;
+        };
+        let job = cx.background_spawn(async move { skills_on(&lib, &book) });
+        let skills = self.on_skills.clone();
+        cx.spawn(async move |this, cx| {
+            let on = job.await;
+            this.update(cx, |panel, _| {
+                // Only for the book still followed.
+                if let Some((book, on)) = on
+                    && panel.book.as_ref() == Some(&book)
+                {
+                    *skills.0.borrow_mut() = on;
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    /// The author's words, each Skill they named a 「/名字」 link as in
+    /// the composer.
+    pub(super) fn user_words(
+        &self,
+        message: &ChatMessage,
+        _: &mut gpui::Window,
+        _: &mut gpui::App,
+    ) -> gpui::AnyElement {
+        use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _};
+        let MessageContent::User { text, skills, .. } = &message.content else {
+            return gpui::Empty.into_any_element();
+        };
+        if skills.is_empty() {
+            return dr_ui::text::wrapped(text.clone()).into_any_element();
+        }
+        let selector = format!("agent-message-skills-{}", message.id);
+        gpui::div()
+            .min_w_0()
+            .debug_selector(move || selector)
+            .child(dr_ui::linked::linked(
+                SharedString::from(format!("agent-message-words-{}", message.id)),
+                message_draft(text, skills),
+            ))
+            .into_any_element()
+    }
+
+    fn library(&self, cx: &gpui::App) -> Option<Workspace> {
+        cx.try_global::<dr_shell::Services>()
+            .and_then(|s| s.library.clone())
+    }
+
+    /// Whether `call` is a `read_skill` call of this conversation (its
+    /// result then has no line of its own).
+    pub(super) fn is_read_skill(&self, call: &str) -> bool {
+        self.snapshot.iter().flat_map(|s| &s.messages).any(|m| {
+            matches!(&m.content, MessageContent::Assistant { message } if message.blocks.iter().any(|b| {
+                matches!(b, dr_agent::ContentBlock::ToolCall { call: c } if c.id == call && c.name == READ_TOOL)
+            }))
+        })
+    }
+
+    /// What `call` answered, once it has.
+    pub(super) fn tool_output(&self, call: &str) -> Option<&Value> {
+        self.snapshot
+            .iter()
+            .flat_map(|s| &s.messages)
+            .find_map(|m| match &m.content {
+                MessageContent::ToolResult {
+                    call: c, output, ..
+                } if c == call => Some(output),
+                _ => None,
+            })
+    }
+}
+
+/// The Skills on in `book`, with the book they are of.
+fn skills_on(lib: &Workspace, book: &BookId) -> Option<(BookId, Vec<SkillSummary>)> {
+    let list = lib
+        .run::<SkillList>(
+            &Actor::User,
+            ListIn {
+                book: Some(book.to_string()),
+            },
+        )
+        .map_err(|error| log::warn!("the Skills could not be read: {error}"))
+        .ok()?
+        .output;
+    Some((
+        book.clone(),
+        list.into_iter().filter(|s| s.on != Some(false)).collect(),
+    ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn skill(id: &SkillId, name: &str, description: &str) -> SkillSummary {
+        SkillSummary {
+            id: id.to_string(),
+            name: name.into(),
+            description: description.into(),
+            files: Vec::new(),
+            left_out: Vec::new(),
+            created_at: 1,
+            updated_at: 1,
+            on: Some(true),
+        }
+    }
+
+    #[test]
+    fn typing_after_the_slash_filters_by_name() {
+        let (a, b) = (SkillId::new_v7(), SkillId::new_v7());
+        let skills = [
+            skill(&a, "去 AI 味", "改稿时删掉套话、\n对仗排比。"),
+            skill(&b, "Dialogue Pace", "检查对话。"),
+        ];
+        let names = |q| -> Vec<String> {
+            slash_items(&skills, q)
+                .into_iter()
+                .map(|i| i.label.to_string())
+                .collect()
+        };
+        assert_eq!(names(""), ["去 AI 味", "Dialogue Pace"]);
+        assert_eq!(names("去 ai"), ["去 AI 味"]);
+        assert_eq!(names("pace"), ["Dialogue Pace"]);
+        assert!(names("打斗").is_empty());
+        let first = &slash_items(&skills, "")[0];
+        assert_eq!(first.target.as_ref(), a.to_string());
+        assert_eq!(
+            first.description.as_deref(),
+            Some("改稿时删掉套话、 对仗排比。")
+        );
+    }
+
+    #[test]
+    fn the_links_left_in_the_words_name_the_skills_once_each() {
+        let (a, b) = (SkillId::new_v7(), SkillId::new_v7());
+        let text = "/去 AI 味 和 /对话节奏 再 /去 AI 味";
+        let at = |token: &str, from: usize| {
+            let start = from + text[from..].find(token).unwrap();
+            start..start + token.len()
+        };
+        let (first, second) = (at("/去 AI 味", 0), at("/对话节奏", 0));
+        let third = at("/去 AI 味", second.end);
+        let draft = Draft::new(
+            text,
+            vec![
+                Link {
+                    range: first,
+                    target: a.to_string().into(),
+                },
+                Link {
+                    range: second,
+                    target: b.to_string().into(),
+                },
+                Link {
+                    range: third,
+                    target: a.to_string().into(),
+                },
+            ],
+        );
+        let named = named_skills(&draft);
+        assert_eq!(
+            named,
+            [
+                NamedSkill {
+                    id: a.clone(),
+                    name: "去 AI 味".into()
+                },
+                NamedSkill {
+                    id: b,
+                    name: "对话节奏".into()
+                }
+            ]
+        );
+        // A link edited inside is no longer one: it names nothing.
+        let mut cut = draft.clone();
+        cut.changed(&text.replacen("对话", "对", 1));
+        assert_eq!(named_skills(&cut), named[..1]);
+        // The author's message draws each named Skill as a link again, not
+        // inside a word.
+        let shown = message_draft("/去 AI 味 看一下 a/去 AI 味", &named[..1]);
+        assert_eq!(shown.links.len(), 1);
+        assert_eq!(&shown.text[shown.links[0].range.clone()], "/去 AI 味");
+    }
+
+    #[test]
+    fn a_read_skill_line_opens_on_what_was_read() {
+        let args = serde_json::json!({"name": "去 AI 味"});
+        assert_eq!(read_label(&args), "read_skill · 去 AI 味");
+        let file = serde_json::json!({"name": "去 AI 味", "file": "refs/套话.md"});
+        assert_eq!(read_label(&file), "read_skill · 去 AI 味 · refs/套话.md");
+        assert_eq!(
+            read_text(&serde_json::json!({"name": "x", "instructions": "# 去 AI 味\n"})),
+            "# 去 AI 味\n"
+        );
+        assert_eq!(
+            read_text(&serde_json::json!({"name": "x", "file": "f", "text": "- 综上所述\n"})),
+            "- 综上所述\n"
+        );
+        assert_eq!(
+            read_text(
+                &serde_json::json!({"error": {"code": "not_found", "message": "no such skill"}})
+            ),
+            "no such skill"
+        );
+    }
+}
