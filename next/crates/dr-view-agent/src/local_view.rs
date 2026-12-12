@@ -25,6 +25,7 @@ use dr_ui::{
     input::{FieldEvent, TextField},
     sand::{Icon, Kind},
     style::DrStyled,
+    tokens::surface,
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, EventEmitter, Focusable as _,
@@ -64,8 +65,8 @@ pub fn divider(window: &mut Window, cx: &App) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     div()
         .w_full()
-        .my(px(6.0))
-        .h(px(1.0))
+        .my(px(4.0))
+        .h(px(surface::HAIRLINE))
         .bg(p.hairline())
         .into_any_element()
 }
@@ -542,7 +543,8 @@ impl LocalConnectionView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let state = self.connections.read(cx);
         let selected = !self.settings
             && state
@@ -554,7 +556,8 @@ impl LocalConnectionView {
             .child(
                 div()
                     .font_role(Role::Code)
-                    .text_color(p.muted().solid())
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
                     .child(server.display()),
             );
         if !self.settings {
@@ -585,7 +588,8 @@ impl LocalConnectionView {
 
     /// 「本地模型」 when nothing is connected yet.
     fn empty_cell(&self, cx: &mut Context<Self>, window: &mut Window) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let busy = self.form.as_ref().is_some_and(|form| form.busy);
         let entity = cx.entity();
         SandCell::new(
@@ -605,7 +609,8 @@ impl LocalConnectionView {
         .child(
             div()
                 .font_role(Role::Index)
-                .text_color(p.muted().solid())
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.ink(3).solid())
                 .child(t(cx, keys::settings::byok_provider::NOT_CONNECTED)),
         )
         .into_any_element()
@@ -962,6 +967,11 @@ impl Render for LocalConnectionView {
         self.prune(&servers);
         let editing = self.form.as_ref().and_then(|form| form.editing.clone());
         let adding = self.form.is_some() && editing.is_none();
+        let row_gap = if self.settings {
+            6.0
+        } else {
+            Theme::of(window, cx).density.rail().row_gap
+        };
         let mut col = div()
             .id(if self.settings {
                 "local-models-settings"
@@ -971,7 +981,7 @@ impl Render for LocalConnectionView {
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(6.0));
+            .gap(px(row_gap));
         if servers.is_empty() {
             col = col.child(self.empty_cell(cx, window));
             if adding {

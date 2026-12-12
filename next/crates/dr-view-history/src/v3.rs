@@ -4,6 +4,7 @@ use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
     components::{Button, Dialog, Loading},
+    style::DrStyled,
     tokens::space,
 };
 use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api};
@@ -313,7 +314,8 @@ impl Focusable for EntryHistoryDialog {
 }
 impl Render for EntryHistoryDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let mut content = div().flex().flex_col().gap(px(space::S3));
         let entity = cx.entity();
         let save = entity.clone();
@@ -375,7 +377,7 @@ impl Render for EntryHistoryDialog {
                     row = row.child(
                         div()
                             .pl(px(10.0))
-                            .text_xs()
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .truncate()
                             .child(ex.to_owned()),

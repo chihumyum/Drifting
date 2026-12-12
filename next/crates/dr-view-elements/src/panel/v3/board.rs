@@ -1491,7 +1491,7 @@ impl LevelDisplay {
         let slip = paper::slip_box(SharedString::from(format!("v3-board-card-{key}")), p)
             .debug_selector(move || card_sel.clone())
             .relative()
-            .gap_0()
+            .gap(px(0.0))
             .when(is_level, |el| {
                 el.border_color(
                     color

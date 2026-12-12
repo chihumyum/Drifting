@@ -14,9 +14,10 @@ use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::Theme;
 use dr_ui::components::Button;
 use dr_ui::fonts::Role;
+use dr_ui::glass::{self, Ground};
 use dr_ui::linked::{Draft, LinkedArea, LinkedEvent};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::radius;
+use dr_ui::tokens::{radius, surface};
 use dr_workspace::commands::comment::CommentCreateIn;
 use dr_workspace::dto::{AnchorBytes, CommentPartDto, Region, Target};
 use dr_workspace::{Actor, Workspace};
@@ -533,70 +534,73 @@ impl Render for CommentComposer {
         let p = theme.palette;
         let entity = cx.entity();
         let (cancel, save) = (entity.clone(), entity);
-        div()
-            // A card over what it is about (a drawn region, a selection): a
-            // press on it is the composer's alone. Let through, the stage
-            // or editor under it takes the keyboard back on the same press.
-            .occlude()
-            .w(px(WIDTH))
-            .p(px(12.0))
-            .flex()
-            .flex_col()
-            .gap(px(10.0))
-            .bg(p.desk.solid())
-            .rounded(px(radius::SHEET))
-            .border_1()
-            .border_color(p.hairline())
-            .shadow_md()
-            .children(self.error.as_ref().map(|_| {
-                div()
-                    .text_color(p.danger.solid())
-                    .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned())
-            }))
-            .child(
-                // The slip: the paper's colour, the input takes its type.
-                div()
-                    .debug_selector(|| "comment-composer-field".into())
-                    .min_h(px(theme.scale.line_body * 3.0))
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .rounded(px(radius::SM))
-                    .bg(p.page.solid())
-                    .border_1()
-                    .border_color(p.hairline())
-                    .font_role(Role::Ui)
-                    .type_px(theme.scale.secondary, theme.scale.line_body)
-                    .text_color(p.ink(1).solid())
-                    .child(self.field.clone()),
-            )
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_end()
-                    .gap(px(8.0))
-                    .child(
-                        Button::new(
-                            "comment-composer-cancel",
-                            self.i18n.t(keys::common::CANCEL).to_owned(),
+        glass::surface(
+            Ground::flat(p.desk),
+            div()
+                // A card over what it is about (a drawn region, a selection): a
+                // press on it is the composer's alone. Let through, the stage
+                // or editor under it takes the keyboard back on the same press.
+                .occlude()
+                .w(px(WIDTH))
+                .p(px(12.0))
+                .flex()
+                .flex_col()
+                .gap(px(10.0))
+                .bg(p.desk.solid())
+                .rounded(px(radius::SHEET))
+                .border(px(surface::HAIRLINE))
+                .border_color(p.hairline())
+                .shadow_md()
+                .children(self.error.as_ref().map(|_| {
+                    div()
+                        .text_color(p.danger.solid())
+                        .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned())
+                }))
+                .child(
+                    // The slip: the paper's colour, the input takes its type.
+                    div()
+                        .debug_selector(|| "comment-composer-field".into())
+                        .min_h(px(theme.scale.line_body * 3.0))
+                        .px(px(8.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::SM))
+                        .bg(p.page.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .font_role(Role::Ui)
+                        .type_px(theme.scale.secondary, theme.scale.line_body)
+                        .text_color(p.ink(1).solid())
+                        .child(self.field.clone()),
+                )
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .justify_end()
+                        .gap(px(8.0))
+                        .child(
+                            Button::new(
+                                "comment-composer-cancel",
+                                self.i18n.t(keys::common::CANCEL).to_owned(),
+                            )
+                            .text()
+                            .disabled(self.saving)
+                            .on_click(move |_, _, cx| {
+                                cancel.update(cx, |_, cx| cx.emit(ComposerEvent::Done))
+                            }),
                         )
-                        .text()
-                        .disabled(self.saving)
-                        .on_click(move |_, _, cx| {
-                            cancel.update(cx, |_, cx| cx.emit(ComposerEvent::Done))
-                        }),
-                    )
-                    .child(
-                        Button::new(
-                            "comment-composer-save",
-                            self.i18n.t(keys::common::SAVE).to_owned(),
-                        )
-                        .primary()
-                        .busy(self.saving)
-                        .disabled(self.saving)
-                        .on_click(move |_, _, cx| save.update(cx, |c, cx| c.save(cx))),
-                    ),
-            )
+                        .child(
+                            Button::new(
+                                "comment-composer-save",
+                                self.i18n.t(keys::common::SAVE).to_owned(),
+                            )
+                            .primary()
+                            .busy(self.saving)
+                            .disabled(self.saving)
+                            .on_click(move |_, _, cx| save.update(cx, |c, cx| c.save(cx))),
+                        ),
+                ),
+        )
     }
 }
 

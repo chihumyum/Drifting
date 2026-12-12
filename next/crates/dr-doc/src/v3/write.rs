@@ -1068,12 +1068,12 @@ impl TimelineViewWriterV3 {
         let path = field.path();
         let mut map = self.map.clone();
         for key in &path[..path.len() - 1] {
-            if value.is_none() && map.get(key).is_none() {
+            if value.is_none() && map.get(key.as_str()).is_none() {
                 return Ok(self);
             }
-            map = map.ensure_mergeable_map(key)?;
+            map = map.ensure_mergeable_map(key.as_str())?;
         }
-        restore_raw_field(&map, path[path.len() - 1], value)?;
+        restore_raw_field(&map, path[path.len() - 1].as_str(), value)?;
         Ok(self)
     }
 
@@ -1149,6 +1149,26 @@ impl TimelineViewWriterV3 {
         let pins = self.map.ensure_mergeable_map("pins")?;
         if pins.get(id.as_str()).is_some() {
             pins.delete(id.as_str())?;
+        }
+        Ok(self)
+    }
+
+    pub fn set_layer_name(&self, layer: u32, name: Option<&str>) -> Result<&Self> {
+        let key = layer.to_string();
+        let cleaned = name.map(str::trim).filter(|s| !s.is_empty());
+        match cleaned {
+            Some(label) => {
+                let names = self.map.ensure_mergeable_map("layer_names")?;
+                set(&names, &key, label)?;
+            }
+            None => {
+                if let Some(loro::ValueOrContainer::Container(loro::Container::Map(names))) =
+                    self.map.get("layer_names")
+                    && names.get(&key).is_some()
+                {
+                    names.delete(&key)?;
+                }
+            }
         }
         Ok(self)
     }

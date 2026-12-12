@@ -38,7 +38,7 @@ use dr_ui::{
     fonts::{Role, weight},
     sand::{self, Icon, MarkLook},
     style::DrStyled as _,
-    tokens::{Rgb, radius},
+    tokens::{Rgb, radius, surface},
 };
 use dr_view_peek::EntryPeek;
 use gpui::{
@@ -613,7 +613,7 @@ impl RelationGraph {
                     .px(px(8.0))
                     .py(px(3.0))
                     .rounded(px(radius::SM))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(if hidden {
                         p.hairline()
                     } else {

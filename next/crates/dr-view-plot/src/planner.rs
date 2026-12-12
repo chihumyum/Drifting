@@ -16,7 +16,7 @@ use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
-use dr_ui::tokens::{Rgb, radius};
+use dr_ui::tokens::{Rgb, radius, space, surface};
 use dr_ui::{Theme, sand::Kind as MarkKind};
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::commands::v3::plot::{Axis, PlotGridInfo};
@@ -1461,7 +1461,13 @@ impl Render for PlotPlanner {
             })
             // The column heads sit on the header's colour: a hairline parts
             // them.
-            .child(div().h(px(0.5)).w_full().flex_none().bg(p.hairline()))
+            .child(
+                div()
+                    .h(px(surface::HAIRLINE))
+                    .w_full()
+                    .flex_none()
+                    .bg(p.hairline()),
+            )
             .child(self.body(size, head_w, window, cx))
             .children(menu)
             .when(dragging, |el| el.child(self.drag_capture(cx)))
@@ -1486,14 +1492,14 @@ impl PlotPlanner {
         div()
             .min_h(px(BAR_H))
             .flex_none()
-            .pl(px(14.0))
-            .pr(px(8.0))
-            .py(px(2.0))
+            .pl(px(space::S6))
+            .pr(px(space::S3))
+            .py(px(space::S0))
             .flex()
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap(px(2.0))
+            .gap(px(space::S0))
             .child(
                 div()
                     .flex_1()
@@ -1501,7 +1507,7 @@ impl PlotPlanner {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
+                    .gap(px(space::S2))
                     .overflow_hidden()
                     .whitespace_nowrap()
                     .type_px(s.secondary, s.line_body)
@@ -1525,7 +1531,7 @@ impl PlotPlanner {
                     .flex_row()
                     .flex_wrap()
                     .items_center()
-                    .gap(px(2.0))
+                    .gap(px(space::S0))
                     .child(
                         Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
                             .text()
@@ -1884,8 +1890,8 @@ impl PlotPlanner {
             .px(px(5.0))
             .py(px(3.0))
             .bg(p.page.solid())
-            .border_l(px(0.5))
-            .when(row_index > 0, |el| el.border_t(px(0.5)))
+            .border_l(px(surface::HAIRLINE))
+            .when(row_index > 0, |el| el.border_t(px(surface::HAIRLINE)))
             .border_color(p.desk.solid())
             .child(
                 slip.group(id.clone())

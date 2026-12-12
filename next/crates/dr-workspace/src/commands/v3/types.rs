@@ -372,6 +372,9 @@ pub struct TimelineView {
     pub placements: Vec<TimelinePlacement>,
     #[serde(default)]
     pub pins: Vec<TimelinePin>,
+    /// Optional custom labels for 0-based ruler layers; omitted keys use the default layer label.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub layer_names: BTreeMap<u32, String>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
 }
@@ -718,6 +721,7 @@ impl From<&dr_model::v3::TimelineView> for TimelineView {
             lanes: Vec::new(),
             placements: v.placements.iter().map(Into::into).collect(),
             pins: v.pins.iter().map(Into::into).collect(),
+            layer_names: v.layer_names.clone(),
             deleted_at: v.deleted_at.map(|t| t.0),
         }
     }

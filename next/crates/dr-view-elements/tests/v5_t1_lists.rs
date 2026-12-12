@@ -409,43 +409,64 @@ fn an_entry_living_here_and_attached_here_is_listed_once() {
     ws.shutdown().unwrap();
 }
 
-/// The Tab prototype (2026-11-15): 「全部」 opens with the outermost entries
-/// folded; another Tab's list opens unfolded.
-#[test]
-fn all_opens_with_the_outermost_entries_folded() {
+/// 「全部」 and every other Tab open expanded by default, and still fold and
+/// unfold manually when toggled.
+#[gpui::test]
+fn all_opens_expanded_by_default_and_supports_manual_folding(cx: &mut TestAppContext) {
     let (_dir, ws, id) = seed();
     let book = std::rc::Rc::new(Book::load(&ws, &id).unwrap());
-    let host = |level: &str| LevelHost {
+    let manuscript = of_template(&book, "tpl-manuscript");
+    let (_view, all, cx) = tree(cx, &ws, &id, ROOT_LEVEL);
+
+    assert!(
+        all.read_with(cx, |l, _| l.folded.is_empty()),
+        "「全部」 opens with nothing folded"
+    );
+    assert!(
+        all.read_with(cx, |l, _| {
+            l.rows
+                .iter()
+                .any(|row| matches!(row, Row::Entry { depth, .. } if *depth >= 1))
+        }),
+        "「全部」 shows nested entries expanded by default"
+    );
+
+    let expanded_count = all.read_with(cx, |l, _| l.rows.len());
+    all.update(cx, |l, cx| l.toggle(&manuscript, cx));
+    frame(cx);
+    assert!(
+        all.read_with(cx, |l, _| l.folded.contains(&manuscript)),
+        "toggling folds the manuscript entry"
+    );
+    assert!(
+        all.read_with(cx, |l, _| l.rows.len() < expanded_count),
+        "folding hides nested entries under manuscript"
+    );
+
+    all.update(cx, |l, cx| l.toggle(&manuscript, cx));
+    frame(cx);
+    assert!(
+        all.read_with(cx, |l, _| !l.folded.contains(&manuscript)
+            && l.rows.len() == expanded_count),
+        "toggling again restores the expanded rows"
+    );
+
+    let host = LevelHost {
         page: PageViewHost {
             workspace: WeakEntity::new_invalid(),
             library: ws.clone(),
             book_id: id.clone(),
             book: book.clone(),
         },
-        level: level.to_owned(),
+        level: manuscript,
         surface: DisplaySurface::Sidebar,
     };
-    let v = book.v3().unwrap();
-    let all = LevelDisplay::new(host(ROOT_LEVEL), Display::List);
-    let listed: Vec<String> = all
-        .rows
-        .iter()
-        .map(|row| match row {
-            Row::Entry { id, depth } => {
-                assert_eq!(*depth, 0, "only the outermost entries: {id}");
-                id.clone()
-            }
-            other => panic!("unexpected row {other:?}"),
-        })
-        .collect();
-    assert_eq!(listed, v.roots);
-    let manuscript = of_template(&book, "tpl-manuscript");
-    let tab = LevelDisplay::new(host(&manuscript), Display::List);
+    let tab = LevelDisplay::new(host, Display::List);
     assert!(
         tab.rows
             .iter()
             .any(|row| matches!(row, Row::Entry { depth, .. } if *depth >= 1)),
-        "a level's own Tab opens unfolded"
+        "a level's own Tab also opens unfolded"
     );
 }
 

@@ -204,19 +204,19 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
             "opens on 「全部」"
         );
     });
-    let (manuscript, elements, category, chapter) = view.read_with(cx, |ws, _| {
+    let (manuscript, elements, category, chapter, chapter_parent) = view.read_with(cx, |ws, _| {
         let v = ws.book.v3().unwrap();
         let manuscript = root_of(v, "tpl-manuscript");
         let elements = root_of(v, "tpl-elements");
         let category = level_under(v, &elements);
-        let chapter = v
+        let chapter_entry = v
             .entries
             .iter()
             .find(|e| e.template.as_deref() == Some("tpl-chapter"))
-            .unwrap()
-            .id
-            .clone();
-        (manuscript, elements, category, chapter)
+            .unwrap();
+        let chapter = chapter_entry.id.clone();
+        let chapter_parent = chapter_entry.parent.clone().unwrap();
+        (manuscript, elements, category, chapter, chapter_parent)
     });
 
     // A Tab is called by what it shows: renaming the entry renames it.
@@ -232,7 +232,8 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
     assert_eq!(names(&sidebar, cx)[1], "正文");
 
     // Managing: what a Tab already shows and leaves are faint; a level no
-    // Tab shows is lit.
+    // Tab shows is lit. Non-draggable leaves under the lowest draggable level
+    // start folded away until expanded.
     cx.update(|window, cx| sidebar.update(cx, |s, cx| s.set_managing(true, window, cx)));
     pump(cx);
     sidebar.read_with(cx, |s, cx| {
@@ -244,7 +245,10 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
         assert_eq!(lit(&manuscript), json!(false));
         assert_eq!(lit(&elements), json!(false));
         assert_eq!(lit(&category), json!(true));
-        assert_eq!(lit(&chapter), json!(false), "a leaf is never a Tab");
+        assert!(
+            rows.iter().all(|r| r["row"] != json!(chapter)),
+            "non-draggable leaves under the lowest draggable level start collapsed"
+        );
         // No views to drag in: a Tab cannot mount one (DV, `kernel-v5.md`
         // §15 item 15).
         let views: Vec<String> = view
@@ -262,9 +266,26 @@ fn managing_adds_reorders_and_removes_tabs_named_after_their_mounts(cx: &mut Tes
                 .all(|r| !views.iter().any(|v| r["row"] == json!(v)))
         );
     });
+    // Expanding the collapsed lowest draggable level above `chapter` reveals it as faint (never lit).
+    wait(&view, cx, "the left column open", |ws, _| {
+        ws.left.shown() >= 1.0
+    });
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let parent_fold = cx
+        .debug_bounds(leak(format!("v3-structure-fold-{chapter_parent}")))
+        .expect("collapsed level above chapter has a fold chevron");
+    cx.simulate_click(parent_fold.center(), Modifiers::none());
+    pump(cx);
+    sidebar.read_with(cx, |s, cx| {
+        let rows = s.state(cx)["structure"]["rows"].as_array().unwrap().clone();
+        let row = rows
+            .iter()
+            .find(|r| r["row"] == json!(chapter))
+            .expect("expanding chapter's parent level reveals the chapter");
+        assert_eq!(row["lit"], json!(false), "a leaf is never a Tab");
+    });
     // Lit is full strength, never the brush frame: in the left column the
     // frame says entries live right in that level (2026-12-06).
-    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
     assert!(
         cx.debug_bounds(leak(format!("v3-structure-row-{category}")))
             .is_some(),
@@ -1416,4 +1437,180 @@ fn the_left_tabs_glass_block_goes_over_on_the_push(cx: &mut TestAppContext) {
         assert!(x <= to + 0.5, "{ms} ms: past where it lands ({x} > {to})");
     }
     dr_ui::anim::freeze(None);
+}
+
+#[gpui::test]
+fn managing_expands_to_lowest_draggable_level_and_chevron_toggles_leaves(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    let sidebar = sidebar(&view, cx);
+    wait(&view, cx, "the left column open", |ws, _| {
+        ws.left.shown() >= 1.0
+    });
+
+    // Build a 3-tier branch under Manuscript: Manuscript -> Volume (level) -> Leaf Chapter,
+    // while also checking Elements -> Category (level) -> Element leaf, and a direct leaf branch.
+    let (manuscript, elements, category, element_leaf) = view.read_with(cx, |ws, _| {
+        let v = ws.book.v3().unwrap();
+        let manuscript = root_of(v, "tpl-manuscript");
+        let elements = root_of(v, "tpl-elements");
+        let category = level_under(v, &elements);
+        let element_leaf = v.levels[&category]
+            .children
+            .iter()
+            .find(|cid| !v.has_below(cid))
+            .expect("a non-draggable leaf under category")
+            .clone();
+        (manuscript, elements, category, element_leaf)
+    });
+
+    // Create a nested draggable level (`Volume`) under Manuscript and a non-draggable leaf under it.
+    let volume = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": id,
+            "parent": manuscript,
+            "title": "第一卷",
+            "level": true,
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let vol_chapter = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": id,
+            "parent": volume,
+            "title": "卷内章节",
+            "level": false,
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Also create a top-level draggable root whose ONLY children are non-draggable leaves:
+    // that root itself is the lowest draggable level, so it must start collapsed.
+    let flat_root = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": id,
+            "title": "散稿",
+            "level": true,
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let flat_leaf = call(
+        &lib,
+        "entry.create",
+        json!({
+            "book": id,
+            "parent": flat_root,
+            "title": "散稿叶子",
+            "level": false,
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait(
+        &view,
+        cx,
+        "volume, chapter, and flat root in snapshot",
+        |ws, _| {
+            ws.book.v3().is_some_and(|v| {
+                v.entry(&volume).is_some()
+                    && v.entry(&vol_chapter).is_some()
+                    && v.entry(&flat_root).is_some()
+                    && v.entry(&flat_leaf).is_some()
+            })
+        },
+    );
+
+    // Enter manage mode: ancestors with draggable descendants stay expanded down to
+    // the lowest draggable level (`volume`, `category`), while levels whose children
+    // are all non-draggable leaves (`volume`, `category`, `flat_root`) start collapsed.
+    cx.update(|window, cx| sidebar.update(cx, |s, cx| s.set_managing(true, window, cx)));
+    pump(cx);
+    let row_ids = |cx: &mut VisualTestContext| -> Vec<String> {
+        sidebar.read_with(cx, |s, cx| {
+            s.state(cx)["structure"]["rows"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["row"].as_str().unwrap().to_owned())
+                .collect()
+        })
+    };
+    let rows = row_ids(cx);
+    assert!(rows.contains(&manuscript), "manuscript root shown");
+    assert!(
+        rows.contains(&volume),
+        "manuscript expands because it has a draggable descendant (volume)"
+    );
+    assert!(
+        !rows.contains(&vol_chapter),
+        "volume collapses because all its descendants are non-draggable leaves"
+    );
+    assert!(rows.contains(&elements), "elements root shown");
+    assert!(
+        rows.contains(&category),
+        "elements expands down to its lowest draggable level (category)"
+    );
+    assert!(
+        !rows.contains(&element_leaf),
+        "category collapses its non-draggable element leaves"
+    );
+    assert!(rows.contains(&flat_root), "flat root level shown");
+    assert!(
+        !rows.contains(&flat_leaf),
+        "flat root collapses directly when all its children are non-draggable leaves"
+    );
+
+    // Manual chevron click expands `volume` to show its non-draggable leaf, and clicking again folds it.
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let vol_chevron = cx
+        .debug_bounds(leak(format!("v3-structure-fold-{volume}")))
+        .expect("volume fold chevron is drawn");
+    cx.simulate_click(vol_chevron.center(), Modifiers::none());
+    pump(cx);
+    assert!(
+        row_ids(cx).contains(&vol_chapter),
+        "clicking volume chevron expands its non-draggable leaf"
+    );
+
+    let vol_chevron = cx
+        .debug_bounds(leak(format!("v3-structure-fold-{volume}")))
+        .expect("volume fold chevron stays drawn when open");
+    cx.simulate_click(vol_chevron.center(), Modifiers::none());
+    pump(cx);
+    assert!(
+        !row_ids(cx).contains(&vol_chapter),
+        "clicking volume chevron again collapses its leaf"
+    );
+
+    // Manually expand again, exit manage mode, and re-enter: fold state resets to default.
+    let vol_chevron = cx
+        .debug_bounds(leak(format!("v3-structure-fold-{volume}")))
+        .expect("volume fold chevron");
+    cx.simulate_click(vol_chevron.center(), Modifiers::none());
+    pump(cx);
+    assert!(row_ids(cx).contains(&vol_chapter));
+    cx.update(|window, cx| {
+        sidebar.update(cx, |s, cx| {
+            s.set_managing(false, window, cx);
+            s.set_managing(true, window, cx);
+        })
+    });
+    pump(cx);
+    assert!(
+        !row_ids(cx).contains(&vol_chapter),
+        "re-entering manage mode resets folds to lowest draggable level"
+    );
 }

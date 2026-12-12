@@ -19,7 +19,7 @@ use dr_ui::{
     Theme,
     fonts::Role,
     style::DrStyled,
-    tokens::{radius, space},
+    tokens::{radius, space, surface},
 };
 use gpui::{
     AnyElement, App, Global, InteractiveElement, IntoElement, ParentElement, SharedString,
@@ -248,7 +248,7 @@ pub fn render_paper_sync_mark(
             .p(px(space::S3))
             .rounded(px(radius::MD))
             .bg(p.page.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .flex()
             .flex_col()
@@ -309,7 +309,7 @@ pub fn render_paper_sync_mark(
         .id("paper-sync-seal")
         .w(px(22.0))
         .h(px(22.0))
-        .rounded(px(11.0))
+        .rounded_full()
         .flex()
         .items_center()
         .justify_center()

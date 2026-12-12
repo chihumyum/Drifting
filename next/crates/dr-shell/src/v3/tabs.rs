@@ -21,6 +21,7 @@ use dr_ui::{
     },
     fonts::Role,
     style::DrStyled,
+    tokens::surface,
 };
 use dr_workspace::{
     Actor, WsError,
@@ -295,7 +296,9 @@ fn entry_row(
                     && (drag.timeline_clip.is_some() || drag.entry != onto)
             })
         })
-        .drag_over::<EntryDrag>(move |style, _, _, _| style.border_b_1().border_color(line))
+        .drag_over::<EntryDrag>(move |style, _, _, _| {
+            style.border_b(px(surface::INDICATOR)).border_color(line)
+        })
         .on_drop(move |drag: &EntryDrag, window, cx| {
             if !drag.matches(&page) || !drag.is_current(cx) {
                 return;

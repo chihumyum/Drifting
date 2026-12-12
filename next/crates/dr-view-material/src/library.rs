@@ -25,7 +25,7 @@ use dr_ui::components::{
 use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::radius;
+use dr_ui::tokens::{radius, surface};
 use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
 use dr_workspace::{Workspace as Library, WsEvent};
@@ -132,7 +132,7 @@ impl Render for DragGhost {
             .py(px(4.0))
             .rounded(px(radius::SM))
             .bg(p.page.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .shadow_md()
             .font_role(Role::Ui)

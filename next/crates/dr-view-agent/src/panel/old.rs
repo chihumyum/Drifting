@@ -1190,10 +1190,11 @@ pub(super) fn head(
     };
     Some(
         div()
+            .debug_selector(|| "agent-panel-head".into())
+            .size_full()
             .flex()
             .items_center()
             .gap(px(6.))
-            .w_full()
             .min_w_0()
             .child(back_button)
             .child(

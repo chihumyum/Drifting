@@ -3521,10 +3521,11 @@ impl Render for PanelHead {
             let theme = Theme::of(window, cx);
             let (p, s) = (theme.palette, theme.scale);
             return div()
+                .debug_selector(|| "agent-panel-head".into())
+                .size_full()
                 .flex()
                 .items_center()
                 .gap(px(6.))
-                .w_full()
                 .min_w_0()
                 .child(
                     div()
@@ -3572,10 +3573,10 @@ impl Render for PanelHead {
             let can_rename = selected_id.is_some();
             div()
                 .id("agent-head-title")
+                .debug_selector(|| "agent-head-title".into())
                 .flex_1()
                 .min_w_0()
                 .truncate()
-                .px(px(4.))
                 .py(px(2.))
                 .rounded(px(radius::SM))
                 .font_role(Role::Ui)
@@ -3584,7 +3585,9 @@ impl Render for PanelHead {
                 .text_color(p.ink(1).solid())
                 .when(can_rename, |el| {
                     let tip = rename_tip.clone();
-                    el.cursor_pointer()
+                    el.ml(px(-4.))
+                        .px(px(4.))
+                        .cursor_pointer()
                         .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
                         .tooltip(tooltip(tip))
                         .on_click(move |_, window, cx| {
@@ -3645,10 +3648,11 @@ impl Render for PanelHead {
             });
 
         div()
+            .debug_selector(|| "agent-panel-head".into())
+            .size_full()
             .flex()
             .items_center()
             .gap(px(4.))
-            .w_full()
             .min_w_0()
             .child(title_el)
             .children(ring_el)

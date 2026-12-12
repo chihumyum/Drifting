@@ -609,10 +609,13 @@ impl Render for FindBar {
                         close.update(cx, |_, cx| cx.emit(FindBarEvent::Close))
                     }),
             );
-        bar.child(find_row)
-            .children(module_row)
-            .children(replace_row)
-            .children(results_list)
+        glass::surface(
+            Ground::flat(p.page),
+            bar.child(find_row)
+                .children(module_row)
+                .children(replace_row)
+                .children(results_list),
+        )
     }
 }
 

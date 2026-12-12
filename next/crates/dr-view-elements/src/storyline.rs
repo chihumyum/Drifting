@@ -222,7 +222,7 @@ mod v3_lane {
                 .flex_none()
                 .flex()
                 .items_center()
-                .gap_3()
+                .gap(px(12.0))
                 .child(t(cx, keys::storyline_editor::labels::COLOR))
                 .child(
                     ColorSwatch::new("v3-lane-color", color)

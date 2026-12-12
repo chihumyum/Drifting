@@ -1,13 +1,15 @@
 use super::*;
 mod edit;
 pub use edit::{
-    Field, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn, ViewRename, ViewSetLevel,
+    Field, LayerNameIn, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn, ViewRename,
+    ViewSetLayerName, ViewSetLevel,
 };
 
 pub(crate) fn register(r: &mut Registry) {
     edit::register(r);
     r.add::<ViewList>()
         .add::<ViewPut>()
+        .add::<ViewCreateFromLevel>()
         .add::<ViewDelete>()
         .add::<Place>()
         .add::<Remove>()
@@ -220,12 +222,20 @@ op! {
                         w.remove_pin(&p.id)?;
                     }
                 }
+                for layer in old.layer_names.keys() {
+                    if !tv.layer_names.contains_key(layer) {
+                        w.set_layer_name(*layer, None)?;
+                    }
+                }
             }
             for p in tv.placements {
                 w.put_placement(&p.entry, p.at, p.span)?;
             }
             for p in tv.pins {
                 w.put_pin(&p)?;
+            }
+            for (layer, name) in tv.layer_names {
+                w.set_layer_name(layer, Some(&name))?;
             }
             for (lane_id, wb) in &exit_writebacks {
                 for (member_id, pos) in &wb.member_pos {
@@ -241,6 +251,209 @@ op! {
         undo(cx, &s, &at, keys);
         cx.effect(EffectAction::Updated, "timeline_view", id.as_str(), None);
         Ok(Done { id: id.to_string() })
+    }
+}
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct CreateFromLevelIn {
+    pub book: String,
+    /// The level whose direct dwellers become the new view's lanes.
+    pub level: String,
+    /// Optional view name; defaults to the level's title.
+    #[serde(default)]
+    pub name: Option<String>,
+}
+op! {
+    ViewCreateFromLevel="timeline_view.create_from_level",Write,Book,"Create a new timeline view bound to `level`, hanging each lane's direct subordinate entries onto that lane and placing every lane's entries on the new view in one undoable commit.",fn(cx,input:CreateFromLevelIn)->Done {
+        let s = cx.book_v3(&input.book)?;
+        let v = s.reader_v3.view();
+        let level: EntryId = pid("level", &input.level)?;
+        let before = v.graph();
+        let mut graph = before.clone();
+        m::check_view_level(&level, &graph.entries)?;
+        let view_name = input
+            .name
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+            .unwrap_or_else(|| graph.entries[&level].title.clone());
+        name_ok(&view_name)?;
+
+        let snapshot = v.structure_snapshot();
+        let lanes: Vec<EntryId> = snapshot
+            .children_of(Some(&level))
+            .into_iter()
+            .map(|e| e.id.clone())
+            .collect();
+        let mut ms = graph.memberships.clone();
+        let mut accept_lanes: Vec<EntryId> = Vec::new();
+        let mut new_memberships: Vec<(EntryId, EntryId)> = Vec::new();
+        let mut other_views: Vec<(TimelineViewId, EntryId, f64)> = Vec::new();
+        let mut other_view_ends: BTreeMap<TimelineViewId, f64> = BTreeMap::new();
+        let mut new_placements: Vec<m::TimelinePlacement> = Vec::new();
+        let mut placed_ids: BTreeSet<EntryId> = BTreeSet::new();
+        let mut next_at: f64 = 0.0;
+
+        for lane in &lanes {
+            let direct_dwellers: Vec<EntryId> = if graph
+                .entries
+                .get(lane)
+                .is_some_and(|e| e.is_level())
+            {
+                snapshot
+                    .children_of(Some(lane))
+                    .into_iter()
+                    .map(|e| e.id.clone())
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            let existing_members: Vec<EntryId> = snapshot
+                .lane_members_order(lane)
+                .into_iter()
+                .map(|e| e.id.clone())
+                .collect();
+
+            let mut subordinates: Vec<EntryId> = Vec::new();
+            let mut lane_seen: BTreeSet<EntryId> = BTreeSet::new();
+            for dweller in &direct_dwellers {
+                if lane_seen.insert(dweller.clone()) {
+                    subordinates.push(dweller.clone());
+                }
+            }
+            for member in existing_members {
+                if lane_seen.insert(member.clone()) {
+                    subordinates.push(member);
+                }
+            }
+
+            for dweller in &direct_dwellers {
+                if !ms.iter().any(|m| &m.host == lane && &m.member == dweller) {
+                    if graph
+                        .entries
+                        .get(lane)
+                        .is_some_and(|e| !e.accepts_members(&graph.templates))
+                    {
+                        membership::turn_accept_on(&mut graph.entries, lane);
+                        accept_lanes.push(lane.clone());
+                    }
+                    m::check_membership(lane, dweller, &graph.entries, &graph.templates)?;
+                    ms.push(m::Membership {
+                        host: lane.clone(),
+                        member: dweller.clone(),
+                        pos: None,
+                        created_at: Some(now()),
+                    });
+                    new_memberships.push((lane.clone(), dweller.clone()));
+                    for other_tv in membership::live_views_with_lane(&v, lane) {
+                        if v.timeline_placement_snapshot(&other_tv.id, dweller)?.is_none()
+                            && !other_views
+                                .iter()
+                                .any(|(vid, eid, _)| vid == &other_tv.id && eid == dweller)
+                        {
+                            let end = other_view_ends.entry(other_tv.id.clone()).or_insert_with(|| {
+                                m::timeline_scale_end(&m::effective_timeline_placements(
+                                    &other_tv,
+                                    &before.memberships,
+                                    &graph.entries,
+                                    &graph.templates,
+                                ))
+                            });
+                            let at = *end;
+                            *end += m::PLACEMENT_STEP;
+                            other_views.push((other_tv.id, dweller.clone(), at));
+                        }
+                    }
+                }
+            }
+
+            for entry_id in subordinates {
+                if placed_ids.insert(entry_id.clone()) {
+                    new_placements.push(m::TimelinePlacement {
+                        entry: entry_id,
+                        at: next_at,
+                        span: None,
+                    });
+                    next_at += m::PLACEMENT_STEP;
+                }
+            }
+        }
+
+        let after = BookGraphV3 {
+            memberships: ms,
+            ..graph.clone()
+        };
+        changes_ok(&before, &after)?;
+
+        let new_id = TimelineViewId::new_v7();
+        let pos = v
+            .timeline_views()
+            .last()
+            .and_then(|t| t.pos.as_ref())
+            .map(PosKey::after)
+            .unwrap_or_else(PosKey::first);
+
+        let mut keys = vec![key("timeline_views", &new_id)];
+        let mut replaced_records = vec![rec(CollectionV3::TimelineViews, &new_id)];
+        for lane in &accept_lanes {
+            keys.push(key("entries", lane));
+            replaced_records.push(rec(CollectionV3::Entries, lane).at(["overrides", "accept"]));
+        }
+        for (lane, member) in &new_memberships {
+            keys.push(key("memberships", m::Membership::key(lane, member)));
+        }
+        let mut touched_other_views: BTreeSet<TimelineViewId> = BTreeSet::new();
+        for (vid, entry_id, _) in &other_views {
+            if touched_other_views.insert(vid.clone()) {
+                keys.push(key("timeline_views", vid));
+            }
+            replaced_records.push(
+                rec(CollectionV3::TimelineViews, vid).at(["placements", entry_id.as_str()]),
+            );
+        }
+
+        let id_w = new_id.clone();
+        let level_w = level.clone();
+        let name_w = view_name.clone();
+        let accept_w = accept_lanes.clone();
+        let (extra_views, at) = cx.write_book_v3(&s, Replaces::records(replaced_records), move |tx| {
+            for lane in &accept_w {
+                tx.entries().entry(lane)?.accept(Some(true))?;
+            }
+            for (lane, member) in &new_memberships {
+                tx.put_membership(lane, member, None, Some(now()))?;
+            }
+            {
+                let w = tx.timeline_view(&id_w)?;
+                w.name(&name_w)?
+                    .pos(Some(&pos))?
+                    .level(Some(&level_w))?
+                    .deleted_at(None)?;
+                for p in &new_placements {
+                    w.put_placement(&p.entry, p.at, p.span)?;
+                }
+            }
+            for (vid, entry_id, place_at) in &other_views {
+                tx.timeline_view(vid)?.put_placement(entry_id, *place_at, None)?;
+            }
+            let mut extra_views: Vec<TimelineViewId> = Vec::new();
+            for lane in &accept_w {
+                for (vid, _) in membership::place_unplaced_lane_members(tx, lane)? {
+                    if !extra_views.contains(&vid) {
+                        extra_views.push(vid);
+                    }
+                }
+            }
+            Ok(extra_views)
+        })?;
+        for vid in extra_views {
+            if vid != new_id && touched_other_views.insert(vid.clone()) {
+                keys.push(key("timeline_views", &vid));
+            }
+        }
+        undo(cx, &s, &at, keys);
+        cx.effect(EffectAction::Created, "timeline_view", new_id.as_str(), None);
+        Ok(Done { id: new_id.to_string() })
     }
 }
 op! {

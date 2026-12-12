@@ -1572,3 +1572,57 @@ fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestA
         cx.debug_bounds("peek-sheet").is_none()
     }));
 }
+
+#[gpui::test]
+fn review_card_omits_header_arrow_and_view_original_jumps_to_passage(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton};
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "窗外下着雨，灯火未熄。");
+    let cid = comment(&e, Some(&ch), "comment", "描写再收紧一些");
+    let (view, opened, cx) = open_tab(cx, &e, None);
+
+    let meta_sel: &'static str = Box::leak(format!("review-test-card-meta-{cid}").into_boxed_str());
+    let check_sel: &'static str =
+        Box::leak(format!("review-test-card-check-{cid}").into_boxed_str());
+    let view_orig_sel: &'static str =
+        Box::leak(format!("review-test-card-view-orig-{cid}").into_boxed_str());
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(meta_sel).is_some()
+            && cx.debug_bounds(check_sel).is_some()
+            && cx.debug_bounds(view_orig_sel).is_some()
+    }));
+
+    // The header keeps only the meta row and the resolve circle (4px gap),
+    // with no 20px jump arrow button inserted between them.
+    let meta_box = cx.debug_bounds(meta_sel).unwrap();
+    let check_box = cx.debug_bounds(check_sel).unwrap();
+    let gap = check_box.left() - meta_box.right();
+    assert!(
+        gap >= gpui::px(0.0) && gap <= gpui::px(8.0),
+        "header has no jump arrow between meta and resolve circle: gap={gap:?}, meta={meta_box:?}, check={check_box:?}"
+    );
+
+    // Clicking "View original" jumps directly to the passage rather than opening a snapshot modal.
+    let orig_pos = cx.debug_bounds(view_orig_sel).unwrap().center();
+    cx.simulate_mouse_down(orig_pos, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(orig_pos, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [format!("entry:{ch}/mod-prose")]
+    );
+    let jump = cx.update(|_, cx| ReviewFocus::get(cx).jump.map(|j| j.comment));
+    assert_eq!(jump.as_deref(), Some(cid.as_str()));
+
+    // Once the target entry is trashed (`can_jump == false`), the jump link disappears.
+    out(&e.ws, "entry.trash", json!({"book": e.book, "id": ch}));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(view_orig_sel).is_none()
+    }));
+    let _ = view;
+}

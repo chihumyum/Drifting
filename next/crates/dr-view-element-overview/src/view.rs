@@ -31,10 +31,11 @@ use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
 use dr_ui::components::{Button, CardBody, HoverCard};
 use dr_ui::fonts::Role;
+use dr_ui::glass::{self, Ground};
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::sand::{Icon, KindMark};
 use dr_ui::style::DrStyled as _;
-use dr_ui::tokens::{Rgb, radius};
+use dr_ui::tokens::{Rgb, radius, surface};
 use dr_view_elements::data::v3 as g2_data;
 use dr_view_peek::{EntryPeek, PeekAction, PeekEvent, PeekMode};
 use dr_workspace::commands::v3::relations::{
@@ -79,31 +80,35 @@ pub struct ElementCarryDrag {
 
 impl Render for ElementCarryDrag {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
         // A drag's preview is a root of its own (`DrStyled::ui_root`).
-        dr_ui::style::DrStyled::ui_root(div())
-            .px(px(10.0))
-            .py(px(5.0))
-            .rounded(px(radius::SM))
-            .bg(p.paper.solid())
-            .border_1()
-            .border_color(p.hairline())
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .child(
-                KindMark::new("se-carry-drag-mark", dr_ui::sand::Kind::Element)
-                    .color(mark_color)
-                    .scale(12.0 / 14.0),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(p.ink(1).solid())
-                    .child(SharedString::from(self.element_name.clone())),
-            )
+        glass::surface(
+            Ground::flat(p.paper),
+            dr_ui::style::DrStyled::ui_root(div())
+                .px(px(10.0))
+                .py(px(5.0))
+                .rounded(px(radius::SM))
+                .bg(p.paper.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(p.hairline())
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    KindMark::new("se-carry-drag-mark", dr_ui::sand::Kind::Element)
+                        .color(mark_color)
+                        .scale(12.0 / 14.0),
+                )
+                .child(
+                    div()
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(1).solid())
+                        .child(SharedString::from(self.element_name.clone())),
+                ),
+        )
     }
 }
 
@@ -118,30 +123,34 @@ pub struct IslandCarryDrag {
 
 impl Render for IslandCarryDrag {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
-        dr_ui::style::DrStyled::ui_root(div())
-            .px(px(10.0))
-            .py(px(5.0))
-            .rounded(px(radius::SM))
-            .bg(p.paper.solid())
-            .border_1()
-            .border_color(mark_color.alpha(0.6))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .child(
-                KindMark::new("se-island-drag-mark", dr_ui::sand::Kind::Category)
-                    .color(mark_color)
-                    .scale(12.0 / 14.0),
-            )
-            .child(
-                div()
-                    .text_size(px(12.0))
-                    .text_color(p.ink(1).solid())
-                    .child(SharedString::from(self.title.clone())),
-            )
+        glass::surface(
+            Ground::flat(p.paper),
+            dr_ui::style::DrStyled::ui_root(div())
+                .px(px(10.0))
+                .py(px(5.0))
+                .rounded(px(radius::SM))
+                .bg(p.paper.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(mark_color.alpha(0.6))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(6.0))
+                .child(
+                    KindMark::new("se-island-drag-mark", dr_ui::sand::Kind::Category)
+                        .color(mark_color)
+                        .scale(12.0 / 14.0),
+                )
+                .child(
+                    div()
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(1).solid())
+                        .child(SharedString::from(self.title.clone())),
+                ),
+        )
     }
 }
 
@@ -278,7 +287,8 @@ impl Render for OverviewHeadEnd {
                     .update(cx, |f, cx| f.set_text(threshold.to_string(), cx));
             }
         }
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let thresh_control = div()
             .id("se-threshold-control")
             .debug_selector(|| "se-threshold-control".into())
@@ -288,7 +298,7 @@ impl Render for OverviewHeadEnd {
             .gap(px(4.0))
             .child(
                 div()
-                    .text_size(px(12.0))
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(3).solid())
                     .whitespace_nowrap()
                     .child(SharedString::from(format!(
@@ -1847,14 +1857,15 @@ impl ElementOverview {
                                     .child(mark)
                                     .children(name),
                             )
-                            .child(
+                            .child({
+                                let summary_size = (card_name_size(self.zoom) - 2.0).max(10.0);
                                 div()
                                     .mt(px(2.0))
-                                    .text_size(px(10.0))
+                                    .type_px(summary_size, summary_size + 4.0)
                                     .text_color(p.ink(3).solid())
                                     .truncate()
-                                    .child(SharedString::from(el_summary)),
-                            )
+                                    .child(SharedString::from(el_summary))
+                            })
                     } else {
                         row_face(mark, name)
                     };
@@ -1894,7 +1905,7 @@ impl ElementOverview {
                         .py(px(3.0))
                         .rounded(px(radius::SM))
                         .when(is_origin, |d| d.border_2())
-                        .when(!is_origin, |d| d.border_1())
+                        .when(!is_origin, |d| d.border(px(surface::HAIRLINE)))
                         .border_color(border_c)
                         .when(is_focused || is_origin, |d| d.bg(card_color.alpha(0.12)))
                         .when(is_dim, |d| d.opacity(0.32))
@@ -1983,7 +1994,7 @@ impl ElementOverview {
                 .w(px(box_w.max(64.0)))
                 .h(px(box_h.max(36.0)))
                 .rounded(px(radius::MD))
-                .border_1()
+                .border(px(dr_ui::tokens::surface::INDICATOR))
                 .border_color(if is_drop || is_island_focused {
                     isl_color.solid()
                 } else {
@@ -2286,35 +2297,38 @@ impl Render for ElementOverview {
                     "{src_name} — {}",
                     t(cx, keys::shell_ui::PICK_RELATION_TARGET)
                 );
-                div()
-                    .id("se-relation-source-banner")
-                    .absolute()
-                    .top(px(14.0))
-                    .left(px(16.0))
-                    .px(px(12.0))
-                    .py(px(6.0))
-                    .rounded(px(radius::MD))
-                    .bg(p.paper.solid())
-                    .border_1()
-                    .border_color(p.accent.alpha(0.55))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .child(
-                        div()
-                            .text_size(px(12.0))
-                            .text_color(p.ink(1).solid())
-                            .child(SharedString::from(banner_text)),
-                    )
-                    .child(
-                        Button::new("se-relation-banner-cancel", t(cx, keys::common::CANCEL))
-                            .text()
-                            .small()
-                            .on_click(cx.listener(|this, _, _, cx| this.cancel_relation(cx))),
-                    )
-                    .into_any_element()
+                glass::surface(
+                    Ground::flat(p.paper),
+                    div()
+                        .id("se-relation-source-banner")
+                        .absolute()
+                        .top(px(14.0))
+                        .left(px(16.0))
+                        .px(px(12.0))
+                        .py(px(6.0))
+                        .rounded(px(radius::MD))
+                        .bg(p.paper.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.accent.alpha(0.55))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .child(
+                            div()
+                                .type_px(s.caption, s.line_caption)
+                                .text_color(p.ink(1).solid())
+                                .child(SharedString::from(banner_text)),
+                        )
+                        .child(
+                            Button::new("se-relation-banner-cancel", t(cx, keys::common::CANCEL))
+                                .text()
+                                .small()
+                                .on_click(cx.listener(|this, _, _, cx| this.cancel_relation(cx))),
+                        ),
+                )
+                .into_any_element()
             });
 
         let viewport = div()

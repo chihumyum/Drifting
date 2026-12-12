@@ -1343,14 +1343,15 @@ fn the_tab_row_takes_left_right_and_down(cx: &mut TestAppContext) {
         editor_has_keys(&ws, cx, &ch1),
         "a click on a Tab: the page keeps it"
     );
-    // From the tree: into the new Tab's tree, where it lands.
+    // From the tree: into the new Tab's tree, where it lands (「全部」 opens
+    // expanded, so the keyboard lands directly on the open chapter `ch1`).
     tab(&ws, cx, Some(&ids.manuscript));
     keys(cx, "secondary-shift-l");
     assert!(in_tree(&ws, cx, &ch1));
     click(cx, first_tab, 1);
     assert_eq!(selected_tab(&ws, cx), json!(tab_ids[0]));
     wait_until(cx, "the keyboard in 「全部」", |cx| {
-        in_tree(&ws, cx, &ids.manuscript)
+        in_tree(&ws, cx, &ch1)
     });
 }
 

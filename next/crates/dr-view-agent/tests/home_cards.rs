@@ -966,8 +966,29 @@ fn the_agent_panel_does_not_look(cx: &mut TestAppContext) {
     // (one gap down), with no cards and no 主动建议 switch between, though
     // the store holds an open card.
     assert_eq!(f.stored().cards[0].status, CardStatus::Open);
+    let head = cx
+        .debug_bounds("agent-panel-head")
+        .expect("agent panel head bounds");
+    let title = cx
+        .debug_bounds("agent-head-title")
+        .expect("agent head title bounds");
     let header = cx.debug_bounds("agent-continuity").unwrap();
     let first = cx.debug_bounds("agent-empty").unwrap();
+    assert!(
+        head.size.height >= px(40.0),
+        "PanelHead fills the full shell header slot, got {:?}",
+        head.size.height
+    );
+    let center_diff = f32::from(title.center().y - head.center().y).abs();
+    assert!(
+        center_diff <= 1.5,
+        "session title must be vertically centered inside the header slot (title={title:?}, head={head:?})"
+    );
+    let title_to_continuity = header.top() - title.bottom();
+    assert!(
+        title_to_continuity <= px(12.0),
+        "vertical gap from session title to continuity bar must be tight, got {title_to_continuity:?}"
+    );
     assert_eq!(first.top() - header.bottom(), px(12.0));
     // Home's card (Home stays drawn under the page) is not in the panel.
     if let Some(card) = cx.debug_bounds("home-agent-card-0") {

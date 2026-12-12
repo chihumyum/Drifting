@@ -656,3 +656,138 @@ fn a_hidden_empty_parent_does_not_bypass_retained_child_preflight() {
         )
     });
 }
+
+#[test]
+fn layer_name_edit_and_undo_preserve_sibling_fields() {
+    let mut f = Fixture::new();
+    let mut expected = f.raw();
+    f.call(
+        "timeline_view.set_layer_name",
+        json!({"layer": 0, "name": "  Acts  "}),
+    );
+    expected["timeline_views"]["edit-view"]["layer_names"] = json!({"0": "Acts"});
+    assert_eq!(expected, f.raw());
+
+    f.e.ws()
+        .call(
+            &Actor::agent("peer", 1, "pin"),
+            "timeline_view.put_pin",
+            json!({"book":f.book,"view":"edit-view","pin":{"id":"peer-pin","at":9,"label":"Peer"}}),
+        )
+        .unwrap();
+    expected["timeline_views"]["edit-view"]["pins"]["peer-pin"] =
+        f.raw()["timeline_views"]["edit-view"]["pins"]["peer-pin"].clone();
+
+    f.undo();
+    expected["timeline_views"]["edit-view"]["layer_names"] = json!({});
+    assert_eq!(expected, f.raw());
+
+    f.e.ws().redo(&Actor::User).unwrap().expect("redoable");
+    expected["timeline_views"]["edit-view"]["layer_names"] = json!({"0": "Acts"});
+    assert_eq!(expected, f.raw());
+
+    f.call(
+        "timeline_view.set_layer_name",
+        json!({"layer": 0, "name": "   "}),
+    );
+    expected["timeline_views"]["edit-view"]["layer_names"] = json!({});
+    assert_eq!(expected, f.raw());
+
+    f.e.reopen();
+    assert_eq!(expected, f.raw());
+}
+
+#[test]
+fn create_from_level_hangs_dwellers_places_members_and_undoes_atomically() {
+    let f = Fixture::new();
+    let group_level = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":null,"template":"tpl-storylines","title":"Tracks","level":true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let lane_a = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":group_level,"template":"tpl-chapter","title":"Lane A","level":true,"accept":false}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let lane_b = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":group_level,"template":"tpl-storyline","title":"Lane B","level":true,"accept":true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let dweller_a1 = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":lane_a,"template":"tpl-chapter","title":"A1"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let dweller_a2 = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":lane_a,"template":"tpl-chapter","title":"A2"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    let dweller_b1 = f.e.out(
+        "entry.create",
+        json!({"book":f.book,"parent":lane_b,"template":"tpl-chapter","title":"B1"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+    f.e.call(
+        "membership.add",
+        json!({"book":f.book,"host":lane_b,"member":f.leaves[4]}),
+    );
+
+    let before = f.raw();
+    let edit_view_before = before["timeline_views"]["edit-view"].clone();
+    let created = f.e.out(
+        "timeline_view.create_from_level",
+        json!({"book":f.book,"level":group_level}),
+    );
+    let new_id = created["id"].as_str().unwrap().to_string();
+
+    let after = f.raw();
+    assert_eq!(after["timeline_views"]["edit-view"], edit_view_before);
+    let listed = f.e.out("timeline_view.list", json!({"book":f.book}));
+    let new_view = listed
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == new_id)
+        .unwrap();
+    assert_eq!(new_view["name"], "Tracks");
+    assert_eq!(new_view["level"], group_level);
+    assert_eq!(new_view["lanes"], json!([lane_a, lane_b]));
+
+    let placed: Vec<&str> = new_view["placements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["entry"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        placed,
+        vec![
+            dweller_a1.as_str(),
+            dweller_a2.as_str(),
+            dweller_b1.as_str(),
+            f.leaves[4].as_str()
+        ]
+    );
+    let lane_a_after = f.e.out("entry.get", json!({"book": f.book, "id": lane_a}));
+    assert_eq!(lane_a_after["overrides"]["accept"], json!(true));
+
+    f.undo();
+    assert_eq!(before, f.raw());
+    let lane_a_undone = f.e.out("entry.get", json!({"book": f.book, "id": lane_a}));
+    assert_ne!(lane_a_undone["overrides"]["accept"], json!(true));
+}

@@ -557,7 +557,7 @@ pub mod v3 {
                 .aria_label(title.clone())
                 .flex()
                 .flex_col()
-                .gap_2();
+                .gap(px(8.0));
             let mut list = div()
                 .id("g2-entry-choices")
                 .max_h(px(320.0))

@@ -1306,7 +1306,10 @@ fn exclusion_v3(spec: &Spec) -> Option<&'static str> {
     // stays out until the facade covers it.
     if matches!(
         spec.name,
-        "timeline_view.rename" | "timeline_view.set_level"
+        "timeline_view.rename"
+            | "timeline_view.set_level"
+            | "timeline_view.set_layer_name"
+            | "timeline_view.create_from_level"
     ) {
         return Some("local timeline edits need exact level, placement, and pin read coverage");
     }

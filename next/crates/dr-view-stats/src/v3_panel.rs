@@ -1,30 +1,59 @@
-//! The Stats visual vocabulary over v3 scopes (M07 + M20 + Fill dashboard).
+//! The Stats visual vocabulary over v3 scopes (M07 + M20 + Universal Filled Dashboard).
+
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, tooltip::tooltip},
+    components::{Button, Segmented},
     fonts::{Role, weight},
     sand::Icon,
     style::DrStyled,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use dr_workspace::Workspace;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, ElementId, Entity, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Bounds, Context, ElementId, Entity, InteractiveElement,
+    IntoElement, ParentElement, Pixels, Render, SharedString, StatefulInteractiveElement, Styled,
+    Task, Window, div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     LiveWords,
+    analytics::{self, TrendRange},
+    charts::{self, SharedTitle},
+    model::Live,
     sections::Ui,
-    v3::{self, Loaded, RefEntry, Scope},
+    v3::{self, Loaded, RefEntry, Scope, StructureSummary},
 };
 
 pub type Open = Rc<dyn Fn(Scope, &mut Window, &mut App)>;
 pub type OpenHistory = Rc<dyn Fn(String, String, &mut Window, &mut App)>;
+
+/// Active sub-view inside the wide Filled Stats Dashboard when an entry is open.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
+pub enum DashboardScope {
+    #[default]
+    Project,
+    Current,
+}
+
+impl DashboardScope {
+    pub const fn index(self) -> usize {
+        match self {
+            DashboardScope::Project => 0,
+            DashboardScope::Current => 1,
+        }
+    }
+
+    pub const fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => DashboardScope::Current,
+            _ => DashboardScope::Project,
+        }
+    }
+}
 
 pub struct View {
     id: SharedString,
@@ -39,6 +68,18 @@ pub struct View {
     mine: Option<i64>,
     task: Option<Task<()>>,
     revision: u64,
+    hovered_rhythm: Option<usize>,
+    hovered_heatmap: Option<usize>,
+    hovered_daily: Option<usize>,
+    hovered_cumulative: Option<usize>,
+    hovered_hist: Option<usize>,
+    hovered_weekday: Option<usize>,
+    trend_range: TrendRange,
+    dashboard_scope: DashboardScope,
+    heatmap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    daily_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    cumulative_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    rendered_rhythm_readout: Rc<RefCell<String>>,
 }
 
 impl View {
@@ -56,30 +97,159 @@ impl View {
             mine: None,
             task: None,
             revision: 0,
+            hovered_rhythm: None,
+            hovered_heatmap: None,
+            hovered_daily: None,
+            hovered_cumulative: None,
+            hovered_hist: None,
+            hovered_weekday: None,
+            trend_range: TrendRange::D30,
+            dashboard_scope: DashboardScope::Project,
+            heatmap_bounds: Rc::new(Cell::new(None)),
+            daily_bounds: Rc::new(Cell::new(None)),
+            cumulative_bounds: Rc::new(Cell::new(None)),
+            rendered_rhythm_readout: Rc::new(RefCell::new(String::new())),
         }
     }
+
     pub fn loaded(&self) -> Option<&Loaded> {
         self.loaded.as_ref()
     }
+
     /// How many times the tab asked for its numbers (for tests).
     pub fn reads(&self) -> u64 {
         self.revision
     }
+
+    pub fn hovered_rhythm(&self) -> Option<usize> {
+        self.hovered_rhythm
+    }
+
+    pub fn rendered_rhythm_readout(&self) -> String {
+        self.rendered_rhythm_readout.borrow().clone()
+    }
+
+    pub fn trend_range(&self) -> TrendRange {
+        self.trend_range
+    }
+
+    pub fn dashboard_scope(&self) -> DashboardScope {
+        self.dashboard_scope
+    }
+
+    pub fn set_trend_range(&mut self, range: TrendRange, cx: &mut Context<Self>) {
+        if self.trend_range != range {
+            self.trend_range = range;
+            self.hovered_daily = None;
+            self.hovered_cumulative = None;
+            cx.notify();
+        }
+    }
+
+    pub fn set_dashboard_scope(&mut self, scope: DashboardScope, cx: &mut Context<Self>) {
+        if self.dashboard_scope != scope {
+            self.dashboard_scope = scope;
+            self.clear_hovers();
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_rhythm(&mut self, idx: usize, hovered: bool, cx: &mut Context<Self>) {
+        let next = if hovered {
+            Some(idx)
+        } else if self.hovered_rhythm == Some(idx) {
+            None
+        } else {
+            return;
+        };
+        if self.hovered_rhythm != next {
+            self.hovered_rhythm = next;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_heatmap(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if self.hovered_heatmap != idx {
+            self.hovered_heatmap = idx;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_daily(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if self.hovered_daily != idx {
+            self.hovered_daily = idx;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_cumulative(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if self.hovered_cumulative != idx {
+            self.hovered_cumulative = idx;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_hist(&mut self, idx: usize, hovered: bool, cx: &mut Context<Self>) {
+        let next = if hovered {
+            Some(idx)
+        } else if self.hovered_hist == Some(idx) {
+            None
+        } else {
+            return;
+        };
+        if self.hovered_hist != next {
+            self.hovered_hist = next;
+            cx.notify();
+        }
+    }
+
+    pub(crate) fn set_hovered_weekday(
+        &mut self,
+        idx: usize,
+        hovered: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let next = if hovered {
+            Some(idx)
+        } else if self.hovered_weekday == Some(idx) {
+            None
+        } else {
+            return;
+        };
+        if self.hovered_weekday != next {
+            self.hovered_weekday = next;
+            cx.notify();
+        }
+    }
+
+    fn clear_hovers(&mut self) {
+        self.hovered_rhythm = None;
+        self.hovered_heatmap = None;
+        self.hovered_daily = None;
+        self.hovered_cumulative = None;
+        self.hovered_hist = None;
+        self.hovered_weekday = None;
+    }
+
     pub(crate) fn set_mine(&mut self, mine: Option<i64>, cx: &mut Context<Self>) {
         if self.mine != mine {
             self.mine = mine;
             cx.notify();
         }
     }
+
     pub(crate) fn set_open_history(&mut self, open_history: Option<OpenHistory>) {
         self.open_history = open_history;
     }
-    pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
+
+    pub fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         if self.fill_width != width {
             self.fill_width = width;
+            self.clear_hovers();
             cx.notify();
         }
     }
+
     pub fn show(
         &mut self,
         book: &str,
@@ -91,14 +261,20 @@ impl View {
     ) {
         self.i18n = I18n::new(locale, platform);
         self.open = open;
-        if self.book != book || self.scope != scope {
+        let book_changed = self.book != book;
+        if book_changed || self.scope != scope {
             self.book = book.into();
             self.scope = scope;
             self.loaded = None;
             self.mine = None;
+            self.clear_hovers();
+            if book_changed {
+                self.dashboard_scope = DashboardScope::Project;
+            }
             self.reload(cx);
         }
     }
+
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
         let Some(lib) = self.lib.clone() else {
             return;
@@ -175,6 +351,70 @@ impl View {
         }
     }
 
+    fn live_entry_structure(&self, data: &Loaded, live: &Live) -> StructureSummary {
+        let mut s = data.entry_structure.unwrap_or_default();
+        if let Some(m) = v3::total(&data.documents, live) {
+            s.words = m.words;
+            s.chars = m.chars;
+        }
+        s
+    }
+
+    fn live_project_structure(&self, data: &Loaded, live: &Live) -> StructureSummary {
+        let mut s = data.project_structure;
+        if data.has_book
+            && let Some(m) = data.book_words(live)
+        {
+            s.words = m.words;
+            s.chars = m.chars;
+        }
+        s
+    }
+
+    fn ref_rows(&self, ui: &Ui<'_>, prefix: &str, items: &[RefEntry]) -> Vec<AnyElement> {
+        let p = ui.theme.palette;
+        if items.is_empty() {
+            return vec![
+                ui.small(ui.t(keys::v5_stats::UNREFERENCED_NOTE))
+                    .into_any_element(),
+            ];
+        }
+        items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| {
+                let open = self.open.clone();
+                let eid = item.entry_id.clone();
+                let row_label = if item.title.trim().is_empty() {
+                    ui.t(keys::k4_book::UNTITLED_ENTRY)
+                } else {
+                    item.title.clone().into()
+                };
+                let count_str = ui.n(i64::from(item.count));
+                div()
+                    .id(ui.id(&format!("{prefix}-{i}-{}", item.entry_id)))
+                    .rounded(px(radius::SM))
+                    .px(px(4.0))
+                    .py(px(2.0))
+                    .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
+                    .when_some(open, move |el, open| {
+                        el.cursor_pointer().on_click(move |_, window, cx| {
+                            open(
+                                Scope::Entry {
+                                    id: eid.clone(),
+                                    module: None,
+                                },
+                                window,
+                                cx,
+                            )
+                        })
+                    })
+                    .child(ui.row(row_label, count_str))
+                    .into_any_element()
+            })
+            .collect()
+    }
+
     fn ref_list(
         &self,
         ui: &Ui<'_>,
@@ -182,43 +422,77 @@ impl View {
         title: SharedString,
         items: &[RefEntry],
     ) -> AnyElement {
+        ui.section(Some(title))
+            .children(self.ref_rows(ui, prefix, items))
+            .into_any_element()
+    }
+
+    fn completion_bar(&self, ui: &Ui<'_>, data: &Loaded) -> Option<AnyElement> {
+        use keys::{right_sidebar::stats, v5_stats};
         let p = ui.theme.palette;
-        let mut sec = ui.section(Some(title));
-        if items.is_empty() {
-            sec = sec.child(ui.small(ui.t(keys::v5_stats::UNREFERENCED_NOTE)));
-            return sec.into_any_element();
+        let comp = &data.completion;
+        let active_total = comp.finished + comp.draft + comp.other;
+        if active_total == 0 && comp.discarded == 0 {
+            return None;
         }
-        for (i, item) in items.iter().enumerate() {
-            let open = self.open.clone();
-            let eid = item.entry_id.clone();
-            let row_label = if item.title.trim().is_empty() {
-                ui.t(keys::k4_book::UNTITLED_ENTRY)
-            } else {
-                item.title.clone().into()
-            };
-            let count_str = ui.n(i64::from(item.count));
-            let row = div()
-                .id(ui.id(&format!("{prefix}-{i}-{}", item.entry_id)))
-                .rounded(px(radius::SM))
-                .px(px(4.0))
-                .py(px(2.0))
-                .hover(move |st| st.bg(p.ink(1).alpha(0.05)))
-                .when_some(open, move |el, open| {
-                    el.cursor_pointer().on_click(move |_, window, cx| {
-                        open(
-                            Scope::Entry {
-                                id: eid.clone(),
-                                module: None,
-                            },
-                            window,
-                            cx,
-                        )
-                    })
-                })
-                .child(ui.row(row_label, count_str));
-            sec = sec.child(row);
+        let denom = (active_total + comp.discarded).max(1) as f32;
+        let mut bar = div()
+            .w_full()
+            .h(px(6.0))
+            .rounded(px(radius::MD))
+            .overflow_hidden()
+            .bg(p.hairline())
+            .flex()
+            .flex_row();
+        if comp.finished > 0 {
+            bar = bar.child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(comp.finished as f32 / denom))
+                    .bg(p.accent.solid()),
+            );
         }
-        sec.into_any_element()
+        if comp.draft + comp.other > 0 {
+            bar = bar.child(
+                div()
+                    .h_full()
+                    .w(gpui::relative((comp.draft + comp.other) as f32 / denom))
+                    .bg(p.ink(3).alpha(0.45)),
+            );
+        }
+        if comp.discarded > 0 {
+            bar = bar.child(
+                div()
+                    .h_full()
+                    .w(gpui::relative(comp.discarded as f32 / denom))
+                    .bg(p.ink(4).alpha(0.35)),
+            );
+        }
+        let finished_count = ui.fmt(v5_stats::ENTRIES_COUNT, &[("count", &comp.finished)]);
+        let draft_count = ui.fmt(
+            v5_stats::ENTRIES_COUNT,
+            &[("count", &(comp.draft + comp.other))],
+        );
+        let mut summary_line = format!(
+            "{} {} · {} {}",
+            self.status_label("finished"),
+            finished_count,
+            self.status_label("draft"),
+            draft_count,
+        );
+        if comp.discarded > 0 {
+            summary_line.push(' ');
+            summary_line.push_str(&ui.fmt(stats::DISCARDED_PAREN, &[("count", &comp.discarded)]));
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(6.0))
+                .child(bar)
+                .child(ui.small(summary_line))
+                .into_any_element(),
+        )
     }
 
     fn render_material(&self, ui: &Ui<'_>, data: &Loaded) -> Vec<AnyElement> {
@@ -297,77 +571,26 @@ impl View {
         sections
     }
 
-    fn render_book_charts(&self, ui: &Ui<'_>, data: &Loaded) -> Vec<AnyElement> {
+    fn render_rail_book_charts(
+        &self,
+        ui: &Ui<'_>,
+        data: &Loaded,
+        live: &Live,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
         use keys::right_sidebar::stats;
-        let p = ui.theme.palette;
         let mut sections: Vec<AnyElement> = Vec::new();
 
         // 1. Completion distribution stacked bar
-        let comp = &data.completion;
-        let active_total = comp.finished + comp.draft + comp.other;
-        if active_total > 0 || comp.discarded > 0 {
-            let denom = (active_total + comp.discarded).max(1) as f32;
-            let mut bar = div()
-                .w_full()
-                .h(px(6.0))
-                .rounded(px(3.0))
-                .overflow_hidden()
-                .bg(p.hairline())
-                .flex()
-                .flex_row();
-            if comp.finished > 0 {
-                bar = bar.child(
-                    div()
-                        .h_full()
-                        .w(gpui::relative(comp.finished as f32 / denom))
-                        .bg(p.accent.solid()),
-                );
-            }
-            if comp.draft + comp.other > 0 {
-                bar = bar.child(
-                    div()
-                        .h_full()
-                        .w(gpui::relative((comp.draft + comp.other) as f32 / denom))
-                        .bg(p.ink(3).alpha(0.45)),
-                );
-            }
-            if comp.discarded > 0 {
-                bar = bar.child(
-                    div()
-                        .h_full()
-                        .w(gpui::relative(comp.discarded as f32 / denom))
-                        .bg(p.ink(4).alpha(0.35)),
-                );
-            }
-            let finished_label = ui.fmt(
-                stats::STATUS_COUNT,
-                &[
-                    ("status", &self.status_label("finished")),
-                    ("count", &comp.finished),
-                ],
-            );
-            let draft_label = ui.fmt(
-                stats::STATUS_COUNT,
-                &[
-                    ("status", &self.status_label("draft")),
-                    ("count", &(comp.draft + comp.other)),
-                ],
-            );
-            let mut summary_line = format!("{finished_label} · {draft_label}");
-            if comp.discarded > 0 {
-                summary_line.push(' ');
-                summary_line
-                    .push_str(&ui.fmt(stats::DISCARDED_PAREN, &[("count", &comp.discarded)]));
-            }
+        if let Some(comp_el) = self.completion_bar(ui, data) {
             sections.push(
                 ui.section(Some(ui.t(stats::COMPLETION)))
-                    .child(bar)
-                    .child(ui.small(summary_line))
+                    .child(comp_el)
                     .into_any_element(),
             );
         }
 
-        // 2. Group / Act word rhythm
+        // 2. Group rhythm
         if !data.group_rhythm.is_empty() {
             let total_group_words: u64 = data.group_rhythm.iter().map(|g| g.words).sum();
             let mut sec = ui.section(Some(ui.t(keys::v5_stats::GROUP_RHYTHM)));
@@ -410,115 +633,79 @@ impl View {
             sections.push(sec.into_any_element());
         }
 
-        // 3. Chapter-length rhythm bar chart + longest / shortest
-        if !data.chapters.is_empty() {
-            let max_words = data
-                .chapters
-                .iter()
-                .map(|c| c.words)
-                .max()
-                .unwrap_or(1)
-                .max(1);
-            let mut bars = div()
-                .w_full()
-                .h(px(56.0))
-                .flex()
-                .flex_row()
-                .items_end()
-                .gap(px(2.0));
-            for (i, ch) in data.chapters.iter().enumerate() {
-                let ratio = (ch.words as f32 / max_words as f32).clamp(0.06, 1.0);
-                let bar_color = match ch.status.as_deref() {
-                    Some("finished") => p.accent.alpha(0.82),
-                    Some("discarded") => p.ink(4).alpha(0.30),
-                    _ => p.ink(2).alpha(0.55),
-                };
-                let ch_title = if ch.title.trim().is_empty() {
-                    ui.t(keys::k4_book::UNTITLED_ENTRY).to_string()
-                } else {
-                    ch.title.clone()
-                };
-                let tip_text: SharedString = format!("{ch_title} · {}", ui.words(ch.words)).into();
-                let open = self.open.clone();
-                let eid = ch.entry_id.clone();
-                bars = bars.child(
-                    div()
-                        .id(ui.id(&format!("ch-bar-{i}-{}", ch.entry_id)))
-                        .flex_1()
-                        .min_w(px(3.0))
-                        .h(px(56.0 * ratio))
-                        .rounded_t(px(2.0))
-                        .bg(bar_color)
-                        .tooltip(tooltip(tip_text))
-                        .when_some(open, move |el, open| {
-                            el.cursor_pointer().on_click(move |_, window, cx| {
-                                open(
-                                    Scope::Entry {
-                                        id: eid.clone(),
-                                        module: None,
-                                    },
-                                    window,
-                                    cx,
-                                )
-                            })
-                        }),
-                );
-            }
-            let mut sec = ui
-                .section(Some(ui.t(stats::CHAPTER_LENGTH_RHYTHM)))
-                .child(bars);
-            if let Some(longest) = data.chapters.iter().max_by_key(|c| c.words) {
-                let tname = if longest.title.trim().is_empty() {
-                    ui.t(keys::k4_book::UNTITLED_ENTRY).to_string()
-                } else {
-                    longest.title.clone()
-                };
-                sec = sec.child(ui.small(ui.fmt(
-                    stats::LONGEST_WITH_WORDS,
-                    &[("title", &tname), ("words", &ui.n(longest.words as i64))],
-                )));
-            }
-            if data.chapters.len() > 1
-                && let Some(shortest) = data
-                    .chapters
-                    .iter()
-                    .filter(|c| c.words > 0)
-                    .min_by_key(|c| c.words)
-            {
-                let tname = if shortest.title.trim().is_empty() {
-                    ui.t(keys::k4_book::UNTITLED_ENTRY).to_string()
-                } else {
-                    shortest.title.clone()
-                };
-                sec = sec.child(ui.small(ui.fmt(
-                    stats::SHORTEST_WITH_WORDS,
-                    &[("title", &tname), ("words", &ui.n(shortest.words as i64))],
-                )));
-            }
-            sections.push(sec.into_any_element());
+        // 3. Upgraded interactive Length Rhythm (full-height hit columns, dashed avg line, hover readout)
+        let bars = data.rhythm_bars();
+        if !bars.is_empty() {
+            sections.push(charts::render_length_rhythm(
+                ui,
+                bars,
+                &data.manuscript,
+                live,
+                &[],
+                self.hovered_rhythm,
+                None,
+                false,
+                self.open.clone(),
+                |raw| self.status_label(raw),
+                &self.rendered_rhythm_readout,
+                cx,
+            ));
         }
 
         sections
     }
 
+    fn render_rail_entry_structure(&self, ui: &Ui<'_>, summary: StructureSummary) -> AnyElement {
+        use keys::{k4_pages, v5_stats};
+        let rt = analytics::estimate_reading_time(summary.words, summary.chars);
+        let h_summary = format!(
+            "{} {} · {} {} · {} {}",
+            ui.t(k4_pages::H1),
+            summary.headings.h1,
+            ui.t(k4_pages::H2),
+            summary.headings.h2,
+            ui.t(k4_pages::H3),
+            summary.headings.h3,
+        );
+        ui.section(Some(ui.t(v5_stats::STRUCTURE_DENSITY)))
+            .child(ui.row(
+                ui.t(v5_stats::PARAGRAPHS_COUNT),
+                ui.n(summary.paragraphs as i64),
+            ))
+            .child(ui.row(
+                ui.t(v5_stats::AVG_PARAGRAPH),
+                if summary.paragraphs > 0 {
+                    ui.words(summary.avg_paragraph_words())
+                } else {
+                    "—".into()
+                },
+            ))
+            .child(ui.row(ui.t(v5_stats::HEADINGS_COUNT), h_summary))
+            .child(ui.row(
+                ui.t(v5_stats::READING_TIME),
+                charts::format_reading_time(ui, rt),
+            ))
+            .into_any_element()
+    }
+
     fn render_entry_extras(&self, ui: &Ui<'_>, data: &Loaded) -> Vec<AnyElement> {
-        use keys::right_sidebar::stats;
+        use keys::{right_sidebar::stats, v5_fill, v5_stats};
         let p = ui.theme.palette;
         let mut sections: Vec<AnyElement> = Vec::new();
 
         if let Some(coords) = &data.coordinates {
-            let mut sec = ui.section(Some(ui.t(keys::v5_stats::ENTRY_COORDINATES)));
+            let mut sec = ui.section(Some(ui.t(v5_stats::ENTRY_COORDINATES)));
             if let Some(tpl) = &coords.template_name {
                 sec = sec.child(ui.row(ui.t(stats::NAME), tpl.clone()));
             }
             if let Some(parent) = &coords.parent_title {
-                sec = sec.child(ui.row(ui.t(stats::STORYLINE), parent.clone()));
+                sec = sec.child(ui.row(ui.t(v5_fill::LIVES_IN), parent.clone()));
             }
             if let Some(st) = &coords.status {
                 sec = sec.child(ui.row(ui.t(stats::COMPLETION), self.status_label(st)));
             }
             if let Some(pos) = coords.book_position {
-                sec = sec.child(ui.row(ui.t(stats::BOOK_OVERVIEW), format!("#{pos}")));
+                sec = sec.child(ui.row(ui.t(v5_stats::PROJECT_OVERVIEW), format!("#{pos}")));
             }
             if let Some(ts) = coords.updated_at {
                 sec = sec.child(ui.row(ui.t(stats::UPDATED), Self::format_unix_date(ts)));
@@ -528,7 +715,7 @@ impl View {
 
         if let Some(sub) = &data.subtree {
             let mut sec = ui
-                .section(Some(ui.t(keys::v5_stats::CHILDREN_AGGREGATE)))
+                .section(Some(ui.t(v5_stats::CHILDREN_AGGREGATE)))
                 .child(ui.row(
                     ui.t(keys::k4_book::ENTRY_TOTAL),
                     ui.n(sub.child_count as i64),
@@ -539,7 +726,7 @@ impl View {
                     format!("{} / {}", sub.appeared_count, sub.child_count),
                 ));
             if !sub.unappeared.is_empty() {
-                sec = sec.child(ui.small(ui.t(stats::UNAPPEARED_ELEMENTS)));
+                sec = sec.child(ui.small(ui.t(v5_stats::UNREFERENCED_NOTE)));
                 for (idx, (uid, utitle)) in sub.unappeared.iter().take(8).enumerate() {
                     let open = self.open.clone();
                     let click_id = uid.clone();
@@ -580,27 +767,14 @@ impl View {
             sections.push(sec.into_any_element());
         }
 
-        // Outbound links (this entry's referenced elements)
         sections.push(self.ref_list(
             ui,
             "out",
-            if data.has_book {
-                ui.t(stats::THIS_CHAPTER_ELEMENTS)
-            } else {
-                ui.t(keys::v5_stats::OUTBOUND_LINKS)
-            },
+            ui.t(v5_stats::OUTBOUND_LINKS),
             &data.outbound_links,
         ));
+        sections.push(self.ref_list(ui, "in", ui.t(v5_stats::INBOUND_LINKS), &data.inbound_links));
 
-        // Inbound backlinks
-        sections.push(self.ref_list(
-            ui,
-            "in",
-            ui.t(keys::v5_stats::INBOUND_LINKS),
-            &data.inbound_links,
-        ));
-
-        // Snapshot history entry button
         if let (Some((doc_id, doc_title)), Some(open_history)) =
             (data.history_doc.clone(), self.open_history.clone())
         {
@@ -641,13 +815,16 @@ impl View {
                 ui.t(keys::dashboard::today::STREAK),
                 format!("{streak} {}", ui.t(keys::project_picker::heat::DAYS_UNIT)),
             ));
-        let max_day = data
-            .days
-            .days
+
+        const RAIL_RECENT_DAYS: usize = 7;
+        let total_days = data.days.days.len();
+        let tail_start = total_days.saturating_sub(RAIL_RECENT_DAYS);
+        let tail = &data.days.days[tail_start..];
+        let max_day = tail
             .iter()
             .enumerate()
             .map(|(i, d)| {
-                if i + 1 == data.days.days.len() {
+                if i + 1 == tail.len() {
                     today.max(0) as u64
                 } else {
                     d.words.max(0) as u64
@@ -656,8 +833,8 @@ impl View {
             .max()
             .unwrap_or(1)
             .max(1);
-        for (i, day) in data.days.days.iter().enumerate().rev() {
-            let last = i + 1 == data.days.days.len();
+        for (i, day) in tail.iter().enumerate().rev() {
+            let last = i + 1 == tail.len();
             let label = if last {
                 ui.t(keys::project_picker::heat::TODAY).to_string()
             } else {
@@ -676,11 +853,716 @@ impl View {
         }
         recent.into_any_element()
     }
+
+    /// Universal Filled Stats Dashboard (Project overview OR active Entry deep dive).
+    fn render_filled_dashboard(
+        &self,
+        ui: &Ui<'_>,
+        data: &Loaded,
+        live: &Live,
+        fill_width: f32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use keys::{k4_pages, right_sidebar::stats, v5_fill, v5_stats};
+        let p = ui.theme.palette;
+        let s = ui.theme.scale;
+        let two_col = fill_width >= 820.0;
+
+        // Material scope in filled mode: centered paper slips.
+        if matches!(data.scope, Scope::Material(_)) {
+            return div()
+                .id(ElementId::Name(self.id.clone()))
+                .debug_selector(|| "stats-filled-root".into())
+                .size_full()
+                .overflow_y_scroll()
+                .child(
+                    div()
+                        .w_full()
+                        .max_w(px(760.0))
+                        .mx_auto()
+                        .px(px(28.0))
+                        .pt(px(24.0))
+                        .pb(px(40.0))
+                        .flex()
+                        .flex_col()
+                        .gap(px(16.0))
+                        .child(charts::slip_card(
+                            ui.id("dash-material-card"),
+                            "dash-material-card",
+                            &ui.theme,
+                            Some(SharedTitle(data.title.clone().into())),
+                            None,
+                            self.render_material(ui, data),
+                        )),
+                )
+                .into_any_element();
+        }
+
+        let has_active_entry = matches!(data.scope, Scope::Entry { .. });
+        let effective_scope = if has_active_entry {
+            self.dashboard_scope
+        } else {
+            DashboardScope::Project
+        };
+
+        let header_title: SharedString = match effective_scope {
+            DashboardScope::Project => data.project_title.clone().into(),
+            DashboardScope::Current => {
+                if data.title.trim().is_empty() {
+                    ui.t(keys::k4_book::UNTITLED_ENTRY)
+                } else {
+                    data.title.clone().into()
+                }
+            }
+        };
+        let header_sub = match effective_scope {
+            DashboardScope::Project => ui.t(v5_stats::PROJECT_OVERVIEW),
+            DashboardScope::Current => ui.t(v5_stats::ENTRY_COORDINATES),
+        };
+
+        let scope_toggle = has_active_entry.then(|| {
+            let view_entity = cx.entity().downgrade();
+            Segmented::new(
+                ui.id("dash-scope-switch"),
+                [ui.t(v5_stats::SCOPE_PROJECT), ui.t(v5_stats::SCOPE_CURRENT)],
+                effective_scope.index(),
+            )
+            .text_size(s.caption)
+            .pad_x(10.0)
+            .shorter(2.0)
+            .on_change(move |idx, _, cx| {
+                if let Some(v) = view_entity.upgrade() {
+                    v.update(cx, |this, cx| {
+                        this.set_dashboard_scope(DashboardScope::from_index(idx), cx);
+                    });
+                }
+            })
+        });
+
+        let header = div()
+            .id(ui.id("dash-header"))
+            .debug_selector(|| "stats-dash-header".into())
+            .w_full()
+            .pb(px(12.0))
+            .border_b(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .flex()
+            .flex_row()
+            .items_end()
+            .justify_between()
+            .gap(px(16.0))
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_1()
+                    .flex()
+                    .flex_col()
+                    .gap(px(2.0))
+                    .child(ui.small(header_sub))
+                    .child(
+                        div()
+                            .font_role(Role::Structure)
+                            .weight(weight::BOLD)
+                            .type_px(s.heading, s.heading * 1.35)
+                            .text_color(p.ink(1).solid())
+                            .overflow_hidden()
+                            .whitespace_nowrap()
+                            .text_ellipsis()
+                            .child(header_title),
+                    ),
+            )
+            .children(scope_toggle);
+
+        let pair_row = |left: AnyElement, right: AnyElement| -> AnyElement {
+            if two_col {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .gap(px(16.0))
+                    .child(div().flex_1().min_w_0().child(left))
+                    .child(div().flex_1().min_w_0().child(right))
+                    .into_any_element()
+            } else {
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .gap(px(16.0))
+                    .child(left)
+                    .child(right)
+                    .into_any_element()
+            }
+        };
+
+        let mut stack: Vec<AnyElement> = vec![header.into_any_element()];
+
+        match effective_scope {
+            DashboardScope::Project => {
+                let proj_struct = self.live_project_structure(data, live);
+                let total_words = proj_struct.words;
+                let rt = analytics::estimate_reading_time(proj_struct.words, proj_struct.chars);
+
+                // KPI Summary Strip
+                let mut kpis: Vec<AnyElement> = Vec::new();
+                let target_sub = data.word_target.filter(|&t| t > 0).map(|t| {
+                    SharedString::from(format!("{} / {}", ui.n(total_words as i64), ui.n(t)))
+                });
+                let target_prog = crate::model::progress(total_words, data.word_target)
+                    .map(|f| ("kpi-word-target".to_owned(), f));
+                kpis.push(charts::kpi_tile(
+                    ui.id("kpi-total-words"),
+                    ui,
+                    ui.t(keys::workspace_word_tally::BOOK),
+                    ui.words(total_words),
+                    target_sub,
+                    target_prog,
+                ));
+
+                let shown_entries = if data.has_book {
+                    data.entries
+                } else {
+                    data.total_entries
+                };
+                kpis.push(charts::kpi_tile(
+                    ui.id("kpi-entries"),
+                    ui,
+                    ui.t(keys::k4_book::ENTRY_TOTAL),
+                    ui.n(shown_entries as i64),
+                    Some(
+                        format!(
+                            "{}: {}",
+                            ui.t(v5_stats::TEMPLATES_TOTAL),
+                            ui.n(data.template_count as i64)
+                        )
+                        .into(),
+                    ),
+                    None,
+                ));
+
+                kpis.push(charts::kpi_tile(
+                    ui.id("kpi-reading-time"),
+                    ui,
+                    ui.t(v5_stats::READING_TIME),
+                    charts::format_reading_time(ui, rt),
+                    Some(
+                        format!(
+                            "{}: {}",
+                            ui.t(v5_stats::PARAGRAPHS_COUNT),
+                            ui.n(proj_struct.paragraphs as i64)
+                        )
+                        .into(),
+                    ),
+                    None,
+                ));
+
+                if data.has_book {
+                    let daily_series =
+                        analytics::build_daily_series(&data.days, &data.today, self.mine);
+                    let writing_kpis = analytics::compute_writing_kpis(&daily_series);
+                    let days_unit = ui.t(keys::project_picker::heat::DAYS_UNIT);
+
+                    kpis.push(charts::kpi_tile(
+                        ui.id("kpi-active-30"),
+                        ui,
+                        ui.t(v5_stats::ACTIVE_DAYS30),
+                        format!("{} / 30", writing_kpis.active_days_30),
+                        Some(
+                            format!(
+                                "{}: {}",
+                                ui.t(keys::project_picker::heat::TODAY),
+                                ui.words(writing_kpis.today_words)
+                            )
+                            .into(),
+                        ),
+                        None,
+                    ));
+
+                    kpis.push(charts::kpi_tile(
+                        ui.id("kpi-longest-streak"),
+                        ui,
+                        ui.t(v5_stats::LONGEST_STREAK),
+                        format!("{} {}", writing_kpis.longest_streak, days_unit),
+                        (writing_kpis.current_streak > 0).then(|| {
+                            format!(
+                                "{}: {} {}",
+                                ui.t(keys::dashboard::today::STREAK),
+                                writing_kpis.current_streak,
+                                days_unit
+                            )
+                            .into()
+                        }),
+                        None,
+                    ));
+
+                    let (best_val, best_sub) = match &writing_kpis.best_day {
+                        Some((d, w)) => (ui.words(*w), Some(SharedString::from(d.clone()))),
+                        None => (SharedString::from("—"), None),
+                    };
+                    kpis.push(charts::kpi_tile(
+                        ui.id("kpi-best-day"),
+                        ui,
+                        ui.t(v5_stats::BEST_DAY),
+                        best_val,
+                        best_sub,
+                        None,
+                    ));
+
+                    stack.push(
+                        div()
+                            .id(ui.id("dash-kpi-strip"))
+                            .debug_selector(|| "stats-kpi-strip".into())
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(px(12.0))
+                            .children(kpis)
+                            .into_any_element(),
+                    );
+
+                    // 365-Day Writing Activity Heatmap
+                    let heatmap = analytics::build_heatmap(
+                        &daily_series,
+                        data.daily_word_target,
+                        self.i18n.locale(),
+                    );
+                    stack.push(charts::render_activity_heatmap(
+                        ui,
+                        &heatmap,
+                        data.daily_word_target,
+                        self.hovered_heatmap,
+                        self.heatmap_bounds.clone(),
+                        cx,
+                    ));
+
+                    // Daily Output + 7-day rolling avg + Daily Target | Cumulative Growth + Word Target + ETA
+                    let daily_trend = analytics::build_daily_trend(
+                        &daily_series,
+                        self.trend_range,
+                        data.daily_word_target,
+                    );
+                    let cumulative = analytics::build_cumulative_series(
+                        &daily_series,
+                        total_words,
+                        self.trend_range,
+                        data.word_target,
+                    );
+                    let trend_card = charts::render_daily_trend(
+                        ui,
+                        &daily_trend,
+                        self.trend_range,
+                        data.daily_word_target,
+                        self.hovered_daily,
+                        self.daily_bounds.clone(),
+                        cx,
+                    );
+                    let cumulative_card = charts::render_cumulative_growth(
+                        ui,
+                        &cumulative,
+                        self.trend_range,
+                        data.word_target,
+                        self.hovered_cumulative,
+                        self.cumulative_bounds.clone(),
+                        cx,
+                    );
+                    stack.push(pair_row(trend_card, cumulative_card));
+
+                    // Full-Width Interactive Length Rhythm
+                    let bars = data.rhythm_bars();
+                    if !bars.is_empty() {
+                        stack.push(charts::render_length_rhythm(
+                            ui,
+                            bars,
+                            &data.manuscript,
+                            live,
+                            &data.group_rhythm,
+                            self.hovered_rhythm,
+                            None,
+                            true,
+                            self.open.clone(),
+                            |raw| self.status_label(raw),
+                            &self.rendered_rhythm_readout,
+                            cx,
+                        ));
+                    }
+
+                    // Document Length Distribution Histogram | Weekday Distribution (Mon–Sun)
+                    let bar_words: Vec<u64> = bars
+                        .iter()
+                        .map(|b| b.effective_words(live, &data.manuscript))
+                        .collect();
+                    let length_dist = analytics::build_length_distribution(&bar_words);
+                    let weekday_stats = analytics::build_weekday_stats(&daily_series);
+                    stack.push(pair_row(
+                        charts::render_length_histogram(ui, &length_dist, self.hovered_hist, cx),
+                        charts::render_weekday_distribution(
+                            ui,
+                            &weekday_stats,
+                            self.hovered_weekday,
+                            cx,
+                        ),
+                    ));
+
+                    let struct_card = charts::render_structure_reading(
+                        ui,
+                        "project",
+                        "dash-structure-project",
+                        proj_struct,
+                        &data.template_breakdown,
+                    );
+                    let mut right_children: Vec<AnyElement> = Vec::new();
+                    if let Some(comp_el) = self.completion_bar(ui, data) {
+                        right_children.push(
+                            div()
+                                .pb(px(10.0))
+                                .border_b(px(surface::HAIRLINE))
+                                .border_color(p.hairline())
+                                .flex()
+                                .flex_col()
+                                .gap(px(6.0))
+                                .child(ui.small(ui.t(stats::COMPLETION)))
+                                .child(comp_el)
+                                .into_any_element(),
+                        );
+                    }
+                    right_children.push(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(ui.small(ui.t(stats::REFERENCES)))
+                            .children(self.ref_rows(ui, "dash-proj-ref", &data.project_top_links))
+                            .into_any_element(),
+                    );
+                    let refs_card = charts::slip_card(
+                        ui.id("dash-completion-refs"),
+                        "dash-completion-refs",
+                        &ui.theme,
+                        Some(SharedTitle(ui.t(stats::REFERENCES))),
+                        None,
+                        right_children,
+                    );
+                    stack.push(pair_row(struct_card, refs_card));
+                } else {
+                    // Bookless / flat Markdown vault filled dashboard.
+                    let h_total = proj_struct.headings.total();
+                    let h_sub = format!(
+                        "{} {} · {} {} · {} {}",
+                        ui.t(k4_pages::H1),
+                        proj_struct.headings.h1,
+                        ui.t(k4_pages::H2),
+                        proj_struct.headings.h2,
+                        ui.t(k4_pages::H3),
+                        proj_struct.headings.h3,
+                    );
+                    kpis.push(charts::kpi_tile(
+                        ui.id("kpi-headings"),
+                        ui,
+                        ui.t(v5_stats::HEADINGS_COUNT),
+                        ui.n(h_total as i64),
+                        Some(h_sub.into()),
+                        None,
+                    ));
+
+                    stack.push(
+                        div()
+                            .id(ui.id("dash-kpi-strip"))
+                            .debug_selector(|| "stats-kpi-strip".into())
+                            .w_full()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .gap(px(12.0))
+                            .children(kpis)
+                            .into_any_element(),
+                    );
+
+                    let bars = data.rhythm_bars();
+                    if !bars.is_empty() {
+                        stack.push(charts::render_length_rhythm(
+                            ui,
+                            bars,
+                            &data.documents,
+                            live,
+                            &[],
+                            self.hovered_rhythm,
+                            None,
+                            true,
+                            self.open.clone(),
+                            |raw| self.status_label(raw),
+                            &self.rendered_rhythm_readout,
+                            cx,
+                        ));
+                    }
+
+                    let bar_words: Vec<u64> = bars.iter().map(|b| b.words).collect();
+                    let length_dist = analytics::build_length_distribution(&bar_words);
+                    let hist_card =
+                        charts::render_length_histogram(ui, &length_dist, self.hovered_hist, cx);
+                    let struct_card = charts::render_structure_reading(
+                        ui,
+                        "vault",
+                        "dash-structure-vault",
+                        proj_struct,
+                        &data.template_breakdown,
+                    );
+                    stack.push(pair_row(hist_card, struct_card));
+
+                    if !data.project_top_links.is_empty() {
+                        stack.push(charts::slip_card(
+                            ui.id("dash-vault-refs"),
+                            "dash-vault-refs",
+                            &ui.theme,
+                            Some(SharedTitle(ui.t(stats::REFERENCES))),
+                            None,
+                            self.ref_rows(ui, "dash-vault-ref", &data.project_top_links),
+                        ));
+                    }
+                }
+            }
+            DashboardScope::Current => {
+                let entry_id = match &data.scope {
+                    Scope::Entry { id, .. } => Some(id.as_str()),
+                    _ => None,
+                };
+                let entry_struct = self.live_entry_structure(data, live);
+                let proj_struct = self.live_project_structure(data, live);
+                let rt = analytics::estimate_reading_time(entry_struct.words, entry_struct.chars);
+
+                let share_sub = (proj_struct.words > 0).then(|| {
+                    let pct = (entry_struct.words as f64 / proj_struct.words as f64) * 100.0;
+                    ui.fmt(
+                        v5_stats::SHARE_OF_TOTAL,
+                        &[("pct", &analytics::format_share_pct(pct))],
+                    )
+                });
+                let h_sub = format!(
+                    "{} {} · {} {} · {} {}",
+                    ui.t(k4_pages::H1),
+                    entry_struct.headings.h1,
+                    ui.t(k4_pages::H2),
+                    entry_struct.headings.h2,
+                    ui.t(k4_pages::H3),
+                    entry_struct.headings.h3,
+                );
+
+                let entry_kpis = div()
+                    .id(ui.id("dash-entry-kpis"))
+                    .debug_selector(|| "stats-entry-kpis".into())
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .flex_wrap()
+                    .gap(px(12.0))
+                    .child(charts::kpi_tile(
+                        ui.id("kpi-entry-words"),
+                        ui,
+                        ui.t(keys::k4_book::ENTRY_WORDS),
+                        ui.words(entry_struct.words),
+                        share_sub,
+                        None,
+                    ))
+                    .child(charts::kpi_tile(
+                        ui.id("kpi-entry-paragraphs"),
+                        ui,
+                        ui.t(v5_stats::PARAGRAPHS_COUNT),
+                        ui.n(entry_struct.paragraphs as i64),
+                        (entry_struct.paragraphs > 0).then(|| {
+                            format!(
+                                "{}: {}",
+                                ui.t(v5_stats::AVG_PARAGRAPH),
+                                ui.words(entry_struct.avg_paragraph_words())
+                            )
+                            .into()
+                        }),
+                        None,
+                    ))
+                    .child(charts::kpi_tile(
+                        ui.id("kpi-entry-headings"),
+                        ui,
+                        ui.t(v5_stats::HEADINGS_COUNT),
+                        ui.n(entry_struct.headings.total() as i64),
+                        Some(h_sub.into()),
+                        None,
+                    ))
+                    .child(charts::kpi_tile(
+                        ui.id("kpi-entry-reading"),
+                        ui,
+                        ui.t(v5_stats::READING_TIME),
+                        charts::format_reading_time(ui, rt),
+                        None,
+                        None,
+                    ));
+                stack.push(entry_kpis.into_any_element());
+
+                let mut coord_children: Vec<AnyElement> = Vec::new();
+                if let Some(coords) = &data.coordinates {
+                    if let Some(tpl) = &coords.template_name {
+                        coord_children
+                            .push(ui.row(ui.t(stats::NAME), tpl.clone()).into_any_element());
+                    }
+                    if let Some(parent) = &coords.parent_title {
+                        coord_children.push(
+                            ui.row(ui.t(v5_fill::LIVES_IN), parent.clone())
+                                .into_any_element(),
+                        );
+                    }
+                    if let Some(st) = &coords.status {
+                        coord_children.push(
+                            ui.row(ui.t(stats::COMPLETION), self.status_label(st))
+                                .into_any_element(),
+                        );
+                    }
+                    if let Some(pos) = coords.book_position {
+                        coord_children.push(
+                            ui.row(ui.t(v5_stats::PROJECT_OVERVIEW), format!("#{pos}"))
+                                .into_any_element(),
+                        );
+                    }
+                    if let Some(ts) = coords.updated_at {
+                        coord_children.push(
+                            ui.row(ui.t(stats::UPDATED), Self::format_unix_date(ts))
+                                .into_any_element(),
+                        );
+                    }
+                }
+                if let Some(sub) = &data.subtree {
+                    coord_children.push(
+                        div()
+                            .pt(px(8.0))
+                            .border_t(px(surface::HAIRLINE))
+                            .border_color(p.hairline())
+                            .flex()
+                            .flex_col()
+                            .gap(px(6.0))
+                            .child(ui.small(ui.t(v5_stats::CHILDREN_AGGREGATE)))
+                            .child(ui.row(
+                                ui.t(keys::k4_book::ENTRY_TOTAL),
+                                ui.n(sub.child_count as i64),
+                            ))
+                            .child(
+                                ui.row(ui.t(keys::k4_book::ENTRY_WORDS), ui.words(sub.total_words)),
+                            )
+                            .child(ui.row(
+                                ui.t(stats::REFERENCES),
+                                format!("{} / {}", sub.appeared_count, sub.child_count),
+                            ))
+                            .into_any_element(),
+                    );
+                }
+                if let (Some((doc_id, doc_title)), Some(open_history)) =
+                    (data.history_doc.clone(), self.open_history.clone())
+                {
+                    coord_children.push(
+                        div()
+                            .pt(px(6.0))
+                            .child(
+                                Button::new(
+                                    ui.id("dash-history-btn"),
+                                    ui.t(stats::SNAPSHOT_BUTTON),
+                                )
+                                .icon(Icon::Rotate)
+                                .small()
+                                .on_click(move |_, window, cx| {
+                                    open_history(doc_id.clone(), doc_title.clone(), window, cx)
+                                }),
+                            )
+                            .into_any_element(),
+                    );
+                }
+
+                let coords_card = charts::slip_card(
+                    ui.id("dash-entry-coords"),
+                    "dash-entry-coords",
+                    &ui.theme,
+                    Some(SharedTitle(ui.t(v5_stats::ENTRY_COORDINATES))),
+                    None,
+                    coord_children,
+                );
+
+                let refs_card = charts::slip_card(
+                    ui.id("dash-entry-refs"),
+                    "dash-entry-refs",
+                    &ui.theme,
+                    Some(SharedTitle(ui.t(stats::REFERENCES))),
+                    None,
+                    vec![
+                        div()
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(ui.small(ui.t(v5_stats::OUTBOUND_LINKS)))
+                            .children(self.ref_rows(ui, "dash-cur-out", &data.outbound_links))
+                            .into_any_element(),
+                        div()
+                            .pt(px(8.0))
+                            .border_t(px(surface::HAIRLINE))
+                            .border_color(p.hairline())
+                            .flex()
+                            .flex_col()
+                            .gap(px(4.0))
+                            .child(ui.small(ui.t(v5_stats::INBOUND_LINKS)))
+                            .children(self.ref_rows(ui, "dash-cur-in", &data.inbound_links))
+                            .into_any_element(),
+                    ],
+                );
+
+                stack.push(pair_row(coords_card, refs_card));
+                stack.push(charts::render_structure_reading(
+                    ui,
+                    "entry",
+                    "dash-structure-entry",
+                    entry_struct,
+                    &[],
+                ));
+
+                let bars = data.rhythm_bars();
+                if !bars.is_empty() {
+                    stack.push(charts::render_length_rhythm(
+                        ui,
+                        bars,
+                        &data.manuscript,
+                        live,
+                        &[],
+                        self.hovered_rhythm,
+                        entry_id,
+                        true,
+                        self.open.clone(),
+                        |raw| self.status_label(raw),
+                        &self.rendered_rhythm_readout,
+                        cx,
+                    ));
+                }
+            }
+        }
+
+        div()
+            .id(ElementId::Name(self.id.clone()))
+            .debug_selector(|| "stats-filled-root".into())
+            .size_full()
+            .overflow_y_scroll()
+            .child(
+                div()
+                    .w_full()
+                    .max_w(px(1080.0))
+                    .mx_auto()
+                    .px(px(28.0))
+                    .pt(px(20.0))
+                    .pb(px(40.0))
+                    .flex()
+                    .flex_col()
+                    .gap(px(20.0))
+                    .children(stack),
+            )
+            .into_any_element()
+    }
 }
 
 impl Render for View {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        use keys::right_sidebar::stats;
+        use keys::{right_sidebar::stats, v5_stats};
         let theme = Theme::of(window, cx);
         let r = theme.density.rail();
         let ui = Ui {
@@ -688,12 +1570,18 @@ impl Render for View {
             i18n: &self.i18n,
             id: self.id.clone(),
         };
-        let live = LiveWords::read(cx);
-        let data = self.loaded.as_ref();
-        let wide_dashboard = self.fill_width.is_some_and(|w| w >= 620.0);
+        let live = LiveWords::read(cx).clone();
+        let data = self.loaded.clone();
 
-        // Material scope: show real file & usage statistics (never "素材字数: 0 字").
-        if let Some(data) = data
+        // Wide filled dashboard mode.
+        if let Some(fill_w) = self.fill_width.filter(|&w| w >= 620.0)
+            && let Some(data) = data.as_ref()
+        {
+            return self.render_filled_dashboard(&ui, data, &live, fill_w, cx);
+        }
+
+        // Material scope (rail): real file & usage statistics.
+        if let Some(data) = data.as_ref()
             && matches!(data.scope, Scope::Material(_))
         {
             return div()
@@ -706,11 +1594,12 @@ impl Render for View {
                 .flex()
                 .flex_col()
                 .gap(px(r.section_gap))
-                .children(self.render_material(&ui, data));
+                .children(self.render_material(&ui, data))
+                .into_any_element();
         }
 
-        // Bookless project (`has_book == false`): show useful Project Overview + Entry/Link stats.
-        if let Some(data) = data
+        // Bookless project (rail): Project Overview + interactive rhythm + Entry/Link stats.
+        if let Some(data) = data.as_ref()
             && !data.has_book
         {
             let mut body = div()
@@ -724,29 +1613,52 @@ impl Render for View {
                 .flex_col()
                 .gap(px(r.section_gap))
                 .child(
-                    ui.section(Some(ui.t(keys::v5_stats::PROJECT_OVERVIEW)))
+                    ui.section(Some(ui.t(v5_stats::PROJECT_OVERVIEW)))
                         .child(ui.row(
                             ui.t(keys::k4_book::ENTRY_TOTAL),
                             ui.n(data.total_entries as i64),
                         ))
                         .child(ui.row(
-                            ui.t(keys::v5_stats::TEMPLATES_TOTAL),
+                            ui.t(v5_stats::TEMPLATES_TOTAL),
                             ui.n(data.template_count as i64),
                         )),
                 );
             if matches!(data.scope, Scope::Entry { .. }) {
+                if let Some(es) = data.entry_structure {
+                    body = body.child(self.render_rail_entry_structure(&ui, es));
+                }
                 body = body.children(self.render_entry_extras(&ui, data));
-            } else if !data.inbound_links.is_empty() {
-                body = body.child(self.ref_list(
-                    &ui,
-                    "top-refs",
-                    ui.t(stats::REFERENCES),
-                    &data.inbound_links,
-                ));
+            } else {
+                let bars = data.rhythm_bars();
+                if !bars.is_empty() {
+                    body = body.child(charts::render_length_rhythm(
+                        &ui,
+                        bars,
+                        &data.documents,
+                        &live,
+                        &[],
+                        self.hovered_rhythm,
+                        None,
+                        false,
+                        self.open.clone(),
+                        |raw| self.status_label(raw),
+                        &self.rendered_rhythm_readout,
+                        cx,
+                    ));
+                }
+                if !data.inbound_links.is_empty() {
+                    body = body.child(self.ref_list(
+                        &ui,
+                        "top-refs",
+                        ui.t(stats::REFERENCES),
+                        &data.inbound_links,
+                    ));
+                }
             }
-            return body;
+            return body.into_any_element();
         }
 
+        // Compact rail mode for projects with book prose.
         let words = |n: Option<u64>| {
             n.map_or_else(
                 || ui.t(keys::workspace_word_tally::COUNTING),
@@ -766,19 +1678,25 @@ impl Render for View {
                 .tabular_nums()
                 .type_px(theme.scale.heading, theme.scale.heading * 1.3)
                 .text_color(theme.palette.ink(1).solid())
-                .child(words(
-                    live.selection
-                        .or_else(|| data.and_then(|d| d.words(live)).map(|n| n.words)),
-                )),
+                .child(words(live.selection.or_else(|| {
+                    data.as_ref().and_then(|d| d.words(&live)).map(|n| n.words)
+                }))),
         );
         if self.scope != Scope::Book || live.selection.is_some() {
-            first = first.child(ui.row(
-                ui.t(keys::workspace_word_tally::BOOK),
-                words(data.and_then(|d| d.book_words(live)).map(|n| n.words)),
-            ));
+            first = first.child(
+                ui.row(
+                    ui.t(keys::workspace_word_tally::BOOK),
+                    words(
+                        data.as_ref()
+                            .and_then(|d| d.book_words(&live))
+                            .map(|n| n.words),
+                    ),
+                ),
+            );
         }
+
         let mut progress = ui.section(Some(ui.t(stats::WRITING_PROGRESS)));
-        if let Some(data) = data {
+        if let Some(data) = data.as_ref() {
             let today = crate::model::today_words(&data.days, self.mine);
             first = first.child(ui.row(
                 ui.t(keys::project_picker::heat::TODAY),
@@ -791,10 +1709,10 @@ impl Render for View {
             }
             progress =
                 progress.child(ui.row(ui.t(keys::k4_book::ENTRY_TOTAL), data.entries.to_string()));
-            if let Some(bw) = data.book_words(live) {
+            if let Some(bw) = data.book_words(&live) {
                 if data.entries > 0 {
                     progress = progress.child(ui.row(
-                        ui.t(stats::AVERAGE_PER_CHAPTER),
+                        ui.t(v5_stats::MEAN_WORDS),
                         ui.words(bw.words / data.entries as u64),
                     ));
                 }
@@ -810,36 +1728,12 @@ impl Render for View {
             }
         }
 
-        let mut left_col: Vec<AnyElement> = vec![first.into_any_element()];
-        let mut right_col: Vec<AnyElement> = Vec::new();
+        let mut sections: Vec<AnyElement> = vec![first.into_any_element()];
 
-        if let Some(data) = data {
-            if let Some(shape) = data.shape {
-                left_col.push(
-                    ui.section(Some(ui.t(stats::WORD_RHYTHM)))
-                        .child(ui.row(
-                            ui.t(stats::PARAGRAPH_SENTENCE),
-                            ui.fmt(
-                                stats::PARAGRAPH_SENTENCE_VALUE,
-                                &[
-                                    ("paragraphs", &shape.paragraphs),
-                                    ("sentences", &shape.sentences),
-                                ],
-                            ),
-                        ))
-                        .child(ui.row(
-                            ui.t(stats::DIALOGUE_RATIO),
-                            format!("{}%", (shape.dialogue * 100.0).round()),
-                        ))
-                        .child(ui.stroke("dialogue", shape.dialogue, None))
-                        .into_any_element(),
-                );
-            }
-
-            if matches!(data.scope, Scope::Book) {
-                right_col.extend(self.render_book_charts(&ui, data));
-            } else if matches!(data.scope, Scope::Entry { .. }) {
-                right_col.extend(self.render_entry_extras(&ui, data));
+        if let Some(data) = data.as_ref() {
+            if matches!(data.scope, Scope::Entry { .. }) {
+                let entry_struct = self.live_entry_structure(data, &live);
+                sections.push(self.render_rail_entry_structure(&ui, entry_struct));
             }
 
             let mut modules = ui.section(None);
@@ -888,14 +1782,21 @@ impl Render for View {
                 modules = modules.child(row);
             }
             if !data.documents.is_empty() {
-                left_col.push(modules.into_any_element());
+                sections.push(modules.into_any_element());
             }
         }
-        left_col.push(progress.into_any_element());
-        if let Some(data) = data {
-            right_col.push(self.render_recent(&ui, data));
+
+        sections.push(progress.into_any_element());
+
+        if let Some(data) = data.as_ref() {
+            if matches!(data.scope, Scope::Book) {
+                sections.extend(self.render_rail_book_charts(&ui, data, &live, cx));
+            } else if matches!(data.scope, Scope::Entry { .. }) {
+                sections.extend(self.render_entry_extras(&ui, data));
+            }
+            sections.push(self.render_recent(&ui, data));
             if matches!(data.scope, Scope::Book) && !data.inbound_links.is_empty() {
-                right_col.push(self.ref_list(
+                sections.push(self.ref_list(
                     &ui,
                     "book-refs",
                     ui.t(stats::REFERENCES),
@@ -904,55 +1805,18 @@ impl Render for View {
             }
         }
 
-        let container = div()
+        div()
             .id(ElementId::Name(self.id.clone()))
             .size_full()
             .overflow_y_scroll()
-            .px(px(if wide_dashboard {
-                r.pad_x + 4.0
-            } else {
-                r.pad_x
-            }))
+            .px(px(r.pad_x))
             .pt(px(r.pad_y))
-            .pb(px(r.pad_y + 14.0));
-
-        if wide_dashboard {
-            container.child(
-                div()
-                    .w_full()
-                    .max_w(px(960.0))
-                    .mx_auto()
-                    .flex()
-                    .flex_row()
-                    .items_start()
-                    .gap(px(28.0))
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(r.section_gap + 6.0))
-                            .children(left_col),
-                    )
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .gap(px(r.section_gap + 6.0))
-                            .children(right_col),
-                    ),
-            )
-        } else {
-            container
-                .flex()
-                .flex_col()
-                .gap(px(r.section_gap))
-                .children(left_col)
-                .children(right_col)
-        }
+            .pb(px(r.pad_y + 14.0))
+            .flex()
+            .flex_col()
+            .gap(px(r.section_gap))
+            .children(sections)
+            .into_any_element()
     }
 }
 

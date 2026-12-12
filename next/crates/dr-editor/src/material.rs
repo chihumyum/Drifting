@@ -30,7 +30,7 @@ use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon, SandFrame};
 use dr_ui::style::DrStyled as _;
 use dr_ui::theme::Theme;
-use dr_ui::tokens::radius;
+use dr_ui::tokens::{radius, surface};
 use dr_workspace::Actor;
 use dr_workspace::commands::EntityIn;
 use dr_workspace::commands::asset::{AssetFolderRestore, AssetRestore};
@@ -530,7 +530,7 @@ impl MaterialBlock {
                         .id(ElementId::Name(format!("{body_id}-sz-{suffix}").into()))
                         .px(px(7.))
                         .py(px(2.))
-                        .rounded(px(4.))
+                        .rounded(px(radius::SM))
                         .cursor_pointer()
                         .role(gpui::Role::Button)
                         .when(active, |d| {
@@ -570,7 +570,7 @@ impl MaterialBlock {
                             .items_center()
                             .gap(px(2.))
                             .p(px(2.))
-                            .rounded(px(6.))
+                            .rounded(px(radius::MD))
                             .bg(p.ink(1).alpha(0.06))
                             .child(make_size_seg(
                                 EmbedSize::Small,
@@ -598,7 +598,7 @@ impl MaterialBlock {
                             .id(ElementId::Name(format!("{body_id}-al-{suffix}").into()))
                             .px(px(7.))
                             .py(px(2.))
-                            .rounded(px(4.))
+                            .rounded(px(radius::SM))
                             .cursor_pointer()
                             .role(gpui::Role::Button)
                             .when(active, |d| {
@@ -638,7 +638,7 @@ impl MaterialBlock {
                             .items_center()
                             .gap(px(2.))
                             .p(px(2.))
-                            .rounded(px(6.))
+                            .rounded(px(radius::MD))
                             .bg(p.ink(1).alpha(0.06))
                             .child(make_align_seg(
                                 EmbedAlign::Left,
@@ -730,7 +730,7 @@ impl Render for MaterialBlock {
                     .px(px(12.))
                     .py(px(10.))
                     .rounded(px(radius::SM))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_dashed()
                     .border_color(p.hairline())
                     .when(selected, |d| d.border_color(ring))
@@ -853,11 +853,11 @@ impl Render for MaterialBlock {
                             .items_center()
                             .justify_center()
                             .rounded(px(radius::SM))
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_dashed()
                             .border_color(muted.opacity(0.45))
                             .when(selected, |d| d.border_2().border_color(ring))
-                            .text_size(px(12.))
+                            .type_px(s.caption, s.line_caption)
                             .text_color(muted)
                             .child(sand::icon(Icon::Image, 20., muted))
                             .children(comment_dot(facts.has_open_comment))
@@ -884,7 +884,7 @@ impl Render for MaterialBlock {
                             apply_fig_width(div())
                                 .id("caption")
                                 .pt(px(2.))
-                                .text_size(px(12.))
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(muted)
                                 .hover(|st| st.text_color(ink))
                                 .map(|d| match align_mode {
@@ -905,7 +905,7 @@ impl Render for MaterialBlock {
                             apply_fig_width(div())
                                 .id("caption-placeholder")
                                 .pt(px(2.))
-                                .text_size(px(12.))
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(muted.opacity(0.65))
                                 .hover(|st| st.text_color(muted))
                                 .map(|d| match align_mode {
@@ -956,13 +956,13 @@ impl Render for MaterialBlock {
                     Some(path) => img(path)
                         .w(px(44.))
                         .h(px(60.))
-                        .rounded(px(4.))
+                        .rounded(px(radius::MENU_ROW))
                         .object_fit(ObjectFit::Cover)
                         .into_any_element(),
                     None => div()
                         .w(px(44.))
                         .h(px(60.))
-                        .rounded(px(4.))
+                        .rounded(px(radius::MENU_ROW))
                         .bg(p.ink(1).alpha(0.05))
                         .flex()
                         .items_center()
@@ -981,7 +981,7 @@ impl Render for MaterialBlock {
                     .px(px(10.))
                     .py(px(8.))
                     .rounded(px(radius::SM))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(if selected { ring } else { p.hairline() })
                     .bg(p.ink(1).alpha(0.025))
                     .hover(|st| st.bg(p.ink(1).alpha(0.05)))

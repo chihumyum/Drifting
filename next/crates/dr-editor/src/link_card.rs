@@ -31,11 +31,11 @@ use dr_ui::glass::{self, Ground};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled as _;
 use dr_ui::theme::Theme;
-use dr_ui::tokens::{Rgb, radius};
+use dr_ui::tokens::{Rgb, menu as menu_tokens, radius};
 use dr_workspace::Workspace;
 use gpui::{
-    AnyElement, App, IntoElement, ObjectFit, ParentElement, SharedString, Styled, StyledImage as _,
-    Window, div, img, px,
+    AnyElement, App, InteractiveElement as _, IntoElement, ObjectFit, ParentElement, RenderOnce,
+    SharedString, Styled, StyledImage as _, Window, div, img, px,
 };
 
 /// File-link preview metadata for the 248px `.pcard` (`v5-tracks.md` §T5).
@@ -130,7 +130,13 @@ fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
         tags.push_str(aka);
     }
     if !tags.is_empty() {
-        body = body.meta(div().child(tags));
+        body = body.meta(
+            div()
+                .debug_selector(|| "dr-editor-link-card-meta".into())
+                .w_full()
+                .min_w_0()
+                .child(dr_ui::text::wrapped(tags)),
+        );
     }
     if !facts.summary.is_empty() {
         body = body.summary(facts.summary.clone());
@@ -142,7 +148,9 @@ fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
             .map(|line| {
                 // Inset as the synopsis above it.
                 div()
-                    .px(px(dr_ui::tokens::menu::HOVER_CARD_PAD))
+                    .w_full()
+                    .min_w_0()
+                    .px(px(menu_tokens::HOVER_CARD_PAD))
                     .py(px(4.0))
                     .child(dr_view_module_look::Line::new(
                         SharedString::from(format!(
@@ -161,13 +169,14 @@ fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
         let rows = facts
             .facts
             .iter()
-            .map(|(k, v)| {
-                div()
-                    .flex()
-                    .gap_2()
-                    .child(div().flex_none().child(k.clone()))
-                    .child(div().child(v.clone()))
-                    .into_any_element()
+            .enumerate()
+            .map(|(index, (k, v))| {
+                FactRow {
+                    index,
+                    key: k.clone().into(),
+                    value: v.clone().into(),
+                }
+                .into_any_element()
             })
             .collect();
         body = body.section(rows);
@@ -176,6 +185,46 @@ fn card_body(facts: &CardFacts, actions: Vec<AnyElement>) -> AnyElement {
         body = body.section(actions);
     }
     body.into_any_element()
+}
+
+#[derive(IntoElement)]
+struct FactRow {
+    index: usize,
+    key: SharedString,
+    value: SharedString,
+}
+
+impl RenderOnce for FactRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let p = Theme::of(window, cx).palette;
+        let index = self.index;
+        div()
+            .debug_selector(move || format!("dr-editor-link-card-fact-{index}"))
+            .w_full()
+            .min_w_0()
+            .px(px(menu_tokens::HOVER_CARD_PAD))
+            .py(px(2.0))
+            .flex()
+            .flex_row()
+            .items_start()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .debug_selector(move || format!("dr-editor-link-card-fact-key-{index}"))
+                    .w(px(76.0))
+                    .flex_shrink_0()
+                    .min_w_0()
+                    .text_color(p.ink(3).solid())
+                    .child(dr_ui::text::wrapped(self.key)),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("dr-editor-link-card-fact-val-{index}"))
+                    .flex_1()
+                    .min_w_0()
+                    .child(dr_ui::text::wrapped(self.value)),
+            )
+    }
 }
 
 /// Draws a link hover card in `window`: a 248px `.pcard` preview card for live
@@ -236,7 +285,7 @@ pub fn card_element_in(facts: &CardFacts, window: &Window, cx: &App) -> AnyEleme
                 div()
                     .w_full()
                     .h(px(156.))
-                    .rounded(px(6.))
+                    .rounded(px(radius::MD))
                     .overflow_hidden()
                     .bg(p.ink(4).alpha(0.08))
                     .child(thumb),
@@ -430,4 +479,133 @@ fn card_facts_v3(ws: &Workspace, book: &str, target: &LinkTarget) -> Option<Card
     })
     .ok()
     .flatten()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::{Context, Render, TestAppContext, size};
+
+    struct CardHost(CardFacts);
+
+    impl Render for CardHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().flex().items_start().child(
+                div()
+                    .debug_selector(|| "link-card-outer".into())
+                    .child(card_element(&self.0)),
+            )
+        }
+    }
+
+    #[gpui::test]
+    fn entity_link_card_wraps_meta_and_facts_inside_card_bounds(cx: &mut TestAppContext) {
+        let facts = CardFacts {
+            target: LinkTarget {
+                kind: EntityKind::Entry,
+                id: "char-bingley".into(),
+            },
+            title: "Charles Bingley of Netherfield Park in Hertfordshire".into(),
+            mark: sand::Kind::Category,
+            color: Some("#4a7c59".into()),
+            count: None,
+            tags: vec!["Characters".into()],
+            aka: Some("Bingley · Mr. Bingley · Master of Netherfield · Friend of Mr. Darcy".into()),
+            summary: "An amiable and wealthy young gentleman who leases Netherfield Park.".into(),
+            facts: vec![
+                ("Home".into(), "Netherfield Park (tenant)".into()),
+                ("Income".into(), "Four or five thousand a year".into()),
+                (
+                    "First mentioned".into(),
+                    "Chapter I of Pride and Prejudice in Hertfordshire".into(),
+                ),
+            ],
+            asset: None,
+            lines: Vec::new(),
+            auto_link: true,
+        };
+        let (_view, cx) = cx.add_window_view(move |_, _| CardHost(facts));
+        cx.simulate_resize(size(px(600.), px(600.)));
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.draw(cx).clear(cx);
+        });
+
+        let card = cx
+            .debug_bounds("link-card-outer")
+            .expect("rendered card bounds");
+        let pad = px(menu_tokens::HOVER_CARD_PAD);
+        let eps = px(0.5);
+        assert!(
+            (card.size.width - px(menu_tokens::HOVER_CARD_WIDTH)).abs() <= eps,
+            "card kept its 248px width, got {:?}",
+            card.size.width
+        );
+
+        let meta = cx
+            .debug_bounds("dr-editor-link-card-meta")
+            .expect("meta bounds");
+        assert!(
+            meta.left() >= card.left() + pad - eps,
+            "meta left inset: meta={meta:?}, card={card:?}"
+        );
+        assert!(
+            meta.right() <= card.right() - pad + eps,
+            "meta right stays inside card: meta={meta:?}, card={card:?}"
+        );
+        assert!(
+            meta.size.height > px(24.0),
+            "long aliases wrapped onto multiple lines: meta={meta:?}"
+        );
+
+        for (ix, (row_sel, key_sel, val_sel)) in [
+            (
+                "dr-editor-link-card-fact-0",
+                "dr-editor-link-card-fact-key-0",
+                "dr-editor-link-card-fact-val-0",
+            ),
+            (
+                "dr-editor-link-card-fact-1",
+                "dr-editor-link-card-fact-key-1",
+                "dr-editor-link-card-fact-val-1",
+            ),
+            (
+                "dr-editor-link-card-fact-2",
+                "dr-editor-link-card-fact-key-2",
+                "dr-editor-link-card-fact-val-2",
+            ),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let row = cx.debug_bounds(row_sel).expect("fact row bounds");
+            let key = cx.debug_bounds(key_sel).expect("fact key bounds");
+            let val = cx.debug_bounds(val_sel).expect("fact value bounds");
+
+            assert!(
+                row.left() >= card.left() - eps && row.right() <= card.right() + eps,
+                "fact row {ix} stays inside card: row={row:?}, card={card:?}"
+            );
+            assert!(
+                key.left() >= card.left() + pad - eps,
+                "fact key {ix} respects left inset: key={key:?}, card={card:?}"
+            );
+            assert!(
+                key.right() <= val.left() + eps,
+                "fact key {ix} does not overlap value: key={key:?}, val={val:?}"
+            );
+            assert!(
+                val.right() <= card.right() - pad + eps,
+                "fact value {ix} stays inside right inset: val={val:?}, card={card:?}"
+            );
+        }
+
+        let long_val = cx
+            .debug_bounds("dr-editor-link-card-fact-val-2")
+            .expect("long fact value bounds");
+        assert!(
+            long_val.size.height > px(24.0),
+            "long fact value wrapped onto multiple lines: val={long_val:?}"
+        );
+    }
 }

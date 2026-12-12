@@ -25,7 +25,7 @@ use dr_ui::{
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, SandMask},
     style::DrStyled,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use dr_workspace::{
     Actor, RecordKey,
@@ -356,7 +356,7 @@ impl Structure {
             .flex_none()
             .flex()
             .items_center()
-            .gap_2()
+            .gap(px(8.0))
             .child(
                 Segmented::new(
                     "v5-structure-face",
@@ -528,7 +528,7 @@ impl Structure {
                 .mt(px(4.0))
                 .pt(px(4.0))
                 .px(px(10.0))
-                .border_t_1()
+                .border_t(px(surface::HAIRLINE))
                 .border_color(p.local_hairline())
                 .child(switch(template.level, keys::v3_shell::LEVEL_SWITCH))
                 .child(switch(
@@ -936,7 +936,7 @@ impl Structure {
             })
             .drag_over::<LevelDrag>({
                 let ink = p.accent.solid();
-                move |style, _, _, _| style.border_b_1().border_color(ink)
+                move |style, _, _, _| style.border_b(px(surface::INDICATOR)).border_color(ink)
             })
             .on_drop(cx.listener(move |this, drag: &LevelDrag, _, cx| {
                 if slot.can_drop(&this.host.book, drag, cx.entity_id()) {
@@ -1163,7 +1163,7 @@ impl Structure {
                     .cursor_pointer()
                     .when(selected, |el| {
                         el.bg(p.page.solid())
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_color(p.local_hairline())
                     })
                     .when(!selected, |el| el.hover(move |s| s.bg(p.page.alpha(0.6))))
@@ -1191,7 +1191,7 @@ impl Structure {
                     })
                     .drag_over::<LevelDrag>(move |s, _, _, _| {
                         s.bg(p.page.solid())
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_color(p.ink(3).solid())
                     })
                     .on_drop(cx.listener(move |this, drag: &LevelDrag, _, cx| {
@@ -1220,9 +1220,9 @@ impl Structure {
                             .items_center()
                             .h(px(20.0))
                             .px(px(7.0))
-                            .rounded(px(10.0))
+                            .rounded_full()
                             .bg(p.desk.solid())
-                            .border_1()
+                            .border(px(surface::HAIRLINE))
                             .border_color(p.local_hairline())
                             .font_role(Role::Index)
                             .type_px(12.0, 20.0)
@@ -1248,9 +1248,9 @@ impl Structure {
         let mut card = div()
             .id("v5-structure-quick-editor")
             .absolute()
-            .right_2()
-            .top_2()
-            .bottom_2()
+            .right(px(8.0))
+            .top(px(8.0))
+            .bottom(px(8.0))
             .w(px(PANEL_W))
             .max_w_full()
             .flex()
@@ -1258,9 +1258,9 @@ impl Structure {
             .occlude()
             .rounded(px(radius::SM))
             .bg(p.page.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
-            .p_2();
+            .p(px(8.0));
         card = card.child(
             div().flex_none().flex().justify_end().child(
                 IconButton::new("v5-structure-close-editor", Icon::Close)
@@ -1300,7 +1300,7 @@ impl Structure {
                             .role(gpui::Role::Group)
                             .aria_label(label.clone())
                             .flex()
-                            .gap_2()
+                            .gap(px(8.0))
                             .text_color(p.muted().solid())
                             .child(label)
                             .child(if names.is_empty() {

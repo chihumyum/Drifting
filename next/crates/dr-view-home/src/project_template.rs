@@ -22,7 +22,7 @@ use dr_ui::{
     input::{AreaEvent, FieldEvent, TextArea, TextField},
     sand::{self, Icon},
     style::DrStyled as _,
-    tokens::Palette,
+    tokens::{Palette, space, surface},
 };
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::{Actor, RecordKey, Workspace as Library, WritePreconditions, WsError};
@@ -939,7 +939,7 @@ impl Home {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2()
+                .gap(px(space::S3))
                 .font_role(Role::Ui)
                 .type_px(theme.scale.caption, theme.scale.line_caption)
                 .text_color(theme.palette.danger.solid())
@@ -1272,7 +1272,7 @@ fn hrow(label: SharedString, value: AnyElement, top: bool, p: &Palette) -> gpui:
         .gap(px(12.0))
         .min_h(px(40.0))
         .py(px(6.0))
-        .border_b_1()
+        .border_b(px(surface::HAIRLINE))
         .border_color(p.subtle_hairline())
         .child(
             div()

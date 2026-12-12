@@ -39,13 +39,15 @@ pub enum TimelineFieldV3 {
     Name,
     Level,
     Placement(EntryId),
+    LayerName(u32),
 }
 impl TimelineFieldV3 {
-    pub(crate) fn path(&self) -> Vec<&str> {
+    pub(crate) fn path(&self) -> Vec<String> {
         match self {
-            Self::Name => vec!["name"],
-            Self::Level => vec!["level"],
-            Self::Placement(id) => vec!["placements", id.as_str()],
+            Self::Name => vec!["name".into()],
+            Self::Level => vec!["level".into()],
+            Self::Placement(id) => vec!["placements".into(), id.to_string()],
+            Self::LayerName(layer) => vec!["layer_names".into(), layer.to_string()],
         }
     }
 }
@@ -218,14 +220,17 @@ impl<'a> BookViewV3<'a> {
         };
         let value = parent.get(&key);
         match field {
-            TimelineFieldV3::Name | TimelineFieldV3::Level => match &value {
-                None | Some(ValueOrContainer::Value(LoroValue::Null | LoroValue::String(_))) => {}
-                _ => {
-                    return Err(DocError::NotInProfile(
-                        "timeline scalar uses an unsupported representation",
-                    ));
+            TimelineFieldV3::Name | TimelineFieldV3::Level | TimelineFieldV3::LayerName(_) => {
+                match &value {
+                    None
+                    | Some(ValueOrContainer::Value(LoroValue::Null | LoroValue::String(_))) => {}
+                    _ => {
+                        return Err(DocError::NotInProfile(
+                            "timeline scalar uses an unsupported representation",
+                        ));
+                    }
                 }
-            },
+            }
             TimelineFieldV3::Placement(_) => match &value {
                 None => {}
                 Some(ValueOrContainer::Container(Container::Map(_))) => {
@@ -256,6 +261,9 @@ impl<'a> BookViewV3<'a> {
         let value = self.timeline_field_snapshot(id, field)?;
         let (parent, key) = self.timeline_field_parent(id, field)?;
         let Some(parent) = parent else {
+            if matches!(field, TimelineFieldV3::LayerName(_)) {
+                return Ok((false, false, None));
+            }
             // An absent empty parent can still retain this deleted child's
             // map. Inspect it before a first add could resurrect unknown data.
             use loro::{Container, ContainerID, ContainerTrait, ContainerType};
@@ -295,6 +303,10 @@ impl<'a> BookViewV3<'a> {
             TimelineFieldV3::Placement(entry) => Ok((
                 selected_timeline_map(self.doc, &view, "placements", true)?,
                 entry.to_string(),
+            )),
+            TimelineFieldV3::LayerName(layer) => Ok((
+                selected_timeline_map(self.doc, &view, "layer_names", true)?,
+                layer.to_string(),
             )),
         }
     }
@@ -1316,6 +1328,21 @@ impl<'a> BookViewV3<'a> {
         };
         sort_timeline_pins(&mut pins);
 
+        let layer_names: BTreeMap<u32, String> = match f.get("layer_names") {
+            Some(LoroValue::Map(m)) => m
+                .iter()
+                .filter_map(|(k, lv)| {
+                    let layer = k.parse::<u32>().ok()?;
+                    let LoroValue::String(name) = lv else {
+                        return None;
+                    };
+                    let trimmed = name.trim();
+                    (!trimmed.is_empty()).then(|| (layer, trimmed.to_owned()))
+                })
+                .collect(),
+            _ => BTreeMap::new(),
+        };
+
         Some(TimelineView {
             id: vid,
             name: f.string("name"),
@@ -1323,6 +1350,7 @@ impl<'a> BookViewV3<'a> {
             level: f.id("level"),
             placements,
             pins,
+            layer_names,
             deleted_at: f.ts("deleted_at"),
         })
     }

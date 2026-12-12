@@ -21,7 +21,7 @@ use dr_ui::{
     glass::{self, GlassState, Held, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, KindMark},
     style::DrStyled as _,
-    tokens::color::Rgb,
+    tokens::{color::Rgb, radius, surface},
 };
 use gpui::{
     AnyElement, App, Bounds, Corners, ElementId, InteractiveElement as _, IntoElement,
@@ -242,8 +242,8 @@ impl RenderOnce for WritingHeatmap {
                 .left(px((i / 7) as f32 * HEAT_STEP - 1.0))
                 .top(px((i % 7) as f32 * HEAT_STEP - 1.0))
                 .size(px(13.0))
-                .rounded(px(3.0))
-                .border_1()
+                .rounded(px(radius::MD))
+                .border(px(surface::INDICATOR))
                 .border_color(p.ink(2).alpha(0.55))
         });
         let (moved, left) = (state.clone(), state.clone());

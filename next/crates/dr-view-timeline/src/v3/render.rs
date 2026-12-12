@@ -4,15 +4,16 @@ use dr_shell::{book::color_of, workspace::FillPlace};
 use dr_ui::{
     Theme,
     components::{
-        CardAction, CardBody, HoverCard, Layer, Menu, MenuItem, PanelIconButton, SandCell,
+        CardAction, CardBody, HoverCard, Layer, Menu, MenuItem, PanelIconButton, RowIcon, SandCell,
         menu::{section_label, separator},
         overlay::{self, Place},
+        tooltip,
     },
     fonts::Role as FontRole,
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{radius, surface},
+    tokens::{radius, space, surface},
 };
 
 impl Timeline {
@@ -23,8 +24,10 @@ impl Timeline {
             .flex_none()
             .flex()
             .items_center()
-            .gap_1()
-            .px_2()
+            .gap(px(space::S1))
+            .pl(px(space::S6))
+            .pr(px(space::S3))
+            .py(px(space::S0))
             .bg(theme.palette.desk.solid());
         if let Some(edit) = self
             .editing
@@ -34,6 +37,7 @@ impl Timeline {
             row = row.child(
                 div()
                     .id("v3-timeline-editor")
+                    .debug_selector(|| "v3-timeline-editor".into())
                     .w(px(220.))
                     .role(gpui::Role::Group)
                     .aria_label(edit.field.read(cx).text())
@@ -47,12 +51,13 @@ impl Timeline {
             row = row.child(
                 div()
                     .id("v3-timeline-views")
+                    .debug_selector(|| "v3-timeline-views".into())
                     .role(gpui::Role::Button)
                     .aria_label(name.clone())
                     .cursor_pointer()
                     .flex()
                     .items_center()
-                    .gap_1()
+                    .gap(px(space::S1))
                     .child(name)
                     .child(sand::icon(
                         Icon::ChevronDown,
@@ -75,18 +80,27 @@ impl Timeline {
         let has_active_placed = self.active_entry_id(cx).is_some();
         row.when(has_view, |el| {
             el.child(
-                PanelIconButton::new("v3-timeline-view-actions", Icon::More)
-                    .label(t(cx, keys::v3_timeline::VIEW_ACTIONS))
-                    .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
-                        this.popup = Some(Popup::new(MenuOf::ViewActions, e.position()));
-                        cx.notify();
-                    })),
+                div()
+                    .debug_selector(|| "v3-timeline-view-actions".into())
+                    .child(
+                        PanelIconButton::new("v3-timeline-view-actions", Icon::More)
+                            .label(t(cx, keys::v3_timeline::VIEW_ACTIONS))
+                            .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                                this.popup = Some(Popup::new(MenuOf::ViewActions, e.position()));
+                                cx.notify();
+                            })),
+                    ),
             )
         })
         .child(
-            PanelIconButton::new("v3-timeline-new", Icon::Plus)
-                .label(t(cx, keys::v3_timeline::NEW_VIEW))
-                .on_click(cx.listener(|this, _, w, cx| this.rename(true, w, cx))),
+            div().debug_selector(|| "v3-timeline-new".into()).child(
+                PanelIconButton::new("v3-timeline-new", Icon::Plus)
+                    .label(t(cx, keys::v3_timeline::NEW_VIEW))
+                    .on_click(cx.listener(|this, e: &ClickEvent, _, cx| {
+                        this.popup = Some(Popup::new(MenuOf::NewViewMenu, e.position()));
+                        cx.notify();
+                    })),
+            ),
         )
         .child(div().flex_1())
         .when(has_view, |el| {
@@ -165,6 +179,32 @@ impl Timeline {
                     );
                 }
             }
+            MenuOf::NewViewMenu => {
+                menu = menu
+                    .child(
+                        MenuItem::new(
+                            "v3-new-blank-view",
+                            Icon::Plus,
+                            t(cx, keys::v3_timeline::NEW_BLANK_VIEW),
+                        )
+                        .on_click(cx.listener(|this, _, window, cx| this.rename(true, window, cx))),
+                    )
+                    .child(
+                        MenuItem::new(
+                            "v3-new-view-from-lanes",
+                            Icon::Branch,
+                            t(cx, keys::v3_timeline::NEW_VIEW_FROM_LANES),
+                        )
+                        .opens()
+                        .on_click(cx.listener(
+                            |this, e: &ClickEvent, _, cx| {
+                                this.popup =
+                                    Some(Popup::new(MenuOf::NewViewFromLanes, e.position()));
+                                cx.notify();
+                            },
+                        )),
+                    );
+            }
             MenuOf::ViewActions => {
                 menu = menu
                     .child(
@@ -180,14 +220,15 @@ impl Timeline {
                     )
                     .child(
                         MenuItem::new(
-                            "v3-view-lane-level",
+                            "v3-view-new-from-lanes",
                             Icon::Branch,
-                            t(cx, keys::v3_timeline::LANES_FROM),
+                            t(cx, keys::v3_timeline::NEW_VIEW_FROM_LANES),
                         )
-                        .disabled(self.view().is_none())
+                        .opens()
                         .on_click(cx.listener(
                             |this, e: &ClickEvent, _, cx| {
-                                this.popup = Some(Popup::new(MenuOf::LaneLevel, e.position()));
+                                this.popup =
+                                    Some(Popup::new(MenuOf::NewViewFromLanes, e.position()));
                                 cx.notify();
                             },
                         )),
@@ -242,11 +283,11 @@ impl Timeline {
                         .role(gpui::Role::Button)
                         .aria_label(e.title.clone())
                         .cursor_grab()
-                        .px_3()
-                        .py_1()
+                        .px(px(space::S5))
+                        .py(px(space::S1))
                         .flex()
                         .items_center()
-                        .gap_2()
+                        .gap(px(space::S3))
                         .child(mark)
                         .child(e.title.clone())
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -336,7 +377,11 @@ impl Timeline {
                 menu = menu
                     .child(separator(theme.palette))
                     .child(section_label(t(cx, keys::v3_timeline::PIN_COLOR), &theme));
-                let mut colors = div().flex().gap_1().px_3().py_2();
+                let mut colors = div()
+                    .flex()
+                    .gap(px(space::S1))
+                    .px(px(space::S5))
+                    .py(px(space::S3));
                 for hex in ["#b46a62", "#738f9a", "#9a8567", "#8b9472", "#8b7f9b"] {
                     let pin_id = id.clone();
                     colors = colors.child(
@@ -374,26 +419,28 @@ impl Timeline {
                         ),
                 );
             }
-            MenuOf::LaneLevel => {
-                // 「泳道来自」: any entry with 「层级」 on can be bound, and
-                // its dwellers become the lanes (2026-12-04 作者定：视图绑
-                // 一个层级).
-                let bound = self.view().and_then(|v| v.level.clone());
+            MenuOf::NewViewFromLanes => {
                 for e in book.entries.iter().filter(|e| e.deleted_at.is_none()) {
                     if !e.level {
                         continue;
                     }
                     let id = e.id.clone();
+                    let icon: RowIcon = match book.appearance(&id) {
+                        Some(appearance) => RowIcon::Mark(
+                            appearance.sand,
+                            appearance.color.as_deref().and_then(color_of),
+                        ),
+                        None => Icon::Branch.into(),
+                    };
                     menu = menu.child(
                         MenuItem::new(
-                            SharedString::from(format!("v3-lane-level-{id}")),
-                            Icon::Branch,
+                            SharedString::from(format!("v3-new-view-level-{id}")),
+                            icon,
                             e.title.clone(),
                         )
-                        .checked(bound.as_deref() == Some(e.id.as_str()))
-                        .on_click(
-                            cx.listener(move |this, _, _, cx| this.set_lane_level(id.clone(), cx)),
-                        ),
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.create_view_from_level(id.clone(), cx);
+                        })),
                     );
                 }
             }
@@ -402,9 +449,10 @@ impl Timeline {
             cx,
             match &popup.of {
                 MenuOf::Views => keys::v3_timeline::VIEWS,
+                MenuOf::NewViewMenu => keys::v3_timeline::NEW_VIEW,
                 MenuOf::ViewActions => keys::v3_timeline::VIEW_ACTIONS,
                 MenuOf::Bind(_) => keys::v3_timeline::BIND_ENTRY,
-                MenuOf::LaneLevel => keys::v3_timeline::LANES_FROM,
+                MenuOf::NewViewFromLanes => keys::v3_timeline::NEW_VIEW_FROM_LANES,
                 _ => keys::v3_timeline::PLACE_ENTRY,
             },
         );
@@ -443,7 +491,7 @@ impl Timeline {
             .flex()
             .items_center()
             // The plus's own icon lines up with the lanes' marks.
-            .pl(px(6.0))
+            .pl(px(space::S2))
             .child(
                 div().debug_selector(move || id.into()).child(
                     PanelIconButton::new(id, Icon::Plus)
@@ -547,6 +595,7 @@ impl Timeline {
     #[allow(clippy::too_many_arguments)]
     fn rails(
         &self,
+        view: &TimelineView,
         lanes: &[model::Lane],
         lane_h: f32,
         ruler_h: f32,
@@ -576,9 +625,9 @@ impl Timeline {
                 .flex_none()
                 .flex()
                 .items_center()
-                .pl(px(6.0))
-                .pr(px(4.0))
-                .gap(px(4.0))
+                .pl(px(space::S2))
+                .pr(px(space::S1))
+                .gap(px(space::S1))
                 .group(rail_group.clone());
             if layer == 0 {
                 layer_row = layer_row.child(
@@ -608,20 +657,64 @@ impl Timeline {
             } else {
                 layer_row = layer_row.child(div().size(px(24.0)).flex_none());
             }
-            if layer_count > 1 {
-                let label = dr_shell::strings::tf(
-                    cx,
-                    keys::v3_timeline::RULER_LAYER,
-                    &[("n", &(layer + 1))],
-                );
+            if let Some(edit) = self
+                .editing
+                .as_ref()
+                .filter(|e| matches!(e.kind, EditKind::RulerLayer(l) if l == layer))
+            {
                 layer_row = layer_row.child(
                     div()
+                        .id("v3-timeline-editor")
+                        .debug_selector(|| "v3-timeline-editor".into())
+                        .relative()
                         .flex_1()
                         .min_w_0()
-                        .truncate()
-                        .type_px(11.0, 14.0)
-                        .text_color(palette.ink(3).solid())
-                        .child(label),
+                        .role(gpui::Role::Group)
+                        .aria_label(edit.field.read(cx).text())
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(edit.field.clone())
+                        .child(blur_on_outside_click()),
+                );
+            } else {
+                let label = Self::ruler_layer_label(view, layer, cx);
+                let label_sel = format!("v3-ruler-layer-label-{layer}");
+                let label_id = SharedString::from(label_sel.clone());
+                let rename_tip = t(cx, keys::v3_timeline::RENAME_RULER_LAYER);
+                let custom_named = view
+                    .layer_names
+                    .get(&(layer as u32))
+                    .is_some_and(|s| !s.trim().is_empty());
+                layer_row = layer_row.child(
+                    div()
+                        .id(label_id)
+                        .debug_selector(move || label_sel.clone())
+                        .flex_1()
+                        .min_w_0()
+                        .px(px(space::S1))
+                        .py(px(space::S0))
+                        .rounded(px(radius::SM))
+                        .cursor_pointer()
+                        .role(gpui::Role::Button)
+                        .aria_label(label.clone())
+                        .type_px(
+                            theme.scale.label.min(13.0),
+                            theme.scale.line_caption.min(16.0),
+                        )
+                        .text_color(if custom_named {
+                            palette.ink(2).solid()
+                        } else {
+                            palette.ink(3).solid()
+                        })
+                        .hover(move |s| {
+                            s.bg(palette.ink(1).alpha(0.06))
+                                .text_color(palette.ink(1).solid())
+                        })
+                        .tooltip(tooltip(rename_tip))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            this.rename_ruler_layer(layer, window, cx);
+                        }))
+                        .child(div().min_w_0().truncate().child(label)),
                 );
             }
             ruler_rail = ruler_rail.child(layer_row);
@@ -741,7 +834,7 @@ impl Timeline {
                             .id(SharedString::from(format!("v3-lane-count-{}", lane.id)))
                             .flex_none()
                             // Clear of the track's edge (it stood against it).
-                            .pr_2()
+                            .pr(px(space::S3))
                             .type_px(theme.scale.caption, theme.scale.line_caption)
                             .opacity(self.fill_t)
                             .role(gpui::Role::Label)
@@ -759,7 +852,7 @@ impl Timeline {
                 .flex_1()
                 .min_h(px(lane_h.max(model::PLUS_ROW)))
                 .items_start()
-                .pt(px(2.0)),
+                .pt(px(space::S0)),
         );
         // Its right edge widens and narrows it, as the side columns' inner
         // edges do (2026-12-06, the author: 「底栏lane开头的lane Label应该也
@@ -893,8 +986,7 @@ impl Timeline {
             .map(|e| e.fallback_layer.min(layer_count.saturating_sub(1)));
         for (layer, layer_pins) in pins_by_layer.into_iter().enumerate() {
             let layer_sel = format!("v3-ruler-layer-{layer}");
-            let layer_label =
-                dr_shell::strings::tf(cx, keys::v3_timeline::RULER_LAYER, &[("n", &(layer + 1))]);
+            let layer_label = Self::ruler_layer_label(view, layer, cx);
             let book_id_drop = self.book.id.clone();
             let view_id_drop = view.id.clone();
             let mut band = div()
@@ -950,7 +1042,8 @@ impl Timeline {
                             .aria_label(edit.field.read(cx).text())
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(edit.field.clone()),
+                            .child(edit.field.clone())
+                            .child(blur_on_outside_click()),
                     );
                     continue;
                 }
@@ -1118,7 +1211,8 @@ impl Timeline {
                         .aria_label(edit.field.read(cx).text())
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(edit.field.clone()),
+                        .child(edit.field.clone())
+                        .child(blur_on_outside_click()),
                 );
             }
             ruler = ruler.child(band);
@@ -1154,7 +1248,7 @@ impl Timeline {
                 .relative()
                 .rounded(px(radius::MD))
                 .bg(palette.paper.solid())
-                .border_b_1()
+                .border_b(px(surface::HAIRLINE))
                 .border_color(palette.desk.solid())
                 .child(
                     canvas(
@@ -1626,6 +1720,24 @@ impl Timeline {
     }
 }
 
+/// Blurs the window on any mouse press outside the enclosing inline editor,
+/// running in capture phase so clicks on tracks or ruler bands still commit edits.
+fn blur_on_outside_click() -> AnyElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, window, _| {
+            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
+                    window.blur(cx);
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+    .into_any_element()
+}
+
 /// What a lane's hover card needs, built while the column is drawn.
 struct LaneCard {
     id: String,
@@ -1682,10 +1794,10 @@ impl Render for Timeline {
                     .top(px(ly))
                     .w(px(drag.width))
                     .h(px(drag.height))
-                    .px_2()
+                    .px(px(space::S3))
                     .rounded(px(radius::MD))
                     .bg(color.alpha(0.22))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(color.solid())
                     .flex()
                     .items_center()
@@ -1724,6 +1836,7 @@ impl Render for Timeline {
                         this.pin_drag_moved(e, cx);
                     }))
                     .child(self.rails(
+                        view,
                         &lanes,
                         lane_h,
                         ruler_h,
@@ -1835,7 +1948,7 @@ fn pin_pill(
 ) -> Div {
     div()
         .h(px(PIN_PILL_H))
-        .px(px(6.0))
+        .px(px(space::S2))
         .max_w(px(max_w))
         .rounded(px(radius::SM))
         .bg(palette.paper.solid())
@@ -1910,7 +2023,7 @@ impl Render for Ghost {
         .debug_selector(|| "v3-drag-ghost".into())
         .w(px(90.))
         .h(px(30.))
-        .px_2()
+        .px(px(space::S3))
         .rounded(px(radius::MD))
         .bg(p.paper.solid())
         .flex()

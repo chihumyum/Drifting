@@ -1,11 +1,12 @@
 //! V3 counts: the manuscript sequence, one entry/module, or one material.
 //! The legacy NavTarget::Book sentinel cannot select a v3 entry.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use dr_doc::v3::BorrowedBookV3;
 use dr_model::{Day, DocId, id::BookId, kind::EntityKind, v3 as m};
 use dr_store::OpenDoc;
+use dr_store::index::EntryModuleStats;
 use dr_text::{ProseShape, TextMetrics};
 use dr_workspace::commands::stats::{WritingDays, WritingDaysIn, WritingDaysOut};
 use dr_workspace::{Actor, Result, Workspace, WsError};
@@ -47,6 +48,44 @@ pub struct ChapterBar {
     pub status: Option<String>,
     pub group_id: Option<String>,
     pub group_title: Option<String>,
+    pub doc_ids: Vec<String>,
+}
+
+/// Universal Markdown heading counts (`H1`, `H2`, `H3` only).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HeadingCounts {
+    pub h1: usize,
+    pub h2: usize,
+    pub h3: usize,
+}
+
+impl HeadingCounts {
+    pub const fn total(self) -> usize {
+        self.h1 + self.h2 + self.h3
+    }
+}
+
+/// Universal Markdown structural density for a project or single entry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StructureSummary {
+    pub headings: HeadingCounts,
+    pub paragraphs: u64,
+    pub words: u64,
+    pub chars: u64,
+}
+
+impl StructureSummary {
+    pub fn avg_paragraph_words(&self) -> u64 {
+        self.words.checked_div(self.paragraphs).unwrap_or(0)
+    }
+}
+
+/// Generic template/group distribution across live entries (never inspects built-in IDs).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct TemplateBreakdown {
+    pub name: Option<String>,
+    pub entry_count: usize,
+    pub words: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -98,6 +137,10 @@ pub struct Loaded {
     pub scope: Scope,
     pub has_book: bool,
     pub title: String,
+    /// Project title regardless of the active scope (for Filled Project dashboard).
+    pub project_title: String,
+    /// Local calendar date (`YYYY-MM-DD`) this snapshot was anchored to.
+    pub today: String,
     pub summary: String,
     pub documents: Vec<Document>,
     pub manuscript: Vec<Document>,
@@ -114,12 +157,22 @@ pub struct Loaded {
     pub days: WritingDaysOut,
     pub completion: CompletionStats,
     pub chapters: Vec<ChapterBar>,
+    /// Fallback prose entry bars when `chapters` is empty (e.g. flat/bookless Markdown vaults).
+    pub all_prose_bars: Vec<ChapterBar>,
     pub group_rhythm: Vec<GroupRhythm>,
     pub outbound_links: Vec<RefEntry>,
     pub inbound_links: Vec<RefEntry>,
+    /// Top referenced entries across the project regardless of active scope.
+    pub project_top_links: Vec<RefEntry>,
     pub coordinates: Option<EntryCoords>,
     pub subtree: Option<SubtreeStats>,
     pub material: Option<MaterialStats>,
+    /// Universal Markdown structure across the project's prose documents.
+    pub project_structure: StructureSummary,
+    /// Universal Markdown structure for the active entry (when `scope` is `Scope::Entry`).
+    pub entry_structure: Option<StructureSummary>,
+    /// Generic distribution of live entries & words by template name.
+    pub template_breakdown: Vec<TemplateBreakdown>,
     /// Primary prose document id and title for the bottom `历史快照…` button.
     pub history_doc: Option<(String, String)>,
 }
@@ -136,6 +189,36 @@ impl Loaded {
             return None;
         }
         total(&self.manuscript, live)
+    }
+    /// Bars for Length Rhythm & Length Distribution: primary sequence when
+    /// present, otherwise all prose-bearing live entries in flat/bookless vaults.
+    pub fn rhythm_bars(&self) -> &[ChapterBar] {
+        if !self.chapters.is_empty() {
+            &self.chapters
+        } else {
+            &self.all_prose_bars
+        }
+    }
+}
+
+impl ChapterBar {
+    /// Word count incorporating any unsaved live editor updates for this entry's docs.
+    pub fn effective_words(&self, live: &Live, docs: &[Document]) -> u64 {
+        if self.doc_ids.is_empty() || live.docs.is_empty() {
+            return self.words;
+        }
+        let mut adjusted = self.words as i64;
+        for doc_id in &self.doc_ids {
+            if let Some(live_m) = live.docs.get(doc_id) {
+                let indexed = docs
+                    .iter()
+                    .find(|d| &d.id == doc_id)
+                    .and_then(|d| d.metrics)
+                    .map_or(0, |m| m.words);
+                adjusted += live_m.words as i64 - indexed as i64;
+            }
+        }
+        adjusted.max(0) as u64
     }
 }
 
@@ -242,11 +325,18 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         .into_iter()
         .map(|d| d.doc_id)
         .collect();
+    // Single SQLite read for all indexed prose module stats in this book (words, chars, paragraphs).
+    let indexed_stats: HashMap<String, EntryModuleStats> = ws
+        .library()
+        .book_entry_module_stats(book)?
+        .into_iter()
+        .map(|s| (s.doc_id.clone(), s))
+        .collect();
     let document =
         |entry: &m::Entry, module: &str, name: &str, retained: bool| -> Result<Document> {
             let id = format!("body:{}/{module}", entry.id);
             let metrics = if stored.contains(&id) {
-                ws.library().doc_stats(&id)?.map(|s| TextMetrics {
+                indexed_stats.get(&id).map(|s| TextMetrics {
                     words: s.words,
                     chars: s.chars,
                 })
@@ -297,9 +387,11 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         let entry = &map[id];
         book_pos.insert(id.to_string(), idx + 1);
         let mut entry_words = 0u64;
+        let mut doc_ids = Vec::with_capacity(prose.len());
         for (module, name) in prose {
             let doc = document(entry, module, name, false)?;
             entry_words += doc.metrics.map_or(0, |m| m.words);
+            doc_ids.push(doc.id.clone());
             manuscript.push(doc);
         }
         let status = entry_status(entry, &templates);
@@ -332,6 +424,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
             status,
             group_id,
             group_title,
+            doc_ids,
         });
     }
     let group_rhythm: Vec<GroupRhythm> = if group_order.len() > 1 {
@@ -403,6 +496,9 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         list
     };
 
+    let project_top_links: Vec<RefEntry> =
+        to_ref_list(&total_mentions).into_iter().take(12).collect();
+
     let mut coordinates = None;
     let mut subtree = None;
     let mut material_stats = None;
@@ -412,7 +508,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
 
     let (title, documents) = match &scope {
         Scope::Book => {
-            inbound_links = to_ref_list(&total_mentions).into_iter().take(12).collect();
+            inbound_links = project_top_links.clone();
             (meta.name.clone(), manuscript.clone())
         }
         Scope::Entry { id, module } => {
@@ -557,6 +653,101 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         }
     };
     let has_book = project.book.is_some();
+
+    // Universal prose bars & template breakdown across live entries (works in flat/bookless vaults too).
+    let mut all_prose_bars = Vec::new();
+    let mut all_live_prose_doc_ids = Vec::new();
+    let mut tpl_acc: BTreeMap<Option<String>, (usize, u64)> = BTreeMap::new();
+    for entry in entries.iter().filter(|e| live(e)) {
+        let docs = docs_for(entry, false)?;
+        let mut entry_words = 0u64;
+        let mut doc_ids = Vec::with_capacity(docs.len());
+        for doc in &docs {
+            entry_words += doc.metrics.map_or(0, |m| m.words);
+            doc_ids.push(doc.id.clone());
+            all_live_prose_doc_ids.push(doc.id.clone());
+        }
+        let tpl_name = entry
+            .effective_template(&templates)
+            .map(|t| t.name.clone())
+            .filter(|n| !n.trim().is_empty());
+        let slot = tpl_acc.entry(tpl_name).or_insert((0, 0));
+        slot.0 += 1;
+        slot.1 += entry_words;
+
+        if chapters.is_empty() && !doc_ids.is_empty() {
+            let (group_id, group_title) = entry
+                .parent
+                .as_ref()
+                .and_then(|pid| map.get(pid))
+                .map(|p| (Some(p.id.to_string()), Some(p.title.clone())))
+                .unwrap_or((None, None));
+            all_prose_bars.push(ChapterBar {
+                entry_id: entry.id.to_string(),
+                title: entry.title.clone(),
+                words: entry_words,
+                status: entry_status(entry, &templates),
+                group_id,
+                group_title,
+                doc_ids,
+            });
+        }
+    }
+    let mut template_breakdown: Vec<TemplateBreakdown> = tpl_acc
+        .into_iter()
+        .map(|(name, (entry_count, words))| TemplateBreakdown {
+            name,
+            entry_count,
+            words,
+        })
+        .collect();
+    template_breakdown.sort_by(|a, b| {
+        b.words
+            .cmp(&a.words)
+            .then_with(|| b.entry_count.cmp(&a.entry_count))
+            .then_with(|| a.name.cmp(&b.name))
+    });
+
+    let structure_for_ids = |doc_ids: &[String]| -> Result<StructureSummary> {
+        let mut summary = StructureSummary::default();
+        let mut seen = BTreeSet::new();
+        for doc_id in doc_ids {
+            if !seen.insert(doc_id.as_str()) {
+                continue;
+            }
+            let Some(stat) = indexed_stats.get(doc_id) else {
+                continue;
+            };
+            summary.words += stat.words;
+            summary.chars += stat.chars;
+            summary.paragraphs += stat.paragraphs;
+            if stat.paragraphs > 0 {
+                for heading in ws.library().outline(doc_id)? {
+                    match heading.heading {
+                        1 => summary.headings.h1 += 1,
+                        2 => summary.headings.h2 += 1,
+                        3 => summary.headings.h3 += 1,
+                        _ => {}
+                    }
+                }
+            }
+        }
+        Ok(summary)
+    };
+
+    let project_doc_ids: Vec<String> = if has_book {
+        manuscript.iter().map(|d| d.id.clone()).collect()
+    } else {
+        all_live_prose_doc_ids
+    };
+    let project_structure = structure_for_ids(&project_doc_ids)?;
+    let entry_structure = if matches!(scope, Scope::Entry { .. }) {
+        let entry_doc_ids: Vec<String> = documents.iter().map(|d| d.id.clone()).collect();
+        Some(structure_for_ids(&entry_doc_ids)?)
+    } else {
+        None
+    };
+
     // Aggregate prose shape across ALL stored prose documents of the entry (supports multi-prose).
     let shape = if has_book && !matches!(scope, Scope::Book) {
         let mut all_paragraphs = Vec::new();
@@ -583,7 +774,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
             WritingDaysIn {
                 book: book.into(),
                 today: today.to_string(),
-                days: Some(7),
+                days: Some(371),
                 device: ws.writing_device(),
             },
         )?
@@ -604,6 +795,8 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         scope,
         has_book,
         title,
+        project_title: meta.name.clone(),
+        today: today.to_string(),
         summary: meta.summary.clone(),
         documents,
         manuscript,
@@ -616,12 +809,17 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         days,
         completion,
         chapters,
+        all_prose_bars,
         group_rhythm,
         outbound_links,
         inbound_links,
+        project_top_links,
         coordinates,
         subtree,
         material: material_stats,
+        project_structure,
+        entry_structure,
+        template_breakdown,
         history_doc,
     })
 }

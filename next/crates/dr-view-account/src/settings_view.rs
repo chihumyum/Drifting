@@ -20,7 +20,7 @@ use dr_ui::{
     input::field::{FieldEvent, TextField},
     sand,
     style::DrStyled,
-    tokens::{radius, space},
+    tokens::{radius, space, surface},
 };
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -1085,7 +1085,7 @@ impl Render for AvatarCropDialog {
             .rounded_full()
             .overflow_hidden()
             .bg(gpui::rgb(0x141210))
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .cursor_grab()
             .on_mouse_down(

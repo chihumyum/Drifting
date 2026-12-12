@@ -35,13 +35,13 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Menu, MenuItem, PanelIconButton, overlay},
+    components::{Button, Menu, MenuItem, MenuWidth, PanelIconButton, overlay},
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use dr_view_module_look::{
     self as look, Blanks, Content, Edit, Names, PEach, PItem, PValue, Picture, Scope, Shown,
@@ -139,6 +139,7 @@ struct Loaded {
     images: Vec<(String, String)>,
     /// The pictures the values point to.
     pictures: BTreeMap<String, Picture>,
+    thumbnails: BTreeMap<String, std::path::PathBuf>,
 }
 
 /// Where a value is kept: the items down to its scope, and its block.
@@ -244,7 +245,7 @@ impl Render for ItemGhost {
             .py(px(4.0))
             .rounded(px(radius::SM))
             .bg(p.page.solid())
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .shadow_md()
             .font_role(Role::Ui)
@@ -776,108 +777,130 @@ impl CustomModule {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = Theme::of(window, cx);
         let unset = t(cx, keys::k4_pages::UNSET);
         let current = menu.current.clone();
-        // (label, checked, what it picks)
-        let mut rows: Vec<(SharedString, bool, Option<String>)> = Vec::new();
-        match menu.slot.kind {
-            BlockKind::Select => {
-                let picked = match &current {
-                    Some(Shown::Text(s)) => Some(s.clone()),
-                    _ => None,
-                };
-                rows.push((unset, picked.is_none(), None));
-                rows.extend(menu.options.iter().map(|o| {
-                    (
-                        SharedString::from(o.clone()),
-                        picked.as_deref() == Some(o.as_str()),
-                        Some(o.clone()),
-                    )
-                }));
-            }
-            BlockKind::MultiSelect => {
-                let picked = match &current {
-                    Some(Shown::Choices(xs)) => xs.clone(),
-                    _ => Vec::new(),
-                };
-                rows.extend(menu.options.iter().map(|o| {
-                    (
-                        SharedString::from(o.clone()),
-                        picked.contains(o),
-                        Some(o.clone()),
-                    )
-                }));
-            }
-            BlockKind::Entry => {
-                let picked: Vec<String> = match &current {
-                    Some(Shown::Entries(xs)) => xs.iter().filter_map(|e| e.id.clone()).collect(),
-                    _ => Vec::new(),
-                };
-                rows.push((unset, picked.is_empty(), None));
-                if let Some(v3) = self.host.page.book.v3() {
-                    rows.extend(
-                        v3.entries
-                            .iter()
-                            .filter(|e| e.deleted_at.is_none())
-                            .map(|e| {
+        let base = format!("custom-menu-{}", self.host.module.id);
+        let weak = cx.weak_entity();
+        let close = weak.clone();
+        let list = if menu.slot.kind == BlockKind::Image {
+            let picked = match &current {
+                Some(Shown::Image(p)) => p.id.clone(),
+                _ => None,
+            };
+            let choices: Vec<ImageChoice> = self
+                .loaded
+                .as_ref()
+                .map(|loaded| {
+                    loaded
+                        .images
+                        .iter()
+                        .map(|(id, name)| ImageChoice {
+                            id: id.clone(),
+                            label: SharedString::from(name.clone()),
+                            thumb: loaded.thumbnails.get(id).cloned(),
+                            checked: picked.as_deref() == Some(id.as_str()),
+                        })
+                        .collect()
+                })
+                .unwrap_or_default();
+            let on_pick: ImagePickHandler = Rc::new(move |choice, _, cx| {
+                weak.update(cx, |v, cx| v.pick(choice, cx)).ok();
+            });
+            image_picker_menu(
+                ImagePickerSpec {
+                    base: base.clone(),
+                    scroll_selector: "custom-menu-scroll",
+                    row_selector_prefix: "custom-menu-row",
+                    unset_label: unset,
+                    unset_checked: picked.is_none(),
+                    choices,
+                    on_pick,
+                },
+                window,
+                cx,
+            )
+        } else {
+            let mut rows: Vec<(SharedString, bool, Option<String>)> = Vec::new();
+            match menu.slot.kind {
+                BlockKind::Select => {
+                    let picked = match &current {
+                        Some(Shown::Text(s)) => Some(s.clone()),
+                        _ => None,
+                    };
+                    rows.push((unset, picked.is_none(), None));
+                    rows.extend(menu.options.iter().map(|o| {
+                        (
+                            SharedString::from(o.clone()),
+                            picked.as_deref() == Some(o.as_str()),
+                            Some(o.clone()),
+                        )
+                    }));
+                }
+                BlockKind::MultiSelect => {
+                    let picked = match &current {
+                        Some(Shown::Choices(xs)) => xs.clone(),
+                        _ => Vec::new(),
+                    };
+                    rows.extend(menu.options.iter().map(|o| {
+                        (
+                            SharedString::from(o.clone()),
+                            picked.contains(o),
+                            Some(o.clone()),
+                        )
+                    }));
+                }
+                BlockKind::Entry => {
+                    let picked: Vec<String> = match &current {
+                        Some(Shown::Entries(xs)) => {
+                            xs.iter().filter_map(|e| e.id.clone()).collect()
+                        }
+                        _ => Vec::new(),
+                    };
+                    rows.push((unset, picked.is_empty(), None));
+                    if let Some(v3) = self.host.page.book.v3() {
+                        rows.extend(v3.entries.iter().filter(|e| e.deleted_at.is_none()).map(
+                            |e| {
                                 (
                                     SharedString::from(e.title.clone()),
                                     picked.contains(&e.id),
                                     Some(e.id.clone()),
                                 )
-                            }),
-                    );
+                            },
+                        ));
+                    }
                 }
+                _ => {}
             }
-            BlockKind::Image => {
-                let picked = match &current {
-                    Some(Shown::Image(p)) => p.id.clone(),
-                    _ => None,
-                };
-                rows.push((unset, picked.is_none(), None));
-                if let Some(loaded) = &self.loaded {
-                    rows.extend(loaded.images.iter().map(|(id, name)| {
-                        (
-                            SharedString::from(name.clone()),
-                            picked.as_deref() == Some(id.as_str()),
-                            Some(id.clone()),
+            let items: Vec<AnyElement> = rows
+                .into_iter()
+                .enumerate()
+                .map(|(i, (label, checked, choice))| {
+                    let weak = weak.clone();
+                    div()
+                        .w_full()
+                        .debug_selector(move || format!("custom-menu-row-{i}"))
+                        .child(
+                            MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
+                                .checked(checked)
+                                .on_click(move |_, _, cx| {
+                                    weak.update(cx, |v, cx| v.pick(choice.clone(), cx)).ok();
+                                }),
                         )
-                    }));
-                }
-            }
-            _ => {}
-        }
-        let base = format!("custom-menu-{}", self.host.module.id);
-        let weak = cx.weak_entity();
-        let items: Vec<AnyElement> = rows
-            .into_iter()
-            .enumerate()
-            .map(|(i, (label, checked, choice))| {
-                let weak = weak.clone();
-                div()
-                    .w_full()
-                    .debug_selector(move || format!("custom-menu-row-{i}"))
-                    .child(
-                        MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
-                            .checked(checked)
-                            .on_click(move |_, _, cx| {
-                                weak.update(cx, |v, cx| v.pick(choice.clone(), cx)).ok();
-                            }),
-                    )
-                    .into_any_element()
-            })
-            .collect();
-        let close = weak.clone();
-        let list = Menu::new(SharedString::from(base.clone())).child(
-            div()
-                .id(SharedString::from(format!("{base}-scroll")))
-                .debug_selector(|| "custom-menu-scroll".into())
-                .max_h(px(280.0))
-                .overflow_y_scroll()
-                .children(items),
-        );
-        let _ = theme;
+                        .into_any_element()
+                })
+                .collect();
+            Menu::new(SharedString::from(base.clone()))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{base}-scroll")))
+                        .debug_selector(|| "custom-menu-scroll".into())
+                        .max_h(px(280.0))
+                        .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .children(items),
+                )
+                .into_any_element()
+        };
         overlay::float(
             overlay::Place::Point(menu.at),
             overlay::Layer::Popover,
@@ -931,6 +954,182 @@ pub fn picture_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path
         let rec = lib.library().asset(id, variant).ok()??;
         rec.path.exists().then_some(rec.path)
     })
+}
+
+/// Thumbnail-first file path for compact image pickers (`Thumbnail -> Display -> Source`).
+pub fn thumbnail_path(lib: &dr_workspace::Workspace, id: &str) -> Option<std::path::PathBuf> {
+    [
+        dr_store::asset::Variant::Thumbnail,
+        dr_store::asset::Variant::Display,
+        dr_store::asset::Variant::Source,
+    ]
+    .into_iter()
+    .find_map(|variant| {
+        let rec = lib.library().asset(id, variant).ok()??;
+        rec.path.exists().then_some(rec.path)
+    })
+}
+
+#[derive(Clone, Debug)]
+pub struct ImageChoice {
+    pub id: String,
+    pub label: SharedString,
+    pub thumb: Option<std::path::PathBuf>,
+    pub checked: bool,
+}
+
+pub type ImagePickHandler = Rc<dyn Fn(Option<String>, &mut Window, &mut App)>;
+
+pub struct ImagePickerSpec {
+    pub base: String,
+    pub scroll_selector: &'static str,
+    pub row_selector_prefix: &'static str,
+    pub unset_label: SharedString,
+    pub unset_checked: bool,
+    pub choices: Vec<ImageChoice>,
+    pub on_pick: ImagePickHandler,
+}
+
+/// Shared visual image picker popover used by typed image fields and custom module image blocks.
+pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut App) -> AnyElement {
+    let ImagePickerSpec {
+        base,
+        scroll_selector,
+        row_selector_prefix,
+        unset_label,
+        unset_checked,
+        choices,
+        on_pick,
+    } = spec;
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
+    let unset_pick = on_pick.clone();
+    let unset_row = div()
+        .w_full()
+        .debug_selector(move || format!("{row_selector_prefix}-0"))
+        .child(
+            MenuItem::plain(SharedString::from(format!("{base}-0")), unset_label)
+                .checked(unset_checked)
+                .on_click(move |_, window, cx| unset_pick(None, window, cx)),
+        );
+
+    let tiles: Vec<AnyElement> = choices
+        .into_iter()
+        .enumerate()
+        .map(|(ix, choice)| {
+            let row_ix = ix + 1;
+            let pick = on_pick.clone();
+            let choice_id = choice.id.clone();
+            let tile_id = SharedString::from(format!("{base}-{row_ix}"));
+            let border_idle = if choice.checked {
+                p.accent.solid()
+            } else {
+                p.hairline()
+            };
+            let border_hover = p.accent.alpha(0.65);
+            let preview = match choice.thumb {
+                Some(path) => img(path)
+                    .size_full()
+                    .object_fit(ObjectFit::Contain)
+                    .into_any_element(),
+                None => div()
+                    .size_full()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(sand::icon(Icon::Image, 20.0, p.ink(4).solid()))
+                    .into_any_element(),
+            };
+            div()
+                .id(tile_id)
+                .debug_selector(move || format!("{row_selector_prefix}-{row_ix}"))
+                .role(gpui::Role::MenuItem)
+                .aria_label(choice.label.clone())
+                .w(px(94.0))
+                .p(px(4.0))
+                .rounded(px(radius::MD))
+                .border(px(surface::HAIRLINE))
+                .border_color(border_idle)
+                .when(choice.checked, |el| el.bg(p.accent.alpha(0.08)))
+                .hover(move |st| st.border_color(border_hover).bg(p.ink(1).alpha(0.04)))
+                .cursor_pointer()
+                .flex()
+                .flex_col()
+                .gap(px(4.0))
+                .on_click(move |_, window, cx| pick(Some(choice_id.clone()), window, cx))
+                .child(
+                    div()
+                        .relative()
+                        .w_full()
+                        .h(px(76.0))
+                        .rounded(px(radius::SM))
+                        .overflow_hidden()
+                        .bg(p.page.solid())
+                        .child(preview)
+                        .when(choice.checked, |el| {
+                            el.child(
+                                div()
+                                    .absolute()
+                                    .top(px(3.0))
+                                    .right(px(3.0))
+                                    .size(px(16.0))
+                                    .rounded_full()
+                                    .bg(p.accent.solid())
+                                    .flex()
+                                    .items_center()
+                                    .justify_center()
+                                    .child(sand::icon(Icon::Check, 10.0, p.page.solid())),
+                            )
+                        }),
+                )
+                .child(
+                    div()
+                        .w_full()
+                        .truncate()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(if choice.checked { p.ink(1) } else { p.ink(2) }.solid())
+                        .child(choice.label),
+                )
+                .into_any_element()
+        })
+        .collect();
+
+    let has_tiles = !tiles.is_empty();
+    let grid = div()
+        .w_full()
+        .px(px(8.0))
+        .py(px(6.0))
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .gap(px(6.0))
+        .children(tiles);
+
+    Menu::new(SharedString::from(base.clone()))
+        .width(MenuWidth::Wide)
+        .child(
+            div()
+                .id(SharedString::from(format!("{base}-scroll")))
+                .debug_selector(move || scroll_selector.into())
+                .max_h(px(320.0))
+                .overflow_y_scroll()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
+                .flex()
+                .flex_col()
+                .child(unset_row)
+                .when(has_tiles, |el| {
+                    el.child(
+                        div()
+                            .mx(px(8.0))
+                            .my(px(4.0))
+                            .h(px(surface::HAIRLINE))
+                            .bg(p.hairline()),
+                    )
+                    .child(grid)
+                }),
+        )
+        .into_any_element()
 }
 
 /// [`picture_path`] and the picture's proportions (width over height) as the
@@ -992,10 +1191,17 @@ fn read(lib: &dr_workspace::Workspace, target: CustomIn) -> Result<Loaded, WsErr
             },
         );
     }
+    let mut thumbnails = BTreeMap::new();
+    for (id, _) in &assets {
+        if let Some(path) = thumbnail_path(lib, id) {
+            thumbnails.insert(id.clone(), path);
+        }
+    }
     Ok(Loaded {
         data,
         images: assets,
         pictures,
+        thumbnails,
     })
 }
 
@@ -1415,7 +1621,7 @@ impl Render for CustomModule {
             .relative()
             .flex()
             .flex_col()
-            .gap_2()
+            .gap(px(8.0))
             .min_w_0();
         let Some(loaded) = self.loaded.clone() else {
             return root.into_any_element();
@@ -1480,7 +1686,7 @@ impl Render for CustomModule {
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap_2()
+                .gap(px(8.0))
                 .font_role(Role::Ui)
                 .text_color(theme.palette.ink(3).solid())
                 .child(t(cx, key))

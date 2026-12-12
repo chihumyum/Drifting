@@ -20,7 +20,7 @@ use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::{menu as m, radius};
+use dr_ui::tokens::{menu as m, radius, surface};
 use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
 use gpui::{
@@ -554,7 +554,7 @@ impl LibraryPanel {
             .h(px(pic_h))
             .overflow_hidden()
             .rounded(px(radius::SM))
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .bg(p.page.alpha(0.75))
             .flex()
@@ -702,7 +702,7 @@ impl LibraryPanel {
                 .size(px(cell_side))
                 .overflow_hidden()
                 .bg(p.page.alpha(0.65))
-                .border_1()
+                .border(px(surface::HAIRLINE))
                 .border_color(p.hairline());
             if let Some(m) = previews_in.get(idx) {
                 if let Some((kind, asset)) = MediaKind::parse(&m.kind).zip(m.asset.as_deref())
@@ -1839,7 +1839,7 @@ impl Render for LibraryPanel {
                     .flex_col()
                     .gap(px(rail.row_gap))
                     .rounded(px(radius::SM))
-                    .border_1()
+                    .border(px(surface::HAIRLINE))
                     .border_color(gpui::transparent_black())
                     .drag_over::<MaterialDrag>(move |st, _, _, _| st.bg(wash))
                     .on_drop(cx.listener(|p, drag: &MaterialDrag, _, cx| {

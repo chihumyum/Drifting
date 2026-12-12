@@ -194,7 +194,7 @@ impl Render for Form {
             Self::Patches(v) => v.clone().into(),
             Self::Plot(v) => v.clone().into(),
         };
-        div().p_4().h(px(500.)).child(view)
+        div().p(px(16.0)).h(px(500.)).child(view)
     }
 }
 

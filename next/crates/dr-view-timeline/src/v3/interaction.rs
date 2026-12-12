@@ -237,7 +237,11 @@ impl Timeline {
             },
             cx,
         );
-        self.start_edit_at(id, EditKind::PinLabel, label, layer, Some(at), window, cx);
+        self.start_edit(
+            EditStart::new(id, EditKind::PinLabel, label).fallback(layer, at),
+            window,
+            cx,
+        );
     }
     pub fn rename_pin(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         if let Some(label) = self
@@ -245,7 +249,7 @@ impl Timeline {
             .and_then(|v| v.pins.iter().find(|p| p.id == id))
             .map(|p| p.label.clone())
         {
-            self.start_edit(id, EditKind::PinLabel, label, window, cx);
+            self.start_edit(EditStart::new(id, EditKind::PinLabel, label), window, cx);
         }
     }
     pub(super) fn custom_pin_color(
@@ -256,9 +260,11 @@ impl Timeline {
     ) {
         if let Some(pin) = self.view().and_then(|v| v.pins.iter().find(|p| p.id == id)) {
             self.start_edit(
-                id,
-                EditKind::PinColor,
-                pin.color.clone().unwrap_or_else(|| "#738f9a".into()),
+                EditStart::new(
+                    id,
+                    EditKind::PinColor,
+                    pin.color.clone().unwrap_or_else(|| "#738f9a".into()),
+                ),
                 window,
                 cx,
             );

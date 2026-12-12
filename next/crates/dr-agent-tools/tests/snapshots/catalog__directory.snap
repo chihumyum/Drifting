@@ -245,10 +245,10 @@ tab.put book 50580f39f9e74333eff26ecc9ee395463cb1022cc3767c34639f7b3b682c2fa0
 tab.remove book 90d9b01d82dbef8c8ad02786dfbd2c7f049cb4f32b8ee2fd44c1944ed6430fdb
 tab.select book c933d5b670c7ee7c993e72556e0e9c651943aeb204603a04d05cb906672dbd01
 timeline_view.delete book b9b820e998c15766620aab69cd316e35a73232e71898c52804f7995cf76f078c
-timeline_view.list shared cbef00fdeb1005a64db1af929ae15d248e0feba021be288c14d3f5fb3be2ce8c
+timeline_view.list shared 35b8aa78f612e278882236a7e0beeaa418a087ca830ee8f35fa3cef94e4fc46c
 timeline_view.place book e748a0a7ff55a4525fc2793f4f9c36a9eb3e3aa4f26a40c8cbe061b4d9d7a6b5
-timeline_view.put book dbae1ab23731a9c3f86e4e84994ca1409b092d6b2005f85c28c6cb63a85b4d2b
-timeline_view.put_pin book 3cff239b5f762303dcda66e426f4ce7e72bba766b0fced2dfe989b68feb2d8f1
+timeline_view.put book ba19621c3a6a0d27326eae849f3141b5abeac919ab75ba81a1e6d854c14c9293
+timeline_view.put_pin book e306943b5a3d43a38f1ab15c4de0c70c06d619da2b7f1cc65d29145eaafe1cf9
 timeline_view.remove book 3f4bd9722c0357dde8b16cc87079f5b1070812d11434661261d3755cbac1f707
 timeline_view.remove_pin book 66ad3888e2bede4bfc5bfe5a41ff179fb6246b90356eab47e50a1362cb1448f5
 
@@ -295,7 +295,9 @@ prose.restore_links: scoped prose link undo is internal until K6 provides a guar
 prose.restore_span: scoped prose replace undo is internal until K6 provides a guarded facade
 recent.touch: storage, editor, or derived-state maintenance
 relation_type.restore: scoped relation undo is internal until K6 provides a guarded facade
+timeline_view.create_from_level: local timeline edits need exact level, placement, and pin read coverage
 timeline_view.rename: local timeline edits need exact level, placement, and pin read coverage
 timeline_view.restore_fields: scoped timeline undo is internal until K6 provides a guarded facade
+timeline_view.set_layer_name: local timeline edits need exact level, placement, and pin read coverage
 timeline_view.set_level: local timeline edits need exact level, placement, and pin read coverage
 writing_day.record: storage, editor, or derived-state maintenance

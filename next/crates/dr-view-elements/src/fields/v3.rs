@@ -19,7 +19,7 @@ use dr_ui::{
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon, SandFrame},
     style::DrStyled,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::{
@@ -150,6 +150,7 @@ pub struct TypedFields {
     images_stale: bool,
     /// The files of the pictures the image fields show, by asset id.
     pictures: BTreeMap<String, PathBuf>,
+    thumbnails: BTreeMap<String, PathBuf>,
     /// The date field typed into instead of shown as a leaf.
     editing_date: Option<String>,
     /// The aliases field whose 「添加」 field is open.
@@ -198,6 +199,7 @@ impl TypedFields {
             images_reading: false,
             images_stale: false,
             pictures: BTreeMap::new(),
+            thumbnails: BTreeMap::new(),
             editing_date: None,
             alias_adding: None,
             menu: None,
@@ -290,17 +292,28 @@ impl TypedFields {
                         },
                     );
                 }
-                (images, raw_images, pictures)
+                (images, raw_images)
+            })
+            .map(|(images, raw_images)| {
+                let thumbnails: BTreeMap<String, PathBuf> = images
+                    .iter()
+                    .filter_map(|(id, _)| {
+                        let path = dr_view_page::custom::thumbnail_path(&files, id)?;
+                        Some((id.clone(), path))
+                    })
+                    .collect();
+                (images, raw_images, pictures, thumbnails)
             })
         });
         cx.spawn(async move |this, cx| {
             let result = read.await;
             this.update(cx, |v, cx| {
                 v.images_reading = false;
-                if let Ok((images, raw_images, pictures)) = result {
+                if let Ok((images, raw_images, pictures, thumbnails)) = result {
                     v.images = images;
                     v.raw_images = raw_images;
                     v.pictures = pictures;
+                    v.thumbnails = thumbnails;
                     v.images_loaded = true;
                 }
                 if std::mem::take(&mut v.images_stale) {
@@ -753,6 +766,15 @@ impl TypedFields {
                             } else {
                                 v.pump(&field, false, cx);
                             }
+                            if v.host
+                                .module
+                                .config
+                                .defs
+                                .iter()
+                                .any(|d| d.id == field && d.field_type == "image")
+                            {
+                                v.reload_images(cx);
+                            }
                         }
                         Err(error) => {
                             log::warn!("v3 field: {error}");
@@ -888,7 +910,9 @@ impl TypedFields {
         .type_px(size, line)
         .text_color(p.ink(1).solid())
         .when(blank, |el| {
-            let el = el.border_b_1().border_color(p.ink(6).solid());
+            let el = el
+                .border_b(px(surface::HAIRLINE))
+                .border_color(p.ink(6).solid());
             if kind == "long_text" {
                 el.min_h(px(BLANK_PARAGRAPH))
             } else {
@@ -901,7 +925,12 @@ impl TypedFields {
 
     /// The entries an entity reference can pick, or the pictures an image
     /// field can, with 「未设置」 first: the menu a press on the value opens.
-    fn render_menu(&self, menu: &FieldMenu, cx: &mut Context<Self>) -> Option<AnyElement> {
+    fn render_menu(
+        &self,
+        menu: &FieldMenu,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
         let def = self
             .host
             .module
@@ -914,39 +943,80 @@ impl TypedFields {
         let current = text(&value);
         let base = format!("v3-field-menu-{}-{}", self.host.module.id, def.id);
         let weak = cx.weak_entity();
-        let items: Vec<AnyElement> = self
-            .choices(&def, cx)
-            .into_iter()
-            .enumerate()
-            .map(|(i, (choice, label))| {
-                let (weak, field, before) = (weak.clone(), def.id.clone(), value.clone());
-                let checked = choice == current;
-                MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
-                    .checked(checked)
-                    .on_click(move |_, _, cx| {
-                        let next = if choice.is_empty() {
-                            FieldValue::Null
-                        } else {
-                            FieldValue::Text(choice.clone())
-                        };
-                        weak.update(cx, |v, cx| {
-                            v.menu = None;
-                            v.set_from(&field, next, before.clone(), false, cx);
-                        })
-                        .ok();
-                    })
-                    .into_any_element()
-            })
-            .collect();
         let close = weak.clone();
-        let list = Menu::new(SharedString::from(base.clone())).child(
-            div()
-                .id(SharedString::from(format!("{base}-scroll")))
-                .max_h(px(280.0))
-                .overflow_y_scroll()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
-                .children(items),
-        );
+        let list = if def.field_type == "image" {
+            let choices: Vec<dr_view_page::custom::ImageChoice> = self
+                .images
+                .iter()
+                .map(|(id, name)| dr_view_page::custom::ImageChoice {
+                    id: id.clone(),
+                    label: SharedString::from(name.clone()),
+                    thumb: self.thumbnails.get(id).cloned(),
+                    checked: current == *id,
+                })
+                .collect();
+            let (weak_pick, field_pick, before_pick) = (weak.clone(), def.id.clone(), value);
+            let on_pick: dr_view_page::custom::ImagePickHandler = Rc::new(move |choice, _, cx| {
+                let next = match choice {
+                    Some(id) if !id.is_empty() => FieldValue::Text(id),
+                    _ => FieldValue::Null,
+                };
+                weak_pick
+                    .update(cx, |v, cx| {
+                        v.menu = None;
+                        v.set_from(&field_pick, next, before_pick.clone(), false, cx);
+                    })
+                    .ok();
+            });
+            dr_view_page::custom::image_picker_menu(
+                dr_view_page::custom::ImagePickerSpec {
+                    base: base.clone(),
+                    scroll_selector: "v3-field-image-menu-scroll",
+                    row_selector_prefix: "v3-field-image-menu-row",
+                    unset_label: t(cx, dr_i18n::keys::k4_pages::UNSET),
+                    unset_checked: current.is_empty(),
+                    choices,
+                    on_pick,
+                },
+                window,
+                cx,
+            )
+        } else {
+            let items: Vec<AnyElement> = self
+                .choices(&def, cx)
+                .into_iter()
+                .enumerate()
+                .map(|(i, (choice, label))| {
+                    let (weak, field, before) = (weak.clone(), def.id.clone(), value.clone());
+                    let checked = choice == current;
+                    MenuItem::plain(SharedString::from(format!("{base}-{i}")), label)
+                        .checked(checked)
+                        .on_click(move |_, _, cx| {
+                            let next = if choice.is_empty() {
+                                FieldValue::Null
+                            } else {
+                                FieldValue::Text(choice.clone())
+                            };
+                            weak.update(cx, |v, cx| {
+                                v.menu = None;
+                                v.set_from(&field, next, before.clone(), false, cx);
+                            })
+                            .ok();
+                        })
+                        .into_any_element()
+                })
+                .collect();
+            Menu::new(SharedString::from(base.clone()))
+                .child(
+                    div()
+                        .id(SharedString::from(format!("{base}-scroll")))
+                        .max_h(px(280.0))
+                        .overflow_y_scroll()
+                        .on_scroll(|_, _, cx| cx.stop_propagation())
+                        .children(items),
+                )
+                .into_any_element()
+        };
         let selector = base.clone();
         Some(
             overlay::float(
@@ -1027,7 +1097,11 @@ impl TypedFields {
                 let at = window.mouse_position();
                 weak.update(cx, |v, cx| v.open_menu(&field, at, cx)).ok();
             });
-        if let Some(path) = self.pictures.get(&picked) {
+        if let Some(path) = self
+            .pictures
+            .get(&picked)
+            .or_else(|| self.thumbnails.get(&picked))
+        {
             mount = mount.picture(img(path.clone()).size_full().object_fit(ObjectFit::Contain));
         }
         div().flex().child(mount).into_any_element()
@@ -1339,7 +1413,7 @@ impl Render for TypedFields {
                 .flex()
                 .items_center()
                 .justify_center()
-                .rounded(px(3.0))
+                .rounded(px(radius::MD))
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .aria_label(comment_label)
@@ -1462,7 +1536,7 @@ impl Render for TypedFields {
         let menu = self
             .menu
             .clone()
-            .and_then(|menu| self.render_menu(&menu, cx));
+            .and_then(|menu| self.render_menu(&menu, window, cx));
         list.font_role(Role::Prose)
             .text_color(p.ink(1).solid())
             .children(menu)
@@ -1498,7 +1572,7 @@ impl TypedFields {
             .px(px(12.0))
             .py(px(8.0))
             .rounded(px(radius::SM))
-            .border_1()
+            .border(px(surface::HAIRLINE))
             .border_dashed()
             .border_color(p.ink(3).alpha(0.30))
             .bg(p.ink(1).alpha(0.02))

@@ -1,5 +1,5 @@
 {
-  "about": "K4 G3 第一交回：v3-lite 真窗口视图与泳道。2026-12-04 作者定：视图绑一个层级 — 泳道就是住在视图绑着的层级里的条目，加号在那一层里新建，上移改那一层的顺序，「泳道来自」换绑整批换掉泳道。",
+  "about": "K4 G3 第一交回：v3-lite 真窗口视图与泳道。泳道是住在视图绑着的层级里的条目，加号在那一层里新建，上移改那一层的顺序，「从层级新建视图…」基于指定层级新建独立视图并自动挂载直接下属条目，原视图保持不变。",
   "steps": [
     {
       "seed": "lite"
@@ -74,6 +74,14 @@
       "params": {
         "label": "New view",
         "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "New blank view",
+        "role": "MenuItem",
+        "timeout_ms": 6000
       }
     },
     {
@@ -287,7 +295,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Lanes from",
+        "label": "New view from level…",
         "role": "MenuItem"
       }
     },
@@ -297,21 +305,21 @@
         "label": "${entries.[template=tpl-manuscript].title}",
         "role": "MenuItem",
         "within": {
-          "label": "Lanes from",
+          "label": "New view from level…",
           "role": "Group"
         }
       },
-      "note": "「泳道来自」换绑到「书稿」这一层：泳道整批换成住在书稿里的条目。"
+      "note": "「从层级新建视图…」基于「书稿」这一层新建独立视图，原视图保持不变。"
     },
     {
       "app": "ui.wait",
       "params": {
         "timeout_ms": 30000,
         "state": {
-          "/v3/timeline_views/1/level": "${entries.[template=tpl-manuscript].id}"
+          "/v3/timeline_views/2/level": "${entries.[template=tpl-manuscript].id}"
         }
       },
-      "note": "换绑是后台写，等它落到窗口里再读契约。"
+      "note": "新建视图是后台写，等它落到窗口里再读契约。"
     },
     {
       "call": "timeline_view.list",
@@ -320,7 +328,9 @@
       },
       "save": "rebound",
       "expect": {
-        "/1/level": "${entries.[template=tpl-manuscript].id}"
+        "/1/name": "Synthetic G3 renamed",
+        "/1/level": "${views.0.level}",
+        "/2/level": "${entries.[template=tpl-manuscript].id}"
       }
     },
     {
@@ -336,7 +346,7 @@
       "call": "entry.get",
       "input": {
         "book": "${books.0.id}",
-        "id": "${rebound.1.lanes.0}"
+        "id": "${rebound.2.lanes.0}"
       },
       "save": "ms_lane"
     },
@@ -348,16 +358,7 @@
         "count": 1,
         "timeout_ms": 6000
       },
-      "note": "G3 泳道：加进（加号在绑着的那一层里新建）、排序（改的是那一层的顺序）、换绑；写入与读回由契约核对。"
-    },
-    {
-      "call": "membership.list",
-      "input": {
-        "book": "${books.0.id}"
-      },
-      "expect": {
-        "": "${memberships}"
-      }
+      "note": "G3 泳道：加进（加号在绑着的那一层里新建）、排序（改的是那一层的顺序）、从层级新建视图；写入与读回由契约核对。"
     },
     {
       "app": "ui.screenshot",
@@ -394,6 +395,42 @@
       }
     },
     {
+      "app": "ui.press",
+      "params": {
+        "label": "${views.0.name}",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Synthetic G3 renamed",
+        "role": "MenuItem"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "View actions",
+        "role": "Button"
+      }
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "label": "Delete view",
+        "role": "MenuItem"
+      }
+    },
+    {
+      "app": "ui.find",
+      "params": {
+        "label": "${views.0.name}",
+        "role": "Button",
+        "count": 1
+      }
+    },
+    {
       "call": "timeline_view.list",
       "input": {
         "book": "${books.0.id}"
@@ -406,7 +443,7 @@
         "/0/pins": "${views.0.pins}",
         "/0/lanes/0": "${second.id}"
       },
-      "note": "删掉独立视图，原视图的名字、绑着的层级、摆放和标尺钉逐值保持；泳道的先后是那一层的顺序，上面上移过。"
+      "note": "删掉两个独立视图，原视图的名字、绑着的层级、摆放和标尺钉逐值保持；泳道的先后是那一层的顺序，上面上移过。"
     },
     {
       "app": "app.quit"

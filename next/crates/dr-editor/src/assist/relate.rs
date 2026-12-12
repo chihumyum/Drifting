@@ -47,7 +47,7 @@ use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
 use dr_ui::theme::Theme;
-use dr_ui::tokens::{Rgb, radius};
+use dr_ui::tokens::{Rgb, radius, surface};
 use dr_workspace::Actor;
 use dr_workspace::commands::v3::relations::{CreatePair, Definition, PairIn};
 use gpui::prelude::FluentBuilder as _;
@@ -970,8 +970,8 @@ impl Assist {
                         .top(y - px(1.))
                         .w(n.rect.size.width + px(2.))
                         .h(n.rect.size.height + px(2.))
-                        .rounded(px(3.))
-                        .border_1()
+                        .rounded(px(radius::MD))
+                        .border(px(surface::HAIRLINE))
                         .border_color(if lit { accent } else { hair })
                         .hover(move |s| s.border_color(accent))
                         .cursor_pointer()
@@ -1036,7 +1036,7 @@ impl Assist {
                 .gap(px(5.))
                 .h(px(26.))
                 .px(px(9.))
-                .rounded(px(13.))
+                .rounded_full()
                 .bg(p.page.solid())
                 .font_role(Role::Ui)
                 .type_px(14., 22.)
@@ -1071,7 +1071,7 @@ impl Assist {
                     .min_h(px(28.))
                     .px(px(8.))
                     .py(px(3.))
-                    .rounded(px(4.))
+                    .rounded(px(radius::MENU_ROW))
                     .font_role(Role::Ui)
                     .type_px(15., 22.)
                     .text_color(p.ink(2).solid())
@@ -1111,18 +1111,18 @@ impl Assist {
                     .id(("dr-editor-relation-kind", ix))
                     .h(px(24.))
                     .px(px(9.))
-                    .rounded(px(12.))
+                    .rounded_full()
                     .flex()
                     .items_center()
                     .bg(p.page.solid())
                     .font_role(Role::Ui)
                     .type_px(13., 24.)
                     .text_color(if on { p.ink(1) } else { p.ink(2) }.solid())
-                    .when(on, |d| d.border_1().border_color(ring))
+                    .when(on, |d| d.border(px(surface::HAIRLINE)).border_color(ring))
                     .when(!on, |d| {
                         d.hover(move |s| {
                             s.text_color(p.ink(1).solid())
-                                .border_1()
+                                .border(px(surface::HAIRLINE))
                                 .border_color(p.hairline())
                         })
                     })
@@ -1427,7 +1427,7 @@ fn painted_layer(
             .items_center()
             .h(px(14.))
             .px(px(3.))
-            .rounded(px(7.))
+            .rounded_full()
             .bg(halo)
             .font_role(Role::Ui)
             .type_px(11.5, 14.)

@@ -19,7 +19,7 @@ use dr_shell::settings::{
     registry::{self, Scope},
 };
 use dr_view_agent::connection::{
-    ConnectionService, Connections, Failure, Preferences, Readiness, thinking_levels,
+    ConnectionService, Connections, Failure, PROVIDERS, Preferences, Readiness, thinking_levels,
 };
 use dr_view_agent::connection_view::ConnectionView;
 use futures::FutureExt as _;
@@ -759,4 +759,59 @@ fn a_round_limit_written_into_the_settings_is_followed(cx: &mut TestAppContext) 
         cx.update(|cx| dr_shell::Settings::read(cx).get(registry::AGENT_MAX_MODEL_ROUNDS)),
         json!(25)
     );
+}
+
+#[gpui::test]
+fn companion_connect_a_model_rows_have_compact_spacing(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let _ = dr_ui::init(cx);
+        dr_shell::init(
+            dr_shell::ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "test",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            dr_shell::Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let service = ConnectionService::new(ProviderDriver::new(
+        HttpClient::new().unwrap(),
+        Credentials::new(Arc::new(SecretStore::in_memory())),
+    ));
+    let connections = cx.new(|cx| Connections::with_service(service, cx));
+    let shared = connections.clone();
+    let (_view, vcx) =
+        cx.add_window_view(move |window, cx| ConnectionView::new_companion(shared, window, cx));
+    vcx.run_until_parked();
+    vcx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+
+    assert!(
+        vcx.debug_bounds("agent-connect-heading").is_some(),
+        "companion connect list renders its section heading"
+    );
+    let rows: Vec<_> = PROVIDERS
+        .iter()
+        .map(|provider| {
+            let sel: &'static str =
+                Box::leak(format!("connection-row-{}", provider.as_str()).into_boxed_str());
+            vcx.debug_bounds(sel)
+                .unwrap_or_else(|| panic!("missing bounds for {sel}"))
+        })
+        .collect();
+    assert!(rows.len() >= 2);
+    for pair in rows.windows(2) {
+        let gap = pair[1].top() - pair[0].bottom();
+        assert!(
+            gap >= gpui::px(2.0) && gap <= gpui::px(8.0),
+            "companion provider rows must have compact spacing (<= 8px, not 18px), got {gap:?}"
+        );
+    }
 }

@@ -51,7 +51,7 @@ use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled as _;
 use dr_ui::theme::Theme;
-use dr_ui::tokens::radius;
+use dr_ui::tokens::{radius, surface};
 use dr_workspace::commands::ListIn;
 use dr_workspace::commands::asset::{
     AssetFolderInfo, AssetFolderList, AssetFolderListIn, AssetInfo, AssetList,
@@ -2381,7 +2381,7 @@ impl Assist {
                 .id("dr-editor-file-pick-chip-all")
                 .px(px(8.))
                 .py(px(2.))
-                .rounded(px(999.))
+                .rounded_full()
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .bg(if all_selected {
@@ -2416,7 +2416,7 @@ impl Assist {
                     ))
                     .px(px(8.))
                     .py(px(2.))
-                    .rounded(px(999.))
+                    .rounded_full()
                     .cursor_pointer()
                     .role(gpui::Role::Button)
                     .bg(if selected {
@@ -2475,7 +2475,7 @@ impl Assist {
                         .aria_label(asset.name.clone())
                         .when(is_current, |d| {
                             d.bg(p.accent.alpha(0.12))
-                                .border_1()
+                                .border(px(surface::HAIRLINE))
                                 .border_color(p.accent.alpha(0.45))
                         })
                         .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
@@ -2486,7 +2486,7 @@ impl Assist {
                             div()
                                 .w_full()
                                 .h(px(70.))
-                                .rounded(px(4.))
+                                .rounded(px(radius::MENU_ROW))
                                 .overflow_hidden()
                                 .bg(p.ink(1).alpha(0.05))
                                 .flex()

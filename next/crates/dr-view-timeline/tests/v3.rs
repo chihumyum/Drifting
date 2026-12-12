@@ -831,11 +831,32 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
     // the same lanes (2026-12-04 作者定：视图绑一个层级).
     assert_eq!(lanes_of("synthetic-view"), original.lanes);
     refresh(cx);
-    t.update(cx, |t, cx| t.set_lane_level(home2.clone(), cx));
-    wait(cx, |_| lanes_of("synthetic-view") == alt);
+    // Creating a new view from `home2` leaves both `original` and `synthetic-view`
+    // untouched and switches selection to the new view.
+    t.update(cx, |t, cx| t.create_view_from_level(home2.clone(), cx));
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book":id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["level"] == home2)
+    });
+    let home2_view = call(&lib, "timeline_view.list", json!({"book":id}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["level"] == home2)
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    assert_eq!(lanes_of(&home2_view), alt);
     refresh(cx);
+    wait(cx, |cx| {
+        t.read_with(cx, |t, _| t.view().is_some_and(|v| v.id == home2_view))
+    });
     t.update(cx, |t, cx| t.reorder_lane(alt[1].clone(), -1, cx));
-    wait(cx, |_| lanes_of("synthetic-view")[0] == alt[1]);
+    wait(cx, |_| lanes_of(&home2_view)[0] == alt[1]);
     let book = Book::load(&lib, &id).unwrap();
     assert_eq!(book.v3().unwrap().memberships, memberships);
     assert_eq!(
@@ -855,9 +876,23 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
             .iter()
             .filter(|v| v["deleted_at"].is_null())
             .count()
+            == 2
+    });
+    refresh(cx);
+    t.update(cx, |t, cx| {
+        t.select("synthetic-view".into(), cx);
+        t.delete_view(cx);
+    });
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book":id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|v| v["deleted_at"].is_null())
+            .count()
             == 1
     });
-    // A local removal retains already-hidden positions and all pins.
+    // A local level rebind retains already-hidden positions and all pins.
     call(
         &lib,
         "entry.trash",
@@ -865,18 +900,17 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
     );
     let before =
         lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&original.id].clone();
+    call(
+        &lib,
+        "timeline_view.set_level",
+        json!({"book":id,"view":original.id,"level":home2}),
+    );
     refresh(cx);
-    t.update(cx, |t, cx| {
-        t.select(original.id.clone(), cx);
-        t.set_lane_level(home2.clone(), cx);
-    });
-    wait(cx, |_| {
-        let mut lanes = lanes_of(&original.id);
-        lanes.sort();
-        let mut want = alt.clone();
-        want.sort();
-        lanes == want
-    });
+    let mut lanes = lanes_of(&original.id);
+    lanes.sort();
+    let mut want = alt.clone();
+    want.sort();
+    assert_eq!(lanes, want);
     let after =
         lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&original.id].clone();
     assert_eq!(
@@ -1003,8 +1037,8 @@ fn local_view_edits_keep_equal_count_hidden_pin_binding(cx: &mut TestAppContext)
         call(&lib, "timeline_view.list", json!({"book":id}))[0]["lanes"][0] == view.lanes[1]
     });
     refresh(&host, &lib, &id, cx);
-    // Binding another level and back again: 「泳道来自」 takes the lanes
-    // from there and returns them.
+    // Creating a new view from another level leaves the original view and its
+    // hidden pin binding completely untouched.
     let manuscript = Book::load(&lib, &id)
         .unwrap()
         .v3()
@@ -1015,15 +1049,16 @@ fn local_view_edits_keep_equal_count_hidden_pin_binding(cx: &mut TestAppContext)
         .unwrap()
         .id
         .clone();
-    t.update(cx, |t, cx| t.set_lane_level(manuscript.clone(), cx));
+    t.update(cx, |t, cx| t.create_view_from_level(manuscript.clone(), cx));
     wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["level"] == json!(manuscript)
+        call(&lib, "timeline_view.list", json!({"book":id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["level"] == json!(manuscript))
     });
     refresh(&host, &lib, &id, cx);
-    t.update(cx, |t, cx| t.set_lane_level(level.clone(), cx));
-    wait(cx, |_| {
-        call(&lib, "timeline_view.list", json!({"book":id}))[0]["level"] == json!(level)
-    });
+    t.update(cx, |t, cx| t.select(view.id.clone(), cx));
     refresh(&host, &lib, &id, cx);
     cx.update(|w, cx| t.update(cx, |t, cx| t.rename(false, w, cx)));
     frame(cx);
@@ -1303,14 +1338,13 @@ fn local_rebinding_keeps_memberships_pins_and_other_views_and_takes_off_the_old_
     let before = lib.observe(&format!("book:{id}")).unwrap().value;
     let (host, cx) = visual(cx, &lib, &id);
     let t = host.read_with(cx, |h, _| h.timeline.clone());
-    t.update(cx, |t, cx| {
-        t.select(view.id.clone(), cx);
-        t.set_lane_level(home2.clone(), cx);
-    });
-    wait(cx, |_| {
-        lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["level"]
-            == json!(home2)
-    });
+    t.update(cx, |t, cx| t.select(view.id.clone(), cx));
+    call(
+        &lib,
+        "timeline_view.set_level",
+        json!({"book":id,"view":view.id,"level":home2}),
+    );
+    refresh(&host, &lib, &id, cx);
     let after = lib.observe(&format!("book:{id}")).unwrap().value;
     assert_eq!(after["memberships"], before["memberships"]);
     assert_eq!(
@@ -1334,13 +1368,17 @@ fn local_rebinding_keeps_memberships_pins_and_other_views_and_takes_off_the_old_
 
     // Bound back: what is hung on those lanes is placed again, at the end
     // of the scale.
+    call(
+        &lib,
+        "timeline_view.set_level",
+        json!({"book":id,"view":view.id,"level":level}),
+    );
     refresh(&host, &lib, &id, cx);
-    t.update(cx, |t, cx| t.set_lane_level(level.clone(), cx));
-    wait(cx, |_| {
+    assert!(
         lib.observe(&format!("book:{id}")).unwrap().value["timeline_views"][&view.id]["placements"]
             .get(&member)
             .is_some()
-    });
+    );
     call(&lib, "entry.restore", json!({"book":id,"id":backup}));
     let shown = call(&lib, "timeline_view.list", json!({"book":id}));
     assert!(
@@ -2285,5 +2323,489 @@ fn the_ruler_draws_layer_bands_without_tick_marks(cx: &mut TestAppContext) {
             .unwrap()
             .iter()
             .any(|p| p["row"] == 1)
+    });
+}
+
+#[gpui::test]
+fn ruler_layer_rename_persists_displays_clears_undoes_and_shifts_on_remove(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, point, px};
+    let (_dir, lib, id) = seed();
+    let (host, cx) = visual(cx, &lib, &id);
+    // Activate the test window so GPUI dispatches `on_blur` focus events as in a live window.
+    cx.update(|window, _| window.activate_window());
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let view_id = t.read_with(cx, |t, _| t.view().unwrap().id.clone());
+
+    let layer_names = |lib: &Library| -> Value {
+        call(lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == view_id)
+            .unwrap()["layer_names"]
+            .clone()
+    };
+
+    let wait_for =
+        |cx: &mut VisualTestContext, label: &str, done: &dyn Fn(&mut VisualTestContext) -> bool| {
+            let until = Instant::now() + Duration::from_secs(5);
+            loop {
+                frame(cx);
+                if done(cx) {
+                    break;
+                }
+                assert!(
+                    Instant::now() < until,
+                    "ruler_layer_rename timed out at {label}: layer_names={} editor={}",
+                    layer_names(&lib),
+                    cx.debug_bounds("v3-timeline-editor").is_some()
+                );
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+
+    // 1. Even on a 1-layer view, Layer 0's label is rendered and shows the default label.
+    wait_for(cx, "step1 label0", &|cx| {
+        cx.debug_bounds("v3-ruler-layer-label-0").is_some()
+    });
+    assert_eq!(
+        t.read_with(cx, |t, cx| {
+            let v = t.view().unwrap();
+            assert_eq!(t.ruler_layer_count(v), 1);
+            Timeline::ruler_layer_label(v, 0, cx)
+        }),
+        "Layer 1"
+    );
+
+    // 2. Click label 0 to start inline edit, type "Acts", press Enter -> persists & displays.
+    let label0_pt = cx.debug_bounds("v3-ruler-layer-label-0").unwrap().center();
+    cx.simulate_click(label0_pt, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-timeline-editor").is_some());
+    cx.simulate_input("Acts");
+    cx.simulate_keystrokes("enter");
+    wait_for(cx, "step2 Acts", &|_| layer_names(&lib)["0"] == "Acts");
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    assert_eq!(
+        t.read_with(cx, |t, cx| Timeline::ruler_layer_label(
+            t.view().unwrap(),
+            0,
+            cx
+        )),
+        "Acts"
+    );
+    assert!(cx.debug_bounds("v3-ruler-layer-label-0").is_some());
+
+    // 3. Clearing the custom name (empty submit) restores default "Layer 1", and undo restores "Acts".
+    let label0_pt = cx.debug_bounds("v3-ruler-layer-label-0").unwrap().center();
+    cx.simulate_click(label0_pt, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-timeline-editor").is_some(),
+        "clicking label 0 again must reopen inline editor"
+    );
+    cx.simulate_keystrokes("backspace");
+    frame(cx);
+    cx.simulate_keystrokes("enter");
+    frame(cx);
+    wait_for(cx, "step3 clear", &|cx| {
+        let names = layer_names(&lib);
+        let toast = ws.read_with(cx, |ws, _| ws.toast.is_some());
+        assert!(!toast, "unexpected save-failed toast; layer_names={names}");
+        names.get("0").is_none()
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    assert_eq!(
+        t.read_with(cx, |t, cx| Timeline::ruler_layer_label(
+            t.view().unwrap(),
+            0,
+            cx
+        )),
+        "Layer 1"
+    );
+
+    lib.undo(&Actor::User).unwrap().expect("undo layer clear");
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    assert_eq!(layer_names(&lib)["0"], "Acts");
+    assert_eq!(
+        t.read_with(cx, |t, cx| Timeline::ruler_layer_label(
+            t.view().unwrap(),
+            0,
+            cx
+        )),
+        "Acts"
+    );
+
+    // 4. Add layers 1 and 2, name them via inline edit; named empty layers stay visible
+    //    even on a fresh Timeline instance without book memory.
+    let add_pt = cx.debug_bounds("v3-add-ruler-layer").unwrap().center();
+    cx.simulate_click(add_pt, Modifiers::none());
+    frame(cx);
+    let add_pt = cx.debug_bounds("v3-add-ruler-layer").unwrap().center();
+    cx.simulate_click(add_pt, Modifiers::none());
+    frame(cx);
+    assert!(cx.debug_bounds("v3-ruler-layer-label-1").is_some());
+    assert!(cx.debug_bounds("v3-ruler-layer-label-2").is_some());
+
+    let label1_pt = cx.debug_bounds("v3-ruler-layer-label-1").unwrap().center();
+    cx.simulate_click(label1_pt, Modifiers::none());
+    frame(cx);
+    cx.simulate_input("Temp Layer");
+    cx.simulate_keystrokes("enter");
+    wait_for(cx, "step4 Temp Layer", &|_| {
+        layer_names(&lib)["1"] == "Temp Layer"
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+
+    let label2_pt = cx.debug_bounds("v3-ruler-layer-label-2").unwrap().center();
+    cx.simulate_click(label2_pt, Modifiers::none());
+    frame(cx);
+    cx.simulate_input("Milestones");
+    // Clicking outside the inline editor blurs and commits as well.
+    let outside = point(px(640.0), px(200.0));
+    cx.simulate_click(outside, Modifiers::none());
+    wait_for(cx, "step4 blur Milestones", &|_| {
+        layer_names(&lib)["2"] == "Milestones"
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+
+    // A fresh Timeline with no in-memory `ruler_layers` still renders all 3 layers because layer 2 is named.
+    let fresh_count = cx.update(|_, cx| {
+        let fresh_host = BottomHost {
+            workspace: ws.downgrade(),
+            library: Some(lib.clone()),
+            book_id: id.clone(),
+            book: Rc::new(Book::load(&lib, &id).unwrap()),
+            target: None,
+        };
+        let fresh = Timeline::new(&fresh_host);
+        let v = fresh.view().unwrap();
+        let _ = cx;
+        fresh.ruler_layer_count(v)
+    });
+    assert_eq!(fresh_count, 3, "named empty layer 2 keeps 3 layers visible");
+
+    // Put a pin on layer 2, then remove empty lower layer 1 -> both pin and layer 2 name shift down to layer 1.
+    call(
+        &lib,
+        "timeline_view.put_pin",
+        json!({
+            "book": id,
+            "view": view_id,
+            "pin": {
+                "id": "shift-pin",
+                "at": 10.0,
+                "label": "Upper pin",
+                "row": 2
+            }
+        }),
+    );
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let rm1_pt = cx
+        .debug_bounds("v3-remove-ruler-layer-1")
+        .expect("empty layer 1 has a remove button")
+        .center();
+    cx.simulate_click(rm1_pt, Modifiers::none());
+    wait_for(cx, "step5 remove shift", &|_| {
+        let names = layer_names(&lib);
+        let pin_shifted = call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == view_id)
+            .unwrap()["pins"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|p| p["id"] == "shift-pin" && p["row"] == 1);
+        names["0"] == "Acts"
+            && names["1"] == "Milestones"
+            && names.get("2").is_none()
+            && pin_shifted
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    assert_eq!(
+        t.read_with(cx, |t, cx| {
+            let v = t.view().unwrap();
+            (
+                t.ruler_layer_count(v),
+                Timeline::ruler_layer_label(v, 0, cx),
+                Timeline::ruler_layer_label(v, 1, cx),
+            )
+        }),
+        (2, "Acts".into(), "Milestones".into())
+    );
+}
+
+#[gpui::test]
+fn new_view_from_level_via_plus_and_actions_menus_populates_lanes_without_mutating_current_view(
+    cx: &mut TestAppContext,
+) {
+    use dr_doc::v3::novel::TPL_STORYLINE;
+    use gpui::{Modifiers, px, size};
+    let (_dir, lib, id) = seed();
+    let initial = Book::load(&lib, &id).unwrap();
+    let b0 = initial.v3().unwrap();
+    let orig_view = b0.timeline_views[0].clone();
+    let manuscript = b0
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-manuscript") && e.parent.is_none())
+        .unwrap()
+        .id
+        .clone();
+
+    // Create a custom level with two lanes:
+    // - `lane_a`: `level == true`, `accept == false`, two direct subordinate entries `a1`, `a2`
+    // - `lane_b`: `level == true`, `accept == true`, one direct subordinate entry `b1`, plus one hung entry `hung_m`
+    let tracks_level = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": null, "template": "tpl-group", "title": "Tracks Level", "level": true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    // Place `tracks_level` at the top of the tree so it sits within the
+    // visible 360 px viewport of the scrollable level picker without scrolling.
+    call(
+        &lib,
+        "entry.move",
+        json!({"book": id, "id": tracks_level, "parent": null, "index": 0}),
+    );
+    let lane_a = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": tracks_level, "template": "tpl-group", "title": "Lane Alpha", "level": true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let lane_b = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": tracks_level, "template": TPL_STORYLINE, "title": "Lane Beta", "level": true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let a1 = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": lane_a, "template": TPL_CHAPTER, "title": "Alpha One"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let a2 = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": lane_a, "template": TPL_CHAPTER, "title": "Alpha Two"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let b1 = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": lane_b, "template": TPL_CHAPTER, "title": "Beta One"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let hung_m = call(
+        &lib,
+        "entry.create",
+        json!({"book": id, "parent": manuscript, "template": TPL_CHAPTER, "title": "Beta Hung"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "membership.add",
+        json!({"book": id, "host": lane_b, "member": hung_m}),
+    );
+
+    let orig_view_before = call(&lib, "timeline_view.list", json!({"book": id}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|v| v["id"] == orig_view.id)
+        .unwrap()
+        .clone();
+
+    let (host, cx) = visual(cx, &lib, &id);
+    cx.simulate_resize(size(px(1280.0), px(720.0)));
+    let ws = host.read_with(cx, |h, _| h._workspace.clone());
+    wait(cx, |cx| ws.read_with(cx, |ws, _| ws.book.v3().is_some()));
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+
+    // 1. Click `+` (`v3-timeline-new`) -> dropdown opens with New blank view & New view from level…
+    let plus_pt = cx
+        .debug_bounds("v3-timeline-new")
+        .expect("+ button drawn")
+        .center();
+    cx.simulate_click(plus_pt, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-new-blank-view").is_some(),
+        "+ dropdown offers New blank view"
+    );
+    let from_level_pt = cx
+        .debug_bounds("v3-new-view-from-lanes")
+        .expect("+ dropdown offers New view from level…")
+        .center();
+    cx.simulate_click(from_level_pt, Modifiers::none());
+    frame(cx);
+
+    let level_item_sel: &'static str =
+        Box::leak(format!("v3-new-view-level-{tracks_level}").into_boxed_str());
+    let level_pt = cx
+        .debug_bounds(level_item_sel)
+        .expect("level picker lists Tracks Level")
+        .center();
+    cx.simulate_click(level_pt, Modifiers::none());
+
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["level"] == tracks_level)
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+
+    let views_after_plus = call(&lib, "timeline_view.list", json!({"book": id}));
+    let views_arr = views_after_plus.as_array().unwrap();
+    let orig_after = views_arr.iter().find(|v| v["id"] == orig_view.id).unwrap();
+    assert_eq!(
+        orig_after, &orig_view_before,
+        "original view must remain completely untouched"
+    );
+    let new_view = views_arr
+        .iter()
+        .find(|v| v["level"] == tracks_level)
+        .expect("new view bound to Tracks Level");
+    let new_view_id = new_view["id"].as_str().unwrap().to_owned();
+    assert_eq!(new_view["name"], "Tracks Level");
+    assert_eq!(new_view["lanes"], json!([lane_a, lane_b]));
+    let placed_entries: Vec<&str> = new_view["placements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|p| p["entry"].as_str().unwrap())
+        .collect();
+    assert_eq!(
+        placed_entries,
+        vec![a1.as_str(), a2.as_str(), b1.as_str(), hung_m.as_str()]
+    );
+    // Direct subordinates were hung onto `lane_a` (`accept` turned on automatically).
+    assert_eq!(
+        call(&lib, "entry.get", json!({"book": id, "id": lane_a}))["below"]["settings"]["accept"],
+        true
+    );
+    // Selection switched immediately to the newly created view with populated clips.
+    wait(cx, |cx| {
+        t.read_with(cx, |t, _| t.view().is_some_and(|v| v.id == new_view_id))
+    });
+    t.read_with(cx, |t, _| {
+        let lanes = t.lanes();
+        assert_eq!(lanes.len(), 2);
+        assert_eq!(lanes[0].id, lane_a);
+        assert_eq!(lanes[0].clips.len(), 2);
+        assert_eq!(lanes[1].id, lane_b);
+        assert_eq!(lanes[1].clips.len(), 2);
+    });
+
+    // 2. `⋯` (`ViewActions`) menu replaces `Lanes from` with `New view from level…`.
+    let actions_pt = cx
+        .debug_bounds("v3-timeline-view-actions")
+        .expect("view actions button drawn")
+        .center();
+    cx.simulate_click(actions_pt, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-view-lane-level").is_none(),
+        "Lanes from must be removed from ViewActions menu"
+    );
+    let actions_from_level = cx
+        .debug_bounds("v3-view-new-from-lanes")
+        .expect("ViewActions menu exposes New view from level…")
+        .center();
+    cx.simulate_click(actions_from_level, Modifiers::none());
+    frame(cx);
+
+    let ms_sel: &'static str =
+        Box::leak(format!("v3-new-view-level-{manuscript}").into_boxed_str());
+    let ms_pt = cx
+        .debug_bounds(ms_sel)
+        .expect("level picker lists Manuscript")
+        .center();
+    cx.simulate_click(ms_pt, Modifiers::none());
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["level"] == manuscript)
+    });
+    refresh(&host, &lib, &id, cx);
+    frame(cx);
+    let views_after_actions = call(&lib, "timeline_view.list", json!({"book": id}));
+    let views_arr = views_after_actions.as_array().unwrap();
+    assert_eq!(views_arr.len(), 3);
+    assert_eq!(
+        views_arr.iter().find(|v| v["id"] == orig_view.id).unwrap(),
+        &orig_view_before,
+        "original view still untouched"
+    );
+    assert_eq!(
+        views_arr.iter().find(|v| v["id"] == new_view_id).unwrap(),
+        new_view,
+        "previous view still untouched"
+    );
+    let ms_view_id = views_arr.iter().find(|v| v["level"] == manuscript).unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait(cx, |cx| {
+        t.read_with(cx, |t, _| t.view().is_some_and(|v| v.id == ms_view_id))
+    });
+
+    // 3. `+` -> `New blank view` starts inline blank view creation cleanly.
+    let plus_pt = cx.debug_bounds("v3-timeline-new").unwrap().center();
+    cx.simulate_click(plus_pt, Modifiers::none());
+    frame(cx);
+    let blank_pt = cx.debug_bounds("v3-new-blank-view").unwrap().center();
+    cx.simulate_click(blank_pt, Modifiers::none());
+    frame(cx);
+    assert!(
+        cx.debug_bounds("v3-timeline-editor").is_some(),
+        "New blank view opens the inline view-name editor"
+    );
+    cx.simulate_input("Blank View");
+    cx.simulate_keystrokes("enter");
+    wait(cx, |_| {
+        call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|v| v["name"] == "Blank View")
     });
 }
