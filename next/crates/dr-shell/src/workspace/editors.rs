@@ -889,6 +889,24 @@ impl Workspace {
         Some(&self.page_of(target)?.module.as_ref()?.view)
     }
 
+    pub(super) fn turning_module_page(&self, target: &Target) -> Option<&AnyView> {
+        self.module_page(target).or_else(|| {
+            Some(
+                &self
+                    .turning_editors
+                    .get(&target.key())?
+                    .module
+                    .as_ref()?
+                    .view,
+            )
+        })
+    }
+
+    pub(super) fn turning_page_view(&self, target: &Target) -> Option<&PageView> {
+        self.page_view(target)
+            .or_else(|| self.turning_editors.get(&target.key())?.view.as_ref())
+    }
+
     /// The editors of the pages on screen: opened when first shown, a
     /// location link's line selected once open, the focused page's editor
     /// given the keyboard when it changes.

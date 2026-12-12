@@ -2866,47 +2866,52 @@ impl Render for Assist {
                 // Away from the lines: above the name when more go down.
                 let above = self.card_goes_above();
                 let this = cx.entity();
-                let actions = if card.facts.target.kind == dr_model::kind::EntityKind::Entry {
-                    let start = cx.entity();
-                    let switch = cx.entity();
-                    let on = card.facts.auto_link;
-                    let entry = card.facts.target.id.clone();
-                    vec![
-                        dr_ui::components::CardAction::new(
-                            "dr-editor-link-card-relate",
-                            Icon::KnotLinks,
-                            self.relate_label(),
-                        )
-                        .on_click(move |_, window, cx| {
-                            start.update(cx, |a, cx| a.start_relation(window, cx));
-                        })
-                        .into_any_element(),
-                        // The entry's own 「自动链接」 under 「建关系」
-                        // (`kernel-v5.md` §16): off, this link and every
-                        // automatic one to the entry read as text.
-                        dr_ui::components::CardAction::new(
-                            "dr-editor-link-card-auto-link",
-                            Icon::Hook,
-                            self.auto_link_label(),
-                        )
-                        .current(on)
-                        .on_click(move |_, _, cx| {
-                            let entry = entry.clone();
-                            switch.update(cx, |a, cx| {
-                                // Shown at once; turned off, the card goes
-                                // with the link once the editor redraws.
-                                if let Some(card) = a.card.as_mut() {
-                                    card.facts.auto_link = !on;
-                                }
-                                cx.emit(AssistEvent::AutoLink { entry, on: !on });
-                                cx.notify();
-                            });
-                        })
-                        .into_any_element(),
-                    ]
-                } else {
-                    Vec::new()
-                };
+                let (actions, danger_actions) =
+                    if card.facts.target.kind == dr_model::kind::EntityKind::Entry {
+                        let start = cx.entity();
+                        let switch = cx.entity();
+                        let on = card.facts.auto_link;
+                        let entry = card.facts.target.id.clone();
+                        let (mut extra_normal, extra_danger) =
+                            crate::link_card::extra_entry_actions(&entry, window, cx);
+                        let mut rows = vec![
+                            dr_ui::components::CardAction::new(
+                                "dr-editor-link-card-relate",
+                                Icon::KnotLinks,
+                                self.relate_label(),
+                            )
+                            .on_click(move |_, window, cx| {
+                                start.update(cx, |a, cx| a.start_relation(window, cx));
+                            })
+                            .into_any_element(),
+                            // The entry's own 「自动链接」 under 「建关系」
+                            // (`kernel-v5.md` §16): off, this link and every
+                            // automatic one to the entry read as text.
+                            dr_ui::components::CardAction::new(
+                                "dr-editor-link-card-auto-link",
+                                Icon::Hook,
+                                self.auto_link_label(),
+                            )
+                            .current(on)
+                            .on_click(move |_, _, cx| {
+                                let entry = entry.clone();
+                                switch.update(cx, |a, cx| {
+                                    // Shown at once; turned off, the card goes
+                                    // with the link once the editor redraws.
+                                    if let Some(card) = a.card.as_mut() {
+                                        card.facts.auto_link = !on;
+                                    }
+                                    cx.emit(AssistEvent::AutoLink { entry, on: !on });
+                                    cx.notify();
+                                });
+                            })
+                            .into_any_element(),
+                        ];
+                        rows.append(&mut extra_normal);
+                        (rows, extra_danger)
+                    } else {
+                        (Vec::new(), Vec::new())
+                    };
                 let body = div()
                     .id("dr-editor-link-card")
                     .debug_selector(|| "dr-editor-link-card".into())
@@ -2921,9 +2926,10 @@ impl Render for Assist {
                             }
                         });
                     })
-                    .child(crate::link_card::card_element_with(
+                    .child(crate::link_card::card_element_with_sections(
                         &card.facts,
                         actions,
+                        danger_actions,
                         window,
                         cx,
                     ));

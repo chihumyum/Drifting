@@ -2239,12 +2239,9 @@ pub fn motion(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -
     let push = col()
         .gap(px(12.0))
         .child(
-            // A sidebar half's Panel Tabs: the block rides the panel's push
-            // and a click on the open tab closes the half.
             Segmented::new("push-tabs", panels, g.panel)
-                .font(Role::Structure)
+                .panel_tabs()
                 .text_size(t.scale.label)
-                .motion(motion::PUSH)
                 .report_selected()
                 .on_change(move |i, _, cx| {
                     ep.update(cx, |g, cx| {

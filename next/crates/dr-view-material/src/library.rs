@@ -1,5 +1,5 @@
 //! The right sidebar's 素材库 tab (`LibraryPanel` and `LibraryHead`, desktop):
-//! format-5 file library with list & two-column masonry views, automatic
+//! format-5 file library with list & masonry views, automatic
 //! `当前` pinning and `其他` deduplication, nested asset folders (`素材夹`),
 //! hover cards with `用在` usage jumps, and `最近删除`.
 
@@ -60,7 +60,7 @@ pub const KEY_CONTEXT: &str = "MaterialLibrary";
 /// Device-memory key persisting list vs. masonry across restarts.
 pub const VIEW_MEMORY_KEY: &str = "material-library-view";
 
-/// List or two-column masonry (`v5-tracks.md` line 393).
+/// List or masonry (`v5-tracks.md` line 393).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum ViewMode {
     #[default]
@@ -159,10 +159,11 @@ pub struct LibraryPanel {
     pub(crate) focus: FocusHandle,
     pub(crate) scroll: ScrollHandle,
     pub(crate) list_width: f32,
+    pub(crate) pane_width: Option<f32>,
     pub(crate) view_mode: ViewMode,
     /// Folder drilled into while in `ViewMode::Masonry`.
     pub(crate) masonry_folder: Option<String>,
-    pub(crate) expanded: HashSet<String>,
+    pub(crate) collapsed: HashSet<String>,
     pub(crate) current_collapsed: bool,
     pub(crate) other_collapsed: bool,
     pub(crate) trash_collapsed: bool,
@@ -275,9 +276,10 @@ impl LibraryPanel {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             list_width: 276.0,
+            pane_width: None,
             view_mode,
             masonry_folder: None,
-            expanded: HashSet::new(),
+            collapsed: HashSet::new(),
             current_collapsed: false,
             other_collapsed: false,
             trash_collapsed: false,
@@ -321,6 +323,15 @@ impl LibraryPanel {
         self.view_mode
     }
 
+    /// Updates `list_width` synchronously from the shell's drawn pane width
+    /// before `render` runs (no extra `cx.notify()`).
+    pub fn set_pane_width(&mut self, width: Option<f32>) {
+        self.pane_width = width.filter(|w| *w > 40.0);
+        if let Some(w) = self.pane_width {
+            self.list_width = w;
+        }
+    }
+
     pub fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
         if self.view_mode == mode {
             return;
@@ -351,7 +362,7 @@ impl LibraryPanel {
             self.renaming = None;
             self.rename_when_shown = None;
             self.current_folder = None;
-            self.expanded.clear();
+            self.collapsed.clear();
             self.masonry_folder = None;
             self.move_open_for = None;
             self.sheet_asset = None;
@@ -363,10 +374,10 @@ impl LibraryPanel {
                 let ws_ref = ws.read(cx);
                 if ws_ref.book_id == book.id {
                     if let Some(arr) = ws_ref
-                        .book_memory("material.expanded")
+                        .book_memory("material.collapsed")
                         .and_then(|v| v.as_array())
                     {
-                        self.expanded = arr
+                        self.collapsed = arr
                             .iter()
                             .filter_map(|v| v.as_str().map(str::to_owned))
                             .collect();
@@ -599,13 +610,13 @@ impl LibraryPanel {
             .map(|m| m.id.clone())
             .collect();
         Tree::new_ordered(self.live_folders(), self.live_materials(), Some(&rest))
-            .entries(&self.expanded, false)
+            .entries(&self.collapsed, false)
     }
 
     /// All live rows without `当前` suppression.
     pub fn entries(&self) -> Vec<Entry> {
         Tree::new_ordered(self.live_folders(), self.live_materials(), None)
-            .entries(&self.expanded, false)
+            .entries(&self.collapsed, false)
     }
 
     pub(crate) fn order(&self) -> Vec<String> {
@@ -632,18 +643,18 @@ impl LibraryPanel {
     }
 
     pub fn is_open(&self, folder: &str) -> bool {
-        self.expanded.contains(folder)
+        !self.collapsed.contains(folder)
     }
 
     fn save_folder_memory(&self, cx: &mut Context<Self>) {
         let Some(ws) = self.shell.upgrade() else {
             return;
         };
-        let mut sorted: Vec<String> = self.expanded.iter().cloned().collect();
+        let mut sorted: Vec<String> = self.collapsed.iter().cloned().collect();
         sorted.sort();
         let current = self.current_folder.clone();
         ws.update(cx, |ws, cx| {
-            ws.set_book_memory("material.expanded", json!(sorted), cx);
+            ws.set_book_memory("material.collapsed", json!(sorted), cx);
             ws.set_book_memory(
                 "material.current_folder",
                 current.map_or(serde_json::Value::Null, |f| json!(f)),
@@ -654,9 +665,9 @@ impl LibraryPanel {
 
     pub fn set_open(&mut self, folder: &str, open: bool, cx: &mut Context<Self>) {
         if open {
-            self.expanded.insert(folder.to_owned());
+            self.collapsed.remove(folder);
         } else {
-            self.expanded.remove(folder);
+            self.collapsed.insert(folder.to_owned());
         }
         self.save_folder_memory(cx);
         cx.notify();
@@ -668,10 +679,27 @@ impl LibraryPanel {
             Tree::new_ordered(self.live_folders(), self.live_materials(), None).subtree(folder);
         for id in ids {
             if open {
-                self.expanded.insert(id);
+                self.collapsed.remove(&id);
             } else {
-                self.expanded.remove(&id);
+                self.collapsed.insert(id);
             }
+        }
+        self.save_folder_memory(cx);
+        cx.notify();
+    }
+
+    /// Toggles every folder at once (matching the left sidebar): if any live
+    /// folder is open, collapses all of them; otherwise expands all folders
+    /// and uncollapses `当前` / `其他`.
+    pub fn collapse_or_expand_all(&mut self, cx: &mut Context<Self>) {
+        let folder_ids: Vec<String> = self.live_folders().iter().map(|f| f.id.clone()).collect();
+        let any_open = folder_ids.iter().any(|id| !self.collapsed.contains(id));
+        if any_open {
+            self.collapsed.extend(folder_ids);
+        } else {
+            self.collapsed.clear();
+            self.current_collapsed = false;
+            self.other_collapsed = false;
         }
         self.save_folder_memory(cx);
         cx.notify();
@@ -888,7 +916,7 @@ impl LibraryPanel {
             if !seen.insert(fid.clone()) {
                 break;
             }
-            self.expanded.insert(fid.clone());
+            self.collapsed.remove(&fid);
             at = folders
                 .iter()
                 .find(|f| f.id == fid)
@@ -934,7 +962,7 @@ impl LibraryPanel {
             return;
         }
         if let Some(f) = &folder {
-            self.expanded.insert(f.clone());
+            self.collapsed.remove(f);
         }
         self.move_open_for = None;
         let book = self.book_id();
@@ -1014,7 +1042,7 @@ impl LibraryPanel {
         let name = t(cx, keys::material_folders::UNTITLED).to_string();
         let book = self.book_id();
         if let Some(p) = &parent {
-            self.expanded.insert(p.clone());
+            self.collapsed.remove(p);
         }
         spawn_lib(
             self.lib.clone(),
@@ -1317,7 +1345,7 @@ impl LibraryPanel {
         }
         self.importing += 1;
         if let Some(f) = &folder {
-            self.expanded.insert(f.clone());
+            self.collapsed.remove(f);
         }
         cx.notify();
         let book = self.book_id();

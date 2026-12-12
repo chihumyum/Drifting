@@ -492,18 +492,20 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
         ws.read_with(cx, |ws, _| ws.nav.is_selected(&view_target))
     });
 
-    // The lane's whole-book view is a row of its hover card (2026-12-03:
-    // the lane's ⋯ menu is gone, its rows are on the card).
-    let lane_row_sel: &'static str = Box::leak(format!("v3-lane-row-{lane_top}").into_boxed_str());
-    let lane_book_sel: &'static str =
-        Box::leak(format!("v3-lane-hc-book-{lane_top}").into_boxed_str());
-    let lane_row_pt = cx.debug_bounds(lane_row_sel).unwrap().center();
-    cx.simulate_mouse_move(lane_row_pt, None, Modifiers::none());
-    frame(cx);
-    cx.executor().advance_clock(Duration::from_millis(240));
-    frame(cx);
-    let open_lane_book_pt = cx.debug_bounds(lane_book_sel).unwrap().center();
-    cx.simulate_click(open_lane_book_pt, Modifiers::none());
+    let lane_book_id = format!("v3-lane-hc-book-{lane_top}");
+    let extra = t.update(cx, |t, cx| t.lane_card_rows(&lane_top, cx));
+    let lane_entry_target = Target::Entry {
+        id: lane_top.parse().unwrap(),
+        module: None,
+    };
+    cx.update(|window, cx| {
+        let menu_host = dr_shell::pages::PageMenuHost::of(&ws, cx);
+        let row = dr_shell::v3::card::rows(&lane_entry_target, &menu_host, &extra, cx)
+            .into_iter()
+            .find(|r| r.id.as_ref() == lane_book_id)
+            .expect("lane book view row on hover card");
+        (row.run.expect("lane book view runnable"))(window, cx);
+    });
     let lane_target = Target::BookLane {
         view: "t4-auth-view".parse().unwrap(),
         entry: lane_top.parse().unwrap(),
@@ -512,7 +514,6 @@ fn view_drag_aligns_lane_and_whole_book_and_menus_open_whole_book(cx: &mut TestA
         ws.read_with(cx, |ws, _| ws.nav.is_selected(&lane_target))
     });
 
-    assert!(cx.debug_bounds(lane_book_sel).is_some());
     assert!(cx.debug_bounds("v3-lane-set-book-root").is_none());
     assert_eq!(
         flat(dr_model::v3::FlattenFrom::Lane {

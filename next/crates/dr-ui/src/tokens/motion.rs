@@ -158,6 +158,10 @@ pub mod wave {
     pub const PER_ITEM: Duration = ms(70);
     pub const MAX_ITEMS: u32 = 4;
     pub const SETTLE: Duration = ms(300);
+    /// Faster wave for tabs and in-panel segmented switches.
+    pub const FAST_BASE: Duration = ms(150);
+    pub const FAST_PER_ITEM: Duration = ms(40);
+    pub const FAST_SETTLE: Duration = ms(180);
     /// Midway the band is this much wider, this much fainter, and its soft
     /// edges go from 2px to 16px.
     pub const WIDEN: f32 = 1.35;
@@ -168,6 +172,11 @@ pub mod wave {
     /// How long a wave across `items` items takes.
     pub fn duration(items: u32) -> Duration {
         BASE + PER_ITEM * items.min(MAX_ITEMS)
+    }
+
+    /// How long a fast segmented wave across `items` items takes.
+    pub fn fast_duration(items: u32) -> Duration {
+        FAST_BASE + FAST_PER_ITEM * items.min(MAX_ITEMS)
     }
 
     /// `outCubic`.

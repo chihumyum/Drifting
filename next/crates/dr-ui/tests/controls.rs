@@ -5,12 +5,9 @@
 
 use std::{cell::RefCell, rc::Rc};
 
-use dr_ui::{
-    components::{
-        NumberField, Pill, PillGroup, Range, Segmented,
-        range::{WIDTH, knob_x},
-    },
-    tokens::motion,
+use dr_ui::components::{
+    NumberField, Pill, PillGroup, Range, Segmented,
+    range::{WIDTH, knob_x},
 };
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, ParentElement as _, Render, Styled as _,
@@ -37,7 +34,7 @@ impl Render for Tabs {
         let heard = self.heard.clone();
         let me = cx.entity();
         let tabs = Segmented::new("tabs", ["章节", "要素", "构想"], self.selected)
-            .motion(motion::PUSH)
+            .panel_tabs()
             .on_change(move |i, _, cx| {
                 heard.borrow_mut().push(format!("tab {i}"));
                 me.update(cx, |t, cx| {

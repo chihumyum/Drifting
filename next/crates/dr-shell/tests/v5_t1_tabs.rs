@@ -1391,11 +1391,8 @@ fn tab_block(cx: &mut VisualTestContext) -> Option<f32> {
     })
 }
 
-/// 2026-12-04, the author (r1204b): the left column's Tab glass block goes
-/// over on the right column's push, 265 ms, slow first and then fast,
-/// landing without overshoot; it went on the 520 ms spring.
 #[gpui::test]
-fn the_left_tabs_glass_block_goes_over_on_the_push(cx: &mut TestAppContext) {
+fn the_left_tabs_peel_off_and_wave_to_the_new_tab(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
     let (view, cx) = open(cx, &lib, &id);
     cx.simulate_resize(gpui::size(px(1800.0), px(900.0)));
@@ -1418,24 +1415,22 @@ fn the_left_tabs_glass_block_goes_over_on_the_push(cx: &mut TestAppContext) {
     at_time(t0, cx);
     primary.update(cx, |s, cx| s.choose(&tabs[2].0, cx));
     at_time(t0, cx);
-    at_time(t0 + Duration::from_secs(2), cx);
-    let to = tab_block(cx).expect("the block under the third Tab");
+    assert!(
+        tab_block(cx).is_none(),
+        "while the wave travels the destination tab waits un-lit"
+    );
+    let travel = dr_ui::tokens::motion::wave::fast_duration(2);
+    at_time(t0 + travel / 2, cx);
+    assert!(
+        tab_block(cx).is_none(),
+        "mid-wave the destination tab is still un-lit"
+    );
+    at_time(t0 + travel + Duration::from_millis(20), cx);
+    let to = tab_block(cx).expect("the destination tab lights once the wave lands");
     assert!(
         to - from > 20.0,
         "the third Tab is further right: {from} → {to}"
     );
-    let push = dr_ui::tokens::motion::PUSH;
-    for ms in [0u64, 33, 66, 130, 200, 240, 265, 400] {
-        at_time(t0 + Duration::from_millis(ms), cx);
-        let x = tab_block(cx).expect("the block");
-        let k = push.easing.at((ms as f32 / 265.0).min(1.0));
-        let want = from + (to - from) * k;
-        assert!(
-            (x - want).abs() <= 0.75,
-            "{ms} ms after the switch the block is at {x}, the push puts it at {want}"
-        );
-        assert!(x <= to + 0.5, "{ms} ms: past where it lands ({x} > {to})");
-    }
     dr_ui::anim::freeze(None);
 }
 

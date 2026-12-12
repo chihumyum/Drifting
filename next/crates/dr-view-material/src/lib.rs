@@ -50,6 +50,11 @@ pub fn init(cx: &mut App) {
     cx.bind_keys(library::bindings());
     menu::register(cx);
     dr_shell::pages::set_library(cx, library::make);
+    dr_shell::pages::set_library_pane_width(cx, |body, width, cx| {
+        if let Ok(panel) = body.clone().downcast::<library::LibraryPanel>() {
+            panel.update(cx, |p, _| p.set_pane_width(width));
+        }
+    });
     dr_shell::pages::set_library_close_panel(cx, |body, cx| {
         body.clone()
             .downcast::<library::LibraryPanel>()

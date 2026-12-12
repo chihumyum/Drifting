@@ -463,6 +463,35 @@ mod tests {
         }
     }
 
+    #[test]
+    fn the_serif_line_box_is_balanced() {
+        let dir = match locate() {
+            Ok(dir) => dir,
+            Err(missing) if std::env::var_os("DR_UI_REQUIRE_FONTS").is_some() => {
+                panic!("{missing}")
+            }
+            Err(_) => return eprintln!("fonts not built here; skipped (run {BUILD_COMMAND})"),
+        };
+        let i16_at = |t: &[u8], at: usize| i16::from_be_bytes([t[at], t[at + 1]]);
+        for face in FACES.iter().filter(|f| f.starts_with("DriftingSerif")) {
+            let bytes = std::fs::read(dir.join(face)).expect("readable");
+            let hhea = table(&bytes, b"hhea").expect("an hhea table");
+            assert_eq!(
+                [i16_at(hhea, 4), i16_at(hhea, 6), i16_at(hhea, 8)],
+                [1151, -400, 0],
+                "{face}: hhea ascender, descender, line gap"
+            );
+            let os2 = table(&bytes, b"OS/2").expect("an OS/2 table");
+            assert_eq!(
+                [i16_at(os2, 68), i16_at(os2, 70), i16_at(os2, 72)],
+                [880, -265, 0],
+                "{face}: typo ascender, descender, line gap"
+            );
+            let fs_selection = u16::from_be_bytes([os2[62], os2[63]]);
+            assert_ne!(fs_selection & 0x0080, 0, "{face}: USE_TYPO_METRICS");
+        }
+    }
+
     /// On Windows a role's font names the chain `dr_platform::fonts` lists;
     /// on macOS it names none, so what Core Text picks there is unchanged.
     #[test]

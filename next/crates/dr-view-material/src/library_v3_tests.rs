@@ -229,3 +229,169 @@ fn a_completed_old_book_job_cannot_apply_to_the_next_book(cx: &mut TestAppContex
     assert_eq!(panel.read_with(cx, |p, _| p.book_id()), a);
     ws.close();
 }
+
+#[gpui::test]
+fn folders_default_all_expanded_and_collapse_or_expand_all_toggles_cleanly(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Library::open_dir(dir.path(), "v3-library-collapse").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+
+    let parent = folders::create_folder(&ws, &book, "参考图", None).unwrap();
+    let child = folders::create_folder(&ws, &book, "东岸", Some(&parent)).unwrap();
+    let sibling = folders::create_folder(&ws, &book, "手稿", None).unwrap();
+    let nested_file = import::import_bytes(
+        &ws,
+        &book,
+        Some(&child),
+        dr_testkit::media::png(24, 24),
+        "海图",
+    )
+    .unwrap()
+    .material;
+    let sibling_file = import::import_bytes(
+        &ws,
+        &book,
+        Some(&sibling),
+        dr_testkit::media::png(24, 25),
+        "草图",
+    )
+    .unwrap()
+    .material;
+
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+    });
+
+    let snapshot = Rc::new(Book::load(&ws, &book).unwrap());
+    let lib = ws.clone();
+    let window = cx.add_window(move |window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), Some(lib), snapshot, window, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    wait(cx, |cx| panel.read_with(cx, |p, _| !p.snapshot_stale));
+
+    let keys = |cx: &mut VisualTestContext| -> Vec<String> {
+        panel.read_with(cx, |p, _| p.entries().iter().map(Entry::key).collect())
+    };
+    assert!(panel.read_with(cx, |p, _| p.is_open(&parent)));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&child)));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&sibling)));
+    let initial = keys(cx);
+    assert!(initial.contains(&folders::folder_key(&child)));
+    assert!(initial.contains(&folders::material_key(&nested_file)));
+    assert!(initial.contains(&folders::material_key(&sibling_file)));
+
+    let fresh = folders::create_folder(&ws, &book, "新素材夹", Some(&parent)).unwrap();
+    panel.update(cx, |p, cx| {
+        p.set_book(Rc::new(Book::load(&ws, &book).unwrap()), cx);
+    });
+    wait(cx, |cx| {
+        panel.read_with(cx, |p, _| {
+            !p.snapshot_stale && p.live_folders().iter().any(|f| f.id == fresh)
+        })
+    });
+    assert!(panel.read_with(cx, |p, _| p.is_open(&fresh)));
+    assert!(keys(cx).contains(&folders::folder_key(&fresh)));
+
+    panel.update(cx, |p, cx| p.set_open(&sibling, false, cx));
+    assert!(!panel.read_with(cx, |p, _| p.is_open(&sibling)));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&parent)));
+
+    panel.update(cx, |p, cx| p.collapse_or_expand_all(cx));
+    for fid in [&parent, &child, &sibling, &fresh] {
+        assert!(
+            !panel.read_with(cx, |p, _| p.is_open(fid)),
+            "expected folder {fid} to be collapsed"
+        );
+    }
+    let after_collapse = keys(cx);
+    assert!(!after_collapse.contains(&folders::folder_key(&child)));
+    assert!(!after_collapse.contains(&folders::material_key(&nested_file)));
+    assert!(!after_collapse.contains(&folders::material_key(&sibling_file)));
+
+    panel.update(cx, |p, cx| {
+        p.current_collapsed = true;
+        p.other_collapsed = true;
+        p.collapse_or_expand_all(cx);
+    });
+    for fid in [&parent, &child, &sibling, &fresh] {
+        assert!(
+            panel.read_with(cx, |p, _| p.is_open(fid)),
+            "expected folder {fid} to be expanded"
+        );
+    }
+    assert!(panel.read_with(cx, |p, _| !p.current_collapsed && !p.other_collapsed));
+    let after_expand = keys(cx);
+    assert!(after_expand.contains(&folders::folder_key(&child)));
+    assert!(after_expand.contains(&folders::material_key(&nested_file)));
+    assert!(after_expand.contains(&folders::material_key(&sibling_file)));
+
+    panel.update(cx, |p, cx| p.set_open_all(&parent, false, cx));
+    assert!(!panel.read_with(cx, |p, _| p.is_open(&parent)));
+    assert!(!panel.read_with(cx, |p, _| p.is_open(&child)));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&sibling)));
+    panel.update(cx, |p, cx| p.set_open_all(&parent, true, cx));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&parent)));
+    assert!(panel.read_with(cx, |p, _| p.is_open(&child)));
+
+    ws.close();
+}
+
+#[gpui::test]
+fn set_pane_width_updates_list_width_and_ignores_tiny_widths(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+    });
+    let window = cx.add_window(|window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), None, Rc::default(), window, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    panel.update(cx, |p, _| {
+        p.set_pane_width(Some(1100.0));
+        assert_eq!(p.pane_width, Some(1100.0));
+        assert_eq!(p.list_width, 1100.0);
+        p.set_pane_width(Some(12.0));
+        assert_eq!(p.list_width, 1100.0);
+        assert!(p.pane_width.is_none());
+        p.set_pane_width(None);
+        assert_eq!(p.list_width, 1100.0);
+        assert!(p.pane_width.is_none());
+    });
+}

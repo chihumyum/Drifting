@@ -22,7 +22,7 @@ use dr_ui::{
     fonts::{Role, weight},
     sand::Icon,
     style::DrStyled as _,
-    tokens::radius,
+    tokens::{radius, surface},
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render,
@@ -813,18 +813,16 @@ impl Render for AgentMemorySettingsView {
             self.book = current_book.clone();
             self.controller = current_ctrl.clone();
             if let (Some(ctrl), Some(book)) = (current_ctrl, current_book) {
-                self.inner = Some(cx.new(|cx| ProjectMemoryView::new(ctrl, book, window, cx)));
+                self.inner = Some(cx.new(|cx| ProjectMemoryView::embedded(ctrl, book, window, cx)));
             }
         }
         let p = Theme::of(window, cx).palette;
         match &self.inner {
             Some(view) => div()
                 .w_full()
-                .max_h(px(360.0))
                 .rounded(px(radius::MD))
-                .border(px(0.5))
+                .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
-                .overflow_hidden()
                 .child(view.clone())
                 .into_any_element(),
             None => div()

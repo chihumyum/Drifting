@@ -462,3 +462,142 @@ fn bookless_project_hides_word_counts_targets_and_evicts_recorder(cx: &mut gpui:
     cx.update(dr_view_stats::release);
     ws.close();
 }
+
+#[gpui::test]
+fn warm_hydrates_loaded_and_revisiting_cached_scope_preserves_data_immediately(
+    cx: &mut gpui::TestAppContext,
+) {
+    use std::time::{Duration, Instant};
+
+    let (_dir, ws, book) = fixture();
+    let expected_book = v3::load(&ws, &book, Scope::Book).unwrap();
+    let entry_scope = Scope::Entry {
+        id: expected_book.documents[0].entry.clone().unwrap(),
+        module: Some("mod-prose".into()),
+    };
+
+    cx.executor().allow_parking();
+    cx.update(|cx| dr_view_stats::init(Some(ws.clone()), cx));
+
+    let id = "v3-stats-warm-test";
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            "",
+            Scope::Book,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    assert!(
+        cx.update(|cx| dr_view_stats::v3_panel::view(id, cx))
+            .is_none()
+    );
+
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            &book,
+            Scope::Book,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    let view = cx
+        .update(|cx| dr_view_stats::v3_panel::view(id, cx))
+        .expect("warm should create and register the stats view");
+
+    let wait_scope = |cx: &mut gpui::TestAppContext, want: &Scope| {
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+            if view.read_with(cx, |v, _| v.loaded().is_some_and(|d| &d.scope == want)) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for stats scope {want:?}"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+
+    wait_scope(cx, &Scope::Book);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.loaded().unwrap().documents.len()),
+        expected_book.documents.len()
+    );
+
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            &book,
+            entry_scope.clone(),
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    wait_scope(cx, &entry_scope);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.loaded().unwrap().documents.len()),
+        1
+    );
+
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            &book,
+            Scope::Book,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    assert_eq!(
+        view.read_with(cx, |v, _| v
+            .loaded()
+            .map(|d| (d.scope.clone(), d.documents.len()))),
+        Some((Scope::Book, expected_book.documents.len())),
+        "revisiting a cached scope must preserve its data immediately without flashing None or stale scope"
+    );
+
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            "uncached-other-book",
+            Scope::Book,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    assert!(
+        view.read_with(cx, |v, _| v.loaded().is_none()),
+        "switching to an uncached book clears stale data from the previous book"
+    );
+    cx.update(|cx| {
+        dr_view_stats::v3_panel::warm(
+            id,
+            &book,
+            entry_scope.clone(),
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            cx,
+        );
+    });
+    assert_eq!(
+        view.read_with(cx, |v, _| v
+            .loaded()
+            .map(|d| (d.scope.clone(), d.documents.len()))),
+        Some((entry_scope.clone(), 1)),
+        "returning to a cached (book, scope) must restore cached data immediately without wiping loaded to None"
+    );
+
+    wait_scope(cx, &entry_scope);
+    cx.update(dr_view_stats::release);
+    ws.close();
+}

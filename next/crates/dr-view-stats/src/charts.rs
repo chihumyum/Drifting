@@ -12,6 +12,7 @@ use dr_ui::{
     charts::{heat_level_color, paint_dashed_hline, paint_dashed_vline},
     components::{Segmented, paper},
     fonts::{Role, weight},
+    sand::{self, Icon},
     style::DrStyled as _,
     tokens::{radius, surface},
 };
@@ -552,18 +553,24 @@ pub(crate) fn render_activity_heatmap(
     let cell_count = grid.cells.len();
 
     let header_right = if let Some(cell) = hovered.and_then(|i| grid.cells.get(i)) {
-        let mut text = format!("{} · {}", cell.day, ui.words(cell.words));
-        if daily_target.is_some_and(|t| t > 0) && cell.hit_target {
-            text.push_str(" · ✓");
-        }
+        let hit = daily_target.is_some_and(|t| t > 0) && cell.hit_target;
+        let text = format!("{} · {}", cell.day, ui.words(cell.words));
         div()
             .id(ui.id("heatmap-readout"))
             .debug_selector(|| "heatmap-readout".into())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
             .text_color(p.ink(1).solid())
             .child(text)
+            .when(hit, |el| {
+                el.child("·")
+                    .child(sand::icon(Icon::Check, 11.0, p.ink(1).solid()))
+            })
     } else {
         let days_unit = ui.t(keys::project_picker::heat::DAYS_UNIT);
         div()
@@ -793,27 +800,43 @@ pub(crate) fn render_daily_trend(
 
     // Sub-header readout / legend (zero-jitter).
     let readout = if let Some(pt) = hovered.and_then(|i| trend.points.get(i)) {
-        let mut summary = format!(
+        let hit = daily_target.is_some_and(|t| t > 0) && pt.hit_target;
+        let summary = format!(
             "{} · {} · {}: {}",
             pt.day,
             ui.words(pt.words),
             ui.t(v5_stats::ROLLING_AVG7),
             ui.n(pt.rolling_avg_7.round() as i64)
         );
-        if daily_target.is_some_and(|t| t > 0) && pt.hit_target {
-            summary.push_str(" · ✓");
-        }
         div()
             .id(ui.id("daily-trend-readout"))
             .debug_selector(|| "daily-trend-readout".into())
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
             .text_color(p.ink(1).solid())
-            .overflow_hidden()
-            .whitespace_nowrap()
-            .text_ellipsis()
-            .child(summary)
+            .child(
+                div()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis()
+                    .child(summary),
+            )
+            .when(hit, |el| {
+                el.child(div().flex_none().child("·")).child(
+                    div().flex_none().flex().items_center().child(sand::icon(
+                        Icon::Check,
+                        11.0,
+                        p.ink(1).solid(),
+                    )),
+                )
+            })
     } else {
         let mut strip = div()
             .id(ui.id("daily-trend-readout"))

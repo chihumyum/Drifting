@@ -85,10 +85,8 @@ impl EntryPeek {
                 div()
                     .id(ElementId::Name(
                         format!(
-                            "se-peek-relation-{}-{}-{}",
-                            relation.relation,
-                            relation.other,
-                            relation.direction.glyph()
+                            "se-peek-relation-{}-{}-{:?}",
+                            relation.relation, relation.other, relation.direction
                         )
                         .into(),
                     ))
@@ -107,7 +105,11 @@ impl EntryPeek {
                         cx.emit(PeekEvent::Pick(target.clone()));
                     }))
                     .child(SharedString::from(relation.name.clone()))
-                    .child(relation.direction.glyph())
+                    .child(sand::icon(
+                        relation.direction.icon(),
+                        12.0,
+                        p.ink(3).solid(),
+                    ))
                     .child(
                         KindMark::new(
                             ElementId::Name(

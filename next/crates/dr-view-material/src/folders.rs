@@ -314,11 +314,11 @@ impl<'a> Tree<'a> {
         self.totals.get(folder).copied().unwrap_or(0)
     }
 
-    /// The rows, open folders unfolded; `narrowed`: folders holding none of
-    /// the shown materials are left out.
-    pub fn entries(&self, expanded: &HashSet<String>, narrowed: bool) -> Vec<Entry> {
+    /// The rows, non-collapsed folders unfolded; `narrowed`: folders holding
+    /// none of the shown materials are left out.
+    pub fn entries(&self, collapsed: &HashSet<String>, narrowed: bool) -> Vec<Entry> {
         let mut out = Vec::new();
-        self.walk(None, 0, expanded, narrowed, &mut out);
+        self.walk(None, 0, collapsed, narrowed, &mut out);
         out
     }
 
@@ -326,7 +326,7 @@ impl<'a> Tree<'a> {
         &self,
         key: Option<&str>,
         depth: usize,
-        expanded: &HashSet<String>,
+        collapsed: &HashSet<String>,
         narrowed: bool,
         out: &mut Vec<Entry>,
     ) {
@@ -335,7 +335,7 @@ impl<'a> Tree<'a> {
             if narrowed && count == 0 {
                 continue;
             }
-            let open = expanded.contains(&f.id);
+            let open = !collapsed.contains(&f.id);
             out.push(Entry::Folder {
                 id: f.id.clone(),
                 name: f.name.clone(),
@@ -344,7 +344,7 @@ impl<'a> Tree<'a> {
                 count,
             });
             if open {
-                self.walk(Some(&f.id), depth + 1, expanded, narrowed, out);
+                self.walk(Some(&f.id), depth + 1, collapsed, narrowed, out);
             }
         }
         for m in self.materials.get(&key).into_iter().flatten() {
@@ -794,26 +794,12 @@ mod tests {
         let tree = Tree::new(&folders, &materials, None);
         assert_eq!(tree.total("f2"), 2, "its own and its sub-folder's");
         assert_eq!(tree.total("f3"), 1);
-        let closed = tree.entries(&HashSet::new(), false);
+        let all_open = tree.entries(&HashSet::new(), false);
         // Folders by name (地 before 孤 before 旧 by code point), then the
         // root's materials: titled first, numbers by value, the untitled
         // last; a material whose folder is gone shows at the root.
         assert_eq!(
-            keys(&closed),
-            [
-                "f:f1",
-                "f:gone-child",
-                "f:f2",
-                "i:m1",
-                "i:m2",
-                "i:m6",
-                "i:m3"
-            ]
-        );
-        let open: HashSet<String> = ["f2".into(), "f3".into()].into();
-        let entries = tree.entries(&open, false);
-        assert_eq!(
-            keys(&entries),
+            keys(&all_open),
             [
                 "f:f1",
                 "f:gone-child",
@@ -827,13 +813,27 @@ mod tests {
                 "i:m3"
             ]
         );
-        assert_eq!(entries[3].depth(), 1);
-        assert_eq!(entries[4].depth(), 2);
+        assert_eq!(all_open[3].depth(), 1);
+        assert_eq!(all_open[4].depth(), 2);
+        let collapsed: HashSet<String> = ["f2".into()].into();
+        let closed = tree.entries(&collapsed, false);
+        assert_eq!(
+            keys(&closed),
+            [
+                "f:f1",
+                "f:gone-child",
+                "f:f2",
+                "i:m1",
+                "i:m2",
+                "i:m6",
+                "i:m3"
+            ]
+        );
         // Narrowed to one material: only the folders on its way.
         let only: HashSet<String> = ["m4".into()].into();
         let narrowed = Tree::new(&folders, &materials, Some(&only));
         assert_eq!(
-            keys(&narrowed.entries(&open, true)),
+            keys(&narrowed.entries(&HashSet::new(), true)),
             ["f:f2", "f:f3", "i:m4"]
         );
     }

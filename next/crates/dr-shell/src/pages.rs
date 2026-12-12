@@ -463,6 +463,7 @@ struct Pages {
     companion: Option<MakeCompanion>,
     companion_fill_width: Option<SetFillWidth>,
     library: Option<MakeCompanion>,
+    library_pane_width: Option<SetFillWidth>,
     library_close_panel: Option<ClosePanel>,
     relations: Option<MakeCompanion>,
     relations_fill_width: Option<SetFillWidth>,
@@ -870,6 +871,23 @@ pub(crate) fn relations_for(
 ) -> Option<LeftPanel> {
     let make = cx.try_global::<Pages>()?.relations.clone()?;
     Some(make(ws, window, cx))
+}
+
+/// Registers a pane-width listener for the 「素材库」 tab's body.
+pub fn set_library_pane_width(
+    cx: &mut App,
+    notify: impl Fn(&AnyView, Option<f32>, &mut App) + 'static,
+) {
+    cx.default_global::<Pages>().library_pane_width = Some(Rc::new(notify));
+}
+
+pub(crate) fn notify_library_pane_width(body: &AnyView, width: Option<f32>, cx: &mut App) {
+    if let Some(cb) = cx
+        .try_global::<Pages>()
+        .and_then(|p| p.library_pane_width.clone())
+    {
+        cb(body, width, cx);
+    }
 }
 
 /// Registers a Fill-width listener for the 「关系」 tab's body.

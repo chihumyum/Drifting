@@ -15,10 +15,10 @@ use dr_shell::sync::SyncUsage;
 use dr_shell::t;
 use dr_ui::{
     Theme,
-    components::{Button, Dialog},
+    components::{Button, Dialog, IconButton},
     fonts::Role,
     input::field::{FieldEvent, TextField},
-    sand,
+    sand::{self, Icon},
     style::DrStyled,
     tokens::{radius, surface},
 };
@@ -1179,8 +1179,8 @@ impl Render for AvatarCropDialog {
                     .child(t(cx, h::CROP_ZOOM)),
             )
             .child(
-                Button::new("avatar-crop-zoom-out", "−")
-                    .small()
+                IconButton::new("avatar-crop-zoom-out", Icon::Minus)
+                    .label(t(cx, keys::material_editor::ZOOM_OUT))
                     .disabled(self.zoom <= 1.01)
                     .on_click(move |_, _, cx| {
                         e_minus.update(cx, |d, cx| d.set_zoom(d.zoom - 0.2, cx))
@@ -1192,8 +1192,8 @@ impl Render for AvatarCropDialog {
                     .child(sand::Readout::new("avatar-crop-zoom-bar", zoom_pct).color(p.accent)),
             )
             .child(
-                Button::new("avatar-crop-zoom-in", "+")
-                    .small()
+                IconButton::new("avatar-crop-zoom-in", Icon::Plus)
+                    .label(t(cx, keys::material_editor::ZOOM_IN))
                     .disabled(self.zoom >= 2.99)
                     .on_click(move |_, _, cx| {
                         e_plus.update(cx, |d, cx| d.set_zoom(d.zoom + 0.2, cx))

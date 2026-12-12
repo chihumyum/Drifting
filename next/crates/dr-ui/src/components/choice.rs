@@ -3,13 +3,12 @@
 //!
 //! - [`Segmented`] (the 0.1 client's `GlassSlider`, the choose-one; not the
 //!   number slider, which is [`Range`](super::Range)): words side by side,
-//!   no track; one square block of glass (an opaque paper fill and the
-//!   selected rim) lies under the chosen word and slides to another on the
-//!   weighted spring (520ms), its texture flowing with the distance it
-//!   travels. Words have no press state; a choice turns the word at once
-//!   and the block follows. A sidebar's Panel Tabs are the same block on
-//!   the panel's push instead of the spring (`.motion(motion::PUSH)`), and a
-//!   click on the selected tab is reported too (`.report_selected()`).
+//!   no track; each option is a hidden-at-rest glass box with hover bleed and
+//!   40ms press feedback, and changing the selection peels the highlight off
+//!   the old option and sweeps a fast glass wave (`motion::wave::fast_duration`)
+//!   to the new one. A sidebar's Panel Tabs use the structure face
+//!   (`.panel_tabs()`) and report clicks on the selected tab too
+//!   (`.report_selected()`).
 //! - [`PillGroup`]: glass pills (a resting line, flowing under the pointer)
 //!   that pass the selection between them as a wave: the selected bleed
 //!   travels from the old pill to the new one as one band of water, a
@@ -37,7 +36,7 @@ use crate::{
     sand::{self, KindMark},
     style::DrStyled,
     theme::Theme,
-    tokens::{Motion, Rgb, glass as g, motion},
+    tokens::{Rgb, glass as g, motion},
 };
 
 type OnSelect = super::OnIndex;
@@ -48,13 +47,9 @@ type Band = (f32, f32, f32, f32);
 pub struct ChoiceState {
     selected: usize,
     rects: Vec<Option<Bounds<Pixels>>>,
-    /// The block (or band) leaving `from` at `start`.
     from: Option<(f32, f32)>,
     start: Option<Instant>,
     crossed: u32,
-    flow_base: f32,
-    /// How the block travels: `None` is the weighted spring.
-    glide: Option<Motion>,
     /// Who the selected pill is: a pill that only moved (a drag reordered
     /// the row) sends no wave.
     selected_key: Option<ElementId>,
@@ -99,8 +94,6 @@ impl ChoiceState {
             from: None,
             start: None,
             crossed: 0,
-            flow_base: 0.0,
-            glide: None,
             selected_key: None,
             keys: Vec::new(),
             natural: vec![None; n],
@@ -211,22 +204,6 @@ impl ChoiceState {
             };
             self.slides.insert(key.clone(), Slide::home_from(from, now));
         }
-    }
-
-    /// How far along its way the block is `elapsed` after it left, 0 to 1.
-    fn travel(&self, elapsed: std::time::Duration) -> f32 {
-        match self.glide {
-            None => motion::spring_progress(elapsed.as_secs_f32()),
-            Some(m) => {
-                let t = elapsed.as_secs_f32() / m.duration.as_secs_f32().max(f32::EPSILON);
-                m.easing.at(t.clamp(0.0, 1.0))
-            }
-        }
-    }
-
-    /// How long the block's way takes.
-    fn travel_time(&self) -> std::time::Duration {
-        self.glide.map_or(motion::SPRING_DURATION, |m| m.duration)
     }
 
     fn rect(&self, i: usize) -> Option<(f32, f32)> {
@@ -370,7 +347,6 @@ pub struct Segmented {
     selected: usize,
     disabled: bool,
     on_change: Option<OnSelect>,
-    glide: Option<Motion>,
     report_selected: bool,
     font: Role,
     text_size: Option<f32>,
@@ -397,7 +373,6 @@ impl Segmented {
             selected,
             disabled: false,
             on_change: None,
-            glide: None,
             report_selected: false,
             font: Role::Ui,
             text_size: None,
@@ -425,7 +400,7 @@ impl Segmented {
 
     /// The keyboard is on option `index` (KB: a left-column Tab the keyboard
     /// walks): a still, thin ring round it, the resting selection of the
-    /// design system, over the chosen word's block too (the prototype's
+    /// design system, over the chosen option too (the prototype's
     /// `.tabs .tb.kb`), so the row shows where the keyboard is. The option
     /// has the debug selector `{id}-keyboard`, the ring `{id}-keyboard-ring`.
     pub fn keyboard(mut self, index: Option<usize>) -> Self {
@@ -452,22 +427,11 @@ impl Segmented {
         self
     }
 
-    /// The block travels on `motion` instead of the weighted spring (a
-    /// column's Panel Tabs: [`Self::panel_tabs`]). Reduced motion still lands
-    /// at once.
-    pub fn motion(mut self, motion: Motion) -> Self {
-        self.glide = Some(motion);
-        self
-    }
-
     /// A side column's Panel Tabs, the left column's and the right's alike:
-    /// the block is pushed to the chosen word on the push's curve
-    /// (`motion::PUSH`, 265ms, slow to start, no spring back), and the words
-    /// are in the structure face. The left column's block went on the
-    /// weighted spring, twice as long and springing back, until the author
-    /// had both columns slide alike (2026-12-04).
+    /// words are in the structure face and selection travels on the fast glass
+    /// wave with per-tab press feedback.
     pub fn panel_tabs(self) -> Self {
-        self.motion(motion::PUSH).font(Role::Structure)
+        self.font(Role::Structure)
     }
 
     /// A click on the chosen word calls `on_change` too, with its own
@@ -515,26 +479,6 @@ impl Segmented {
     }
 }
 
-/// The block's position (x, width) at `at`.
-fn block_at(s: &ChoiceState, at: Instant) -> Option<(f32, f32)> {
-    let (tx, tw) = s.rect(s.selected)?;
-    match (s.from, s.start) {
-        (Some((fx, fw)), Some(start)) => {
-            let t = s.travel(at.saturating_duration_since(start));
-            Some((fx + (tx - fx) * t, fw + (tw - fw) * t))
-        }
-        _ => Some((tx, tw)),
-    }
-}
-
-/// How far the block's texture has flowed at `at`: 1.2px per px travelled.
-fn block_flow(s: &ChoiceState, at: Instant) -> f32 {
-    match (s.from, block_at(s, at)) {
-        (Some((fx, _)), Some((x, _))) => s.flow_base + (x - fx).abs() * 1.2,
-        _ => s.flow_base,
-    }
-}
-
 impl RenderOnce for Segmented {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -544,76 +488,19 @@ impl RenderOnce for Segmented {
         let state = use_choice(&self.id, self.selected, n, window, cx);
         let selected = self.selected;
         let reduce = theme.reduce_motion;
-        let glide = self.glide;
+        let now = anim::now();
         state.update(cx, |st, _| {
             st.rects.resize(n, None);
-            // A change of curve mid-way keeps the block where it is.
-            if st.glide != glide {
-                let at = anim::now();
-                if let Some(here) = block_at(st, at).filter(|_| st.start.is_some()) {
-                    st.from = Some(here);
-                    st.start = Some(at);
-                }
-                st.glide = glide;
-            }
             if st.selected != selected {
-                let at = anim::now();
-                let from = block_at(st, at);
-                st.flow_base = block_flow(st, at);
-                st.from = if reduce { None } else { from };
-                st.start = (!reduce).then_some(at);
+                st.from = if reduce { None } else { st.rect(st.selected) };
+                st.crossed = (st.selected as i64 - selected as i64).unsigned_abs() as u32;
+                st.start = (!reduce).then_some(now);
                 st.selected = selected;
                 st.reveal = true;
             }
         });
+        let travelling = segmented_band_at(state.read(cx), now).is_some_and(|(_, _, t)| t);
         let height = s.control_height - 4.0 - self.less;
-        let block_state = state.clone();
-        let block = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
-                let now = anim::now();
-                let st = block_state.read(cx);
-                let Some((x, w)) = block_at(st, now) else {
-                    return;
-                };
-                let moving = st
-                    .start
-                    .is_some_and(|start| now.saturating_duration_since(start) < st.travel_time());
-                // The texture runs with the block's travel, so it is still
-                // once the block lands.
-                let travelled = block_flow(st, now);
-                let rect = Bounds {
-                    origin: gpui::point(px(x), bounds.origin.y),
-                    size: gpui::size(px(w), bounds.size.height),
-                };
-                let outside = match glass::current_ground() {
-                    Some(Ground::Flat { inside, .. }) => inside,
-                    _ => p.desk,
-                };
-                window.paint_quad(gpui::fill(rect, p.page.solid()));
-                let look = Look {
-                    flow: travelled,
-                    bleed_lift: p.bleed_lift,
-                    ..Look::new(p.glass_clear, DENSE)
-                };
-                glass::paint_rim(
-                    rect,
-                    0.0,
-                    &look,
-                    Ground::Flat {
-                        inside: p.page,
-                        outside,
-                    },
-                    window,
-                    cx,
-                );
-                anim::keep_going(moving, window);
-            },
-        )
-        .absolute()
-        .top_0()
-        .left_0()
-        .size_full();
         let row_selector = self.id.clone();
         let mut row = div()
             .id(self.id.clone())
@@ -626,14 +513,14 @@ impl RenderOnce for Segmented {
             .flex_none()
             .items_stretch()
             .font_role(self.font)
-            .type_px(self.text_size.unwrap_or(s.secondary), s.line_body)
-            .child(block);
+            .type_px(self.text_size.unwrap_or(s.secondary), s.line_body);
         let disabled = self.disabled;
         let report_selected = self.report_selected;
         let keyboard = self.keyboard.filter(|_| !disabled);
         let mut wrap = self.wrap;
         for (i, label) in self.options.into_iter().enumerate() {
             let on = i == selected;
+            let lit = on && !travelling;
             let keyed = keyboard == Some(i);
             let keyed_selector = self.id.clone();
             let ink = match (disabled, on) {
@@ -658,61 +545,104 @@ impl RenderOnce for Segmented {
             };
             let option_id = crate::style::child_id(&self.id, label.clone());
             let option_selector = option_id.clone();
-            let option = div()
-                .id(option_id)
-                .debug_selector(move || option_selector.to_string())
-                .relative()
-                .px(px(self.pad_x))
-                .flex()
-                .items_center()
-                .text_color(ink.solid())
-                .when(!on && !disabled, |el| {
-                    el.hover(move |st| st.text_color(hover))
-                })
-                .when(clickable, |el| el.cursor_pointer())
-                .role(gpui::Role::RadioButton)
-                .aria_label(label.clone())
-                .aria_selected(on)
-                .when(keyed, |el| {
-                    el.debug_selector(move || format!("{keyed_selector}-keyboard"))
-                })
-                .when(keyed, |el| {
-                    // On the chosen word the ring lies on the block's
-                    // paper.
-                    let outside = match glass::current_ground() {
-                        Some(Ground::Flat { inside, .. }) => inside,
-                        _ => p.desk,
+            let spec = Spec::new(Tone::Clear, 0.0).origin(glass::SAMPLE_ORIGINS[i % 4]);
+            let spec = if lit { spec.filled(p.page) } else { spec };
+            let band_state = state.clone();
+            let band = canvas(
+                |_, _, _| (),
+                move |bounds, _, window, cx| {
+                    let now = anim::now();
+                    let st = band_state.read(cx);
+                    let Some((band, k, _)) = segmented_band_at(st, now) else {
+                        return;
                     };
-                    let inside = if on { p.page } else { outside };
-                    let ring_selector = self.id.clone();
-                    el.child(
-                        div()
-                            .absolute()
-                            .top_0()
-                            .left_0()
-                            .size_full()
-                            .debug_selector(move || format!("{ring_selector}-keyboard-ring"))
-                            .child(glass::held_layer(
-                                glass::GlassState::held(
-                                    Kind::Hidden,
-                                    Mode::default(),
-                                    glass::Held::Selected,
-                                    0.0,
-                                ),
-                                Spec::new(Tone::Clear, 0.0)
-                                    .rim(super::cell::RING_RIM)
-                                    .ground(Ground::Flat { inside, outside }),
-                                theme,
-                            )),
-                    )
-                })
-                .child(measure(state.clone(), i))
-                .when_some(self.reveal_in.clone().filter(|_| on), |el, scroll| {
-                    el.child(reveal_here(state.clone(), scroll))
-                })
-                .child(label)
-                .when_some(f, |el, f| el.on_click(move |_, w, cx| f(i, w, cx)))
-                .into_any_element();
+                    let group_x = st
+                        .rect(0)
+                        .map(|(x, _)| x)
+                        .unwrap_or(f32::from(bounds.origin.x));
+                    let travelled = st
+                        .from
+                        .map(|(fx, _)| (band.1 - fx).abs() * 1.2)
+                        .unwrap_or(0.0);
+                    let rel = f32::from(bounds.origin.x) - group_x;
+                    let look = Look {
+                        origin: (travelled - rel, -46.0),
+                        bleed_lift: p.bleed_lift,
+                        ..Look::new(p.glass_clear, DENSE)
+                    };
+                    glass::paint_band(bounds, 0.0, &look, Ground::Uneven, band, k, window, cx);
+                    window.request_animation_frame();
+                },
+            )
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_full();
+            let option = glass::glass_box(
+                option_id,
+                Kind::Hidden,
+                Mode {
+                    disabled,
+                    ..Mode::default()
+                },
+                lit,
+                spec,
+                window,
+                cx,
+            )
+            .debug_selector(move || option_selector.to_string())
+            .relative()
+            .px(px(self.pad_x))
+            .flex()
+            .items_center()
+            .when(lit, |el| el.bg(p.page.solid()))
+            .text_color(ink.solid())
+            .when(!on && !disabled, |el| {
+                el.hover(move |st| st.text_color(hover))
+            })
+            .when(clickable, |el| el.cursor_pointer())
+            .role(gpui::Role::RadioButton)
+            .aria_label(label.clone())
+            .aria_selected(on)
+            .when(keyed, |el| {
+                el.debug_selector(move || format!("{keyed_selector}-keyboard"))
+            })
+            .when(keyed, |el| {
+                let outside = match glass::current_ground() {
+                    Some(Ground::Flat { inside, .. }) => inside,
+                    _ => p.desk,
+                };
+                let inside = if lit { p.page } else { outside };
+                let ring_selector = self.id.clone();
+                el.child(
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left_0()
+                        .size_full()
+                        .debug_selector(move || format!("{ring_selector}-keyboard-ring"))
+                        .child(glass::held_layer(
+                            glass::GlassState::held(
+                                Kind::Hidden,
+                                Mode::default(),
+                                glass::Held::Selected,
+                                0.0,
+                            ),
+                            Spec::new(Tone::Clear, 0.0)
+                                .rim(super::cell::RING_RIM)
+                                .ground(Ground::Flat { inside, outside }),
+                            theme,
+                        )),
+                )
+            })
+            .child(measure(state.clone(), i))
+            .child(band)
+            .when_some(self.reveal_in.clone().filter(|_| on), |el, scroll| {
+                el.child(reveal_here(state.clone(), scroll))
+            })
+            .child(label)
+            .when_some(f, |el, f| el.on_click(move |_, w, cx| f(i, w, cx)))
+            .into_any_element();
             row = row.child(match wrap_this {
                 Some(f) => f(option),
                 None => option,
@@ -1097,11 +1027,15 @@ impl gpui::Render for DraggedPill {
 
 /// The band at `at`: (a0, a1, b0, b1) in window x and its strength, or
 /// `None` once it has landed and faded.
-fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
+fn band_at_with(
+    s: &ChoiceState,
+    at: Instant,
+    travel: std::time::Duration,
+    settle_dur: std::time::Duration,
+) -> Option<(Band, f32, bool)> {
     let start = s.start?;
     let (fx, fw) = s.from?;
     let (tx, tw) = s.rect(s.selected)?;
-    let travel = motion::wave::duration(s.crossed);
     let elapsed = at.saturating_duration_since(start);
     let (center, width, edge, k, travelling) = if elapsed < travel {
         let e = motion::wave::ease(elapsed.as_secs_f32() / travel.as_secs_f32());
@@ -1112,7 +1046,7 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
             motion::wave::EDGE_FROM + (motion::wave::EDGE_TO - motion::wave::EDGE_FROM) * mid;
         (center, width, edge, 1.0 - motion::wave::FADE * mid, true)
     } else {
-        let settle = (elapsed - travel).as_secs_f32() / motion::wave::SETTLE.as_secs_f32();
+        let settle = (elapsed - travel).as_secs_f32() / settle_dur.as_secs_f32();
         if settle >= 1.0 {
             return None;
         }
@@ -1127,6 +1061,24 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
     let a1 = center - width / 2.0;
     let b0 = center + width / 2.0;
     Some(((a1 - edge, a1, b0, b0 + edge), k, travelling))
+}
+
+fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
+    band_at_with(
+        s,
+        at,
+        motion::wave::duration(s.crossed),
+        motion::wave::SETTLE,
+    )
+}
+
+fn segmented_band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
+    band_at_with(
+        s,
+        at,
+        motion::wave::fast_duration(s.crossed),
+        motion::wave::FAST_SETTLE,
+    )
 }
 
 impl RenderOnce for PillGroup {
@@ -1389,34 +1341,41 @@ mod tests {
     use super::*;
 
     #[test]
-    fn panel_tabs_land_with_the_push_and_choices_on_the_spring() {
-        let mut s = ChoiceState::new(0, 3);
-        assert_eq!(s.travel_time(), motion::SPRING_DURATION);
-        s.glide = Some(motion::PUSH);
-        assert_eq!(s.travel_time(), Duration::from_millis(265));
-        assert_eq!(s.travel(Duration::ZERO), 0.0);
-        assert_eq!(s.travel(Duration::from_millis(265)), 1.0);
-        assert_eq!(s.travel(Duration::from_secs(2)), 1.0);
-        // The heavy ice: slow first, then fast.
-        let early = s.travel(Duration::from_millis(66));
-        assert!(early < 0.1, "{early}");
-        let mut last = 0.0;
-        for ms in (0..=265).step_by(5) {
-            let t = s.travel(Duration::from_millis(ms));
-            assert!(t >= last, "{ms}ms went back");
-            last = t;
-        }
+    fn segmented_wave_travels_faster_than_pills_and_settles() {
+        let mut s = ChoiceState::new(1, 3);
+        let start = Instant::now();
+        s.from = Some((0.0, 60.0));
+        s.rects[0] = Some(Bounds {
+            origin: gpui::point(px(0.0), px(0.0)),
+            size: gpui::size(px(60.0), px(24.0)),
+        });
+        s.rects[1] = Some(Bounds {
+            origin: gpui::point(px(60.0), px(0.0)),
+            size: gpui::size(px(70.0), px(24.0)),
+        });
+        s.crossed = 1;
+        s.start = Some(start);
+        assert!(motion::wave::fast_duration(1) < motion::wave::duration(1));
+        let mid = segmented_band_at(&s, start + Duration::from_millis(90));
+        assert!(mid.is_some_and(|(_, _, travelling)| travelling));
+        let settling = segmented_band_at(
+            &s,
+            start + motion::wave::fast_duration(1) + Duration::from_millis(20),
+        );
+        assert!(settling.is_some_and(|(_, k, travelling)| !travelling && k > 0.0 && k < 1.0));
+        let done = segmented_band_at(
+            &s,
+            start + motion::wave::fast_duration(1) + motion::wave::FAST_SETTLE,
+        );
+        assert!(done.is_none());
     }
 
-    /// Both columns' Panel Tabs go on the push (2026-12-04): one switch for
-    /// either column, never the spring a choice of a mode goes on.
     #[test]
-    fn panel_tabs_are_on_the_push_in_the_structure_face() {
+    fn panel_tabs_use_the_structure_face() {
         let tabs = Segmented::new("tabs", ["a", "b"], 0).panel_tabs();
-        assert_eq!(tabs.glide, Some(motion::PUSH));
         assert_eq!(tabs.font, Role::Structure);
         let choice = Segmented::new("choice", ["a", "b"], 0);
-        assert_eq!(choice.glide, None, "a choice of a mode stays on the spring");
+        assert_eq!(choice.font, Role::Ui);
     }
 
     #[test]

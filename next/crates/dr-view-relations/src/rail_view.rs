@@ -11,7 +11,7 @@ use dr_ui::{
     Theme, anim,
     components::{
         Button, InlineEdit, Layer, Menu, MenuItem, PanelIconButton, Place, RowIcon, ScopeToggle,
-        SectionHeader, float, paper, scroll_y,
+        float, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Kind, Mode, Spec, Tone},
@@ -53,7 +53,6 @@ enum RelListItem {
     },
 }
 
-/// The head row in the tab's header: how many, 「当前」, ＋.
 pub struct RailHead {
     rail: Entity<RelationsRail>,
     _sub: Subscription,
@@ -67,10 +66,14 @@ impl RailHead {
 }
 
 impl Render for RailHead {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let rail = self.rail.read(cx);
-        let shown = rail.cards().len();
-        let current = rail.current_only();
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let rail = theme.density.rail();
+        let (shown, current, filter_field) = {
+            let r = self.rail.read(cx);
+            (r.cards().len(), r.current_only(), r.filter_field.clone())
+        };
         let count = tp(
             cx,
             keys::v5_relations::KINDS,
@@ -79,10 +82,11 @@ impl Render for RailHead {
         );
         let (on_scope, on_new) = (self.rail.clone(), self.rail.clone());
         let trailing = div()
+            .flex_none()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(space::S3))
+            .gap(px(rail.item_gap))
             .child(
                 ScopeToggle::new(
                     "relations-current",
@@ -103,16 +107,36 @@ impl Render for RailHead {
         div()
             .size_full()
             .flex()
+            .flex_row()
             .items_center()
-            .child(SectionHeader::new(count).trailing(trailing))
+            .gap(px(rail.item_gap))
+            .child(
+                div()
+                    .flex_none()
+                    .whitespace_nowrap()
+                    .font_role(Role::Ui)
+                    .weight(weight::MEDIUM)
+                    .type_px(s.micro, s.line_micro)
+                    .text_color(p.ink(3).solid())
+                    .child(count),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(div().w_full().max_w(px(260.0)).child(filter_field)),
+            )
+            .child(trailing)
     }
 }
 
-/// The two glyphs between a row's sides and on a card's button.
-fn glyph(direction: RelationDirection) -> &'static str {
+fn direction_icon(direction: RelationDirection) -> Icon {
     match direction {
-        RelationDirection::Directed => "→",
-        RelationDirection::Symmetric => "↔",
+        RelationDirection::Directed => Icon::ArrowForward,
+        RelationDirection::Symmetric => Icon::BothWays,
     }
 }
 
@@ -275,12 +299,6 @@ impl Render for RelationsRail {
         let r = theme.density.rail();
         let pad_x = r.pad_x;
         let picker = self.picker_float(window, cx);
-        let filter_bar = div()
-            .flex_none()
-            .px(px(pad_x))
-            .pt(px(r.item_gap))
-            .pb(px(r.row_gap))
-            .child(self.filter_field.clone());
         let cards_rc = Rc::new(cards_data);
         let items_rc = Rc::new(items);
         let total_items = items_rc.len();
@@ -296,7 +314,7 @@ impl Render for RelationsRail {
                     let Some(entity) = rail_weak.upgrade() else {
                         return div().into_any_element();
                     };
-                    let pt = if ix == 0 { r.row_gap } else { 0.0 };
+                    let pt = if ix == 0 { r.pad_y } else { 0.0 };
                     let el = entity.update(cx, |rail, cx| {
                         rail.render_list_item(
                             &cards_rc,
@@ -315,13 +333,7 @@ impl Render for RelationsRail {
                 })
                 .size_full(),
             );
-        let cards_column = div()
-            .h_full()
-            .min_h_0()
-            .flex()
-            .flex_col()
-            .child(filter_bar)
-            .child(list_view);
+        let cards_column = div().h_full().min_h_0().flex().flex_col().child(list_view);
 
         let body = if let Some(graph) = graph_fill {
             div()
@@ -358,6 +370,17 @@ impl Render for RelationsRail {
 }
 
 impl RelationsRail {
+    fn is_card_hovered(&self, card: &Card, key: &str) -> bool {
+        if self.hover_card.as_deref() == Some(key) {
+            return true;
+        }
+        match &self.hover {
+            Some(RowKey::Stored(id)) => card.rows.iter().any(|r| &r.id == id),
+            Some(RowKey::Draft(k)) => card.drafts.iter().any(|d| &d.key == k),
+            None => false,
+        }
+    }
+
     fn render_list_item(
         &self,
         cards: &[Card],
@@ -374,6 +397,13 @@ impl RelationsRail {
         } else {
             r.card_gap
         };
+        let flat_border = |hovered: bool| {
+            if hovered {
+                p.glass_clear.alpha(0.48)
+            } else {
+                p.hairline()
+            }
+        };
         match item {
             RelListItem::WholeCard(card_ix) => div()
                 .w_full()
@@ -386,7 +416,7 @@ impl RelationsRail {
                     .relation
                     .as_ref()
                     .map_or("new".into(), |r| r.id.clone().into());
-                let hovered = self.hover_card.as_deref() == Some(key.as_ref());
+                let hovered = self.is_card_hovered(card, key.as_ref());
                 let hover_key = key.clone();
                 let mut body = div()
                     .flex()
@@ -413,7 +443,7 @@ impl RelationsRail {
                     .border_t(px(surface::HAIRLINE))
                     .border_l(px(surface::HAIRLINE))
                     .border_r(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
+                    .border_color(flat_border(hovered))
                     .text_color(p.ink(1).solid())
                     .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
                         if *hovered && dr_ui::scroll_activity::is_scrolling(cx) {
@@ -437,6 +467,8 @@ impl RelationsRail {
                 is_last,
             } => {
                 let card = &cards[*card_ix];
+                let key = card.relation.as_ref().map_or("new", |r| r.id.as_str());
+                let hovered = self.is_card_hovered(card, key);
                 let row = &card.rows[*row_ix];
                 let direction = card
                     .relation
@@ -463,7 +495,7 @@ impl RelationsRail {
                     })
                     .border_l(px(surface::HAIRLINE))
                     .border_r(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
+                    .border_color(flat_border(hovered))
                     .child(inner)
                     .into_any_element()
             }
@@ -473,6 +505,8 @@ impl RelationsRail {
                 is_last,
             } => {
                 let card = &cards[*card_ix];
+                let key = card.relation.as_ref().map_or("new", |r| r.id.as_str());
+                let hovered = self.is_card_hovered(card, key);
                 let draft = &card.drafts[*draft_ix];
                 let direction = card
                     .relation
@@ -491,7 +525,7 @@ impl RelationsRail {
                     })
                     .border_l(px(surface::HAIRLINE))
                     .border_r(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
+                    .border_color(flat_border(hovered))
                     .child(inner)
                     .into_any_element()
             }
@@ -606,6 +640,12 @@ impl RelationsRail {
         };
         let direction = relation.map_or(RelationDirection::Directed, |r| r.direction);
         let dir_target = rel_id.clone();
+        let dir_color = if relation.is_some() {
+            p.ink(2)
+        } else {
+            p.ink(3)
+        }
+        .solid();
         let dir = glass::glass_box(
             id("direction"),
             Kind::Rest,
@@ -624,20 +664,10 @@ impl RelationsRail {
         .flex()
         .items_center()
         .justify_center()
-        .font_role(Role::Index)
-        .type_px(s.secondary, 26.0)
-        .text_color(
-            if relation.is_some() {
-                p.ink(2)
-            } else {
-                p.ink(3)
-            }
-            .solid(),
-        )
         .role(gpui::Role::Button)
         .aria_label(t(cx, keys::v5_relations::DIRECTION))
         .when(relation.is_some(), |d| d.cursor_pointer())
-        .child(glyph(direction))
+        .child(sand::icon(direction_icon(direction), 12.0, dir_color))
         .on_click(cx.listener(move |rail, _, _, cx| {
             if let Some(id) = &dir_target {
                 rail.toggle_direction(id, cx);
@@ -831,7 +861,7 @@ impl RelationsRail {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let rel = card
             .relation
             .as_ref()
@@ -945,11 +975,16 @@ impl RelationsRail {
                 div()
                     .debug_selector(move || arrow_selector)
                     .flex_none()
+                    .h(px(24.0))
                     .px(px(2.0))
-                    .font_role(Role::Index)
-                    .type_px(s.caption, 24.0)
-                    .text_color(p.ink(3).solid())
-                    .child(glyph(direction))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(sand::icon(
+                        direction_icon(direction),
+                        12.0,
+                        p.ink(3).solid(),
+                    ))
             })
             .child(right_el);
         if swappable && controls {

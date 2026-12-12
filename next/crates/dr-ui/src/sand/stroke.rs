@@ -275,6 +275,137 @@ pub fn draw(w: f32, h: f32, scale: f32, seed: u32, nominal_w: f32) -> Stroke {
             }
         })
         .collect();
+    rasterize(
+        &path,
+        &RasterCanvas {
+            w,
+            h,
+            scale,
+            seed,
+            right_anchor: Some(right),
+        },
+        &Brush {
+            thick,
+            dry,
+            breadth: &breadth,
+            press: &press,
+            hairs: &hairs,
+        },
+    )
+}
+
+fn ellipse_perimeter(rx: f32, ry: f32) -> f32 {
+    std::f32::consts::PI * (3.0 * (rx + ry) - ((3.0 * rx + ry) * (rx + 3.0 * ry)).sqrt()).max(1.0)
+}
+
+/// Draws a flatter hand-brushed oval ring round a `w` × `h` box at `scale`
+/// device px per px.
+pub fn draw_oval(w: f32, h: f32, scale: f32, seed: u32) -> Stroke {
+    let mut rand = Rand(seed);
+    let cx = PAD + w * 0.5;
+    let cy = PAD + h * 0.5;
+    let rx = (w * 0.5).max(2.0);
+    let ry = (h * 0.5).max(2.0);
+    let tilt = rand.jitter(0.05);
+    let (sin_t, cos_t) = tilt.sin_cos();
+
+    let start_angle = -2.35 + rand.jitter(0.28);
+    let span = std::f32::consts::TAU
+        + if rand.next() < 0.25 {
+            -(0.08 + rand.next() * 0.16)
+        } else {
+            0.16 + rand.next() * 0.34
+        };
+    let wob = Waver::new(&mut rand, &[(28.0, 0.55), (11.0, 0.22)]);
+    let dry = 0.36 + 0.22 * rand.next();
+    let thick = 1.9 + 0.35 * rand.next();
+    let breadth = Waver::new(&mut rand, &[(19.0, 0.2), (6.5, 0.08)]);
+    let press = Waver::new(&mut rand, &[(34.0, 0.08)]);
+    let hairs: Vec<(f32, f32, f32)> = (0..HAIRS)
+        .map(|_| {
+            (
+                rand.next(),
+                std::f32::consts::TAU / (26.0 + rand.next() * 52.0),
+                rand.next() * std::f32::consts::TAU,
+            )
+        })
+        .collect();
+
+    let total_len = ellipse_perimeter(rx, ry) * (span / std::f32::consts::TAU);
+    let steps = ((total_len / STEP).ceil() as usize).max(24);
+    let mut path = Vec::with_capacity(steps + 1);
+    for i in 0..=steps {
+        let frac = i as f32 / steps as f32;
+        let theta = start_angle + span * frac;
+        let u = frac * total_len;
+        let radial_wob = wob.at(u);
+        let tail_lift = smoothstep(0.84, 1.0, frac) * 1.1;
+        let lx = (rx + radial_wob + tail_lift) * theta.cos();
+        let ly = (ry + radial_wob * 0.7 + tail_lift * 0.6) * theta.sin();
+        let x = cx + lx * cos_t - ly * sin_t;
+        let y = cy + lx * sin_t + ly * cos_t;
+        path.push(Sample {
+            x,
+            y,
+            leg: 0,
+            u,
+            q: frac,
+            from_start: u,
+            to_end: (total_len - u).max(0.0),
+        });
+    }
+
+    rasterize(
+        &path,
+        &RasterCanvas {
+            w,
+            h,
+            scale,
+            seed,
+            right_anchor: None,
+        },
+        &Brush {
+            thick,
+            dry,
+            breadth: &breadth,
+            press: &press,
+            hairs: &hairs,
+        },
+    )
+}
+
+struct RasterCanvas {
+    w: f32,
+    h: f32,
+    scale: f32,
+    seed: u32,
+    right_anchor: Option<f32>,
+}
+
+struct Brush<'a> {
+    thick: f32,
+    dry: f32,
+    breadth: &'a Waver,
+    press: &'a Waver,
+    hairs: &'a [(f32, f32, f32)],
+}
+
+fn rasterize(path: &[Sample], canvas: &RasterCanvas, brush: &Brush<'_>) -> Stroke {
+    let RasterCanvas {
+        w,
+        h,
+        scale,
+        seed,
+        right_anchor,
+    } = *canvas;
+    let Brush {
+        thick,
+        dry,
+        breadth,
+        press,
+        hairs,
+    } = *brush;
+    let n = path.len();
     let mut along = vec![0.0f32; n];
     for i in 1..n {
         along[i] = along[i - 1] + (path[i].x - path[i - 1].x).hypot(path[i].y - path[i - 1].y);
@@ -350,8 +481,10 @@ pub fn draw(w: f32, h: f32, scale: f32, seed: u32, nominal_w: f32) -> Stroke {
     }
 
     // Grain, keyed to the left edge or, near the right edge, to that edge.
-    let right_zone = (right - RIGHT_ZONE) * scale;
-    let right_edge = (right * scale).round() as i32;
+    let right_zone = right_anchor.map(|r| (r - RIGHT_ZONE) * scale);
+    let right_edge = right_anchor
+        .map(|r| (r * scale).round() as i32)
+        .unwrap_or(0);
     for yy in 0..ph {
         for xx in 0..pw {
             let at = yy * pw + xx;
@@ -359,7 +492,7 @@ pub fn draw(w: f32, h: f32, scale: f32, seed: u32, nominal_w: f32) -> Stroke {
             if a == 0.0 {
                 continue;
             }
-            let kx = if xx as f32 >= right_zone {
+            let kx = if right_zone.is_some_and(|rz| xx as f32 >= rz) {
                 xx as i32 - right_edge - 100_000
             } else {
                 xx as i32
@@ -494,5 +627,16 @@ mod tests {
                 assert!((a - b).abs() < 1e-4, "({x},{y}) {a} vs {b}");
             }
         }
+    }
+
+    #[test]
+    fn oval_ring_matches_box_aspect_and_draws_along_path() {
+        let s = draw_oval(60.0, 24.0, 2.0, 19);
+        assert_eq!(s.width, 140);
+        assert_eq!(s.height, 68);
+        assert!(s.drawn(0.0) < 0.05);
+        let half = s.drawn(0.5);
+        assert!(half > 0.3 && half < 0.8, "{half}");
+        assert!(s.drawn(1.0) > 0.95);
     }
 }

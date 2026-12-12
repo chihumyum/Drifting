@@ -551,17 +551,16 @@ fn page_panes(
         );
     let tab_row = chrome::drag_region(tab_row, cx);
     let agent = slugs.get(selected).is_some_and(|s| s.as_ref() == AGENT_TAB);
-    let header_h = (theme.scale.row_height * 1.25).max(40.0);
+    let r = theme.density.rail();
+    let header_h = r.header_height(theme.scale);
     let companion = agent
         .then(|| companion_panel(ws, crate::panes::PaneId::Primary, window, cx))
         .flatten();
-    let r = theme.density.rail();
     let header = agent.then(|| {
         div()
             .flex_none()
             .h(px(header_h))
-            .pl(px(r.pad_x))
-            .pr(px(10.0))
+            .px(px(r.pad_x))
             .border_t(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .flex()
@@ -1002,13 +1001,12 @@ where
     }
     let tab_row = chrome::drag_region(tab_row, cx);
     let r = theme.density.rail();
-    let header_h = (theme.scale.row_height * 1.25).max(40.0);
+    let header_h = r.header_height(theme.scale);
     let header = tab.header(ws, pane, window, cx).map(|head| {
         div()
             .flex_none()
             .h(px(header_h))
-            .pl(px(r.pad_x))
-            .pr(px(10.0))
+            .px(px(r.pad_x))
             .border_t(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .flex()
@@ -1559,6 +1557,30 @@ pub fn page_hover_card(
     page_hover_card_keyed(id, el, target, ws, rows, None, cx)
 }
 
+/// Like [`page_hover_card`], opening beside the trigger instead of above or
+/// below it (used by vertical rail labels such as Timeline lane labels).
+pub fn page_hover_card_beside(
+    id: impl Into<SharedString>,
+    el: impl IntoElement,
+    target: &Target,
+    ws: &gpui::Entity<Workspace>,
+    rows: crate::pages::CardRows,
+    cx: &App,
+) -> AnyElement {
+    let host = crate::pages::PageMenuHost::of(ws, cx);
+    build_card(
+        id.into(),
+        el.into_any_element(),
+        target,
+        ws,
+        &host,
+        Rc::new(rows),
+        None,
+    )
+    .beside()
+    .into_any_element()
+}
+
 /// [`page_hover_card`] the keyboard can walk (KB: a left-column Tab's row):
 /// with `keys`, the card opens and closes with them ([`CardKeys`]), its
 /// rows are lit by the keyboard and say which can be stopped on (a row
@@ -1873,6 +1895,42 @@ fn v3_review_open_agent(
     }))
 }
 
+pub(super) fn warm_stats(ws: &Workspace, cx: &mut App) {
+    if ws.book_id.is_empty() {
+        return;
+    }
+    let Some(scope) = v3_stats_scope(ws.nav.current()) else {
+        return;
+    };
+    let strings = crate::Strings::get(cx);
+    let (locale, platform) = (strings.locale(), strings.platform());
+    dr_view_stats::v3_panel::warm(
+        "stats-primary",
+        &ws.book_id,
+        scope.clone(),
+        locale,
+        platform,
+        cx,
+    );
+    if ws.right.panes.is_split() {
+        dr_view_stats::v3_panel::warm("stats-secondary", &ws.book_id, scope, locale, platform, cx);
+    }
+}
+
+fn right_pane_drawn_width(ws: &Workspace, pane: PaneId, window: &Window) -> f32 {
+    let (total, _) = ws.sidebar_drawn_widths(Side::Right, f32::from(window.viewport_size().width));
+    if ws.right.panes.is_split() {
+        let outer = outer_pane_width(Side::Right, ws.right.width, ws.right.panes.ratio);
+        if pane == ws.right_fill_pane_id() {
+            (total - outer - 1.0).max(160.0)
+        } else {
+            outer
+        }
+    } else {
+        total
+    }
+}
+
 fn right_pane_fill_width(ws: &Workspace, pane: PaneId, window: &Window) -> Option<f32> {
     (ws.is_filled(FillPlace::Right) && pane == ws.right_fill_pane_id()).then(|| {
         let total = ws.target_fill_width(Side::Right, f32::from(window.viewport_size().width));
@@ -1912,6 +1970,8 @@ fn right_body(
         },
         // M19: the module's panel, when the app has one.
         RightTab::Library if let Some(panel) = library_panel(ws, pane, window, cx) => {
+            let drawn = right_pane_drawn_width(ws, pane, window);
+            crate::pages::notify_library_pane_width(&panel.body, Some(drawn), cx);
             div().size_full().child(panel.body).into_any_element()
         }
         RightTab::Library => {

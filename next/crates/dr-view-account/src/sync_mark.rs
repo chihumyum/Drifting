@@ -19,6 +19,7 @@ use dr_ui::{
     Theme,
     components::paper,
     fonts::Role,
+    sand::{self, Icon},
     style::DrStyled,
     tokens::{radius, space, surface},
 };
@@ -222,12 +223,12 @@ pub fn render_paper_sync_mark(
         1.0
     };
 
-    let (glyph, glyph_color) = match presentation.visual {
-        SyncStatusVisual::Hidden => ("", p.muted().solid()),
-        SyncStatusVisual::BreathingCloud => ("☁", p.muted().solid()),
-        SyncStatusVisual::BlinkingCloud => ("☁", p.ink(1).solid()),
-        SyncStatusVisual::LooseSandCloud => ("◌", p.muted().solid()),
-        SyncStatusVisual::DangerExclamation => ("!", p.danger.solid()),
+    let (icon, icon_color) = match presentation.visual {
+        SyncStatusVisual::Hidden => return div().id("paper-sync-mark-hidden").into_any_element(),
+        SyncStatusVisual::BreathingCloud => (Icon::Cloud, p.muted().solid()),
+        SyncStatusVisual::BlinkingCloud => (Icon::Cloud, p.ink(2).solid()),
+        SyncStatusVisual::LooseSandCloud => (Icon::Cloud, p.muted().alpha(0.52)),
+        SyncStatusVisual::DangerExclamation => (Icon::StatusWarning, p.danger.solid()),
     };
 
     let copy = sync_status_copy(corner_state, locale);
@@ -313,10 +314,7 @@ pub fn render_paper_sync_mark(
         .flex()
         .items_center()
         .justify_center()
-        .font_role(Role::Ui)
-        .type_px(s.secondary, s.line_body)
-        .text_color(glyph_color)
-        .child(glyph);
+        .child(sand::icon(icon, 16.0, icon_color));
 
     root.child(seal).into_any_element()
 }

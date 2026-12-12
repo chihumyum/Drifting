@@ -28,6 +28,14 @@ impl PairDirection {
             Self::Both => "↔",
         }
     }
+
+    pub fn icon(self) -> sand::Icon {
+        match self {
+            Self::Forward => sand::Icon::ArrowForward,
+            Self::Reverse => sand::Icon::ArrowBack,
+            Self::Both => sand::Icon::BothWays,
+        }
+    }
 }
 
 /// One pair of a relation row: a left member and a right member.
@@ -335,5 +343,17 @@ impl Facts {
                 .collect(),
             card: true,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pair_direction_maps_to_sand_arrow_icons() {
+        assert_eq!(PairDirection::Forward.icon(), sand::Icon::ArrowForward);
+        assert_eq!(PairDirection::Reverse.icon(), sand::Icon::ArrowBack);
+        assert_eq!(PairDirection::Both.icon(), sand::Icon::BothWays);
     }
 }

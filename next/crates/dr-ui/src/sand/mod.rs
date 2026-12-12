@@ -814,6 +814,7 @@ pub struct SandFrame {
     color: Option<Rgb>,
     rest: f32,
     seed: Option<u32>,
+    oval: bool,
 }
 
 impl SandFrame {
@@ -824,6 +825,7 @@ impl SandFrame {
             color: None,
             rest: 0.0,
             seed: None,
+            oval: false,
         }
     }
 
@@ -844,11 +846,18 @@ impl SandFrame {
         self.seed = Some(seed);
         self
     }
+
+    /// Draw as a flatter hand-brushed oval ring instead of a rectangle.
+    pub fn oval(mut self) -> Self {
+        self.oval = true;
+        self
+    }
 }
 
 /// How far the frame's canvas reaches beyond the cell (`.cell-frame`):
 /// 7px each side, 6px above and below.
 const FRAME_OUT: (f32, f32) = (7.0, 6.0);
+const OVAL_OUT: (f32, f32) = (6.0, 4.5);
 const FRAME_DRAW_DELAY: Duration = Duration::from_millis(60);
 
 pub struct FrameState {
@@ -863,7 +872,7 @@ pub struct FrameState {
 }
 
 struct FrameCache {
-    key: (u32, u32, u32, u32),
+    key: (u32, u32, u32, u32, bool),
     stroke: stroke::Stroke,
     image: Option<(u32, u32, [u8; 3], Arc<RenderImage>)>,
 }
@@ -952,7 +961,8 @@ impl RenderOnce for SandFrame {
             return div().absolute();
         }
         let color = self.color.unwrap_or(palette.ink(3));
-        let (ox, oy) = FRAME_OUT;
+        let oval = self.oval;
+        let (ox, oy) = if oval { OVAL_OUT } else { FRAME_OUT };
         let drawn = self.id.clone();
         div()
             // Where the frame reaches, for tests: `{id}-drawn`.
@@ -995,14 +1005,20 @@ impl RenderOnce for SandFrame {
                                 (h * 4.0) as u32,
                                 (scale * 100.0) as u32,
                                 s.seed,
+                                oval,
                             );
                             if s.cache.as_ref().is_none_or(|c| c.key != key) {
                                 if let Some(old) = s.cache.take().and_then(|c| c.image) {
                                     let _ = window.drop_image(old.3);
                                 }
+                                let stroke = if oval {
+                                    stroke::draw_oval(w, h, scale, s.seed)
+                                } else {
+                                    stroke::draw(w, h, scale, s.seed, nominal)
+                                };
                                 s.cache = Some(FrameCache {
                                     key,
-                                    stroke: stroke::draw(w, h, scale, s.seed, nominal),
+                                    stroke,
                                     image: None,
                                 });
                             }

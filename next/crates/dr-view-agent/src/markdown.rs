@@ -14,6 +14,7 @@ use dr_shell::nav::Target;
 use dr_ui::{
     Theme,
     fonts::{Role, weight},
+    sand::{self, Icon},
     style::DrStyled as _,
     tokens::radius,
 };
@@ -441,13 +442,9 @@ fn render_inline(
                 let web = crate::data::web_url(&url);
                 let opener = on_open.clone();
                 let accent = p.accent.solid();
-                let display = if target.is_some() {
-                    format!("↗ {label}")
-                } else {
-                    label
-                };
-                let len = display.len();
-                let styled_link = StyledText::new(SharedString::from(display)).with_highlights([(
+                let is_internal = target.is_some();
+                let len = label.len();
+                let styled_link = StyledText::new(SharedString::from(label)).with_highlights([(
                     0..len,
                     HighlightStyle {
                         underline: Some(UnderlineStyle {
@@ -465,6 +462,13 @@ fn render_inline(
                     .px(px(2.0))
                     .rounded(px(radius::SM))
                     .hover(move |st| st.bg(p.wash_accent()))
+                    .when(is_internal, |el| {
+                        el.flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(3.0))
+                            .child(sand::icon(Icon::ArrowOut, 11.0, accent))
+                    })
                     .child(styled_link);
                 if let Some(target) = target {
                     if let Some(open) = opener {

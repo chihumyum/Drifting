@@ -316,6 +316,11 @@ impl GlassState {
             || !self.sp.settled(at)
     }
 
+    /// True while the rim is visible or still animating at `at`.
+    pub fn is_visible(&self, at: Instant) -> bool {
+        self.opacity.value(at) > 0.003 || self.changing(at)
+    }
+
     /// The rim at `at`, in `color` read from `origin` on the texture.
     pub fn look(&self, at: Instant, color: crate::tokens::Rgb, origin: (f32, f32)) -> Look {
         Look {
