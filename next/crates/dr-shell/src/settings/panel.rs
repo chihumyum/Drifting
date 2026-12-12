@@ -579,13 +579,16 @@ impl SettingsPanel {
         // The section's name on the desk above its slip, its section-wide
         // buttons at the right end of the line. The line keeps the name's
         // height, so a button coming or going moves nothing under it.
-        let mut head = div()
+        let head = div()
             .h(px(s.secondary + 5.0))
             .mb(px(paper::LABEL_GAP))
             .flex()
             .flex_row()
-            .items_center()
-            .child(paper::label(t(cx, section.label()), &theme).flex_1());
+            .items_center();
+        let mut head = match super::section_head(section, window, cx) {
+            Some(own) => head.child(div().flex_1().child(own)),
+            None => head.child(paper::label(t(cx, section.label()), &theme).flex_1()),
+        };
         if section == Section::Editor && editor_changed(cx) {
             head = head.child(
                 Button::new(

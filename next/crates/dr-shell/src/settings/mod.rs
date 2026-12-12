@@ -35,6 +35,35 @@ type MakeModuleRow = Rc<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>;
 struct ModuleRows(HashMap<&'static str, MakeModuleRow>);
 impl Global for ModuleRows {}
 
+/// A section's heading on the desk, from a module (`None`: its name).
+type MakeSectionHead = Rc<dyn Fn(&mut Window, &mut App) -> Option<AnyElement>>;
+
+#[derive(Default)]
+struct SectionHeads(HashMap<registry::Section, MakeSectionHead>);
+impl Global for SectionHeads {}
+
+/// Lets a module draw `section`'s heading while `make` returns an element
+/// (the Skill page's 「‹ Skill」 while a Skill is open): it takes the
+/// section's name's place on the line above the slip.
+pub fn set_section_head(
+    cx: &mut App,
+    section: registry::Section,
+    make: impl Fn(&mut Window, &mut App) -> Option<AnyElement> + 'static,
+) {
+    cx.default_global::<SectionHeads>()
+        .0
+        .insert(section, Rc::new(make));
+}
+
+pub(crate) fn section_head(
+    section: registry::Section,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<AnyElement> {
+    let make = cx.try_global::<SectionHeads>()?.0.get(&section)?.clone();
+    make(window, cx)
+}
+
 type PanelClosed = Rc<dyn Fn(gpui::WindowId, &mut App)>;
 
 #[derive(Default)]
