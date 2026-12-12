@@ -94,10 +94,11 @@ pub(crate) fn candidates(ws: Workspace, book: String, excluded: Option<String>) 
             .unwrap_or_default();
         data.into_iter()
             .map(|(id, title, template, mark)| AtItem {
-                mark: entry_mark(mark.as_deref(), &id),
+                mark: Some(entry_mark(mark.as_deref(), &id)),
                 target: id.into(),
                 label: title.into(),
                 detail: template.map(Into::into),
+                description: None,
             })
             .collect()
     })

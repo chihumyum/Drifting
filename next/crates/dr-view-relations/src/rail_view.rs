@@ -1281,11 +1281,11 @@ impl RelationsRail {
             .flex_col();
         for (ix, item) in self.picker_items().into_iter().take(60).enumerate() {
             let target = item.target.clone();
-            let row = MenuItem::new(
-                ElementId::Name(format!("relations-pick-{ix}").into()),
-                RowIcon::Mark(item.mark, None),
-                item.label.clone(),
-            )
+            let id = ElementId::Name(format!("relations-pick-{ix}").into());
+            let row = match item.mark {
+                Some(mark) => MenuItem::new(id, RowIcon::Mark(mark, None), item.label.clone()),
+                None => MenuItem::plain(id, item.label.clone()),
+            }
             .on_click(cx.listener(move |rail, _, window, cx| {
                 rail.pick(&target, window, cx);
             }));
