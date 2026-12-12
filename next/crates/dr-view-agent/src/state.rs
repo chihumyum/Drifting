@@ -453,9 +453,13 @@ impl ChatState {
             _ => {}
         }
         let projected = match &row.event {
-            Event::UserMessage { text, images } => Some((
+            Event::UserMessage {
+                text,
+                images,
+                skills,
+            } => Some((
                 ConversationEntryKind::User,
-                dr_agent::images::user_payload(text, images),
+                dr_agent::images::user_payload(text, images, skills),
             )),
             Event::AssistantMessage { message } => Some((
                 ConversationEntryKind::Assistant,

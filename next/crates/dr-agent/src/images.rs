@@ -222,14 +222,18 @@ impl fmt::Debug for RequestImages {
 }
 
 /// An author message's synchronized payload: `{"text": …}`, with `images`
-/// only when there are some (so a message without images is what it always
-/// was). The journal's projection and the panel's both use this.
-pub fn user_payload(text: &str, images: &[ImageRef]) -> Value {
-    if images.is_empty() {
-        json!({ "text": text })
-    } else {
-        json!({ "text": text, "images": images })
+/// and the `skills` it names only when there are some (so a message without
+/// them is what it always was). The journal's projection and the panel's
+/// both use this.
+pub fn user_payload(text: &str, images: &[ImageRef], skills: &[crate::NamedSkill]) -> Value {
+    let mut payload = json!({ "text": text });
+    if !images.is_empty() {
+        payload["images"] = json!(images);
     }
+    if !skills.is_empty() {
+        payload["skills"] = json!(skills);
+    }
+    payload
 }
 
 /// The images an author message's payload names, in order. A record that

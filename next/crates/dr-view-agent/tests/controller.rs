@@ -69,6 +69,7 @@ impl Fixture {
 
     fn start(&self, conversation: ConversationId) -> Start {
         Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {
@@ -440,6 +441,7 @@ fn synchronized_conversations_are_listed_and_interrupted_controls_are_recovered(
             config: f.start(interrupted.clone()).config,
         },
         Event::UserMessage {
+            skills: Vec::new(),
             text: f.text(),
             images: Vec::new(),
         },

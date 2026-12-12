@@ -174,6 +174,7 @@ fn runtime_and_mirror_changes_are_painted_and_pointer_touch_persists_seen(cx: &m
     .unwrap();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {

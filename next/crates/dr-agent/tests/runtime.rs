@@ -123,6 +123,7 @@ fn ordinary_round_projects_one_transcript_and_replays_signed_thinking() {
     .unwrap();
     let conversation_id = ConversationId::new_v7();
     let start = Start {
+        skills: Vec::new(),
         config: dr_agent::RunConfig::new(dr_agent::Provider::Openai, "synthetic-model"),
         book,
         conversation: conversation_id.clone(),
@@ -191,6 +192,7 @@ fn run_freezes_route_and_author_limit_before_tools_settle() {
     let frozen = settings.clone();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: settings.clone(),
             book,
             conversation: ConversationId::new_v7(),
@@ -260,6 +262,7 @@ fn scripted_tool_writes_book_leaves_receipts_and_can_be_undone() {
     let cid = ConversationId::new_v7();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: dr_agent::RunConfig::new(dr_agent::Provider::Openai, "synthetic-model"),
             book: book.clone(),
             conversation: cid.clone(),
@@ -348,6 +351,7 @@ fn recovery_reconciles_commit_before_result_and_replays_projection_once() {
         session,
         1,
         Event::UserMessage {
+            skills: Vec::new(),
             text: text.into(),
             images: Vec::new(),
         },
@@ -435,6 +439,7 @@ fn premature_driver_eof_preserves_partial_message_and_fails() {
     let cid = ConversationId::new_v7();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             config: dr_agent::RunConfig::new(dr_agent::Provider::Openai, "synthetic-model"),
             book: book.clone(),
             conversation: cid.clone(),

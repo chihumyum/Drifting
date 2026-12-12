@@ -386,6 +386,7 @@ fn seed_long_conversation(ws: &LibraryWorkspace, book_id: &str, turns: usize) ->
         for i in 0..turns {
             let run = runtime
                 .start(dr_agent::Start {
+                    skills: Vec::new(),
                     config: RunConfig {
                         route: ModelRoute {
                             provider: Provider::Deepseek,

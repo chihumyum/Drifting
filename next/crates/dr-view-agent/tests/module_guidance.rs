@@ -79,6 +79,7 @@ fn a_custom_modules_words_reach_the_model_as_guidance_not_as_the_authors_request
     });
     let session = controller
         .start(Start {
+            skills: Vec::new(),
             book: book.clone(),
             conversation: ConversationId::new_v7(),
             config,

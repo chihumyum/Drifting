@@ -94,6 +94,7 @@ fn terminal_append_cannot_block_control_delivery_close_or_the_window(cx: &mut Te
     let controller = AgentController::new(ws.clone(), driver, Arc::new(AgentTools::new())).unwrap();
     let session = controller
         .start(Start {
+            skills: Vec::new(),
             book,
             conversation: ConversationId::new_v7(),
             input: text.clone(),

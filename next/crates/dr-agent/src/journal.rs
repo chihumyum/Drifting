@@ -382,9 +382,13 @@ impl Journal {
 
     fn project(&mut self, event: &JournalEvent) -> Result<()> {
         let (kind, payload) = match &event.event {
-            Event::UserMessage { text, images } => (
+            Event::UserMessage {
+                text,
+                images,
+                skills,
+            } => (
                 ConversationEntryKind::User,
-                crate::images::user_payload(text, images),
+                crate::images::user_payload(text, images, skills),
             ),
             Event::Continuation { text } => (
                 ConversationEntryKind::Other(crate::long_task::CONTINUATION_ENTRY_KIND.into()),

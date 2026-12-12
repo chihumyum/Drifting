@@ -486,6 +486,7 @@ impl AgentController {
                         conversation: conversation.clone(),
                         config,
                         input: claim.card.instruction.clone(),
+                        skills: Vec::new(),
                     })
                     .map_err(Into::into)
             });

@@ -1067,6 +1067,7 @@ impl AgentPanel {
             book,
             conversation: conversation.clone(),
             input: text.clone(),
+            skills: Vec::new(),
         };
         self.busy = true;
         let sent: Vec<String> = attached.iter().map(|a| a.image.sha256.clone()).collect();

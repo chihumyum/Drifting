@@ -176,6 +176,12 @@ pub struct AssistantMessage {
     pub complete: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replay: Option<ProviderReplay>,
+    /// Its tool calls are the runtime's, not the model's: the Skills an
+    /// author named, read before the model was asked. No request shows them
+    /// as calls; their results go into the author's message
+    /// ([`crate::context`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub runtime: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -229,6 +235,10 @@ pub enum Event {
         /// device ([`crate::images`]). Absent from older journals.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         images: Vec<crate::images::ImageRef>,
+        /// The Skills the author named with it (`skills.md` §4), read before
+        /// the model is asked. Absent from older journals.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        skills: Vec<crate::NamedSkill>,
     },
     /// Product-generated instruction; model-visible, never an author message.
     Continuation {

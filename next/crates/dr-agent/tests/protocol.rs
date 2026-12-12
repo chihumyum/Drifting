@@ -52,6 +52,7 @@ fn invalid_journals_fail_before_creating_or_replaying_conversations() {
                 version: PROTOCOL_VERSION,
             },
             Event::UserMessage {
+                skills: Vec::new(),
                 text: String::new(),
                 images: Vec::new(),
             },

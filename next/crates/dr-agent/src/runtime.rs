@@ -54,6 +54,9 @@ pub struct Start {
     pub book: BookId,
     pub conversation: ConversationId,
     pub input: String,
+    /// The Skills the author named with this message (`skills.md` §4): read
+    /// with `read_skill` before the model is asked.
+    pub skills: Vec<crate::NamedSkill>,
 }
 
 #[derive(Clone, Debug)]
@@ -190,6 +193,7 @@ impl Runtime {
                 book: snapshot.book,
                 conversation: snapshot.conversation,
                 input: String::new(),
+                skills: Vec::new(),
             },
             crate::long_task::StartMode::Automatic,
             Some(start.chain),
@@ -215,6 +219,7 @@ impl Runtime {
                 book: snapshot.book,
                 conversation: snapshot.conversation,
                 input: start.input.unwrap_or_default(),
+                skills: Vec::new(),
             },
             crate::long_task::StartMode::Resume,
             Some(start.chain),
@@ -321,6 +326,7 @@ impl Runtime {
             journal.append(Event::UserMessage {
                 text: start.input,
                 images: image_refs,
+                skills: start.skills.clone(),
             })?;
         }
         let (sender, commands) = mpsc::unbounded();
@@ -358,6 +364,7 @@ impl Runtime {
                     conversation: start.conversation,
                     unseen_reply,
                     image_bytes: HashMap::new(),
+                    named_skills: start.skills,
                 };
                 let result = futures::executor::block_on(
                     std::panic::AssertUnwindSafe(worker.run()).catch_unwind(),
@@ -673,6 +680,9 @@ struct Worker {
     /// Image bytes read for this run's requests, by digest (`None`: not on
     /// this device).
     image_bytes: HashMap<String, Option<Arc<[u8]>>>,
+    /// The Skills the author named, until they are read
+    /// ([`Worker::read_named_skills`]).
+    named_skills: Vec<crate::NamedSkill>,
 }
 
 /// Wakes a run when its buffered text is due, without an async timer
@@ -814,6 +824,7 @@ impl Worker {
             self.journal.append(Event::UserMessage {
                 text,
                 images: Vec::new(),
+                skills: Vec::new(),
             })?;
             self.journal.append(Event::SteeringApplied { id })?;
         }
@@ -824,6 +835,7 @@ impl Worker {
         let mut round = 0_u32;
         let mut budget_turn = self.journal.turn;
         let mut turn_round = 0_u32;
+        self.read_named_skills().await?;
         loop {
             self.drain()?;
             if self.halted() {
@@ -911,17 +923,66 @@ impl Worker {
         })
     }
 
-    fn exposed_tools(&self) -> Vec<ToolDescriptor> {
-        if self.config.read_only_tools {
-            self.inner
-                .descriptors
-                .iter()
-                .filter(|d| d.access == ToolAccess::Read)
-                .cloned()
-                .collect()
-        } else {
-            self.inner.descriptors.clone()
+    /// The Skills the author named with the message (`skills.md` §4), read
+    /// before the model is asked: real `read_skill` calls, journaled and run
+    /// like the model's, under an assistant message marked as the runtime's
+    /// ([`AssistantMessage::runtime`]). Requests show their results inside
+    /// the author's message, so no provider sees a call it did not make. A
+    /// book with no Skill on has no `read_skill`: nothing is read.
+    async fn read_named_skills(&mut self) -> Result<()> {
+        let named = std::mem::take(&mut self.named_skills);
+        if named.is_empty() || self.halted() {
+            return Ok(());
         }
+        let names = crate::skills::current_names(&self.inner.ws, &self.book, &named);
+        let mut calls = Vec::new();
+        for name in names {
+            let call = ToolCall {
+                id: format!("named-skill-{}", new_uuid_v7()),
+                name: crate::skills::READ_TOOL.into(),
+                arguments: json!({ "name": name }),
+            };
+            if self.descriptor(&call).is_none() {
+                continue;
+            }
+            self.seen_calls.insert(call.id.clone());
+            self.journal
+                .append(Event::ToolProposed { call: call.clone() })?;
+            calls.push(call);
+        }
+        if calls.is_empty() {
+            return Ok(());
+        }
+        self.journal.append(Event::AssistantMessage {
+            message: AssistantMessage {
+                blocks: calls
+                    .iter()
+                    .map(|call| ContentBlock::ToolCall { call: call.clone() })
+                    .collect(),
+                complete: true,
+                runtime: true,
+                ..AssistantMessage::default()
+            },
+        })?;
+        self.tools(calls).await
+    }
+
+    /// The tools every request of this run offers, then the book's own
+    /// ([`ToolExecutor::book_descriptors`]).
+    fn exposed_tools(&self) -> Vec<ToolDescriptor> {
+        let book = self
+            .inner
+            .tools
+            .book_descriptors(&self.inner.ws, &self.book)
+            .into_iter()
+            .filter(|d| !self.inner.descriptors.iter().any(|f| f.name == d.name));
+        self.inner
+            .descriptors
+            .iter()
+            .cloned()
+            .chain(book)
+            .filter(|d| !self.config.read_only_tools || d.access == ToolAccess::Read)
+            .collect()
     }
 
     async fn model(&mut self, round: u32) -> Result<Option<Vec<ToolCall>>> {
@@ -1100,10 +1161,14 @@ impl Worker {
     }
 
     fn descriptor(&self, call: &ToolCall) -> Option<ToolDescriptor> {
-        self.inner
-            .descriptors
-            .iter()
-            .any(|d| d.name == call.name)
+        let offered = self.inner.descriptors.iter().any(|d| d.name == call.name)
+            || self
+                .inner
+                .tools
+                .book_descriptors(&self.inner.ws, &self.book)
+                .iter()
+                .any(|d| d.name == call.name);
+        offered
             .then(|| {
                 self.inner
                     .tools

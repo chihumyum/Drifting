@@ -77,8 +77,8 @@ fn the_limits_are_a_side_of_8000_pixels_and_7_mib() {
 #[test]
 fn a_message_payload_names_its_images_and_one_without_is_unchanged() {
     let image = inspect(&dr_testkit::media::png(4, 3)).unwrap();
-    assert_eq!(user_payload("潮声", &[]), json!({"text":"潮声"}));
-    let payload = user_payload("", std::slice::from_ref(&image));
+    assert_eq!(user_payload("潮声", &[], &[]), json!({"text":"潮声"}));
+    let payload = user_payload("", std::slice::from_ref(&image), &[]);
     assert_eq!(payload["text"], "");
     assert_eq!(payload_images(&payload), vec![Some(image.clone())]);
     // A record another device should not have written keeps its place
@@ -117,7 +117,7 @@ fn message(id: &str, images: &[ImageRef]) -> dr_model::conversation::Conversatio
         session: "s".into(),
         turn: 1,
         kind: dr_model::conversation::ConversationEntryKind::User,
-        payload: user_payload("", images),
+        payload: user_payload("", images, &[]),
     }
 }
 

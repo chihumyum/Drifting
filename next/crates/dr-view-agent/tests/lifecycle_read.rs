@@ -153,6 +153,7 @@ fn cancelled_read(path: ReadPath) {
     let controller = AgentController::new(ws.clone(), driver.clone(), tools).unwrap();
     let session = controller
         .start(Start {
+            skills: Vec::new(),
             book,
             conversation: ConversationId::new_v7(),
             input,

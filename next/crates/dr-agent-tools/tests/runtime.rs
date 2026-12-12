@@ -63,6 +63,7 @@ impl Fixture {
 
     fn start(&self) -> Start {
         Start {
+            skills: Vec::new(),
             config: {
                 let mut c = RunConfig::new(Provider::Openai, "synthetic-model");
                 c.capabilities = Some(dr_agent::ModelCapabilities {

@@ -330,6 +330,7 @@ fn external_cancellation_while_waiting_on_chat_gate_does_not_wait_for_chat() {
     let runtime = Runtime::new(f.ws.clone(), driver, tools, Options::default()).unwrap();
     let run = runtime
         .start(Start {
+            skills: Vec::new(),
             book: f.book.clone(),
             conversation: ConversationId::new_v7(),
             input: f.paragraph["text"].as_str().unwrap().into(),

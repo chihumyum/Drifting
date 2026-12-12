@@ -54,7 +54,9 @@ fn companion_descriptor(name: &str) -> Option<ToolDescriptor> {
     if name == "ask_user" {
         return Some(ask_descriptor());
     }
-    dr_agent::long_task::describe_tool(name).or_else(|| dr_agent::memory::describe_tool(name))
+    dr_agent::long_task::describe_tool(name)
+        .or_else(|| dr_agent::memory::describe_tool(name))
+        .or_else(|| dr_agent::skills::describe_tool(name))
 }
 
 impl ToolExecutor for CompanionTools {
@@ -95,6 +97,18 @@ impl ToolExecutor for CompanionTools {
                 })
         })
     }
+    /// `read_skill` while the book has an imported Skill on (`skills.md`
+    /// §4); a book without one offers nothing more.
+    fn book_descriptors(
+        &self,
+        workspace: &dr_workspace::Workspace,
+        book: &dr_model::id::BookId,
+    ) -> Vec<ToolDescriptor> {
+        dr_agent::skills::book_descriptors(workspace, book).unwrap_or_else(|error| {
+            log::warn!("imported skills cannot be read: {error}");
+            Vec::new()
+        })
+    }
     fn finish_session(&self, session: &str) {
         self.book.finish_session(session);
         self.memory_conflicts.forget_session(session);
@@ -119,6 +133,7 @@ impl ToolExecutor for CompanionTools {
                 text: project.markdown,
             });
         }
+        context.extend(dr_agent::skills::context(workspace, book)?);
         if working.exists {
             context.push(dr_agent::context::Contribution {
                 source: format!(
@@ -137,6 +152,9 @@ impl ToolExecutor for CompanionTools {
     ) -> BoxFuture<'static, dr_agent::Result<ToolOutput>> {
         if dr_agent::long_task::describe_tool(&call.name).is_some() {
             return dr_agent::long_task::execute_tool(context, call);
+        }
+        if dr_agent::skills::describe_tool(&call.name).is_some() {
+            return dr_agent::skills::execute_tool(context, call);
         }
         if dr_agent::memory::describe_tool(&call.name).is_some() {
             return dr_agent::memory::execute_tool(

@@ -74,6 +74,7 @@ fn appending_and_replaying_parse_each_entry_a_bounded_number_of_times() {
     for _ in 0..M {
         journal
             .append(Event::UserMessage {
+                skills: Vec::new(),
                 text: f.text.clone(),
                 images: Vec::new(),
             })
@@ -92,6 +93,7 @@ fn appending_and_replaying_parse_each_entry_a_bounded_number_of_times() {
     assert_eq!(next.entries_parsed(), 0);
     for _ in 0..M {
         next.append(Event::UserMessage {
+            skills: Vec::new(),
             text: f.text.clone(),
             images: Vec::new(),
         })
