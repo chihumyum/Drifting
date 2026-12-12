@@ -104,6 +104,14 @@ pub fn library_options(app_version: &str) -> LibraryOptions {
                 }
             })?;
         }
+        if let Ok(DocId::Skill(skill)) = DocId::parse(id) {
+            dr_doc::skill::validate_import(&skill, doc, bytes).map_err(|e| {
+                StoreError::Invalid {
+                    what: "skill import",
+                    value: e.to_string(),
+                }
+            })?;
+        }
         Ok(())
     }));
     o
@@ -987,7 +995,10 @@ impl Workspace {
                 }
                 false
             }
-            DocId::Conversation(_) | DocId::ProjectTemplate(_) | DocId::Module(_) => false,
+            DocId::Conversation(_)
+            | DocId::ProjectTemplate(_)
+            | DocId::Module(_)
+            | DocId::Skill(_) => false,
             other => {
                 let removed = {
                     let mut prose = lock(&self.inner.prose);
@@ -1029,7 +1040,7 @@ impl Workspace {
                 }
             }
             DocId::Module(id) => crate::commands::v3::custom_module::sync_open_books(self, &id),
-            DocId::Conversation(_) | DocId::ProjectTemplate(_) => {}
+            DocId::Conversation(_) | DocId::ProjectTemplate(_) | DocId::Skill(_) => {}
             other => {
                 let slot = lock(&self.inner.prose)
                     .map
@@ -1336,12 +1347,15 @@ impl Workspace {
             validate_book_header(book, &bytes)?;
         }
         if let Some((kind, book)) = kind_book {
-            let book_opt =
-                if matches!(doc, DocId::ProjectTemplate(_) | DocId::Module(_)) || book.is_empty() {
-                    None
-                } else {
-                    Some(book)
-                };
+            let book_opt = if matches!(
+                doc,
+                DocId::ProjectTemplate(_) | DocId::Module(_) | DocId::Skill(_)
+            ) || book.is_empty()
+            {
+                None
+            } else {
+                Some(book)
+            };
             self.inner.lib.register(doc_id, kind, book_opt)?;
         }
         // dr-store's own import path: it records what the server has for a
@@ -1409,6 +1423,22 @@ impl Workspace {
                 // A module of mine changed on another device: the open
                 // books using it take the new one (`custom-modules.md` §7).
                 self.repair_after_sync(doc_id);
+            }
+            DocId::Skill(id) => {
+                let genesis = dr_doc::skill::genesis(id);
+                let handle = self.inner.lib.open_doc(
+                    doc_id,
+                    OpenDoc::CreateIfMissing {
+                        kind: dr_store::index::DOC_KIND_SKILL,
+                        book_id: None,
+                        genesis: &move |d| {
+                            d.import(&genesis).expect("skill genesis");
+                        },
+                    },
+                )?;
+                let res = handle.import(bytes, origin);
+                handle.close();
+                res?;
             }
             _ => {
                 let slot = self.prose_slot(&doc)?;
@@ -2253,8 +2283,11 @@ impl Inner {
                                 || !side_keys(&ev.changes, dr_doc::schema::side::TAB).is_empty(),
                         }),
                     ),
-                    // Conversation, project-template and module documents are never prose events.
-                    DocId::Conversation(_) | DocId::ProjectTemplate(_) | DocId::Module(_) => {}
+                    // Conversation, project-template, module and skill documents are never prose events.
+                    DocId::Conversation(_)
+                    | DocId::ProjectTemplate(_)
+                    | DocId::Module(_)
+                    | DocId::Skill(_) => {}
                     _ => {
                         let (ranges, embeds) = prose_ranges(&ev.changes);
                         let slot = lock(&self.prose).map.get(&doc).map(|(_, s)| s.clone());

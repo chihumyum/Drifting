@@ -329,6 +329,21 @@ impl ProjectWriterV3 {
         Ok(self)
     }
 
+    /// Turn imported Skill `id` on or off in this book (`project.skills_off`,
+    /// `skills.md` §3): off is `id → true`, on takes the key away, so two
+    /// devices switching different Skills at once keep both.
+    pub fn skill_on(&self, id: &SkillId, on: bool) -> Result<&Self> {
+        let off = self.map.ensure_mergeable_map(book_v3::SKILLS_OFF)?;
+        if on {
+            if off.get(id.as_str()).is_some() {
+                off.delete(id.as_str())?;
+            }
+        } else {
+            off.insert(id.as_str(), true)?;
+        }
+        Ok(self)
+    }
+
     pub fn set_full(&self, def: &ProjectDefinition) -> Result<&Self> {
         self.source(def.source.as_ref())?
             .agent(def.agent.as_ref())?
