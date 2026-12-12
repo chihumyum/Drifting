@@ -35,6 +35,9 @@ pub enum Section {
     Keys,
     Models,
     Agent,
+    /// Skill: the imported Skills, and which are on in the open book
+    /// (`docs/rust-rewrite/skills.md` §5).
+    Skill,
     /// 本地数据: what stays on this machine and what leaves it (the 0.1
     /// client's local-data page, with its privacy rows).
     LocalData,
@@ -43,7 +46,7 @@ pub enum Section {
 }
 
 impl Section {
-    pub const ALL: [Section; 9] = [
+    pub const ALL: [Section; 10] = [
         Section::Account,
         Section::Appearance,
         Section::Editor,
@@ -51,6 +54,7 @@ impl Section {
         Section::Keys,
         Section::Models,
         Section::Agent,
+        Section::Skill,
         Section::LocalData,
         Section::About,
     ];
@@ -64,6 +68,7 @@ impl Section {
             Section::Keys => keys::settings::rail::KEYS,
             Section::Models => keys::settings::rail::MODELS,
             Section::Agent => keys::v3_settings::RAIL_AGENT,
+            Section::Skill => keys::skills::TITLE,
             Section::LocalData => keys::settings::sync::LOCAL_DATA,
             Section::About => keys::settings::rail::ABOUT_APP,
         }
@@ -77,7 +82,9 @@ impl Section {
                 keys::settings::groups::PREFERENCES
             }
             Section::LocalData => keys::settings::groups::CONTROL,
-            Section::Models | Section::Agent => keys::settings::groups::INTELLIGENCE,
+            Section::Models | Section::Agent | Section::Skill => {
+                keys::settings::groups::INTELLIGENCE
+            }
             Section::About => keys::settings::groups::ABOUT,
         }
     }
@@ -91,6 +98,7 @@ impl Section {
             Section::Keys => "keys",
             Section::Models => "models",
             Section::Agent => "agent",
+            Section::Skill => "skill",
             Section::LocalData => "local-data",
             Section::About => "about",
         }
@@ -260,6 +268,15 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::Agent,
         group: None,
         label: keys::settings::agent::extensions::TITLE,
+        description: None,
+        action: RowAction::Module,
+    },
+    // The imported Skills: one card the Skill view draws whole.
+    InfoRow {
+        id: "skill.library",
+        section: Section::Skill,
+        group: None,
+        label: keys::skills::TITLE,
         description: None,
         action: RowAction::Module,
     },

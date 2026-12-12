@@ -573,6 +573,31 @@
     "unsplit": "Cerrar división",
     "words_short": "{{count}} p."
   },
+  "skills": {
+    "title": "Skill",
+    "import": "Importar…",
+    "importPrompt": "Importar",
+    "thisBook": "Este libro",
+    "export": "Exportar",
+    "undo": "Deshacer",
+    "ok": "Aceptar",
+    "replace": "Reemplazar",
+    "keepBoth": "Conservar ambas",
+    "sameName": "Ya hay una Skill con este nombre.",
+    "removed": "Se eliminó «{{name}}».",
+    "name": "Nombre",
+    "description": "Descripción",
+    "body": "Cuerpo",
+    "files": "Adjuntos",
+    "leftOut": "No importados",
+    "refused": {
+      "noSkillMd": "{{source}} no tiene SKILL.md.",
+      "noDescription": "Al SKILL.md de {{source}} le falta la descripción (description) al principio.",
+      "notUtf8": "El SKILL.md de {{source}} no es texto UTF-8.",
+      "tooLarge": "{{source}} es demasiado grande.",
+      "unreadable": "No se puede abrir {{source}}."
+    }
+  },
   "templateEditor": {
     "accept": "Aceptar entradas de otros lugares",
     "action_name": "Nombre de la acción",

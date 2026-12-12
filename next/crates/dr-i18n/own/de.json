@@ -570,6 +570,31 @@
     "unsplit": "Teilung schließen",
     "words_short": "{{count}} W."
   },
+  "skills": {
+    "title": "Skill",
+    "import": "Importieren…",
+    "importPrompt": "Importieren",
+    "thisBook": "Dieses Buch",
+    "export": "Exportieren",
+    "undo": "Rückgängig",
+    "ok": "OK",
+    "replace": "Ersetzen",
+    "keepBoth": "Beide behalten",
+    "sameName": "Es gibt schon eine Skill mit diesem Namen.",
+    "removed": "„{{name}}“ gelöscht.",
+    "name": "Name",
+    "description": "Beschreibung",
+    "body": "Text",
+    "files": "Beigefügt",
+    "leftOut": "Nicht übernommen",
+    "refused": {
+      "noSkillMd": "In {{source}} gibt es keine SKILL.md.",
+      "noDescription": "Der SKILL.md in {{source}} fehlt oben die Beschreibung (description).",
+      "notUtf8": "Die SKILL.md in {{source}} ist kein UTF-8-Text.",
+      "tooLarge": "{{source}} ist zu groß.",
+      "unreadable": "{{source}} lässt sich nicht öffnen."
+    }
+  },
   "templateEditor": {
     "accept": "Einträge von anderswo aufnehmen",
     "action_name": "Aktionsname",

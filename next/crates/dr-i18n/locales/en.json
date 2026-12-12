@@ -1821,6 +1821,31 @@
   "sidebarLayout": {
     "split": "Restore two columns"
   },
+  "skills": {
+    "body": "Body",
+    "description": "Description",
+    "export": "Export",
+    "files": "Attached",
+    "import": "Import…",
+    "importPrompt": "Import",
+    "keepBoth": "Keep both",
+    "leftOut": "Not imported",
+    "name": "Name",
+    "ok": "OK",
+    "refused": {
+      "noDescription": "The SKILL.md in {{source}} has no description at the top.",
+      "noSkillMd": "{{source}} has no SKILL.md.",
+      "notUtf8": "The SKILL.md in {{source}} is not UTF-8 text.",
+      "tooLarge": "{{source}} is too large.",
+      "unreadable": "{{source}} can’t be opened."
+    },
+    "removed": "Deleted “{{name}}”.",
+    "replace": "Replace",
+    "sameName": "A Skill with this name already exists.",
+    "thisBook": "This book",
+    "title": "Skill",
+    "undo": "Undo"
+  },
   "snapshotHistory": {
     "confirmRestore": "Confirm overwrite current version",
     "empty": "No snapshots yet. After editing prose, the system keeps one automatically about every 15 minutes.",

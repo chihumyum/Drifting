@@ -1813,6 +1813,31 @@
   "sidebarLayout": {
     "split": "恢復雙欄"
   },
+  "skills": {
+    "body": "正文",
+    "description": "說明",
+    "export": "匯出",
+    "files": "附帶",
+    "import": "匯入…",
+    "importPrompt": "匯入",
+    "keepBoth": "都留著",
+    "leftOut": "沒帶進來",
+    "name": "名字",
+    "ok": "好",
+    "refused": {
+      "noDescription": "{{source}} 的 SKILL.md 開頭缺一句說明（description）。",
+      "noSkillMd": "{{source}} 裡沒有 SKILL.md。",
+      "notUtf8": "{{source}} 的 SKILL.md 不是 UTF-8 文字。",
+      "tooLarge": "{{source}} 太大了。",
+      "unreadable": "{{source}} 打不開。"
+    },
+    "removed": "已刪除「{{name}}」。",
+    "replace": "取代",
+    "sameName": "已有同名的 Skill。",
+    "thisBook": "這本書",
+    "title": "Skill",
+    "undo": "復原"
+  },
   "snapshotHistory": {
     "confirmRestore": "確認覆寫目前版本",
     "empty": "尚無快照。編輯正文後，系統約每 15 分鐘自動保留一份。",

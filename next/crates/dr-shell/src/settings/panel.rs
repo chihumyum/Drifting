@@ -332,8 +332,10 @@ impl Render for SettingsPanel {
         let found: Vec<_> = search(&self.query, Strings::get(cx))
             .into_iter()
             .filter(|(section, _)| {
-                !matches!(section, Section::Account | Section::Models | Section::Agent)
-                    || super::has_module_section(*section, cx)
+                !matches!(
+                    section,
+                    Section::Account | Section::Models | Section::Agent | Section::Skill
+                ) || super::has_module_section(*section, cx)
             })
             .collect();
         if let Some(section) = requested
@@ -412,6 +414,7 @@ fn section_icon(section: Section) -> Icon {
         Section::Keys => Icon::MovableType,
         Section::Models => Icon::DharmaWheel,
         Section::Agent => Icon::Shikigami,
+        Section::Skill => Icon::FileText,
         Section::LocalData => Icon::Folder,
         Section::About => Icon::OpenBook,
     }

@@ -1831,6 +1831,31 @@
   "sidebarLayout": {
     "split": "Restaurar dos columnas"
   },
+  "skills": {
+    "body": "Cuerpo",
+    "description": "Descripción",
+    "export": "Exportar",
+    "files": "Adjuntos",
+    "import": "Importar…",
+    "importPrompt": "Importar",
+    "keepBoth": "Conservar ambas",
+    "leftOut": "No importados",
+    "name": "Nombre",
+    "ok": "Aceptar",
+    "refused": {
+      "noDescription": "Al SKILL.md de {{source}} le falta la descripción (description) al principio.",
+      "noSkillMd": "{{source}} no tiene SKILL.md.",
+      "notUtf8": "El SKILL.md de {{source}} no es texto UTF-8.",
+      "tooLarge": "{{source}} es demasiado grande.",
+      "unreadable": "No se puede abrir {{source}}."
+    },
+    "removed": "Se eliminó «{{name}}».",
+    "replace": "Reemplazar",
+    "sameName": "Ya hay una Skill con este nombre.",
+    "thisBook": "Este libro",
+    "title": "Skill",
+    "undo": "Deshacer"
+  },
   "snapshotHistory": {
     "confirmRestore": "Confirmar sobrescritura de la versión actual",
     "empty": "Aún no hay capturas. Tras editar el texto se guarda una automáticamente cada 15 minutos aproximadamente.",

@@ -1813,6 +1813,31 @@
   "sidebarLayout": {
     "split": "2列表示に戻す"
   },
+  "skills": {
+    "body": "本文",
+    "description": "説明",
+    "export": "書き出す",
+    "files": "添付",
+    "import": "読み込む…",
+    "importPrompt": "読み込む",
+    "keepBoth": "両方残す",
+    "leftOut": "取り込まなかったもの",
+    "name": "名前",
+    "ok": "OK",
+    "refused": {
+      "noDescription": "{{source}} の SKILL.md の冒頭に説明（description）がありません。",
+      "noSkillMd": "{{source}} に SKILL.md がありません。",
+      "notUtf8": "{{source}} の SKILL.md は UTF-8 のテキストではありません。",
+      "tooLarge": "{{source}} は大きすぎます。",
+      "unreadable": "{{source}} を開けません。"
+    },
+    "removed": "「{{name}}」を削除しました。",
+    "replace": "置き換える",
+    "sameName": "同じ名前の Skill があります。",
+    "thisBook": "この本",
+    "title": "Skill",
+    "undo": "元に戻す"
+  },
   "snapshotHistory": {
     "confirmRestore": "現在の版の上書きを確認",
     "empty": "スナップショットはまだありません。本文の編集後、約15分ごとに自動保存します。",

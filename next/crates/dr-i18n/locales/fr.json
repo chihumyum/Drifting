@@ -1831,6 +1831,31 @@
   "sidebarLayout": {
     "split": "Rétablir deux colonnes"
   },
+  "skills": {
+    "body": "Corps",
+    "description": "Description",
+    "export": "Exporter",
+    "files": "Joints",
+    "import": "Importer…",
+    "importPrompt": "Importer",
+    "keepBoth": "Garder les deux",
+    "leftOut": "Non importés",
+    "name": "Nom",
+    "ok": "OK",
+    "refused": {
+      "noDescription": "Il manque la description (description) en tête du SKILL.md de {{source}}.",
+      "noSkillMd": "{{source}} ne contient pas de SKILL.md.",
+      "notUtf8": "Le SKILL.md de {{source}} n’est pas du texte UTF-8.",
+      "tooLarge": "{{source}} est trop volumineux.",
+      "unreadable": "Impossible d’ouvrir {{source}}."
+    },
+    "removed": "« {{name}} » supprimée.",
+    "replace": "Remplacer",
+    "sameName": "Une Skill porte déjà ce nom.",
+    "thisBook": "Ce livre",
+    "title": "Skill",
+    "undo": "Annuler"
+  },
   "snapshotHistory": {
     "confirmRestore": "Confirmer le remplacement de la version actuelle",
     "empty": "Aucun instantané. Après édition du texte, le système en conserve un environ toutes les 15 minutes.",
