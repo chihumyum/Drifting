@@ -476,12 +476,12 @@ mod tests {
         assert_eq!(f.description.as_deref(), Some("改稿: 去套话"));
         assert_eq!(body, "正文\n");
         let (f, _) = split_frontmatter(
-            "---\nname: 'fight'\ndescription: >\n  Use for fight scenes\n  and chases.\n---\n",
+            "---\nname: 'fight'\ndescription: >\n  Use for fights\n  and chases.\n---\n",
         );
         assert_eq!(f.name.as_deref(), Some("fight"));
         assert_eq!(
             f.description.as_deref(),
-            Some("Use for fight scenes and chases.\n")
+            Some("Use for fights and chases.\n")
         );
         let (f, _) = split_frontmatter("---\nname: x\ndescription: |\n  one\n  two\n---\n");
         assert_eq!(f.description.as_deref(), Some("one\ntwo\n"));

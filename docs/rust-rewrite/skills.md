@@ -1,6 +1,6 @@
 # Skill 导入（设计稿）
 
-**设计稿，产品代码没动。** 2026-12-13，有用户想把现成的写作 Skill 导进来给 Agent 用。作者先照监管会话的五条推荐定了方向，又在整窗原型上把六处界面都选了推荐（<https://claude.ai/artifact/6usooDBdQhyDN7ZkYRktmH>，第 1 版）。排在 Rust 版首发之后，规模大约一路。0.1 客户端不做。
+**存储、命令和 Agent 一侧已做，界面还没做（第 9 节）。** 2026-12-13，有用户想把现成的写作 Skill 导进来给 Agent 用。作者先照监管会话的五条推荐定了方向，又在整窗原型上把六处界面都选了推荐（<https://claude.ai/artifact/6usooDBdQhyDN7ZkYRktmH>，第 1 版）。排在 Rust 版首发之后，规模大约一路。0.1 客户端不做。
 
 作者的原话在末尾的「输入」。作者定下的在第 8 节；原型没画到、监管会话替作者定的在第 7 节。
 
@@ -125,6 +125,18 @@
 4. **作者怎么点名**：在输入框里打「/」。没选的：模型设置按钮旁边加一个按钮。
 5. **对话里显示不显示 Agent 翻开了哪个 Skill**：显示一行 `read_skill · 名字`，点开是全文。没选的：不显示。
 6. **导入同名的 Skill**：在那一行问「替换」还是「都留着」。没选的：直接替换。
+
+## 9. 做到哪了（2026-12-13 夜）
+
+分支 `feat/r1213-skills`。做了的：
+
+- **存储**：每份 Skill 一篇 `skill:<id>` 书库文档，整份记录后写的赢，删除是记一个删除时间（`dr-doc/src/skill.rs`，[loro-schema.md](loro-schema.md)「Skill 文档」）；一份 Skill 的形状和唯一的校验在 `dr-model/src/skill.rs`。每本书关掉的在书目 `project.skills_off`，不进项目模板。
+- **读和写文件夹、`.zip`**：`dr-workspace/src/commands/v3/skill/source.rs`。它在 `dr-workspace` 而不在 `dr-export`，因为 `dr-export` 依赖 `dr-workspace`，`skill.import` 够不到它。
+- **命令**：`skill.list`、`skill.get`、`skill.import`、`skill.update`、`skill.remove`、`skill.restore`、`skill.export`、`skill.set_on`（`dr-workspace/src/commands/v3/skill.rs`）。导入答 `imported`、`same_name`（什么都没存）或 `refused`（第 7 节第 2 条那五种）；改名撞上已有的答 `same_name`，名字不存；撤销删除时名字已被占就叫「名字 2」。写的命令不收 Agent 发来的调用；整组不进 Agent 的书工具目录。
+- **Agent**（`dr-agent/src/skills.rs`）：单子和项目记忆一起由 `CompanionTools::context` 给出；`read_skill` 由新的 `ToolExecutor::book_descriptors` 随请求给出，这本书一份都没开着时两样都没有。`PROJECT_GUIDANCE_RULE` 点名导入的 Skill，并说没带进来的脚本和文件要照实说。
+- **作者点名**：`Start.skills` 和 `UserMessage` 的 `skills` 带着点名的 Skill（id 和名字，对话里那条消息的 payload 也有）。程序在第一次问模型之前用真正的 `read_skill` 调用读它们，挂在一条标了 `runtime` 的 Agent 消息下面；发给模型时这几次调用不以调用出现，读到的内容接在作者那条消息后面，所以哪家模型都不会看到一个不是它自己发的调用（开了思考的 Anthropic、Responses、DeepSeek 会拒绝这种调用）。这本书一份都没开着时什么都不读。
+
+还没做的（交给界面那一路）：设置 →「智能」→「Skill」那一页、输入框的「/」菜单（发送时把选中的填进 `Start.skills`）、对话里 `read_skill · 名字` 那一行（`AssistantMessage.runtime` 标着哪些是程序替 Agent 调的）、各处文案。点名只在作者新发的消息上有，「继续」那条路还不带。
 
 ## 输入
 
