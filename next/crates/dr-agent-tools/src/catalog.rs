@@ -70,6 +70,8 @@ pub const MODULE_RESULT_TOOLS: [&str; 6] = [
 
 const CLOSED_CUSTOM_MODULE: &str = "a module of mine reaches the Agent through list, get, create, update, rename and save_as; importing, exporting, removing, keeping someone else's module, its uses, copy upkeep and the community are the author's";
 
+const CLOSED_SKILL: &str = "imported Skills are the author's; the in-app Agent reads the ones on in this book with its own read_skill";
+
 /// A small module, cut from the sample 伏笔追踪
 /// (`dr-testkit/fixtures/modules/foreshadowing.driftingmodule`): the
 /// example in `custom_module.create`'s description. A test holds it to the
@@ -1296,6 +1298,12 @@ fn exclusion_v3(spec: &Spec) -> Option<&'static str> {
     if spec.name.starts_with("custom_module.") {
         return (!OPEN_CUSTOM_MODULE_TOOLS.contains(&spec.name)).then_some(CLOSED_CUSTOM_MODULE);
     }
+    // Imported Skills belong to the library and the author (`skills.md`
+    // §4, §6): the whole family stays closed by name, so neither the book
+    // tools nor MCP reach them.
+    if spec.name.starts_with("skill.") {
+        return Some(CLOSED_SKILL);
+    }
     // Public F3 additions must not bypass the facade's read coverage and
     // restore protocol merely by acquiring a book-scoped input schema.
     if spec.name.starts_with("entry_snapshot.") {
@@ -1633,6 +1641,20 @@ mod tests {
         ] {
             let spec = registry().get(name).expect("registered");
             assert_eq!(exclusion_v3(spec), Some(CLOSED_CUSTOM_MODULE), "{name}");
+        }
+    }
+
+    /// `skills.md` §6: every `skill.` command is closed to the book tools
+    /// (and so to MCP), whatever its access or boundary.
+    #[test]
+    fn every_skill_command_is_closed() {
+        let skills: Vec<_> = registry()
+            .iter()
+            .filter(|s| s.name.starts_with("skill."))
+            .collect();
+        assert_eq!(skills.len(), 8);
+        for spec in skills {
+            assert_eq!(exclusion_v3(spec), Some(CLOSED_SKILL), "{}", spec.name);
         }
     }
 

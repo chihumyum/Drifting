@@ -32,14 +32,14 @@ pub const KEPT_EXTENSIONS: [&str; 8] =
 
 /// One text file that came with a Skill, by its path relative to the folder
 /// that holds `SKILL.md` (`/`-separated).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SkillFile {
     pub path: String,
     pub text: String,
 }
 
 /// One Skill (§2).
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, schemars::JsonSchema)]
 pub struct SkillValue {
     /// One line; Skills are told apart by it (§7 「名字不重复」).
     pub name: String,

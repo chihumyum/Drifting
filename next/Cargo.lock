@@ -2803,6 +2803,8 @@ dependencies = [
  "similar",
  "tempfile",
  "thiserror 2.0.21",
+ "yaml-rust2",
+ "zip",
 ]
 
 [[package]]
