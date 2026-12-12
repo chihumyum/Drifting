@@ -811,6 +811,7 @@ impl Render for LinkedArea {
                 .id(crate::style::child_id(&self.id, "at-scroll"))
                 .max_h(px(Theme::of(window, cx).scale.menu_row * AT_ROWS as f32))
                 .overflow_y_scroll()
+                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .track_scroll(&at.scroll);
             for (ix, item) in at.items.iter().enumerate() {
                 let picked = item.clone();

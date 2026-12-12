@@ -31,6 +31,7 @@ use std::fmt::Display;
 
 use icu_plurals::{PluralCategory, PluralRules};
 
+pub mod date;
 pub mod number;
 
 include!(concat!(env!("OUT_DIR"), "/strings.rs"));

@@ -26,6 +26,7 @@ use dr_ui::{
     components::{
         Menu, MenuItem, RowIcon,
         overlay::{self, Layer, Place},
+        scroll_y,
     },
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
@@ -427,10 +428,8 @@ impl Render for CreatePage {
                     .child(menu),
             )
         });
-        div()
-            .id("v5-new-page")
+        scroll_y("v5-new-page")
             .size_full()
-            .overflow_y_scroll()
             .child(
                 div()
                     .w(px(576.0))

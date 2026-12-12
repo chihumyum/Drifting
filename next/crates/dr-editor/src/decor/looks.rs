@@ -226,7 +226,7 @@ pub fn block_style(palette: &Palette) -> BlockStyle {
         code_ink: Some(palette.ink(1).solid()),
         // Callouts (notes): a washed aside with a faint edge, both the
         // accent.
-        callout_wash: Some(palette.accent.alpha(0.09)),
+        callout_wash: Some(palette.wash_accent()),
         callout_edge: Some(palette.accent.alpha(0.18)),
         // Washes keep the design system's small corner.
         block_radius: gpui::px(dr_ui::tokens::radius::MD),

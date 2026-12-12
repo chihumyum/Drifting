@@ -1,13 +1,15 @@
 //! Pure analytics, calendar math, and statistical distributions for universal
 //! Markdown statistics (filled dashboard & interactive length rhythm).
 //!
-//! Zero GPUI dependency so every calculation is deterministic and unit-tested.
+//! Pure calculations so every metric is deterministic and unit-tested.
 
 use dr_i18n::Locale;
 use dr_workspace::commands::stats::WritingDaysOut;
 
-/// Number of calendar weeks shown in the 365-day activity heatmap (Monday-aligned).
-pub const HEATMAP_WEEKS: usize = 53;
+pub use dr_ui::charts::{
+    HEATMAP_WEEKS, day_number, day_of_number, heatmap_start, quartile_level, short_date, weekday,
+    ymd,
+};
 
 /// Time-range selector for daily output and cumulative growth charts.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -46,110 +48,9 @@ impl TrendRange {
     }
 }
 
-/// (year, month 1–12, day 1–31) of `YYYY-MM-DD`.
-pub fn ymd(day: &str) -> (i64, usize, u32) {
-    let part = |r: std::ops::Range<usize>| day.get(r).and_then(|s| s.parse().ok());
-    (
-        part(0..4).unwrap_or(1970),
-        part(5..7).unwrap_or(1).clamp(1, 12) as usize,
-        part(8..10).unwrap_or(1) as u32,
-    )
-}
-
-/// Days since 1970-01-01 (Howard Hinnant's `days_from_civil`).
-pub fn day_number(day: &str) -> i64 {
-    let (y, m, d) = ymd(day);
-    let (m, d) = (m as i64, i64::from(d));
-    let y = if m <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let mp = (m + 9) % 12;
-    let doy = (153 * mp + 2) / 5 + d - 1;
-    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
-    era * 146_097 + doe - 719_468
-}
-
-/// The date `n` days after 1970-01-01, formatted as `YYYY-MM-DD`.
-pub fn day_of_number(n: i64) -> String {
-    let z = n + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = yoe + era * 400 + i64::from(m <= 2);
-    format!("{y:04}-{m:02}-{d:02}")
-}
-
-/// Weekday index: 0 = Monday .. 6 = Sunday.
-pub fn weekday(day: &str) -> usize {
-    // 1970-01-01 was a Thursday (index 3).
-    (day_number(day) + 3).rem_euclid(7) as usize
-}
-
-/// The Monday that begins the 53-week heatmap whose last week contains `today`.
-pub fn heatmap_start(today: &str) -> String {
-    day_of_number(day_number(today) - weekday(today) as i64 - (HEATMAP_WEEKS as i64 - 1) * 7)
-}
-
-const SHORT_MONTHS: [(Locale, [&str; 12]); 6] = [
-    (
-        Locale::En,
-        [
-            "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-        ],
-    ),
-    (
-        Locale::Es,
-        [
-            "ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic",
-        ],
-    ),
-    (
-        Locale::De,
-        [
-            "Jan", "Feb", "Mär", "Apr", "Mai", "Jun", "Jul", "Aug", "Sep", "Okt", "Nov", "Dez",
-        ],
-    ),
-    (
-        Locale::Fr,
-        [
-            "janv.", "févr.", "mars", "avr.", "mai", "juin", "juil.", "août", "sept.", "oct.",
-            "nov.", "déc.",
-        ],
-    ),
-    (
-        Locale::PtBr,
-        [
-            "jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.",
-            "dez.",
-        ],
-    ),
-    (
-        Locale::Ko,
-        [
-            "1월", "2월", "3월", "4월", "5월", "6월", "7월", "8월", "9월", "10월", "11월", "12월",
-        ],
-    ),
-];
-
 /// Short month label for heatmap column headers (`11月`, `Nov`, `11월`, etc.).
 pub fn short_month(day: &str, locale: Locale) -> String {
-    let (_, m, _) = ymd(day);
-    match locale {
-        Locale::ZhCn | Locale::ZhTw | Locale::Ja => format!("{m}月"),
-        _ => SHORT_MONTHS
-            .iter()
-            .find(|(l, _)| *l == locale)
-            .map_or_else(|| m.to_string(), |(_, names)| names[m - 1].to_owned()),
-    }
-}
-
-/// Compact axis date (`MM-DD`).
-pub fn short_date(day: &str) -> &str {
-    day.get(5..10).unwrap_or(day)
+    dr_i18n::date::short_month(ymd(day).1, locale)
 }
 
 /// Builds a dense Monday-aligned 53-week series `(YYYY-MM-DD, words)` ending at
@@ -182,30 +83,6 @@ pub fn build_daily_series(
     series
 }
 
-/// Quartile thresholds for 5-level heatmap intensity (`0` = none, `1..=4` = quartiles).
-pub fn heat_thresholds(daily: &[u64]) -> [u64; 3] {
-    let mut written: Vec<u64> = daily.iter().copied().filter(|&w| w > 0).collect();
-    written.sort_unstable();
-    let at = |fraction: f64| {
-        if written.is_empty() {
-            return 1;
-        }
-        let i = ((fraction * written.len() as f64).floor() as usize).min(written.len() - 1);
-        written[i]
-    };
-    [at(0.25), at(0.5), at(0.75)]
-}
-
-pub fn heat_level(words: u64, thresholds: [u64; 3]) -> u8 {
-    match words {
-        0 => 0,
-        w if w <= thresholds[0] => 1,
-        w if w <= thresholds[1] => 2,
-        w if w <= thresholds[2] => 3,
-        _ => 4,
-    }
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct HeatmapCell {
     pub day: String,
@@ -230,8 +107,8 @@ pub fn build_heatmap(
     locale: Locale,
 ) -> HeatmapGrid {
     let target = daily_target.filter(|&t| t > 0).map(|t| t as u64);
-    let counts: Vec<u64> = series.iter().map(|(_, w)| *w).collect();
-    let thresholds = heat_thresholds(&counts);
+    let mut sorted_nonzero: Vec<u64> = series.iter().map(|(_, w)| *w).filter(|&w| w > 0).collect();
+    sorted_nonzero.sort_unstable();
     let columns = series.len().div_ceil(7);
 
     let mut total_words = 0u64;
@@ -245,7 +122,7 @@ pub fn build_heatmap(
         cells.push(HeatmapCell {
             day: day.clone(),
             words: *words,
-            level: heat_level(*words, thresholds),
+            level: quartile_level(*words, &sorted_nonzero),
             hit_target: target.is_some_and(|t| *words >= t),
         });
     }

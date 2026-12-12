@@ -482,7 +482,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
 /// While a pill is in the hand: the paper's halves, to split onto.
 fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
     let theme = Theme::of(window, cx);
-    let wash = theme.palette.accent.alpha(0.06);
+    let wash = theme.palette.wash_accent();
     let zone = |id: &'static str, side: PageSide, cx: &mut Context<Workspace>| {
         div()
             .id(id)

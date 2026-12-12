@@ -3,9 +3,8 @@ use crate::{HistoryEvent, model};
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Loading},
+    components::{Button, Dialog, Loading, scroll_y},
     style::DrStyled,
-    tokens::space,
 };
 use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api};
 use gpui::{prelude::*, *};
@@ -315,8 +314,8 @@ impl Focusable for EntryHistoryDialog {
 impl Render for EntryHistoryDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
-        let mut content = div().flex().flex_col().gap(px(space::S3));
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let mut content = div().flex().flex_col().gap(px(rail.card_pad_y));
         let entity = cx.entity();
         let save = entity.clone();
         content = content.child(
@@ -330,15 +329,13 @@ impl Render for EntryHistoryDialog {
         if self.points.is_none() && self.busy {
             content = content.child(Loading::new("entry-history-loading"));
         }
-        let mut list = div()
-            .id("entry-history-list")
+        let mut list = scroll_y("entry-history-list")
             .max_h(px(
                 (f32::from(window.viewport_size().height) - 250.0).max(160.0)
             ))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
-            .gap(px(space::S3));
+            .gap(px(rail.card_gap - 2.0));
         if let Some(points) = &self.points {
             if points.is_empty() {
                 list = list.child(self.strings.t(keys::entry_snapshot::EMPTY));
@@ -364,19 +361,25 @@ impl Render for EntryHistoryDialog {
                 let excerpt = summary
                     .map(|(_, ex)| ex.as_str())
                     .filter(|ex| !ex.is_empty());
-                let mut row = div().flex().flex_col().gap(px(2.0)).child(
-                    Button::new(
-                        ElementId::Name(format!("entry-history-point-{i}").into()),
-                        header,
-                    )
-                    .text()
-                    .disabled(self.busy)
-                    .on_click(move |_, _, cx| select.update(cx, |d, cx| d.select(id.clone(), cx))),
-                );
+                let mut row = div()
+                    .flex()
+                    .flex_col()
+                    .gap(px((rail.row_gap - 2.0).max(1.0)))
+                    .child(
+                        Button::new(
+                            ElementId::Name(format!("entry-history-point-{i}").into()),
+                            header,
+                        )
+                        .text()
+                        .disabled(self.busy)
+                        .on_click(move |_, _, cx| {
+                            select.update(cx, |d, cx| d.select(id.clone(), cx))
+                        }),
+                    );
                 if let Some(ex) = excerpt {
                     row = row.child(
                         div()
-                            .pl(px(10.0))
+                            .pl(px(rail.card_pad_x))
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .truncate()
@@ -385,14 +388,12 @@ impl Render for EntryHistoryDialog {
                 }
                 list = list.child(row);
                 if let Some(preview) = self.preview.as_ref().filter(|v| v.point.id == point.id) {
-                    let mut detail = div()
-                        .id(ElementId::Name(format!("entry-history-preview-{i}").into()))
-                        .max_h(px(crate::PREVIEW_MAX_HEIGHT))
-                        .overflow_y_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
-                        .flex()
-                        .flex_col()
-                        .gap(px(space::S3));
+                    let mut detail =
+                        scroll_y(ElementId::Name(format!("entry-history-preview-{i}").into()))
+                            .max_h(px(crate::PREVIEW_MAX_HEIGHT))
+                            .flex()
+                            .flex_col()
+                            .gap(px(rail.item_gap));
                     for (section, (label, text)) in preview_sections(preview, &self.strings)
                         .into_iter()
                         .enumerate()
@@ -418,7 +419,11 @@ impl Render for EntryHistoryDialog {
                                     .child(text),
                             );
                     }
-                    let mut body = div().flex().flex_col().gap(px(space::S3)).child(detail);
+                    let mut body = div()
+                        .flex()
+                        .flex_col()
+                        .gap(px(rail.card_pad_y))
+                        .child(detail);
                     let restore = entity.clone();
                     body = body.child(
                         Button::new(

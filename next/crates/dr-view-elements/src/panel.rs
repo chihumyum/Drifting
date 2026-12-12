@@ -28,6 +28,7 @@ pub mod v3 {
         Theme,
         components::{
             CardKeys, DraggedPill, PanelIconButton, Pill, SandCell, Segmented, hover_card, overlay,
+            paper, scroll_x,
         },
         fonts::Role,
         sand::{self, Icon, KindMark, SandFrame},
@@ -2660,7 +2661,7 @@ pub mod v3 {
             let pad_left = depth.min(20) as f32 * 14.0;
             let palette = Theme::of(window, cx).palette;
             let body_px = Theme::of(window, cx).scale.body;
-            let wash = palette.accent.alpha(0.08);
+            let wash = palette.wash_accent();
             let line = palette.accent.alpha(0.55);
             // A compact index's tile: as wide as its name to begin with,
             // then as much of its line as falls to it (0.1's flow, its
@@ -3044,33 +3045,35 @@ pub mod v3 {
                         let zone = arrow
                             .is_some()
                             .then(|| fold_zone(-set_in, plate_pad + ARROW_W + pad_x + gap));
-                        let plate = div()
-                            .debug_selector({
-                                let id = id.clone();
-                                move || format!("v3-legend-{id}")
-                            })
-                            .flex()
-                            .items_center()
-                            .flex_initial()
-                            .min_w_0()
-                            .max_w_full()
-                            .overflow_hidden()
-                            .h(px(room.plate))
-                            .pl(px(plate_pad))
-                            .rounded(px(2.0))
-                            .bg(theme.palette.desk.solid())
-                            .children(arrow)
-                            .child(self.entry_at(
-                                id,
-                                0,
-                                Shape::Legend,
-                                scope,
-                                hung_host,
-                                key.as_deref(),
-                                quick_add,
-                                window,
-                                cx,
-                            ));
+                        let plate = paper::flat_surface(
+                            theme.palette.desk,
+                            div()
+                                .debug_selector({
+                                    let id = id.clone();
+                                    move || format!("v3-legend-{id}")
+                                })
+                                .flex()
+                                .items_center()
+                                .flex_initial()
+                                .min_w_0()
+                                .max_w_full()
+                                .overflow_hidden()
+                                .h(px(room.plate))
+                                .pl(px(plate_pad))
+                                .rounded(px(2.0))
+                                .children(arrow)
+                                .child(self.entry_at(
+                                    id,
+                                    0,
+                                    Shape::Legend,
+                                    scope,
+                                    hung_host,
+                                    key.as_deref(),
+                                    quick_add,
+                                    window,
+                                    cx,
+                                )),
+                        );
                         row.h(px(room.row(&theme.scale)))
                             .child(plate)
                             .children(zone)
@@ -3442,7 +3445,8 @@ pub mod v3 {
         window: &Window,
         cx: &App,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let (glyph, tint, label_key) = match kind {
             UnreadBadge::Agent => ("A", p.accent, keys::v3_shell::AGENT_UNREAD),
             UnreadBadge::External => ("M", p.accent, keys::v3_shell::EXTERNAL_UNREAD),
@@ -3458,11 +3462,11 @@ pub mod v3 {
             .tooltip(dr_ui::components::tooltip::tooltip(label))
             .px(px(4.0))
             .rounded(px(3.0))
-            .bg(tint.alpha(0.16))
+            .bg(p.wash_accent_strong())
             .text_color(tint.solid())
             .font_role(Role::Index)
             .tabular_nums()
-            .type_px(10.0, 13.0)
+            .type_px(s.micro, s.line_micro)
             .child(glyph)
             .into_any_element()
     }
@@ -3583,12 +3587,9 @@ pub mod v3 {
                 let weak = cx.entity().downgrade();
                 let sort_sel = format!("g2-sort-scroll-{}", self.host.level);
                 root = root.child(
-                    div()
-                        .id(SharedString::from(sort_sel.clone()))
+                    scroll_x(SharedString::from(sort_sel.clone()))
                         .debug_selector(move || sort_sel.clone())
-                        .overflow_x_scroll()
                         .restrict_scroll_to_axis()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .flex_shrink_0()
                         .child(
                             Segmented::new(

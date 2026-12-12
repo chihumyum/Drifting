@@ -1,10 +1,11 @@
-//! The dr-ui gallery: every component, light and dark.
+//! The dr-ui gallery: every component, light and dark, standard and dense.
 //!
 //! `cargo run -p dr-ui --example gallery` opens one window. The top row
-//! switches the page and forces light or dark inside the app (the system
-//! setting is left alone). With `--features capture`, `--capture <dir>`
-//! writes the screenshots offscreen and `--bench <file>` measures frames;
-//! neither opens a window. See docs/rust-rewrite/foundations/f5-ui.md.
+//! switches the page, forces light or dark inside the app (the system
+//! setting is left alone), and toggles interface density (`标准` / `较密`).
+//! With `--features capture`, `--capture <dir>` writes the screenshots
+//! offscreen and `--bench <file>` measures frames; neither opens a window.
+//! See docs/rust-rewrite/foundations/f5-ui.md.
 //!
 //! Every word in it is synthetic.
 
@@ -12,19 +13,20 @@ mod capture;
 mod pages;
 
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement, Render, Styled,
-    Window, WindowBounds, WindowOptions, div, px, size,
+    App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement, Render,
+    SharedString, Styled, Subscription, Window, WindowBounds, WindowOptions, div, px, size,
 };
 
 use dr_ui::{
     Appearance, Theme,
-    components::Segmented,
+    components::{InlineEdit, InlineEditEvent, Segmented, SheetPlacement},
     fonts::Role,
     glass::{self, Ground},
     input::{TextArea, TextField},
     sand::Icon,
     style::DrStyled,
     theme,
+    tokens::Density,
 };
 
 pub const WINDOW_W: f32 = 1280.0;
@@ -39,16 +41,18 @@ pub enum Page {
     Controls,
     Inputs,
     Floating,
+    Surfaces,
     Sand,
     Motion,
 }
 
 impl Page {
-    pub const ALL: [Page; 6] = [
+    pub const ALL: [Page; 7] = [
         Page::Tokens,
         Page::Controls,
         Page::Inputs,
         Page::Floating,
+        Page::Surfaces,
         Page::Sand,
         Page::Motion,
     ];
@@ -59,6 +63,7 @@ impl Page {
             Page::Controls => "控件",
             Page::Inputs => "输入",
             Page::Floating => "浮层",
+            Page::Surfaces => "纸与栏",
             Page::Sand => "砂笔",
             Page::Motion => "过渡",
         }
@@ -70,6 +75,7 @@ impl Page {
             Page::Controls => "controls",
             Page::Inputs => "inputs",
             Page::Floating => "floating",
+            Page::Surfaces => "surfaces",
             Page::Sand => "sand",
             Page::Motion => "motion",
         }
@@ -79,6 +85,7 @@ impl Page {
 pub struct Gallery {
     pub page: Page,
     pub appearance: Appearance,
+    pub density: Density,
     pub switches: [bool; 2],
     pub scope: bool,
     pub segment: usize,
@@ -118,6 +125,16 @@ pub struct Gallery {
     /// Show the things that turn on their own (busy button, loading marks,
     /// indeterminate progress). Off for measuring a still window.
     pub loaders: bool,
+    // Surfaces & Chrome page state: inline rename, traces controls, sheet placement.
+    pub inline_edit: Entity<InlineEdit>,
+    pub inline_title: SharedString,
+    _inline_sub: Subscription,
+    pub trace_seal: bool,
+    pub trace_choice: Option<usize>,
+    pub trace_ticks: [bool; 4],
+    pub trace_leaf_filled: bool,
+    pub trace_added: usize,
+    pub preview_sheet_placement: SheetPlacement,
 }
 
 impl Gallery {
@@ -158,9 +175,20 @@ impl Gallery {
                 .framed(3.0)
                 .with_text("港口起雾的那一年，守灯人收到了一封没有署名的信。")
         });
+        let inline_edit = cx.new(|_| InlineEdit::new("gallery-inline-title"));
+        let _inline_sub = cx.subscribe(&inline_edit, |g, _, ev, cx| {
+            if let InlineEditEvent::Commit(next) = ev {
+                let trimmed = next.trim();
+                if !trimmed.is_empty() {
+                    g.inline_title = trimmed.to_owned().into();
+                    cx.notify();
+                }
+            }
+        });
         Gallery {
             page: Page::Controls,
             appearance: Appearance::Light,
+            density: Density::Standard,
             switches: [false, true],
             scope: true,
             segment: 0,
@@ -190,12 +218,27 @@ impl Gallery {
             thinking: true,
             hold_open: false,
             loaders: !std::env::args().any(|a| a == "--quiet"),
+            inline_edit,
+            inline_title: "第三章　雾港".into(),
+            _inline_sub,
+            trace_seal: true,
+            trace_choice: Some(1),
+            trace_ticks: [true, false, true, false],
+            trace_leaf_filled: true,
+            trace_added: 0,
+            preview_sheet_placement: SheetPlacement::Floating,
         }
     }
 
     pub fn set_appearance(&mut self, appearance: Appearance, cx: &mut Context<Self>) {
         self.appearance = appearance;
         theme::force_appearance(Some(appearance), cx);
+        cx.notify();
+    }
+
+    pub fn set_density(&mut self, density: Density, cx: &mut Context<Self>) {
+        self.density = density;
+        theme::set_density(density, cx);
         cx.notify();
     }
 }
@@ -208,13 +251,14 @@ impl Render for Gallery {
         let selected = Page::ALL.iter().position(|x| *x == self.page).unwrap_or(0);
         let entity = cx.entity();
         let look = entity.clone();
+        let dense = entity.clone();
         let bar = div()
             .h(px(TOP_BAR))
             .flex_none()
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(28.0))
+            .gap(px(24.0))
             .pl(px(84.0))
             .border_b(px(0.5))
             .border_color(p.hairline())
@@ -242,12 +286,30 @@ impl Render for Gallery {
                         g.set_appearance(a, cx);
                     })
                 }),
+            )
+            .child(
+                Segmented::new(
+                    "gallery-density",
+                    ["标准", "较密"],
+                    usize::from(self.density == Density::Dense),
+                )
+                .on_change(move |i, _, cx| {
+                    dense.update(cx, |g, cx| {
+                        let d = if i == 0 {
+                            Density::Standard
+                        } else {
+                            Density::Dense
+                        };
+                        g.set_density(d, cx);
+                    })
+                }),
             );
         let page = match self.page {
             Page::Tokens => pages::tokens(self, window, cx).into_any_element(),
             Page::Controls => pages::controls(self, window, cx).into_any_element(),
             Page::Inputs => pages::inputs(self, window, cx).into_any_element(),
             Page::Floating => pages::floating(self, window, cx).into_any_element(),
+            Page::Surfaces => pages::surfaces(self, window, cx).into_any_element(),
             Page::Sand => pages::sand(self, window, cx).into_any_element(),
             Page::Motion => pages::motion(self, window, cx).into_any_element(),
         };
@@ -295,6 +357,7 @@ fn main() -> anyhow::Result<()> {
                 return;
             }
             theme::force_appearance(Some(Appearance::Light), cx);
+            theme::set_density(Density::Standard, cx);
             let bounds = Bounds::centered(None, size(px(WINDOW_W), px(WINDOW_H)), cx);
             cx.open_window(
                 WindowOptions {

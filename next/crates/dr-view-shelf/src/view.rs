@@ -13,6 +13,7 @@ use dr_ui::{
     components::{
         Button, Choice, Dialog, IconButton, PanelIconButton, Select,
         overlay::{self},
+        scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -1243,7 +1244,7 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
                 .px(px(10.0))
                 .font_role(Role::Structure)
                 .weight(weight::BOLD)
-                .type_px(22.0, 26.4)
+                .type_px(s.title + 2.0, s.line_title)
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::all_projects::TITLE)),
         )
@@ -1404,7 +1405,10 @@ fn rail_cell(
     .child(dr_ui::sand::icon(icon, 16.0, p.muted().solid()))
     .child({
         let row = div().flex_1().min_w_0();
-        let label = div().font_role(Role::Ui).type_px(s.body, 20.0).child(label);
+        let label = div()
+            .font_role(Role::Ui)
+            .type_px(s.body, s.line_body)
+            .child(label);
         let detail = div()
             .flex_none()
             .font_role(Role::Index)
@@ -1642,12 +1646,10 @@ fn books(
         })
     };
     let taken = shelf.press_taken.clone();
-    div()
-        .id("shelf-books")
+    scroll_y("shelf-books")
         .flex_1()
         .min_w_0()
         .h_full()
-        .overflow_y_scroll()
         // A press on the bare desk sends a ring through the sea (M24).
         .on_mouse_down(gpui::MouseButton::Left, move |e, window, cx| {
             if !taken.replace(false) {
@@ -1888,7 +1890,7 @@ fn card(
                         .justify_between()
                         .font_role(Role::Index)
                         .tabular_nums()
-                        .type_px(11.0, 11.0)
+                        .type_px(s.micro, s.micro)
                         .text_color(p.ink(4).solid())
                         .child(t(cx, keys::project_picker::desk::PROGRESS))
                         .child(tf(
@@ -1936,7 +1938,7 @@ fn card(
                     .justify_between()
                     .font_role(Role::Index)
                     .tabular_nums()
-                    .type_px(11.0, 11.0)
+                    .type_px(s.micro, s.micro)
                     .text_color(p.ink(4).solid())
                     .child(t(cx, keys::project_picker::desk::RECENT))
                     .child(sum),
@@ -1968,7 +1970,7 @@ fn card(
                 .child(
                     div()
                         .font_role(Role::Index)
-                        .type_px(11.0, 11.0)
+                        .type_px(s.micro, s.micro)
                         .text_color(p.ink(4).solid())
                         .child(t(cx, keys::all_projects::RECENT_ENTRIES)),
                 );
@@ -2001,7 +2003,7 @@ fn card(
                                     .flex_none()
                                     .font_role(Role::Index)
                                     .tabular_nums()
-                                    .type_px(11.0, 11.0)
+                                    .type_px(s.micro, s.micro)
                                     .text_color(p.ink(4).solid())
                                     .child(format::ago(at, now, cx)),
                             )
@@ -2100,7 +2102,7 @@ fn card(
                     div()
                         .font_role(Role::Structure)
                         .weight(weight::BOLD)
-                        .type_px(19.0, 19.0 * 1.35)
+                        .type_px(s.title, s.line_title)
                         .text_color(p.ink(1).solid())
                         .truncate()
                         .child(title.clone()),

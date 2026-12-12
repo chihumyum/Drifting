@@ -10,11 +10,11 @@ use base64::Engine as _;
 use dr_export::v3::{Outline, TreeNode};
 use dr_export::{Cover, Format, Labels, Options};
 use dr_i18n::{I18n, keys};
-use dr_ui::components::{Button, Dialog, Loading, SandCell, Segmented, Switch};
+use dr_ui::components::{Button, Dialog, Loading, SandCell, Segmented, Switch, scroll_y};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::{Rgb, space};
+use dr_ui::tokens::{Rgb, radius};
 use dr_ui::{Theme, fonts::Role};
 use dr_workspace::Workspace;
 use gpui::{
@@ -667,8 +667,8 @@ fn hung_rule(color: Rgb) -> impl IntoElement {
 
 /// A section of the dialog: its label in index type, then its controls.
 fn section(theme: &Theme, label: SharedString) -> gpui::Div {
-    let s = theme.scale;
-    div().flex().flex_col().gap(px(space::S2)).child(
+    let (s, rail) = (theme.scale, theme.density.rail());
+    div().flex().flex_col().gap(px(rail.item_gap)).child(
         div()
             .font_role(Role::Index)
             .type_px(s.caption, s.line_caption)
@@ -679,12 +679,12 @@ fn section(theme: &Theme, label: SharedString) -> gpui::Div {
 
 /// A label and a control on one line.
 fn line(theme: &Theme, label: SharedString, control: impl IntoElement) -> gpui::Div {
-    let s = theme.scale;
+    let (s, rail) = (theme.scale, theme.density.rail());
     div()
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(space::S5))
+        .gap(px(rail.pad_x))
         .child(
             div()
                 .flex_none()
@@ -704,6 +704,7 @@ pub(crate) fn render(
 ) -> AnyElement {
     let theme = Theme::of(window, cx);
     let (p, s) = (theme.palette, theme.scale);
+    let (page, rail) = (theme.density.page(), theme.density.rail());
     let this = cx.entity();
     let Some(m) = dialog.manuscript() else {
         return div().into_any_element();
@@ -732,7 +733,7 @@ pub(crate) fn render(
                 .flex()
                 .flex_col()
                 .items_start()
-                .gap(px(space::S3))
+                .gap(px(rail.card_pad_y))
                 .child(
                     div()
                         .font_role(Role::Ui)
@@ -781,7 +782,7 @@ pub(crate) fn render(
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .py(px(space::S1))
+                        .py(px((page.row_pad_y - 7.0).max(2.0)))
                         .font_role(Role::Ui)
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(1).solid())
@@ -836,7 +837,7 @@ pub(crate) fn render(
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .gap(px(space::S2))
+                        .gap(px(rail.item_gap))
                         .child(
                             div()
                                 .id("export-selected-count")
@@ -854,7 +855,7 @@ pub(crate) fn render(
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(space::S1))
+                                .gap(px(rail.row_gap))
                                 .child(
                                     Button::new("export-select-all", t(mx::SELECT_ALL))
                                         .text()
@@ -888,12 +889,10 @@ pub(crate) fn render(
             }
             let mut rows = Vec::new();
             flatten_visible(&outline.tree, 0, m, &mut rows);
-            let mut tree = div()
-                .id("export-tree")
+            let mut tree = scroll_y("export-tree")
                 .role(gpui::Role::Group)
                 .aria_label(t(mx::SCOPE))
                 .max_h(px(TREE_MAX_HEIGHT))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col()
                 .when(m.only_book_prose, |el| el.opacity(0.45));
@@ -975,12 +974,12 @@ pub(crate) fn render(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(space::S3))
+                .gap(px(rail.card_pad_y))
                 .children(m.thumb.clone().map(|image| {
                     img(image)
                         .h(px(48.0))
                         .max_w(px(48.0))
-                        .rounded(px(2.0))
+                        .rounded(px(radius::SM))
                         .into_any_element()
                 }))
                 .child(
@@ -1015,7 +1014,7 @@ pub(crate) fn render(
             div()
                 .flex()
                 .flex_col()
-                .gap(px(space::S6))
+                .gap(px(rail.section_gap))
                 .child(format)
                 .child(scope)
                 .child(contents)

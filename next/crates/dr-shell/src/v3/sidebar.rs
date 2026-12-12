@@ -40,7 +40,7 @@ use dr_ui::{
     Theme, anim,
     components::{
         Button, DraggedPill, IconButton, PanelIconButton, Pill, SandCell, Segmented, overlay,
-        reorder,
+        reorder, scroll_x, scroll_y,
     },
     fonts::Role,
     sand::{self, Icon},
@@ -1165,8 +1165,7 @@ impl Sidebar {
                     .child(
                         // A row, not a block: a block stretches the Tabs to the
                         // strip's width, so nothing would be left over to scroll.
-                        div()
-                            .id(self.id_of("v3-tab-strip"))
+                        scroll_x(self.id_of("v3-tab-strip"))
                             .debug_selector({
                                 let sel = self.id_of("v3-tab-strip");
                                 move || sel.to_string()
@@ -1176,7 +1175,6 @@ impl Sidebar {
                             .flex()
                             .flex_row()
                             .items_center()
-                            .overflow_x_scroll()
                             .track_scroll(&self.tab_scroll)
                             .child(
                                 // Pushed over as the right column's Tabs are
@@ -1225,15 +1223,13 @@ impl Sidebar {
                     .gap(px(6.0))
                     .child(div().w(px(0.5)).h(px(16.0)).bg(p.local_hairline()))
                     .child(
-                        div()
-                            .id(self.id_of("v5-fill-layout-scroll"))
+                        scroll_x(self.id_of("v5-fill-layout-scroll"))
                             .px(px(3.0))
                             .py(px(1.0))
                             .rounded(px(radius::SM))
                             .bg(p.page.alpha(0.65))
                             .border(px(0.5))
                             .border_color(p.subtle_hairline())
-                            .overflow_x_scroll()
                             .child(controls),
                     )
             }))
@@ -1571,11 +1567,9 @@ impl Sidebar {
         let weak = cx.weak_entity();
         let scroll = self.id_of("v5-tab-unfilled-layout-scroll");
         let selector = scroll.clone();
-        div()
-            .id(scroll)
+        scroll_x(scroll)
             .debug_selector(move || selector.to_string())
             .min_w_0()
-            .overflow_x_scroll()
             .child(
                 Segmented::new(
                     self.id_of("v5-tab-unfilled-layout"),
@@ -1746,9 +1740,7 @@ impl Sidebar {
                         }
                         self.displays.insert(tab.id.clone(), (key, part));
                     } else if level != ROOT_LEVEL {
-                        return div()
-                            .id("v3-sidebar-placeholder")
-                            .overflow_y_scroll()
+                        return scroll_y("v3-sidebar-placeholder")
                             .size_full()
                             .child(super::page::placeholder_display(&self.host, &level, cx))
                             .into_any_element();
@@ -1780,10 +1772,8 @@ impl Sidebar {
             .iter()
             .filter(|tpl| tpl.deleted_at.is_none())
             .collect();
-        let mut list = div()
-            .id(self.id_of("v5-template-list"))
+        let mut list = scroll_y(self.id_of("v5-template-list"))
             .size_full()
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(2.0));

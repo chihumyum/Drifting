@@ -3,7 +3,7 @@ pub mod v3 {
     use dr_i18n::keys;
     use dr_shell::{actions::Dismiss, pages::PageViewHost, strings::t};
     use dr_ui::{
-        components::{Button, Dialog, MenuItem},
+        components::{Button, Dialog, MenuItem, scroll_y},
         sand::Icon,
     };
     use gpui::{prelude::*, *};
@@ -266,10 +266,8 @@ pub mod v3 {
         fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
             let weak = cx.entity().downgrade();
             let close = weak.clone();
-            let mut list = div()
-                .id("g2-setting-options")
+            let mut list = scroll_y("g2-setting-options")
                 .max_h(px(360.0))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col();
             for (index, choice) in self.choices(cx).into_iter().enumerate() {
@@ -558,10 +556,8 @@ pub mod v3 {
                 .flex()
                 .flex_col()
                 .gap(px(8.0));
-            let mut list = div()
-                .id("g2-entry-choices")
+            let mut list = scroll_y("g2-entry-choices")
                 .max_h(px(320.0))
-                .overflow_y_scroll()
                 .flex()
                 .flex_col();
             if matches!(self.mode, EntryMode::Membership) {

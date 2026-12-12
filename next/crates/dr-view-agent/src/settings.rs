@@ -16,7 +16,9 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Choice, Dialog, IconButton, Layer, Place, Segmented, Select, float},
+    components::{
+        Button, Choice, Dialog, IconButton, Layer, Place, Segmented, Select, float, paper,
+    },
     fonts::{Role, weight},
     sand::Icon,
     style::DrStyled as _,
@@ -426,7 +428,7 @@ impl Render for AgentUsageSettingsView {
                                     .font_role(Role::Structure)
                                     .weight(weight::BOLD)
                                     .tabular_nums()
-                                    .type_px(20.0, 26.0)
+                                    .type_px(s.title, s.line_title)
                                     .text_color(p.ink(1).solid())
                                     .child(format_tokens(totals.total_tokens)),
                             )
@@ -466,7 +468,7 @@ impl Render for AgentUsageSettingsView {
                                     .font_role(Role::Structure)
                                     .weight(weight::BOLD)
                                     .tabular_nums()
-                                    .type_px(20.0, 26.0)
+                                    .type_px(s.title, s.line_title)
                                     .text_color(p.ink(1).solid())
                                     .child(format!("{} / {}", totals.conversations, totals.turns)),
                             ),
@@ -654,7 +656,8 @@ impl Render for AgentHistorySettingsView {
                 })
                 .unwrap_or_default();
             let me = cx.entity();
-            list = list.child(
+            list = list.child(paper::flat_surface(
+                p.paper,
                 div()
                     .flex()
                     .items_center()
@@ -663,7 +666,6 @@ impl Render for AgentHistorySettingsView {
                     .px(px(10.0))
                     .py(px(6.0))
                     .rounded(px(radius::SM))
-                    .bg(p.paper.solid())
                     .border(px(0.5))
                     .border_color(p.hairline())
                     .child(
@@ -695,7 +697,7 @@ impl Render for AgentHistorySettingsView {
                             me.update(cx, |view, cx| view.delete_one(id, cx));
                         }),
                     ),
-            );
+            ));
         }
         let me = cx.entity();
         list = list.child(

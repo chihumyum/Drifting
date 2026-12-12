@@ -7,7 +7,7 @@ use dr_model::id::{BookId, MemoryId};
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, EmptyState, Layer, Place, float},
+    components::{Button, Dialog, EmptyState, Layer, Place, float, scroll_y},
     fonts::{Role, weight},
     input::{FieldEvent, TextArea},
     sand,
@@ -500,11 +500,9 @@ impl Render for ProjectMemoryView {
                     ),
             )
             .child(
-                div()
-                    .id("project-memory-list")
+                scroll_y("project-memory-list")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .track_scroll(&self.scroll)
                     .when(rows.is_empty() && !self.loading, |list| {
                         list.child(

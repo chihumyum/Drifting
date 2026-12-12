@@ -33,9 +33,10 @@ use dr_ui::{
         Button, HoverCard, IconButton,
         hover_card::{CardAction, CardBody},
         menu::{RowIcon, float_shadow, slab_edge},
+        paper, scroll_y,
     },
     fonts::{Role, weight},
-    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextField},
     sand::{self, Icon, SandFrame},
     style::DrStyled,
@@ -945,7 +946,7 @@ impl MediaModule {
                 .h(px(132.0))
                 .rounded(px(radius::SM))
                 .overflow_hidden()
-                .bg(p.ink(1).alpha(0.05))
+                .bg(p.wash_subtle())
                 .flex()
                 .items_center()
                 .justify_center()
@@ -1257,7 +1258,7 @@ impl MediaModule {
                 .h(px(280.0))
                 .rounded(px(radius::MD))
                 .overflow_hidden()
-                .bg(p.ink(1).alpha(0.04))
+                .bg(p.wash_subtle())
                 .cursor_pointer()
                 .flex()
                 .items_center()
@@ -1323,7 +1324,7 @@ impl MediaModule {
             .gap(px(8.0))
             .pt(px(6.0));
         let mod_key = self.module_key();
-        let wash = p.accent.alpha(0.14);
+        let wash = p.wash_accent();
         for item in &self.items {
             let selected = item.id == hero.id;
             let meta = self.meta.get(&item.asset);
@@ -1444,7 +1445,7 @@ impl MediaModule {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let mod_key = self.module_key();
-        let wash = p.accent.alpha(0.14);
+        let wash = p.wash_accent();
         let mut grid = div().flex().flex_row().flex_wrap().gap(px(12.0));
         for item in &self.items {
             let hovered = self.hovered_item.as_deref() == Some(item.id.as_str());
@@ -1496,7 +1497,7 @@ impl MediaModule {
                     .h(px(124.0))
                     .rounded(px(radius::SM - 2.0))
                     .overflow_hidden()
-                    .bg(p.ink(1).alpha(0.04))
+                    .bg(p.wash_subtle())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1616,7 +1617,7 @@ impl MediaModule {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let mod_key = self.module_key();
-        let wash = p.accent.alpha(0.14);
+        let wash = p.wash_accent();
         let mut list = div().flex().flex_col().gap(px(4.0));
         for item in &self.items {
             if item.missing {
@@ -1677,7 +1678,7 @@ impl MediaModule {
                     .size(px(36.0))
                     .rounded(px(4.0))
                     .overflow_hidden()
-                    .bg(p.ink(1).alpha(0.05))
+                    .bg(p.wash_subtle())
                     .flex()
                     .items_center()
                     .justify_center()
@@ -1909,7 +1910,7 @@ impl MediaModule {
             .flex_row()
             .items_center()
             .gap(px(6.0))
-            .child(seg);
+            .child(glass::surface(Ground::flat(p.page), seg));
         if self.own_arrangement {
             bar = bar.child(
                 IconButton::new(
@@ -1964,7 +1965,6 @@ impl MediaModule {
             .w(px(196.0))
             .p(px(m_tok::PAD_Y))
             .rounded(px(radius::SHEET))
-            .bg(p.desk.solid())
             .shadow(float_shadow(p))
             .flex()
             .flex_col()
@@ -1982,7 +1982,7 @@ impl MediaModule {
                     .rounded(px(radius::MENU_ROW))
                     .cursor_pointer()
                     .role(gpui::Role::MenuItem)
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -2002,7 +2002,7 @@ impl MediaModule {
                     .rounded(px(radius::MENU_ROW))
                     .cursor_pointer()
                     .role(gpui::Role::MenuItem)
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -2020,7 +2020,9 @@ impl MediaModule {
                 .top(px(2.0))
                 .right_0()
                 .child(deferred(
-                    anchored().snap_to_window_with_margin(px(12.0)).child(menu),
+                    anchored()
+                        .snap_to_window_with_margin(px(12.0))
+                        .child(paper::flat_surface(p.desk, menu)),
                 ))
                 .into_any_element(),
         )
@@ -2049,9 +2051,9 @@ impl MediaModule {
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .bg(if all_selected {
-                    p.accent.alpha(0.16)
+                    p.wash_accent_strong()
                 } else {
-                    p.ink(1).alpha(0.04)
+                    p.wash_subtle()
                 })
                 .font_role(Role::Index)
                 .type_px(s.caption, s.line_caption)
@@ -2091,9 +2093,9 @@ impl MediaModule {
                         .cursor_pointer()
                         .role(gpui::Role::Button)
                         .bg(if selected {
-                            p.accent.alpha(0.16)
+                            p.wash_accent_strong()
                         } else {
-                            p.ink(1).alpha(0.04)
+                            p.wash_subtle()
                         })
                         .font_role(Role::Index)
                         .type_px(s.caption, s.line_caption)
@@ -2112,10 +2114,8 @@ impl MediaModule {
         }
 
         let shown = self.filtered_picker_assets();
-        let mut grid = div()
+        let mut grid = scroll_y(ElementId::Name(format!("{base_id}-grid").into()))
             .max_h(px(248.0))
-            .id(ElementId::Name(format!("{base_id}-grid").into()))
-            .overflow_y_scroll()
             .flex()
             .flex_row()
             .flex_wrap()
@@ -2151,7 +2151,7 @@ impl MediaModule {
                         .role(gpui::Role::Button)
                         .aria_label(a.name.clone())
                         .when(already, |d| d.opacity(0.6))
-                        .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                        .hover(move |st| st.bg(p.wash_hover()))
                         .flex()
                         .flex_col()
                         .gap(px(3.0))
@@ -2161,7 +2161,7 @@ impl MediaModule {
                                 .h(px(70.0))
                                 .rounded(px(4.0))
                                 .overflow_hidden()
-                                .bg(p.ink(1).alpha(0.05))
+                                .bg(p.wash_subtle())
                                 .flex()
                                 .items_center()
                                 .justify_center()
@@ -2208,7 +2208,6 @@ impl MediaModule {
             .w(px(340.0))
             .p(px(10.0))
             .rounded(px(radius::SHEET))
-            .bg(p.desk.solid())
             .shadow(float_shadow(p))
             .flex()
             .flex_col()
@@ -2230,7 +2229,7 @@ impl MediaModule {
                     .rounded(px(radius::MENU_ROW))
                     .cursor_pointer()
                     .role(gpui::Role::MenuItem)
-                    .hover(move |st| st.bg(p.ink(1).alpha(0.06)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -2249,7 +2248,9 @@ impl MediaModule {
                 .top(px(2.0))
                 .right_0()
                 .child(deferred(
-                    anchored().snap_to_window_with_margin(px(12.0)).child(card),
+                    anchored()
+                        .snap_to_window_with_margin(px(12.0))
+                        .child(paper::flat_surface(p.desk, card)),
                 ))
                 .into_any_element(),
         )
@@ -2259,7 +2260,7 @@ impl MediaModule {
 impl Render for MediaModule {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Theme::of(window, cx).palette;
-        let wash = p.accent.alpha(0.10);
+        let wash = p.wash_accent();
         let ring = p.accent.alpha(0.45);
         let root_id = format!("v3-media-{}-{}", self.host.entry, self.host.module.id);
         let dbg_id = root_id.clone();

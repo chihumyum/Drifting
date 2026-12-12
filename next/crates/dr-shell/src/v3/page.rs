@@ -26,7 +26,7 @@ use dr_ui::{
     components::{
         Button, Switch,
         menu::RowIcon,
-        paper,
+        paper, scroll_y,
         select::{Choice, Select},
     },
     fonts::Role as FontRole,
@@ -491,7 +491,7 @@ impl EntryPage {
                 .aria_label(label)
                 .invisible()
                 .group_hover(head_group.clone(), |st| st.visible())
-                .hover(|st| st.bg(theme.palette.ink(1).alpha(0.05)))
+                .hover(|st| st.bg(theme.palette.wash_hover()))
                 .on_click(move |e, window, cx| {
                     cx.stop_propagation();
                     if let Some(ws) = ws.upgrade() {
@@ -1314,11 +1314,9 @@ impl EntryPage {
             .flex()
             .flex_col()
             .child(
-                div()
-                    .id("v5-entry-quick-scroll")
+                scroll_y("v5-entry-quick-scroll")
                     .flex_1()
                     .min_h_0()
-                    .overflow_y_scroll()
                     .child(body),
             )
             .child(
@@ -1525,13 +1523,18 @@ impl Render for EntryPage {
             .size_full()
             .overflow_y_scroll()
             .track_scroll(&self.scroll)
+            .on_scroll(cx.listener(|this, _, _, cx| {
+                cx.stop_propagation();
+                if this.pinned.is_some() {
+                    this.release_pin(cx);
+                }
+            }))
             .when(self.pinned.is_some(), |page| {
                 // The author takes the page: the named section is no longer
                 // held in view. GPUI hands a key to these listeners only when
                 // no action took it; the workspace lets go for ⌘Z / ⇧⌘Z it
                 // takes for the book (`workspace/undo.rs`).
                 page.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.release_pin(cx)))
-                    .on_scroll(cx.listener(|this, _, _, cx| this.release_pin(cx)))
                     .capture_key_down(cx.listener(|this, _, _, cx| this.release_pin(cx)))
             })
             .pt(px(DESK_TOP))

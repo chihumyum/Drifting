@@ -226,10 +226,10 @@ fn entry_row(
                             .tooltip(dr_ui::components::tooltip::tooltip(badge_label))
                             .px(px(4.0))
                             .rounded(px(3.0))
-                            .bg(tint.alpha(0.16))
+                            .bg(p.wash_accent_strong())
                             .text_color(tint.solid())
                             .font_role(Role::Index)
-                            .type_px(10.0, 13.0)
+                            .type_px(s.micro, s.line_micro)
                             .child(glyph),
                     )
                 })

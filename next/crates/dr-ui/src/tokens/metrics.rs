@@ -39,19 +39,23 @@ impl TextSize {
 }
 
 /// Font sizes and line heights in px for one [`TextSize`]. Text roles
-/// (body, secondary, caption, emphasis, heading) follow the renderer's
-/// `--ui-font-*`; the smallest setting keeps the old per-component sizes,
-/// which here are the Small values.
+/// (`micro`, `caption`, `secondary`, `body`, `emphasis`, `heading`, `title`)
+/// follow the renderer's `--ui-font-*` progression; the smallest setting keeps
+/// the Small values.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TypeScale {
+    pub micro: f32,
     pub caption: f32,
     pub secondary: f32,
     pub body: f32,
     pub emphasis: f32,
     pub heading: f32,
-    /// `--ui-line-caption`, `--ui-line-body`.
+    pub title: f32,
+    /// Line heights paired with `micro`, `caption`, `body`, and `title`.
+    pub line_micro: f32,
     pub line_caption: f32,
     pub line_body: f32,
+    pub line_title: f32,
     /// `--ui-control-height`: buttons, fields, selects.
     pub control_height: f32,
     /// `--ui-row-height`: list rows.
@@ -75,13 +79,17 @@ impl TypeScale {
     pub const fn at(size: TextSize) -> TypeScale {
         let k = size.increment();
         TypeScale {
+            micro: 10.0 + k,
             caption: 12.0 + k,
             secondary: 13.0 + k,
             body: 14.0 + k,
             emphasis: 15.0 + k,
             heading: 16.0 + k,
+            title: 18.0 + k,
+            line_micro: 14.0 + k,
             line_caption: 16.0 + k,
             line_body: 20.0 + k,
+            line_title: 24.0 + k,
             control_height: 28.0 + k,
             row_height: 32.0 + k,
             menu_row: 30.0 + k,
@@ -149,6 +157,51 @@ impl Density {
             Density::Dense => RailSpace::DENSE,
         }
     }
+
+    /// Bottom dock panels' (Timeline, Plot Planner) spacing at this density.
+    pub const fn dock(self) -> DockSpace {
+        match self {
+            Density::Standard => DockSpace::STANDARD,
+            Density::Dense => DockSpace::DENSE,
+        }
+    }
+}
+
+/// Shared spacing scale for bottom dock panels (Timeline, Plot Planner) at one [`Density`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct DockSpace {
+    /// Header bar height (34 standard, 30 dense).
+    pub head_height: f32,
+    /// Horizontal inset of header and side rails (12 standard, 10 dense).
+    pub pad_x: f32,
+    /// Unfilled lane / track row height (48 standard, 40 dense).
+    pub row_height: f32,
+    /// Filled lane / track row height (76 standard, 64 dense).
+    pub fill_row_height: f32,
+    /// Plot grid cell minimum height (36 standard, 30 dense).
+    pub cell_height: f32,
+    /// Gap between adjacent header controls (6 standard, 4 dense).
+    pub gap: f32,
+}
+
+impl DockSpace {
+    pub const STANDARD: DockSpace = DockSpace {
+        head_height: 34.0,
+        pad_x: 12.0,
+        row_height: 48.0,
+        fill_row_height: 76.0,
+        cell_height: 36.0,
+        gap: 6.0,
+    };
+
+    pub const DENSE: DockSpace = DockSpace {
+        head_height: 30.0,
+        pad_x: 10.0,
+        row_height: 40.0,
+        fill_row_height: 64.0,
+        cell_height: 30.0,
+        gap: 4.0,
+    };
 }
 
 /// Shared spacing scale for right-rail panels at one [`Density`].
@@ -440,13 +493,17 @@ mod tests {
     #[test]
     fn standard_is_the_renderers_default() {
         let s = TypeScale::STANDARD;
-        assert_eq!(s.body, 16.0);
-        assert_eq!(s.secondary, 15.0);
+        assert_eq!(s.micro, 12.0);
         assert_eq!(s.caption, 14.0);
+        assert_eq!(s.secondary, 15.0);
+        assert_eq!(s.body, 16.0);
+        assert_eq!(s.title, 20.0);
         assert_eq!(s.control_height, 30.0);
         assert_eq!(s.row_height, 34.0);
         assert_eq!(s.menu_row, 32.0);
         assert_eq!(TypeScale::at(TextSize::Small).menu_row, 30.0);
+        assert!(Density::Dense.dock().row_height < Density::Standard.dock().row_height);
+        assert!(Density::Dense.dock().head_height < Density::Standard.dock().head_height);
     }
 
     /// The r1206 prototype's table (Q3 第 2 题), at the standard text size.

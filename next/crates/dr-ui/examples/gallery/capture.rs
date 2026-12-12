@@ -37,7 +37,7 @@ mod headless {
     };
 
     use crate::{Gallery, Page, WINDOW_H, WINDOW_W};
-    use dr_ui::{Appearance, anim, theme};
+    use dr_ui::{Appearance, anim, components::SheetPlacement, theme, tokens::Density};
 
     pub struct Headless {
         pub cx: HeadlessAppContext,
@@ -61,6 +61,7 @@ mod headless {
             cx.update(|cx| -> Result<()> {
                 dr_ui::init(cx)?;
                 theme::force_appearance(Some(Appearance::Light), cx);
+                theme::set_density(Density::Standard, cx);
                 Ok(())
             })?;
             let init_ms = started.elapsed().as_secs_f32() * 1000.0;
@@ -207,6 +208,8 @@ mod headless {
         for appearance in [Appearance::Light, Appearance::Dark] {
             h.set(|g, cx| {
                 g.set_appearance(appearance, cx);
+                g.set_density(Density::Standard, cx);
+                g.preview_sheet_placement = SheetPlacement::Floating;
                 g.hold_open = true;
                 g.thinking = false;
             });
@@ -242,6 +245,23 @@ mod headless {
                     h.cx.update_window(h.window, |_, window, cx| window.blur(cx))?;
                 }
             }
+            h.set(|g, cx| {
+                g.page = Page::Surfaces;
+                g.set_density(Density::Dense, cx);
+                g.preview_sheet_placement = SheetPlacement::Docked;
+                cx.notify();
+            });
+            h.move_to(point(px(WINDOW_W - 4.0), px(WINDOW_H - 4.0)))?;
+            let t0 = Instant::now();
+            anim::freeze(Some(t0 + Duration::from_secs(2)));
+            settle(&mut h)?;
+            h.save(&dir, &format!("surfaces-dense-{}.png", appearance.slug()))?;
+            anim::freeze(None);
+            h.set(|g, cx| {
+                g.set_density(Density::Standard, cx);
+                g.preview_sheet_placement = SheetPlacement::Floating;
+                cx.notify();
+            });
             // The dialog over the floating page.
             h.set(|g, cx| {
                 g.page = Page::Floating;

@@ -29,7 +29,7 @@ use dr_ui::{
     components::{
         Button, Layer as FloatLayer, PanelIconButton, Place, SandCell, Segmented,
         menu::{float_shadow, slab_edge},
-        overlay,
+        overlay, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground},
@@ -667,35 +667,38 @@ fn column(
         Side::Left => "column-left",
         Side::Right => "column-right",
     };
-    div()
-        .id(id)
-        .debug_selector(move || id.to_string())
-        .absolute()
-        .top_0()
-        .bottom_0()
-        .when(side == Side::Left, |el| el.left_0())
-        .when(side == Side::Right, |el| el.right_0())
-        .w(px(visible))
-        .overflow_hidden()
-        .when(over, |el| el.occlude().bg(p.desk.solid()))
-        .when(side == Side::Left, |el| {
-            el.border_r(px(0.5)).border_color(p.hairline())
-        })
-        .when(side == Side::Right, |el| {
-            el.border_l(px(0.5)).border_color(p.hairline())
-        })
-        .child(
-            div()
-                .absolute()
-                .top_0()
-                .h_full()
-                .w(px(width))
-                .when(side == Side::Left, |el| el.left(px(offset)))
-                .when(side == Side::Right, |el| el.right(px(offset)))
-                .child(content),
-        )
-        .children(handle)
-        .into_any_element()
+    glass::surface(
+        Ground::flat(p.desk),
+        div()
+            .id(id)
+            .debug_selector(move || id.to_string())
+            .absolute()
+            .top_0()
+            .bottom_0()
+            .when(side == Side::Left, |el| el.left_0())
+            .when(side == Side::Right, |el| el.right_0())
+            .w(px(visible))
+            .overflow_hidden()
+            .when(over, |el| el.occlude().bg(p.desk.solid()))
+            .when(side == Side::Left, |el| {
+                el.border_r(px(0.5)).border_color(p.hairline())
+            })
+            .when(side == Side::Right, |el| {
+                el.border_l(px(0.5)).border_color(p.hairline())
+            })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .w(px(width))
+                    .when(side == Side::Left, |el| el.left(px(offset)))
+                    .when(side == Side::Right, |el| el.right(px(offset)))
+                    .child(content),
+            )
+            .children(handle),
+    )
+    .into_any_element()
 }
 
 fn panes_row<T>(
@@ -1338,7 +1341,6 @@ fn rows_view(
         });
         let cards = cards.read(cx).clone();
         let theme = Theme::of(window, cx);
-        let wash = theme.palette.accent.alpha(0.08);
         range
             .map(|i| {
                 let row = match &rows[i] {
@@ -1362,7 +1364,6 @@ fn rows_view(
                             fold.as_ref(),
                             current.as_ref() == Some(target),
                             &entity,
-                            wash,
                             &theme,
                             cx,
                         );
@@ -1415,7 +1416,6 @@ fn cell(
     fold: Option<&Fold>,
     selected: bool,
     ws: &gpui::Entity<Workspace>,
-    _wash: gpui::Hsla,
     theme: &Theme,
     cx: &App,
 ) -> AnyElement {
@@ -2227,16 +2227,13 @@ pub fn notification_center(
                 .disabled(!Notifications::has_clearable(cx))
                 .on_click(|_, _, cx| Notifications::clear(cx)),
         );
-    let panel = div()
-        .id("notification-center")
+    let panel = scroll_y("notification-center")
         .occlude()
         .relative()
         .w(px(m::WIDTH_WIDE))
         .max_h(px(480.0))
-        .overflow_y_scroll()
         .pb(px(m::PAD_Y))
         .rounded(px(radius::SHEET))
-        .bg(p.desk.solid())
         .shadow(float_shadow(p))
         .child(slab_edge(p, radius::SHEET))
         .child(header)
@@ -2254,7 +2251,7 @@ pub fn notification_center(
     overlay::float(
         place,
         FloatLayer::Popover,
-        glass::surface(Ground::flat(p.desk), panel),
+        paper::flat_surface(p.desk, panel),
     )
 }
 

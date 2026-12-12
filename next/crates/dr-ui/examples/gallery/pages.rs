@@ -1,24 +1,30 @@
-//! The gallery's six pages.
+//! The gallery's seven pages.
+
+use std::rc::Rc;
 
 use gpui::{
-    AnyElement, Context, Div, ElementId, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
+    AnyElement, Context, Div, ElementId, Focusable as _, InteractiveElement, IntoElement,
+    ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
     prelude::FluentBuilder as _, px,
 };
 
 use dr_ui::{
-    Theme,
+    Theme, charts,
     components::{
-        Button, CardAction, CardBody, Choice, ColorSwatch, Dialog, DockMark, DockTab, EmptyState,
-        HoverCard, IconButton, Loading, Menu, MenuItem, MenuWidth, NotificationPill, NumberField,
-        PanelIconButton, Pill, PillGroup, Progress, Range, RowIcon, SandCell, ScopeToggle,
-        Segmented, Select, Switch, TabDock, overlay,
+        AddMark, BarHeader, Button, CardAction, CardBody, Choice, Choices, ColorSwatch, Dialog,
+        DockMark, DockTab, EmptyState, HoverCard, IconButton, InlineEdit, Leaf, LeafDay, Loading,
+        Menu, MenuItem, MenuWidth, Mount, NotificationPill, NumberField, PanelIconButton, Pill,
+        PillGroup, Progress, Range, RowIcon, SandCell, ScopeToggle, Seal, SectionHeader, Segmented,
+        Select, SheetPlacement, Switch, TabDock, Ticks, Traced, docked_sheet_wrap,
+        floating_sheet_area, overlay,
+        paper::{flat_surface, slip_card},
+        scroll_y, side_sheet_frame, side_sheet_header, with_side_sheet,
     },
     fonts::{self, Role, weight},
     glass::{self, Ground, Held, Kind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, Readout},
     style::DrStyled,
-    tokens::{Easing, Rgb, Story, glass as g, motion, radius},
+    tokens::{Easing, Rgb, Story, glass as g, motion, radius, space, surface},
     transitions::PageTurn,
 };
 
@@ -86,119 +92,189 @@ pub fn tokens(
             .gap(px(4.0))
             .child(
                 div()
-                    .size(px(44.0))
+                    .size(px(38.0))
                     .rounded(px(radius::SM))
                     .bg(c.solid())
-                    .border(px(0.5))
+                    .border(px(surface::HAIRLINE))
                     .border_color(p.hairline()),
             )
             .child(tag(name, &t))
     };
-    let surfaces = row()
-        .gap(px(12.0))
-        .child(swatch(p.desk, "desk"))
-        .child(swatch(p.paper, "paper"))
-        .child(swatch(p.page, "page"))
-        .child(swatch(p.glass_clear, "glass"))
-        .child(swatch(p.accent, "accent"))
-        .child(swatch(p.danger, "danger"))
-        .child(swatch(p.comment, "comment"));
-    let inks = row().gap(px(12.0)).children((1..=6).map(|n| {
-        swatch(
-            p.ink(n),
-            ["ink-1", "ink-2", "ink-3", "ink-4", "ink-5", "ink-6"][n - 1],
-        )
-    }));
-    let stories = row()
-        .gap(px(12.0))
-        .children(Story::ALL.iter().enumerate().map(|(i, s)| {
+    let surfaces = col()
+        .gap(px(6.0))
+        .child(tag("surfaces & semantic", &t))
+        .child(
+            row()
+                .gap(px(10.0))
+                .child(swatch(p.desk, "desk"))
+                .child(swatch(p.paper, "paper"))
+                .child(swatch(p.page, "page"))
+                .child(swatch(p.glass_clear, "glass"))
+                .child(div().w(px(6.0)))
+                .child(swatch(p.accent, "accent"))
+                .child(swatch(p.comment, "comment"))
+                .child(swatch(p.warning, "warning"))
+                .child(swatch(p.success, "success"))
+                .child(swatch(p.danger, "danger")),
+        );
+    let inks = col()
+        .gap(px(6.0))
+        .child(tag("ink 1–6", &t))
+        .child(row().gap(px(10.0)).children((1..=6).map(|n| {
             swatch(
-                p.story(*s),
-                [
-                    "story-1", "story-2", "story-3", "story-4", "story-5", "story-6",
-                ][i],
+                p.ink(n),
+                ["ink-1", "ink-2", "ink-3", "ink-4", "ink-5", "ink-6"][n - 1],
             )
-        }));
-    let sample = "漂流 Drifting 1942";
-    let face = |role: Role, w: gpui::FontWeight, size: f32, name: &'static str| {
-        row()
-            .gap(px(16.0))
-            .child(div().w(px(140.0)).child(tag(name, &t)))
+        })));
+    let stories =
+        col()
+            .gap(px(6.0))
+            .child(tag("story 1–6", &t))
+            .child(
+                row()
+                    .gap(px(10.0))
+                    .children(Story::ALL.iter().enumerate().map(|(i, st)| {
+                        swatch(
+                            p.story(*st),
+                            [
+                                "story-1", "story-2", "story-3", "story-4", "story-5", "story-6",
+                            ][i],
+                        )
+                    })),
+            );
+    let wash_chip = |name: &'static str, color: gpui::Hsla, label_ink: Rgb| {
+        div()
+            .w(px(154.0))
+            .h(px(32.0))
+            .rounded(px(radius::SM))
+            .bg(p.paper.solid())
+            .border(px(surface::HAIRLINE))
+            .border_color(p.subtle_hairline())
+            .overflow_hidden()
             .child(
                 div()
-                    .font_role(role)
-                    .weight(w)
-                    .type_px(size, size * 1.5)
-                    .text_color(p.ink(1).solid())
-                    .child(sample),
+                    .size_full()
+                    .bg(color)
+                    .px(px(space::S2))
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(space::S1))
+                    .child(
+                        div()
+                            .font_role(Role::Index)
+                            .type_px(s.micro, s.line_micro)
+                            .text_color(label_ink.solid())
+                            .child(name),
+                    )
+                    .child(
+                        div()
+                            .flex_none()
+                            .font_role(Role::Index)
+                            .tabular_nums()
+                            .type_px(s.micro, s.line_micro)
+                            .text_color(p.ink(3).solid())
+                            .child(format!("{:.0}%", color.a * 100.0)),
+                    ),
             )
     };
-    let faces = col()
+    let washes = col()
         .gap(px(6.0))
-        .child(face(Role::Ui, weight::REGULAR, s.body, "sans 400"))
-        .child(face(Role::Ui, weight::MEDIUM, s.body, "sans 500"))
-        .child(face(Role::Ui, weight::SEMIBOLD, s.body, "sans 600"))
-        .child(face(
-            Role::Structure,
-            weight::REGULAR,
-            s.heading + 3.0,
-            "serif 400",
-        ))
-        .child(face(
-            Role::Prose,
-            weight::BOLD,
-            s.heading + 3.0,
-            "serif 700",
-        ))
-        .child(face(Role::Index, weight::REGULAR, s.secondary, "mono 400"));
-    let scale = col().gap(px(2.0)).children(
-        [
-            (s.heading, "heading"),
-            (s.emphasis, "emphasis"),
-            (s.body, "body"),
-            (s.secondary, "secondary"),
-            (s.caption, "caption"),
-        ]
-        .map(|(size, name)| {
+        .child(tag("washes (dark-calibrated)", &t))
+        .child(
             row()
-                .gap(px(16.0))
-                .child(div().w(px(140.0)).child(tag(format!("{name} {size}"), &t)))
+                .gap(px(8.0))
+                .child(wash_chip("wash_subtle", p.wash_subtle(), p.ink(2)))
+                .child(wash_chip("wash_hover", p.wash_hover(), p.ink(2)))
+                .child(wash_chip("wash_active", p.wash_active(), p.ink(1)))
+                .child(wash_chip("wash_accent", p.wash_accent(), p.accent)),
+        )
+        .child(
+            row()
+                .gap(px(8.0))
+                .child(wash_chip(
+                    "wash_accent_strong",
+                    p.wash_accent_strong(),
+                    p.accent,
+                ))
+                .child(wash_chip("wash_danger", p.wash_danger(), p.danger))
+                .child(wash_chip("wash_warning", p.wash_warning(), p.warning))
+                .child(wash_chip("wash_success", p.wash_success(), p.success)),
+        );
+    let radii = col().gap(px(6.0)).child(tag("radius", &t)).child(
+        row().gap(px(10.0)).children(
+            [
+                (radius::XS, "XS 1"),
+                (radius::SM, "SM 2"),
+                (radius::MD, "MD 3"),
+                (radius::MENU_ROW, "ROW 4"),
+                (radius::SHEET, "SH 16"),
+            ]
+            .map(|(r, name)| {
+                col()
+                    .gap(px(4.0))
+                    .child(
+                        div()
+                            .size(px(36.0))
+                            .rounded(px(r))
+                            .border(px(surface::INDICATOR))
+                            .border_color(p.ink(4).solid()),
+                    )
+                    .child(tag(name, &t))
+            }),
+        ),
+    );
+    let borders = col()
+        .gap(px(6.0))
+        .child(tag("surface::HAIRLINE vs INDICATOR", &t))
+        .child(
+            row()
+                .gap(px(10.0))
                 .child(
                     div()
-                        .type_px(size, size * 1.45)
-                        .text_color(p.ink(2).solid())
-                        .child("守塔人上楼来添油"),
+                        .w(px(158.0))
+                        .h(px(42.0))
+                        .px(px(space::S4))
+                        .rounded(px(radius::SM))
+                        .bg(p.paper.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(5.0))
+                        .child(tag(format!("HAIRLINE {}px", surface::HAIRLINE), &t))
+                        .child(div().w_full().h(px(surface::HAIRLINE)).bg(p.hairline())),
                 )
-        }),
-    );
-    let radii = row().gap(px(16.0)).children(
-        [
-            (radius::XS, "1"),
-            (radius::SM, "2"),
-            (radius::MD, "3"),
-            (radius::MENU_ROW, "4"),
-            (radius::SHEET, "16"),
-        ]
-        .map(|(r, name)| {
-            col()
-                .gap(px(4.0))
                 .child(
                     div()
-                        .size(px(44.0))
-                        .rounded(px(r))
-                        .border(px(1.0))
-                        .border_color(p.ink(4).solid()),
-                )
-                .child(tag(name, &t))
-        }),
-    );
+                        .w(px(158.0))
+                        .h(px(42.0))
+                        .px(px(space::S4))
+                        .rounded(px(radius::SM))
+                        .bg(p.paper.solid())
+                        .border(px(surface::INDICATOR))
+                        .border_color(p.accent.solid())
+                        .flex()
+                        .flex_col()
+                        .justify_center()
+                        .gap(px(5.0))
+                        .child(tag(format!("INDICATOR {}px", surface::INDICATOR), &t))
+                        .child(
+                            div()
+                                .w_full()
+                                .h(px(surface::INDICATOR))
+                                .bg(p.accent.solid()),
+                        ),
+                ),
+        );
     let curve = |easing: Option<Easing>, name: &'static str| {
         let color = p.ink(2);
         let axis = p.hairline();
         col()
             .gap(px(4.0))
             .child(
-                div().size(px(72.0)).child(
+                div().size(px(66.0)).child(
                     canvas(
                         |_, _, _| (),
                         move |bounds, _, window, _| {
@@ -234,32 +310,202 @@ pub fn tokens(
             )
             .child(tag(name, &t))
     };
-    let curves = row()
-        .gap(px(20.0))
-        .child(curve(Some(motion::STRUCTURAL.easing), "structural 420"))
-        .child(curve(Some(motion::PUSH.easing), "push 265"))
-        .child(curve(Some(motion::PAGE_BLEND.easing), "page 180"))
-        .child(curve(Some(motion::DOCK_PILL.easing), "dock 340"))
-        .child(curve(None, "spring 520"));
+    let curves = col().gap(px(6.0)).child(tag("motion", &t)).child(
+        row()
+            .gap(px(18.0))
+            .child(curve(Some(motion::STRUCTURAL.easing), "structural 420"))
+            .child(curve(Some(motion::PUSH.easing), "push 265"))
+            .child(curve(Some(motion::PAGE_BLEND.easing), "page 180"))
+            .child(curve(Some(motion::DOCK_PILL.easing), "dock 340"))
+            .child(curve(None, "spring 520")),
+    );
+    let sample = "漂流 Drifting 1942";
+    let face = |role: Role,
+                w: gpui::FontWeight,
+                size: f32,
+                name: &'static str,
+                text: &'static str,
+                tnum: bool| {
+        row()
+            .gap(px(14.0))
+            .child(div().w(px(164.0)).child(tag(name, &t)))
+            .child(
+                div()
+                    .font_role(role)
+                    .weight(w)
+                    .when(tnum, DrStyled::tabular_nums)
+                    .type_px(size, size * 1.45)
+                    .text_color(p.ink(1).solid())
+                    .child(text),
+            )
+    };
+    let faces = col()
+        .gap(px(5.0))
+        .child(tag("typefaces & roles", &t))
+        .child(face(
+            Role::Ui,
+            weight::REGULAR,
+            s.body,
+            "sans 400 · Ui",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Ui,
+            weight::MEDIUM,
+            s.body,
+            "sans 500 · Ui",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Ui,
+            weight::SEMIBOLD,
+            s.body,
+            "sans 600 · Ui",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Structure,
+            weight::REGULAR,
+            s.heading + 2.0,
+            "serif 400 · Structure",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Structure,
+            weight::BOLD,
+            s.heading + 2.0,
+            "serif 700 · Structure Bold",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Prose,
+            weight::BOLD,
+            s.heading + 2.0,
+            "serif 700 · Prose",
+            sample,
+            false,
+        ))
+        .child(face(
+            Role::Index,
+            weight::REGULAR,
+            s.secondary,
+            "sans tnum · Index",
+            "01,234 / 88,900 · 1942",
+            true,
+        ))
+        .child(face(
+            Role::Code,
+            weight::REGULAR,
+            s.secondary,
+            "mono 400 · Code",
+            "⌘⇧K  #6a7da0  v5.rs",
+            false,
+        ));
+    let scale = col()
+        .gap(px(3.0))
+        .child(tag("TypeScale (7 steps)", &t))
+        .children(
+            [
+                (s.title, s.line_title, "title"),
+                (s.heading, s.heading * 1.4, "heading"),
+                (s.emphasis, s.line_body, "emphasis"),
+                (s.body, s.line_body, "body"),
+                (s.secondary, s.line_body, "secondary"),
+                (s.caption, s.line_caption, "caption"),
+                (s.micro, s.line_micro, "micro"),
+            ]
+            .map(|(size, line, name)| {
+                row()
+                    .gap(px(14.0))
+                    .child(
+                        div()
+                            .w(px(164.0))
+                            .font_role(Role::Index)
+                            .tabular_nums()
+                            .type_px(s.micro, s.line_micro)
+                            .text_color(p.ink(4).solid())
+                            .child(format!("{name} {size:.0}/{line:.0}")),
+                    )
+                    .child(
+                        div()
+                            .type_px(size, line)
+                            .text_color(p.ink(2).solid())
+                            .child("守塔人上楼来添油 Drifting"),
+                    )
+            }),
+        );
+    let col_sp = t.density.column();
+    let rail_sp = t.density.rail();
+    let dock_sp = t.density.dock();
+    let page_sp = t.density.page();
+    let density_readout = flat_surface(
+        p.paper,
+        div()
+            .px(px(space::S5))
+            .py(px(space::S3))
+            .rounded(px(radius::SM))
+            .border(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .flex()
+            .flex_col()
+            .gap(px(space::S1))
+            .child(tag(
+                format!("density · {}", t.density.value()),
+                &t,
+            ))
+            .child(
+                div()
+                    .font_role(Role::Index)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .child(format!(
+                        "col row {:.0}  ·  rail pad {:.0}/{:.0}  ·  dock head {:.0}  ·  page row {:.0}",
+                        col_sp.row(&s),
+                        rail_sp.pad_x,
+                        rail_sp.card_gap,
+                        dock_sp.head_height,
+                        page_sp.row_pad_y,
+                    )),
+            ),
+    );
     let _ = fonts::SANS;
-    div()
-        .id("tokens")
+    scroll_y("tokens")
         .size_full()
-        .overflow_y_scroll()
-        .p(px(32.0))
+        .px(px(space::S10))
+        .py(px(space::S9))
         .flex()
         .flex_row()
-        .gap(px(56.0))
+        .gap(px(36.0))
         .child(
             col()
-                .gap(px(24.0))
+                .gap(px(18.0))
                 .child(surfaces)
-                .child(inks)
-                .child(stories)
-                .child(radii)
+                .child(row().gap(px(24.0)).child(inks).child(stories))
+                .child(washes)
+                .child(
+                    row()
+                        .gap(px(24.0))
+                        .items_start()
+                        .child(radii)
+                        .child(borders),
+                )
                 .child(curves),
         )
-        .child(col().gap(px(28.0)).child(faces).child(scale))
+        .child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(20.0))
+                .child(faces)
+                .child(scale)
+                .child(density_readout),
+        )
 }
 
 // ── 控件 ────────────────────────────────────────────────────────────────
@@ -1038,6 +1284,757 @@ pub fn floating(
         .children(dialog)
 }
 
+// ── 纸与栏 ──────────────────────────────────────────────────────────────
+
+pub fn surfaces(
+    g: &mut Gallery,
+    window: &mut Window,
+    cx: &mut Context<Gallery>,
+) -> impl IntoElement {
+    let t = Theme::of(window, cx);
+    let p = t.palette;
+    let s = t.scale;
+    let rail = t.density.rail();
+    let e = cx.entity();
+
+    // 1. BarHeader + InlineEdit::display_trigger + Button::text() + SectionHeader
+    let inline_focus = g.inline_edit.read(cx).field().map(|f| f.focus_handle(cx));
+    let bar_title: AnyElement = if let Some(field) = g.inline_edit.read(cx).field().cloned() {
+        div().w(px(200.0)).child(field).into_any_element()
+    } else {
+        let ie = g.inline_edit.clone();
+        let current = g.inline_title.to_string();
+        row()
+            .gap(px(space::S2))
+            .min_w_0()
+            .child(
+                InlineEdit::display_trigger(
+                    "demo-inline-trigger",
+                    g.inline_title.clone(),
+                    &t,
+                    Role::Structure,
+                    true,
+                )
+                .on_click(move |_, window, cx| {
+                    let initial = current.clone();
+                    ie.update(cx, |ed, cx| {
+                        ed.start(initial, Some("章节标题".into()), window, cx);
+                    });
+                }),
+            )
+            .child(tag("InlineEdit", &t))
+            .into_any_element()
+    };
+
+    let chrome_box = flat_surface(
+        p.paper,
+        div()
+            .w_full()
+            .rounded(px(radius::SM))
+            .border(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .child(
+                BarHeader::new("demo-bar-header")
+                    .border_bottom(true)
+                    .leading(sand::icon(Icon::OpenBook, 15.0, p.ink(2).solid()))
+                    .title(bar_title)
+                    .trailing(
+                        row()
+                            .gap(px(space::S1))
+                            .child(
+                                Button::new("bar-filter", "筛选")
+                                    .text()
+                                    .small()
+                                    .icon(Icon::Sort),
+                            )
+                            .child(
+                                PanelIconButton::new("bar-add", Icon::Plus)
+                                    .accent()
+                                    .label("新建"),
+                            )
+                            .child(PanelIconButton::new("bar-more", Icon::More).label("更多")),
+                    ),
+            )
+            .child(
+                col()
+                    .px(px(rail.pad_x))
+                    .py(px(rail.pad_y))
+                    .gap(px(rail.card_gap))
+                    .child(
+                        row()
+                            .gap(px(space::S3))
+                            .flex_wrap()
+                            .child(
+                                Button::new("surf-primary", "保存")
+                                    .primary()
+                                    .small()
+                                    .icon(Icon::Check),
+                            )
+                            .child(Button::new("surf-secondary", "导出").small())
+                            .child(
+                                Button::new("surf-danger", "移除")
+                                    .danger()
+                                    .small()
+                                    .icon(Icon::Trash),
+                            )
+                            .child(Button::new("surf-text", "文字按钮").text().icon(Icon::Edit))
+                            .child(
+                                Button::new("surf-text-compact", "紧凑文字")
+                                    .text()
+                                    .small()
+                                    .icon(Icon::Plus),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .w_full()
+                            .h(px(surface::HAIRLINE))
+                            .bg(p.subtle_hairline()),
+                    )
+                    .child(
+                        SectionHeader::new("大纲分组 · CAPTION")
+                            .count("12")
+                            .leading(sand::icon(Icon::ChevronDown, 12.0, p.ink(3).solid()))
+                            .trailing(Button::new("sh-cap-act", "全部折叠").text().small()),
+                    )
+                    .child(
+                        SectionHeader::new("章节与人物 · Structure")
+                            .structure()
+                            .count("24 / 61")
+                            .leading(
+                                KindMark::new("sh-str-mark", sand::Kind::Chapter(1))
+                                    .color(p.story(Story::S2)),
+                            )
+                            .trailing(
+                                PanelIconButton::new("sh-str-add", Icon::Plus)
+                                    .accent()
+                                    .label("新增"),
+                            ),
+                    ),
+            ),
+    );
+
+    // 2. paper::slip_card + paper::flat_surface + scroll_y isolated container
+    let scroll_rows = [
+        ("第一章　灯塔", sand::Kind::Chapter(0), Story::S1, "2,840"),
+        ("第二章　北岸", sand::Kind::Chapter(1), Story::S2, "3,120"),
+        ("第三章　雾港", sand::Kind::Chapter(2), Story::S3, "1,960"),
+        ("第四章　信", sand::Kind::Chapter(3), Story::S4, "2,410"),
+        ("林岚", sand::Kind::Element, Story::S1, "18 次"),
+        ("守塔人", sand::Kind::Element, Story::S5, "14 次"),
+        ("旧码头", sand::Kind::Element, Story::S3, "9 次"),
+        (
+            "雾里的回声",
+            sand::Kind::Drift { loose: false },
+            Story::S6,
+            "构想",
+        ),
+    ];
+    let row_h = t.density.column().row(&s);
+    let isolated_list = flat_surface(
+        p.desk,
+        scroll_y("demo-scroll-y")
+            .w_full()
+            .h(px(114.0))
+            .rounded(px(radius::SM))
+            .border(px(surface::HAIRLINE))
+            .border_color(p.subtle_hairline())
+            .py(px(space::S1))
+            .flex()
+            .flex_col()
+            .children(
+                scroll_rows
+                    .iter()
+                    .enumerate()
+                    .map(|(i, (name, kind, story, stat))| {
+                        row()
+                            .h(px(row_h))
+                            .flex_none()
+                            .px(px(space::S4))
+                            .justify_between()
+                            .gap(px(space::S3))
+                            .child(
+                                row()
+                                    .gap(px(space::S3))
+                                    .min_w_0()
+                                    .child(
+                                        KindMark::new(
+                                            ElementId::Name(format!("scroll-row-mark-{i}").into()),
+                                            *kind,
+                                        )
+                                        .color(p.story(*story)),
+                                    )
+                                    .child(
+                                        div()
+                                            .truncate()
+                                            .type_px(s.secondary, s.line_body)
+                                            .text_color(p.ink(2).solid())
+                                            .child(*name),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .flex_none()
+                                    .font_role(Role::Index)
+                                    .tabular_nums()
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(3).solid())
+                                    .child(*stat),
+                            )
+                    }),
+            ),
+    );
+    let slip_demo = slip_card(
+        "demo-slip-card",
+        Some("gallery-slip-card"),
+        &t,
+        Some("纸片卡片 · slip_card + scroll_y".into()),
+        Some(
+            Button::new("slip-more", "全部 8 条")
+                .text()
+                .small()
+                .into_any_element(),
+        ),
+        vec![
+            div()
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.ink(3).solid())
+                .child("内嵌 flat_surface(desk) + scroll_y 隔离滚轮事件，不向外层页面穿透。")
+                .into_any_element(),
+            isolated_list.into_any_element(),
+        ],
+    );
+
+    // 3. traces showcase (Seal, Choices, Ticks, Leaf, Traced, Mount, AddMark)
+    let e_seal = e.clone();
+    let e_seal2 = e.clone();
+    let e_choice = e.clone();
+    let e_ticks = e.clone();
+    let e_leaf = e.clone();
+    let e_add = e.clone();
+    let add_label = if g.trace_added == 0 {
+        "AddMark".to_owned()
+    } else {
+        format!("AddMark +{}", g.trace_added)
+    };
+    let traces_demo = slip_card(
+        "demo-traces-card",
+        Some("gallery-traces-card"),
+        &t,
+        Some("砂笔控件 · traces".into()),
+        Some(tag("无框 · 悬停浮环", &t).into_any_element()),
+        vec![
+            row()
+                .w_full()
+                .items_start()
+                .justify_between()
+                .gap(px(space::S7))
+                .child(
+                    col()
+                        .flex_1()
+                        .min_w_0()
+                        .gap(px(rail.card_gap))
+                        .child(
+                            row()
+                                .gap(px(space::S7))
+                                .child(
+                                    Seal::new("tr-seal-on", g.trace_seal, "已完稿")
+                                        .text("已完稿")
+                                        .on_change(move |on, _, cx| {
+                                            e_seal.update(cx, |g, cx| {
+                                                g.trace_seal = on;
+                                                cx.notify();
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    Seal::new("tr-seal-off", !g.trace_seal, "待校对")
+                                        .text("待校对")
+                                        .on_change(move |on, _, cx| {
+                                            e_seal2.update(cx, |g, cx| {
+                                                g.trace_seal = !on;
+                                                cx.notify();
+                                            });
+                                        }),
+                                )
+                                .child(
+                                    row()
+                                        .gap(px(space::S2))
+                                        .child(AddMark::new("tr-add", "新增一条").on_press(
+                                            move |_, cx| {
+                                                e_add.update(cx, |g, cx| {
+                                                    g.trace_added += 1;
+                                                    cx.notify();
+                                                });
+                                            },
+                                        ))
+                                        .child(tag(add_label, &t)),
+                                ),
+                        )
+                        .child(
+                            Choices::new(
+                                "tr-choices",
+                                vec!["初稿".into(), "修订".into(), "定稿".into()],
+                                g.trace_choice,
+                            )
+                            .name("稿件状态")
+                            .on_pick(move |pick, _, cx| {
+                                e_choice.update(cx, |g, cx| {
+                                    g.trace_choice = pick;
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                        .child(
+                            Ticks::new(
+                                "tr-ticks",
+                                vec![
+                                    ("人物".into(), g.trace_ticks[0]),
+                                    ("地点".into(), g.trace_ticks[1]),
+                                    ("物件".into(), g.trace_ticks[2]),
+                                    ("线索".into(), g.trace_ticks[3]),
+                                ],
+                            )
+                            .on_toggle(move |ix, on, _, cx| {
+                                e_ticks.update(cx, |g, cx| {
+                                    if let Some(slot) = g.trace_ticks.get_mut(ix) {
+                                        *slot = on;
+                                    }
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                        .child(
+                            row()
+                                .gap(px(space::S7))
+                                .child(
+                                    Traced::new("tr-entry-1", "第三章　雾港")
+                                        .mark(sand::Kind::Chapter(2), Some(p.story(Story::S2)))
+                                        .on_press(|_, _| {}),
+                                )
+                                .child(
+                                    Traced::new("tr-entry-2", "林岚")
+                                        .mark(sand::Kind::Element, Some(p.story(Story::S1)))
+                                        .bare(true),
+                                ),
+                        ),
+                )
+                .child(
+                    row()
+                        .flex_none()
+                        .items_start()
+                        .gap(px(space::S5))
+                        .child(
+                            Leaf::new(
+                                "tr-leaf",
+                                g.trace_leaf_filled.then(|| LeafDay {
+                                    year: 2026,
+                                    month: 12,
+                                    day: 12,
+                                    weekday: "周六".into(),
+                                }),
+                            )
+                            .name("写作日期")
+                            .on_press(move |_, cx| {
+                                e_leaf.update(cx, |g, cx| {
+                                    g.trace_leaf_filled = !g.trace_leaf_filled;
+                                    cx.notify();
+                                });
+                            }),
+                        )
+                        .child(Mount::new("tr-mount").name("插图画框")),
+                )
+                .into_any_element(),
+        ],
+    );
+
+    // 4. sheet preview (side_sheet_header & side_sheet_frame, Docked / Floating)
+    let docked = g.preview_sheet_placement == SheetPlacement::Docked;
+    let e_seg = e.clone();
+    let e_toggle = e.clone();
+    let sheet_controls = SectionHeader::new("侧滑稿纸 · sheet")
+        .structure()
+        .count(if docked { "Docked" } else { "Floating" })
+        .trailing(
+            Segmented::new(
+                "demo-sheet-placement",
+                ["浮层", "停靠"],
+                usize::from(docked),
+            )
+            .on_change(move |i, _, cx| {
+                e_seg.update(cx, |g, cx| {
+                    g.preview_sheet_placement = if i == 0 {
+                        SheetPlacement::Floating
+                    } else {
+                        SheetPlacement::Docked
+                    };
+                    cx.notify();
+                });
+            }),
+        );
+    let sheet_header = side_sheet_header(
+        row()
+            .gap(px(space::S2))
+            .min_w_0()
+            .child(
+                KindMark::new("sheet-preview-mark", sand::Kind::Chapter(2))
+                    .color(p.story(Story::S2)),
+            )
+            .child(
+                div()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child("第三章　雾港"),
+            )
+            .into_any_element(),
+        vec![
+            PanelIconButton::new(
+                "sheet-preview-toggle",
+                if docked {
+                    Icon::WindowRestore
+                } else {
+                    Icon::Split
+                },
+            )
+            .label(if docked {
+                "切换为浮层"
+            } else {
+                "停靠到右侧"
+            })
+            .on_click(move |_, _, cx| {
+                e_toggle.update(cx, |g, cx| {
+                    g.preview_sheet_placement = match g.preview_sheet_placement {
+                        SheetPlacement::Floating => SheetPlacement::Docked,
+                        SheetPlacement::Docked => SheetPlacement::Floating,
+                    };
+                    cx.notify();
+                });
+            })
+            .into_any_element(),
+            PanelIconButton::new("sheet-preview-close", Icon::Close)
+                .label("关闭")
+                .into_any_element(),
+        ],
+        window,
+        cx,
+    );
+    let sheet_body = scroll_y("sheet-preview-body")
+        .size_full()
+        .px(px(space::S7))
+        .py(px(space::S6))
+        .flex()
+        .flex_col()
+        .gap(px(space::S4))
+        .child(
+            div()
+                .font_role(Role::Index)
+                .tabular_nums()
+                .type_px(s.micro, s.line_micro)
+                .text_color(p.ink(3).solid())
+                .child(if docked {
+                    "Docked · 与画布并排分栏"
+                } else {
+                    "Floating · 悬于画布右侧"
+                }),
+        )
+        .child(
+            div()
+                .font_role(Role::Prose)
+                .type_px(s.body, s.line_body + 6.0)
+                .text_color(p.ink(1).solid())
+                .child(PROSE[0]),
+        )
+        .child(
+            div()
+                .font_role(Role::Index)
+                .tabular_nums()
+                .type_px(s.caption, s.line_caption)
+                .text_color(p.ink(3).solid())
+                .child("1,420 字 · 修订中"),
+        )
+        .into_any_element();
+    let sheet_frame = side_sheet_frame(
+        "gallery-side-sheet",
+        docked,
+        0.54,
+        320.0,
+        "调整侧滑稿纸宽度".into(),
+        sheet_header,
+        sheet_body,
+        window,
+        cx,
+    );
+    let canvas_nodes = [
+        ("灯塔", sand::Kind::Element, Story::S1),
+        ("北岸", sand::Kind::Storyline, Story::S2),
+        ("旧码头", sand::Kind::Element, Story::S3),
+    ];
+    let main_canvas = div()
+        .size_full()
+        .p(px(space::S6))
+        .bg(p.desk.solid())
+        .flex()
+        .flex_col()
+        .gap(px(space::S4))
+        .child(tag("filled canvas", &t))
+        .children(
+            canvas_nodes
+                .iter()
+                .enumerate()
+                .map(|(i, (name, kind, story))| {
+                    div()
+                        .w(px(164.0))
+                        .px(px(space::S4))
+                        .py(px(space::S3))
+                        .rounded(px(radius::SM))
+                        .bg(p.paper.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .flex()
+                        .items_center()
+                        .gap(px(space::S3))
+                        .child(
+                            KindMark::new(
+                                ElementId::Name(format!("sheet-canvas-node-{i}").into()),
+                                *kind,
+                            )
+                            .color(p.story(*story)),
+                        )
+                        .child(
+                            div()
+                                .type_px(s.secondary, s.line_body)
+                                .text_color(p.ink(2).solid())
+                                .child(*name),
+                        )
+                }),
+        )
+        .into_any_element();
+    let noop_resize: dr_ui::components::OnSheetResize = Rc::new(|_, _, _| {});
+    let sheet_stage = div()
+        .w_full()
+        .h(px(300.0))
+        .rounded(px(radius::SM))
+        .border(px(surface::HAIRLINE))
+        .border_color(p.hairline())
+        .overflow_hidden()
+        .child(if docked {
+            with_side_sheet(
+                main_canvas,
+                Some((0.54, docked_sheet_wrap(sheet_frame), noop_resize)),
+                None,
+            )
+        } else {
+            with_side_sheet(
+                main_canvas,
+                None,
+                Some(floating_sheet_area(|_, _, _| {}, sheet_frame)),
+            )
+        });
+    let sheet_demo = col()
+        .w_full()
+        .gap(px(space::S3))
+        .child(sheet_controls)
+        .child(sheet_stage);
+
+    // 5. dr_ui::charts preview (5-level sand-ink heatmap legend + sample strip + dashed ref canvas)
+    let heat_legend = row()
+        .gap(px(space::S1))
+        .child(tag("少", &t))
+        .children((0u8..=4).map(|level| {
+            div()
+                .size(px(11.0))
+                .rounded(px(radius::XS))
+                .bg(charts::heat_level_color(p, level))
+                .when(level == 0, |el| {
+                    el.border(px(surface::HAIRLINE))
+                        .border_color(p.subtle_hairline())
+                })
+        }))
+        .child(tag("多", &t));
+
+    // Deterministic synthetic 42-week daily word counts fed through quartile_level.
+    let weeks = 42usize;
+    let total_days = weeks * 7;
+    let daily: Vec<u64> = (0..total_days)
+        .map(|i| {
+            let phase = (i * 37 + (i / 7) * 19 + 11) % 29;
+            if phase < 7 {
+                0
+            } else {
+                ((phase - 6) as u64) * 140
+            }
+        })
+        .collect();
+    let mut sorted_nonzero: Vec<u64> = daily.iter().copied().filter(|&v| v > 0).collect();
+    sorted_nonzero.sort_unstable();
+    let start_day = charts::heatmap_start("2026-12-12");
+    let start_num = charts::day_number(&start_day) + ((charts::HEATMAP_WEEKS - weeks) as i64) * 7;
+    let first_label = charts::short_date(&charts::day_of_number(start_num)).to_owned();
+    let mid_label =
+        charts::short_date(&charts::day_of_number(start_num + (total_days / 2) as i64)).to_owned();
+    let end_label = charts::short_date("2026-12-12").to_owned();
+
+    let heatmap_strip = col()
+        .w_full()
+        .gap(px(space::S2))
+        .child(row().gap(px(3.0)).children((0..weeks).map(|w| {
+            col().gap(px(3.0)).children((0..7).map(|d| {
+                let v = daily[w * 7 + d];
+                let lvl = charts::quartile_level(v, &sorted_nonzero);
+                div()
+                    .size(px(10.0))
+                    .rounded(px(radius::XS))
+                    .bg(charts::heat_level_color(p, lvl))
+            }))
+        })))
+        .child(
+            row()
+                .w(px((weeks as f32) * 13.0 - 3.0))
+                .justify_between()
+                .child(tag(first_label, &t))
+                .child(tag(mid_label, &t))
+                .child(tag(end_label, &t)),
+        );
+
+    let bar_values: [u64; 14] = [
+        420, 1280, 1850, 960, 0, 1540, 2380, 1120, 1680, 740, 2140, 1490, 2620, 1760,
+    ];
+    let target_words: f32 = 1500.0;
+    let max_words: f32 = 2800.0;
+    let bar_levels: Vec<u8> = bar_values
+        .iter()
+        .map(|&v| charts::quartile_level(v, &sorted_nonzero))
+        .collect();
+    let palette = p;
+    let ref_canvas = col()
+        .w_full()
+        .gap(px(space::S1))
+        .child(
+            div().w_full().h(px(92.0)).child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, _| {
+                        let ox = f32::from(bounds.origin.x);
+                        let oy = f32::from(bounds.origin.y);
+                        let w = f32::from(bounds.size.width);
+                        let h = f32::from(bounds.size.height);
+                        let plot_top = oy + 6.0;
+                        let plot_h = (h - 14.0).max(1.0);
+                        let base_y = plot_top + plot_h;
+                        // Baseline hairline
+                        window.paint_quad(gpui::fill(
+                            gpui::Bounds::new(
+                                gpui::point(px(ox), px(base_y)),
+                                gpui::size(px(w), px(surface::HAIRLINE)),
+                            ),
+                            palette.hairline(),
+                        ));
+                        // Weekly vertical dashed guides
+                        let step = w / bar_values.len() as f32;
+                        for &col_idx in &[0usize, 7] {
+                            let gx = ox + col_idx as f32 * step;
+                            charts::paint_dashed_vline(
+                                window,
+                                gx,
+                                plot_top,
+                                base_y,
+                                palette.ink(4).alpha(0.45),
+                            );
+                        }
+                        // Daily bars in sand-ink scale
+                        let bar_w = (step - 8.0).max(6.0);
+                        for (i, (&val, &lvl)) in
+                            bar_values.iter().zip(bar_levels.iter()).enumerate()
+                        {
+                            let bh = (val as f32 / max_words) * plot_h;
+                            let bx = ox + i as f32 * step + 4.0;
+                            let by = base_y - bh.max(2.0);
+                            window.paint_quad(
+                                gpui::fill(
+                                    gpui::Bounds::new(
+                                        gpui::point(px(bx), px(by)),
+                                        gpui::size(px(bar_w), px(bh.max(2.0))),
+                                    ),
+                                    charts::heat_level_color(palette, lvl),
+                                )
+                                .corner_radii(px(radius::XS)),
+                            );
+                        }
+                        // Horizontal dashed target reference line
+                        let target_y = base_y - (target_words / max_words) * plot_h;
+                        charts::paint_dashed_hline(
+                            window,
+                            ox,
+                            ox + w,
+                            target_y,
+                            palette.accent.alpha(0.75),
+                        );
+                    },
+                )
+                .size_full(),
+            ),
+        )
+        .child(
+            row()
+                .w_full()
+                .justify_between()
+                .child(tag("近 14 日字数 · paint_dashed_hline / vline", &t))
+                .child(
+                    div()
+                        .font_role(Role::Index)
+                        .tabular_nums()
+                        .type_px(s.micro, s.line_micro)
+                        .text_color(p.accent.solid())
+                        .child("目标 1,500 字/日"),
+                ),
+        );
+
+    let charts_demo = slip_card(
+        "demo-charts-card",
+        Some("gallery-charts-card"),
+        &t,
+        Some("图表原语 · dr_ui::charts".into()),
+        Some(heat_legend.into_any_element()),
+        vec![
+            heatmap_strip.into_any_element(),
+            ref_canvas.into_any_element(),
+        ],
+    );
+
+    let page = scroll_y("surfaces")
+        .size_full()
+        .px(px(space::S10))
+        .py(px(space::S8))
+        .flex()
+        .flex_row()
+        .items_start()
+        .gap(px(space::S9))
+        .child(
+            col()
+                .w(px(588.0))
+                .flex_none()
+                .gap(px(rail.section_gap))
+                .child(chrome_box)
+                .child(slip_demo)
+                .child(traces_demo),
+        )
+        .child(
+            col()
+                .flex_1()
+                .min_w_0()
+                .gap(px(rail.section_gap))
+                .child(sheet_demo)
+                .child(charts_demo),
+        );
+    InlineEdit::wrap_outside_blur(page, inline_focus)
+}
+
 // ── 砂笔 ────────────────────────────────────────────────────────────────
 
 pub fn sand(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -> impl IntoElement {
@@ -1468,6 +2465,3 @@ fn dock(g: &Gallery, window: &mut Window, cx: &mut Context<Gallery>) -> impl Int
             })
         })
 }
-
-#[allow(dead_code)]
-fn _unused(_: Div, _: Easing, _: Rgb) {}

@@ -703,7 +703,7 @@ impl RelationGraph {
                             .flex()
                             .items_center()
                             .cursor_pointer()
-                            .hover(|st| st.bg(p.ink(1).alpha(0.06)))
+                            .hover(|st| st.bg(p.wash_hover()))
                             .font_role(Role::Index)
                             .tabular_nums()
                             .type_px(s.caption, s.line_caption)

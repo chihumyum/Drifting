@@ -11,11 +11,10 @@ use dr_i18n::keys::v3_shell as k_shell;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::{
-    Button, docked_sheet_wrap, floating_sheet_area, side_sheet_frame, side_sheet_header,
-    with_side_sheet,
+    Button, docked_sheet_wrap, floating_sheet_area, paper, scroll_y, side_sheet_frame,
+    side_sheet_header, with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
-use dr_ui::glass::{self, Ground};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
@@ -98,7 +97,7 @@ impl EntryPeek {
                     .py(px(3.0))
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(4).alpha(0.12)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .flex()
                     .items_center()
                     .gap(px(5.0))
@@ -143,7 +142,7 @@ impl EntryPeek {
                     .py(px(3.0))
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(4).alpha(0.12)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -206,7 +205,6 @@ impl EntryPeek {
             .w(px(crate::CARD_WIDTH))
             .p(px(12.0))
             .rounded(px(radius::MD))
-            .bg(p.paper.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .occlude()
@@ -322,11 +320,9 @@ impl EntryPeek {
                                 .child(t(cx, k_relation::RELATIONS)),
                         )
                         .child(
-                            div()
-                                .id("se-peek-relations")
+                            scroll_y("se-peek-relations")
                                 .debug_selector(|| "se-peek-relations".into())
                                 .max_h(px(180.0))
-                                .overflow_y_scroll()
                                 .flex()
                                 .flex_col()
                                 .children(relation_rows),
@@ -374,7 +370,7 @@ impl EntryPeek {
                             .on_click(cx.listener(|this, _, _, cx| this.grow(cx))),
                     ),
             );
-        glass::surface(Ground::flat(p.paper), card).into_any_element()
+        paper::flat_surface(p.paper, card).into_any_element()
     }
 
     fn sheet(
@@ -422,7 +418,7 @@ impl EntryPeek {
                     .border(px(surface::HAIRLINE))
                     .border_color(c.alpha(0.28))
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(4).alpha(0.12)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .flex()
                     .items_center()
                     .gap(px(4.0))

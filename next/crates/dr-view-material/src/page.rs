@@ -36,14 +36,14 @@ use dr_shell::pages::{PageViewHost, UsageFlash};
 use dr_shell::strings::{Strings, tf};
 use dr_shell::{Workspace, t};
 use dr_ui::Theme;
-use dr_ui::components::IconButton;
+use dr_ui::components::{IconButton, scroll_y};
 use dr_ui::fonts::{Role, weight};
-use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
+use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
 use dr_ui::sand::{self, Icon, KindMark, SandFrame, SandMask};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::color::Rgb;
-use dr_ui::tokens::{Story, glass as g, radius, surface};
+use dr_ui::tokens::{Story, TypeScale, glass as g, radius, surface};
 use dr_view_review::{CommentComposer, ComposerEvent};
 use dr_workspace::commands::asset::{AssetRename, AssetRenameIn};
 use dr_workspace::commands::comment::{CommentUpdate, CommentUpdateIn};
@@ -1345,7 +1345,7 @@ impl MediaPage {
             .child(
                 div()
                     .font_role(Role::Prose)
-                    .type_px(26.0, 34.0)
+                    .type_px(s.title, s.line_title)
                     .weight(weight::MEDIUM)
                     .text_color(p.ink(1).solid())
                     .child(self.title.clone()),
@@ -1445,7 +1445,7 @@ impl MediaPage {
             .flex_col()
             .items_end()
             .gap(px(6.0))
-            .child(pill)
+            .child(glass::surface(Ground::flat(p.page), pill))
             .when(drawing, |d| {
                 d.child(
                     div()
@@ -1518,7 +1518,7 @@ impl MediaPage {
                 .right_0()
                 .flex()
                 .justify_center()
-                .child(pill)
+                .child(glass::surface(Ground::flat(p.page), pill))
                 .into_any_element(),
         )
     }
@@ -1747,6 +1747,7 @@ impl MediaPage {
                         color,
                         l.resolved(),
                         p.page,
+                        theme.scale,
                     )))
                     .into_any_element()
             })
@@ -1756,14 +1757,12 @@ impl MediaPage {
     fn column(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let mut list = div()
-            .id("material-comments")
+        let mut list = scroll_y("material-comments")
             .role(gpui::Role::List)
             .aria_label(t(cx, keys::material_editor::regions::LIST_LABEL))
             .w(px(COLUMN_WIDTH))
             .flex_none()
             .h_full()
-            .overflow_y_scroll()
             .p(px(10.0))
             .flex()
             .flex_col()
@@ -2028,7 +2027,7 @@ impl MediaPage {
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .aria_label(label)
-                .hover(|st| st.bg(p.ink(1).alpha(0.05)))
+                .hover(|st| st.bg(p.wash_hover()))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
                     let _ = jump_this.update(cx, |pg, cx| pg.jump_comment(&c_jump, cx));
@@ -2086,7 +2085,7 @@ impl MediaPage {
             .children(
                 l.region()
                     .is_some()
-                    .then(|| seal(l.number, color, done, p.page)),
+                    .then(|| seal(l.number, color, done, p.page, s)),
             )
             .children(origin_word.map(|w| {
                 div()
@@ -2151,13 +2150,13 @@ impl MediaPage {
 
 /// A comment's number on a sand seal (`.material-seal`): the paper's colour
 /// on a blob of its sand.
-fn seal(number: usize, color: Rgb, faded: bool, paper: Rgb) -> impl IntoElement {
+fn seal(number: usize, color: Rgb, faded: bool, paper: Rgb, scale: TypeScale) -> impl IntoElement {
     // Its own colour, not lifted for the dark desk: a seal sits on the
     // picture as often as on the desk.
     div()
         .relative()
         .min_w(px(18.0))
-        .h(px(18.0))
+        .min_h(px(18.0))
         .px(px(4.0))
         .flex()
         .items_center()
@@ -2177,7 +2176,7 @@ fn seal(number: usize, color: Rgb, faded: bool, paper: Rgb) -> impl IntoElement 
             div()
                 .relative()
                 .font_role(Role::Index)
-                .type_px(10.5, 18.0)
+                .type_px(scale.micro, scale.line_micro)
                 .weight(weight::SEMIBOLD)
                 .text_color(paper.solid())
                 .child(number.to_string()),

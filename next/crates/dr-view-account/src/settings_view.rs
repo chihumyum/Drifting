@@ -20,7 +20,7 @@ use dr_ui::{
     input::field::{FieldEvent, TextField},
     sand,
     style::DrStyled,
-    tokens::{radius, space, surface},
+    tokens::{radius, surface},
 };
 use gpui::{
     App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
@@ -403,6 +403,7 @@ impl Render for AccountSettingsView {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let entity = cx.entity();
 
         let (state, _, signing_out) = shown_account_state(cx);
@@ -446,13 +447,13 @@ impl Render for AccountSettingsView {
         };
 
         let status_row = div()
-            .py(px(12.0))
-            .border_b(px(0.5))
+            .py(px(page.row_pad_y))
+            .border_b(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(space::S4))
+            .gap(px(rail.card_pad_x))
             .child(dr_shell::account::avatar(36.0, window, cx))
             .child(
                 div()
@@ -482,7 +483,7 @@ impl Render for AccountSettingsView {
             .id("settings-account-hosted")
             .flex()
             .flex_col()
-            .gap(px(space::S5))
+            .gap(px((page.section_gap - 2.0) * 0.5))
             .child(
                 div()
                     .font_role(Role::Ui)
@@ -509,7 +510,7 @@ impl Render for AccountSettingsView {
                 t(cx, h::ENABLED)
             };
 
-            let mut sync_meta = div().flex().flex_col().gap(px(4.0)).child(
+            let mut sync_meta = div().flex().flex_col().gap(px(rail.row_gap)).child(
                 div()
                     .font_role(Role::Ui)
                     .type_px(s.body, s.line_body)
@@ -540,10 +541,10 @@ impl Render for AccountSettingsView {
                 sync_meta =
                     sync_meta.child(
                         div()
-                            .pt(px(space::S2))
+                            .pt(px(rail.item_gap))
                             .flex()
                             .flex_col()
-                            .gap(px(4.0))
+                            .gap(px(rail.row_gap))
                             .child(
                                 div()
                                     .font_role(Role::Ui)
@@ -580,7 +581,7 @@ impl Render for AccountSettingsView {
                 .flex_row()
                 .flex_wrap()
                 .items_center()
-                .gap(px(space::S2))
+                .gap(px(rail.item_gap))
                 .child(
                     Button::new("account-sync-now", t(cx, h::SYNC_NOW))
                         .small()
@@ -602,13 +603,13 @@ impl Render for AccountSettingsView {
                 );
 
             let sync_section = div()
-                .pt(px(space::S2))
-                .pb(px(space::S3))
-                .border_b(px(0.5))
+                .pt(px(page.slip_pad_top + 2.0))
+                .pb(px(page.row_pad_y))
+                .border_b(px(surface::HAIRLINE))
                 .border_color(p.local_hairline())
                 .flex()
                 .flex_col()
-                .gap(px(space::S3))
+                .gap(px(rail.card_pad_y))
                 .child(
                     div()
                         .font_role(Role::Ui)
@@ -630,10 +631,10 @@ impl Render for AccountSettingsView {
             let e_save_pw = entity.clone();
 
             let profile_section = div()
-                .pt(px(space::S3))
+                .pt(px(page.sub_heading_top - 4.0))
                 .flex()
                 .flex_col()
-                .gap(px(space::S3))
+                .gap(px(rail.card_pad_y))
                 .child(
                     div()
                         .font_role(Role::Ui)
@@ -647,7 +648,7 @@ impl Render for AccountSettingsView {
                         .flex_row()
                         .items_center()
                         .justify_between()
-                        .gap(px(space::S4))
+                        .gap(px(rail.card_pad_x))
                         .child(
                             div()
                                 .flex()
@@ -673,7 +674,7 @@ impl Render for AccountSettingsView {
                                 .flex()
                                 .flex_row()
                                 .items_center()
-                                .gap(px(space::S2))
+                                .gap(px(rail.item_gap))
                                 .child(
                                     Button::new("account-choose-avatar", t(cx, h::CHOOSE_AVATAR))
                                         .small()
@@ -705,7 +706,7 @@ impl Render for AccountSettingsView {
                         .flex()
                         .flex_row()
                         .items_center()
-                        .gap(px(space::S3))
+                        .gap(px(rail.card_pad_y))
                         .child(div().flex_1().child(self.display_name.clone()))
                         .child(
                             Button::new("account-save-profile", t(cx, h::SAVE_PROFILE))
@@ -736,12 +737,12 @@ impl Render for AccountSettingsView {
                 });
 
             let password_section = div()
-                .pt(px(space::S4))
-                .border_t(px(0.5))
+                .pt(px(page.sub_heading_top))
+                .border_t(px(surface::HAIRLINE))
                 .border_color(p.local_hairline())
                 .flex()
                 .flex_col()
-                .gap(px(space::S3))
+                .gap(px(rail.card_pad_y))
                 .child(
                     div()
                         .font_role(Role::Ui)
@@ -872,13 +873,14 @@ impl Render for DisconnectSyncDialog {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        let rail = theme.density.rail();
         let st = dr_shell::sync::status(cx);
         let close_x = self.close.clone();
         let close_cancel = self.close.clone();
         let close_immediate = self.close.clone();
         let close_drain = self.close.clone();
 
-        let mut body = div().flex().flex_col().gap(px(space::S3)).child(
+        let mut body = div().flex().flex_col().gap(px(rail.card_pad_y)).child(
             div()
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.line_body)
@@ -1066,6 +1068,7 @@ impl Render for AvatarCropDialog {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let (disp_w, disp_h, max_tx, max_ty) = self.display_metrics();
         let left = (CROP_VIEWPORT - disp_w) / 2.0 + self.offset_x * max_tx;
         let top = (CROP_VIEWPORT - disp_h) / 2.0 + self.offset_y * max_ty;
@@ -1167,7 +1170,7 @@ impl Render for AvatarCropDialog {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(space::S2))
+            .gap(px(rail.item_gap))
             .child(
                 div()
                     .font_role(Role::Index)
@@ -1209,7 +1212,7 @@ impl Render for AvatarCropDialog {
             .flex()
             .flex_col()
             .items_center()
-            .gap(px(space::S4))
+            .gap(px(rail.card_gap))
             .child(
                 div()
                     .w_full()
@@ -1220,9 +1223,9 @@ impl Render for AvatarCropDialog {
             )
             .child(
                 div()
-                    .p(px(space::S3))
+                    .p(px(page.slip_pad_x - 10.0))
                     .rounded(px(radius::MD))
-                    .bg(p.ink(1).alpha(0.03))
+                    .bg(p.wash_subtle())
                     .child(viewport),
             )
             .child(zoom_bar);

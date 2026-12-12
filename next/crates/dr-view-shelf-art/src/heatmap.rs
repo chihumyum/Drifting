@@ -144,7 +144,7 @@ impl RenderOnce for WritingHeatmap {
             .ml(px(22.0))
             .w(px(width))
             .font_role(Role::Index)
-            .type_px(11.0, 11.0)
+            .type_px(s.micro, s.micro)
             .text_color(muted)
             .children(months.into_iter().map(|(column, text)| {
                 div()
@@ -160,7 +160,7 @@ impl RenderOnce for WritingHeatmap {
             .flex()
             .flex_col()
             .font_role(Role::Index)
-            .type_px(10.0, 11.0)
+            .type_px(s.micro, s.micro)
             .text_color(muted)
             .children(
                 [
@@ -328,7 +328,7 @@ impl RenderOnce for WritingHeatmap {
                 .child(
                     div()
                         .mr(px(3.0))
-                        .type_px(15.0, 15.0)
+                        .type_px(s.secondary, s.secondary)
                         .text_color(p.ink(1).solid())
                         .child(value),
                 )

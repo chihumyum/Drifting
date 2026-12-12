@@ -26,12 +26,14 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex},
+    components::{
+        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_y,
+    },
     fonts::{Role, weight},
-    glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
+    glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark},
     style::DrStyled,
-    tokens::{Palette, Rgb, radius, surface},
+    tokens::{Rgb, radius, surface},
 };
 use dr_workspace::{
     Actor, Workspace as Library,
@@ -349,6 +351,7 @@ impl NewProjectModal {
     fn render_left_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let s = theme.scale;
         let entity = cx.entity();
 
         let builtin_selected = self.selected == TemplatePick::Builtin;
@@ -377,7 +380,7 @@ impl NewProjectModal {
             .gap(px(8.0))
             .rounded(px(radius::MENU_ROW))
             .font_role(Role::Ui)
-            .type_px(15.0, 20.0)
+            .type_px(s.secondary, s.line_body)
             .when(builtin_selected, |el| el.weight(weight::MEDIUM))
             .text_color(if builtin_selected {
                 p.ink(1).solid()
@@ -394,18 +397,15 @@ impl NewProjectModal {
             .child(div().flex_1().min_w_0().truncate().child(builtin_name))
         };
 
-        let mut pane = div()
-            .id("shelf-new-left-pane")
+        let mut pane = scroll_y("shelf-new-left-pane")
             .debug_selector(|| "shelf-new-left-pane".into())
             .w(px(PICK_PANE_WIDTH))
             .h(px(PICK_PANE_HEIGHT))
             .flex_none()
             .p(px(6.0))
-            .bg(p.page.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .rounded(px(radius::MD))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap(px(2.0))
@@ -415,7 +415,7 @@ impl NewProjectModal {
                     .pt(px(6.0))
                     .pb(px(2.0))
                     .font_role(Role::Index)
-                    .type_px(13.0, 18.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(t(cx, keys::project_templates::BUILTIN)),
             )
@@ -444,7 +444,7 @@ impl NewProjectModal {
                     div()
                         .debug_selector(|| "shelf-new-my-templates-label".into())
                         .font_role(Role::Index)
-                        .type_px(13.0, 18.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .child(t(cx, keys::project_templates::MY_TEMPLATES)),
                 )
@@ -512,7 +512,7 @@ impl NewProjectModal {
                     .gap(px(8.0))
                     .rounded(px(radius::MENU_ROW))
                     .font_role(Role::Ui)
-                    .type_px(15.0, 20.0)
+                    .type_px(s.secondary, s.line_body)
                     .when(is_sel, |el| el.weight(weight::MEDIUM))
                     .text_color(if is_sel {
                         p.ink(1).solid()
@@ -534,7 +534,7 @@ impl NewProjectModal {
                             div()
                                 .flex_none()
                                 .font_role(Role::Index)
-                                .type_px(13.0, 18.0)
+                                .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(4).solid())
                                 .child(a),
                         )
@@ -544,12 +544,13 @@ impl NewProjectModal {
             }
         }
 
-        glass::surface(Ground::flat(p.page), pane).into_any_element()
+        paper::flat_surface(p.page, pane).into_any_element()
     }
 
     fn render_right_pane(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let s = theme.scale;
 
         let Some(val) = self.selected_value() else {
             // Summary fallback while `project_template.get` finishes on background executor.
@@ -571,7 +572,7 @@ impl NewProjectModal {
                 .child(
                     div()
                         .font_role(Role::Ui)
-                        .type_px(16.0, 22.0)
+                        .type_px(s.body, s.line_body)
                         .weight(weight::SEMIBOLD)
                         .text_color(p.ink(1).solid())
                         .child(fallback_name),
@@ -587,20 +588,16 @@ impl NewProjectModal {
             .map(str::to_owned);
         let desc = (!val.description.trim().is_empty()).then(|| val.description.clone());
 
-        let tree_rows = build_preview_tree_rows(val, p);
-        let tree_box = div()
-            .id("shelf-new-preview-tree")
+        let tree_rows = build_preview_tree_rows(val, &theme);
+        let tree_box = scroll_y("shelf-new-preview-tree")
             .debug_selector(|| "shelf-new-preview-tree".into())
             .w_full()
             .max_h(px(STRUCTURE_MAX_HEIGHT))
             .px(px(10.0))
             .py(px(8.0))
-            .bg(p.page.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .rounded(px(radius::MD))
-            .overflow_y_scroll()
-            .on_scroll(|_, _, cx| cx.stop_propagation())
             .flex()
             .flex_col()
             .children(tree_rows);
@@ -620,7 +617,7 @@ impl NewProjectModal {
                     .flex_col()
                     .gap(px(2.0))
                     .font_role(Role::Ui)
-                    .type_px(15.0, 23.0);
+                    .type_px(s.secondary, s.line_body);
                 if !a.name.trim().is_empty() {
                     content = content.child(
                         div()
@@ -640,7 +637,7 @@ impl NewProjectModal {
                 preview_section(
                     t(cx, keys::template_editor::FOR_AGENT),
                     content.into_any_element(),
-                    p,
+                    &theme,
                 )
             });
 
@@ -671,14 +668,12 @@ impl NewProjectModal {
             t(cx, keys::project_templates::BOOK_OFF)
         };
 
-        div()
-            .id("shelf-new-right-pane")
+        scroll_y("shelf-new-right-pane")
             .debug_selector(|| "shelf-new-right-pane".into())
             .flex_1()
             .min_w_0()
             .max_h(px(PICK_PANE_HEIGHT))
             .pr(px(4.0))
-            .overflow_y_scroll()
             .flex()
             .flex_col()
             .child(
@@ -686,7 +681,7 @@ impl NewProjectModal {
                     .id("shelf-new-preview-name")
                     .debug_selector(|| "shelf-new-preview-name".into())
                     .font_role(Role::Ui)
-                    .type_px(16.0, 22.0)
+                    .type_px(s.body, s.line_body)
                     .weight(weight::SEMIBOLD)
                     .text_color(p.ink(1).solid())
                     .child(val.name.clone()),
@@ -702,7 +697,7 @@ impl NewProjectModal {
                         .items_center()
                         .gap(px(6.0))
                         .font_role(Role::Ui)
-                        .type_px(14.0, 20.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
                         .child(sand::icon(Icon::NameSeal, 14.0, p.ink(3).solid()))
                         .child(a),
@@ -715,15 +710,15 @@ impl NewProjectModal {
                         .debug_selector(|| "shelf-new-preview-desc".into())
                         .mt(px(6.0))
                         .font_role(Role::Ui)
-                        .type_px(15.0, 24.0)
+                        .type_px(s.secondary, s.line_body)
                         .text_color(p.muted().solid())
                         .child(dr_ui::text::wrapped(d)),
                 )
             })
             .child(preview_section(
                 t(cx, keys::project_templates::STRUCTURE),
-                glass::surface(Ground::flat(p.page), tree_box).into_any_element(),
-                p,
+                paper::flat_surface(p.page, tree_box).into_any_element(),
+                &theme,
             ))
             .when_some(agent_section, |el, sec| el.child(sec))
             .when(!tabs_text.is_empty(), |el| {
@@ -732,7 +727,7 @@ impl NewProjectModal {
                     t(cx, keys::project_templates::LEFT_RAIL),
                     tabs_text.join(" · ").into(),
                     14.0,
-                    p,
+                    &theme,
                 ))
             })
             .when(!views_text.is_empty(), |el| {
@@ -741,7 +736,7 @@ impl NewProjectModal {
                     t(cx, keys::v3_tabs::VIEWS),
                     views_text.join(" · ").into(),
                     4.0,
-                    p,
+                    &theme,
                 ))
             })
             .child(preview_kv_row(
@@ -749,7 +744,7 @@ impl NewProjectModal {
                 t(cx, keys::project_home::project_template::BOOK),
                 book_state,
                 4.0,
-                p,
+                &theme,
             ))
             .into_any_element()
     }
@@ -849,7 +844,8 @@ impl Render for NewProjectModal {
     }
 }
 
-fn preview_section(label: SharedString, body: AnyElement, p: &Palette) -> gpui::Div {
+fn preview_section(label: SharedString, body: AnyElement, theme: &Theme) -> gpui::Div {
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .mt(px(14.0))
         .flex()
@@ -858,7 +854,7 @@ fn preview_section(label: SharedString, body: AnyElement, p: &Palette) -> gpui::
         .child(
             div()
                 .font_role(Role::Index)
-                .type_px(13.0, 18.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(label),
         )
@@ -870,8 +866,9 @@ fn preview_kv_row(
     key: SharedString,
     value: SharedString,
     mt: f32,
-    p: &Palette,
+    theme: &Theme,
 ) -> Stateful<gpui::Div> {
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .id(id)
         .debug_selector(move || id.into())
@@ -885,7 +882,7 @@ fn preview_kv_row(
                 .w(px(80.0))
                 .flex_none()
                 .font_role(Role::Index)
-                .type_px(14.0, 22.0)
+                .type_px(s.caption, s.line_body)
                 .text_color(p.ink(3).solid())
                 .child(key),
         )
@@ -894,7 +891,7 @@ fn preview_kv_row(
                 .flex_1()
                 .min_w_0()
                 .font_role(Role::Ui)
-                .type_px(15.0, 22.0)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(2).solid())
                 .child(value),
         )
@@ -913,7 +910,7 @@ fn template_entry_color(entry: &TemplateEntry, tpl: Option<&TemplateEntryTemplat
     t.color.as_deref().and_then(parse_hex)
 }
 
-fn build_preview_tree_rows(val: &ProjectTemplateValue, p: &Palette) -> Vec<AnyElement> {
+fn build_preview_tree_rows(val: &ProjectTemplateValue, theme: &Theme) -> Vec<AnyElement> {
     let templates: BTreeMap<&str, &TemplateEntryTemplate> =
         val.templates.iter().map(|t| (t.id.as_str(), t)).collect();
     let mut children_by_parent: BTreeMap<Option<&str>, Vec<&TemplateEntry>> = BTreeMap::new();
@@ -929,9 +926,10 @@ fn build_preview_tree_rows(val: &ProjectTemplateValue, p: &Palette) -> Vec<AnyEl
         depth: usize,
         by_parent: &BTreeMap<Option<&'a str>, Vec<&'a TemplateEntry>>,
         templates: &BTreeMap<&'a str, &'a TemplateEntryTemplate>,
-        p: &Palette,
+        theme: &Theme,
         out: &mut Vec<AnyElement>,
     ) {
+        let (p, s) = (theme.palette, theme.scale);
         let Some(kids) = by_parent.get(&parent) else {
             return;
         };
@@ -963,7 +961,7 @@ fn build_preview_tree_rows(val: &ProjectTemplateValue, p: &Palette) -> Vec<AnyEl
                     .items_center()
                     .gap(px(8.0))
                     .font_role(Role::Ui)
-                    .type_px(14.0, 20.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(2).solid())
                     .child(div().flex_none().child(mark_el))
                     .child(
@@ -980,14 +978,14 @@ fn build_preview_tree_rows(val: &ProjectTemplateValue, p: &Palette) -> Vec<AnyEl
                 depth + 1,
                 by_parent,
                 templates,
-                p,
+                theme,
                 out,
             );
         }
     }
 
     let mut out = Vec::with_capacity(val.entries.len());
-    walk(None, 0, &children_by_parent, &templates, p, &mut out);
+    walk(None, 0, &children_by_parent, &templates, theme, &mut out);
     out
 }
 
@@ -1047,7 +1045,7 @@ pub(crate) fn render_rail_templates(
                 .flex_1()
                 .min_w_0()
                 .font_role(Role::Ui)
-                .type_px(s.body, 20.0)
+                .type_px(s.body, s.line_body)
                 .truncate()
                 .child(tname),
         );
@@ -1185,16 +1183,14 @@ pub(crate) fn render_rail_templates(
                     .mb(px(4.0))
                     .flex_none()
                     .font_role(Role::Index)
-                    .type_px(13.0, 18.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(t(cx, keys::project_templates::MY_TEMPLATES)),
             )
             .child(
-                div()
-                    .id("shelf-my-templates")
+                scroll_y("shelf-my-templates")
                     .debug_selector(|| "shelf-my-templates".into())
                     .min_h_0()
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(px(1.0))

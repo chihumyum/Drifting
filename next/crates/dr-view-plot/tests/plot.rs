@@ -893,3 +893,80 @@ fn scrolling_plot_grid_does_not_bleed_into_outer_page(cx: &mut TestAppContext) {
         "outer page still scrolls when pointer is outside plot grid"
     );
 }
+
+/// `Density::Dense` tightens the Plot Planner bar header and rendered cell
+/// heights via `Density::dock()`, while leaving the persisted grid cell size
+/// unchanged and keeping `Density::Standard` identical to the baseline.
+#[gpui::test]
+fn dense_density_tightens_plot_bar_and_cell_heights(cx: &mut TestAppContext) {
+    let s = seeded();
+    let (view, cx) = open(cx, &s, 3);
+    cx.simulate_resize(gpui::size(px(960.0), px(460.0)));
+    draw(cx);
+
+    let (r0, c0, stored_size) = view.read_with(cx, |p, _| {
+        let g = p.grid();
+        (g.rows[0].id.clone(), g.cols[0].id.clone(), g.size)
+    });
+    let slip_selector: &'static str = Box::leak(format!("plot-slip-{r0}-{c0}").into_boxed_str());
+
+    let measure = |cx: &mut VisualTestContext| {
+        let bar = cx.debug_bounds("plot-bar").expect("plot-bar is drawn");
+        let slip = cx
+            .debug_bounds(slip_selector)
+            .expect("first plot slip is drawn");
+        (f32::from(bar.size.height), f32::from(slip.size.height))
+    };
+
+    let std_dock = dr_ui::tokens::Density::Standard.dock();
+    let dense_dock = dr_ui::tokens::Density::Dense.dock();
+
+    let (std_bar, std_slip) = measure(cx);
+    assert_eq!(std_bar, std_dock.head_height);
+
+    cx.update(|_, cx| {
+        dr_shell::Settings::update(cx, |f| {
+            f.set(
+                dr_shell::settings::registry::DENSITY,
+                serde_json::json!("dense"),
+                None,
+            )
+            .unwrap()
+        });
+    });
+    cx.update(|window, _| window.refresh());
+    draw(cx);
+
+    let (dense_bar, dense_slip) = measure(cx);
+    assert_eq!(dense_bar, dense_dock.head_height);
+    assert!(
+        dense_bar < std_bar,
+        "dense bar {dense_bar} < standard bar {std_bar}"
+    );
+    assert!(
+        dense_slip < std_slip,
+        "dense cell slip {dense_slip} < standard cell slip {std_slip}"
+    );
+    assert_eq!(
+        view.read_with(cx, |p, _| p.grid().size),
+        stored_size,
+        "density changes presentation without mutating stored F3 cell size"
+    );
+
+    cx.update(|_, cx| {
+        dr_shell::Settings::update(cx, |f| {
+            f.set(
+                dr_shell::settings::registry::DENSITY,
+                serde_json::json!("standard"),
+                None,
+            )
+            .unwrap()
+        });
+    });
+    cx.update(|window, _| window.refresh());
+    draw(cx);
+
+    let (restored_bar, restored_slip) = measure(cx);
+    assert_eq!(restored_bar, std_bar);
+    assert_eq!(restored_slip, std_slip);
+}

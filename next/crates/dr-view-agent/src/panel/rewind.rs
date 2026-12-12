@@ -10,7 +10,7 @@ use dr_i18n::keys::agent_panel as k;
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, EmptyState},
+    components::{Button, EmptyState, SectionHeader, paper, scroll_y},
     fonts::{Role, weight},
     sand,
     style::DrStyled as _,
@@ -195,12 +195,12 @@ impl AgentPanel {
                         p.hairline()
                     })
                     .bg(if active {
-                        p.accent.alpha(0.11)
+                        p.wash_accent()
                     } else {
                         p.paper.alpha(0.55)
                     })
                     .cursor_pointer()
-                    .hover(|st| st.bg(p.ink(1).alpha(0.06)))
+                    .hover(|st| st.bg(p.wash_hover()))
                     .font_role(Role::Ui)
                     .type_px(s.caption, s.line_caption)
                     .text_color(if active {
@@ -215,6 +215,16 @@ impl AgentPanel {
             );
         }
 
+        let summary_text = if total_edits > 0 {
+            format!(
+                "#{} · {} {}",
+                turns.len(),
+                total_edits,
+                t(cx, k::TURN_CHANGES)
+            )
+        } else {
+            format!("#{}", turns.len())
+        };
         let header = div()
             .flex_none()
             .px(px(r.pad_x))
@@ -225,51 +235,24 @@ impl AgentPanel {
             .flex_col()
             .gap(px(r.row_gap))
             .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .justify_between()
-                    .gap(px(r.item_gap))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(r.item_gap))
-                            .font_role(Role::Structure)
-                            .weight(weight::BOLD)
-                            .type_px(s.secondary, s.line_body)
-                            .text_color(p.ink(1).solid())
-                            .child(sand::icon(sand::Icon::Rotate, 13.0, p.accent.solid()))
-                            .child(t(cx, keys::snapshot_history::TITLE)),
-                    )
-                    .child(
+                SectionHeader::new(t(cx, keys::snapshot_history::TITLE))
+                    .structure()
+                    .leading(sand::icon(sand::Icon::Rotate, 13.0, p.accent.solid()))
+                    .trailing(
                         div()
                             .font_role(Role::Index)
                             .tabular_nums()
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
-                            .child(if total_edits > 0 {
-                                format!(
-                                    "#{} · {} {}",
-                                    turns.len(),
-                                    total_edits,
-                                    t(cx, k::TURN_CHANGES)
-                                )
-                            } else {
-                                format!("#{}", turns.len())
-                            }),
+                            .child(summary_text),
                     ),
             )
             .when(!self.conversations.is_empty(), |el| el.child(conv_strip));
 
-        let mut timeline = div()
-            .id("agent-rewind-timeline")
+        let mut timeline = scroll_y("agent-rewind-timeline")
             .debug_selector(|| "agent-rewind-timeline".into())
             .flex_1()
             .min_h_0()
-            .overflow_y_scroll()
             .px(px(r.pad_x))
             .py(px(r.pad_y))
             .flex()
@@ -322,7 +305,7 @@ impl AgentPanel {
                             .border(px(surface::HAIRLINE))
                             .border_color(p.hairline())
                             .cursor_pointer()
-                            .hover(|st| st.bg(p.ink(1).alpha(0.06)))
+                            .hover(|st| st.bg(p.wash_hover()))
                             .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(1).solid())
@@ -358,7 +341,6 @@ impl AgentPanel {
                     .px(px(r.card_pad_x))
                     .py(px(r.card_pad_y))
                     .rounded(px(radius::MD))
-                    .bg(p.paper.solid())
                     .border(px(surface::HAIRLINE))
                     .border_color(if has_changes {
                         p.accent.alpha(0.28)
@@ -457,7 +439,7 @@ impl AgentPanel {
                         .items_stretch()
                         .gap(px(8.0))
                         .child(stem)
-                        .child(card),
+                        .child(paper::flat_surface(p.paper, card)),
                 );
             }
         }

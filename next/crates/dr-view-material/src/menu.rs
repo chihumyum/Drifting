@@ -14,7 +14,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, menu::RowIcon},
+    components::{Button, Dialog, menu::RowIcon, scroll_y},
     fonts::{Role, weight},
     input::field::{FieldEvent, TextField},
     sand::{self, Icon},
@@ -331,11 +331,10 @@ impl Render for MaterialDialog {
                             current,
                             &t(cx, keys::v5_files::TOP_LEVEL),
                         );
-                let p = Theme::of(window, cx).palette;
-                let mut list = div()
-                    .id("material-folder-choices")
+                let theme = Theme::of(window, cx);
+                let (p, s) = (theme.palette, theme.scale);
+                let mut list = scroll_y("material-folder-choices")
                     .max_h(px(260.))
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col();
                 for (i, choice) in choices.into_iter().enumerate() {
@@ -351,12 +350,12 @@ impl Render for MaterialDialog {
                             .items_center()
                             .gap(px(8.))
                             .font_role(Role::Ui)
-                            .type_px(14., 20.)
+                            .type_px(s.menu_text, s.menu_line)
                             .text_color(p.ink(2).solid())
                             .cursor_pointer()
                             .role(gpui::Role::Button)
                             .aria_label(label.clone())
-                            .hover(move |s| s.bg(p.ink(1).alpha(0.05)))
+                            .hover(move |s| s.bg(p.wash_hover()))
                             .when(choice.current, |d| d.weight(weight::SEMIBOLD))
                             .child(div().flex_1().min_w_0().truncate().child(label))
                             .when(choice.current, |d| {

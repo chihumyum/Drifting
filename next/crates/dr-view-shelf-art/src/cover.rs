@@ -393,7 +393,7 @@ impl RenderOnce for ShelfCover {
                         .whitespace_nowrap()
                         .text_ellipsis()
                         .font_role(Role::Index)
-                        .type_px(11.0, 13.2)
+                        .type_px(theme.scale.micro, theme.scale.line_micro)
                         .text_color(label_ink)
                         .child(label),
                 )

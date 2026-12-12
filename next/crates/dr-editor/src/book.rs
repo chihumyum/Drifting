@@ -1598,11 +1598,9 @@ impl Render for BookEditor {
                     })
                     .collect();
                 el.child(
-                    div()
-                        .id("book-editor-empty-sections")
+                    dr_ui::components::scroll_y("book-editor-empty-sections")
                         .absolute()
                         .inset_0()
-                        .overflow_y_scroll()
                         .track_scroll(&self.empty_scroll)
                         .pb(px(80.))
                         .children(headings),

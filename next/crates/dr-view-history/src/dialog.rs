@@ -7,11 +7,11 @@
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, EmptyState, Loading},
+    components::{Button, Dialog, EmptyState, Loading, scroll_y},
     fonts::{Role, weight},
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     style::DrStyled,
-    tokens::{radius, space},
+    tokens::{radius, surface},
 };
 use dr_workspace::commands::points::{
     DocIn, HistoryPoint, HistoryPoints, HistoryPreview, HistoryPreviewOut, HistoryRestorePoint,
@@ -19,8 +19,8 @@ use dr_workspace::commands::points::{
 };
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    AnyElement, AppContext as _, Context, ElementId, EventEmitter, InteractiveElement, IntoElement,
-    ParentElement, Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, px,
+    AnyElement, AppContext as _, Context, ElementId, EventEmitter, IntoElement, ParentElement,
+    Render, SharedString, StatefulInteractiveElement, Styled, Task, Window, div, px,
 };
 
 use crate::model;
@@ -305,7 +305,7 @@ impl HistoryDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let id = point.id;
         let chosen = self.selected == Some(id);
         let entity = cx.entity();
@@ -371,7 +371,7 @@ impl HistoryDialog {
             .flex()
             .flex_row()
             .items_center()
-            .gap(px(space::S3))
+            .gap(px(rail.card_pad_y))
             .child(index(model::stamp(point.ts, now)))
             .child(index(
                 self.i18n
@@ -394,7 +394,7 @@ impl HistoryDialog {
                     .flex_none()
                     .flex()
                     .flex_row()
-                    .gap(px(space::S2))
+                    .gap(px(rail.item_gap))
                     .children(actions),
             );
         let excerpt = (!point.excerpt.is_empty()).then(|| {
@@ -421,9 +421,9 @@ impl HistoryDialog {
         .w_full()
         .flex()
         .flex_col()
-        .gap(px(space::S1))
-        .px(px(space::S4))
-        .py(px(space::S3))
+        .gap(px(rail.row_gap))
+        .px(px(rail.card_pad_x))
+        .py(px(rail.card_pad_y))
         .cursor_pointer()
         .on_click(move |_, _, cx| select.update(cx, |d, cx| d.select(id, cx)))
         .child(head)
@@ -436,7 +436,7 @@ impl HistoryDialog {
     /// manuscript's face.
     fn preview_view(&self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let body = match &self.preview {
             None => Loading::new(ElementId::Name(
                 format!("history-preview-loading-{i}").into(),
@@ -446,7 +446,7 @@ impl HistoryDialog {
             Some(pv) => div()
                 .flex()
                 .flex_col()
-                .gap(px(space::S2))
+                .gap(px(rail.item_gap))
                 .children(pv.paragraphs.iter().map(|para| {
                     let el = div().text_color(p.ink(1).solid());
                     match para.heading {
@@ -464,15 +464,12 @@ impl HistoryDialog {
                 }))
                 .into_any_element(),
         };
-        div()
-            .id(ElementId::Name(format!("history-preview-{i}").into()))
-            .mt(px(space::S2))
-            .pt(px(space::S3))
-            .border_t(px(0.5))
+        scroll_y(ElementId::Name(format!("history-preview-{i}").into()))
+            .mt(px(rail.item_gap))
+            .pt(px(rail.card_pad_y))
+            .border_t(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .max_h(px(PREVIEW_MAX_HEIGHT))
-            .overflow_y_scroll()
-            .on_scroll(|_, _, cx| cx.stop_propagation())
             .child(body)
             .into_any_element()
     }
@@ -505,7 +502,7 @@ impl Render for HistoryDialog {
             return div().child(entry.clone()).into_any_element();
         }
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let viewport = window.viewport_size();
         // The dialog's frame (title, padding, note) takes about 160px.
         let list_h = LIST_MAX_HEIGHT
@@ -528,13 +525,11 @@ impl Render for HistoryDialog {
                     .enumerate()
                     .map(|(i, point)| self.row(i, point, now, window, cx))
                     .collect();
-                div()
-                    .id("history-list")
+                scroll_y("history-list")
                     .max_h(px(list_h))
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
-                    .gap(px(space::S1))
+                    .gap(px(rail.row_gap))
                     .children(rows)
                     .into_any_element()
             }

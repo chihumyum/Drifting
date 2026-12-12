@@ -32,15 +32,15 @@ use dr_i18n::{Key, keys, normalize};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, ColorSwatch, NumberField, Range, Segmented, Select, Switch, color,
-        menu::section_label, paper,
+        Button, Choice, ColorSwatch, NumberField, Range, SectionHeader, Segmented, Select, Switch,
+        color, menu::section_label, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextField},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::{menu as m, radius, surface},
+    tokens::{menu as m, radius, space, surface},
 };
 use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
@@ -358,12 +358,10 @@ impl Render for SettingsPanel {
         // them by index), each centred in it; section slips keep COLUMN_MAX
         // while the Editor preview paper sits directly on the desk so
         // widening page_width can extend past COLUMN_MAX (2026-12-09).
-        let mut sections = div()
-            .id("settings-content")
+        let mut sections = scroll_y("settings-content")
             .flex_1()
             .min_w_0()
             .h_full()
-            .overflow_y_scroll()
             .track_scroll(&self.scroll)
             .flex()
             .flex_col()
@@ -373,8 +371,8 @@ impl Render for SettingsPanel {
         for (section, only) in &found {
             sections = sections.child(self.section(*section, only.as_deref(), window, cx));
         }
-        glass::surface(
-            Ground::flat(p.desk),
+        paper::flat_surface(
+            p.desk,
             div()
                 .id("settings")
                 .track_focus(&self.focus)
@@ -386,7 +384,6 @@ impl Render for SettingsPanel {
                 .absolute()
                 .inset_0()
                 .occlude()
-                .bg(p.desk.solid())
                 .flex()
                 .flex_row()
                 .child(rail)
@@ -551,7 +548,7 @@ fn rail(
                             .py(px(sub_py))
                             .rounded(px(radius::SM))
                             .cursor_pointer()
-                            .hover(|st| st.bg(p.ink(1).alpha(0.04)))
+                            .hover(|st| st.bg(p.wash_hover()))
                             .font_role(Role::Ui)
                             .type_px(s.caption, s.line_caption)
                             .text_color(p.muted().solid())
@@ -820,7 +817,7 @@ impl SettingsPanel {
                                 .w_full()
                                 .p(px(10.0))
                                 .rounded(px(radius::MD))
-                                .bg(p.ink(1).alpha(0.03))
+                                .bg(p.wash_subtle())
                                 .border(px(surface::HAIRLINE))
                                 .border_color(p.subtle_hairline())
                                 .font_role(Role::Ui)
@@ -1261,11 +1258,8 @@ fn sub_heading(text: SharedString, theme: &Theme) -> gpui::Div {
     let page = theme.density.page();
     div()
         .pt(px(page.sub_heading_top))
-        .pb(px(2.0))
-        .font_role(Role::Ui)
-        .type_px(theme.scale.caption, theme.scale.line_caption)
-        .text_color(theme.palette.muted().solid())
-        .child(text)
+        .pb(px(space::S0))
+        .child(SectionHeader::new(text))
 }
 
 /// 版本 0.2.0-dev · 通道 Alpha · 引擎 GPUI + Loro + SQLite · the platform.
@@ -1392,29 +1386,31 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
                 .child(t(cx, keys::settings::editor::JUSTIFY)),
         );
     }
-    div()
-        .id("settings-editor-preview")
-        .debug_selector(|| "settings-editor-preview".into())
-        .mt(px(4.0))
-        .mb(px(14.0))
-        .p(px(28.0))
-        .w(px(look.page_width))
-        .max_w_full()
-        .rounded(px(radius::SHEET))
-        .bg(p.page.solid())
-        .shadow(paper::sheet_shadow(p))
-        .child(header)
-        .child(
-            apply_face(div())
-                .text_size(px(h1))
-                .line_height(px(h1 * 1.4))
-                .pb(px(look.font_size * look.paragraph_spacing))
-                .text_color(p.ink(1).solid())
-                .child(t(cx, keys::settings::editor::PREVIEW_H1)),
-        )
-        .child(body(t(cx, keys::settings::editor::PREVIEW_P1)))
-        .child(body(t(cx, keys::settings::editor::PREVIEW_P2)))
-        .into_any_element()
+    paper::flat_surface(
+        p.page,
+        div()
+            .id("settings-editor-preview")
+            .debug_selector(|| "settings-editor-preview".into())
+            .mt(px(4.0))
+            .mb(px(14.0))
+            .p(px(28.0))
+            .w(px(look.page_width))
+            .max_w_full()
+            .rounded(px(radius::SHEET))
+            .shadow(paper::sheet_shadow(p))
+            .child(header)
+            .child(
+                apply_face(div())
+                    .text_size(px(h1))
+                    .line_height(px(h1 * 1.4))
+                    .pb(px(look.font_size * look.paragraph_spacing))
+                    .text_color(p.ink(1).solid())
+                    .child(t(cx, keys::settings::editor::PREVIEW_H1)),
+            )
+            .child(body(t(cx, keys::settings::editor::PREVIEW_P1)))
+            .child(body(t(cx, keys::settings::editor::PREVIEW_P2))),
+    )
+    .into_any_element()
 }
 
 /// 本地数据's opening: this build keeps everything on this machine.
@@ -1496,8 +1492,6 @@ const UNDER_GAP: f32 = 5.0;
 const DESCRIPTION_EMS: f32 = 23.0;
 /// The face picker under 创作内容字体.
 const FONT_DETAIL_MAX: f32 = 360.0;
-/// The hairline between two rows: ink 1 at 6 %.
-const RULE_ALPHA: f32 = 0.06;
 
 /// One row on a section's slip (2026-12-06, 甲, the entry page's field
 /// row): the name in a column [`NAME_W`] wide, the control [`NAME_GAP`]
@@ -1579,7 +1573,7 @@ impl Row {
             .py(px(theme.density.page().row_pad_y))
             .when(self.rule, |el| {
                 el.border_t(px(surface::HAIRLINE))
-                    .border_color(p.ink(1).alpha(RULE_ALPHA))
+                    .border_color(p.subtle_hairline())
             });
         if self.wide {
             el.flex()
@@ -1655,7 +1649,7 @@ impl Slip {
                 .w_full()
                 .when(self.last == Last::Row, |d| {
                     d.border_t(px(surface::HAIRLINE))
-                        .border_color(p.ink(1).alpha(RULE_ALPHA))
+                        .border_color(p.subtle_hairline())
                 })
                 .child(el)
                 .into_any_element(),

@@ -76,7 +76,8 @@ pub fn danger_word(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     let danger = p.danger.solid();
     div()
         .id(id.clone())
@@ -90,7 +91,7 @@ pub fn danger_word(
         .role(gpui::Role::Button)
         .aria_label(label.clone())
         .font_role(Role::Ui)
-        .type_px(12.5, 16.0)
+        .type_px(s.label, s.line_caption)
         .weight(dr_ui::fonts::weight::MEDIUM)
         .text_color(p.ink(4).solid())
         .hover(move |st| st.text_color(danger))
@@ -108,7 +109,8 @@ pub fn text_action(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .id(id)
         .group(id)
@@ -123,7 +125,7 @@ pub fn text_action(
         .role(gpui::Role::Button)
         .aria_label(label.clone())
         .font_role(Role::Ui)
-        .type_px(12.5, 16.0)
+        .type_px(s.label, s.line_caption)
         .weight(dr_ui::fonts::weight::MEDIUM)
         .text_color(p.ink(3).solid())
         .group_hover(id, move |st| st.text_color(p.ink(1).solid()))

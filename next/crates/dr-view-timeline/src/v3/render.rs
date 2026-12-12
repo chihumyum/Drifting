@@ -4,10 +4,11 @@ use dr_shell::{book::color_of, workspace::FillPlace};
 use dr_ui::{
     Theme,
     components::{
-        CardAction, CardBody, HoverCard, Layer, Menu, MenuItem, PanelIconButton, RowIcon, SandCell,
+        CardAction, CardBody, HoverCard, InlineEdit, Layer, Menu, MenuItem, PanelIconButton,
+        RowIcon, SandCell,
         menu::{section_label, separator},
         overlay::{self, Place},
-        tooltip,
+        paper, scroll_y, tooltip,
     },
     fonts::Role as FontRole,
     glass::{self, Kind, Mode, Spec, Tone},
@@ -19,14 +20,16 @@ use dr_ui::{
 impl Timeline {
     fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
+        let dock = theme.density.dock();
         let mut row = div()
-            .h(px(model::HEAD))
+            .id("v3-timeline-header")
+            .debug_selector(|| "v3-timeline-header".into())
+            .h(px(dock.head_height))
             .flex_none()
             .flex()
             .items_center()
-            .gap(px(space::S1))
-            .pl(px(space::S6))
-            .pr(px(space::S3))
+            .gap(px(dock.gap))
+            .px(px(dock.pad_x))
             .py(px(space::S0))
             .bg(theme.palette.desk.solid());
         if let Some(edit) = self
@@ -456,13 +459,11 @@ impl Timeline {
                 _ => keys::v3_timeline::PLACE_ENTRY,
             },
         );
-        let scroll = div()
-            .id("v3-timeline-popup-scroll")
+        let scroll = scroll_y("v3-timeline-popup-scroll")
             .role(gpui::Role::Group)
             .aria_label(label)
             .max_h(px(360.))
             .track_scroll(&popup.scroll)
-            .overflow_y_scroll()
             .child(menu);
         Some(
             overlay::float(
@@ -673,8 +674,7 @@ impl Timeline {
                         .aria_label(edit.field.read(cx).text())
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(edit.field.clone())
-                        .child(blur_on_outside_click()),
+                        .child(edit.field.clone()),
                 );
             } else {
                 let label = Self::ruler_layer_label(view, layer, cx);
@@ -707,7 +707,7 @@ impl Timeline {
                             palette.ink(3).solid()
                         })
                         .hover(move |s| {
-                            s.bg(palette.ink(1).alpha(0.06))
+                            s.bg(palette.wash_hover())
                                 .text_color(palette.ink(1).solid())
                         })
                         .tooltip(tooltip(rename_tip))
@@ -1042,8 +1042,7 @@ impl Timeline {
                             .aria_label(edit.field.read(cx).text())
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(|_, _, cx| cx.stop_propagation())
-                            .child(edit.field.clone())
-                            .child(blur_on_outside_click()),
+                            .child(edit.field.clone()),
                     );
                     continue;
                 }
@@ -1085,7 +1084,7 @@ impl Timeline {
                 let hc_pin_label = pin.label.clone();
                 let hc_bound_entry = bound_entry.clone();
                 let hc_bound_title = bound_title.clone();
-                let pin_btn = pin_pill(palette, pin_color, room, pin.label.clone().into())
+                let pin_btn = pin_pill(&theme, pin_color, room, pin.label.clone().into())
                     .id(SharedString::from(format!("v3-pin-{id}")))
                     .debug_selector(move || pin_selector)
                     .hover(move |s| s.border_color(pin_color.solid()).bg(pin_color.alpha(0.10)))
@@ -1211,8 +1210,7 @@ impl Timeline {
                         .aria_label(edit.field.read(cx).text())
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(|_, _, cx| cx.stop_propagation())
-                        .child(edit.field.clone())
-                        .child(blur_on_outside_click()),
+                        .child(edit.field.clone()),
                 );
             }
             ruler = ruler.child(band);
@@ -1247,7 +1245,6 @@ impl Timeline {
                 .flex_none()
                 .relative()
                 .rounded(px(radius::MD))
-                .bg(palette.paper.solid())
                 .border_b(px(surface::HAIRLINE))
                 .border_color(palette.desk.solid())
                 .child(
@@ -1692,7 +1689,7 @@ impl Timeline {
                 }
                 row = row.child(slab);
             }
-            tracks_col = tracks_col.child(row);
+            tracks_col = tracks_col.child(paper::flat_surface(palette.paper, row));
         }
         // The room under the last lane, where the name column's plus
         // stands: nothing is dropped there any more (2026-12-04 作者定：
@@ -1718,24 +1715,6 @@ impl Timeline {
             .on_pinch(cx.listener(|this, e, w, cx| this.pinch(e, w, cx)))
             .into_any_element()
     }
-}
-
-/// Blurs the window on any mouse press outside the enclosing inline editor,
-/// running in capture phase so clicks on tracks or ruler bands still commit edits.
-fn blur_on_outside_click() -> AnyElement {
-    canvas(
-        |_, _, _| {},
-        |bounds, _, window, _| {
-            window.on_mouse_event(move |event: &MouseDownEvent, phase, window, cx| {
-                if phase == DispatchPhase::Capture && !bounds.contains(&event.position) {
-                    window.blur(cx);
-                }
-            });
-        },
-    )
-    .absolute()
-    .inset_0()
-    .into_any_element()
 }
 
 /// What a lane's hover card needs, built while the column is drawn.
@@ -1765,18 +1744,23 @@ fn narrow_font(theme: &Theme) -> f32 {
 impl Render for Timeline {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
+        self.density = theme.density;
+        let dock = theme.density.dock();
         self.follow_fill(cx);
         let lanes = self.lanes();
         let body = self.bounds.clone();
         let mouse = cx.weak_entity();
-        let mut panel = div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .bg(theme.palette.desk.solid())
-            .font_role(FontRole::Ui)
-            .type_px(theme.scale.secondary, theme.scale.line_body)
-            .child(self.header(window, cx));
+        let edit_focus = self.editing.as_ref().map(|e| e.field.focus_handle(cx));
+        let mut panel = InlineEdit::wrap_outside_blur(
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .font_role(FontRole::Ui)
+                .type_px(theme.scale.secondary, theme.scale.line_body),
+            edit_focus,
+        )
+        .child(self.header(window, cx));
         let spring_overlay = if let Some(drag) = &mut self.clip_drag {
             let now = drag.started.elapsed().as_secs_f32();
             let moving = drag.spring.step(now);
@@ -1811,7 +1795,7 @@ impl Render for Timeline {
             None
         };
         if let Some(view) = self.view() {
-            let lane_h = self.scale().band.round();
+            let lane_h = self.scale_for(dock).band.round();
             let pin_rows = model::pin_rows(&view.pins);
             let layer_count = self.ruler_layer_count(view);
             let mut layer_pin_counts = vec![0usize; layer_count];
@@ -1936,16 +1920,12 @@ impl Render for Timeline {
                     ),
             );
         }
-        panel.children(self.popup(window, cx))
+        paper::flat_surface(theme.palette.desk, panel.children(self.popup(window, cx)))
     }
 }
 
-fn pin_pill(
-    palette: &dr_ui::tokens::Palette,
-    pin_color: dr_ui::tokens::Rgb,
-    max_w: f32,
-    label: SharedString,
-) -> Div {
+fn pin_pill(theme: &Theme, pin_color: dr_ui::tokens::Rgb, max_w: f32, label: SharedString) -> Div {
+    let (palette, s) = (theme.palette, theme.scale);
     div()
         .h(px(PIN_PILL_H))
         .px(px(space::S2))
@@ -1971,7 +1951,7 @@ fn pin_pill(
                 .truncate()
                 .font_role(FontRole::Ui)
                 .font_weight(dr_ui::fonts::weight::MEDIUM)
-                .type_px(11.0, 14.0)
+                .type_px(s.micro, s.line_micro)
                 .text_color(palette.ink(1).solid())
                 .child(label),
         )
@@ -1984,8 +1964,8 @@ struct PinGhost {
 }
 impl Render for PinGhost {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let p = Theme::of(window, cx).palette;
-        pin_pill(p, self.color, self.max_w, self.title.clone())
+        let theme = Theme::of(window, cx);
+        pin_pill(&theme, self.color, self.max_w, self.title.clone())
             .debug_selector(|| "v3-pin-drag-ghost".into())
             .ui_root()
     }

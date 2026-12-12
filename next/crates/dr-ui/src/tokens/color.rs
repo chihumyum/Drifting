@@ -169,6 +169,8 @@ pub struct Palette {
     pub comment: Rgb,
     /// Semantic warning amber (context-limit meters, cautionary badges).
     pub warning: Rgb,
+    /// Semantic success sage (connected indicators, positive badges).
+    pub success: Rgb,
     /// `--destructive`.
     pub danger: Rgb,
     pub story: [Rgb; 6],
@@ -210,6 +212,7 @@ impl Palette {
         accent_ink: Rgb::hsl(0.0, 0.0, 100.0),
         comment: Rgb::hsl(18.0, 55.0, 57.0),
         warning: Rgb::hsl(36.0, 68.0, 44.0),
+        success: Rgb::hsl(148.0, 42.0, 36.0),
         danger: Rgb::hsl(14.0, 55.0, 38.0),
         story: [
             Rgb::hsl(252.0, 62.0, 72.0),
@@ -248,6 +251,7 @@ impl Palette {
         accent_ink: Rgb::hsl(220.0, 6.0, 11.0),
         comment: Rgb::hsl(20.0, 58.0, 66.0),
         warning: Rgb::hsl(38.0, 72.0, 60.0),
+        success: Rgb::hsl(148.0, 38.0, 56.0),
         danger: Rgb::hsl(14.0, 45.0, 50.0),
         story: [
             Rgb::hsl(252.0, 50.0, 74.0),
@@ -297,6 +301,46 @@ impl Palette {
         self.ink[0].alpha(0.07)
     }
 
+    /// Subtle resting surface wash (code surfaces, inactive badges, muted pills).
+    pub fn wash_subtle(&self) -> Hsla {
+        self.ink[0].alpha(if self.dark { 0.06 } else { 0.04 })
+    }
+
+    /// Standard interactive hover wash (flat buttons, rows, icon targets).
+    pub fn wash_hover(&self) -> Hsla {
+        self.ink[0].alpha(if self.dark { 0.09 } else { 0.05 })
+    }
+
+    /// Active, selected, or pressed neutral surface wash.
+    pub fn wash_active(&self) -> Hsla {
+        self.ink[0].alpha(if self.dark { 0.14 } else { 0.08 })
+    }
+
+    /// Soft accent wash (selected chips, active rows, drop hover).
+    pub fn wash_accent(&self) -> Hsla {
+        self.accent.alpha(if self.dark { 0.15 } else { 0.09 })
+    }
+
+    /// Stronger accent highlight (active drop zones, highlighted bars).
+    pub fn wash_accent_strong(&self) -> Hsla {
+        self.accent.alpha(if self.dark { 0.24 } else { 0.16 })
+    }
+
+    /// Soft destructive hover or banner wash.
+    pub fn wash_danger(&self) -> Hsla {
+        self.danger.alpha(if self.dark { 0.15 } else { 0.09 })
+    }
+
+    /// Soft warning banner or badge wash.
+    pub fn wash_warning(&self) -> Hsla {
+        self.warning.alpha(if self.dark { 0.16 } else { 0.10 })
+    }
+
+    /// Soft positive / connected status wash.
+    pub fn wash_success(&self) -> Hsla {
+        self.success.alpha(if self.dark { 0.16 } else { 0.10 })
+    }
+
     /// The colour sand is drawn in over a flat `ground`, so plain alpha
     /// blending gives what the renderer's `.sand` does: `multiply` on the
     /// light paper, a lifted colour laid on in the dark. GPUI has no blend
@@ -344,5 +388,16 @@ mod tests {
         assert!(on.r <= story.r && on.g <= story.g && on.b <= story.b);
         let lifted = Palette::DARK.sand_on(story, Palette::DARK.page);
         assert!(lifted.r >= story.r && lifted.g >= story.g);
+    }
+
+    #[test]
+    fn dark_washes_step_higher_than_light_for_visibility() {
+        assert!(Palette::DARK.wash_subtle().a > Palette::LIGHT.wash_subtle().a);
+        assert!(Palette::DARK.wash_hover().a > Palette::LIGHT.wash_hover().a);
+        assert!(Palette::DARK.wash_active().a > Palette::LIGHT.wash_active().a);
+        assert!(Palette::DARK.wash_accent().a > Palette::LIGHT.wash_accent().a);
+        assert!(Palette::DARK.wash_danger().a > Palette::LIGHT.wash_danger().a);
+        assert!(Palette::DARK.wash_warning().a > Palette::LIGHT.wash_warning().a);
+        assert!(Palette::DARK.wash_success().a > Palette::LIGHT.wash_success().a);
     }
 }

@@ -15,7 +15,7 @@ use dr_model::custom_module::{Column, LookSize, ModuleValue};
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, CardAction, CardBody, Dialog, HoverCard},
+    components::{Button, CardAction, CardBody, Dialog, HoverCard, paper, scroll_y},
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     sand::{self, Icon},
@@ -89,7 +89,7 @@ pub(crate) fn render_rail_modules(
                 .flex_1()
                 .min_w_0()
                 .font_role(Role::Ui)
-                .type_px(s.body, 20.0)
+                .type_px(s.body, s.line_body)
                 .truncate()
                 .child(name),
         );
@@ -117,16 +117,14 @@ pub(crate) fn render_rail_modules(
                     .mb(px(4.0))
                     .flex_none()
                     .font_role(Role::Index)
-                    .type_px(13.0, 18.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(t(cx, mb::MY_MODULES)),
             )
             .child(
-                div()
-                    .id("shelf-my-modules")
+                scroll_y("shelf-my-modules")
                     .debug_selector(|| "shelf-my-modules".into())
                     .min_h_0()
-                    .overflow_y_scroll()
                     .flex()
                     .flex_col()
                     .gap(px(1.0))
@@ -161,16 +159,18 @@ fn module_card(
         let sel = format!("shelf-module-preview-{mid}");
         let look_sel = format!("shelf-module-preview-look-{mid}");
         card = card.section(vec![
-            div()
-                .debug_selector(move || sel.clone())
-                .mx(px(6.0))
-                .max_h(px(120.0))
-                .overflow_hidden()
-                .rounded(px(3.0))
-                .bg(p.page.solid())
-                .p(px(8.0))
-                .child(div().debug_selector(move || look_sel.clone()).child(look))
-                .into_any_element(),
+            paper::flat_surface(
+                p.page,
+                div()
+                    .debug_selector(move || sel.clone())
+                    .mx(px(6.0))
+                    .max_h(px(120.0))
+                    .overflow_hidden()
+                    .rounded(px(3.0))
+                    .p(px(8.0))
+                    .child(div().debug_selector(move || look_sel.clone()).child(look)),
+            )
+            .into_any_element(),
         ]);
     }
     let edit_id = mid.clone();
@@ -303,13 +303,17 @@ fn zoom_box(b: &mut PBox, z: f32) {
 /// The interface type scale `z` times what it is.
 pub fn zoom_scale(s: TypeScale, z: f32) -> TypeScale {
     TypeScale {
+        micro: s.micro * z,
         caption: s.caption * z,
         secondary: s.secondary * z,
         body: s.body * z,
         emphasis: s.emphasis * z,
         heading: s.heading * z,
+        title: s.title * z,
+        line_micro: s.line_micro * z,
         line_caption: s.line_caption * z,
         line_body: s.line_body * z,
+        line_title: s.line_title * z,
         control_height: s.control_height * z,
         row_height: s.row_height * z,
         menu_row: s.menu_row * z,

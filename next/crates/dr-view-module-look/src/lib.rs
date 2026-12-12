@@ -157,7 +157,7 @@ pub fn placeholder(
         .rounded(px(2.0))
         .border(px(surface::HAIRLINE))
         .border_color(p.hairline())
-        .bg(p.ink(1).alpha(paint::WASH))
+        .bg(p.wash_subtle())
         .flex()
         .items_center()
         .font_role(Role::Ui)

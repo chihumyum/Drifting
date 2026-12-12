@@ -35,7 +35,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, Menu, MenuItem, MenuWidth, PanelIconButton, overlay},
+    components::{Button, Menu, MenuItem, MenuWidth, PanelIconButton, overlay, scroll_y},
     fonts::Role,
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
     input::{FieldEvent, TextArea},
@@ -891,12 +891,9 @@ impl CustomModule {
                 .collect();
             Menu::new(SharedString::from(base.clone()))
                 .child(
-                    div()
-                        .id(SharedString::from(format!("{base}-scroll")))
+                    scroll_y(SharedString::from(format!("{base}-scroll")))
                         .debug_selector(|| "custom-menu-scroll".into())
                         .max_h(px(280.0))
-                        .overflow_y_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .children(items),
                 )
                 .into_any_element()
@@ -1050,8 +1047,8 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
                 .rounded(px(radius::MD))
                 .border(px(surface::HAIRLINE))
                 .border_color(border_idle)
-                .when(choice.checked, |el| el.bg(p.accent.alpha(0.08)))
-                .hover(move |st| st.border_color(border_hover).bg(p.ink(1).alpha(0.04)))
+                .when(choice.checked, |el| el.bg(p.wash_accent()))
+                .hover(move |st| st.border_color(border_hover).bg(p.wash_hover()))
                 .cursor_pointer()
                 .flex()
                 .flex_col()
@@ -1109,12 +1106,9 @@ pub fn image_picker_menu(spec: ImagePickerSpec, window: &mut Window, cx: &mut Ap
     Menu::new(SharedString::from(base.clone()))
         .width(MenuWidth::Wide)
         .child(
-            div()
-                .id(SharedString::from(format!("{base}-scroll")))
+            scroll_y(SharedString::from(format!("{base}-scroll")))
                 .debug_selector(move || scroll_selector.into())
                 .max_h(px(320.0))
-                .overflow_y_scroll()
-                .on_scroll(|_, _, cx| cx.stop_propagation())
                 .flex()
                 .flex_col()
                 .child(unset_row)
@@ -1433,7 +1427,7 @@ impl Edit for Editor {
         );
         let (drop_view, drop_path, drop_list) =
             (self.view.clone(), each.path.clone(), each.list.clone());
-        let wash = p.ink(1).alpha(look::paint::WASH);
+        let wash = p.wash_hover();
         let grip = div()
             .id(SharedString::from(format!("{group}-grip")))
             .debug_selector({

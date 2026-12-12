@@ -39,7 +39,7 @@ use std::time::{Duration, Instant};
 use dr_doc::prose::TableWriter;
 use dr_model::id::EmbedId;
 use dr_model::pos::{PosKey, cmp_pos};
-use dr_ui::components::{Button, Layer, Menu, MenuItem, Place, overlay};
+use dr_ui::components::{Button, Layer, Menu, MenuItem, Place, overlay, paper};
 use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode as GlassMode, Spec as GlassSpec, Tone};
 use dr_ui::sand::{self, Icon};
 use dr_ui::theme::Theme;
@@ -1493,7 +1493,7 @@ impl Render for TableView {
                             .items_center()
                             .justify_center()
                             .cursor_pointer()
-                            .hover(|s| s.bg(p.ink(4).alpha(0.14)))
+                            .hover(|s| s.bg(p.wash_hover()))
                             .when(!col_open, |el| {
                                 el.opacity(0.0).group_hover(col_group, |s| s.opacity(1.0))
                             })
@@ -1552,7 +1552,7 @@ impl Render for TableView {
                                 .items_center()
                                 .justify_center()
                                 .cursor_pointer()
-                                .hover(|s| s.bg(p.ink(4).alpha(0.14)))
+                                .hover(|s| s.bg(p.wash_hover()))
                                 .when(!row_open, |el| {
                                     el.opacity(0.0).group_hover(row_group, |s| s.opacity(1.0))
                                 })
@@ -1716,7 +1716,7 @@ impl Render for TableView {
                 el.opacity(0.0)
                     .group_hover(table_group.clone(), |s| s.opacity(1.0))
             })
-            .hover(|s| s.bg(p.ink(4).alpha(0.10)))
+            .hover(|s| s.bg(p.wash_hover()))
             .child(sand::icon(Icon::Plus, 12.0, p.ink(3).solid()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |t, _, window, cx| {
@@ -1745,7 +1745,7 @@ impl Render for TableView {
                 el.opacity(0.0)
                     .group_hover(table_group.clone(), |s| s.opacity(1.0))
             })
-            .hover(|s| s.bg(p.ink(4).alpha(0.10)))
+            .hover(|s| s.bg(p.wash_hover()))
             .child(sand::icon(Icon::Plus, 12.0, p.ink(3).solid()))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_click(cx.listener(move |t, _, window, cx| {
@@ -1755,33 +1755,35 @@ impl Render for TableView {
                 t.focus_cell(last_row + 1, 0, false, window, cx);
             }));
 
-        let grid = div()
-            .w_full()
-            .rounded(px(radius::MD))
-            .overflow_hidden()
-            .bg(p.desk.solid())
-            .border(px(0.5))
-            .border_color(p.hairline())
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .w_full()
-                    .flex()
-                    .flex_row()
-                    .items_stretch()
-                    .child(
-                        div()
-                            .flex_1()
-                            .min_w_0()
-                            .flex()
-                            .flex_col()
-                            .child(col_strip)
-                            .child(body_rows),
-                    )
-                    .child(add_col_strip),
-            )
-            .child(add_row_strip);
+        let grid = paper::flat_surface(
+            p.desk,
+            div()
+                .w_full()
+                .rounded(px(radius::MD))
+                .overflow_hidden()
+                .border(px(0.5))
+                .border_color(p.hairline())
+                .flex()
+                .flex_col()
+                .child(
+                    div()
+                        .w_full()
+                        .flex()
+                        .flex_row()
+                        .items_stretch()
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .flex()
+                                .flex_col()
+                                .child(col_strip)
+                                .child(body_rows),
+                        )
+                        .child(add_col_strip),
+                )
+                .child(add_row_strip),
+        );
 
         let this = cx.entity();
         let arrow = |dir: Dir| {

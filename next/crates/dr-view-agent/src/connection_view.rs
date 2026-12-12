@@ -6,7 +6,7 @@ use dr_i18n::{Key, keys};
 use dr_shell::strings::t;
 use dr_ui::{
     Theme,
-    components::{Button, SandCell},
+    components::{Button, SandCell, SectionHeader},
     fonts::Role,
     input::{FieldEvent, TextField},
     sand::Kind,
@@ -541,7 +541,7 @@ impl ConnectionView {
 impl Render for ConnectionView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
-        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let r = theme.density.rail();
         let settings = self.settings_provider.is_some();
         let providers = self
             .settings_provider
@@ -558,10 +558,10 @@ impl Render for ConnectionView {
                 div()
                     .debug_selector(|| "agent-connect-heading".into())
                     .pb(px(2.0))
-                    .font_role(Role::Ui)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(3).solid())
-                    .child(t(cx, keys::agent_panel::onboarding::CONNECT)),
+                    .child(SectionHeader::new(t(
+                        cx,
+                        keys::agent_panel::onboarding::CONNECT,
+                    ))),
             );
         }
         for provider in providers {

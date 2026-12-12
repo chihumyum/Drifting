@@ -12,7 +12,7 @@ use dr_ui::{
     Theme,
     components::{
         AddMark, Button, Choices, Leaf, LeafDay, Menu, MenuItem, Mount, Seal, Ticks, Traced,
-        overlay,
+        overlay, scroll_y,
     },
     fonts::Role,
     glass::{self, Kind, Mode, Spec, Tone},
@@ -1008,11 +1008,8 @@ impl TypedFields {
                 .collect();
             Menu::new(SharedString::from(base.clone()))
                 .child(
-                    div()
-                        .id(SharedString::from(format!("{base}-scroll")))
+                    scroll_y(SharedString::from(format!("{base}-scroll")))
                         .max_h(px(280.0))
-                        .overflow_y_scroll()
-                        .on_scroll(|_, _, cx| cx.stop_propagation())
                         .children(items),
                 )
                 .into_any_element()
@@ -1116,7 +1113,8 @@ impl TypedFields {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let id = def.id.clone();
         let aliases: Vec<String> = match value {
             FieldValue::List(xs) => xs.clone(),
@@ -1159,7 +1157,7 @@ impl TypedFields {
                             .aria_label(rm_label)
                             .cursor_pointer()
                             .font_role(Role::Ui)
-                            .type_px(13.0, 20.0)
+                            .type_px(s.caption, s.line_body)
                             .text_color(p.ink(4).solid())
                             .invisible()
                             .group_hover(group, |st| st.visible())
@@ -1209,7 +1207,8 @@ impl TypedFields {
 impl Render for TypedFields {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.sync(window, cx);
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let mut list = div().flex().flex_col().gap(px(ROW_GAP));
         for def in self.host.module.config.defs.clone() {
             let value = self
@@ -1425,7 +1424,7 @@ impl Render for TypedFields {
                             .group_hover(row_group.clone(), |st| st.visible())
                     }
                 })
-                .hover(|st| st.bg(p.ink(1).alpha(0.05)))
+                .hover(|st| st.bg(p.wash_hover()))
                 .on_click(move |e, window, cx| {
                     cx.stop_propagation();
                     if let Some(ws) = ws_click.upgrade() {
@@ -1487,7 +1486,7 @@ impl Render for TypedFields {
                             .w(px(KEY_WIDTH))
                             .flex_none()
                             .font_role(Role::Index)
-                            .type_px(13.0, 26.0)
+                            .type_px(s.label, WORDS.1)
                             .text_color(p.ink(4).solid())
                             .child(def.name),
                     )
@@ -1503,7 +1502,7 @@ impl Render for TypedFields {
                                 div()
                                     .mt(px(4.0))
                                     .font_role(Role::Ui)
-                                    .type_px(12.0, 16.0)
+                                    .type_px(s.micro, s.line_micro)
                                     .text_color(p.danger.solid())
                                     .child(msg.clone())
                             }))

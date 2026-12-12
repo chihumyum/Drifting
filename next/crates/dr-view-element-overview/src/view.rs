@@ -29,9 +29,8 @@ use dr_shell::v3::{
 };
 use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
-use dr_ui::components::{Button, CardBody, HoverCard};
+use dr_ui::components::{Button, CardBody, HoverCard, paper};
 use dr_ui::fonts::Role;
-use dr_ui::glass::{self, Ground};
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::sand::{Icon, KindMark};
 use dr_ui::style::DrStyled as _;
@@ -84,13 +83,12 @@ impl Render for ElementCarryDrag {
         let (p, s) = (theme.palette, theme.scale);
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
         // A drag's preview is a root of its own (`DrStyled::ui_root`).
-        glass::surface(
-            Ground::flat(p.paper),
+        paper::flat_surface(
+            p.paper,
             dr_ui::style::DrStyled::ui_root(div())
                 .px(px(10.0))
                 .py(px(5.0))
                 .rounded(px(radius::SM))
-                .bg(p.paper.solid())
                 .border(px(surface::HAIRLINE))
                 .border_color(p.hairline())
                 .flex()
@@ -126,13 +124,12 @@ impl Render for IslandCarryDrag {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let mark_color = self.color.unwrap_or_else(|| p.ink(2));
-        glass::surface(
-            Ground::flat(p.paper),
+        paper::flat_surface(
+            p.paper,
             dr_ui::style::DrStyled::ui_root(div())
                 .px(px(10.0))
                 .py(px(5.0))
                 .rounded(px(radius::SM))
-                .bg(p.paper.solid())
                 .border(px(surface::HAIRLINE))
                 .border_color(mark_color.alpha(0.6))
                 .flex()
@@ -1743,7 +1740,7 @@ impl ElementOverview {
                             .when(is_focused, |d| {
                                 d.bg(isl_color.alpha(0.14)).text_color(p.ink(1).solid())
                             })
-                            .hover(|s| s.bg(p.ink(4).alpha(0.12)).text_color(p.ink(1).solid()))
+                            .hover(|s| s.bg(p.wash_hover()).text_color(p.ink(1).solid()))
                             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                             .on_click(cx.listener(move |this, _, window, cx| {
                                 cx.stop_propagation();
@@ -2297,8 +2294,8 @@ impl Render for ElementOverview {
                     "{src_name} — {}",
                     t(cx, keys::shell_ui::PICK_RELATION_TARGET)
                 );
-                glass::surface(
-                    Ground::flat(p.paper),
+                paper::flat_surface(
+                    p.paper,
                     div()
                         .id("se-relation-source-banner")
                         .absolute()
@@ -2307,7 +2304,6 @@ impl Render for ElementOverview {
                         .px(px(12.0))
                         .py(px(6.0))
                         .rounded(px(radius::MD))
-                        .bg(p.paper.solid())
                         .border(px(surface::HAIRLINE))
                         .border_color(p.accent.alpha(0.55))
                         .flex()
@@ -2337,7 +2333,6 @@ impl Render for ElementOverview {
             .relative()
             .size_full()
             .overflow_hidden()
-            .bg(p.paper.solid())
             .on_drag_move::<ElementCarryDrag>(cx.listener(Self::on_drag_move))
             .on_drop(cx.listener(|this, drag: &IslandCarryDrag, window, cx| {
                 this.on_island_drop(drag, window, cx);
@@ -2434,7 +2429,7 @@ impl Render for ElementOverview {
                 }
             }))
             .child(dr_view_peek::with_sheet(
-                viewport.into_any_element(),
+                paper::flat_surface(p.paper, viewport).into_any_element(),
                 Some(self.peek.clone()),
                 cx,
             ))

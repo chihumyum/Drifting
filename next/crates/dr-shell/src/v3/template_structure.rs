@@ -20,7 +20,7 @@ use crate::{
 use dr_i18n::keys::{self, common, template_editor as k5, v3_levels as levels, v5_fill};
 use dr_ui::{
     Theme,
-    components::{Button, IconButton, Pill, Segmented},
+    components::{Button, IconButton, Pill, Segmented, paper, scroll_both},
     fonts::Role,
     glass::{self, Kind, Mode, Spec, Tone},
     sand::{self, Icon, KindMark, SandMask},
@@ -340,7 +340,8 @@ impl Structure {
 
     /// The header beside the Tabs: 模板｜层级, the counts, 「新建模板」.
     pub(super) fn header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let host = self.host.clone();
         let weak = cx.weak_entity();
         let meta = self
@@ -388,7 +389,7 @@ impl Structure {
                     .ml(px(6.0))
                     .whitespace_nowrap()
                     .font_role(Role::Index)
-                    .type_px(13.0, 18.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(4).solid())
                     .child(meta),
             )
@@ -415,7 +416,8 @@ impl Structure {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let mark = crate::book::v3::mark(template.mark.as_deref(), &template.id);
         let color = template.color.as_deref().and_then(crate::book::color_of);
         let id = template.id.clone();
@@ -428,7 +430,7 @@ impl Structure {
                 .max_w_full()
                 .truncate()
                 .font_role(Role::Index)
-                .type_px(12.0, 19.0)
+                .type_px(s.micro, s.line_micro)
                 .text_color(p.ink(ink).solid())
                 .child(text)
         };
@@ -481,7 +483,7 @@ impl Structure {
                             .truncate()
                             .font_role(Role::Ui)
                             .font_weight(FontWeight::SEMIBOLD)
-                            .type_px(14.0, 20.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(1).solid())
                             .child(template.name.clone()),
                     )
@@ -489,7 +491,7 @@ impl Structure {
                         div()
                             .font_role(Role::Index)
                             .tabular_nums()
-                            .type_px(13.0, 13.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(
                                 self.graph
@@ -510,12 +512,12 @@ impl Structure {
                     .gap(px(8.0))
                     .h(px(18.0))
                     .px(px(10.0))
-                    .type_px(13.0, 18.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(2).solid())
                     .child(div().min_w_0().truncate().child(module.name.clone()))
                     // The kind only where the name does not already say it.
                     .when(kind.as_ref() != module.name.as_str(), |row| {
-                        row.child(mono(kind, 4).type_px(12.0, 18.0))
+                        row.child(mono(kind, 4))
                     }),
             );
         }
@@ -587,7 +589,8 @@ impl Structure {
         let Some(v) = book.v3() else {
             return div().into_any_element();
         };
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         // The card under the pointer, else the one open in the panel, and
         // the cards its shown lines reach.
         let focus = self.hover.clone().or_else(|| self.selected_template());
@@ -658,7 +661,7 @@ impl Structure {
                             .px(px(3.0))
                             .bg(p.desk.solid())
                             .font_role(Role::Index)
-                            .type_px(11.0, 14.0)
+                            .type_px(s.micro, s.line_micro)
                             .text_color(p.ink(ink).solid())
                             .child(count.to_string()),
                     ),
@@ -682,7 +685,7 @@ impl Structure {
         let tray_label = |text: SharedString| {
             div()
                 .font_role(Role::Index)
-                .type_px(13.0, 18.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(4).solid())
                 .whitespace_nowrap()
                 .child(text)
@@ -720,7 +723,7 @@ impl Structure {
                         .gap(px(8.0))
                         .h(px(28.0))
                         .px(px(10.0))
-                        .type_px(14.0, 20.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(2).solid())
                         .child(
                             div().opacity(0.55).child(
@@ -737,10 +740,8 @@ impl Structure {
             .size_full()
             .min_h_0()
             .child(
-                div()
-                    .id("v5-structure-template-map")
+                scroll_both("v5-structure-template-map")
                     .size_full()
-                    .overflow_scroll()
                     // A click on the board's ground closes the panel.
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_editor(cx)))
                     .child(div().flex().items_start().child(board).child(loose)),
@@ -752,7 +753,8 @@ impl Structure {
     /// Top right: a line of each kind, its name and how many there are;
     /// a click hides or shows them (`W12Template`).
     fn legend(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let ink = line_ink(p);
         let right = if self.edit.is_some() {
             8.0 + PANEL_W + 14.0
@@ -836,7 +838,7 @@ impl Structure {
                     .gap(px(8.0))
                     .h(px(26.0))
                     .px(px(10.0))
-                    .type_px(14.0, 20.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(if hidden { 4 } else { 2 }).solid())
                     .on_click(cx.listener(move |this, _, _, cx| this.toggle_hidden(kind, cx)))
                     .child(sample)
@@ -845,7 +847,7 @@ impl Structure {
                         div()
                             .ml_auto()
                             .font_role(Role::Index)
-                            .type_px(13.0, 13.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(self.graph.lines(kind).to_string()),
                     ),
@@ -956,7 +958,8 @@ impl Structure {
         let Some(v) = book.v3() else {
             return div().into_any_element();
         };
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         // `W12Template`: the name column has no heading.
         let headings = [
             keys::v3_shell::LEVEL_SWITCH,
@@ -984,7 +987,7 @@ impl Structure {
         let mut head = row()
             .h(px(26.0))
             .font_role(Role::Index)
-            .type_px(12.0, 12.0)
+            .type_px(s.micro, s.line_micro)
             .text_color(p.ink(4).solid())
             .child(div().w(px(NAME_W)).flex_none());
         // A heading longer than its column (another language) is cut, not
@@ -1118,7 +1121,8 @@ impl Structure {
                         .truncate()
                         .text_color(p.ink(1).solid())
                         .when(*depth == 0, |el| {
-                            el.font_role(Role::Structure).type_px(15.0, 20.0)
+                            el.font_role(Role::Structure)
+                                .type_px(s.secondary, s.line_body)
                         })
                         .child(entry.title.clone()),
                 );
@@ -1127,14 +1131,14 @@ impl Structure {
                     div()
                         .flex_none()
                         .font_role(Role::Index)
-                        .type_px(12.0, 12.0)
+                        .type_px(s.micro, s.line_micro)
                         .text_color(p.ink(4).solid())
                         .child(template_name),
                 );
             }
             let mut line = row()
                 .h(px(30.0))
-                .type_px(13.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(2).solid())
                 .child(name);
             for (i, (value, cell)) in cells.into_iter().enumerate() {
@@ -1143,6 +1147,7 @@ impl Structure {
                     value,
                     WIDTHS[i],
                     p,
+                    s,
                 ));
             }
             let to = id.clone();
@@ -1225,7 +1230,7 @@ impl Structure {
                             .border(px(surface::HAIRLINE))
                             .border_color(p.local_hairline())
                             .font_role(Role::Index)
-                            .type_px(12.0, 20.0)
+                            .type_px(s.micro, s.line_micro)
                             .text_color(p.ink(2).solid())
                             .child(t(cx, v5_fill::MOVE_HERE)),
                     ),
@@ -1234,10 +1239,8 @@ impl Structure {
         if let Some((id, _)) = rows.iter().rfind(|(_, depth)| *depth == 0) {
             table = table.child(self.insertion_slot(id, true, false, total, p, cx));
         }
-        div()
-            .id("v5-structure-level-table")
+        scroll_both("v5-structure-level-table")
             .size_full()
-            .overflow_scroll()
             .child(table)
             .into_any_element()
     }
@@ -1257,7 +1260,6 @@ impl Structure {
             .flex_col()
             .occlude()
             .rounded(px(radius::SM))
-            .bg(p.page.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.local_hairline())
             .p(px(8.0));
@@ -1313,8 +1315,11 @@ impl Structure {
             }
         }
         Some(
-            card.child(div().flex_1().min_h_0().child(edit.content.view.clone()))
-                .into_any_element(),
+            paper::flat_surface(
+                p.page,
+                card.child(div().flex_1().min_h_0().child(edit.content.view.clone())),
+            )
+            .into_any_element(),
         )
     }
 }
@@ -1361,6 +1366,7 @@ impl Cell {
         value: SharedString,
         width: f32,
         p: &dr_ui::tokens::Palette,
+        s: dr_ui::tokens::TypeScale,
     ) -> AnyElement {
         let selector = id.clone();
         let text = div()
@@ -1400,7 +1406,7 @@ impl Cell {
             Cell::Mono => text
                 .truncate()
                 .font_role(Role::Index)
-                .type_px(12.0, 20.0)
+                .type_px(s.micro, s.line_micro)
                 .text_color(p.ink(3).solid())
                 .child(value),
         };

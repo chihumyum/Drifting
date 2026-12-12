@@ -22,7 +22,7 @@ use dr_ui::{
     input::{AreaEvent, FieldEvent, TextArea, TextField},
     sand::{self, Icon},
     style::DrStyled as _,
-    tokens::{Palette, space, surface},
+    tokens::{space, surface},
 };
 use dr_view_page::settlement::{self, Drafts, Drain};
 use dr_workspace::{Actor, RecordKey, Workspace as Library, WritePreconditions, WsError};
@@ -965,7 +965,10 @@ impl Home {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let s = theme.scale;
+        let rail = theme.density.rail();
         let weak_home = cx.weak_entity();
         // Not in a template's working copy (it is what a template is
         // edited in, not a project to save as one).
@@ -1027,7 +1030,7 @@ impl Home {
                 .flex_wrap()
                 .gap(px(8.0))
                 .font_role(Role::Index)
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(sand::icon(Icon::MovableType, 14.0, p.ink(3).solid()))
                 .child(div().text_color(p.ink(2).solid()).child(from_text))
@@ -1044,7 +1047,7 @@ impl Home {
                 t(cx, keys::project_home::project_template::SOURCE),
                 source_value.into_any_element(),
                 false,
-                p,
+                &theme,
             ));
         }
 
@@ -1053,7 +1056,7 @@ impl Home {
         let has_book_value = div()
             .flex()
             .flex_col()
-            .gap(px(4.0))
+            .gap(px(rail.row_gap))
             .child(
                 div()
                     .id("v3-home-has-book-toggle")
@@ -1076,7 +1079,7 @@ impl Home {
             in_book_label,
             has_book_value.into_any_element(),
             false,
-            p,
+            &theme,
         ));
 
         if has_book {
@@ -1098,12 +1101,12 @@ impl Home {
                 let value = div()
                     .flex()
                     .flex_col()
-                    .gap(px(4.0))
+                    .gap(px(rail.row_gap))
                     .child(
                         div()
                             .flex()
                             .items_center()
-                            .gap(px(8.0))
+                            .gap(px(rail.card_pad_y))
                             .child(
                                 div()
                                     .id(id)
@@ -1116,20 +1119,25 @@ impl Home {
                             .child(
                                 div()
                                     .font_role(Role::Index)
-                                    .type_px(13.0, 18.0)
+                                    .type_px(s.caption, s.line_caption)
                                     .text_color(p.ink(4).solid())
                                     .child(words_unit.clone()),
                             ),
                     )
                     .children(self.failed_line(field, window, cx));
-                block = block.child(hrow(label, value.into_any_element(), false, p));
+                block = block.child(hrow(label, value.into_any_element(), false, &theme));
             }
         }
 
         if custom_templates
             && let Some(structure) = crate::structure_thumbnail::render(self, window, cx)
         {
-            block = block.child(hrow(t(cx, keys::v5_fill::STRUCTURE), structure, true, p));
+            block = block.child(hrow(
+                t(cx, keys::v5_fill::STRUCTURE),
+                structure,
+                true,
+                &theme,
+            ));
         }
 
         let agent_name_label = t(cx, keys::template_editor::NAME);
@@ -1140,7 +1148,7 @@ impl Home {
         let agent_rows = div()
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(rail.card_pad_y))
             .w_full()
             .child(agent_subrow(
                 agent_name_label.clone(),
@@ -1155,7 +1163,7 @@ impl Home {
                     .child(self.inline.agent_name.clone())
                     .into_any_element(),
                 false,
-                p,
+                &theme,
             ))
             .child(agent_subrow(
                 agent_desc_label.clone(),
@@ -1170,7 +1178,7 @@ impl Home {
                     .child(self.inline.agent_description.clone())
                     .into_any_element(),
                 false,
-                p,
+                &theme,
             ))
             .child(agent_subrow(
                 agent_inst_label.clone(),
@@ -1185,7 +1193,7 @@ impl Home {
                     .child(self.inline.agent_instructions.clone())
                     .into_any_element(),
                 true,
-                p,
+                &theme,
             ))
             .children(self.failed_line(Field::Agent, window, cx));
 
@@ -1193,7 +1201,7 @@ impl Home {
             t(cx, keys::template_editor::FOR_AGENT),
             agent_rows.into_any_element(),
             true,
-            p,
+            &theme,
         ));
 
         crate::desk::module(
@@ -1201,7 +1209,7 @@ impl Home {
             t(cx, keys::project_home::project_template::TITLE),
             save_button.map(IntoElement::into_any_element),
             block,
-            p,
+            &theme,
         )
         .id("v3-home-project-template")
         .into_any_element()
@@ -1264,14 +1272,16 @@ fn format_source_parts(
     Some((from_text, author, summary))
 }
 
-fn hrow(label: SharedString, value: AnyElement, top: bool, p: &Palette) -> gpui::Div {
+fn hrow(label: SharedString, value: AnyElement, top: bool, theme: &Theme) -> gpui::Div {
+    let (p, s) = (theme.palette, theme.scale);
+    let (page, rail) = (theme.density.page(), theme.density.rail());
     div()
         .flex()
         .when(top, |d| d.items_start())
         .when(!top, |d| d.items_center())
-        .gap(px(12.0))
-        .min_h(px(40.0))
-        .py(px(6.0))
+        .gap(px(rail.pad_x))
+        .min_h(px(page.row_pad_y * 2.0 + 18.0))
+        .py(px(rail.item_gap))
         .border_b(px(surface::HAIRLINE))
         .border_color(p.subtle_hairline())
         .child(
@@ -1280,7 +1290,7 @@ fn hrow(label: SharedString, value: AnyElement, top: bool, p: &Palette) -> gpui:
                 .flex_none()
                 .when(top, |d| d.pt(px(5.0)))
                 .font_role(Role::Index)
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(label),
         )
@@ -1307,13 +1317,14 @@ fn agent_subrow(
     label_w: f32,
     input: AnyElement,
     top: bool,
-    p: &Palette,
+    theme: &Theme,
 ) -> gpui::Div {
+    let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
     div()
         .flex()
         .when(top, |d| d.items_start())
         .when(!top, |d| d.items_center())
-        .gap(px(12.0))
+        .gap(px(rail.pad_x))
         .w_full()
         .child(
             div()
@@ -1321,7 +1332,7 @@ fn agent_subrow(
                 .flex_none()
                 .when(top, |d| d.pt(px(5.0)))
                 .font_role(Role::Index)
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(label),
         )

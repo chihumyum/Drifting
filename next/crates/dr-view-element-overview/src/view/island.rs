@@ -13,8 +13,7 @@ use dr_i18n::keys::super_element::isles::island as k_island;
 use dr_shell::book::color_of;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
-use dr_ui::components::Button;
-use dr_ui::glass::{self, Ground};
+use dr_ui::components::{Button, paper};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled as _;
 use dr_ui::tokens::{radius, surface};
@@ -274,7 +273,7 @@ impl ElementOverview {
                     .py(px(3.0))
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .hover(|s| s.bg(p.ink(4).alpha(0.12)))
+                    .hover(|s| s.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
@@ -326,7 +325,6 @@ impl ElementOverview {
             .w(px(dr_view_peek::CARD_WIDTH))
             .p(px(12.0))
             .rounded(px(radius::MD))
-            .bg(p.paper.solid())
             .border(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .occlude()
@@ -452,6 +450,6 @@ impl ElementOverview {
                     )
                 },
             );
-        glass::surface(Ground::flat(p.paper), card).into_any_element()
+        paper::flat_surface(p.paper, card).into_any_element()
     }
 }

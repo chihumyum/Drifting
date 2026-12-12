@@ -16,7 +16,7 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, PanelIconButton},
+    components::{Button, PanelIconButton, scroll_y},
     fonts::{Role, weight},
     glass::{self, Ground},
     input::{
@@ -25,7 +25,7 @@ use dr_ui::{
     },
     sand::{Icon, KindMark, Readout},
     style::DrStyled,
-    tokens::{Palette, radius},
+    tokens::radius,
 };
 use dr_view_stats::{
     LiveWords,
@@ -435,8 +435,9 @@ fn big_number(
     number: SharedString,
     small: Option<SharedString>,
     under: Option<AnyElement>,
-    p: &Palette,
+    theme: &Theme,
 ) -> gpui::Stateful<gpui::Div> {
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .id(id)
         .debug_selector(move || id.into())
@@ -455,7 +456,7 @@ fn big_number(
                         .font_role(Role::Structure)
                         .weight(weight::BOLD)
                         .tabular_nums()
-                        .type_px(34.0, 38.0)
+                        .type_px(s.title + 14.0, s.line_title + 12.0)
                         .text_color(p.ink(1).solid())
                         .whitespace_nowrap()
                         .child(number),
@@ -464,7 +465,7 @@ fn big_number(
                     div()
                         .font_role(Role::Index)
                         .tabular_nums()
-                        .type_px(14.0, 18.0)
+                        .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
                         .whitespace_nowrap()
                         .child(small)
@@ -473,10 +474,11 @@ fn big_number(
         .children(under)
 }
 
-fn big_label(text: SharedString, p: &Palette) -> AnyElement {
+fn big_label(text: SharedString, theme: &Theme) -> AnyElement {
+    let (p, s) = (theme.palette, theme.scale);
     div()
         .font_role(Role::Index)
-        .type_px(13.0, 18.0)
+        .type_px(s.caption, s.line_caption)
         .text_color(p.ink(4).solid())
         .child(text)
         .into_any_element()
@@ -499,7 +501,7 @@ impl Home {
         word_target: Option<i64>,
         daily_target: Option<i64>,
         locale: Locale,
-        p: &Palette,
+        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let unit = t(cx, keys::common::WORDS);
@@ -541,17 +543,18 @@ impl Home {
                     .child(Readout::new("v3-home-words-bar", value).height(6.0))
                     .into_any_element()
             });
+        let page = theme.density.page();
         let mut row = div()
             .debug_selector(|| "v3-home-numbers".into())
-            .mt(px(10.0))
+            .mt(px(page.card_gap - 4.0))
             .flex()
             .flex_row()
             .flex_wrap()
             .items_end()
-            .gap_x(px(40.0))
-            .gap_y(px(16.0))
+            .gap_x(px(page.page_inset))
+            .gap_y(px(page.card_gap + 2.0))
             .child(
-                big_number("v3-home-words", words_number, words_small, progress, p)
+                big_number("v3-home-words", words_number, words_small, progress, theme)
                     .role(gpui::Role::Label)
                     .aria_label(words_label),
             );
@@ -597,21 +600,21 @@ impl Home {
                     .flex_row()
                     .flex_wrap()
                     .items_end()
-                    .gap_x(px(40.0))
-                    .gap_y(px(16.0))
+                    .gap_x(px(page.page_inset))
+                    .gap_y(px(page.card_gap + 2.0))
                     .child(big_number(
                         "v3-home-today-count",
                         grouped(today, locale).into(),
                         goal,
-                        Some(big_label(today_label, p)),
-                        p,
+                        Some(big_label(today_label, theme)),
+                        theme,
                     ))
                     .child(big_number(
                         "v3-home-streak",
                         streak.to_string().into(),
                         Some(days),
-                        Some(big_label(streak_label, p)),
-                        p,
+                        Some(big_label(streak_label, theme)),
+                        theme,
                     )),
             );
         }
@@ -678,9 +681,11 @@ impl Home {
         book: &Rc<Book>,
         pages: Vec<RecentPage>,
         has_book: bool,
-        p: &Palette,
+        theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let (page_space, rail) = (theme.density.page(), theme.density.rail());
         let whole_btn = has_book
             .then(|| book.v3()?.roots.first().cloned())
             .flatten()
@@ -729,14 +734,14 @@ impl Home {
                     .aria_label(page.title.clone())
                     .w_full()
                     .min_w_0()
-                    .min_h(px(34.0))
+                    .min_h(px(34.0 - page_space.rail_row_less))
                     .rounded(px(radius::SM))
                     .cursor_pointer()
-                    .hover(|st| st.bg(p.desk.alpha(0.55)))
+                    .hover(move |st| st.bg(p.wash_hover()))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(10.0))
+                    .gap(px(rail.card_pad_x))
                     .on_click(move |_, _, cx| {
                         ws.update(cx, |ws, cx| {
                             if ws.book_id == expected_book {
@@ -755,7 +760,7 @@ impl Home {
                             .text_ellipsis()
                             .font_role(Role::Structure)
                             .weight(weight::BOLD)
-                            .type_px(16.0, 24.0)
+                            .type_px(s.body, s.line_body)
                             .text_color(p.ink(1).solid())
                             .child(page.title),
                     )
@@ -766,7 +771,7 @@ impl Home {
                             .flex_none()
                             .whitespace_nowrap()
                             .font_role(Role::Index)
-                            .type_px(13.0, 18.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(place)
                     })),
@@ -777,15 +782,16 @@ impl Home {
             t(cx, keys::project_home::continue_::TITLE),
             whole_btn,
             rows,
-            p,
+            theme,
         )
         .into_any_element()
     }
 
     /// 全书: the book's top entries as tiles, each with how many entries are
     /// under it or attached to it.
-    fn book_module(&self, book: &Rc<Book>, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
-        let mut tiles = div().w_full().grid().grid_cols(2).gap(px(6.0));
+    fn book_module(&self, book: &Rc<Book>, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let mut tiles = div().w_full().grid().grid_cols(2).gap(px(rail.item_gap));
         if let Some(v3) = book.v3() {
             for id in &v3.roots {
                 let Some(entry) = v3.entry(id) else {
@@ -807,51 +813,57 @@ impl Home {
                     .get(id)
                     .map_or(0, |l| l.children.len() + l.members.len());
                 let selector = format!("v3-home-entry-{id}");
-                tiles = tiles.child(
-                    desk::tile(p)
-                        .id(ElementId::Name(format!("v3-home-entry-{id}").into()))
-                        .debug_selector(move || selector)
-                        .role(gpui::Role::Button)
-                        .aria_label(entry.title.clone())
-                        .cursor_pointer()
-                        .hover(|st| st.bg(p.desk.alpha(0.35)))
-                        .on_click(move |_, _, cx| {
-                            ws.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx))
-                                .ok();
-                        })
-                        .child(
-                            div()
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(8.0))
-                                .min_w_0()
-                                .child(km)
-                                .child(
-                                    div()
-                                        .min_w_0()
-                                        .overflow_hidden()
-                                        .whitespace_nowrap()
-                                        .text_ellipsis()
-                                        .font_role(Role::Structure)
-                                        .weight(weight::BOLD)
-                                        .type_px(15.0, 22.0)
-                                        .text_color(p.ink(1).solid())
-                                        .child(entry.title.clone()),
-                                ),
-                        )
-                        .when(child_count > 0, |el| {
-                            el.child(
+                let tile_body = div()
+                    .id(ElementId::Name(format!("v3-home-entry-{id}").into()))
+                    .debug_selector(move || selector)
+                    .role(gpui::Role::Button)
+                    .aria_label(entry.title.clone())
+                    .w_full()
+                    .h_full()
+                    .px(px(rail.pad_x))
+                    .py(px(rail.pad_y))
+                    .flex()
+                    .flex_col()
+                    .gap(px(rail.item_gap))
+                    .cursor_pointer()
+                    .hover(move |st| st.bg(p.wash_hover()))
+                    .on_click(move |_, _, cx| {
+                        ws.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx))
+                            .ok();
+                    })
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(8.0))
+                            .min_w_0()
+                            .child(km)
+                            .child(
                                 div()
+                                    .min_w_0()
+                                    .overflow_hidden()
+                                    .whitespace_nowrap()
+                                    .text_ellipsis()
                                     .font_role(Role::Structure)
                                     .weight(weight::BOLD)
-                                    .tabular_nums()
-                                    .type_px(22.0, 26.0)
-                                    .text_color(p.ink(2).solid())
-                                    .child(child_count.to_string()),
-                            )
-                        }),
-                );
+                                    .type_px(s.secondary, s.line_body)
+                                    .text_color(p.ink(1).solid())
+                                    .child(entry.title.clone()),
+                            ),
+                    )
+                    .when(child_count > 0, |el| {
+                        el.child(
+                            div()
+                                .font_role(Role::Structure)
+                                .weight(weight::BOLD)
+                                .tabular_nums()
+                                .type_px(s.title + 2.0, s.line_title)
+                                .text_color(p.ink(2).solid())
+                                .child(child_count.to_string()),
+                        )
+                    });
+                tiles = tiles.child(desk::tile(tile_body, p));
             }
         }
         desk::module(
@@ -859,20 +871,22 @@ impl Home {
             t(cx, keys::project_home::book::TITLE),
             None,
             tiles,
-            p,
+            theme,
         )
         .into_any_element()
     }
 
     /// 作品设定 (`fact.list` / `fact.put` / `fact.remove`): a two-column
     /// table and the row that adds one.
-    fn facts_module(&self, p: &Palette, cx: &mut Context<Self>) -> AnyElement {
+    fn facts_module(&self, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let (page, rail) = (theme.density.page(), theme.density.rail());
         let mut body = div()
             .id("v3-home-facts")
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(8.0));
+            .gap(px(rail.card_pad_y));
         for fact in self.facts.clone() {
             let fid = fact.id.clone();
             body = body.child(
@@ -880,13 +894,13 @@ impl Home {
                     .flex()
                     .flex_row()
                     .items_baseline()
-                    .gap(px(14.0))
+                    .gap(px(page.card_gap))
                     .child(
                         div()
                             .w(px(72.0))
                             .flex_none()
                             .font_role(Role::Index)
-                            .type_px(13.0, 24.0)
+                            .type_px(s.caption, s.line_body)
                             .text_color(p.ink(4).solid())
                             .truncate()
                             .child(fact.key),
@@ -897,7 +911,7 @@ impl Home {
                             .min_w_0()
                             .font_role(Role::Structure)
                             .weight(weight::BOLD)
-                            .type_px(15.0, 24.0)
+                            .type_px(s.secondary, s.line_body)
                             .text_color(p.ink(1).solid())
                             .child(fact.value),
                     )
@@ -913,11 +927,11 @@ impl Home {
         }
         body = body.child(
             div()
-                .mt(px(6.0))
+                .mt(px(rail.item_gap))
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap(px(rail.card_pad_y))
                 .child(div().w(px(120.0)).flex_none().child(self.fact_key.clone()))
                 .child(div().flex_1().min_w_0().child(self.fact_value.clone()))
                 .child(
@@ -932,7 +946,7 @@ impl Home {
             t(cx, keys::shell_ui::PROJECT_FACTS),
             None,
             body,
-            p,
+            theme,
         )
         .into_any_element()
     }
@@ -964,7 +978,9 @@ impl Render for Home {
         {
             self.reload(book.clone(), cx);
         }
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let s = theme.scale;
         let locale = Settings::locale(cx);
         let synced_this_book = !book.id.is_empty() && self.inline.synced_book_id == book.id;
         let has_book = if synced_this_book {
@@ -1009,13 +1025,14 @@ impl Render for Home {
         let title_failed = self.failed_line(crate::Field::Title, window, cx);
         let synopsis_failed = self.failed_line(crate::Field::Synopsis, window, cx);
 
+        let page = theme.density.page();
         // The head, on the desk: the name, the synopsis, three numbers.
         let mut head = div()
             .debug_selector(|| "v3-home-head".into())
             .w_full()
             .flex()
             .flex_col()
-            .gap(px(10.0))
+            .gap(px(page.card_gap - 4.0))
             .child(
                 div()
                     .id("v3-home-title-input")
@@ -1023,7 +1040,7 @@ impl Render for Home {
                     .role(gpui::Role::TextInput)
                     .aria_label(title_label)
                     .font_role(Role::Prose)
-                    .type_px(34.0, 44.0)
+                    .type_px(s.title + 14.0, s.line_title + 18.0)
                     .text_color(p.ink(1).solid())
                     .child(self.inline.title.clone()),
             )
@@ -1036,7 +1053,7 @@ impl Render for Home {
                     .aria_label(synopsis_placeholder)
                     .max_w(px(640.0))
                     .font_role(Role::Ui)
-                    .type_px(16.0, 26.0)
+                    .type_px(s.body, s.line_body + 4.0)
                     .text_color(p.ink(2).solid())
                     .child(self.inline.synopsis.clone()),
             )
@@ -1048,7 +1065,7 @@ impl Render for Home {
                 effective_word_target,
                 effective_daily_target,
                 locale,
-                p,
+                &theme,
                 cx,
             ));
         }
@@ -1074,7 +1091,7 @@ impl Render for Home {
         if let Some(loaded) = &self.loaded {
             let pages = self.pages(&book, loaded);
             if !pages.is_empty() {
-                left.push(self.continue_module(&book, pages, has_book, p, cx));
+                left.push(self.continue_module(&book, pages, has_book, &theme, cx));
             }
         }
         // HC: the Agent's suggestion cards, below 继续写 (`agent_cards.rs`).
@@ -1082,23 +1099,23 @@ impl Render for Home {
             left.push(cards);
         }
         if book.v3().is_some() {
-            right.push(self.book_module(&book, p, cx));
+            right.push(self.book_module(&book, &theme, cx));
         }
         if !self.inline.template_copy && !book.id.is_empty() {
-            right.push(self.facts_module(p, cx));
+            right.push(self.facts_module(&theme, cx));
         }
         let template = self.render_project_template_block(&book, has_book, window, cx);
         let (gutter, stacked) = self.room(cx);
         let column = div()
             .w_full()
-            .pt(px(64.0))
+            .pt(px(page.page_inset + 24.0))
             .px(px(gutter))
-            .pb(px(120.0))
+            .pb(px(page.page_inset + 80.0))
             .flex()
             .flex_col()
-            .gap(px(desk::HEAD_GAP))
+            .gap(px(desk::head_gap(&theme)))
             .child(head)
-            .child(desk::columns(stacked, left, right, Some(template)));
+            .child(desk::columns(stacked, left, right, Some(template), &theme));
 
         // How wide Home is, for the next frame: crossing into a narrower
         // or wider room draws Home again at once.
@@ -1121,13 +1138,11 @@ impl Render for Home {
         .top_0()
         .left_0()
         .size_full();
-        div()
-            .id("project-home-v3")
+        scroll_y("project-home-v3")
             .debug_selector(|| "project-home-v3".into())
             .relative()
             .size_full()
             .track_scroll(&self.scroll)
-            .overflow_y_scroll()
             .child(probe)
             .child(glass::surface(Ground::flat(p.desk), column))
     }
