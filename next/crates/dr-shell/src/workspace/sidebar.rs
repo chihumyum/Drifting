@@ -1917,8 +1917,7 @@ pub(super) fn warm_stats(ws: &Workspace, cx: &mut App) {
     }
 }
 
-fn right_pane_drawn_width(ws: &Workspace, pane: PaneId, window: &Window) -> f32 {
-    let (total, _) = ws.sidebar_drawn_widths(Side::Right, f32::from(window.viewport_size().width));
+fn right_pane_width_for_total(ws: &Workspace, pane: PaneId, total: f32) -> f32 {
     if ws.right.panes.is_split() {
         let outer = outer_pane_width(Side::Right, ws.right.width, ws.right.panes.ratio);
         if pane == ws.right_fill_pane_id() {
@@ -1928,6 +1927,37 @@ fn right_pane_drawn_width(ws: &Workspace, pane: PaneId, window: &Window) -> f32 
         }
     } else {
         total
+    }
+}
+
+fn right_pane_drawn_width(ws: &Workspace, pane: PaneId, window: &Window) -> f32 {
+    let (total, _) = ws.sidebar_drawn_widths(Side::Right, f32::from(window.viewport_size().width));
+    right_pane_width_for_total(ws, pane, total)
+}
+
+fn right_pane_library_geometry(
+    ws: &Workspace,
+    pane: PaneId,
+    window: &Window,
+) -> crate::pages::LibraryPaneGeometry {
+    let window_w = f32::from(window.viewport_size().width);
+    let drawn_w = right_pane_drawn_width(ws, pane, window);
+    let is_fill_pane = pane == ws.right_fill_pane_id();
+    let narrow_w = right_pane_width_for_total(ws, pane, ws.right.width);
+    let filled_total = ws.target_fill_width(Side::Right, window_w).round();
+    let filled_w = right_pane_width_for_total(ws, pane, filled_total);
+    let fill_progress = if is_fill_pane {
+        ws.fill_progress(FillPlace::Right)
+    } else {
+        0.0
+    };
+    let filled = is_fill_pane && ws.is_filled(FillPlace::Right);
+    crate::pages::LibraryPaneGeometry {
+        narrow_w,
+        filled_w,
+        drawn_w,
+        fill_progress,
+        filled,
     }
 }
 
@@ -1970,8 +2000,8 @@ fn right_body(
         },
         // M19: the module's panel, when the app has one.
         RightTab::Library if let Some(panel) = library_panel(ws, pane, window, cx) => {
-            let drawn = right_pane_drawn_width(ws, pane, window);
-            crate::pages::notify_library_pane_width(&panel.body, Some(drawn), cx);
+            let geom = right_pane_library_geometry(ws, pane, window);
+            crate::pages::notify_library_pane_geometry(&panel.body, geom, cx);
             div().size_full().child(panel.body).into_any_element()
         }
         RightTab::Library => {
@@ -2800,6 +2830,165 @@ mod v3_panel_tests {
         cx.update(|window, cx| old_open(material, window, cx));
         shell.read_with(cx, |ws, _| assert_eq!(ws.nav.current(), Some(&target)));
         cx.update(|_, cx| dr_view_review::release(cx));
+    }
+
+    #[gpui::test]
+    fn library_pane_geometry_matches_drawn_width_at_fill_endpoints(cx: &mut TestAppContext) {
+        use std::cell::Cell;
+
+        struct StubLibraryView;
+        impl gpui::Render for StubLibraryView {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div()
+            }
+        }
+
+        struct Unfreeze;
+        impl Drop for Unfreeze {
+            fn drop(&mut self) {
+                dr_ui::anim::freeze(None);
+            }
+        }
+
+        let _unfreeze = Unfreeze;
+        let t0 = Instant::now();
+        dr_ui::anim::freeze(Some(t0));
+
+        let last_notified = Rc::new(Cell::new(None::<crate::pages::LibraryPaneGeometry>));
+        let notified_sink = last_notified.clone();
+
+        cx.update(|cx| {
+            crate::init(
+                crate::ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                crate::Services::default(),
+                crate::SettingsFile::in_memory(),
+                cx,
+            );
+            crate::pages::set_library(cx, |_, _, cx| {
+                let head = cx.new(|_| StubLibraryView).into();
+                let body = cx.new(|_| StubLibraryView).into();
+                crate::pages::LeftPanel { head, body }
+            });
+            crate::pages::set_library_pane_geometry(cx, move |_, geom, _| {
+                notified_sink.set(Some(geom));
+            });
+        });
+
+        let (shell, cx) = cx.add_window_view(Workspace::new);
+
+        shell.update_in(cx, |ws, window, cx| {
+            ws.left.set_open(false, true);
+            ws.right.set_open(true, true);
+            ws.right.width = 320.5;
+            assert!(!ws.right.panes.is_split());
+
+            let primary = PaneId::Primary;
+            drop(right_body(RightTab::Library, ws, primary, window, cx));
+            let g0 = right_pane_library_geometry(ws, primary, window);
+            assert_eq!(last_notified.get(), Some(g0));
+            assert_eq!(g0.fill_progress, 0.0);
+            assert!(!g0.filled);
+            assert_eq!(g0.narrow_w, right_pane_drawn_width(ws, primary, window));
+            assert_eq!(g0.drawn_w, g0.narrow_w);
+            assert!(g0.filled_w > g0.narrow_w);
+
+            assert!(ws.enter_fill_with_motion(FillPlace::Right, false, cx));
+            let mid = t0 + dr_ui::tokens::motion::STRUCTURAL.duration / 2;
+            dr_ui::anim::freeze(Some(mid));
+            let g_mid = right_pane_library_geometry(ws, primary, window);
+            assert!(g_mid.filled);
+            assert!(g_mid.fill_progress > 0.0 && g_mid.fill_progress < 1.0);
+            assert_eq!(g_mid.narrow_w, g0.narrow_w);
+            assert_eq!(g_mid.filled_w, g0.filled_w);
+            assert_eq!(g_mid.drawn_w, right_pane_drawn_width(ws, primary, window));
+            assert!(g_mid.drawn_w > g_mid.narrow_w && g_mid.drawn_w < g_mid.filled_w);
+
+            let settled =
+                t0 + dr_ui::tokens::motion::STRUCTURAL.duration + Duration::from_millis(1);
+            dr_ui::anim::freeze(Some(settled));
+            drop(right_body(RightTab::Library, ws, primary, window, cx));
+            let g1 = right_pane_library_geometry(ws, primary, window);
+            assert_eq!(last_notified.get(), Some(g1));
+            assert_eq!(g1.fill_progress, 1.0);
+            assert!(g1.filled);
+            assert_eq!(g1.filled_w, right_pane_drawn_width(ws, primary, window));
+            assert_eq!(g1.drawn_w, g1.filled_w);
+            assert_eq!(g1.narrow_w, g0.narrow_w);
+        });
+
+        shell.update_in(cx, |ws, window, cx| {
+            assert!(ws.exit_fill_with_motion(true, cx));
+            ws.right.width = 520.5;
+            ws.right.panes.resize(true, &RightTab::ORDER);
+            ws.right.panes.set_ratio(0.6);
+            assert!(ws.right.panes.is_split());
+
+            let fill_pane = ws.right_fill_pane_id();
+            let outer_pane = ws
+                .right
+                .panes
+                .panes
+                .iter()
+                .find(|p| p.id != fill_pane)
+                .unwrap()
+                .id;
+
+            drop(right_body(RightTab::Library, ws, fill_pane, window, cx));
+            let inner0 = right_pane_library_geometry(ws, fill_pane, window);
+            assert_eq!(last_notified.get(), Some(inner0));
+            assert_eq!(inner0.fill_progress, 0.0);
+            assert!(!inner0.filled);
+            assert_eq!(
+                inner0.narrow_w,
+                right_pane_drawn_width(ws, fill_pane, window)
+            );
+            assert_eq!(inner0.drawn_w, inner0.narrow_w);
+            assert!(inner0.filled_w > inner0.narrow_w);
+
+            drop(right_body(RightTab::Library, ws, outer_pane, window, cx));
+            let outer0 = right_pane_library_geometry(ws, outer_pane, window);
+            assert_eq!(last_notified.get(), Some(outer0));
+            assert_eq!(outer0.fill_progress, 0.0);
+            assert!(!outer0.filled);
+            assert_eq!(
+                outer0.narrow_w,
+                right_pane_drawn_width(ws, outer_pane, window)
+            );
+            assert_eq!(outer0.filled_w, outer0.narrow_w);
+            assert_eq!(outer0.drawn_w, outer0.narrow_w);
+
+            assert!(ws.enter_fill_with_motion(FillPlace::Right, true, cx));
+            drop(right_body(RightTab::Library, ws, fill_pane, window, cx));
+            let inner1 = right_pane_library_geometry(ws, fill_pane, window);
+            assert_eq!(last_notified.get(), Some(inner1));
+            assert_eq!(inner1.fill_progress, 1.0);
+            assert!(inner1.filled);
+            assert_eq!(
+                inner1.filled_w,
+                right_pane_drawn_width(ws, fill_pane, window)
+            );
+            assert_eq!(inner1.drawn_w, inner1.filled_w);
+            assert_eq!(inner1.narrow_w, inner0.narrow_w);
+
+            drop(right_body(RightTab::Library, ws, outer_pane, window, cx));
+            let outer1 = right_pane_library_geometry(ws, outer_pane, window);
+            assert_eq!(last_notified.get(), Some(outer1));
+            assert_eq!(outer1.fill_progress, 0.0);
+            assert!(!outer1.filled);
+            assert_eq!(
+                outer1.drawn_w,
+                right_pane_drawn_width(ws, outer_pane, window)
+            );
+            assert_eq!(outer1.narrow_w, outer0.narrow_w);
+            assert_eq!(outer1.filled_w, outer0.filled_w);
+            assert_eq!(outer1.drawn_w, outer0.drawn_w);
+        });
     }
 
     #[gpui::test]

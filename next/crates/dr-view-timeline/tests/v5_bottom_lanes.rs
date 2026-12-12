@@ -473,6 +473,7 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     };
 
     let first_ids = lane_rows(&first, cx);
+    let remove_id = format!("v3-lane-hc-remove-{first}");
     for expected in [
         format!("v3-lane-hc-book-{first}"),
         format!("v3-lane-hc-entries-{first}"),
@@ -481,6 +482,7 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
         "entry-new".to_owned(),
         "entry-change-template".to_owned(),
         "entry-belong-to".to_owned(),
+        remove_id.clone(),
         "entry-trash".to_owned(),
     ] {
         assert!(
@@ -488,6 +490,12 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
             "missing `{expected}` in {first_ids:?}"
         );
     }
+    let remove_pos = first_ids.iter().position(|id| id == &remove_id).unwrap();
+    let trash_pos = first_ids.iter().position(|id| id == "entry-trash").unwrap();
+    assert!(
+        remove_pos < trash_pos,
+        "remove-from-view must appear before danger trash: {first_ids:?}"
+    );
     assert!(
         !first_ids
             .iter()
@@ -498,16 +506,12 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
         !first_ids.iter().any(|id| id == "entry-open-book"),
         "non-level storyline uses timeline lane book view without duplicating entry-open-book"
     );
-    // 2026-12-04 作者定：视图绑一个层级 — a lane is not made an act track
-    // and not taken out of the view from its card any more.
-    for gone in ["act", "remove"] {
-        assert!(
-            !first_ids
-                .iter()
-                .any(|id| id == &format!("v3-lane-hc-{gone}-{first}")),
-            "unexpected `{gone}` row in {first_ids:?}"
-        );
-    }
+    assert!(
+        !first_ids
+            .iter()
+            .any(|id| id == &format!("v3-lane-hc-act-{first}")),
+        "unexpected `act` row in {first_ids:?}"
+    );
 
     call(
         &lib,
@@ -567,6 +571,133 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
         Book::load(&lib, &id).unwrap().v3().unwrap().levels[&home].children,
         vec![second.clone(), first.clone()]
     );
+}
+
+#[gpui::test]
+fn removing_a_lane_from_view_hides_only_in_active_view_restores_and_undoes(
+    cx: &mut TestAppContext,
+) {
+    use dr_shell::{nav::Target, pages::PageMenuHost};
+
+    const OTHER_VIEW: &str = "r1213-other-view";
+    let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线"]);
+    let (first, second) = (lines[0].clone(), lines[1].clone());
+    view_on(&lib, &id, &home);
+    call(
+        &lib,
+        "timeline_view.put",
+        json!({"book": id, "view": {"id": OTHER_VIEW, "name": "Other view", "level": home}}),
+    );
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let ws = host.read_with(cx, |h, _| h.workspace.clone());
+    let tl = host.read_with(cx, |h, _| h.timeline.clone());
+
+    let lanes_of_view = |view_id: &str| -> Vec<String> {
+        call(&lib, "timeline_view.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|v| v["id"] == view_id)
+            .unwrap()["lanes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l.as_str().unwrap().to_owned())
+            .collect()
+    };
+
+    let trigger_remove_lane = |lane: &str, cx: &mut VisualTestContext| {
+        let extra = tl.update(cx, |t, cx| t.lane_card_rows(lane, cx));
+        let target = Target::Entry {
+            id: lane.parse().unwrap(),
+            module: None,
+        };
+        cx.update(|window, cx| {
+            let menu_host = PageMenuHost::of(&ws, cx);
+            let rows = dr_shell::v3::card::rows(&target, &menu_host, &extra, cx);
+            let row_id = format!("v3-lane-hc-remove-{lane}");
+            let remove_pos = rows.iter().position(|r| r.id.as_ref() == row_id).unwrap();
+            let trash_pos = rows
+                .iter()
+                .position(|r| r.id.as_ref() == "entry-trash")
+                .unwrap();
+            assert!(remove_pos < trash_pos);
+            let row = rows.into_iter().nth(remove_pos).unwrap();
+            assert!(!row.danger, "remove-from-view must not be a danger action");
+            (row.run.expect("remove row runnable"))(window, cx);
+        });
+        frame(cx);
+    };
+
+    click(cx, "v3-timeline-view-actions");
+    assert!(cx.debug_bounds("v3-view-restore-hidden-lanes").is_none());
+    cx.simulate_click(point(px(900.), px(700.)), Modifiers::none());
+    frame(cx);
+
+    trigger_remove_lane(&first, cx);
+    wait(cx, |_| lanes_of_view(VIEW) == vec![second.clone()]);
+    sync(&host, &lib, &id, cx);
+    assert_eq!(
+        lanes_of_view(OTHER_VIEW),
+        vec![first.clone(), second.clone()]
+    );
+    let entry = call(&lib, "entry.get", json!({"book": id, "id": first}));
+    assert!(entry["deleted_at"].is_null(), "entry must not be trashed");
+    assert_eq!(entry["parent"], json!(home));
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 1);
+    assert!(cx.debug_bounds(leak(format!("v3-track-{first}"))).is_none());
+    assert!(cx.debug_bounds("v3-empty-restore-hidden-lanes").is_none());
+
+    lib.undo(&Actor::User).unwrap().expect("undoable");
+    sync(&host, &lib, &id, cx);
+    assert_eq!(lanes_of_view(VIEW), vec![first.clone(), second.clone()]);
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 0);
+
+    trigger_remove_lane(&first, cx);
+    wait(cx, |_| lanes_of_view(VIEW) == vec![second.clone()]);
+    sync(&host, &lib, &id, cx);
+    click(cx, "v3-timeline-view-actions");
+    assert!(
+        cx.debug_bounds("v3-view-restore-hidden-lanes").is_some(),
+        "ViewActions menu must expose restore-hidden-lanes when lanes are hidden"
+    );
+    click(cx, "v3-view-restore-hidden-lanes");
+    wait(cx, |_| {
+        lanes_of_view(VIEW) == vec![first.clone(), second.clone()]
+    });
+    sync(&host, &lib, &id, cx);
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 0);
+
+    trigger_remove_lane(&first, cx);
+    wait(cx, |_| lanes_of_view(VIEW) == vec![second.clone()]);
+    sync(&host, &lib, &id, cx);
+    trigger_remove_lane(&second, cx);
+    wait(cx, |_| lanes_of_view(VIEW).is_empty());
+    sync(&host, &lib, &id, cx);
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 2);
+    assert!(
+        cx.debug_bounds("v3-empty-restore-hidden-lanes").is_some(),
+        "empty view with hidden lanes must offer an inline restore button"
+    );
+    click(cx, "v3-empty-restore-hidden-lanes");
+    wait(cx, |_| {
+        lanes_of_view(VIEW) == vec![first.clone(), second.clone()]
+    });
+    sync(&host, &lib, &id, cx);
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 0);
+    assert!(cx.debug_bounds("v3-empty-restore-hidden-lanes").is_none());
+
+    lib.undo(&Actor::User).unwrap().expect("undoable");
+    sync(&host, &lib, &id, cx);
+    assert!(lanes_of_view(VIEW).is_empty());
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 2);
+    lib.redo(&Actor::User).unwrap().expect("redoable");
+    sync(&host, &lib, &id, cx);
+    assert_eq!(lanes_of_view(VIEW), vec![first.clone(), second.clone()]);
+    assert_eq!(tl.read_with(cx, |t, _| t.hidden_lane_count()), 0);
 }
 
 #[gpui::test]

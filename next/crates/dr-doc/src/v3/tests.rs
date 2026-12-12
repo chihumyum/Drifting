@@ -2802,3 +2802,193 @@ fn concurrent_projection_seeds_choose_one_linked_version_of_the_line() {
     assert!(body == first || body == second);
     assert_eq!(b.view().comment_body_raw(&id), Some(body));
 }
+
+#[test]
+fn timeline_hidden_lanes_round_trip_structure_and_field_restore() {
+    let mut doc = BookDocV3::create(bid(), 1).unwrap();
+    let (roots, _) = doc.edit(Origin::User, apply_novel_project_template);
+    let roots = roots.unwrap();
+    let v_other = TimelineViewId::parse("view-other").unwrap();
+
+    doc.edit(Origin::User, |t| {
+        t.entries().create(
+            &eid("sl-a"),
+            Some(&roots.storylines),
+            "主线",
+            Some(&tid(TPL_STORYLINE)),
+            false,
+        )?;
+        t.entries().create(
+            &eid("sl-b"),
+            Some(&roots.storylines),
+            "暗线",
+            Some(&tid(TPL_STORYLINE)),
+            false,
+        )?;
+        t.timeline_view(&v_other)?
+            .name("第二视图")?
+            .pos(Some(&PosKey::after(&PosKey::first())))?
+            .level(Some(&roots.storylines))?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let field_a = TimelineFieldV3::HiddenLane(eid("sl-a"));
+    assert_eq!(
+        doc.view()
+            .timeline_field_snapshot(&roots.narrative_view, &field_a)
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        doc.view()
+            .timeline_field_restore_state(&roots.narrative_view, &field_a)
+            .unwrap(),
+        (false, false, None)
+    );
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .set_lane_hidden(&eid("sl-a"), false)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        doc.view()
+            .timeline_field_restore_state(&roots.narrative_view, &field_a)
+            .unwrap(),
+        (false, false, None)
+    );
+
+    let structure_lanes = |book: &BookDocV3, vid: &TimelineViewId| -> Vec<EntryId> {
+        let s = book.view().structure_snapshot();
+        let tv = s.timeline_views_map().get(vid).unwrap();
+        s.view_lanes(tv).into_iter().map(|e| e.id.clone()).collect()
+    };
+    assert_eq!(
+        structure_lanes(&doc, &roots.narrative_view),
+        vec![eid("sl-a"), eid("sl-b")]
+    );
+
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .set_lane_hidden(&eid("sl-a"), true)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let v = doc.view();
+    let tv_main = v.timeline_view(&roots.narrative_view).unwrap();
+    let tv_other = v.timeline_view(&v_other).unwrap();
+    assert_eq!(
+        tv_main.hidden_lanes,
+        std::collections::BTreeSet::from([eid("sl-a")])
+    );
+    assert!(tv_other.hidden_lanes.is_empty());
+    assert_eq!(v.timeline_view_lanes(&tv_main), vec![eid("sl-b")]);
+    assert_eq!(
+        structure_lanes(&doc, &roots.narrative_view),
+        vec![eid("sl-b")]
+    );
+    assert_eq!(
+        v.timeline_view_lanes(&tv_other),
+        vec![eid("sl-a"), eid("sl-b")]
+    );
+    assert_eq!(
+        structure_lanes(&doc, &v_other),
+        vec![eid("sl-a"), eid("sl-b")]
+    );
+    assert!(v.structure_snapshot().entry(&eid("sl-a")).is_some());
+
+    let snap = v
+        .timeline_field_snapshot(&roots.narrative_view, &field_a)
+        .unwrap();
+    assert_eq!(snap, Some(loro::LoroValue::Bool(true)));
+    assert_eq!(
+        v.timeline_field_restore_state(&roots.narrative_view, &field_a)
+            .unwrap(),
+        (true, true, Some(loro::LoroValue::Bool(true)))
+    );
+
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .restore_field(&field_a, None)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        structure_lanes(&doc, &roots.narrative_view),
+        vec![eid("sl-a"), eid("sl-b")]
+    );
+    assert_eq!(
+        doc.view()
+            .timeline_field_restore_state(&roots.narrative_view, &field_a)
+            .unwrap(),
+        (true, false, None)
+    );
+
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .restore_field(&field_a, snap.as_ref())?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        structure_lanes(&doc, &roots.narrative_view),
+        vec![eid("sl-b")]
+    );
+
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .set_lane_hidden(&eid("sl-a"), false)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        structure_lanes(&doc, &roots.narrative_view),
+        vec![eid("sl-a"), eid("sl-b")]
+    );
+
+    let base = doc.version();
+    let mut peer = BookDocV3::load(bid(), 2, &[doc.export_snapshot().unwrap()]).unwrap();
+    doc.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .set_lane_hidden(&eid("sl-a"), true)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    peer.edit(Origin::User, |t| {
+        t.timeline_view(&roots.narrative_view)?
+            .set_lane_hidden(&eid("sl-b"), true)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    let left = doc.export_updates_since(&base).unwrap();
+    let right = peer.export_updates_since(&base).unwrap();
+    doc.import(&right, Origin::Sync).unwrap();
+    peer.import(&left, Origin::Sync).unwrap();
+
+    let expected = std::collections::BTreeSet::from([eid("sl-a"), eid("sl-b")]);
+    assert_eq!(
+        doc.view()
+            .timeline_view(&roots.narrative_view)
+            .unwrap()
+            .hidden_lanes,
+        expected
+    );
+    assert_eq!(
+        peer.view()
+            .timeline_view(&roots.narrative_view)
+            .unwrap()
+            .hidden_lanes,
+        expected
+    );
+    assert!(structure_lanes(&doc, &roots.narrative_view).is_empty());
+}

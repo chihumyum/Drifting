@@ -34,8 +34,8 @@ use gpui::{
 use crate::card;
 use crate::folders::{self, Entry, Tree};
 use crate::library::{
-    ClearSelection, DragGhost, KEY_CONTEXT, LibraryPanel, MaterialDrag, PasteFiles, SelectAll,
-    ViewMode, drag_selection, make_drag,
+    ClearSelection, DragGhost, KEY_CONTEXT, LibraryPanel, MasonryWidthPlan, MaterialDrag,
+    PasteFiles, SelectAll, ViewMode, drag_selection, geom_is_settled, make_drag,
 };
 use crate::library_data::CurrentItem;
 use crate::page::{MediaKind, MediaPage};
@@ -43,6 +43,9 @@ use crate::previews;
 
 const MASONRY_MAX_COL_W: f32 = 220.0;
 const MASONRY_TARGET_COL_W: f32 = 160.0;
+const MASONRY_CARD_PAD: f32 = 6.0;
+const MASONRY_FILE_PAD_TOP: f32 = 11.0;
+const MASONRY_CARD_GAP: f32 = 5.0;
 
 pub(crate) fn masonry_columns_and_width(list_width: f32, pad_x: f32, col_gap: f32) -> (usize, f32) {
     let avail = (list_width - pad_x * 2.0).max(160.0);
@@ -57,11 +60,147 @@ pub(crate) fn masonry_pic_height(pic_w: f32, h_over_w: f32) -> f32 {
     (pic_w * h_over_w).clamp(52.0, max_h).round()
 }
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MasonryCardSpec {
+    pub(crate) is_folder: bool,
+    pub(crate) h_over_w: f32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct MasonryCardRect {
+    pub(crate) x: f32,
+    pub(crate) y: f32,
+    pub(crate) w: f32,
+    pub(crate) h: f32,
+    pub(crate) media_h: f32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct MasonryLayout {
+    pub(crate) total_h: f32,
+    pub(crate) rects: Vec<MasonryCardRect>,
+}
+
+pub(crate) fn compute_masonry_layout(
+    main_w: f32,
+    pad_x: f32,
+    col_gap: f32,
+    title_h: f32,
+    sub_h: f32,
+    specs: &[MasonryCardSpec],
+) -> MasonryLayout {
+    if specs.is_empty() {
+        return MasonryLayout {
+            total_h: 0.0,
+            rects: Vec::new(),
+        };
+    }
+    let (count, col_w) = masonry_columns_and_width(main_w, pad_x, col_gap);
+    let pic_w = (col_w - MASONRY_CARD_PAD * 2.0).max(76.0);
+    let mut col_heights = vec![0.0_f32; count];
+    let mut rects = Vec::with_capacity(specs.len());
+
+    for spec in specs {
+        let (media_h, card_h) = if spec.is_folder {
+            let media_h = pic_w;
+            let card_h = MASONRY_CARD_PAD + media_h + MASONRY_CARD_GAP + title_h + MASONRY_CARD_PAD;
+            (media_h, card_h)
+        } else {
+            let media_h = masonry_pic_height(pic_w, spec.h_over_w);
+            let card_h = MASONRY_FILE_PAD_TOP
+                + media_h
+                + MASONRY_CARD_GAP
+                + title_h
+                + MASONRY_CARD_GAP
+                + sub_h
+                + MASONRY_CARD_PAD;
+            (media_h, card_h)
+        };
+        let (col_idx, col_y) = col_heights
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .expect("at least two masonry columns");
+        let y = if *col_y > 0.0 { *col_y + col_gap } else { 0.0 };
+        let x = col_idx as f32 * (col_w + col_gap);
+        rects.push(MasonryCardRect {
+            x,
+            y,
+            w: col_w,
+            h: card_h,
+            media_h,
+        });
+        col_heights[col_idx] = y + card_h;
+    }
+
+    let total_h = col_heights.into_iter().fold(0.0_f32, f32::max);
+    MasonryLayout { total_h, rects }
+}
+
+fn lerp(a: f32, b: f32, t: f32) -> f32 {
+    a + (b - a) * t
+}
+
+pub(crate) fn interpolate_masonry_layout(
+    narrow: &MasonryLayout,
+    wide: &MasonryLayout,
+    t: f32,
+) -> MasonryLayout {
+    let t = t.clamp(0.0, 1.0);
+    if t <= 0.0 {
+        return narrow.clone();
+    }
+    if t >= 1.0 {
+        return wide.clone();
+    }
+    debug_assert_eq!(narrow.rects.len(), wide.rects.len());
+    let rects = narrow
+        .rects
+        .iter()
+        .zip(&wide.rects)
+        .map(|(a, b)| MasonryCardRect {
+            x: lerp(a.x, b.x, t),
+            y: lerp(a.y, b.y, t),
+            w: lerp(a.w, b.w, t),
+            h: lerp(a.h, b.h, t),
+            media_h: lerp(a.media_h, b.media_h, t),
+        })
+        .collect();
+    MasonryLayout {
+        total_h: lerp(narrow.total_h, wide.total_h, t),
+        rects,
+    }
+}
+
 type RowAction = Rc<dyn Fn(&mut LibraryPanel, &mut Window, &mut Context<LibraryPanel>)>;
 
-enum MasonryEntry<'a> {
+pub(crate) enum MasonryEntry<'a> {
     Folder(&'a GroupInfo, Vec<&'a MaterialInfo>, usize),
     File(&'a MaterialInfo, Option<SharedString>),
+}
+
+pub(crate) fn masonry_entries<'a>(
+    tree: &Tree<'a>,
+    folder: Option<&str>,
+    expanded: bool,
+) -> Vec<MasonryEntry<'a>> {
+    if expanded {
+        tree.all_materials_under(folder)
+            .into_iter()
+            .map(|m| MasonryEntry::File(m, None))
+            .collect()
+    } else {
+        let mut items = Vec::new();
+        for f in tree.children_of(folder) {
+            let prev = tree.preview_materials(&f.id, 4);
+            let cnt = tree.total(&f.id);
+            items.push(MasonryEntry::Folder(f, prev, cnt));
+        }
+        for m in tree.materials_of(folder) {
+            items.push(MasonryEntry::File(m, None));
+        }
+        items
+    }
 }
 
 impl LibraryPanel {
@@ -452,56 +591,81 @@ impl LibraryPanel {
         items: Vec<MasonryEntry<'a>>,
         active: Option<&str>,
         id_prefix: &str,
+        width_plan: MasonryWidthPlan,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rail = Theme::of(window, cx).density.rail();
-        let col_gap = rail.item_gap;
-        let (count, col_w) = masonry_columns_and_width(self.list_width, rail.pad_x, col_gap);
-        let pic_w = (col_w - 12.0).max(76.0);
-        let mut columns: Vec<(f32, Vec<AnyElement>)> =
-            (0..count).map(|_| (0.0, Vec::new())).collect();
-
-        for item in items {
-            let (est_h, el) = match item {
-                MasonryEntry::Folder(f, previews, count) => {
-                    let el =
-                        self.masonry_folder_card(f, &previews, count, col_w, id_prefix, window, cx);
-                    (pic_w + 42.0 + col_gap, el)
-                }
-                MasonryEntry::File(m, module_tag) => {
-                    let ratio = self.aspect_h_over_w(m, cx);
-                    let pic_h = masonry_pic_height(pic_w, ratio);
-                    let el = self.masonry_file_card(
-                        m, module_tag, col_w, ratio, active, id_prefix, window, cx,
-                    );
-                    (pic_h + 56.0 + col_gap, el)
-                }
-            };
-            let (height, column) = columns
-                .iter_mut()
-                .min_by(|a, b| a.0.total_cmp(&b.0))
-                .expect("at least two masonry columns");
-            *height += est_h;
-            column.push(el);
+        if items.is_empty() {
+            return div().w_full().h(px(0.0)).into_any_element();
         }
+        let theme = Theme::of(window, cx);
+        let rail = theme.density.rail();
+        let col_gap = rail.item_gap;
+        let pad_x = rail.pad_x + surface::HAIRLINE;
+        let title_h = theme.scale.line_body;
+        let sub_h = theme.scale.line_caption;
+
+        let specs: Vec<MasonryCardSpec> = items
+            .iter()
+            .map(|item| match item {
+                MasonryEntry::Folder(..) => MasonryCardSpec {
+                    is_folder: true,
+                    h_over_w: 1.0,
+                },
+                MasonryEntry::File(m, _) => MasonryCardSpec {
+                    is_folder: false,
+                    h_over_w: self.aspect_h_over_w(m, cx),
+                },
+            })
+            .collect();
+
+        let (layout, animating) = match width_plan {
+            MasonryWidthPlan::Settled(w) => (
+                compute_masonry_layout(w, pad_x, col_gap, title_h, sub_h, &specs),
+                false,
+            ),
+            MasonryWidthPlan::Animating {
+                narrow_w,
+                wide_w,
+                progress,
+            } => {
+                let narrow =
+                    compute_masonry_layout(narrow_w, pad_x, col_gap, title_h, sub_h, &specs);
+                let wide = compute_masonry_layout(wide_w, pad_x, col_gap, title_h, sub_h, &specs);
+                (interpolate_masonry_layout(&narrow, &wide, progress), true)
+            }
+        };
+
+        let cards = items.into_iter().zip(layout.rects).map(|(item, rect)| {
+            let card_el = match item {
+                MasonryEntry::Folder(f, previews_in, count) => self.masonry_folder_card(
+                    f,
+                    &previews_in,
+                    count,
+                    rect,
+                    title_h,
+                    animating,
+                    id_prefix,
+                    window,
+                    cx,
+                ),
+                MasonryEntry::File(m, module_tag) => self.masonry_file_card(
+                    m, module_tag, rect, title_h, sub_h, animating, active, id_prefix, window, cx,
+                ),
+            };
+            div()
+                .absolute()
+                .left(px(rect.x))
+                .top(px(rect.y))
+                .w(px(rect.w))
+                .child(card_el)
+        });
 
         div()
+            .relative()
             .w_full()
-            .flex()
-            .flex_row()
-            .items_start()
-            .gap(px(col_gap))
-            .children(columns.into_iter().map(|(_, column)| {
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .max_w(px(MASONRY_MAX_COL_W))
-                    .flex()
-                    .flex_col()
-                    .gap(px(col_gap))
-                    .children(column)
-            }))
+            .h(px(layout.total_h))
+            .children(cards)
             .into_any_element()
     }
 
@@ -510,8 +674,10 @@ impl LibraryPanel {
         &self,
         m: &MaterialInfo,
         module_tag: Option<SharedString>,
-        col_w: f32,
-        h_over_w: f32,
+        rect: MasonryCardRect,
+        title_h: f32,
+        sub_h: f32,
+        animating: bool,
         active: Option<&str>,
         id_prefix: &str,
         window: &mut Window,
@@ -523,8 +689,6 @@ impl LibraryPanel {
         let is_active = active == Some(m.id.as_str());
         let flash = self.flash_strength(&m.id, window, cx) > 0.0;
         let selected = self.picker.is_selected(&key);
-        let pic_w = (col_w - 12.0).max(76.0);
-        let pic_h = masonry_pic_height(pic_w, h_over_w);
         let rid =
             |part: &str| ElementId::Name(format!("library-mc-{id_prefix}-{part}-{key}").into());
 
@@ -535,7 +699,7 @@ impl LibraryPanel {
         let pic_box = div()
             .debug_selector(move || pic_sel.clone())
             .w_full()
-            .h(px(pic_h))
+            .h(px(rect.media_h))
             .overflow_hidden()
             .rounded(px(radius::SM))
             .border(px(surface::HAIRLINE))
@@ -560,7 +724,11 @@ impl LibraryPanel {
 
         let title_el: AnyElement = if let Some(r) = self.renaming.as_ref().filter(|r| r.key == key)
         {
-            div().w_full().child(r.field.clone()).into_any_element()
+            div()
+                .w_full()
+                .min_h(px(title_h))
+                .child(r.field.clone())
+                .into_any_element()
         } else {
             let title: SharedString = if m.title.trim().is_empty() {
                 t(cx, keys::top_timeline::untitled::LIBRARY_ITEM)
@@ -569,6 +737,7 @@ impl LibraryPanel {
             };
             div()
                 .w_full()
+                .h(px(title_h))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .font_role(Role::Ui)
@@ -599,13 +768,13 @@ impl LibraryPanel {
         .debug_selector(move || card_sel.clone())
         .relative()
         .w_full()
-        .p(px(6.0))
+        .p(px(MASONRY_CARD_PAD))
         // The picture begins a gap down, where it stood while the frame at
         // rest took a place above it (it takes none now, r1206).
-        .pt(px(6.0 + 5.0))
+        .pt(px(MASONRY_FILE_PAD_TOP))
         .flex()
         .flex_col()
-        .gap(px(5.0))
+        .gap(px(MASONRY_CARD_GAP))
         .rounded(px(radius::SM))
         .cursor_pointer()
         .child(SandFrame::new(rid("frame"), is_active || flash))
@@ -614,6 +783,7 @@ impl LibraryPanel {
         .child(
             div()
                 .w_full()
+                .h(px(sub_h))
                 .overflow_hidden()
                 .whitespace_nowrap()
                 .font_role(Role::Index)
@@ -625,6 +795,10 @@ impl LibraryPanel {
             click.update(cx, |p, cx| p.click(&k, e, window, cx))
         })
         .into_any_element();
+
+        if animating {
+            return card_box;
+        }
 
         let drag = make_drag(
             self.book_id(),
@@ -667,7 +841,9 @@ impl LibraryPanel {
         folder: &GroupInfo,
         previews_in: &[&MaterialInfo],
         count: usize,
-        col_w: f32,
+        rect: MasonryCardRect,
+        title_h: f32,
+        animating: bool,
         id_prefix: &str,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -676,14 +852,14 @@ impl LibraryPanel {
         let (p, s) = (theme.palette, theme.scale);
         let key = folders::folder_key(&folder.id);
         let selected = self.picker.is_selected(&key);
-        let mos_side = (col_w - 12.0).max(76.0);
-        let cell_side = ((mos_side - 2.0) / 2.0).floor().max(32.0);
         let rid =
             |part: &str| ElementId::Name(format!("library-mf-{id_prefix}-{part}-{key}").into());
 
         let mosaic_cell = |idx: usize, _window: &mut Window, cx: &mut App| -> AnyElement {
             let slot = div()
-                .size(px(cell_side))
+                .flex_1()
+                .min_w_0()
+                .h_full()
                 .overflow_hidden()
                 .bg(p.page.alpha(0.65))
                 .border(px(surface::HAIRLINE))
@@ -719,22 +895,47 @@ impl LibraryPanel {
         let c2 = mosaic_cell(2, window, cx);
         let c3 = mosaic_cell(3, window, cx);
         let mosaic = div()
-            .w(px(mos_side))
-            .h(px(mos_side))
+            .w_full()
+            .h(px(rect.media_h))
             .overflow_hidden()
             .rounded(px(radius::SM))
             .flex()
             .flex_col()
             .gap(px(2.0))
-            .child(div().flex().flex_row().gap(px(2.0)).child(c0).child(c1))
-            .child(div().flex().flex_row().gap(px(2.0)).child(c2).child(c3));
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(2.0))
+                    .child(c0)
+                    .child(c1),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .w_full()
+                    .flex()
+                    .flex_row()
+                    .gap(px(2.0))
+                    .child(c2)
+                    .child(c3),
+            );
 
         let name_row: AnyElement = if let Some(r) = self.renaming.as_ref().filter(|r| r.key == key)
         {
-            div().w_full().child(r.field.clone()).into_any_element()
+            div()
+                .w_full()
+                .min_h(px(title_h))
+                .child(r.field.clone())
+                .into_any_element()
         } else {
             div()
                 .w_full()
+                .h(px(title_h))
                 .flex()
                 .flex_row()
                 .items_center()
@@ -765,6 +966,7 @@ impl LibraryPanel {
 
         let click = cx.entity();
         let fid = folder.id.clone();
+        let folder_sel = format!("library-folder-card-{}", folder.id);
         let card_box = glass::glass_box(
             rid("box"),
             GlassKind::Hidden,
@@ -774,11 +976,12 @@ impl LibraryPanel {
             window,
             cx,
         )
+        .debug_selector(move || folder_sel.clone())
         .w_full()
-        .p(px(6.0))
+        .p(px(MASONRY_CARD_PAD))
         .flex()
         .flex_col()
-        .gap(px(5.0))
+        .gap(px(MASONRY_CARD_GAP))
         .rounded(px(radius::SM))
         .cursor_pointer()
         .child(mosaic)
@@ -788,6 +991,10 @@ impl LibraryPanel {
             click.update(cx, |p, cx| p.set_masonry_folder(Some(fid), cx));
         })
         .into_any_element();
+
+        if animating {
+            return card_box;
+        }
 
         let drag = make_drag(
             self.book_id(),
@@ -1486,6 +1693,9 @@ impl Render for LibraryPanel {
             self.sheet_asset = None;
             self.sheet_page = None;
         }
+        let width_plan = self.masonry_width_plan(cx);
+        let pane_animating = self.pane_geometry.is_some_and(|g| !geom_is_settled(g));
+        dr_ui::anim::keep_going(pane_animating, window);
         if let Some(reveal_id) = self.pending_reveal.clone()
             && self.live_materials().iter().any(|m| m.id == reveal_id)
         {
@@ -1547,15 +1757,7 @@ impl Render for LibraryPanel {
                     }))
                     .into_any_element(),
             );
-            let mut items: Vec<MasonryEntry<'_>> = Vec::new();
-            for sub in full_tree.children_of(Some(&folder_id)) {
-                let previews_in = full_tree.preview_materials(&sub.id, 4);
-                let cnt = full_tree.total(&sub.id);
-                items.push(MasonryEntry::Folder(sub, previews_in, cnt));
-            }
-            for m in full_tree.materials_of(Some(&folder_id)) {
-                items.push(MasonryEntry::File(m, None));
-            }
+            let items = masonry_entries(&full_tree, Some(&folder_id), self.masonry_flatten_folders);
             if items.is_empty() {
                 children.push(
                     EmptyState::new("library-folder-empty", t(cx, keys::v5_files::EMPTY))
@@ -1563,7 +1765,14 @@ impl Render for LibraryPanel {
                         .into_any_element(),
                 );
             } else {
-                children.push(self.masonry_grid(items, active.as_deref(), "dir", window, cx));
+                children.push(self.masonry_grid(
+                    items,
+                    active.as_deref(),
+                    "dir",
+                    width_plan,
+                    window,
+                    cx,
+                ));
             }
         } else {
             let current = self.current_section(cx);
@@ -1608,6 +1817,7 @@ impl Render for LibraryPanel {
                                 cur_cards,
                                 active.as_deref(),
                                 "cur",
+                                width_plan,
                                 window,
                                 cx,
                             ));
@@ -1650,22 +1860,18 @@ impl Render for LibraryPanel {
                             }
                         }
                         ViewMode::Masonry => {
-                            let mut items: Vec<MasonryEntry<'_>> = Vec::new();
-                            for f in other_tree.children_of(None) {
-                                let prev = other_tree.preview_materials(&f.id, 4);
-                                let cnt = other_tree.total(&f.id);
-                                items.push(MasonryEntry::Folder(f, prev, cnt));
+                            let items =
+                                masonry_entries(&other_tree, None, self.masonry_flatten_folders);
+                            if !items.is_empty() {
+                                children.push(self.masonry_grid(
+                                    items,
+                                    active.as_deref(),
+                                    "other",
+                                    width_plan,
+                                    window,
+                                    cx,
+                                ));
                             }
-                            for m in other_tree.materials_of(None) {
-                                items.push(MasonryEntry::File(m, None));
-                            }
-                            children.push(self.masonry_grid(
-                                items,
-                                active.as_deref(),
-                                "other",
-                                window,
-                                cx,
-                            ));
                         }
                     }
                 }
@@ -1696,15 +1902,7 @@ impl Render for LibraryPanel {
                         }
                     }
                     ViewMode::Masonry => {
-                        let mut items: Vec<MasonryEntry<'_>> = Vec::new();
-                        for f in full_tree.children_of(None) {
-                            let prev = full_tree.preview_materials(&f.id, 4);
-                            let cnt = full_tree.total(&f.id);
-                            items.push(MasonryEntry::Folder(f, prev, cnt));
-                        }
-                        for m in full_tree.materials_of(None) {
-                            items.push(MasonryEntry::File(m, None));
-                        }
+                        let items = masonry_entries(&full_tree, None, self.masonry_flatten_folders);
                         if items.is_empty()
                             && trashed_folders.is_empty()
                             && trashed_assets.is_empty()
@@ -1719,6 +1917,7 @@ impl Render for LibraryPanel {
                                 items,
                                 active.as_deref(),
                                 "main",
+                                width_plan,
                                 window,
                                 cx,
                             ));
@@ -1763,35 +1962,48 @@ impl Render for LibraryPanel {
                 .child(t(cx, keys::material_editor::embed::IMPORTING))
         });
 
-        let width_probe = self.pane_width.is_none().then(|| {
-            let width_entity = cx.entity();
-            canvas(
-                move |bounds, _, cx| {
-                    let w = f32::from(bounds.size.width);
-                    if w > 40.0 {
-                        width_entity.update(cx, |p, cx| {
-                            if p.pane_width.is_none() && (p.list_width - w).abs() > 1.0 {
-                                p.list_width = w;
-                                cx.notify();
-                            }
-                        });
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .top_0()
-            .left_0()
-            .size_full()
-        });
+        let width_entity = cx.entity();
+        let width_probe = canvas(
+            move |bounds, _, cx| {
+                let w = f32::from(bounds.size.width);
+                if w > 40.0 {
+                    width_entity.update(cx, |p, cx| {
+                        let animating = p.pane_geometry.is_some_and(|g| !geom_is_settled(g));
+                        if animating {
+                            return;
+                        }
+                        let mut changed = false;
+                        if (p.list_width - w).abs() > 0.5 {
+                            p.list_width = w;
+                            changed = true;
+                        }
+                        if p.last_settled_main_w
+                            .is_none_or(|old| (old - w).abs() > 0.5)
+                        {
+                            p.last_settled_main_w = Some(w);
+                        }
+                        if changed {
+                            cx.notify();
+                        }
+                    });
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .left_0()
+        .size_full();
 
         let wash = p.wash_accent();
         let ring = p.accent.alpha(0.55);
 
         let main = div()
+            .relative()
             .size_full()
             .flex()
             .flex_col()
+            .child(width_probe)
             .children(importing)
             .child(
                 scroll_y("material-library-rows")
@@ -1821,7 +2033,6 @@ impl Render for LibraryPanel {
                         let folder = p.target_folder();
                         p.import_paths(paths.paths().to_vec(), folder, cx)
                     }))
-                    .children(width_probe)
                     .children(children)
                     .child(
                         div()
@@ -1909,6 +2120,13 @@ impl Render for LibraryHead {
         let panel = self.panel.read(cx);
         let count = panel.live_count();
         let mode = panel.view_mode();
+        let flatten_folders = panel.masonry_flatten_folders();
+        let toggle_selected = mode == ViewMode::Masonry && flatten_folders;
+        let toggle_label = match mode {
+            ViewMode::List => t(cx, keys::left_sidebar::actions::COLLAPSE_ALL),
+            ViewMode::Masonry if flatten_folders => t(cx, keys::v5_files::COLLAPSE_ALL),
+            ViewMode::Masonry => t(cx, keys::v5_files::EXPAND_ALL),
+        };
         let (toggle_view, toggle_all, folder, plus) = (
             self.panel.clone(),
             self.panel.clone(),
@@ -1935,6 +2153,21 @@ impl Render for LibraryHead {
             toggle_view.update(cx, |p, cx| p.set_view_mode(target, cx));
         });
 
+        let mut toggle_btn = PanelIconButton::new("library-toggle-all", Icon::ViewList)
+            .label(toggle_label)
+            .on_click(move |_, _, cx| {
+                toggle_all.update(cx, |p, cx| {
+                    if p.view_mode() == ViewMode::Masonry {
+                        p.toggle_masonry_flatten_folders(cx);
+                    } else {
+                        p.collapse_or_expand_all(cx);
+                    }
+                })
+            });
+        if toggle_selected {
+            toggle_btn = toggle_btn.accent();
+        }
+
         div()
             .size_full()
             .flex()
@@ -1957,11 +2190,10 @@ impl Render for LibraryHead {
                     )),
             )
             .child(
-                PanelIconButton::new("library-toggle-all", Icon::ViewList)
-                    .label(t(cx, keys::left_sidebar::actions::COLLAPSE_ALL))
-                    .on_click(move |_, _, cx| {
-                        toggle_all.update(cx, |p, cx| p.collapse_or_expand_all(cx))
-                    }),
+                div()
+                    .rounded(px(radius::SM))
+                    .when(toggle_selected, |el| el.bg(p.wash_accent()))
+                    .child(toggle_btn),
             )
             .child(
                 PanelIconButton::new("library-new-folder", Icon::FolderPlus)

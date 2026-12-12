@@ -33,13 +33,15 @@ pub struct EntrySnapshotV3 {
 
 /// The only paths changed by a timeline's local edits and their inverses:
 /// the view's name, the level it binds (its lanes are what lives there,
-/// 2026-12-04) and one entry's place on the scale.
+/// 2026-12-04), one entry's place on the scale, a ruler layer's name, and
+/// whether a lane is hidden from this view.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum TimelineFieldV3 {
     Name,
     Level,
     Placement(EntryId),
     LayerName(u32),
+    HiddenLane(EntryId),
 }
 impl TimelineFieldV3 {
     pub(crate) fn path(&self) -> Vec<String> {
@@ -48,6 +50,7 @@ impl TimelineFieldV3 {
             Self::Level => vec!["level".into()],
             Self::Placement(id) => vec!["placements".into(), id.to_string()],
             Self::LayerName(layer) => vec!["layer_names".into(), layer.to_string()],
+            Self::HiddenLane(id) => vec!["hidden_lanes".into(), id.to_string()],
         }
     }
 }
@@ -231,6 +234,14 @@ impl<'a> BookViewV3<'a> {
                     }
                 }
             }
+            TimelineFieldV3::HiddenLane(_) => match &value {
+                None | Some(ValueOrContainer::Value(LoroValue::Null | LoroValue::Bool(_))) => {}
+                _ => {
+                    return Err(DocError::NotInProfile(
+                        "timeline hidden_lanes flag uses an unsupported representation",
+                    ));
+                }
+            },
             TimelineFieldV3::Placement(_) => match &value {
                 None => {}
                 Some(ValueOrContainer::Container(Container::Map(_))) => {
@@ -261,7 +272,10 @@ impl<'a> BookViewV3<'a> {
         let value = self.timeline_field_snapshot(id, field)?;
         let (parent, key) = self.timeline_field_parent(id, field)?;
         let Some(parent) = parent else {
-            if matches!(field, TimelineFieldV3::LayerName(_)) {
+            if matches!(
+                field,
+                TimelineFieldV3::LayerName(_) | TimelineFieldV3::HiddenLane(_)
+            ) {
                 return Ok((false, false, None));
             }
             // An absent empty parent can still retain this deleted child's
@@ -307,6 +321,10 @@ impl<'a> BookViewV3<'a> {
             TimelineFieldV3::LayerName(layer) => Ok((
                 selected_timeline_map(self.doc, &view, "layer_names", true)?,
                 layer.to_string(),
+            )),
+            TimelineFieldV3::HiddenLane(lane) => Ok((
+                selected_timeline_map(self.doc, &view, "hidden_lanes", true)?,
+                lane.to_string(),
             )),
         }
     }
@@ -1343,6 +1361,17 @@ impl<'a> BookViewV3<'a> {
             _ => BTreeMap::new(),
         };
 
+        let hidden_lanes: BTreeSet<EntryId> = match f.get("hidden_lanes") {
+            Some(LoroValue::Map(m)) => m
+                .iter()
+                .filter_map(|(k, lv)| match lv {
+                    LoroValue::Bool(true) => EntryId::parse(k).ok(),
+                    _ => None,
+                })
+                .collect(),
+            _ => BTreeSet::new(),
+        };
+
         Some(TimelineView {
             id: vid,
             name: f.string("name"),
@@ -1351,6 +1380,7 @@ impl<'a> BookViewV3<'a> {
             placements,
             pins,
             layer_names,
+            hidden_lanes,
             deleted_at: f.ts("deleted_at"),
         })
     }

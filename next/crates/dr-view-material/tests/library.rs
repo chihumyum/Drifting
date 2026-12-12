@@ -566,3 +566,252 @@ fn filled_masonry_preserves_proportions_and_clicks_open_temporary_sheet(cx: &mut
             )
     });
 }
+
+#[gpui::test]
+fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet(
+    cx: &mut TestAppContext,
+) {
+    use dr_shell::Workspace as Shell;
+    use dr_shell::workspace::{FillPlace, RightTab};
+    use dr_view_material::library::ViewMode;
+    use gpui::{Modifiers, MouseButton};
+
+    struct Unfreeze;
+    impl Drop for Unfreeze {
+        fn drop(&mut self) {
+            dr_ui::anim::freeze(None);
+        }
+    }
+
+    cx.executor().allow_parking();
+    let e = env();
+    let folder = dr_view_material::folders::create_folder(&e.ws, &e.book, "参考集", None).unwrap();
+    let _in_folder = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        Some(&folder),
+        dr_testkit::media::png(300, 300),
+        "夹内图",
+    )
+    .unwrap()
+    .material;
+    let img_a = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(600, 300),
+        "横图A",
+    )
+    .unwrap()
+    .material;
+    let img_b = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(300, 500),
+        "竖图B",
+    )
+    .unwrap()
+    .material;
+    let img_c = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(400, 400),
+        "方图C",
+    )
+    .unwrap()
+    .material;
+
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(
+            dr_shell::settings::registry::UI_LOCALE,
+            "zh-CN".into(),
+            None,
+        )
+        .ok();
+        dr_shell::init(
+            info(),
+            Services {
+                library: Some(e.ws.clone()),
+                book: Some(e.book.clone()),
+                ..Default::default()
+            },
+            file,
+            cx,
+        );
+        dr_view_material::init(cx);
+    });
+
+    let _unfreeze = Unfreeze;
+    let mut now = Instant::now();
+    dr_ui::anim::freeze(Some(now));
+
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1400.0), px(900.0)));
+    wait_for(cx, |cx| shell.read_with(cx, |ws, _| ws.book.id == e.book));
+
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.reveal.set(1.0);
+        ws.right.panes.reveal(RightTab::Library);
+    });
+    wait_for(cx, |cx| {
+        !cx.update(|_, cx| dr_view_material::library::panels(cx))
+            .is_empty()
+    });
+    let panel = cx
+        .update(|_, cx| dr_view_material::library::panels(cx))
+        .into_iter()
+        .next()
+        .unwrap();
+    panel.update(cx, |p, cx| {
+        p.set_view_mode(ViewMode::Masonry, cx);
+        p.set_masonry_flatten_folders(false, cx);
+    });
+
+    let sel_folder: &'static str =
+        Box::leak(format!("library-folder-card-{folder}").into_boxed_str());
+    let sel_a: &'static str = Box::leak(format!("library-card-{img_a}").into_boxed_str());
+    let sel_b: &'static str = Box::leak(format!("library-card-{img_b}").into_boxed_str());
+    let sel_c: &'static str = Box::leak(format!("library-card-{img_c}").into_boxed_str());
+    let selectors = [sel_folder, sel_a, sel_b, sel_c];
+
+    wait_for(cx, |cx| {
+        selectors.iter().all(|s| cx.debug_bounds(s).is_some())
+            && panel.read_with(cx, |p, _| p.asset_info(&img_c).is_some())
+    });
+    draw(cx);
+
+    let capture = |cx: &mut VisualTestContext| -> Vec<(f32, f32, f32, f32)> {
+        selectors
+            .iter()
+            .map(|s| {
+                let b = cx.debug_bounds(s).unwrap_or_else(|| panic!("missing {s}"));
+                (
+                    f32::from(b.origin.x),
+                    f32::from(b.origin.y),
+                    f32::from(b.size.width),
+                    f32::from(b.size.height),
+                )
+            })
+            .collect()
+    };
+
+    let narrow_settled = capture(cx);
+
+    let dur = dr_ui::tokens::motion::STRUCTURAL.duration;
+    shell.update_in(cx, |ws, _, cx| {
+        assert!(ws.enter_fill_with_motion(FillPlace::Right, false, cx));
+    });
+    draw(cx);
+    let fill_frame0 = capture(cx);
+    for (i, (a, b)) in narrow_settled.iter().zip(&fill_frame0).enumerate() {
+        assert!(
+            (a.0 - b.0).abs() < 0.5
+                && (a.1 - b.1).abs() < 0.5
+                && (a.2 - b.2).abs() < 0.5
+                && (a.3 - b.3).abs() < 0.5,
+            "fill frame 0 jumped at card {i}: narrow={a:?} frame0={b:?}"
+        );
+    }
+
+    now += dur.mul_f32(0.99);
+    dr_ui::anim::freeze(Some(now));
+    draw(cx);
+    let fill_near_end = capture(cx);
+
+    now += dur.mul_f32(0.05);
+    dr_ui::anim::freeze(Some(now));
+    draw(cx);
+    let fill_settled_1 = capture(cx);
+    draw(cx);
+    let fill_settled_2 = capture(cx);
+
+    for (i, ((near, s1), s2)) in fill_near_end
+        .iter()
+        .zip(&fill_settled_1)
+        .zip(&fill_settled_2)
+        .enumerate()
+    {
+        assert!(
+            (s1.0 - s2.0).abs() < 0.01
+                && (s1.1 - s2.1).abs() < 0.01
+                && (s1.2 - s2.2).abs() < 0.01
+                && (s1.3 - s2.3).abs() < 0.01,
+            "settled fill drifted on card {i}: {s1:?} vs {s2:?}"
+        );
+        assert!(
+            (near.0 - s1.0).abs() < 3.0
+                && (near.1 - s1.1).abs() < 3.0
+                && (near.2 - s1.2).abs() < 2.0
+                && (near.3 - s1.3).abs() < 2.0,
+            "end-of-fill snap detected on card {i}: near={near:?} settled={s1:?}"
+        );
+    }
+
+    let click = |cx: &mut VisualTestContext, pos| {
+        cx.simulate_mouse_move(pos, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(pos, Modifiers::default());
+        draw(cx);
+    };
+    let pos_a = cx.debug_bounds(sel_a).unwrap().center();
+    click(cx, pos_a);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
+    click(cx, dock_pos);
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_some());
+    draw(cx);
+    let docked_settled = capture(cx);
+
+    shell.update_in(cx, |ws, _, cx| {
+        assert!(ws.exit_fill_with_motion(false, cx));
+    });
+    draw(cx);
+    let unfill_frame0 = capture(cx);
+    for (i, (a, b)) in docked_settled.iter().zip(&unfill_frame0).enumerate() {
+        assert!(
+            (a.0 - b.0).abs() < 0.5
+                && (a.1 - b.1).abs() < 0.5
+                && (a.2 - b.2).abs() < 0.5
+                && (a.3 - b.3).abs() < 0.5,
+            "unfill from docked sheet jumped on frame 0 at card {i}: docked={a:?} frame0={b:?}"
+        );
+    }
+
+    now += dur.mul_f32(0.99);
+    dr_ui::anim::freeze(Some(now));
+    draw(cx);
+    let unfill_near_end = capture(cx);
+
+    now += dur.mul_f32(0.05);
+    dr_ui::anim::freeze(Some(now));
+    draw(cx);
+    let unfill_settled = capture(cx);
+
+    for (i, ((near, settled), orig)) in unfill_near_end
+        .iter()
+        .zip(&unfill_settled)
+        .zip(&narrow_settled)
+        .enumerate()
+    {
+        assert!(
+            (settled.0 - orig.0).abs() < 0.5
+                && (settled.1 - orig.1).abs() < 0.5
+                && (settled.2 - orig.2).abs() < 0.5
+                && (settled.3 - orig.3).abs() < 0.5,
+            "unfill settled did not return to original narrow rect at card {i}: settled={settled:?} orig={orig:?}"
+        );
+        assert!(
+            (near.0 - settled.0).abs() < 3.0
+                && (near.1 - settled.1).abs() < 3.0
+                && (near.2 - settled.2).abs() < 2.0
+                && (near.3 - settled.3).abs() < 2.0,
+            "end-of-unfill snap detected on card {i}: near={near:?} settled={settled:?}"
+        );
+    }
+}

@@ -14859,6 +14859,13 @@ expression: json
                 "null"
               ]
             },
+            "hidden_lanes": {
+              "description": "Entries living in `level` that are hidden from this view alone (still\nlive in the book and visible in other views binding the same level).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "id": {
               "type": "string"
             },
@@ -18834,6 +18841,13 @@ expression: json
                 "null"
               ]
             },
+            "hidden_lanes": {
+              "description": "Entries living in `level` that are hidden from this view alone (still\nlive in the book and visible in other views binding the same level).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
             "id": {
               "type": "string"
             },
@@ -19063,6 +19077,13 @@ expression: json
                 "integer",
                 "null"
               ]
+            },
+            "hidden_lanes": {
+              "description": "Entries living in `level` that are hidden from this view alone (still\nlive in the book and visible in other views binding the same level).",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
             },
             "id": {
               "type": "string"
@@ -19446,6 +19467,22 @@ expression: json
                 "layer"
               ],
               "type": "object"
+            },
+            {
+              "properties": {
+                "field": {
+                  "const": "hidden_lane",
+                  "type": "string"
+                },
+                "lane": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "field",
+                "lane"
+              ],
+              "type": "object"
             }
           ]
         }
@@ -19515,6 +19552,90 @@ expression: json
       "type": "object"
     },
     "summary": "Restore selected stored timeline fields for undo or redo without replacing the rest of a view."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "book",
+    "input": {
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "view": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "book",
+        "view"
+      ],
+      "title": "RestoreHiddenLanesIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "timeline_view.restore_hidden_lanes",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Unhide every hidden lane in a timeline view and place any unplaced live members at the scale's end in one undo step."
+  },
+  {
+    "access": "write",
+    "book_version": 5,
+    "concurrency": "book",
+    "input": {
+      "properties": {
+        "book": {
+          "type": "string"
+        },
+        "hidden": {
+          "description": "`true` hides the lane from this view alone; `false` restores it.",
+          "type": "boolean"
+        },
+        "lane": {
+          "description": "The lane entry in this view's bound level to hide or restore.",
+          "type": "string"
+        },
+        "view": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "book",
+        "view",
+        "lane",
+        "hidden"
+      ],
+      "title": "LaneHiddenIn",
+      "type": "object"
+    },
+    "kind": "command",
+    "name": "timeline_view.set_lane_hidden",
+    "output": {
+      "description": "The entity a command changed.",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "title": "Done",
+      "type": "object"
+    },
+    "summary": "Hide or restore one lane in this timeline view alone without affecting the entry or other views. Hiding takes off places only this lane gave and saves the scale order of what is hung on it back to the memberships' manual order when it leaves its last live view; restoring places its unplaced members at the scale's end. One undo takes it all back."
   },
   {
     "access": "write",

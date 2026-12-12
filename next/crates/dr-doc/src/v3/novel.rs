@@ -10,7 +10,7 @@
 //! into a new book and goes its own way there: a later change here never
 //! reaches an existing book (author, 2026-11-13).
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use dr_model::id::{EntryId, EntryTemplateId, ModuleId, TabId, TimelineViewId};
 use dr_model::pos::PosKey;
@@ -1027,6 +1027,7 @@ pub fn novel_project_template_with(ids: &NovelRootEntries) -> ProjectTemplate {
         placements: Vec::new(),
         pins: Vec::new(),
         layer_names: BTreeMap::new(),
+        hidden_lanes: BTreeSet::new(),
         deleted_at: None,
     }];
 
@@ -1096,6 +1097,9 @@ pub fn apply_project_template(txn: &mut BookTxnV3<'_>, pt: &ProjectTemplate) -> 
         }
         for (&layer, name) in &view.layer_names {
             w.set_layer_name(layer, Some(name))?;
+        }
+        for lane in &view.hidden_lanes {
+            w.set_lane_hidden(lane, true)?;
         }
     }
     Ok(())

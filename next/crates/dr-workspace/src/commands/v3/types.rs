@@ -375,6 +375,10 @@ pub struct TimelineView {
     /// Optional custom labels for 0-based ruler layers; omitted keys use the default layer label.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub layer_names: BTreeMap<u32, String>,
+    /// Entries living in `level` that are hidden from this view alone (still
+    /// live in the book and visible in other views binding the same level).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub hidden_lanes: Vec<String>,
     #[serde(default)]
     pub deleted_at: Option<i64>,
 }
@@ -722,6 +726,7 @@ impl From<&dr_model::v3::TimelineView> for TimelineView {
             placements: v.placements.iter().map(Into::into).collect(),
             pins: v.pins.iter().map(Into::into).collect(),
             layer_names: v.layer_names.clone(),
+            hidden_lanes: v.hidden_lanes.iter().map(ToString::to_string).collect(),
             deleted_at: v.deleted_at.map(|t| t.0),
         }
     }

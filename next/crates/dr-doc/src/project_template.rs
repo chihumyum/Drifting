@@ -1370,6 +1370,7 @@ where
             placements: Vec::new(),
             pins: Vec::new(),
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         };
 
@@ -2340,6 +2341,7 @@ pub fn materialize_project_template(
             placements,
             pins,
             layer_names: BTreeMap::new(),
+            hidden_lanes: BTreeSet::new(),
             deleted_at: None,
         });
     }
@@ -2450,6 +2452,9 @@ pub fn apply_materialized_project_template(
         }
         for pin in &view.pins {
             w.put_pin(pin)?;
+        }
+        for lane in &view.hidden_lanes {
+            w.set_lane_hidden(lane, true)?;
         }
     }
     Ok(())

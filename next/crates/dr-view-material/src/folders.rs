@@ -267,6 +267,23 @@ impl<'a> Tree<'a> {
             .map_or(&[], |(_, v)| v.as_slice())
     }
 
+    /// Every material inside `folder` and all of its descendant folders in
+    /// deterministic tree order (`None`: every material in the tree).
+    pub fn all_materials_under(&self, folder: Option<&str>) -> Vec<&'a MaterialInfo> {
+        let mut out = Vec::new();
+        self.collect_materials(folder, &mut out);
+        out
+    }
+
+    fn collect_materials(&self, folder: Option<&str>, out: &mut Vec<&'a MaterialInfo>) {
+        for sub in self.children.get(&folder).into_iter().flatten() {
+            self.collect_materials(Some(&sub.id), out);
+        }
+        if let Some(items) = self.materials.get(&folder) {
+            out.extend(items.iter().copied());
+        }
+    }
+
     /// Up to `limit` materials anywhere below `folder` (direct first, then
     /// sub-folders depth-first) for a folder's mosaic preview.
     pub fn preview_materials(&self, folder: &str, limit: usize) -> Vec<&'a MaterialInfo> {
@@ -836,6 +853,17 @@ mod tests {
             keys(&narrowed.entries(&HashSet::new(), true)),
             ["f:f2", "f:f3", "i:m4"]
         );
+        fn ids(list: Vec<&MaterialInfo>) -> Vec<&str> {
+            list.into_iter().map(|m| m.id.as_str()).collect()
+        }
+        assert_eq!(
+            ids(tree.all_materials_under(None)),
+            ["m4", "m5", "m1", "m2", "m6", "m3"]
+        );
+        assert_eq!(ids(tree.all_materials_under(Some("f2"))), ["m4", "m5"]);
+        assert_eq!(ids(tree.all_materials_under(Some("f3"))), ["m4"]);
+        assert!(tree.all_materials_under(Some("f1")).is_empty());
+        assert!(tree.all_materials_under(Some("missing")).is_empty());
     }
 
     #[test]

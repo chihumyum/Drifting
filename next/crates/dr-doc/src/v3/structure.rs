@@ -254,11 +254,15 @@ impl BookStructureV3 {
     }
 
     /// The lanes of `view`, in order (`V3-TIMELINE-LANES-FROM-LEVEL`): the
-    /// live entries living directly in the level it binds, in that level's
-    /// manual order.
+    /// live entries living directly in the level it binds (excluding those in
+    /// `view.hidden_lanes`), in that level's manual order.
     pub fn view_lanes(&self, view: &TimelineView) -> Vec<&Entry> {
         match view_level(view, &self.entries) {
-            Some(level) => self.children_of(Some(level)),
+            Some(level) => self
+                .children_of(Some(level))
+                .into_iter()
+                .filter(|e| !view.hidden_lanes.contains(&e.id))
+                .collect(),
             None => Vec::new(),
         }
     }

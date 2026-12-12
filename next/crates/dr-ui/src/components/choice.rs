@@ -61,10 +61,24 @@ pub struct ChoiceState {
     drag: Option<Session>,
     /// Pills making way or landing, by who they are.
     slides: HashMap<ElementId, Slide>,
-    /// The chosen item is still to be brought into its scrolled row's view
-    /// ([`Segmented::reveal_in`]): when first drawn, and when the choice
-    /// changes.
-    reveal: bool,
+    reveal: Option<RevealMode>,
+    scroll_anim: Option<ScrollAnim>,
+    /// `reveal_in` scroll offset captured when selection changed, and the
+    /// live offset this frame, so the peel-off glass wave stays anchored to
+    /// the old tab while the strip glides.
+    from_scroll_x: f32,
+    cur_scroll_x: f32,
+}
+
+#[derive(Clone, Copy)]
+enum RevealMode {
+    Snap,
+    Smooth,
+}
+
+struct ScrollAnim {
+    tween: anim::Tween,
+    last_x: f32,
 }
 
 /// A pill picked up from the row.
@@ -99,7 +113,10 @@ impl ChoiceState {
             natural: vec![None; n],
             drag: None,
             slides: HashMap::new(),
-            reveal: true,
+            reveal: Some(RevealMode::Snap),
+            scroll_anim: None,
+            from_scroll_x: 0.0,
+            cur_scroll_x: 0.0,
         }
     }
 
@@ -316,20 +333,59 @@ pub(crate) fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> boo
     true
 }
 
-/// While the choice wants it ([`Segmented::reveal_in`]), brings the item it
-/// is drawn in into `scroll`'s view, then lets go once the box has been laid
-/// out.
+fn clamp_scroll_x(x: f32, max_x: f32) -> f32 {
+    x.clamp(-max_x.max(0.0), 0.0)
+}
+
 fn reveal_here(state: Entity<ChoiceState>, scroll: gpui::ScrollHandle) -> impl IntoElement {
     canvas(
         move |bounds, window, cx| {
-            if !state.read(cx).reveal {
+            if state.read(cx).reveal.is_none() || scroll.bounds().size.width <= px(0.0) {
                 return;
             }
-            if reveal_x(&scroll, bounds) {
+            let view = scroll.bounds();
+            let off = scroll.offset();
+            let cur_x = f32::from(off.x);
+            let target = reveal_x_offset(
+                f32::from(view.left()),
+                f32::from(view.right()),
+                f32::from(bounds.left()),
+                f32::from(bounds.right()),
+                cur_x,
+                f32::from(scroll.max_offset().x),
+            );
+            let request_frame = state.update(cx, |s, _| {
+                let Some(mode) = s.reveal.take() else {
+                    return false;
+                };
+                match (target, mode) {
+                    (None, _) => {
+                        s.scroll_anim = None;
+                        false
+                    }
+                    (Some(target_x), RevealMode::Snap) => {
+                        scroll.set_offset(gpui::point(px(target_x), off.y));
+                        s.scroll_anim = None;
+                        s.cur_scroll_x = target_x;
+                        true
+                    }
+                    (Some(target_x), RevealMode::Smooth) => {
+                        s.scroll_anim = Some(ScrollAnim {
+                            tween: anim::Tween {
+                                from: cur_x,
+                                to: target_x,
+                                start: anim::now(),
+                                duration: motion::wave::fast_duration(s.crossed),
+                                easing: motion::Easing::EASE_OUT,
+                            },
+                            last_x: cur_x,
+                        });
+                        true
+                    }
+                }
+            });
+            if request_frame {
                 window.request_animation_frame();
-            }
-            if scroll.bounds().size.width > px(0.0) {
-                state.update(cx, |s, _| s.reveal = false);
             }
         },
         |_, _, _, _| {},
@@ -489,6 +545,7 @@ impl RenderOnce for Segmented {
         let selected = self.selected;
         let reduce = theme.reduce_motion;
         let now = anim::now();
+        let mut keep_scrolling = false;
         state.update(cx, |st, _| {
             st.rects.resize(n, None);
             if st.selected != selected {
@@ -496,9 +553,45 @@ impl RenderOnce for Segmented {
                 st.crossed = (st.selected as i64 - selected as i64).unsigned_abs() as u32;
                 st.start = (!reduce).then_some(now);
                 st.selected = selected;
-                st.reveal = true;
+                st.reveal = Some(if reduce {
+                    RevealMode::Snap
+                } else {
+                    RevealMode::Smooth
+                });
+                if let Some(scroll) = &self.reveal_in {
+                    st.from_scroll_x = f32::from(scroll.offset().x);
+                }
+            }
+            if let Some(scroll) = &self.reveal_in {
+                let off = scroll.offset();
+                let cur_x = f32::from(off.x);
+                let max_x = f32::from(scroll.max_offset().x);
+                st.cur_scroll_x = cur_x;
+                if st.reveal.is_none()
+                    && let Some(anim) = st.scroll_anim.as_mut()
+                {
+                    if reduce {
+                        let target = clamp_scroll_x(anim.tween.to, max_x);
+                        scroll.set_offset(gpui::point(px(target), off.y));
+                        st.cur_scroll_x = target;
+                        st.scroll_anim = None;
+                    } else if (cur_x - anim.last_x).abs() > 0.5 {
+                        st.scroll_anim = None;
+                    } else {
+                        let next_x = clamp_scroll_x(anim.tween.value(now), max_x);
+                        scroll.set_offset(gpui::point(px(next_x), off.y));
+                        anim.last_x = next_x;
+                        st.cur_scroll_x = next_x;
+                        if anim.tween.settled(now) {
+                            st.scroll_anim = None;
+                        } else {
+                            keep_scrolling = true;
+                        }
+                    }
+                }
             }
         });
+        anim::keep_going(keep_scrolling, window);
         let travelling = segmented_band_at(state.read(cx), now).is_some_and(|(_, _, t)| t);
         let height = s.control_height - 4.0 - self.less;
         let row_selector = self.id.clone();
@@ -514,6 +607,14 @@ impl RenderOnce for Segmented {
             .items_stretch()
             .font_role(self.font)
             .type_px(self.text_size.unwrap_or(s.secondary), s.line_body);
+        if self.reveal_in.is_some() {
+            let scroll_state = state.clone();
+            row = row.on_scroll(move |_, _, cx| {
+                if scroll_state.read(cx).scroll_anim.is_some() {
+                    scroll_state.update(cx, |s, _| s.scroll_anim = None);
+                }
+            });
+        }
         let disabled = self.disabled;
         let report_selected = self.report_selected;
         let keyboard = self.keyboard.filter(|_| !disabled);
@@ -560,9 +661,10 @@ impl RenderOnce for Segmented {
                         .rect(0)
                         .map(|(x, _)| x)
                         .unwrap_or(f32::from(bounds.origin.x));
+                    let scroll_dx = st.cur_scroll_x - st.from_scroll_x;
                     let travelled = st
                         .from
-                        .map(|(fx, _)| (band.1 - fx).abs() * 1.2)
+                        .map(|(fx, _)| (band.1 - (fx + scroll_dx)).abs() * 1.2)
                         .unwrap_or(0.0);
                     let rel = f32::from(bounds.origin.x) - group_x;
                     let look = Look {
@@ -1032,9 +1134,11 @@ fn band_at_with(
     at: Instant,
     travel: std::time::Duration,
     settle_dur: std::time::Duration,
+    from_dx: f32,
 ) -> Option<(Band, f32, bool)> {
     let start = s.start?;
     let (fx, fw) = s.from?;
+    let fx = fx + from_dx;
     let (tx, tw) = s.rect(s.selected)?;
     let elapsed = at.saturating_duration_since(start);
     let (center, width, edge, k, travelling) = if elapsed < travel {
@@ -1069,6 +1173,7 @@ fn band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> {
         at,
         motion::wave::duration(s.crossed),
         motion::wave::SETTLE,
+        0.0,
     )
 }
 
@@ -1078,6 +1183,7 @@ fn segmented_band_at(s: &ChoiceState, at: Instant) -> Option<(Band, f32, bool)> 
         at,
         motion::wave::fast_duration(s.crossed),
         motion::wave::FAST_SETTLE,
+        s.cur_scroll_x - s.from_scroll_x,
     )
 }
 
@@ -1424,6 +1530,34 @@ mod tests {
         assert_eq!(
             reveal_x_offset(0.0, 220.0, 160.0, 218.0, -200.0, 200.0),
             None
+        );
+    }
+
+    #[test]
+    fn segmented_band_shifts_origin_with_scroll_offset() {
+        let mut s = ChoiceState::new(1, 3);
+        let start = Instant::now();
+        s.from = Some((20.0, 60.0));
+        s.from_scroll_x = 0.0;
+        s.cur_scroll_x = 0.0;
+        s.rects[1] = Some(Bounds {
+            origin: gpui::point(px(80.0), px(0.0)),
+            size: gpui::size(px(60.0), px(24.0)),
+        });
+        s.crossed = 1;
+        s.start = Some(start);
+
+        let (at_start_unscrolled, _, _) = segmented_band_at(&s, start).expect("band at t=0");
+
+        s.cur_scroll_x = -40.0;
+        s.rects[1] = Some(Bounds {
+            origin: gpui::point(px(40.0), px(0.0)),
+            size: gpui::size(px(60.0), px(24.0)),
+        });
+        let (at_start_scrolled, _, _) = segmented_band_at(&s, start).expect("band at t=0 scrolled");
+        assert!(
+            ((at_start_scrolled.1 - at_start_unscrolled.1) - (-40.0)).abs() < 1e-3,
+            "expected wave start to track -40px scroll delta: {at_start_unscrolled:?} -> {at_start_scrolled:?}"
         );
     }
 }
