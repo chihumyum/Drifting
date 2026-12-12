@@ -194,7 +194,7 @@ impl Projects {
         self._events = Some(lib.subscribe(move |event| {
             let counts = match event {
                 WsEvent::Book(_) | WsEvent::Stats(_) => true,
-                WsEvent::Checkpoints(_) | WsEvent::Layout(_) => false,
+                WsEvent::SaveFailed(_) | WsEvent::Checkpoints(_) | WsEvent::Layout(_) => false,
                 WsEvent::Removed(_) | WsEvent::Prose(_) => true,
                 WsEvent::Local(change) => dr_workspace::is_text_index(change),
             };

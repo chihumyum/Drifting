@@ -214,6 +214,7 @@ pub(crate) struct Inner {
     pub lib: Library,
     pub options: WorkspaceOptions,
     books: Mutex<HashMap<BookId, Arc<BookSlot>>>,
+    pub shelf: Mutex<crate::commands::book::ShelfCache>,
     gates: Mutex<HashMap<BookId, Arc<Gate>>>,
     prose: Mutex<ProseSlots>,
     /// The open documents beside each book (`stats:`, `checkpoints:`).
@@ -301,6 +302,7 @@ impl Workspace {
             lib,
             options,
             books: Mutex::default(),
+            shelf: Mutex::default(),
             gates: Mutex::default(),
             prose: Mutex::default(),
             side: Mutex::default(),
@@ -401,14 +403,29 @@ impl Workspace {
 
     /// Close the open documents nobody else holds; (closed, still in use).
     fn close_slots(&self) -> (usize, usize) {
-        let books: Vec<Arc<BookSlot>> = lock(&self.inner.books).drain().map(|(_, s)| s).collect();
-        let prose: Vec<Arc<ProseSlot>> = lock(&self.inner.prose)
+        let mut kept = 0;
+        let mut can_close = |h: &DocHandle, refs: usize| {
+            if refs > 1 || h.has_unpersisted() {
+                kept += 1;
+                false
+            } else {
+                true
+            }
+        };
+        let books: Vec<_> = lock(&self.inner.books)
+            .extract_if(|_, s| can_close(&s.handle, Arc::strong_count(s)))
+            .map(|(_, s)| s)
+            .collect();
+        let prose: Vec<_> = lock(&self.inner.prose)
             .map
-            .drain()
+            .extract_if(|_, (_, s)| can_close(&s.handle, Arc::strong_count(s)))
             .map(|(_, (_, s))| s)
             .collect();
-        let side: Vec<Arc<SideSlot>> = lock(&self.inner.side).drain().map(|(_, s)| s).collect();
-        let (mut closed, mut kept) = (0, 0);
+        let side: Vec<_> = lock(&self.inner.side)
+            .extract_if(|_, s| can_close(&s.handle, Arc::strong_count(s)))
+            .map(|(_, s)| s)
+            .collect();
+        let mut closed = 0;
         let handles = books
             .into_iter()
             .map(|s| Arc::try_unwrap(s).map(|s| s.handle).map_err(drop))
@@ -433,10 +450,29 @@ impl Workspace {
         (closed, kept)
     }
 
-    /// Before the app quits (the shell registers it with its
-    /// `quit::before_quit`). Nothing is lost without it — every command
-    /// returned once durable — but it brings the derived index of each open
-    /// document up to date and lets each holder finish its queue, write its
+    fn open_handles(&self) -> Vec<DocHandle> {
+        let books = lock(&self.inner.books);
+        let prose = lock(&self.inner.prose);
+        let side = lock(&self.inner.side);
+        books
+            .values()
+            .map(|s| s.handle.clone())
+            .chain(prose.map.values().map(|(_, s)| s.handle.clone()))
+            .chain(side.values().map(|s| s.handle.clone()))
+            .collect()
+    }
+
+    /// Final checkpoint while the outgoing workspace is still recoverable.
+    /// Never wait for the holder with a slot map locked.
+    pub fn flush_unsaved(&self) -> Result<()> {
+        for handle in self.open_handles() {
+            handle.flush()?;
+        }
+        Ok(())
+    }
+
+    /// After the fallible release checkpoint, bring the derived index of each open
+    /// document up to date and let each holder finish its queue, write its
     /// closing history label and compact, so the next start has nothing to
     /// rebuild. A document still in use (an editing session) is indexed but
     /// stays open. The workspace stays usable: a later command opens what it
@@ -452,17 +488,7 @@ impl Workspace {
         if let Err(e) = self.flush_working_copies() {
             log::warn!("saving working copies before quitting: {e}");
         }
-        let handles: Vec<DocHandle> = {
-            let books = lock(&self.inner.books);
-            let prose = lock(&self.inner.prose);
-            let side = lock(&self.inner.side);
-            books
-                .values()
-                .map(|s| s.handle.clone())
-                .chain(prose.map.values().map(|(_, s)| s.handle.clone()))
-                .chain(side.values().map(|s| s.handle.clone()))
-                .collect()
-        };
+        let handles = self.open_handles();
         for h in &handles {
             if let Err(e) = h.reindex_now() {
                 log::warn!("{}: indexing before quit failed: {e}", h.doc_id());
@@ -490,6 +516,12 @@ impl Workspace {
     /// kept), so a library swap that cannot close the old library can carry
     /// on with it.
     pub fn try_shutdown(self) -> std::result::Result<(), ShutdownRefused> {
+        if let Err(error) = self.flush_unsaved() {
+            return Err(ShutdownRefused {
+                error,
+                workspace: Some(self),
+            });
+        }
         self.close();
         // An event being delivered on a holder or index thread holds the
         // workspace for a moment (the listener upgrades its weak reference);
@@ -907,17 +939,19 @@ impl Workspace {
                 }
                 {
                     let prose = lock(&self.inner.prose);
-                    if prose
-                        .map
-                        .values()
-                        .any(|(_, s)| s.book.as_ref() == Some(&book) && Arc::strong_count(s) > 1)
-                    {
+                    if prose.map.values().any(|(_, s)| {
+                        s.book.as_ref() == Some(&book)
+                            && (Arc::strong_count(s) > 1 || s.handle.has_unpersisted())
+                    }) {
                         return false;
                     }
                 }
                 let removed = {
                     let mut books = lock(&self.inner.books);
-                    if books.get(&book).is_some_and(|s| Arc::strong_count(s) == 1) {
+                    if books
+                        .get(&book)
+                        .is_some_and(|s| Arc::strong_count(s) == 1 && !s.handle.has_unpersisted())
+                    {
                         books.remove(&book)
                     } else {
                         None
@@ -937,7 +971,8 @@ impl Workspace {
                     match map.get(&side) {
                         Some(slot)
                             if Some(&slot.book) != active_book.as_ref()
-                                && Arc::strong_count(slot) == 1 =>
+                                && Arc::strong_count(slot) == 1
+                                && !slot.handle.has_unpersisted() =>
                         {
                             map.remove(&side)
                         }
@@ -959,6 +994,7 @@ impl Workspace {
                     if let Some((_, slot)) = prose.map.get(&other) {
                         if (slot.book.is_some() && slot.book == active_book)
                             || Arc::strong_count(slot) > 1
+                            || slot.handle.has_unpersisted()
                         {
                             None
                         } else {
@@ -992,7 +1028,8 @@ impl Workspace {
                     let _ = repair_book(&slot);
                 }
             }
-            DocId::Conversation(_) | DocId::ProjectTemplate(_) | DocId::Module(_) => {}
+            DocId::Module(id) => crate::commands::v3::custom_module::sync_open_books(self, &id),
+            DocId::Conversation(_) | DocId::ProjectTemplate(_) => {}
             other => {
                 let slot = lock(&self.inner.prose)
                     .map
@@ -1251,10 +1288,39 @@ impl Workspace {
         bytes: Vec<u8>,
         actor: &Actor,
     ) -> Result<bool> {
-        match self.import_remote_inner(doc_id, kind_book, bytes, actor) {
+        let owner = kind_book.map(|(_, book)| book);
+        match self.with_remote_write(doc_id, owner, || {
+            self.import_remote_inner(doc_id, kind_book, bytes, actor)
+        }) {
             Ok(()) => Ok(true),
             Err(WsError::Store(StoreError::Purged(_))) => Ok(false),
             Err(e) => Err(e),
+        }
+    }
+
+    // Both hosted delivery and direct workspace imports take this lease
+    // before touching the holder. Module fan-out takes each book separately.
+    pub(crate) fn with_remote_write<R>(
+        &self,
+        doc_id: &str,
+        owner: Option<&str>,
+        apply: impl FnOnce() -> R,
+    ) -> R {
+        let doc = DocId::parse(doc_id).ok();
+        let book = doc
+            .as_ref()
+            .and_then(DocId::named_book)
+            .cloned()
+            .or_else(|| {
+                if matches!(doc, Some(DocId::Body(_) | DocId::Template(_))) {
+                    owner.and_then(|s| BookId::parse(s).ok())
+                } else {
+                    None
+                }
+            });
+        match book {
+            Some(book) => self.with_book_lease(&book, apply),
+            None => apply(),
         }
     }
 
@@ -1269,17 +1335,6 @@ impl Workspace {
         if let DocId::Book(book) = &doc {
             validate_book_header(book, &bytes)?;
         }
-        // Remote trash/template/restore changes share the same commit
-        // boundary as book commands and Markdown body imports.
-        let gated_book = match &doc {
-            DocId::Book(book)
-            | DocId::Stats(book)
-            | DocId::Checkpoints(book)
-            | DocId::Layout(book) => Some(book.clone()),
-            _ => None,
-        };
-        let gate = gated_book.as_ref().map(|book| self.book_gate(book));
-        let _lease = gate.as_ref().map(|gate| gate.enter());
         if let Some((kind, book)) = kind_book {
             let book_opt =
                 if matches!(doc, DocId::ProjectTemplate(_) | DocId::Module(_)) || book.is_empty() {
@@ -1353,7 +1408,7 @@ impl Workspace {
                 res?;
                 // A module of mine changed on another device: the open
                 // books using it take the new one (`custom-modules.md` §7).
-                crate::commands::v3::custom_module::sync_open_books(self, id);
+                self.repair_after_sync(doc_id);
             }
             _ => {
                 let slot = self.prose_slot(&doc)?;
@@ -1374,21 +1429,22 @@ impl Workspace {
     /// book's lease.
     pub(crate) fn purge_book(&self, book: &BookId) -> Result<(usize, usize)> {
         let book_doc = DocId::Book(book.clone()).to_string();
-        let mut slots: Vec<Arc<ProseSlot>> = Vec::new();
+        if lock(&self.inner.books)
+            .get(book)
+            .is_some_and(|s| s.handle.has_unpersisted())
+            || lock(&self.inner.side)
+                .values()
+                .any(|s| &s.book == book && s.handle.has_unpersisted())
         {
-            let mut p = lock(&self.inner.prose);
-            let ids: Vec<DocId> = p
-                .map
-                .iter()
-                .filter(|(_, (_, s))| s.book.as_ref() == Some(book))
-                .map(|(d, _)| d.clone())
-                .collect();
-            for d in ids {
-                if let Some((_, s)) = p.map.remove(&d) {
-                    slots.push(s);
-                }
-            }
+            return Err(WsError::Conflict("book has unsaved changes".into()));
         }
+        let bodies: Vec<_> = lock(&self.inner.prose)
+            .map
+            .iter()
+            .filter(|(_, (_, s))| s.book.as_ref() == Some(book))
+            .map(|(id, _)| id.clone())
+            .collect();
+        self.release_prose_docs(&bodies)?;
         let book_slot = lock(&self.inner.books).remove(book);
         let side_slots: Vec<Arc<SideSlot>> = {
             let mut map = lock(&self.inner.side);
@@ -1402,9 +1458,6 @@ impl Workspace {
         // Readers finishing a query may hold a slot for a moment.
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
         let mut handles = Vec::new();
-        for s in slots {
-            handles.push(unwrap_slot(s, deadline, |s| s.handle)?);
-        }
         for s in side_slots {
             handles.push(unwrap_slot(s, deadline, |s| s.handle)?);
         }
@@ -1451,7 +1504,7 @@ impl Workspace {
     }
 
     /// Close this workspace's slots of the prose documents `docs`, about to
-    /// be deleted for good (`entry.purge`). Readers finishing a query may
+    /// be deleted for good with their entry or book. Readers finishing a query may
     /// hold one for a moment; one still held after that (an editor has it)
     /// refuses the whole call before any slot is closed (`Conflict`).
     pub(crate) fn release_prose_docs(&self, docs: &[DocId]) -> Result<()> {
@@ -1474,6 +1527,15 @@ impl Workspace {
         }
         let slots: Vec<Arc<ProseSlot>> = {
             let mut p = lock(&self.inner.prose);
+            if docs.iter().any(|d| {
+                p.map
+                    .get(d)
+                    .is_some_and(|(_, s)| s.handle.has_unpersisted() || Arc::strong_count(s) > 1)
+            }) {
+                return Err(WsError::Conflict(
+                    "entry is busy or has unsaved prose".into(),
+                ));
+            }
             docs.iter()
                 .filter_map(|d| p.map.remove(d).map(|(_, s)| s))
                 .collect()
@@ -1931,12 +1993,14 @@ impl Workspace {
         let slot = p.map.entry(doc.clone()).or_insert((tick, slot)).1.clone();
         // Close the least recently used, but never one still in use (a
         // `ProseSession` holds its slot and its undo manager lives on the
-        // holder's document).
+        // holder's document). An unsuccessful append pins the slot until retry.
         while p.map.len() > self.inner.options.max_open_prose.max(1) {
             let Some(oldest) = p
                 .map
                 .iter()
-                .filter(|(d, (_, s))| *d != doc && Arc::strong_count(s) == 1)
+                .filter(|(d, (_, s))| {
+                    *d != doc && Arc::strong_count(s) == 1 && !s.handle.has_unpersisted()
+                })
                 .min_by_key(|(_, (t, _))| *t)
                 .map(|(d, _)| d.clone())
             else {
@@ -2235,6 +2299,7 @@ impl Inner {
                 if c.table == "purged_doc"
                     && let Ok(DocId::Book(book)) = DocId::parse(&c.key)
                 {
+                    lock(&self.shelf).remove(&book);
                     events::publish(
                         &self.bus,
                         &WsEvent::Removed(Removed {

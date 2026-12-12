@@ -110,6 +110,15 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     // and lets each one close (nothing is lost without it). The hook finds
     // the library when it runs: holding a handle would keep it open.
     if services.library.is_some() {
+        release::after_drain(cx, |cx| {
+            let library = cx.try_global::<Services>().and_then(|s| s.library.clone());
+            Box::pin(cx.background_executor().spawn(async move {
+                if let Some(library) = library {
+                    library.flush_unsaved().map_err(|e| e.to_string())?;
+                }
+                Ok(())
+            }))
+        });
         quit::before_quit(cx, |cx| {
             let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) else {
                 return;

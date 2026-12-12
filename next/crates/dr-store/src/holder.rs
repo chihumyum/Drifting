@@ -28,7 +28,7 @@ mod atomic;
 pub use atomic::{AtomicNewDocument, AtomicScope};
 
 use std::panic::AssertUnwindSafe;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread::JoinHandle;
@@ -177,6 +177,7 @@ struct Listeners {
 
 #[derive(Default)]
 struct Counters {
+    unpersisted: AtomicBool,
     commits: AtomicU64,
     outside: AtomicU64,
     compactions: AtomicU64,
@@ -234,6 +235,7 @@ enum Msg {
         agent: Option<AgentWrite>,
         job: Box<dyn WriteJob>,
     },
+    Flush(Sender<Result<()>>),
     Reindex(Sender<Result<bool>>),
     Import {
         origin: Origin,
@@ -462,6 +464,21 @@ impl DocHandle {
         R: Send + 'static,
     {
         self.submit_agent(agent, f)?.wait()
+    }
+
+    /// A failed append left operations that only this holder can save.
+    /// Caches must retain it even when the last editor has gone away.
+    pub fn has_unpersisted(&self) -> bool {
+        self.shared.counters.unpersisted.load(Ordering::Acquire)
+    }
+
+    /// Wait for earlier writes and retry an outstanding append with its
+    /// original origin and settlement. A refusal leaves the holder usable.
+    pub fn flush(&self) -> Result<()> {
+        let (done, rx) = mpsc::channel();
+        self.send(Msg::Flush(done))?;
+        rx.recv()
+            .unwrap_or_else(|_| Err(StoreError::Closed(self.shared.doc_id.to_string())))
     }
 
     /// Bring the derived index up to date now (needs a deriver). Returns
@@ -818,6 +835,9 @@ impl Holder {
                     job.finish(result);
                 }
                 Msg::Reserve(request) => self.reserve(request),
+                Msg::Flush(done) => {
+                    let _ = done.send(self.settle());
+                }
                 Msg::Reindex(done) => {
                     let _ = done.send(self.reindex());
                 }
@@ -861,7 +881,7 @@ impl Holder {
     }
 
     fn maintenance_due(&self) -> bool {
-        self.compaction_due() || self.import_since_idle
+        self.compaction_due() || self.import_since_idle || self.unpersisted.is_some()
     }
 
     fn derive_due(&self) -> bool {
@@ -878,6 +898,9 @@ impl Holder {
     }
 
     fn idle_maintenance(&mut self) {
+        if self.retry_unpersisted().is_err() {
+            return;
+        }
         if self.compaction_due()
             && let Err(e) = self.compact()
         {
@@ -1092,6 +1115,9 @@ impl Holder {
                 }
             }
         }
+        self.counters
+            .unpersisted
+            .store(self.unpersisted.is_some(), Ordering::Release);
         result
     }
 

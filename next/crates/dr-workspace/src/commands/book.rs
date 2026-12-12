@@ -122,8 +122,8 @@ op! {
             if copies.contains(id) { continue; }
             let raw = cx.workspace().library().load_copy(&d.doc_id)?;
             if !dr_doc::v3::is_book_doc(&raw) { continue; }
-            let slot = cx.workspace().book_slot(&super::pid("book", id)?)?;
-            let v = slot.reader_v3.view();
+            let reader = dr_doc::v3::BookReaderV3::from_loro(super::pid("book", id)?, &raw)?;
+            let v = reader.view();
             let m = v.meta();
             if m.deleted_at.is_none() || input.trashed {
                 out.push(BookInfo::from_book(&m, &v.project()));
@@ -174,6 +174,9 @@ const DAY_SECS: i64 = 86_400;
 /// One book as the bookshelf shows it.
 #[derive(Clone, Debug, Serialize, JsonSchema)]
 pub struct ShelfBook {
+    /// Extra input for the desktop shelf, outside the command wire format.
+    #[serde(skip)]
+    pub details: ShelfDetails,
     #[serde(flatten)]
     pub info: BookInfo,
     /// The 「副标题」 project fact, trimmed, when it has a value.
@@ -203,11 +206,72 @@ pub fn purge_due(deleted_at: i64, now: i64) -> (i64, i64) {
     (at, (left + DAY_SECS - 1) / DAY_SECS)
 }
 
-fn shelf_book(cx: &Cx<'_>, id: &BookId, now: i64) -> Result<ShelfBook> {
-    let slot = cx.workspace().book_slot(id)?;
-    let m = slot.reader_v3.view().meta();
-    let lib = cx.workspace().library();
-    let v = slot.reader_v3.view();
+/// Maximum number of recently modified entries shown on hover for a bookless project.
+pub const MAX_RECENT_ENTRIES: usize = 4;
+
+/// One recently modified entry in a project (`kernel-v5.md` §3).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecentEntry {
+    pub id: String,
+    pub title: String,
+    /// Newest change of the entry or its prose documents, ms since the epoch.
+    pub edited_ms: Option<i64>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ShelfDetails {
+    pub has_book: bool,
+    pub entry_count: u32,
+    pub recent_entries: Vec<RecentEntry>,
+    pub chapter_words: Vec<u64>,
+    pub lanes: Vec<ShelfLane>,
+}
+
+#[derive(Clone, Debug)]
+pub struct ShelfLane {
+    pub color: String,
+    pub chapters: Vec<usize>,
+}
+
+type Revisions = std::collections::BTreeMap<String, dr_store::index::SummaryRevision>;
+pub(crate) type ShelfCache = std::collections::HashMap<BookId, (Revisions, ShelfBook)>;
+
+fn uuid_v7_ms(id: &str) -> Option<i64> {
+    if id.len() != 36 {
+        return None;
+    }
+    let bytes = id.as_bytes();
+    if bytes[8] != b'-' || bytes[13] != b'-' || bytes[14] != b'7' {
+        return None;
+    }
+    let hi = u64::from_str_radix(&id[0..8], 16).ok()?;
+    let lo = u64::from_str_radix(&id[9..13], 16).ok()?;
+    Some(((hi << 16) | lo) as i64)
+}
+
+/// Detached shelf projection. Keep only summary data, never a live book
+/// holder. Index catch-up and edits of any child invalidate the projection.
+pub fn stored_shelf_book(ws: &crate::Workspace, book: &str) -> Result<ShelfBook> {
+    shelf_book(ws, &super::pid("book", book)?, now().0)
+}
+
+fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook> {
+    let lib = ws.library();
+    let revisions = lib.summary_revisions(id.as_str())?;
+    if let Some((seen, cached)) = crate::holder::lock(&ws.inner.shelf).get(id)
+        && *seen == revisions
+    {
+        let mut row = cached.clone();
+        row.days_left = row.deleted_at.map(|t| purge_due(t, now).1);
+        return Ok(row);
+    }
+    let raw = lib.load_copy(&dr_model::DocId::Book(id.clone()).to_string())?;
+    if !dr_doc::v3::is_book_doc(&raw) {
+        return Err(crate::WsError::invalid("a current-format book is required"));
+    }
+    let reader = dr_doc::v3::BookReaderV3::from_loro(id.clone(), &raw)?;
+    let v = reader.view();
+    let m = v.meta();
     let structure = v.structure_snapshot();
     let entries = structure.entries_map();
     let templates = structure.templates_map();
@@ -230,42 +294,96 @@ fn shelf_book(cx: &Cx<'_>, id: &BookId, now: i64) -> Result<ShelfBook> {
         .filter(|e| !e.prose.is_empty())
         .map(|e| e.entry.id.clone())
         .collect();
-    let mut words = project.book.is_some().then_some(0u64);
-    if words.is_some() {
-        for doc in sequence
-            .iter()
-            .flat_map(|e| e.prose.iter().map(|p| p.doc.to_string()))
-        {
-            let count = if lib.doc_info(&doc)?.is_none() {
-                Some(0)
-            } else {
-                match lib.head(&doc)? {
-                    None => Some(0),
-                    Some(head) => lib
-                        .doc_stats(&doc)?
-                        .filter(|s| s.indexed_seq == head.seq)
-                        .map(|s| s.words),
-                }
+    let mut details = ShelfDetails {
+        has_book: project.book.is_some(),
+        ..Default::default()
+    };
+    let mut words = details.has_book.then_some(0u64);
+    let mut chapters = Vec::new();
+    for entry in sequence.iter().filter(|e| !e.prose.is_empty()) {
+        let mut chapter_words = 0;
+        for prose in &entry.prose {
+            let count = match revisions.get(&prose.doc.to_string()) {
+                Some(head) if head.seq.is_some() => head.words,
+                _ => Some(0),
             };
             words = words.zip(count).map(|(a, b)| a + b);
+            chapter_words += count.unwrap_or(0);
+        }
+        chapters.push(&entry.entry.id);
+        details.chapter_words.push(chapter_words);
+    }
+    let views = v.timeline_views_raw();
+    let lane_ids = dr_model::v3::active_lane_ids(&views, entries);
+    let mut body_ts = std::collections::BTreeMap::new();
+    for (doc, rev) in &revisions {
+        if let Some((entry, _)) = doc.strip_prefix("body:").and_then(|s| s.split_once('/'))
+            && let Some(ts) = rev.ts
+        {
+            let time = body_ts.entry(entry).or_insert(ts);
+            *time = (*time).max(ts);
         }
     }
-    let mut docs: Vec<String> = lib
-        .docs(Some(id.as_str()), None)?
-        .into_iter()
-        .map(|d| d.doc_id)
-        .collect();
-    docs.push(dr_model::DocId::Book(id.clone()).to_string());
-    let updated_at = docs
-        .iter()
-        .map(|d| lib.head(d).map(|h| h.map(|h| h.ts.div_euclid(1000))))
-        .collect::<dr_store::Result<Vec<_>>>()?
-        .into_iter()
-        .flatten()
-        .max();
+    let updated_at = revisions
+        .values()
+        .filter_map(|r| r.ts)
+        .max()
+        .map(|t| t.div_euclid(1000));
+    for e in structure.entries().filter(live) {
+        if lane_ids.contains(&e.id) {
+            let color =
+                dr_model::v3::entry_color(e, entries, templates, structure.memberships(), &views)
+                    .unwrap_or_default();
+            let members: std::collections::BTreeSet<_> = structure
+                .memberships()
+                .iter()
+                .filter(|m| m.host == e.id)
+                .map(|m| &m.member)
+                .collect();
+            details.lanes.push(ShelfLane {
+                color,
+                chapters: chapters
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, id)| members.contains(id).then_some(i))
+                    .collect(),
+            });
+        }
+        if e.is_linkable(templates) {
+            let created = e.created_at.map(|t| {
+                uuid_v7_ms(e.id.as_str())
+                    .filter(|ms| ms.div_euclid(1000) == t.0)
+                    .unwrap_or(t.0 * 1000)
+            });
+            let edited_ms = [
+                body_ts.get(e.id.as_str()).copied(),
+                e.updated_at.map(|t| t.0 * 1000),
+                created,
+            ]
+            .into_iter()
+            .flatten()
+            .max();
+            details.entry_count += 1;
+            let at = details
+                .recent_entries
+                .partition_point(|other| other.edited_ms > edited_ms);
+            if at < MAX_RECENT_ENTRIES {
+                details.recent_entries.insert(
+                    at,
+                    RecentEntry {
+                        id: e.id.to_string(),
+                        title: e.title.clone(),
+                        edited_ms,
+                    },
+                );
+                details.recent_entries.truncate(MAX_RECENT_ENTRIES);
+            }
+        }
+    }
     let deleted_at = m.deleted_at.map(|t| t.0);
     let due = deleted_at.map(|d| purge_due(d, now));
-    Ok(ShelfBook {
+    let row = ShelfBook {
+        details,
         info: BookInfo::from_book(&m, project),
         subtitle: v
             .facts()
@@ -275,7 +393,6 @@ fn shelf_book(cx: &Cx<'_>, id: &BookId, now: i64) -> Result<ShelfBook> {
             .filter(|v| !v.is_empty()),
         chapters: with_prose.len() as u32,
         storylines: {
-            let lane_ids = dr_model::v3::active_lane_ids(&v.timeline_views_raw(), entries);
             entries
                 .values()
                 .filter(live)
@@ -294,7 +411,9 @@ fn shelf_book(cx: &Cx<'_>, id: &BookId, now: i64) -> Result<ShelfBook> {
         deleted_at,
         purge_at: due.map(|d| d.0),
         days_left: due.map(|d| d.1),
-    })
+    };
+    crate::holder::lock(&ws.inner.shelf).insert(id.clone(), (revisions, row.clone()));
+    Ok(row)
 }
 
 op! {
@@ -310,7 +429,7 @@ op! {
             // A template's working copy is not a project (`WORKING-COPY-LOCAL`).
             if copies.contains(id) { continue; }
             let id: BookId = super::pid("book", id)?;
-            match shelf_book(cx, &id, now) {
+            match shelf_book(cx.workspace(), &id, now) {
                 Ok(b) if b.info.trashed => { if input.trashed { trashed.push(b) } }
                 Ok(b) => live.push(b),
                 // One unreadable book leaves the rest of the shelf.
@@ -379,12 +498,14 @@ op! {
             let id: BookId = super::pid("book", id)?;
             let gate = ws.book_gate(&id);
             let _lease = gate.enter();
-            let (name, due) = {
-                let slot = ws.book_slot(&id)?;
-                let m = slot.reader_v3.view().meta();
-                (m.name.clone(), m.deleted_at.map(|t| purge_due(t.0, now).0))
-            };
-            if !due.is_some_and(|at| at <= now) { continue; }
+            // The shelf runs this scan automatically. Check durable meta
+            // under the lease without opening and repairing every project.
+            let raw = ws.library().load_copy(&d.doc_id)?;
+            if !dr_doc::v3::is_book_doc(&raw) { continue; }
+            let reader = dr_doc::v3::BookReaderV3::from_loro(id.clone(), &raw)?;
+            let meta = reader.view().meta();
+            if !meta.deleted_at.is_some_and(|t| purge_due(t.0, now).0 <= now) { continue; }
+            let name = meta.name;
             match ws.purge_book(&id) {
                 Ok(_) => {
                     cx.effect(EffectAction::Purged, "book", id.as_str(), Some(&name));
@@ -402,3 +523,17 @@ op! {
 pub use super::v3::book::{BookGet, BookUpdate, BookUpdateIn};
 
 pub use super::v3::project::FactList;
+
+#[cfg(test)]
+mod shelf_tests {
+    use super::uuid_v7_ms;
+
+    #[test]
+    fn uuid_v7_extracts_subsecond_creation_ms() {
+        assert_eq!(
+            uuid_v7_ms("01a1de2b-df74-7401-b3b2-54df5fa0a665"),
+            Some(0x01a1_de2b_df74)
+        );
+        assert_eq!(uuid_v7_ms("not-a-uuid"), None);
+    }
+}

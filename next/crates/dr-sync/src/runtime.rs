@@ -26,9 +26,7 @@ use dr_store::{Library, LibrarySubscription, Origin, StoreError, StoreEvent};
 use dr_workspace::{SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError};
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{
-    AfterRemoteImportHook, AfterRemotePurgeHook, BeforeRemotePurgeHook, SyncCycleReport, SyncEngine,
-};
+use crate::engine::{AfterRemotePurgeHook, BeforeRemotePurgeHook, SyncCycleReport, SyncEngine};
 use crate::health::{SyncHealthSnapshot, SyncHealthTracker};
 use crate::protocol::{HostedUsage, SyncError};
 
@@ -114,7 +112,7 @@ pub struct SyncTarget {
     pub library: Library,
     pub before_remote_purge: Option<BeforeRemotePurgeHook>,
     pub after_remote_purge: Option<AfterRemotePurgeHook>,
-    pub after_remote_import: Option<AfterRemoteImportHook>,
+    workspace: Option<dr_workspace::WeakWorkspace>,
 }
 
 impl SyncTarget {
@@ -125,7 +123,7 @@ impl SyncTarget {
             library,
             before_remote_purge: None,
             after_remote_purge: None,
-            after_remote_import: None,
+            workspace: None,
         }
     }
 
@@ -141,10 +139,14 @@ impl SyncTarget {
         self
     }
 
-    #[must_use]
-    pub fn with_after_remote_import(mut self, hook: AfterRemoteImportHook) -> Self {
-        self.after_remote_import = Some(hook);
-        self
+    /// Construct the same coordinated engine for the scheduler and
+    /// foreground callers. Never attach repairs without the write lease.
+    pub fn engine(&self, base_url: impl Into<String>) -> Result<SyncEngine, SyncError> {
+        let mut engine = SyncEngine::new(base_url, &self.library)?;
+        engine.set_before_remote_purge(self.before_remote_purge.clone());
+        engine.set_after_remote_purge(self.after_remote_purge.clone());
+        engine.workspace = self.workspace.clone();
+        Ok(engine)
     }
 }
 
@@ -764,11 +766,8 @@ fn worker_loop(
                             access_token,
                             library_root,
                         },
-                    ) => match SyncEngine::new(&base_url, &target.library) {
-                        Ok(mut engine) => {
-                            engine.set_before_remote_purge(target.before_remote_purge);
-                            engine.set_after_remote_purge(target.after_remote_purge);
-                            engine.set_after_remote_import(target.after_remote_import);
+                    ) => match target.engine(&base_url) {
+                        Ok(engine) => {
                             let cancel = engine.cancel_handle();
                             *shared
                                 .active_cancel
@@ -1064,9 +1063,8 @@ pub fn attach_workspace_target(ws: &Workspace, runtime: &Arc<SyncRuntime>) -> Sy
     })));
     let weak_before = ws.downgrade();
     let weak_after_purge = ws.downgrade();
-    let weak_after_import = ws.downgrade();
 
-    SyncTarget::new(ws.library().clone())
+    let mut target = SyncTarget::new(ws.library().clone())
         .with_before_remote_purge(Arc::new(move |doc_id| {
             if let Some(ws) = weak_before.upgrade() {
                 let _ = ws.release_idle_doc_for_remote_purge(doc_id);
@@ -1078,10 +1076,7 @@ pub fn attach_workspace_target(ws: &Workspace, runtime: &Arc<SyncRuntime>) -> Sy
             {
                 ws.cleanup_purged_book(book_id);
             }
-        }))
-        .with_after_remote_import(Arc::new(move |doc_id| {
-            if let Some(ws) = weak_after_import.upgrade() {
-                ws.repair_after_sync(doc_id);
-            }
-        }))
+        }));
+    target.workspace = Some(ws.downgrade());
+    target
 }

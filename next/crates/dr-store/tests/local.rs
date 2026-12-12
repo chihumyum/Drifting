@@ -306,3 +306,36 @@ fn a_remote_copy_of_a_purged_document_stays_out() {
     assert!(lib.docs(Some("book-1"), None).unwrap().is_empty());
     lib.close().unwrap();
 }
+
+#[test]
+fn remote_child_tombstone_does_not_close_an_unseen_book() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = open(dir.path());
+    let child = purge::PurgedDoc {
+        doc_id: "node:a".into(),
+        kind: "node".into(),
+        book_id: Some("b1".into()),
+        purged_ms: 42,
+    };
+    lib.apply_remote_purge(&child, false).unwrap();
+    lib.apply_remote_purge(&child, false).unwrap();
+    assert_eq!(lib.purged("node:a").unwrap().as_ref(), Some(&child));
+    assert!(
+        lib.apply_remote_purge(
+            &purge::PurgedDoc {
+                book_id: Some("b2".into()),
+                ..child
+            },
+            false
+        )
+        .is_err()
+    );
+    lib.close().unwrap();
+    let lib = open(dir.path());
+    assert!(!lib.book_purged("b1").unwrap());
+    assert!(matches!(
+        create_in(&lib, "node:a", "b1"),
+        Err(StoreError::Purged(_))
+    ));
+    create_in(&lib, "node:b", "b1").unwrap();
+}

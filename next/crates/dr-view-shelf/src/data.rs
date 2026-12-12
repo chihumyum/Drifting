@@ -10,8 +10,6 @@
 //!   documents; the book document holds no `updated_at`
 //!   (simplifications.md, 第一节第 13 条).
 
-use std::collections::{BTreeMap, BTreeSet};
-
 use dr_workspace::{
     Actor, Workspace as Library, WsError,
     commands::{
@@ -22,17 +20,7 @@ use dr_workspace::{
     },
 };
 
-/// Maximum number of recently modified entries shown on hover for a bookless project.
-pub const MAX_RECENT_ENTRIES: usize = 4;
-
-/// One recently modified entry in a project (`kernel-v5.md` §3).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct RecentEntry {
-    pub id: String,
-    pub title: String,
-    /// Newest change of the entry or its prose documents, ms since the epoch.
-    pub edited_ms: Option<i64>,
-}
+pub use dr_workspace::commands::book::{MAX_RECENT_ENTRIES, RecentEntry};
 
 /// One book on the shelf.
 #[derive(Clone, Debug, PartialEq)]
@@ -132,8 +120,7 @@ impl ShelfData {
             .try_fold(0u64, |sum, book| Some(sum + book.words?))
     }
 
-    /// Reads the shelf. Call it off the main thread: the first read of a
-    /// book opens its document.
+    /// Read stored summaries off the main thread without opening editors.
     pub fn load(lib: &Library) -> Result<ShelfData, WsError> {
         let mut data = ShelfData::default();
         // F3 sorts: live books by their last change, then the trashed ones,
@@ -150,7 +137,9 @@ impl ShelfData {
                 });
                 continue;
             }
-            let (has_book, entry_count, recent_entries) = read_entry_summary(lib, &book.info.id);
+            let has_book = book.details.has_book;
+            let entry_count = book.details.entry_count;
+            let recent_entries = book.details.recent_entries;
             data.books.push(ShelfBook {
                 id: book.info.id,
                 name: book.info.name,
@@ -201,94 +190,6 @@ fn read_my_modules(lib: &Library) -> Result<MyModules, dr_workspace::WsError> {
             (summary, value)
         })
         .collect())
-}
-
-fn read_entry_summary(lib: &Library, book_id: &str) -> (bool, u32, Vec<RecentEntry>) {
-    let Ok(snapshot) = dr_shell::book::Book::load(lib, book_id) else {
-        return (true, 0, Vec::new());
-    };
-    let Some(v) = snapshot.v3() else {
-        return (true, 0, Vec::new());
-    };
-    let has_book = v.project.book.is_some();
-    let mut body_ts: BTreeMap<String, i64> = BTreeMap::new();
-    if let Ok(docs) = lib.library().docs(Some(book_id), Some("body")) {
-        for doc in docs {
-            let Some(rest) = doc.doc_id.strip_prefix("body:") else {
-                continue;
-            };
-            let entry_id = rest.split('/').next().unwrap_or(rest);
-            if let Ok(Some(head)) = lib.library().head(&doc.doc_id) {
-                body_ts
-                    .entry(entry_id.to_owned())
-                    .and_modify(|cur| *cur = (*cur).max(head.ts))
-                    .or_insert(head.ts);
-            }
-        }
-    }
-    let mut live: Vec<(usize, RecentEntry)> = v
-        .entries
-        .iter()
-        .enumerate()
-        .filter(|(_, e)| v.is_content(&e.id) && ancestors_live(v, e.parent.as_deref()))
-        .map(|(idx, e)| {
-            let created_ms = e.created_at.map(|c| {
-                uuid_v7_ms(&e.id)
-                    .filter(|ms| ms.div_euclid(1000) == c)
-                    .unwrap_or(c * 1000)
-            });
-            let updated_ms = e.updated_at.map(|u| u * 1000);
-            let edited_ms = [body_ts.get(&e.id).copied(), updated_ms, created_ms]
-                .into_iter()
-                .flatten()
-                .max();
-            (
-                idx,
-                RecentEntry {
-                    id: e.id.clone(),
-                    title: e.title.clone(),
-                    edited_ms,
-                },
-            )
-        })
-        .collect();
-    let count = live.len() as u32;
-    live.sort_by(|(idx_a, a), (idx_b, b)| {
-        b.edited_ms.cmp(&a.edited_ms).then_with(|| idx_b.cmp(idx_a))
-    });
-    let recent = live
-        .into_iter()
-        .take(MAX_RECENT_ENTRIES)
-        .map(|(_, entry)| entry)
-        .collect();
-    (has_book, count, recent)
-}
-
-fn uuid_v7_ms(id: &str) -> Option<i64> {
-    if id.len() != 36 {
-        return None;
-    }
-    let bytes = id.as_bytes();
-    if bytes[8] != b'-' || bytes[13] != b'-' || bytes[14] != b'7' {
-        return None;
-    }
-    let hi = u64::from_str_radix(&id[0..8], 16).ok()?;
-    let lo = u64::from_str_radix(&id[9..13], 16).ok()?;
-    Some(((hi << 16) | lo) as i64)
-}
-
-fn ancestors_live<'a>(v: &'a dr_shell::book::v3::BookV3, mut cur: Option<&'a str>) -> bool {
-    let mut seen = BTreeSet::new();
-    while let Some(id) = cur {
-        if !seen.insert(id) {
-            return false;
-        }
-        let Some(entry) = v.entry(id) else {
-            return false;
-        };
-        cur = entry.parent.as_deref();
-    }
-    true
 }
 
 /// How a book is doing by its last edit (the 0.1 shelf's `statusFor`):
@@ -344,14 +245,5 @@ mod tests {
         assert_eq!(progress(500, Some(0)), None);
         assert_eq!(progress(500, Some(1000)), Some(0.5));
         assert_eq!(progress(5000, Some(1000)), Some(1.0));
-    }
-
-    #[test]
-    fn uuid_v7_extracts_subsecond_creation_ms() {
-        assert_eq!(
-            uuid_v7_ms("01a1de2b-df74-7401-b3b2-54df5fa0a665"),
-            Some(0x01a1_de2b_df74)
-        );
-        assert_eq!(uuid_v7_ms("not-a-uuid"), None);
     }
 }

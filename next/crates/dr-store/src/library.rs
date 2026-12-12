@@ -1834,6 +1834,26 @@ impl Library {
     /// of what an Agent did). Refused while the document is open; a
     /// document that is not stored is left alone.
     pub fn purge_doc(&self, doc_id: &str) -> Result<()> {
+        self.purge_inner(doc_id, None)
+    }
+
+    /// Apply a peer's tombstone even if its document was never uploaded.
+    /// Only the catalog can declare a remote book gone. Keep the peer's
+    /// timestamp so sync can acknowledge the exact deletion it received.
+    pub fn apply_remote_purge(
+        &self,
+        record: &crate::purge::PurgedDoc,
+        catalog: bool,
+    ) -> Result<()> {
+        validate_doc_id(&record.doc_id)?;
+        self.purge_inner(&record.doc_id, Some((record, catalog)))
+    }
+
+    fn purge_inner(
+        &self,
+        doc_id: &str,
+        remote: Option<(&crate::purge::PurgedDoc, bool)>,
+    ) -> Result<()> {
         let changes = {
             let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
             loop {
@@ -1860,6 +1880,31 @@ impl Library {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
+            let (kind, book, timestamp, closes_book) = if let Some((record, catalog)) = remote {
+                let identity = (record.kind.clone(), record.book_id.clone());
+                let previous: Option<(String, Option<String>)> = tx
+                    .query_row(
+                        "SELECT kind, book_id FROM purged_doc WHERE doc_id = ?1",
+                        [doc_id],
+                        |r| Ok((r.get(0)?, r.get(1)?)),
+                    )
+                    .optional()?;
+                if info
+                    .as_ref()
+                    .or(previous.as_ref())
+                    .is_some_and(|stored| *stored != identity)
+                {
+                    return Err(StoreError::invalid("remote purge identity", doc_id));
+                }
+                if previous.is_some() {
+                    return Ok(());
+                }
+                (identity.0, identity.1, record.purged_ms, catalog)
+            } else if let Some((kind, book)) = info {
+                (kind, book, now_ms(), true)
+            } else {
+                return Ok(());
+            };
             for table in [
                 "loro_update",
                 "loro_snapshot",
@@ -1872,10 +1917,8 @@ impl Library {
                 tx.execute(&format!("DELETE FROM {table} WHERE doc_id = ?1"), [doc_id])?;
             }
             crate::index::delete_index(&tx, doc_id)?;
-            let changes = match &info {
-                Some((kind, book)) => crate::purge::record(&tx, doc_id, kind, book.as_deref())?,
-                None => Vec::new(),
-            };
+            let changes =
+                crate::purge::record(&tx, doc_id, &kind, book.as_deref(), timestamp, closes_book)?;
             tx.commit()?;
             changes
         };

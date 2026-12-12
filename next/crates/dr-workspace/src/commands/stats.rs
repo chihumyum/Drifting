@@ -129,6 +129,22 @@ pub fn summarize(by_day: &BTreeMap<i64, i64>, today: i64) -> (i64, u32, u32) {
 
 /// Every writing day of `book`, from `stats:<book>`; none when nothing has
 /// been recorded there yet.
+/// Read writing days for the shelf without opening a book or a stats slot.
+pub fn stored_writing_days(ws: &crate::Workspace, book: &str) -> Result<Vec<(String, u64)>> {
+    let id: BookId = super::pid("book", book)?;
+    let doc = DocId::Stats(id.clone()).to_string();
+    if ws.library().head(&doc)?.is_none() {
+        return Ok(Vec::new());
+    }
+    let raw = ws.library().load_copy(&doc)?;
+    Ok(dr_doc::side::BorrowedStats::new(&raw, &id)?
+        .view()
+        .writing_days()
+        .into_iter()
+        .map(|w| (w.day.to_string(), w.words.max(0) as u64))
+        .collect())
+}
+
 fn writing_days(cx: &Cx<'_>, book: &BookId) -> Result<Vec<dr_model::shared::WritingDay>> {
     let Some(side) = cx
         .workspace()

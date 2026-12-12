@@ -1077,7 +1077,11 @@ impl Workspace {
         self._library_events = Some(lib.subscribe(move |event| {
             if matches!(
                 event,
-                WsEvent::Book(_) | WsEvent::Removed(_) | WsEvent::Prose(_) | WsEvent::Layout(_)
+                WsEvent::SaveFailed(_)
+                    | WsEvent::Book(_)
+                    | WsEvent::Removed(_)
+                    | WsEvent::Prose(_)
+                    | WsEvent::Layout(_)
             ) || matches!(
                 event,
                 WsEvent::Local(c)
@@ -1114,6 +1118,10 @@ impl Workspace {
         let mut journal = Vec::new();
         for event in events {
             match event {
+                WsEvent::SaveFailed(book) if book.as_str() == self.book_id => {
+                    let text = crate::t(cx, dr_i18n::keys::common::SAVE_FAILED);
+                    self.toast_error(text, cx);
+                }
                 WsEvent::Local(c) if undo::is_journal_row(&c) => {
                     journal.extend(c.key.parse::<i64>().ok());
                 }
