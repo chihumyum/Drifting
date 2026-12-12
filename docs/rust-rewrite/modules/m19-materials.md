@@ -323,3 +323,8 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
 
 - 场景 `book-media-writes-v3` 里打字、保存、读回三步的 `pending` 去掉；按「Save」以后先等撰写框关上（批注在后台写，写完才关）再读回。
 - 测试：`tests/v5_region_composer.rs` 的 `a_region_composer_keeps_the_keyboard_on_a_page_opened_from_a_side_column`（整个外壳：键盘在页外时打开图片，按下、移动、松开中间不画帧，外壳重画几次，打的字存进批注；撤掉外壳那处修正时存下的是空的）；`tests/material.rs` 的 `the_region_composer_takes_the_keyboard`（只有查看器：拖完打的字进撰写框，点进输入框再打的字也进去，这一下没有落到台面上；加 `occlude()` 之前失败在第二段字上）。
+
+## 2026-12-13：瀑布流平铺展开开关与铺满/收起 FLIP 动画（r1213-polish2）
+
+- **瀑布流展开/收起目录切换**（`folders.rs`、`library.rs`、`library_render.rs`）：新增 `Tree::all_materials_under` 与设备本地记忆项 `masonry_flatten_folders`（默认关闭）。顶栏折展按钮（`library-toggle-all`）在列表模式照旧展开/折叠全部目录；在瀑布流模式切换平铺展开——开启后平铺所有子目录中的素材叶子卡片（顶层在「当前 / 其他」分组下自动去重，钻入某目录后平铺该目录下全部后代叶子，新建素材夹时自动退出平铺以展示行内重命名），关闭后恢复目录宫格卡片。
+- **铺满/收起零抽动 FLIP 布局**（`lib.rs`、`library.rs`、`library_render.rs`）：接入外壳 `pages::set_library_pane_geometry`（`LibraryPaneGeometry`），将静止态与动画态瀑布流统一为同一套确定性布局器 `compute_masonry_layout`（绝对定位画布、固定媒体高与单行字高、目录 2×2 预览格改用弹性布局）。铺满/收起动画中按 `fill_progress` 直接在起止布局矩形间线性插值（并排抽屉打开时收起先锁存实际主栏宽度，避免首帧跳动），动画帧内跳过悬停卡与拖拽包装并调用 `dr_ui::anim::keep_going` 保证落到精确终点，动画结束 0 px 跳变。回归：`library_v3_tests.rs` 与 `tests/library.rs::fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet`。

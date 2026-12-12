@@ -361,7 +361,7 @@ fn folders_default_all_expanded_and_collapse_or_expand_all_toggles_cleanly(
 }
 
 #[gpui::test]
-fn set_pane_width_updates_list_width_and_ignores_tiny_widths(cx: &mut TestAppContext) {
+fn set_pane_geometry_updates_list_width_and_ignores_tiny_widths(cx: &mut TestAppContext) {
     cx.update(|cx| {
         if cx.try_global::<dr_shell::strings::Strings>().is_none() {
             dr_shell::init(
@@ -383,15 +383,472 @@ fn set_pane_width_updates_list_width_and_ignores_tiny_widths(cx: &mut TestAppCon
     });
     let panel = window.root(cx).unwrap();
     let cx = &mut VisualTestContext::from_window(window.into(), cx);
-    panel.update(cx, |p, _| {
-        p.set_pane_width(Some(1100.0));
-        assert_eq!(p.pane_width, Some(1100.0));
+    panel.update(cx, |p, cx| {
+        let settled_filled = LibraryPaneGeometry {
+            narrow_w: 300.0,
+            filled_w: 1100.0,
+            drawn_w: 1100.0,
+            fill_progress: 1.0,
+            filled: true,
+        };
+        p.set_pane_geometry(settled_filled, cx);
+        assert_eq!(p.pane_geometry, Some(settled_filled));
         assert_eq!(p.list_width, 1100.0);
-        p.set_pane_width(Some(12.0));
+        assert_eq!(p.last_settled_main_w, Some(1100.0));
+        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(1100.0));
+
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 12.0,
+                fill_progress: 0.0,
+                filled: false,
+            },
+            cx,
+        );
         assert_eq!(p.list_width, 1100.0);
-        assert!(p.pane_width.is_none());
-        p.set_pane_width(None);
-        assert_eq!(p.list_width, 1100.0);
-        assert!(p.pane_width.is_none());
+        assert_eq!(p.pane_geometry, Some(settled_filled));
+
+        let settled_narrow = LibraryPaneGeometry {
+            narrow_w: 300.0,
+            filled_w: 1100.0,
+            drawn_w: 300.0,
+            fill_progress: 0.0,
+            filled: false,
+        };
+        p.set_pane_geometry(settled_narrow, cx);
+        assert_eq!(p.list_width, 300.0);
+        assert_eq!(p.last_settled_main_w, Some(300.0));
+        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(300.0));
+    });
+}
+
+#[gpui::test]
+fn masonry_toggle_flattens_nested_folders_dedupes_current_and_keeps_list_mode_separate(
+    cx: &mut TestAppContext,
+) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Library::open_dir(dir.path(), "v3-library-masonry-expand").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+
+    let parent = folders::create_folder(&ws, &book, "参考图", None).unwrap();
+    let child = folders::create_folder(&ws, &book, "东岸", Some(&parent)).unwrap();
+    let sibling = folders::create_folder(&ws, &book, "手稿", None).unwrap();
+    let nested_file = import::import_bytes(
+        &ws,
+        &book,
+        Some(&child),
+        dr_testkit::media::png(24, 24),
+        "海图",
+    )
+    .unwrap()
+    .material;
+    let parent_file = import::import_bytes(
+        &ws,
+        &book,
+        Some(&parent),
+        dr_testkit::media::png(24, 26),
+        "港口",
+    )
+    .unwrap()
+    .material;
+    let sibling_file = import::import_bytes(
+        &ws,
+        &book,
+        Some(&sibling),
+        dr_testkit::media::png(24, 25),
+        "草图",
+    )
+    .unwrap()
+    .material;
+    let root_file = import::import_bytes(&ws, &book, None, dr_testkit::media::png(26, 24), "封面")
+        .unwrap()
+        .material;
+
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+        Settings::set_device_memory(cx, MASONRY_FLATTEN_FOLDERS_MEMORY_KEY, None);
+    });
+
+    let snapshot = Rc::new(Book::load(&ws, &book).unwrap());
+    let lib = ws.clone();
+    let window = cx.add_window(move |window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), Some(lib), snapshot, window, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    wait(&mut vcx, |cx| panel.read_with(cx, |p, _| !p.snapshot_stale));
+
+    assert!(!panel.read_with(&vcx, |p, _| p.masonry_flatten_folders()));
+    panel.update(&mut vcx, |p, cx| {
+        p.set_view_mode(ViewMode::Masonry, cx);
+        p.set_open(&sibling, false, cx);
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+
+    let folder_sel: &'static str =
+        Box::leak(format!("library-folder-card-{parent}").into_boxed_str());
+    let nested_sel: &'static str =
+        Box::leak(format!("library-card-{nested_file}").into_boxed_str());
+    let sibling_sel: &'static str =
+        Box::leak(format!("library-card-{sibling_file}").into_boxed_str());
+    let root_sel: &'static str = Box::leak(format!("library-card-{root_file}").into_boxed_str());
+
+    assert!(vcx.debug_bounds(folder_sel).is_some());
+    assert!(vcx.debug_bounds(root_sel).is_some());
+    assert!(vcx.debug_bounds(nested_sel).is_none());
+
+    panel.update(&mut vcx, |p, cx| p.toggle_masonry_flatten_folders(cx));
+    assert!(panel.read_with(&vcx, |p, _| p.masonry_flatten_folders()));
+    assert!(
+        !panel.read_with(&vcx, |p, _| p.is_open(&sibling)),
+        "toggling masonry flatten must not mutate list-mode collapsed folders"
+    );
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds(folder_sel).is_none());
+    assert!(vcx.debug_bounds(nested_sel).is_some());
+    assert!(vcx.debug_bounds(sibling_sel).is_some());
+    assert!(vcx.debug_bounds(root_sel).is_some());
+
+    let snapshot2 = Rc::new(Book::load(&ws, &book).unwrap());
+    let lib2 = ws.clone();
+    let window2 = cx.add_window(move |window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), Some(lib2), snapshot2, window, cx)
+    });
+    let panel2 = window2.root(cx).unwrap();
+    let vcx2 = VisualTestContext::from_window(window2.into(), cx);
+    assert!(panel2.read_with(&vcx2, |p, _| p.masonry_flatten_folders()));
+
+    panel.read_with(&vcx, |p, _| {
+        let full = Tree::new_ordered(p.live_folders(), p.live_materials(), None);
+        let under_parent = crate::library_render::masonry_entries(&full, Some(&parent), true);
+        let under_parent_ids: Vec<&str> = under_parent
+            .iter()
+            .map(|e| match e {
+                crate::library_render::MasonryEntry::File(m, _) => m.id.as_str(),
+                crate::library_render::MasonryEntry::Folder(..) => {
+                    panic!("no folder cards when masonry_flatten_folders is true")
+                }
+            })
+            .collect();
+        assert!(under_parent_ids.contains(&nested_file.as_str()));
+        assert!(under_parent_ids.contains(&parent_file.as_str()));
+        assert!(!under_parent_ids.contains(&sibling_file.as_str()));
+        assert!(!under_parent_ids.contains(&root_file.as_str()));
+
+        let rest: HashSet<String> = p
+            .live_materials()
+            .iter()
+            .filter(|m| m.id != nested_file)
+            .map(|m| m.id.clone())
+            .collect();
+        let other_tree = Tree::new_ordered(p.live_folders(), p.live_materials(), Some(&rest));
+        let other_items = crate::library_render::masonry_entries(&other_tree, None, true);
+        let mut seen = HashSet::new();
+        for entry in &other_items {
+            match entry {
+                crate::library_render::MasonryEntry::File(m, _) => {
+                    assert_ne!(m.id, nested_file, "pinned current file must not duplicate");
+                    assert!(seen.insert(m.id.as_str()), "no duplicate flattened cards");
+                }
+                crate::library_render::MasonryEntry::Folder(..) => {
+                    panic!("no folder cards in flattened 其他 section");
+                }
+            }
+        }
+        assert!(seen.contains(parent_file.as_str()));
+        assert!(seen.contains(sibling_file.as_str()));
+        assert!(seen.contains(root_file.as_str()));
+    });
+
+    panel.update(&mut vcx, |p, cx| {
+        p.set_view_mode(ViewMode::List, cx);
+        p.collapse_or_expand_all(cx);
+        assert!(p.masonry_flatten_folders());
+        p.set_view_mode(ViewMode::Masonry, cx);
+        p.toggle_masonry_flatten_folders(cx);
+        assert!(!p.masonry_flatten_folders());
+    });
+    vcx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(vcx.debug_bounds(folder_sel).is_some());
+    assert!(vcx.debug_bounds(nested_sel).is_none());
+
+    ws.close();
+}
+
+#[test]
+fn masonry_layout_non_overlapping_monotonic_and_flip_endpoints_exact() {
+    use crate::library_render::{
+        MasonryCardSpec, compute_masonry_layout, interpolate_masonry_layout,
+        masonry_columns_and_width,
+    };
+
+    let specs = vec![
+        MasonryCardSpec {
+            is_folder: true,
+            h_over_w: 1.0,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 0.5,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 1.8,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 1.0,
+        },
+        MasonryCardSpec {
+            is_folder: true,
+            h_over_w: 1.0,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 2.2,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 0.65,
+        },
+        MasonryCardSpec {
+            is_folder: false,
+            h_over_w: 1.38,
+        },
+    ];
+    let pad_x = 12.5;
+    let col_gap = 6.0;
+    let title_h = 22.0;
+    let sub_h = 18.0;
+
+    let narrow = compute_masonry_layout(300.0, pad_x, col_gap, title_h, sub_h, &specs);
+    let wide = compute_masonry_layout(1100.0, pad_x, col_gap, title_h, sub_h, &specs);
+
+    for (label, width, layout) in [("narrow", 300.0, &narrow), ("wide", 1100.0, &wide)] {
+        assert_eq!(layout.rects.len(), specs.len(), "{label}");
+        let (cols, col_w) = masonry_columns_and_width(width, pad_x, col_gap);
+        let avail = (width - pad_x * 2.0).max(160.0);
+        let mut expected_col_y = vec![0.0_f32; cols];
+
+        for (i, r) in layout.rects.iter().enumerate() {
+            assert!(r.w > 0.0 && r.h > 0.0 && r.media_h > 0.0, "{label}[{i}]");
+            assert!(
+                r.x + r.w <= avail + 0.01,
+                "{label}[{i}] right edge {} exceeds avail {avail}",
+                r.x + r.w
+            );
+            let col = (r.x / (col_w + col_gap)).round() as usize;
+            let shortest = expected_col_y
+                .iter()
+                .enumerate()
+                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+                .unwrap()
+                .0;
+            assert_eq!(col, shortest, "{label}[{i}] placed in shortest column");
+            let expected_y = if expected_col_y[col] > 0.0 {
+                expected_col_y[col] + col_gap
+            } else {
+                0.0
+            };
+            assert!((r.y - expected_y).abs() < 0.001, "{label}[{i}] y");
+            expected_col_y[col] = r.y + r.h;
+
+            for (j, other) in layout.rects.iter().enumerate().skip(i + 1) {
+                let separated_x = r.x + r.w + col_gap <= other.x + 0.01
+                    || other.x + other.w + col_gap <= r.x + 0.01;
+                let separated_y = r.y + r.h + col_gap <= other.y + 0.01
+                    || other.y + other.h + col_gap <= r.y + 0.01;
+                assert!(
+                    separated_x || separated_y,
+                    "{label}: rects {i} ({r:?}) and {j} ({other:?}) overlap"
+                );
+            }
+        }
+        let max_bottom = layout
+            .rects
+            .iter()
+            .map(|r| r.y + r.h)
+            .fold(0.0_f32, f32::max);
+        assert!(
+            (layout.total_h - max_bottom).abs() < 0.001,
+            "{label} total_h"
+        );
+    }
+
+    let at_0 = interpolate_masonry_layout(&narrow, &wide, 0.0);
+    let at_1 = interpolate_masonry_layout(&narrow, &wide, 1.0);
+    let at_half = interpolate_masonry_layout(&narrow, &wide, 0.5);
+
+    assert!((at_0.total_h - narrow.total_h).abs() < 0.001);
+    assert!((at_1.total_h - wide.total_h).abs() < 0.001);
+    assert!((at_half.total_h - (narrow.total_h + wide.total_h) * 0.5).abs() < 0.001);
+
+    for i in 0..specs.len() {
+        for (a, b) in [
+            (at_0.rects[i].x, narrow.rects[i].x),
+            (at_0.rects[i].y, narrow.rects[i].y),
+            (at_0.rects[i].w, narrow.rects[i].w),
+            (at_0.rects[i].h, narrow.rects[i].h),
+            (at_0.rects[i].media_h, narrow.rects[i].media_h),
+            (at_1.rects[i].x, wide.rects[i].x),
+            (at_1.rects[i].y, wide.rects[i].y),
+            (at_1.rects[i].w, wide.rects[i].w),
+            (at_1.rects[i].h, wide.rects[i].h),
+            (at_1.rects[i].media_h, wide.rects[i].media_h),
+        ] {
+            assert!(
+                (a - b).abs() < 0.001,
+                "endpoint mismatch at card {i}: {a} vs {b}"
+            );
+        }
+        assert!((at_half.rects[i].x - (narrow.rects[i].x + wide.rects[i].x) * 0.5).abs() < 0.001);
+        assert!((at_half.rects[i].y - (narrow.rects[i].y + wide.rects[i].y) * 0.5).abs() < 0.001);
+    }
+}
+
+#[gpui::test]
+fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
+    cx: &mut TestAppContext,
+) {
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+    });
+    let window = cx.add_window(|window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), None, Rc::default(), window, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+
+    panel.update(cx, |p, cx| {
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 1100.0,
+                fill_progress: 1.0,
+                filled: true,
+            },
+            cx,
+        );
+        p.last_settled_main_w = Some(660.0);
+        p.list_width = 660.0;
+
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 1100.0,
+                fill_progress: 1.0,
+                filled: false,
+            },
+            cx,
+        );
+        assert_eq!(p.unfill_start_w, Some(660.0));
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Animating {
+                narrow_w: 300.0,
+                wide_w: 660.0,
+                progress: 1.0,
+            }
+        );
+
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 700.0,
+                fill_progress: 0.5,
+                filled: false,
+            },
+            cx,
+        );
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Animating {
+                narrow_w: 300.0,
+                wide_w: 660.0,
+                progress: 0.5,
+            }
+        );
+
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 300.0,
+                fill_progress: 0.0,
+                filled: false,
+            },
+            cx,
+        );
+        assert_eq!(p.unfill_start_w, None);
+        assert_eq!(p.list_width, 300.0);
+        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(300.0));
+
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 620.0,
+                fill_progress: 0.4,
+                filled: true,
+            },
+            cx,
+        );
+        p.set_pane_geometry(
+            LibraryPaneGeometry {
+                narrow_w: 300.0,
+                filled_w: 1100.0,
+                drawn_w: 620.0,
+                fill_progress: 0.4,
+                filled: false,
+            },
+            cx,
+        );
+        assert_eq!(p.unfill_start_w, Some(1100.0));
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Animating {
+                narrow_w: 300.0,
+                wide_w: 1100.0,
+                progress: 0.4,
+            }
+        );
     });
 }

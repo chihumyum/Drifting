@@ -290,3 +290,5 @@ cargo clippy -p dr-view-relations --all-targets --features capture --locked -- -
 ## 2026-12-09：关系图谱对齐直开编辑抽屉与浮动/并排切换（r1209）
 
 右栏铺满关系图与左栏白板、群岛统一交互：单击图谱节点直接展开右侧 `EntryPage` 临时编辑抽屉（不再停留中间小卡），再次单击同一节点或按 Esc 一次即关闭抽屉；抽屉头部支持「并排 / 浮动」切换（`EntryPeek::with_sheet`），并排时图谱画布与抽屉分栏并列，不互相遮挡。
+
+- **2026-12-13 悬停字重收敛**（`graph_fill.rs`）：图谱节点悬停仅保留高亮连线、强调色细边与记号，字重保持 `weight::REGULAR` 不再跳粗；仅当前选中节点使用 `weight::MEDIUM`（测试 `tests/rail.rs::filled_graph_node_hover_keeps_regular_weight_while_selected_uses_medium`）。

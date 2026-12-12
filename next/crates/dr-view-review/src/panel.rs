@@ -580,7 +580,6 @@ impl ReviewView {
             dirty: false,
             saving: false,
             agent_note,
-            show_snapshots: false,
             _subs: subs,
         });
         if !was_docked && self.is_sheet_docked(cx) {
@@ -641,12 +640,8 @@ impl ReviewView {
             return;
         }
         self.write_errors.remove(&id);
-        let show_snaps = self.sheet_draft.as_ref().is_some_and(|d| d.show_snapshots);
         self.sheet_draft = None;
         self.open_sheet(&id, window, cx);
-        if let Some(d) = &mut self.sheet_draft {
-            d.show_snapshots = show_snaps;
-        }
         cx.notify();
     }
 
@@ -2014,7 +2009,7 @@ impl ReviewView {
                         .debug_selector(move || where_sel.clone())
                         .min_w_0()
                         .truncate()
-                        .font_role(Role::Index)
+                        .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(4).solid())
                         .when(strike_where, |d| d.line_through())
@@ -2025,7 +2020,7 @@ impl ReviewView {
                 d.child(
                     div()
                         .flex_none()
-                        .font_role(Role::Index)
+                        .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.comment.solid())
                         .child(word),
@@ -2082,7 +2077,7 @@ impl ReviewView {
                         .flex_row()
                         .items_center()
                         .gap(px(4.0))
-                        .font_role(Role::Index)
+                        .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.ink(3).solid())
                         .child(sand::icon(Icon::StatusWarning, 12.0, p.ink(3).solid()))
@@ -2106,9 +2101,10 @@ impl ReviewView {
                         .aria_label(jump_label.clone())
                         .self_start()
                         .cursor_pointer()
-                        .font_role(Role::Index)
+                        .font_role(Role::Ui)
                         .type_px(s.caption, s.line_caption)
                         .text_color(p.accent.solid())
+                        .hover(|st| st.underline())
                         .child(jump_label)
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(move |_, window, cx| {
@@ -2780,7 +2776,7 @@ impl ReviewView {
                         .gap(px(8.0))
                         .child(
                             div()
-                                .font_role(Role::Index)
+                                .font_role(Role::Ui)
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.muted().solid())
                                 .child(self.i18n.t(keys::review_panel::NEW_COMMENT).to_owned()),
@@ -3997,7 +3993,7 @@ fn source_card(
             .items_center()
             .gap(px(8.0))
             .rounded(px(radius::MENU_ROW))
-            .font_role(Role::Index)
+            .font_role(Role::Ui)
             .type_px(s.secondary, s.line_body)
             .text_color(if hand_active { p.ink(1) } else { p.ink(2) }.solid())
             .cursor_pointer()

@@ -1,8 +1,9 @@
 use super::*;
 mod edit;
 pub use edit::{
-    Field, LayerNameIn, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn, ViewRename,
-    ViewSetLayerName, ViewSetLevel,
+    Field, LaneHiddenIn, LayerNameIn, LevelIn, RenameIn, RestoreFields, RestoreFieldsIn,
+    RestoreHiddenLanesIn, ViewRename, ViewRestoreHiddenLanes, ViewSetLaneHidden, ViewSetLayerName,
+    ViewSetLevel,
 };
 
 pub(crate) fn register(r: &mut Registry) {
@@ -227,6 +228,11 @@ op! {
                         w.set_layer_name(*layer, None)?;
                     }
                 }
+                for lane in &old.hidden_lanes {
+                    if !tv.hidden_lanes.contains(lane) {
+                        w.set_lane_hidden(lane, false)?;
+                    }
+                }
             }
             for p in tv.placements {
                 w.put_placement(&p.entry, p.at, p.span)?;
@@ -236,6 +242,9 @@ op! {
             }
             for (layer, name) in tv.layer_names {
                 w.set_layer_name(layer, Some(&name))?;
+            }
+            for lane in &tv.hidden_lanes {
+                w.set_lane_hidden(lane, true)?;
             }
             for (lane_id, wb) in &exit_writebacks {
                 for (member_id, pos) in &wb.member_pos {

@@ -389,7 +389,9 @@ impl Workspace {
         let open_vis = base_w * shown;
         let fill_target = self.target_fill_width(side, window_w);
         let visible = (open_vis + (fill_target - open_vis) * fill_t).round();
-        let inner_w = if fill_t > 0.0 {
+        let inner_w = if fill_t >= 1.0 {
+            fill_target.round()
+        } else if fill_t > 0.0 {
             (base_w + (fill_target - base_w) * fill_t).round()
         } else {
             base_w

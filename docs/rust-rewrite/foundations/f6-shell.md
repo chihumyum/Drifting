@@ -1529,3 +1529,9 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 - **素材库默认全展开、折展切换与铺满防跳大**：素材库目录改为 `collapsed` 排除式持久化（默认全展开），顶栏新增全部展开/折叠按钮；外壳同步下发绘制宽（`pages::set_library_pane_width`），瀑布流列数与最大列宽统一按可用宽度计算，取消铺满首帧不再闪巨图。
 - **查找条与悬停菜单统一**：`Cmd+F` 查找/替换输入框改用 `TextField::bare()` 与外框统一药丸/纸片圆角；底栏泳道标签（`page_hover_card_beside`）、底栏卡片、群岛节点和正文实体链接悬停卡（`dr_editor::link_card::set_entry_actions`）统一接入左栏全功能条目菜单并保留各自场景项；全应用剩余非砂笔文字/方框符号替换为自绘砂笔图标。
 - **其余体验修复**：左栏列表模式为选中 `SandFrame` 留出右侧 6 px 余量不再被裁切；别名与关联条目空态行高补齐使 `AddMark` 垂直居中；设置页内 Agent 项目记忆改为内联非滚动（`ProjectMemoryView::embedded`），不再阻断设置页滚动；看板卡片、群岛节点与关系图节点补上轻微悬停玻璃过渡；审阅解决圆圈外层容器补齐 `cursor_pointer()`。
+
+## 2026-12-13：条目悬停菜单收敛、左栏 Tab 平滑滚入与素材库几何钩子（r1213-polish2）
+
+- **条目悬停卡移除「层级」开关**：`dr-view-elements` 不再在公共条目悬停卡中注册 `entry-toggle-level`（作者仍可在条目页「下面」、结构设置或模板中切换层级）；`dr-shell/src/v3/card.rs` 随之删除已无调用方的 `STAYS_OPEN` 与 `card::Row::stays_open`，`dr-view-elements/src/panel.rs` 同步清理 `SwitchWait` 键盘回滞状态机。
+- **左栏 Tab 边缘点击平滑横滚**：`dr_ui::components::Segmented::reveal_in` 在非首次挂载且未启用减弱动态时改为平滑缓动滚动，并在玻璃波起点计算中扣除滚动位移，用户手动滚动时立即取消自动滚入（测试 `dr-ui/tests/segmented_reveal.rs`）。
+- **素材库铺满/收起几何钩子**：`pages::set_library_pane_width` 升级为 `pages::set_library_pane_geometry`，下发 `LibraryPaneGeometry { narrow_w, filled_w, drawn_w, fill_progress, filled }`（兼顾单栏与分屏右栏，且 `Workspace::sidebar_drawn_widths` 在 `fill_t >= 1.0` 时直返 `fill_target.round()` 消除末帧 1-ULP 误差），供 `dr-view-material` 预计算起止矩形做无重排抽动的 FLIP 插值（测试 `dr-shell` `library_pane_geometry_matches_drawn_width_at_fill_endpoints`）。

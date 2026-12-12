@@ -992,8 +992,8 @@ fn list_row(ws: &Entity<Shell>, cx: &mut VisualTestContext, key: &str) -> usize 
 /// Space opens the row's card with its first row lit; ↑↓ walk it over the
 /// hairline and stop at either end; the pointer moving onto a row takes the
 /// keyboard there, one row lit at a time; Esc and Space close it, back on
-/// the row; Enter on 「层级」 turns it with the card still open; on 「打开」
-/// the page is kept and has the keyboard; on 「新建」 the new title has it.
+/// the row; on 「打开」 the page is kept and has the keyboard; on 「新建」
+/// the new title has it.
 #[gpui::test]
 fn space_opens_the_card_and_the_arrows_walk_it(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
@@ -1006,6 +1006,10 @@ fn space_opens_the_card_and_the_arrows_walk_it(cx: &mut TestAppContext) {
     let keys_in = card_keys(&ws, cx);
     assert!(keys_in.read_with(cx, |k, _| k.is_open()));
     let rows = card_rows(&ws, cx, &ch[1]);
+    assert!(
+        rows.iter().all(|r| r != "entry-toggle-level"),
+        "entry hover card omits entry-toggle-level"
+    );
     let stops = keys_in.read_with(cx, |k, _| k.stops().to_vec());
     assert_eq!(stops.len(), rows.len());
     let first = stops.iter().position(|s| *s).unwrap();
@@ -1055,26 +1059,9 @@ fn space_opens_the_card_and_the_arrows_walk_it(cx: &mut TestAppContext) {
     keys(cx, "space");
     assert!(!keys_in.read_with(cx, |k, _| k.is_open()));
     assert!(in_tree(&ws, cx, &ch[1]));
-    // 「层级」: it turns, the card stays open, the keyboard on it.
-    let level = rows.iter().position(|r| r == "entry-toggle-level").unwrap();
-    keys(cx, "space");
-    card_to(&ws, cx, level);
-    keys(cx, "enter");
-    wait(&ws, cx, "第2章 a level", |w, _| {
-        w.book.v3().unwrap().entry(&ch[1]).unwrap().level
-    });
-    assert!(
-        keys_in.read_with(cx, |k, _| k.is_open()),
-        "a switch leaves it open"
-    );
-    // A level now, the card has 「整书视图」 too: the keyboard stays on
-    // 「层级」, wherever it now is.
-    let rows = card_rows(&ws, cx, &ch[1]);
-    assert!(rows.iter().any(|r| r == "entry-open-book"));
-    let level_now = rows.iter().position(|r| r == "entry-toggle-level").unwrap();
-    assert_ne!(level_now, level);
-    assert_eq!(card_at(&ws, cx), Some(level_now));
     // 「打开」: kept, the page with the keyboard, the card gone.
+    keys(cx, "space");
+    assert!(keys_in.read_with(cx, |k, _| k.is_open()));
     let open_row = card_rows(&ws, cx, &ch[1])
         .iter()
         .position(|r| r == "entry-open")
@@ -2103,10 +2090,8 @@ fn closing_the_column_gives_the_page_the_keyboard(cx: &mut TestAppContext) {
     });
 }
 
-/// 「层级」 off on a level with entries under it asks first; answered
-/// either way, the card is back with the keyboard on 「层级」 (review, 5).
 #[gpui::test]
-fn the_card_is_back_after_the_level_switch_asks(cx: &mut TestAppContext) {
+fn entry_card_omits_level_switch_and_enter_closes_card(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let ids = ids(&lib, &book);
     let (ws, cx) = open(cx, &lib, &book);
@@ -2116,50 +2101,39 @@ fn the_card_is_back_after_the_level_switch_asks(cx: &mut TestAppContext) {
     assert!(in_tree(&ws, cx, &ids.act1));
     keys(cx, "space");
     let keys_in = card_keys(&ws, cx);
-    let level = |ws: &Entity<Shell>, cx: &mut VisualTestContext| {
-        card_rows(ws, cx, &ids.act1)
+    assert!(keys_in.read_with(cx, |k, _| k.is_open()));
+    let act1_rows = card_rows(&ws, cx, &ids.act1);
+    assert!(
+        act1_rows.iter().all(|r| r != "entry-toggle-level"),
+        "level entry hover card must not expose entry-toggle-level"
+    );
+    assert!(
+        card_rows(&ws, cx, &ids.ch[1])
             .iter()
-            .position(|r| r == "entry-toggle-level")
-            .unwrap()
-    };
-    let to = level(&ws, cx);
-    card_to(&ws, cx, to);
-    let card_focused = |cx: &mut VisualTestContext, keys: &Entity<CardKeys>| {
-        let focus = keys.read_with(cx, |k, _| k.focus_handle().clone());
-        cx.update(|window, _| focus.is_focused(window))
-    };
-    // Asked, then cancelled.
+            .all(|r| r != "entry-toggle-level"),
+        "non-level entry hover card must not expose entry-toggle-level"
+    );
+    let auto_link = act1_rows
+        .iter()
+        .position(|r| r == "entry-toggle-auto-link")
+        .unwrap();
+    let was_auto_link = ws.read_with(cx, |w, _| {
+        w.book.v3().unwrap().entry(&ids.act1).unwrap().auto_link
+    });
+    card_to(&ws, cx, auto_link);
     keys(cx, "enter");
-    wait(&ws, cx, "the question", |w, _| w.dialog.is_some());
-    keys(cx, "escape");
-    wait(&ws, cx, "the question gone", |w, _| w.dialog.is_none());
-    wait_until(cx, "the card back", |cx| {
-        keys_in.read_with(cx, |k, _| k.is_open()) && card_focused(cx, &keys_in)
+    wait(&ws, cx, "auto_link toggled", |w, _| {
+        w.book.v3().unwrap().entry(&ids.act1).unwrap().auto_link == !was_auto_link
     });
-    let to = level(&ws, cx);
-    assert_eq!(card_at(&ws, cx), Some(to), "on 「层级」");
-    assert!(ws.read_with(cx, |w, _| {
-        w.book.v3().unwrap().entry(&ids.act1).unwrap().level
-    }));
-    // Asked, then confirmed.
-    keys(cx, "enter");
-    wait(&ws, cx, "the question again", |w, _| w.dialog.is_some());
-    let dialog = ws.read_with(cx, |w, _| {
-        w.dialog
-            .clone()
-            .unwrap()
-            .downcast::<dr_shell::v3::level_switch::TurnOffLevelDialog>()
-            .unwrap_or_else(|_| panic!("the level switch's question"))
+    assert!(
+        !keys_in.read_with(cx, |k, _| k.is_open()),
+        "running a card row closes the hover card"
+    );
+    assert!(card_at(&ws, cx).is_none());
+    assert!(ws.read_with(cx, |w, _| w.dialog.is_none()));
+    wait_until(cx, "keyboard back on the page after card closes", |cx| {
+        editor_has_keys(&ws, cx, &ids.ch[0])
     });
-    dialog.update_in(cx, |d, window, cx| d.confirm(window, cx));
-    wait(&ws, cx, "the level off", |w, _| {
-        w.dialog.is_none() && !w.book.v3().unwrap().entry(&ids.act1).unwrap().level
-    });
-    wait_until(cx, "the card back", |cx| {
-        keys_in.read_with(cx, |k, _| k.is_open()) && card_focused(cx, &keys_in)
-    });
-    let to = level(&ws, cx);
-    assert_eq!(card_at(&ws, cx), Some(to), "on 「层级」");
 }
 
 /// Enter runs the row the keyboard is on by its id: rows that came in
@@ -2182,10 +2156,16 @@ fn enter_in_the_card_runs_the_row_by_its_id(cx: &mut TestAppContext) {
     };
     keys(cx, "secondary-shift-l down space");
     let rows = card_rows(&ws, cx, &ch[1]);
-    let level = rows.iter().position(|r| r == "entry-toggle-level").unwrap();
-    card_to(&ws, cx, level);
+    let auto_link = rows
+        .iter()
+        .position(|r| r == "entry-toggle-auto-link")
+        .unwrap();
+    let was_auto_link = ws.read_with(cx, |w, _| {
+        w.book.v3().unwrap().entry(&ch[1]).unwrap().auto_link
+    });
+    card_to(&ws, cx, auto_link);
     // Another device makes 第2章 a level: 「整书视图」 comes in above
-    // 「层级」.
+    // 「自动链接」.
     call(
         &lib,
         "entry.set_level",
@@ -2200,22 +2180,27 @@ fn enter_in_the_card_runs_the_row_by_its_id(cx: &mut TestAppContext) {
             .map(|r| r.id.to_string())
             .collect::<Vec<_>>()
     });
-    assert_ne!(now[level], "entry-toggle-level", "the rows moved under it");
+    assert_ne!(
+        now[auto_link], "entry-toggle-auto-link",
+        "the rows moved under it"
+    );
     enter_on(cx, fresh);
     let ch2 = ch[1].clone();
     wait(
         &ws,
         cx,
-        "「层级」 run: 第2章 no level again",
-        move |w, _| !w.book.v3().unwrap().entry(&ch2).unwrap().level,
+        "「自动链接」 run: 第2章 auto_link flipped",
+        move |w, _| w.book.v3().unwrap().entry(&ch2).unwrap().auto_link == !was_auto_link,
     );
     assert!(
         ws.read_with(cx, |w, _| w.dialog.is_none() && w.history.is_none()),
-        "not the row now in its place (快照历史)"
+        "not the row now in its place"
     );
+    assert!(!card_keys(&ws, cx).read_with(cx, |k, _| k.is_open()));
+    wait_until(cx, "keyboard back on 第1章 editor", |cx| {
+        editor_has_keys(&ws, cx, &ch[0])
+    });
     // On 「整书视图」 of a level that stops being one before Enter: nothing.
-    keys(cx, "escape escape");
-    assert!(editor_has_keys(&ws, cx, &ch[0]));
     keys(cx, "secondary-shift-l");
     walk_to(&ws, cx, &ids.act2);
     keys(cx, "space");

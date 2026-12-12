@@ -14,13 +14,14 @@ use std::rc::Rc;
 use dr_i18n::keys;
 use dr_shell::book::{Book, MaterialInfo};
 use dr_shell::nav::{Open, Target};
-use dr_shell::pages::PageViewHost;
+use dr_shell::pages::{LibraryPaneGeometry, PageViewHost};
 use dr_shell::strings::tf;
 use dr_shell::workspace::FillPlace;
 use dr_shell::{Settings, Workspace, t};
 use dr_ui::Theme;
 use dr_ui::components::{
-    DEFAULT_WIDTH_RATIO, SheetPlacement, SheetResizeDrag, resize_ratio_from_drag,
+    DEFAULT_WIDTH_RATIO, DOCKED_MIN_WIDTH, SheetPlacement, SheetResizeDrag, resize_ratio_from_drag,
+    sheet_placement,
 };
 use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
@@ -59,6 +60,28 @@ pub const KEY_CONTEXT: &str = "MaterialLibrary";
 
 /// Device-memory key persisting list vs. masonry across restarts.
 pub const VIEW_MEMORY_KEY: &str = "material-library-view";
+
+/// Device-memory key persisting masonry flattened-leaves mode across restarts.
+pub const MASONRY_FLATTEN_FOLDERS_MEMORY_KEY: &str = "material-library-masonry-expanded";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum MasonryWidthPlan {
+    Settled(f32),
+    Animating {
+        narrow_w: f32,
+        wide_w: f32,
+        progress: f32,
+    },
+}
+
+pub(crate) fn geom_is_settled(geom: LibraryPaneGeometry) -> bool {
+    (!geom.filled && geom.fill_progress <= 0.0) || (geom.filled && geom.fill_progress >= 1.0)
+}
+
+pub(crate) fn docked_main_width(total_w: f32, ratio: f32) -> f32 {
+    let sheet_w = (total_w * ratio).max(DOCKED_MIN_WIDTH);
+    (total_w - sheet_w).max(40.0)
+}
 
 /// List or masonry (`v5-tracks.md` line 393).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -159,10 +182,13 @@ pub struct LibraryPanel {
     pub(crate) focus: FocusHandle,
     pub(crate) scroll: ScrollHandle,
     pub(crate) list_width: f32,
-    pub(crate) pane_width: Option<f32>,
+    pub(crate) pane_geometry: Option<LibraryPaneGeometry>,
+    pub(crate) last_settled_main_w: Option<f32>,
+    pub(crate) unfill_start_w: Option<f32>,
     pub(crate) view_mode: ViewMode,
     /// Folder drilled into while in `ViewMode::Masonry`.
     pub(crate) masonry_folder: Option<String>,
+    pub(crate) masonry_flatten_folders: bool,
     pub(crate) collapsed: HashSet<String>,
     pub(crate) current_collapsed: bool,
     pub(crate) other_collapsed: bool,
@@ -232,6 +258,10 @@ impl LibraryPanel {
     ) -> LibraryPanel {
         let stored_view = Settings::device_memory(cx, VIEW_MEMORY_KEY);
         let view_mode = ViewMode::from_stored(stored_view.as_ref().and_then(|v| v.as_str()));
+        let masonry_flatten_folders =
+            Settings::device_memory(cx, MASONRY_FLATTEN_FOLDERS_MEMORY_KEY)
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false);
         let pending_locate = take_queued_locate(cx);
         let mut subs = Vec::new();
         subs.push(cx.observe_global::<dr_shell::ReviewFocus>(|_, cx| cx.notify()));
@@ -276,9 +306,12 @@ impl LibraryPanel {
             focus: cx.focus_handle(),
             scroll: ScrollHandle::new(),
             list_width: 276.0,
-            pane_width: None,
+            pane_geometry: None,
+            last_settled_main_w: None,
+            unfill_start_w: None,
             view_mode,
             masonry_folder: None,
+            masonry_flatten_folders,
             collapsed: HashSet::new(),
             current_collapsed: false,
             other_collapsed: false,
@@ -323,13 +356,92 @@ impl LibraryPanel {
         self.view_mode
     }
 
-    /// Updates `list_width` synchronously from the shell's drawn pane width
-    /// before `render` runs (no extra `cx.notify()`).
-    pub fn set_pane_width(&mut self, width: Option<f32>) {
-        self.pane_width = width.filter(|w| *w > 40.0);
-        if let Some(w) = self.pane_width {
-            self.list_width = w;
+    pub(crate) fn has_docked_sheet(&self, cx: &App) -> bool {
+        let filled = self
+            .pane_geometry
+            .map_or_else(|| self.is_filled(cx), |g| g.filled);
+        filled
+            && self.sheet_asset.is_some()
+            && self.sheet_page.is_some()
+            && sheet_placement(cx) == SheetPlacement::Docked
+    }
+
+    fn sync_settled_width(&mut self, cx: &App) {
+        let Some(geom) = self.pane_geometry else {
+            return;
+        };
+        if !geom_is_settled(geom) {
+            return;
         }
+        let target = if self.has_docked_sheet(cx) {
+            docked_main_width(geom.drawn_w, self.sheet_width_ratio)
+        } else {
+            geom.drawn_w
+        };
+        self.list_width = target;
+        self.last_settled_main_w = Some(target);
+    }
+
+    /// Updates pane endpoints and Fill animation progress synchronously from
+    /// the shell before `render` runs (no extra `cx.notify()`).
+    pub fn set_pane_geometry(&mut self, geom: LibraryPaneGeometry, cx: &App) {
+        if geom.drawn_w <= 40.0 || geom.narrow_w <= 40.0 || geom.filled_w <= 40.0 {
+            return;
+        }
+        let was_filled = self.pane_geometry.is_some_and(|g| g.filled);
+        if !was_filled && geom.filled {
+            self.unfill_start_w = None;
+            if !geom_is_settled(geom) {
+                self.last_settled_main_w = None;
+            }
+        } else if was_filled && !geom.filled {
+            if geom.fill_progress > 0.0 {
+                self.unfill_start_w = self
+                    .last_settled_main_w
+                    .filter(|w| *w > 40.0)
+                    .or(Some(geom.filled_w));
+            } else {
+                self.unfill_start_w = None;
+            }
+        } else if geom.filled || geom.fill_progress <= 0.0 {
+            self.unfill_start_w = None;
+        }
+        self.pane_geometry = Some(geom);
+        if geom_is_settled(geom) {
+            if !self.has_docked_sheet(cx) {
+                self.list_width = geom.drawn_w;
+                self.last_settled_main_w = Some(geom.drawn_w);
+            } else if self.last_settled_main_w.is_none() {
+                let docked_w = docked_main_width(geom.drawn_w, self.sheet_width_ratio);
+                self.list_width = docked_w;
+                self.last_settled_main_w = Some(docked_w);
+            }
+        }
+    }
+
+    pub(crate) fn masonry_width_plan(&self, cx: &App) -> MasonryWidthPlan {
+        if let Some(geom) = self.pane_geometry
+            && !geom_is_settled(geom)
+        {
+            let narrow_w = geom.narrow_w;
+            let wide_w = if geom.filled {
+                if self.has_docked_sheet(cx) {
+                    docked_main_width(geom.filled_w, self.sheet_width_ratio)
+                } else {
+                    geom.filled_w
+                }
+            } else {
+                self.unfill_start_w.unwrap_or(geom.filled_w)
+            };
+            if (wide_w - narrow_w).abs() > 1.0 {
+                return MasonryWidthPlan::Animating {
+                    narrow_w,
+                    wide_w,
+                    progress: geom.fill_progress.clamp(0.0, 1.0),
+                };
+            }
+        }
+        MasonryWidthPlan::Settled(self.list_width)
     }
 
     pub fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
@@ -342,6 +454,28 @@ impl LibraryPanel {
         }
         Settings::set_device_memory(cx, VIEW_MEMORY_KEY, Some(json!(mode.as_str())));
         cx.notify();
+    }
+
+    pub fn masonry_flatten_folders(&self) -> bool {
+        self.masonry_flatten_folders
+    }
+
+    pub fn set_masonry_flatten_folders(&mut self, flatten: bool, cx: &mut Context<Self>) {
+        if self.masonry_flatten_folders == flatten {
+            return;
+        }
+        self.masonry_flatten_folders = flatten;
+        if flatten {
+            self.current_collapsed = false;
+            self.other_collapsed = false;
+        }
+        Settings::set_device_memory(cx, MASONRY_FLATTEN_FOLDERS_MEMORY_KEY, Some(json!(flatten)));
+        cx.notify();
+    }
+
+    pub fn toggle_masonry_flatten_folders(&mut self, cx: &mut Context<Self>) {
+        let next = !self.masonry_flatten_folders;
+        self.set_masonry_flatten_folders(next, cx);
     }
 
     pub fn masonry_folder(&self) -> Option<&str> {
@@ -620,6 +754,13 @@ impl LibraryPanel {
     }
 
     pub(crate) fn order(&self) -> Vec<String> {
+        if self.view_mode == ViewMode::Masonry && self.masonry_flatten_folders {
+            return Tree::new_ordered(self.live_folders(), self.live_materials(), None)
+                .all_materials_under(self.masonry_folder.as_deref())
+                .into_iter()
+                .map(|m| folders::material_key(&m.id))
+                .collect();
+        }
         self.entries().iter().map(Entry::key).collect()
     }
 
@@ -805,6 +946,7 @@ impl LibraryPanel {
         self.sheet_asset = Some(asset_id.to_owned());
         self.sheet_page = Some(page);
         self.card_open = None;
+        self.sync_settled_width(cx);
         cx.notify();
     }
 
@@ -823,6 +965,7 @@ impl LibraryPanel {
         }
         self.sheet_asset = None;
         self.sheet_page = None;
+        self.sync_settled_width(cx);
         cx.notify();
         true
     }
@@ -834,12 +977,14 @@ impl LibraryPanel {
         };
         self.sheet_asset = None;
         self.sheet_page = None;
+        self.sync_settled_width(cx);
         self.open(&id, Open::KEEP, cx);
         cx.notify();
     }
 
     pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
         let next = dr_ui::components::toggle_sheet_placement(cx);
+        self.sync_settled_width(cx);
         cx.notify();
         next
     }
@@ -853,6 +998,7 @@ impl LibraryPanel {
             && (self.sheet_width_ratio - ratio).abs() > 0.002
         {
             self.sheet_width_ratio = ratio;
+            self.sync_settled_width(cx);
             cx.notify();
         }
     }
@@ -1043,6 +1189,9 @@ impl LibraryPanel {
         let book = self.book_id();
         if let Some(p) = &parent {
             self.collapsed.remove(p);
+        }
+        if self.view_mode == ViewMode::Masonry && self.masonry_flatten_folders {
+            self.set_masonry_flatten_folders(false, cx);
         }
         spawn_lib(
             self.lib.clone(),

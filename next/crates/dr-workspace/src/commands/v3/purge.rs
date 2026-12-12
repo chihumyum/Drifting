@@ -40,6 +40,7 @@ struct ViewRelease {
     unbind: bool,
     placements: Vec<EntryId>,
     pins: Vec<m::TimelinePin>,
+    hidden_lanes: Vec<EntryId>,
 }
 
 op! {
@@ -154,12 +155,20 @@ fn purge(cx: &Cx<'_>, input: EntityIn) -> Result<EntryPurged> {
                     p
                 })
                 .collect();
-            (unbind || !placements.is_empty() || !pins.is_empty()).then_some(ViewRelease {
-                view: tv.id.clone(),
-                unbind,
-                placements,
-                pins,
-            })
+            let hidden_lanes: Vec<EntryId> = tv
+                .hidden_lanes
+                .iter()
+                .filter(|l| gone.contains(*l) || unbind)
+                .cloned()
+                .collect();
+            (unbind || !placements.is_empty() || !pins.is_empty() || !hidden_lanes.is_empty())
+                .then_some(ViewRelease {
+                    view: tv.id.clone(),
+                    unbind,
+                    placements,
+                    pins,
+                    hidden_lanes,
+                })
         })
         .collect();
     // A comment projected from their prose follows its line, which is gone:
@@ -237,6 +246,9 @@ fn purge(cx: &Cx<'_>, input: EntityIn) -> Result<EntryPurged> {
             }
             for pin in &r.pins {
                 view.put_pin(pin)?;
+            }
+            for lane in &r.hidden_lanes {
+                view.set_lane_hidden(lane, false)?;
             }
         }
         for (collection, key) in &owned {
