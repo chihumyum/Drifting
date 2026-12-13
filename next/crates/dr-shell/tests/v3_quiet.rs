@@ -423,3 +423,153 @@ fn words_indexed_in_the_background_reach_the_window(cx: &mut gpui::TestAppContex
         "the book document did not move"
     );
 }
+
+#[gpui::test]
+fn comment_body_only_edits_do_not_read_the_book_again(cx: &mut gpui::TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let doc = format!("book:{id}");
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(id.clone()),
+                ..Default::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+    });
+    let (view, cx) = cx.add_window_view(Shell::new);
+    let wait = |cx: &mut VisualTestContext, what: &str, done: &dyn Fn(&Shell) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            if view.read_with(cx, |ws, _| done(ws)) {
+                break;
+            }
+            assert!(Instant::now() < deadline, "{what}");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+    wait(cx, "the book is read when the window opens", &|ws| {
+        ws.book.v3().is_some()
+    });
+    settle(cx);
+
+    let (reads_before_create, chapter) = view.read_with(cx, |ws, _| {
+        let b = ws.book.v3().unwrap();
+        (
+            ws.book_reads,
+            b.entries
+                .iter()
+                .find(|e| e.template.as_deref() == Some("tpl-chapter"))
+                .unwrap()
+                .id
+                .to_string(),
+        )
+    });
+
+    let cid = call(
+        &lib,
+        "comment.create",
+        json!({
+            "book": id,
+            "target": {"kind": "entry", "id": chapter},
+            "body": "Initial review comment",
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    wait(cx, "created comment reloads BookV3", &|ws| {
+        ws.book
+            .v3()
+            .is_some_and(|b| b.entry_title_comments(&chapter).contains(&cid))
+    });
+    settle(cx);
+    let (reads_after_create, snapshot_after_create) =
+        view.read_with(cx, |ws, _| (ws.book_reads, ws.book.clone()));
+    assert_eq!(reads_after_create, reads_before_create + 1);
+
+    let version_before_plain = lib.version(&doc).unwrap();
+    call(
+        &lib,
+        "comment.update",
+        json!({"book": id, "id": cid, "body": "Edited plain comment body"}),
+    );
+    assert_ne!(
+        lib.version(&doc).unwrap(),
+        version_before_plain,
+        "plain body edit commits to the book document"
+    );
+    settle(cx);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(
+            ws.book_reads, reads_after_create,
+            "plain comment body edit must skip redundant BookV3 reload"
+        );
+        assert!(Rc::ptr_eq(&ws.book, &snapshot_after_create));
+    });
+
+    let version_before_rich = lib.version(&doc).unwrap();
+    call(
+        &lib,
+        "comment.update",
+        json!({
+            "book": id,
+            "id": cid,
+            "body": {
+                "blocks": [
+                    {"runs": [{"text": "Edited rich comment body", "marks": {"bold": true}}]}
+                ]
+            }
+        }),
+    );
+    assert_ne!(
+        lib.version(&doc).unwrap(),
+        version_before_rich,
+        "rich body edit commits to the book document"
+    );
+    settle(cx);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(
+            ws.book_reads, reads_after_create,
+            "rich comment body edit must skip redundant BookV3 reload"
+        );
+        assert!(Rc::ptr_eq(&ws.book, &snapshot_after_create));
+    });
+
+    call(
+        &lib,
+        "comment.update",
+        json!({"book": id, "id": cid, "status": "resolved"}),
+    );
+    wait(cx, "resolved comment reloads BookV3", &|ws| {
+        ws.book
+            .v3()
+            .is_some_and(|b| !b.entry_title_comments(&chapter).contains(&cid))
+    });
+    settle(cx);
+    let reads_after_resolve = view.read_with(cx, |ws, _| {
+        assert!(!Rc::ptr_eq(&ws.book, &snapshot_after_create));
+        ws.book_reads
+    });
+    assert_eq!(reads_after_resolve, reads_after_create + 1);
+
+    call(&lib, "comment.delete", json!({"book": id, "id": cid}));
+    wait(cx, "deleted comment reloads BookV3", &|ws| {
+        ws.book_reads > reads_after_resolve
+    });
+    settle(cx);
+    view.read_with(cx, |ws, _| {
+        assert_eq!(ws.book_reads, reads_after_resolve + 1);
+    });
+}

@@ -411,7 +411,9 @@ impl CommentComposer {
             |this, _, e: &CommentEditorEvent, _, cx| match e {
                 CommentEditorEvent::Submitted => this.save(cx),
                 CommentEditorEvent::Cancelled if !this.saving => cx.emit(ComposerEvent::Done),
-                CommentEditorEvent::Changed | CommentEditorEvent::Cancelled => {}
+                CommentEditorEvent::Changed
+                | CommentEditorEvent::Cancelled
+                | CommentEditorEvent::Blurred => {}
             },
         );
         field.update(cx, |f, cx| f.focus(window, cx));

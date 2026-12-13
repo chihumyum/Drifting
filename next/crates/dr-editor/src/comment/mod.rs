@@ -1,8 +1,9 @@
 //! Compact rich-text comment editor widget backed by [`gpui_prose::ProseEditor`]
 //! and an isolated in-memory [`CommentSource`].
 //!
-//! Used across Review surfaces (filled Review right-side sheet, unfilled rail
-//! inline edit, comment composer popover, and floating comment composer).
+//! Used across Review surfaces (filled Review right-side sheet, unfilled
+//! right-rail detail view, comment composer popover, and floating comment
+//! composer).
 
 mod source;
 
@@ -48,6 +49,8 @@ pub enum CommentEditorEvent {
     Submitted,
     /// `Esc` pressed with no assist popup/bar open.
     Cancelled,
+    /// Focus left the inner editor.
+    Blurred,
 }
 
 /// Configuration for creating a [`CommentEditor`].
@@ -96,8 +99,7 @@ pub struct CommentEditor {
     looks: Option<DecorLooks>,
     last_style: Option<(ProseStyle, BlockStyle)>,
     editor_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
-    _editor_events: Subscription,
-    _decor_events: Subscription,
+    _subs: Vec<Subscription>,
     _ws_events: Option<dr_workspace::events::Subscription>,
 }
 
@@ -244,11 +246,16 @@ impl CommentEditor {
             },
         );
 
+        let blur_events = cx.on_blur(&editor.read(cx).focus_handle(cx), window, |_, _, cx| {
+            cx.emit(CommentEditorEvent::Blurred);
+            cx.notify();
+        });
+
         let ws_events = opts
             .workspace
             .as_ref()
-            .filter(|_| opts.book.as_deref().is_some_and(|b| !b.is_empty()))
-            .map(|ws| Self::watch_workspace(ws, window, cx));
+            .zip(opts.book.as_deref().filter(|b| !b.is_empty()))
+            .map(|(ws, book)| Self::watch_workspace(ws, book.to_owned(), window, cx));
 
         let this = Self {
             id: opts.id,
@@ -265,8 +272,7 @@ impl CommentEditor {
             looks: Some(looks),
             last_style: Some((style, block_style)),
             editor_bounds: Rc::new(Cell::new(None)),
-            _editor_events: editor_events,
-            _decor_events: decor_events,
+            _subs: vec![editor_events, decor_events, blur_events],
             _ws_events: ws_events,
         };
         this.sync_decorations(cx);
@@ -435,12 +441,24 @@ impl CommentEditor {
 
     fn watch_workspace(
         ws: &Workspace,
+        book: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> dr_workspace::events::Subscription {
         let (tx, mut rx) = mpsc::unbounded::<()>();
         let sub = ws.subscribe(move |e| {
-            if matches!(e, WsEvent::Book(_) | WsEvent::Removed(_)) {
+            let should_refresh = match e {
+                WsEvent::Book(b) if b.book.as_str() == book => {
+                    let comments_only = !b.changes.is_empty()
+                        && b.changes
+                            .iter()
+                            .all(|c| c.collection == dr_doc::v3::CollectionV3::Comments);
+                    !comments_only
+                }
+                WsEvent::Removed(r) if r.book.as_str() == book => true,
+                _ => false,
+            };
+            if should_refresh {
                 let _ = tx.unbounded_send(());
             }
         });

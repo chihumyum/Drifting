@@ -1152,7 +1152,11 @@ impl Workspace {
                 // checkpoints live in their own documents (`Stats`,
                 // `Checkpoints`) and change none of them: nothing is read
                 // again for those.
-                WsEvent::Book(b) if b.book.as_str() == self.book_id => reload_book = true,
+                WsEvent::Book(b) if b.book.as_str() == self.book_id => {
+                    if !is_comment_body_only_change(&b) {
+                        reload_book = true;
+                    }
+                }
                 WsEvent::Layout(l) if l.book.as_str() == self.book_id => {
                     reload_layouts = true;
                     reload_tab |= l.tab;
@@ -2770,6 +2774,21 @@ pub fn title_of(book: &Book, target: &Target, cx: &App) -> gpui::SharedString {
     }
 }
 
+/// Whether a `BookChanged` event only mutated existing comments' body text
+/// (and timestamp). `BookV3` caches `open_comments` spots (status/target/part)
+/// and never reads comment bodies, while `dr-view-review` subscribes to the
+/// bus directly, so body-only edits need no full `BookV3` reload.
+fn is_comment_body_only_change(b: &dr_workspace::BookChanged) -> bool {
+    !b.changes.is_empty()
+        && b.changes.iter().all(|c| {
+            c.collection == dr_doc::v3::CollectionV3::Comments
+                && c.id.is_some()
+                && c.fields.as_deref().is_some_and(|f| {
+                    !f.is_empty() && f.iter().all(|k| k == "body" || k == "updated_at")
+                })
+        })
+}
+
 /// Whether `book` is a template's working copy (it is opened only by
 /// editing its template, never as the project to start on).
 fn is_working_copy(lib: &Library, book: &str) -> bool {
@@ -2795,4 +2814,79 @@ fn first_choice(lib: &Library, preferred: Option<&str>) -> Option<String> {
     preferred
         .and_then(|p| ids.iter().find(|id| id.as_str() == p).cloned())
         .or_else(|| ids.into_iter().next())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_comment_body_only_change;
+    use dr_doc::v3::CollectionV3;
+    use dr_model::id::BookId;
+    use dr_store::Origin;
+    use dr_workspace::{BookChanged, EntityChange};
+
+    fn event(changes: Vec<EntityChange>) -> BookChanged {
+        BookChanged {
+            book: BookId::new_v7(),
+            seq: 1,
+            origin: Origin::Command,
+            changes,
+        }
+    }
+
+    fn change(collection: CollectionV3, id: Option<&str>, fields: Option<&[&str]>) -> EntityChange {
+        EntityChange {
+            collection,
+            id: id.map(str::to_owned),
+            fields: fields.map(|fs| fs.iter().map(|s| (*s).to_owned()).collect()),
+        }
+    }
+
+    #[test]
+    fn comment_body_only_predicate_skips_only_narrowed_body_and_timestamp_edits() {
+        assert!(is_comment_body_only_change(&event(vec![change(
+            CollectionV3::Comments,
+            Some("c1"),
+            Some(&["body"]),
+        )])));
+        assert!(is_comment_body_only_change(&event(vec![change(
+            CollectionV3::Comments,
+            Some("c1"),
+            Some(&["body", "updated_at"]),
+        )])));
+
+        assert!(!is_comment_body_only_change(&event(vec![])));
+        assert!(!is_comment_body_only_change(&event(vec![change(
+            CollectionV3::Comments,
+            None,
+            Some(&["body"]),
+        )])));
+        assert!(!is_comment_body_only_change(&event(vec![change(
+            CollectionV3::Comments,
+            Some("c1"),
+            None,
+        )])));
+        assert!(!is_comment_body_only_change(&event(vec![change(
+            CollectionV3::Comments,
+            Some("c1"),
+            Some(&[]),
+        )])));
+        for field in ["status", "target", "target_missing", "agent_conversation"] {
+            assert!(
+                !is_comment_body_only_change(&event(vec![change(
+                    CollectionV3::Comments,
+                    Some("c1"),
+                    Some(&["body", field, "updated_at"]),
+                )])),
+                "field {field} must trigger reload"
+            );
+        }
+        assert!(!is_comment_body_only_change(&event(vec![
+            change(
+                CollectionV3::Comments,
+                Some("c1"),
+                Some(&["body", "updated_at"]),
+            ),
+            change(CollectionV3::Entries, Some("e1"), Some(&["title"])),
+        ])));
+    }
 }

@@ -751,7 +751,7 @@ fn editing_comment_with_auto_links_off_keeps_automatic_links_unpromoted(
     cx.simulate_input("，补写");
     cx.update(|window, cx| window.draw(cx).clear(cx));
 
-    view.update(cx, |v, cx| v.save_sheet_edit(cx));
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
     wait_until(cx, &|cx| {
         !view.read_with(cx, |v, _| v.is_writing(&id))
             && read_raw(&f.ws).plain_text() == "白鹭洲与青石巷，补写"

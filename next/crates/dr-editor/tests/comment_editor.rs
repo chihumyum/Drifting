@@ -1,16 +1,20 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
+use dr_doc::v3::CollectionV3;
 use dr_editor::assist::{AssistProfile, BlockChoice, MenuKind, MenuRow, NoteChoice, SlashAction};
 use dr_editor::{
     CommentEditor, CommentEditorEvent, CommentEditorOptions, CommentSource, PasteAsPlainText,
 };
 use dr_model::v3::{RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun, RichText};
 use dr_store::Library;
-use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
+use dr_workspace::{Actor, Workspace, WorkspaceOptions, WsEvent, library_options};
 use gpui::{
-    ClipboardItem, Entity, EntityInputHandler, Modifiers, TestAppContext, VisualTestContext, px,
-    size,
+    AppContext as _, ClipboardItem, Context, ElementId, Entity, EntityInputHandler, FocusHandle,
+    InteractiveElement as _, IntoElement, Modifiers, MouseButton, ParentElement as _, Render,
+    Styled as _, Subscription, TestAppContext, VisualTestContext, Window, div, px, size,
 };
 use gpui_prose::input::actions::{Copy, Cut, Paste, ToggleTask};
 use gpui_prose::schema::{block, inline};
@@ -79,6 +83,31 @@ struct RecordedEvents {
     changed: usize,
     submitted: usize,
     cancelled: usize,
+    blurred: usize,
+}
+
+fn settle(cx: &mut VisualTestContext) {
+    for _ in 0..12 {
+        cx.run_until_parked();
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    cx.run_until_parked();
+}
+
+fn wait_for(
+    cx: &mut VisualTestContext,
+    what: &str,
+    mut done: impl FnMut(&mut VisualTestContext) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "{what}");
+        std::thread::sleep(Duration::from_millis(5));
+    }
 }
 
 fn mount_editor(
@@ -106,6 +135,7 @@ fn mount_editor(
                 CommentEditorEvent::Changed => rec.changed += 1,
                 CommentEditorEvent::Submitted => rec.submitted += 1,
                 CommentEditorEvent::Cancelled => rec.cancelled += 1,
+                CommentEditorEvent::Blurred => rec.blurred += 1,
             }
         })
         .detach();
@@ -780,4 +810,279 @@ fn disabled_comment_editor_blocks_cut_and_paste_without_refusal_while_allowing_c
     assert_eq!(pasted.plain_text(), "外部");
     assert!(pasted.blocks[0].style.quote);
     assert!(pasted.blocks[0].runs[0].marks.bold);
+}
+
+struct BlurHost {
+    editor: Entity<CommentEditor>,
+    other_focus: FocusHandle,
+    _sub: Subscription,
+}
+
+impl Render for BlurHost {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .gap(px(48.0))
+            .p(px(48.0))
+            .child(self.editor.clone())
+            .child(
+                div()
+                    .id("other-focusable")
+                    .debug_selector(|| "other-focusable".into())
+                    .h(px(32.0))
+                    .w(px(120.0))
+                    .track_focus(&self.other_focus)
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            window.focus(&this.other_focus, cx);
+                        }),
+                    ),
+            )
+    }
+}
+
+#[gpui::test]
+fn blur_event_fires_when_focus_leaves_but_not_on_assist_overlay_clicks(cx: &mut TestAppContext) {
+    let e = env();
+    let target_id = create_character(&e, "林间客", &["归鹤"]);
+
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+    let events = Rc::new(RefCell::new(RecordedEvents::default()));
+    let recorded = events.clone();
+    let opts = CommentEditorOptions {
+        book: Some(e.book.clone()),
+        workspace: Some(e.ws.clone()),
+        ..Default::default()
+    };
+    let (host, cx) = cx.add_window_view(move |window, cx| {
+        let editor = cx.new(|cx| {
+            CommentEditor::new(opts, window, cx).with_debug_selector("comment-composer-field")
+        });
+        let rec = recorded.clone();
+        let sub = cx.subscribe(&editor, move |_, _, ev: &CommentEditorEvent, _| {
+            let mut r = rec.borrow_mut();
+            match ev {
+                CommentEditorEvent::Changed => r.changed += 1,
+                CommentEditorEvent::Submitted => r.submitted += 1,
+                CommentEditorEvent::Cancelled => r.cancelled += 1,
+                CommentEditorEvent::Blurred => r.blurred += 1,
+            }
+        });
+        BlurHost {
+            editor,
+            other_focus: cx.focus_handle(),
+            _sub: sub,
+        }
+    });
+    cx.simulate_resize(size(px(560.0), px(480.0)));
+    cx.update(|window, _| window.activate_window());
+    draw(cx);
+
+    let editor = host.read_with(cx, |h, _| h.editor.clone());
+    let other_focus = host.read_with(cx, |h, _| h.other_focus.clone());
+
+    cx.update(|window, cx| editor.update(cx, |v, cx| v.focus(window, cx)));
+    draw(cx);
+    assert!(cx.update(|window, cx| editor.read(cx).is_focused(window, cx)));
+    assert_eq!(events.borrow().blurred, 0);
+
+    type_chars(&editor, cx, "@林");
+    draw(cx);
+    assert!(editor.read_with(cx, |v, cx| v.is_popup_open(cx)));
+    let row_sel: &'static str = Box::leak(
+        ElementId::from(("dr-editor-picker-row", 0usize))
+            .to_string()
+            .into_boxed_str(),
+    );
+    let row_bounds = cx
+        .debug_bounds(row_sel)
+        .unwrap_or_else(|| panic!("expected mention row bounds for {row_sel}"));
+    cx.simulate_click(row_bounds.center(), Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        events.borrow().blurred,
+        0,
+        "clicking an @ mention row must not emit Blurred"
+    );
+    assert!(cx.update(|window, cx| editor.read(cx).is_focused(window, cx)));
+    let picked = editor.read_with(cx, |v, cx| v.rich_value(cx));
+    assert_eq!(picked.plain_text(), "林间客");
+    assert_eq!(
+        picked.blocks[0].runs[0].marks.entity.as_deref(),
+        Some(target_id.as_str())
+    );
+
+    let prose = editor.read_with(cx, |v, _| v.prose_editor().clone());
+    prose.update_in(cx, |e, window, cx| e.select(0, 0..3, window, cx));
+    draw(cx);
+    cx.executor()
+        .advance_clock(dr_editor::assist::BAR_DELAY + Duration::from_millis(20));
+    draw(cx);
+    let bold_sel: &'static str = Box::leak(
+        ElementId::from(("dr-editor-bar-mark", 0usize))
+            .to_string()
+            .into_boxed_str(),
+    );
+    let bold_bounds = cx
+        .debug_bounds(bold_sel)
+        .unwrap_or_else(|| panic!("expected floating bar bold button bounds for {bold_sel}"));
+    cx.simulate_click(bold_bounds.center(), Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        events.borrow().blurred,
+        0,
+        "clicking a selection bar formatting button must not emit Blurred"
+    );
+    assert!(cx.update(|window, cx| editor.read(cx).is_focused(window, cx)));
+    assert!(
+        editor.read_with(cx, |v, cx| v.rich_value(cx)).blocks[0].runs[0]
+            .marks
+            .bold,
+        "clicking bold button must apply bold mark"
+    );
+
+    let other_bounds = cx
+        .debug_bounds("other-focusable")
+        .expect("other-focusable bounds");
+    cx.simulate_click(other_bounds.center(), Modifiers::none());
+    draw(cx);
+    assert_eq!(events.borrow().blurred, 1);
+    assert!(!cx.update(|window, cx| editor.read(cx).is_focused(window, cx)));
+    assert!(cx.update(|window, _| other_focus.is_focused(window)));
+
+    cx.update(|window, cx| editor.update(cx, |v, cx| v.focus(window, cx)));
+    draw(cx);
+    assert_eq!(events.borrow().blurred, 1);
+    cx.update(|window, cx| window.focus(&other_focus, cx));
+    draw(cx);
+    assert_eq!(events.borrow().blurred, 2);
+}
+
+#[gpui::test]
+fn comments_only_book_events_keep_mention_cache_while_entry_rename_refreshes_it(
+    cx: &mut TestAppContext,
+) {
+    let e = env();
+    let target_id = create_character(&e, "林间客", &["归鹤"]);
+    let comment_id = out(
+        &e.ws,
+        "comment.create",
+        json!({"book": e.book, "body": "初稿批注"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (view, _, cx) = mount_editor(
+        cx,
+        CommentEditorOptions {
+            book: Some(e.book.clone()),
+            workspace: Some(e.ws.clone()),
+            ..Default::default()
+        },
+    );
+
+    type_chars(&view, cx, "@林");
+    let initial_rows = view.read_with(cx, |v, cx| {
+        v.assist()
+            .read(cx)
+            .menu()
+            .expect("open mention menu")
+            .rows
+            .clone()
+    });
+    assert!(initial_rows.iter().any(|r| matches!(
+        r,
+        MenuRow::Link { name, target, .. } if name == "林间客" && target.id == target_id
+    )));
+    view.update(cx, |v, cx| v.set_text("", cx));
+    draw(cx);
+    settle(cx);
+
+    let dropped_before = view.read_with(cx, |v, cx| v.assist().read(cx).names_dropped);
+
+    let comments_events = Arc::new(Mutex::new(0usize));
+    let seen = comments_events.clone();
+    let book_id = e.book.clone();
+    let _probe = e.ws.subscribe(move |ev| {
+        if let WsEvent::Book(b) = ev
+            && b.book.as_str() == book_id
+            && !b.changes.is_empty()
+            && b.changes
+                .iter()
+                .all(|c| c.collection == CollectionV3::Comments)
+        {
+            *seen.lock().unwrap() += 1;
+        }
+    });
+
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": comment_id, "body": "自动保存批注"}),
+    );
+    wait_for(
+        cx,
+        "comment.update emits a comments-only Book event",
+        |_| *comments_events.lock().unwrap() >= 1,
+    );
+    settle(cx);
+    draw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.assist().read(cx).names_dropped),
+        dropped_before,
+        "comments-only comment.update must not invalidate CommentEditor mention cache"
+    );
+
+    out(
+        &e.ws,
+        "entry.update",
+        json!({"book": e.book, "id": target_id, "title": "林疏影"}),
+    );
+    wait_for(
+        cx,
+        "entry rename invalidates CommentEditor mention cache",
+        |cx| view.read_with(cx, |v, cx| v.assist().read(cx).names_dropped) > dropped_before,
+    );
+    draw(cx);
+
+    type_chars(&view, cx, "@林疏");
+    let renamed_rows = view.read_with(cx, |v, cx| {
+        v.assist()
+            .read(cx)
+            .menu()
+            .expect("open mention menu after entry rename")
+            .rows
+            .clone()
+    });
+    assert!(
+        renamed_rows.iter().any(|r| matches!(
+            r,
+            MenuRow::Link { name, target, .. } if name == "林疏影" && target.id == target_id
+        )),
+        "renamed entry must appear in refreshed mentions: {renamed_rows:?}"
+    );
+    view.update(cx, |v, cx| v.set_text("", cx));
+    draw(cx);
+    type_chars(&view, cx, "@林间");
+    let stale_rows = view.read_with(cx, |v, cx| {
+        v.assist()
+            .read(cx)
+            .menu()
+            .map(|m| m.rows.clone())
+            .unwrap_or_default()
+    });
+    assert!(
+        stale_rows
+            .iter()
+            .all(|r| !matches!(r, MenuRow::Link { name, .. } if name == "林间客")),
+        "old entry name must be gone after refresh: {stale_rows:?}"
+    );
 }

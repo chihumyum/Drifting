@@ -37,7 +37,8 @@ use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
     Button, CardAction, CardBody, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
-    PanelIconButton, ScopeToggle, SectionHeader, Segmented, SheetPlacement, SheetResizeDrag,
+    PanelIconButton, REVIEW_SHEET_MIN_WIDTH, ScopeToggle, SectionHeader, Segmented, SheetPlacement,
+    SheetResizeDrag,
     menu::{float_shadow, slab_edge},
     overlay::{self, Layer, Place as OverlayPlace},
     resize_ratio_from_drag, scroll_x, scroll_y, sheet_placement, with_side_sheet,
@@ -47,10 +48,10 @@ use dr_ui::glass::{self, Ground, Kind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea, TextField};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::{Easing, Rgb, menu as menu_tokens, motion, radius, surface};
+use dr_ui::tokens::{Easing, Motion, Rgb, menu as menu_tokens, motion, radius, surface};
 use dr_workspace::commands::comment::{CommentCreateIn, CommentUpdateIn};
 use dr_workspace::dto::{CommentBodyIn, CommentInfo, Target as WsTarget};
-use dr_workspace::{Actor, Workspace};
+use dr_workspace::{Actor, RecordKey, RecordPrecondition, Workspace, WritePreconditions, WsError};
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
     FocusHandle, Focusable as _, InteractiveElement, IntoElement, KeyDownEvent, ListAlignment,
@@ -63,8 +64,19 @@ use crate::agent_bridge::{self, CommentAgentRequest, CompanionFocusRequest, Conv
 use crate::model::{
     Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter,
 };
-use crate::sheet::SheetDraft;
+use crate::sheet::{ClosingDetail, SheetDraft, SheetSaveError};
 use crate::v3::PartWhere;
+
+/// Trailing debounce delay before an open comment body edit auto-saves.
+pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
+
+const DETAIL_SLIDE: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
+
+fn reduce_motion(cx: &gpui::App) -> bool {
+    cx.try_global::<dr_ui::theme::ThemeSettings>()
+        .and_then(|s| s.reduce_motion)
+        .unwrap_or_else(|| cx.reduce_motion())
+}
 
 /// Side sub-flyout (`写给 Agent…`) opened when resting on `交给 Agent ›`.
 struct AgentSubFlyout {
@@ -130,6 +142,79 @@ enum ReviewRow {
     },
 }
 
+enum WriteKind {
+    Body { book: String, id: String },
+    Command,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum BodyWait {
+    FlushAndDrain,
+    DrainOnly,
+}
+
+struct ActiveBodyWrite {
+    write_id: u64,
+    draft_gen: u64,
+    book_epoch: u64,
+    sent: RichText,
+}
+
+struct SheetBodyWrite {
+    book: String,
+    book_epoch: u64,
+    draft_gen: u64,
+    id: String,
+    sent: RichText,
+    base_precondition: Option<RecordPrecondition>,
+    force_overwrite: bool,
+}
+
+struct InFlightWrite {
+    kind: WriteKind,
+    done: Rc<Cell<bool>>,
+    waiter: futures::future::Shared<futures::channel::oneshot::Receiver<Result<(), String>>>,
+}
+
+struct DoneSignal {
+    done: Rc<Cell<bool>>,
+    outcome: Result<(), String>,
+    tx: Option<futures::channel::oneshot::Sender<Result<(), String>>>,
+}
+
+impl DoneSignal {
+    fn new(kind: WriteKind) -> (Self, InFlightWrite) {
+        let done = Rc::new(Cell::new(false));
+        let (tx, rx) = futures::channel::oneshot::channel();
+        (
+            Self {
+                done: done.clone(),
+                outcome: Ok(()),
+                tx: Some(tx),
+            },
+            InFlightWrite {
+                kind,
+                done,
+                waiter: futures::FutureExt::shared(rx),
+            },
+        )
+    }
+
+    fn mark_done(&mut self, outcome: Result<(), String>) {
+        self.done.set(true);
+        self.outcome = outcome;
+    }
+}
+
+impl Drop for DoneSignal {
+    fn drop(&mut self) {
+        self.done.set(true);
+        if let Some(tx) = self.tx.take() {
+            let _ = tx.send(std::mem::replace(&mut self.outcome, Ok(())));
+        }
+    }
+}
+
 /// The Review tab of one pane.
 pub struct ReviewView {
     pub(crate) id: SharedString,
@@ -153,6 +238,8 @@ pub struct ReviewView {
     pub(crate) sheet_id: Option<String>,
     pub(crate) sheet_width_ratio: f32,
     pub(crate) sheet_draft: Option<SheetDraft>,
+    pub(crate) detail_slide: Tween,
+    pub(crate) closing_detail: Option<ClosingDetail>,
     expanded_tasks: HashSet<String>,
     collapsed_groups: HashSet<String>,
     reveal: Option<Reveal>,
@@ -163,7 +250,6 @@ pub struct ReviewView {
     selected_id: Option<String>,
     auto_scroll_id: Option<String>,
     last_prose_focus: Vec<String>,
-    editing: Option<(String, Entity<CommentEditor>, Subscription)>,
     floating_composer: Option<(Entity<CommentEditor>, Subscription)>,
     pub(crate) retarget_for: Option<String>,
     snapshot_modal: Option<String>,
@@ -171,7 +257,13 @@ pub struct ReviewView {
     panel_width: Cell<f32>,
     agent_flyout: Option<AgentSubFlyout>,
     pub(crate) writing: HashSet<String>,
-    in_flight: Vec<futures::future::Shared<futures::channel::oneshot::Receiver<()>>>,
+    command_executing: HashSet<String>,
+    in_flight: Vec<InFlightWrite>,
+    next_draft_gen: u64,
+    next_write_id: u64,
+    active_body_writes: HashMap<(String, String), ActiveBodyWrite>,
+    recent_body_commits: HashMap<(String, String), (RichText, Option<RecordPrecondition>, u64)>,
+    trailing_flushes: HashMap<(String, String), RichText>,
     pub(crate) write_errors: HashMap<String, String>,
     /// Check strokes currently animating (`0.38s`).
     checks: HashMap<String, Tween>,
@@ -278,6 +370,8 @@ impl ReviewView {
             sheet_id: None,
             sheet_width_ratio: DEFAULT_WIDTH_RATIO,
             sheet_draft: None,
+            detail_slide: Tween::still(0.0),
+            closing_detail: None,
             expanded_tasks: HashSet::new(),
             collapsed_groups: HashSet::new(),
             reveal: None,
@@ -288,7 +382,6 @@ impl ReviewView {
             selected_id: None,
             auto_scroll_id: None,
             last_prose_focus: Vec::new(),
-            editing: None,
             floating_composer: None,
             retarget_for: None,
             snapshot_modal: None,
@@ -296,7 +389,13 @@ impl ReviewView {
             panel_width: Cell::new(320.0),
             agent_flyout: None,
             writing: HashSet::new(),
+            command_executing: HashSet::new(),
             in_flight: Vec::new(),
+            next_draft_gen: 0,
+            next_write_id: 0,
+            active_body_writes: HashMap::new(),
+            recent_body_commits: HashMap::new(),
+            trailing_flushes: HashMap::new(),
             write_errors: HashMap::new(),
             checks: HashMap::new(),
             hovered_check: None,
@@ -363,6 +462,7 @@ impl ReviewView {
     ) {
         let changed_book = self.book != book || self.v3.is_none();
         if changed_book {
+            let _ = self.detach_and_flush_sheet_draft(cx);
             self.book_epoch += 1;
             self.pending = None;
             self.v3_load += 1;
@@ -370,13 +470,14 @@ impl ReviewView {
             self.items.clear();
             self.originals.clear();
             self.asking.clear();
-            self.editing = None;
+            self.recent_body_commits.clear();
             self.close_sheet_state();
             self.agent_flyout = None;
             self.expanded_tasks.clear();
             self.pinwheels.borrow_mut().clear();
             self.card_bounds.borrow_mut().clear();
             self.writing.clear();
+            self.command_executing.clear();
             self.write_errors.clear();
             self.reveal = None;
             self.loaded = false;
@@ -408,28 +509,48 @@ impl ReviewView {
         }
     }
 
+    fn effective_list_width(&self, total_w: f32, cx: &gpui::App) -> f32 {
+        if self.is_filled && self.is_sheet_docked(cx) {
+            let sheet_w = (total_w * self.sheet_width_ratio).max(REVIEW_SHEET_MIN_WIDTH);
+            (total_w - sheet_w).max(0.0)
+        } else {
+            total_w
+        }
+    }
+
+    fn recompute_fill_columns(&mut self, cx: &gpui::App) {
+        if self.is_filled {
+            let total = self.fill_width.unwrap_or_else(|| self.panel_width.get());
+            self.columns = fill_columns(Some(self.effective_list_width(total, cx)));
+        }
+    }
+
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         let Some(w) = width else {
-            let changed = self.is_filled || self.columns != 1 || self.sheet_id.is_some();
+            let was_filled = self.is_filled;
+            let changed = was_filled || self.columns != 1;
             self.is_filled = false;
             self.fill_width = None;
-            self.close_sheet_state();
             self.columns = 1;
+            if was_filled {
+                self.closing_detail = None;
+                self.detail_slide = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+            }
             if changed {
                 cx.notify();
             }
             return;
         };
-        let changed = !self.is_filled || self.fill_width.is_none_or(|prev| (prev - w).abs() > 2.0);
+        let was_filled = self.is_filled;
+        let changed = !was_filled || self.fill_width.is_none_or(|prev| (prev - w).abs() > 2.0);
         self.is_filled = true;
         self.fill_width = Some(w);
+        if !was_filled {
+            self.closing_detail = None;
+            self.detail_slide = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+        }
         if changed {
-            let effective_w = if self.is_sheet_docked(cx) {
-                (w * (1.0 - self.sheet_width_ratio)).max(240.0)
-            } else {
-                w
-            };
-            self.columns = fill_columns(Some(effective_w));
+            self.columns = fill_columns(Some(self.effective_list_width(w, cx)));
             cx.notify();
         }
     }
@@ -437,18 +558,65 @@ impl ReviewView {
     fn close_sheet_state(&mut self) {
         self.sheet_id = None;
         self.sheet_draft = None;
+        self.closing_detail = None;
+        self.detail_slide = Tween::still(0.0);
     }
 
-    /// Closes the right temporary editor sheet if open. Returns whether one was open.
+    fn detach_and_flush_sheet_draft(&mut self, cx: &mut Context<Self>) -> Option<ClosingDetail> {
+        self.flush_sheet_edit(false, cx);
+        let closing = self.sheet_id.as_deref().and_then(|cid| {
+            let item = self.items.iter().find(|i| i.id == cid).cloned()?;
+            let body_rich = self
+                .sheet_draft
+                .as_ref()
+                .filter(|d| d.id == cid && d.area.is_some())
+                .map(|d| d.desired_rich.clone())
+                .or_else(|| {
+                    self.v3
+                        .as_ref()
+                        .and_then(|st| st.snapshot.rich_body(cid))
+                        .cloned()
+                })
+                .unwrap_or_else(|| RichText::from_linked(&item.body))
+                .normalized();
+            Some(ClosingDetail { item, body_rich })
+        });
+        if let Some(draft) = &mut self.sheet_draft {
+            draft.debounce = None;
+            if let Some(in_flight) = &draft.in_flight_rich
+                && draft.desired_rich != *in_flight
+                && !draft.desired_rich.is_plain_empty()
+                && !matches!(draft.error, Some(SheetSaveError::Conflict(_)))
+            {
+                self.trailing_flushes.insert(
+                    (self.book.clone(), draft.id.clone()),
+                    draft.desired_rich.clone(),
+                );
+            }
+        }
+        closing
+    }
+
+    /// Closes the detail view / temporary editor sheet if open, flushing any
+    /// pending edit first. Returns whether one was open.
     pub fn dismiss_sheet(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sheet_id.is_none() && self.sheet_draft.is_none() {
             return false;
         }
         let was_docked = self.is_sheet_docked(cx);
-        self.close_sheet_state();
-        if was_docked && self.is_filled {
-            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
-            self.columns = fill_columns(Some(full));
+        let closing = self.detach_and_flush_sheet_draft(cx);
+        self.sheet_id = None;
+        self.sheet_draft = None;
+        if !self.is_filled && !reduce_motion(cx) {
+            self.closing_detail = closing;
+            self.detail_slide
+                .retarget_motion(0.0, anim::now(), DETAIL_SLIDE, false);
+        } else {
+            self.closing_detail = None;
+            self.detail_slide = Tween::still(0.0);
+            if was_docked && self.is_filled {
+                self.recompute_fill_columns(cx);
+            }
         }
         cx.notify();
         true
@@ -458,9 +626,24 @@ impl ReviewView {
         self.sheet_id.as_deref()
     }
 
-    /// Live `CommentEditor` of the open temporary editor sheet (non-task comments).
+    /// Live `CommentEditor` of the open detail view / temporary editor sheet (non-task comments).
     pub fn sheet_editor(&self) -> Option<Entity<CommentEditor>> {
         self.sheet_draft.as_ref().and_then(|d| d.area.clone())
+    }
+
+    /// Whether the currently open detail draft is paused on a guarded write conflict.
+    pub fn has_sheet_conflict(&self) -> bool {
+        self.sheet_draft
+            .as_ref()
+            .is_some_and(|d| matches!(d.error, Some(SheetSaveError::Conflict(_))))
+    }
+
+    /// Latest error on the currently open detail draft, if any.
+    pub fn sheet_error(&self) -> Option<&str> {
+        self.sheet_draft
+            .as_ref()
+            .and_then(|d| d.error.as_ref())
+            .map(SheetSaveError::message)
     }
 
     pub fn sheet_width_ratio(&self) -> f32 {
@@ -485,11 +668,23 @@ impl ReviewView {
         {
             if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
                 area.update(cx, |a, cx| a.focus(window, cx));
+            } else if !self.is_filled {
+                window.focus(&self.focus, cx);
+            }
+            if !self.is_filled {
+                self.closing_detail = None;
+                let reduce = Theme::of(window, cx).reduce_motion;
+                self.detail_slide
+                    .retarget_motion(1.0, anim::now(), DETAIL_SLIDE, reduce);
             }
             cx.notify();
             return;
         }
+        if self.sheet_id.is_some() || self.sheet_draft.is_some() {
+            let _ = self.detach_and_flush_sheet_draft(cx);
+        }
         let was_docked = self.is_sheet_docked(cx);
+        self.closing_detail = None;
         self.sheet_id = Some(id.to_owned());
         if item.origin != "marker" {
             self.want_original(id, cx);
@@ -521,14 +716,48 @@ impl ReviewView {
             },
         ));
 
-        let initial_rich = self
+        self.next_draft_gen += 1;
+        let draft_gen = self.next_draft_gen;
+        let snapshot_rich = self
             .v3
             .as_ref()
             .and_then(|st| st.snapshot.rich_body(id))
             .cloned()
             .unwrap_or_else(|| RichText::from_linked(&item.body))
             .normalized();
-        let (area, original_rich) = if item.origin != "task"
+        let snapshot_prec = self
+            .v3
+            .as_ref()
+            .and_then(|st| st.snapshot.precondition(id))
+            .cloned();
+        let key = (self.book.clone(), id.to_owned());
+        let (pending_trailing, adopted_in_flight, recent_commit) = if item.origin != "task" {
+            let trailing = self.trailing_flushes.remove(&key);
+            let in_flight = self.active_body_writes.get_mut(&key).map(|active| {
+                active.draft_gen = draft_gen;
+                active.book_epoch = self.book_epoch;
+                active.sent.clone()
+            });
+            let recent = self
+                .recent_body_commits
+                .get(&key)
+                .map(|(rich, prec, _)| (rich.clone(), prec.clone()));
+            (trailing, in_flight, recent)
+        } else {
+            (None, None, None)
+        };
+        let base_precondition = recent_commit
+            .as_ref()
+            .and_then(|(_, prec)| prec.clone())
+            .or(snapshot_prec);
+        let base_server_rich = recent_commit
+            .as_ref()
+            .map(|(rich, _)| rich.clone())
+            .unwrap_or(snapshot_rich);
+        let initial_rich = pending_trailing
+            .or_else(|| adopted_in_flight.clone())
+            .unwrap_or_else(|| base_server_rich.clone());
+        let (area, editor_rich) = if item.origin != "task"
             && let Some(lib) = self.lib.clone()
         {
             let owner_entry = item
@@ -560,45 +789,138 @@ impl ReviewView {
                 )
                 .with_debug_selector("review-sheet-editor")
             });
-            let orig_rich = field.read(cx).rich_value(cx);
+            let editor_rich = field.read(cx).rich_value(cx);
             let cid_ev = id.to_owned();
             subs.push(cx.subscribe_in(
                 &field,
                 window,
-                move |this, field, ev: &CommentEditorEvent, _, cx| match ev {
-                    CommentEditorEvent::Changed => {
-                        if let Some(draft) = &mut this.sheet_draft
-                            && draft.id == cid_ev
-                        {
-                            draft.dirty = field.read(cx).rich_value(cx) != draft.original_rich;
-                            cx.notify();
+                move |this, field, ev: &CommentEditorEvent, _, cx| {
+                    match ev {
+                        CommentEditorEvent::Changed => {
+                            this.on_sheet_editor_changed(&cid_ev, draft_gen, field, cx);
                         }
-                    }
-                    CommentEditorEvent::Submitted => this.save_sheet_edit(cx),
-                    CommentEditorEvent::Cancelled => {
-                        this.dismiss_sheet(cx);
+                        CommentEditorEvent::Blurred => {
+                            if this
+                                .sheet_draft
+                                .as_ref()
+                                .is_some_and(|d| d.id == cid_ev && d.draft_gen == draft_gen)
+                            {
+                                this.flush_sheet_edit(false, cx);
+                            }
+                        }
+                        CommentEditorEvent::Submitted => {
+                            if this
+                                .sheet_draft
+                                .as_ref()
+                                .is_some_and(|d| d.id == cid_ev && d.draft_gen == draft_gen)
+                            {
+                                this.flush_sheet_edit(false, cx);
+                            }
+                        }
+                        CommentEditorEvent::Cancelled => {
+                            if this
+                                .sheet_draft
+                                .as_ref()
+                                .is_some_and(|d| d.id == cid_ev && d.draft_gen == draft_gen)
+                            {
+                                this.dismiss_sheet(cx);
+                            }
+                        }
                     }
                 },
             ));
-            (Some(field), orig_rich)
+            if !self.is_filled {
+                field.update(cx, |a, cx| a.focus(window, cx));
+            }
+            (Some(field), editor_rich)
         } else {
+            if !self.is_filled {
+                window.focus(&self.focus, cx);
+            }
             (None, initial_rich)
         };
 
+        let (acked_rich, dirty) = if adopted_in_flight.is_some() {
+            (base_server_rich.clone(), true)
+        } else {
+            (editor_rich.clone(), false)
+        };
         self.sheet_draft = Some(SheetDraft {
             id: id.to_owned(),
+            draft_gen,
             area,
-            original_rich,
-            dirty: false,
-            saving: false,
+            acked_rich,
+            in_flight_rich: adopted_in_flight,
+            desired_rich: editor_rich,
+            dirty,
+            saved_once: false,
+            base_precondition,
+            base_server_rich,
+            debounce: None,
+            error: None,
             agent_note,
             _subs: subs,
         });
+        self.data_rev += 1;
         self.sync_sheet_error(id, cx);
-        if !was_docked && self.is_sheet_docked(cx) {
-            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
-            self.columns = fill_columns(Some((full * (1.0 - self.sheet_width_ratio)).max(240.0)));
+        if !self.is_filled {
+            let reduce = Theme::of(window, cx).reduce_motion;
+            self.detail_slide
+                .retarget_motion(1.0, anim::now(), DETAIL_SLIDE, reduce);
+        } else if !was_docked && self.is_sheet_docked(cx) {
+            self.recompute_fill_columns(cx);
         }
+        cx.notify();
+    }
+
+    fn on_sheet_editor_changed(
+        &mut self,
+        cid: &str,
+        draft_gen: u64,
+        field: &Entity<CommentEditor>,
+        cx: &mut Context<Self>,
+    ) {
+        let next_rich = field.read(cx).rich_value(cx);
+        let Some(draft) = &mut self.sheet_draft else {
+            return;
+        };
+        if draft.id != cid || draft.draft_gen != draft_gen {
+            return;
+        }
+        draft.desired_rich = next_rich;
+        if draft.desired_rich == draft.acked_rich && draft.in_flight_rich.is_none() {
+            draft.dirty = false;
+            draft.debounce = None;
+            draft.error = None;
+            self.write_errors.remove(cid);
+            self.sync_sheet_error(cid, cx);
+            cx.notify();
+            return;
+        }
+        draft.dirty = true;
+        if matches!(draft.error, Some(SheetSaveError::Failed(_))) {
+            draft.error = None;
+            self.write_errors.remove(cid);
+        }
+        if !matches!(draft.error, Some(SheetSaveError::Conflict(_))) {
+            let expected_id = cid.to_owned();
+            draft.debounce = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(AUTOSAVE_AFTER).await;
+                this.update(cx, |this, cx| {
+                    if this
+                        .sheet_draft
+                        .as_ref()
+                        .is_some_and(|d| d.id == expected_id && d.draft_gen == draft_gen)
+                    {
+                        this.flush_sheet_edit(false, cx);
+                    }
+                })
+                .ok();
+            }));
+        } else {
+            draft.debounce = None;
+        }
+        self.sync_sheet_error(cid, cx);
         cx.notify();
     }
 
@@ -607,7 +929,7 @@ impl ReviewView {
             && draft.id == id
             && let Some(area) = &draft.area
         {
-            let has_error = self.write_errors.contains_key(id);
+            let has_error = draft.error.is_some() || self.write_errors.contains_key(id);
             area.update(cx, |a, cx| a.set_error(has_error, cx));
         }
     }
@@ -620,64 +942,342 @@ impl ReviewView {
         }
     }
 
-    /// Saves edits made in the temporary editor sheet via partial `comment.update`.
-    pub fn save_sheet_edit(&mut self, cx: &mut Context<Self>) {
-        let Some((id, area)) = self
-            .sheet_draft
-            .as_ref()
-            .and_then(|d| d.area.clone().map(|a| (d.id.clone(), a)))
-        else {
-            return;
-        };
-        if self.writing.contains(&id) {
-            return;
+    /// Cancels any pending debounce and flushes the open detail editor via
+    /// guarded `comment.update` (or unguarded overwrite when `force_overwrite` is true).
+    pub fn flush_sheet_edit(&mut self, force_overwrite: bool, cx: &mut Context<Self>) {
+        if let Some(draft) = &mut self.sheet_draft {
+            draft.debounce = None;
         }
-        let rich = area.read(cx).rich_value(cx);
-        if rich.is_plain_empty() {
-            return;
-        }
-        if let Some(sheet) = &mut self.sheet_draft
-            && sheet.id == id
-        {
-            sheet.saving = true;
-        }
-        area.update(cx, |a, cx| a.set_disabled(true, cx));
-        let mut input = self.update_in(&id);
-        input.body = Some(CommentBodyIn::Rich(rich));
-        self.write_v3(
-            id,
-            "comment.update",
-            serde_json::to_value(input).expect("serializable comment update"),
-            false,
-            cx,
-        );
+        self.pump_sheet_save(force_overwrite, cx);
     }
 
-    pub fn revert_sheet_edit(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(id) = self.sheet_id.clone() else {
-            return;
-        };
-        if self.writing.contains(&id) {
+    pub(crate) fn pump_sheet_save(&mut self, force_overwrite: bool, cx: &mut Context<Self>) {
+        self.pump_sheet_save_inner(force_overwrite, false, cx);
+    }
+
+    fn pump_sheet_save_inner(
+        &mut self,
+        force_overwrite: bool,
+        allow_during_wait: bool,
+        cx: &mut Context<Self>,
+    ) {
+        if self.lib.is_none() || self.book.is_empty() {
             return;
         }
-        self.write_errors.remove(&id);
-        self.sheet_draft = None;
-        self.open_sheet(&id, window, cx);
+        let current_rich = self
+            .sheet_draft
+            .as_ref()
+            .and_then(|d| d.area.as_ref())
+            .map(|a| a.read(cx).rich_value(cx));
+        let Some(draft) = &mut self.sheet_draft else {
+            return;
+        };
+        if draft.area.is_none() {
+            return;
+        }
+        if let Some(rich) = current_rich {
+            draft.desired_rich = rich;
+        }
+        let blocked_by_cmd = if allow_during_wait {
+            self.command_executing.contains(&draft.id)
+        } else {
+            self.writing.contains(&draft.id)
+        };
+        if draft.in_flight_rich.is_some() || blocked_by_cmd {
+            return;
+        }
+        draft.debounce = None;
+        if !force_overwrite && matches!(draft.error, Some(SheetSaveError::Conflict(_))) {
+            return;
+        }
+        if draft.desired_rich == draft.acked_rich && !(force_overwrite && draft.error.is_some()) {
+            let id = draft.id.clone();
+            draft.dirty = false;
+            if matches!(draft.error, Some(SheetSaveError::Failed(_))) {
+                draft.error = None;
+                self.write_errors.remove(&id);
+                self.sync_sheet_error(&id, cx);
+                cx.notify();
+            }
+            return;
+        }
+        if draft.desired_rich.is_plain_empty() {
+            draft.dirty = true;
+            return;
+        }
+        let id = draft.id.clone();
+        let draft_gen = draft.draft_gen;
+        let sent = draft.desired_rich.clone();
+        let base_precondition = draft.base_precondition.clone();
+        draft.in_flight_rich = Some(sent.clone());
+        if force_overwrite || matches!(draft.error, Some(SheetSaveError::Failed(_))) {
+            draft.error = None;
+            self.write_errors.remove(&id);
+        }
+        self.sync_sheet_error(&id, cx);
+        let req = SheetBodyWrite {
+            book: self.book.clone(),
+            book_epoch: self.book_epoch,
+            draft_gen,
+            id,
+            sent,
+            base_precondition,
+            force_overwrite,
+        };
+        self.spawn_sheet_body_write(req, cx);
         cx.notify();
+    }
+
+    fn spawn_sheet_body_write(&mut self, req: SheetBodyWrite, cx: &mut Context<Self>) {
+        let Some(lib) = self.lib.clone() else { return };
+        let SheetBodyWrite {
+            book,
+            book_epoch,
+            draft_gen,
+            id,
+            sent,
+            base_precondition,
+            force_overwrite,
+        } = req;
+        let input = CommentUpdateIn {
+            book: book.clone(),
+            id: id.clone(),
+            body: Some(CommentBodyIn::Rich(sent.clone())),
+            status: None,
+            agent_conversation: None,
+            target: None,
+        };
+        let payload = serde_json::to_value(input).expect("serializable comment update");
+        self.in_flight.retain(|w| !w.done.get());
+        self.next_write_id += 1;
+        let write_id = self.next_write_id;
+        self.active_body_writes.insert(
+            (book.clone(), id.clone()),
+            ActiveBodyWrite {
+                write_id,
+                draft_gen,
+                book_epoch,
+                sent: sent.clone(),
+            },
+        );
+        let (mut done_signal, in_flight) = DoneSignal::new(WriteKind::Body {
+            book: book.clone(),
+            id: id.clone(),
+        });
+        self.in_flight.push(in_flight);
+        let book_obs = book.clone();
+        let cid_obs = id.clone();
+        cx.spawn(async move |this, cx| {
+            let result = cx
+                .background_executor()
+                .spawn(async move {
+                    let call_res = if !force_overwrite && let Some(prec) = base_precondition {
+                        let mut preconditions = WritePreconditions::default();
+                        preconditions.records.push(prec);
+                        lib.call_guarded(&Actor::User, "comment.update", payload, preconditions)
+                    } else {
+                        lib.call(&Actor::User, "comment.update", payload)
+                    };
+                    call_res.map(|_| crate::v3::read_comment_state(&lib, &book_obs, &cid_obs))
+                })
+                .await;
+            let outcome = result.as_ref().map(|_| ()).map_err(ToString::to_string);
+            this.update(cx, |v, cx| {
+                done_signal.mark_done(outcome);
+                let key = (book.clone(), id.clone());
+                let (target_gen, target_epoch) = if v
+                    .active_body_writes
+                    .get(&key)
+                    .is_some_and(|a| a.write_id == write_id)
+                {
+                    let active = v.active_body_writes.remove(&key).expect("checked active");
+                    (active.draft_gen, active.book_epoch)
+                } else {
+                    (draft_gen, book_epoch)
+                };
+                let same_book = v.book == book && v.book_epoch == target_epoch && v.v3.is_some();
+                let still_open = same_book
+                    && v.sheet_draft
+                        .as_ref()
+                        .is_some_and(|d| d.id == id && d.draft_gen == target_gen);
+                match result {
+                    Ok((new_prec, new_server_rich)) => {
+                        let committed_rich = new_server_rich.unwrap_or_else(|| sent.clone());
+                        if still_open {
+                            v.write_errors.remove(&id);
+                            let needs_repump = if let Some(draft) = &mut v.sheet_draft
+                                && draft.id == id
+                                && draft.draft_gen == target_gen
+                            {
+                                draft.in_flight_rich = None;
+                                draft.acked_rich = sent.clone();
+                                draft.base_server_rich = committed_rich.clone();
+                                if new_prec.is_some() {
+                                    draft.base_precondition = new_prec.clone();
+                                }
+                                draft.error = None;
+                                draft.saved_once = true;
+                                if draft.desired_rich != draft.acked_rich {
+                                    draft.dirty = true;
+                                    true
+                                } else {
+                                    draft.dirty = false;
+                                    false
+                                }
+                            } else {
+                                false
+                            };
+                            v.sync_sheet_error(&id, cx);
+                            if needs_repump && !v.writing.contains(&id) {
+                                v.pump_sheet_save(false, cx);
+                            }
+                            v.reload(cx);
+                            v.recent_body_commits
+                                .insert(key, (committed_rich, new_prec, v.v3_load));
+                        } else if let Some(next_rich) = v.trailing_flushes.remove(&key)
+                            && next_rich != sent
+                            && !next_rich.is_plain_empty()
+                        {
+                            v.spawn_sheet_body_write(
+                                SheetBodyWrite {
+                                    book,
+                                    book_epoch: target_epoch,
+                                    draft_gen: target_gen,
+                                    id,
+                                    sent: next_rich,
+                                    base_precondition: new_prec,
+                                    force_overwrite: false,
+                                },
+                                cx,
+                            );
+                        } else if same_book {
+                            v.write_errors.remove(&id);
+                            v.reload(cx);
+                            if !v.writing.contains(&id) {
+                                v.recent_body_commits
+                                    .insert(key, (committed_rich, new_prec, v.v3_load));
+                            }
+                        }
+                    }
+                    Err(err) => {
+                        let msg = err.to_string();
+                        if still_open {
+                            let sheet_err = match err {
+                                WsError::Conflict(c) => SheetSaveError::Conflict(c),
+                                other => SheetSaveError::Failed(other.to_string()),
+                            };
+                            if let Some(draft) = &mut v.sheet_draft
+                                && draft.id == id
+                                && draft.draft_gen == target_gen
+                            {
+                                draft.in_flight_rich = None;
+                                draft.debounce = None;
+                                draft.dirty = true;
+                                draft.error = Some(sheet_err);
+                            }
+                            v.write_errors.insert(id.clone(), msg);
+                            v.sync_sheet_error(&id, cx);
+                        } else {
+                            v.trailing_flushes.remove(&key);
+                            if same_book && !v.writing.contains(&id) {
+                                v.write_errors.insert(id.clone(), msg);
+                            }
+                        }
+                    }
+                }
+                v.in_flight.retain(|w| !w.done.get());
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
+    }
+
+    pub(crate) fn has_in_flight_writes(&self) -> bool {
+        self.in_flight.iter().any(|w| !w.done.get())
+    }
+
+    pub(crate) fn drain_writes_checked(
+        &self,
+    ) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
+        use futures::FutureExt as _;
+        let waiters: Vec<_> = self
+            .in_flight
+            .iter()
+            .filter(|w| !w.done.get())
+            .map(|w| w.waiter.clone())
+            .collect();
+        async move {
+            let mut first_err = None;
+            for rx in waiters {
+                if let Ok(Err(err)) = rx.await
+                    && first_err.is_none()
+                {
+                    first_err = Some(err);
+                }
+            }
+            match first_err {
+                Some(err) => Err(err),
+                None => Ok(()),
+            }
+        }
+        .boxed_local()
+    }
+
+    fn has_in_flight_body_writes_for(&self, book: &str, id: &str) -> bool {
+        self.in_flight.iter().any(|w| {
+            !w.done.get()
+                && matches!(&w.kind, WriteKind::Body { book: b, id: cid } if b == book && cid == id)
+        })
+    }
+
+    fn drain_body_writes_checked_for(
+        &self,
+        book: &str,
+        id: &str,
+    ) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
+        use futures::FutureExt as _;
+        let waiters: Vec<_> = self
+            .in_flight
+            .iter()
+            .filter(|w| {
+                !w.done.get()
+                    && matches!(
+                        &w.kind,
+                        WriteKind::Body { book: b, id: cid } if b == book && cid == id
+                    )
+            })
+            .map(|w| w.waiter.clone())
+            .collect();
+        async move {
+            let mut first_err = None;
+            for rx in waiters {
+                if let Ok(Err(err)) = rx.await
+                    && first_err.is_none()
+                {
+                    first_err = Some(err);
+                }
+            }
+            match first_err {
+                Some(err) => Err(err),
+                None => Ok(()),
+            }
+        }
+        .boxed_local()
+    }
+
+    pub(crate) fn open_draft_error(&self) -> Option<String> {
+        self.sheet_draft
+            .as_ref()
+            .and_then(|d| d.error.as_ref())
+            .map(|err| err.message().to_owned())
     }
 
     /// Flips temporary editor sheet placement between Floating and Docked,
     /// immediately reflowing filled columns.
     pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
         let next = dr_ui::components::toggle_sheet_placement(cx);
-        if self.is_filled {
-            let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
-            let target_w = match next {
-                SheetPlacement::Docked => (full * (1.0 - self.sheet_width_ratio)).max(240.0),
-                SheetPlacement::Floating => full,
-            };
-            self.columns = fill_columns(Some(target_w));
-        }
+        self.recompute_fill_columns(cx);
         cx.notify();
         next
     }
@@ -691,6 +1291,7 @@ impl ReviewView {
             && (self.sheet_width_ratio - ratio).abs() > 0.002
         {
             self.sheet_width_ratio = ratio;
+            self.recompute_fill_columns(cx);
             cx.notify();
         }
     }
@@ -716,24 +1317,30 @@ impl ReviewView {
         cx: &mut Context<Self>,
     ) -> futures::channel::oneshot::Receiver<bool> {
         if self.book != book {
+            let _ = self.detach_and_flush_sheet_draft(cx);
             self.book_epoch += 1;
             self.book = book.to_owned();
             self.items.clear();
             self.data_rev += 1;
-            if let Some(state) = &mut self.v3 {
-                self.editing = None;
-                self.sheet_id = None;
-                self.sheet_draft = None;
+            if self.v3.is_some() {
+                self.recent_body_commits.clear();
+                self.close_sheet_state();
                 self.agent_flyout = None;
                 self.expanded_tasks.clear();
                 self.writing.clear();
+                self.command_executing.clear();
                 self.write_errors.clear();
-                state.snapshot = crate::v3::Snapshot::default();
-                state.scope = None;
+                if let Some(state) = &mut self.v3 {
+                    state.snapshot = crate::v3::Snapshot::default();
+                    state.scope = None;
+                }
                 self.originals.clear();
                 self.asking.clear();
             }
             self.loaded = false;
+        } else if !self.is_filled && self.sheet_id.is_some() {
+            let _ = self.detach_and_flush_sheet_draft(cx);
+            self.close_sheet_state();
         }
         let (reply, received) = futures::channel::oneshot::channel();
         if self.lib.is_none() || book.is_empty() {
@@ -846,56 +1453,70 @@ impl ReviewView {
                 }
                 match result {
                     Ok(snapshot) => {
-                        let draft_card = this.editing.as_ref().and_then(|(id, _, _)| {
-                            this.items.iter().find(|item| &item.id == id).cloned()
-                        });
+                        this.recent_body_commits
+                            .retain(|_, (_, _, req_load)| *req_load > serial);
                         let sheet_dirty_card = this
                             .sheet_draft
                             .as_ref()
                             .filter(|d| {
-                                d.dirty || d.saving || this.write_errors.contains_key(&d.id)
+                                d.has_unsaved_work() || this.write_errors.contains_key(&d.id)
                             })
                             .and_then(|d| this.items.iter().find(|item| item.id == d.id).cloned());
                         this.items = snapshot.items.iter().map(crate::v3::Item::card).collect();
-                        if let Some(card) = draft_card
+                        if let Some(card) = sheet_dirty_card
                             && !this.items.iter().any(|item| item.id == card.id)
                         {
                             // An external deletion must not remove the author's
                             // unsaved field from the UI. This card is display-only.
                             this.items.push(card);
                         }
-                        if let Some(card) = sheet_dirty_card
-                            && !this.items.iter().any(|item| item.id == card.id)
-                        {
-                            this.items.push(card);
-                        }
                         if let Some(sid) = this.sheet_id.clone() {
-                            if let Some(item) = this.items.iter().find(|i| i.id == sid) {
-                                if let Some(draft) = &mut this.sheet_draft
-                                    && draft.id == sid
-                                    && !draft.dirty
-                                    && !draft.saving
-                                    && !this.writing.contains(&sid)
-                                    && let Some(area) = &draft.area
-                                {
+                            if let Some(item) = this.items.iter().find(|i| i.id == sid).cloned() {
+                                let can_sync = this.sheet_draft.as_ref().is_some_and(|d| {
+                                    d.id == sid
+                                        && !d.dirty
+                                        && d.in_flight_rich.is_none()
+                                        && d.error.is_none()
+                                        && !this.writing.contains(&sid)
+                                });
+                                if can_sync {
+                                    let fresh_prec = snapshot.precondition(&sid).cloned();
                                     let updated = snapshot
                                         .rich_body(&sid)
                                         .cloned()
                                         .unwrap_or_else(|| RichText::from_linked(&item.body))
                                         .normalized();
-                                    if updated != draft.original_rich {
-                                        area.update(cx, |a, cx| a.set_rich(updated, cx));
-                                        draft.original_rich = area.read(cx).rich_value(cx);
-                                        draft.dirty = false;
+                                    let area =
+                                        this.sheet_draft.as_ref().and_then(|d| d.area.clone());
+                                    if let Some(draft) = &mut this.sheet_draft
+                                        && draft.id == sid
+                                    {
+                                        if fresh_prec.is_some() {
+                                            draft.base_precondition = fresh_prec;
+                                        }
+                                        if updated != draft.base_server_rich {
+                                            draft.base_server_rich = updated.clone();
+                                            if let Some(area) = area {
+                                                let current = area.read(cx).rich_value(cx);
+                                                if updated != current {
+                                                    area.update(cx, |a, cx| {
+                                                        a.set_rich(updated, cx)
+                                                    });
+                                                    let normalized = area.read(cx).rich_value(cx);
+                                                    draft.acked_rich = normalized.clone();
+                                                    draft.desired_rich = normalized;
+                                                    draft.dirty = false;
+                                                    draft.debounce = None;
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             } else {
                                 let was_docked = this.is_sheet_docked(cx);
                                 this.close_sheet_state();
                                 if was_docked && this.is_filled {
-                                    let full =
-                                        this.fill_width.unwrap_or_else(|| this.panel_width.get());
-                                    this.columns = fill_columns(Some(full));
+                                    this.recompute_fill_columns(cx);
                                 }
                             }
                         }
@@ -909,7 +1530,11 @@ impl ReviewView {
                     }
                     Err(e) => {
                         log::warn!("review: v3 load: {e}");
-                        if this.editing.is_none() {
+                        if this
+                            .sheet_draft
+                            .as_ref()
+                            .is_none_or(|d| !d.has_unsaved_work())
+                        {
                             this.items.clear();
                             if let Some(state) = &mut this.v3 {
                                 state.snapshot = crate::v3::Snapshot::default();
@@ -933,8 +1558,8 @@ impl ReviewView {
         self.loaded
     }
 
-    /// Monotonic counter incremented whenever loaded snapshot, items, inline
-    /// edit state or locale/marks bindings change.
+    /// Monotonic counter incremented whenever loaded snapshot, items, detail
+    /// draft state or locale/marks bindings change.
     pub fn data_revision(&self) -> u64 {
         self.data_rev
     }
@@ -944,29 +1569,32 @@ impl ReviewView {
         self.v3.as_ref().map(|s| &s.snapshot)
     }
 
-    /// Comment currently being edited in place, if any.
+    /// Comment currently open in an editable detail view, if any (`task` comments report `None`).
     pub fn editing_id(&self) -> Option<&str> {
-        self.editing.as_ref().map(|(id, _, _)| id.as_str())
+        self.sheet_draft
+            .as_ref()
+            .filter(|d| d.area.is_some())
+            .map(|d| d.id.as_str())
     }
 
-    /// Whether comment `id` has a partial write in flight.
+    /// Whether comment `id` has a partial write or body auto-save in flight.
     pub fn is_writing(&self, id: &str) -> bool {
         self.writing.contains(id)
+            || self
+                .sheet_draft
+                .as_ref()
+                .is_some_and(|d| d.id == id && d.in_flight_rich.is_some())
+            || self
+                .active_body_writes
+                .contains_key(&(self.book.clone(), id.to_owned()))
     }
 
     /// Waits for all in-flight comment writes launched by this view to settle.
     pub fn drain_writes(&self) -> futures::future::LocalBoxFuture<'static, ()> {
         use futures::FutureExt as _;
-        let waiters: Vec<_> = self
-            .in_flight
-            .iter()
-            .filter(|rx| rx.peek().is_none())
-            .cloned()
-            .collect();
+        let fut = self.drain_writes_checked();
         async move {
-            for rx in waiters {
-                let _ = rx.await;
-            }
+            let _ = fut.await;
         }
         .boxed_local()
     }
@@ -980,14 +1608,17 @@ impl ReviewView {
             .map(|state| state.snapshot.cards(filter, scope))
             .unwrap_or_default();
         if self.v3.is_some()
-            && let Some((editing, _, _)) = &self.editing
+            && let Some(draft) = self
+                .sheet_draft
+                .as_ref()
+                .filter(|d| d.has_unsaved_work() || self.write_errors.contains_key(&d.id))
             && !listing
                 .open
                 .iter()
                 .chain(&listing.resolved)
                 .flat_map(|g| &g.items)
-                .any(|item| &item.id == editing)
-            && let Some(card) = self.items.iter().find(|item| &item.id == editing)
+                .any(|item| item.id == draft.id)
+            && let Some(card) = self.items.iter().find(|item| item.id == draft.id)
         {
             let is_projected = matches!(card.origin.as_str(), "marker" | "task");
             let matches_kind = match filter {
@@ -1022,8 +1653,7 @@ impl ReviewView {
         }
     }
 
-    /// Renders a single review card with its inline editor, failed-draft state
-    /// and source hover card.
+    /// Renders a single review card with its write-error state and source hover card.
     pub fn render_card(
         &self,
         item: &CommentInfo,
@@ -1151,7 +1781,7 @@ impl ReviewView {
                     this.floating_composer = None;
                     cx.notify();
                 }
-                CommentEditorEvent::Changed => {
+                CommentEditorEvent::Changed | CommentEditorEvent::Blurred => {
                     cx.notify();
                 }
             },
@@ -1215,7 +1845,13 @@ impl ReviewView {
             kind: "entry".into(),
             id: eid,
         }));
-        self.update_comment(input, cx);
+        self.write_v3(
+            input.id.clone(),
+            "comment.update",
+            serde_json::to_value(input).expect("serializable comment update"),
+            BodyWait::FlushAndDrain,
+            cx,
+        );
     }
 
     pub fn open_snapshot_modal(&mut self, id: &str, cx: &mut Context<Self>) {
@@ -1257,16 +1893,6 @@ impl ReviewView {
         cx.notify();
     }
 
-    fn update_comment(&mut self, input: CommentUpdateIn, cx: &mut Context<Self>) {
-        self.write_v3(
-            input.id.clone(),
-            "comment.update",
-            serde_json::to_value(input).expect("serializable comment update"),
-            false,
-            cx,
-        );
-    }
-
     /// Partial commands only. The read projection is never written back,
     /// and a refused write keeps both the persisted card and the draft.
     fn write_v3(
@@ -1274,78 +1900,122 @@ impl ReviewView {
         id: String,
         command: &'static str,
         input: serde_json::Value,
-        close_editor: bool,
+        body_wait: BodyWait,
         cx: &mut Context<Self>,
     ) {
         let Some(lib) = self.lib.clone() else { return };
-        if !self.writing.insert(id.clone()) {
+        if self.writing.contains(&id) {
             return;
         }
+        if body_wait == BodyWait::FlushAndDrain
+            && self
+                .sheet_draft
+                .as_ref()
+                .is_some_and(|d| d.id == id && (d.dirty || d.in_flight_rich.is_some()))
+        {
+            self.flush_sheet_edit(false, cx);
+        }
+        self.writing.insert(id.clone());
         self.write_errors.remove(&id);
         self.sync_sheet_error(&id, cx);
-        if let Some((editing, field, _)) = &self.editing
-            && editing == &id
-        {
-            field.update(cx, |f, cx| f.set_disabled(true, cx));
-        }
         let book = self.book.clone();
         let book_epoch = self.book_epoch;
-        self.in_flight.retain(|rx| rx.peek().is_none());
-        let (done_tx, done_rx) = futures::channel::oneshot::channel();
-        self.in_flight.push(futures::FutureExt::shared(done_rx));
+        self.in_flight.retain(|w| !w.done.get());
+        let (mut done_signal, in_flight) = DoneSignal::new(WriteKind::Command);
+        self.in_flight.push(in_flight);
+        let book_doc = format!("book:{book}");
+        let cid_obs = id.clone();
         cx.spawn(async move |this, cx| {
+            let mut can_pump = body_wait == BodyWait::FlushAndDrain;
+            loop {
+                let drain = this
+                    .update(cx, |v, cx| {
+                        if v.book != book || v.book_epoch != book_epoch || v.v3.is_none() {
+                            return None;
+                        }
+                        if can_pump
+                            && v.sheet_draft.as_ref().is_some_and(|d| {
+                                d.id == id
+                                    && d.in_flight_rich.is_none()
+                                    && d.desired_rich != d.acked_rich
+                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                            })
+                        {
+                            v.pump_sheet_save_inner(false, true, cx);
+                        }
+                        if v.has_in_flight_body_writes_for(&book, &id) {
+                            Some(v.drain_body_writes_checked_for(&book, &id))
+                        } else {
+                            v.command_executing.insert(id.clone());
+                            None
+                        }
+                    })
+                    .ok()
+                    .flatten();
+                match drain {
+                    Some(fut) => {
+                        if fut.await.is_err() {
+                            can_pump = false;
+                        }
+                    }
+                    None => break,
+                }
+            }
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let out = lib.call(&Actor::User, command, input);
-                    let _ = done_tx.send(());
-                    out
+                    let res = lib.call(&Actor::User, command, input);
+                    res.map(|_| {
+                        (command == "comment.update")
+                            .then(|| {
+                                lib.observe_records(
+                                    &book_doc,
+                                    &[RecordKey::record("comments", &cid_obs)],
+                                )
+                                .ok()
+                                .and_then(|mut v| v.pop())
+                                .map(RecordPrecondition::from)
+                            })
+                            .flatten()
+                    })
                 })
                 .await;
+            let outcome = result.as_ref().map(|_| ()).map_err(ToString::to_string);
             this.update(cx, |v, cx| {
-                v.in_flight.retain(|rx| rx.peek().is_none());
+                done_signal.mark_done(outcome);
                 if v.book != book || v.book_epoch != book_epoch || v.v3.is_none() {
+                    v.in_flight.retain(|w| !w.done.get());
                     return;
                 }
                 v.writing.remove(&id);
-                if let Some((editing, field, _)) = &v.editing
-                    && editing == &id
-                {
-                    field.update(cx, |f, cx| f.set_disabled(false, cx));
-                }
-                let mut sheet_body_saved = false;
-                if let Some(draft) = &mut v.sheet_draft
-                    && draft.id == id
-                    && draft.saving
-                {
-                    sheet_body_saved = true;
-                    draft.saving = false;
-                    if let Some(area) = &draft.area {
-                        area.update(cx, |a, cx| a.set_disabled(false, cx));
-                    }
-                }
+                v.command_executing.remove(&id);
                 match result {
-                    Ok(_) => {
-                        if close_editor && v.editing.as_ref().is_some_and(|(e, _, _)| e == &id) {
-                            v.editing = None;
-                            v.data_rev += 1;
-                        }
+                    Ok(new_prec) => {
                         if command == "comment.delete" && v.sheet_id.as_deref() == Some(id.as_str())
                         {
                             let was_docked = v.is_sheet_docked(cx);
                             v.close_sheet_state();
                             if was_docked && v.is_filled {
-                                let full = v.fill_width.unwrap_or_else(|| v.panel_width.get());
-                                v.columns = fill_columns(Some(full));
+                                v.recompute_fill_columns(cx);
                             }
-                        } else if sheet_body_saved
+                        } else if let Some(prec) = new_prec
                             && let Some(draft) = &mut v.sheet_draft
                             && draft.id == id
+                            && draft.in_flight_rich.is_none()
+                            && !matches!(draft.error, Some(SheetSaveError::Conflict(_)))
                         {
-                            if let Some(area) = &draft.area {
-                                draft.original_rich = area.read(cx).rich_value(cx);
-                            }
-                            draft.dirty = false;
+                            draft.base_precondition = Some(prec);
+                        }
+                        if command != "comment.delete"
+                            && v.sheet_draft.as_ref().is_some_and(|d| {
+                                d.id == id
+                                    && d.in_flight_rich.is_none()
+                                    && d.debounce.is_none()
+                                    && d.desired_rich != d.acked_rich
+                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                            })
+                        {
+                            v.pump_sheet_save(false, cx);
                         }
                         v.reload(cx);
                     }
@@ -1354,6 +2024,7 @@ impl ReviewView {
                         v.sync_sheet_error(&id, cx);
                     }
                 }
+                v.in_flight.retain(|w| !w.done.get());
                 cx.notify();
             })
             .ok();
@@ -1386,145 +2057,33 @@ impl ReviewView {
         self.checks.insert(id.to_owned(), tween);
         let mut input = self.update_in(id);
         input.status = Some(if done { "resolved" } else { "open" }.into());
-        self.update_comment(input, cx);
+        self.write_v3(
+            input.id.clone(),
+            "comment.update",
+            serde_json::to_value(input).expect("serializable comment update"),
+            BodyWait::FlushAndDrain,
+            cx,
+        );
     }
 
-    /// Starts editing a card's body in place (`task` cards cannot be edited here).
+    /// Opens the comment detail view to edit a comment (`task` cards cannot be edited here).
     pub fn edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        if self.v3.is_some() && (self.writing.contains(id) || self.editing.is_some()) {
-            return;
-        }
         let Some(item) = self.items.iter().find(|i| i.id == id) else {
             return;
         };
         if item.origin == "task" {
             return;
         }
-        let Some(lib) = self.lib.clone() else {
-            return;
-        };
-        let initial = self
-            .v3
-            .as_ref()
-            .and_then(|st| st.snapshot.rich_body(id))
-            .cloned()
-            .unwrap_or_else(|| RichText::from_linked(&item.body))
-            .normalized();
-        let owner_entry = item
-            .target
-            .as_ref()
-            .filter(|t| t.kind == "entry")
-            .map(|t| t.id.clone());
-        let placeholder: SharedString = self
-            .i18n
-            .t(keys::review_panel::COMMENT_PLACEHOLDER)
-            .to_owned()
-            .into();
-        let field_id = ElementId::Name(format!("{}-edit-{id}", self.id).into());
-        let book = self.book.clone();
-        let field = cx.new(|cx| {
-            CommentEditor::new(
-                CommentEditorOptions {
-                    id: field_id,
-                    initial,
-                    book: Some(book),
-                    owner_entry,
-                    placeholder,
-                    min_height: px(68.0),
-                    max_height: Some(px(220.0)),
-                    workspace: Some(lib),
-                },
-                window,
-                cx,
-            )
-        });
-        let comment = id.to_owned();
-        let sub = cx.subscribe_in(
-            &field,
-            window,
-            move |this, field, e: &CommentEditorEvent, _, cx| match e {
-                CommentEditorEvent::Changed => cx.notify(),
-                CommentEditorEvent::Submitted => {
-                    let rich = field.read(cx).rich_value(cx);
-                    this.finish_edit_rich(&comment, Some(rich), cx);
-                }
-                CommentEditorEvent::Cancelled => this.cancel_edit(&comment, cx),
-            },
-        );
-        field.update(cx, |f, cx| f.focus(window, cx));
-        self.editing = Some((id.to_owned(), field, sub));
-        self.data_rev += 1;
-        cx.notify();
-    }
-
-    pub fn finish_edit_rich(&mut self, id: &str, body: Option<RichText>, cx: &mut Context<Self>) {
-        if self.writing.contains(id) {
-            return;
-        }
-        if let Some(rich) = body {
-            if rich.is_plain_empty() {
-                return;
-            }
-            let mut input = self.update_in(id);
-            input.body = Some(CommentBodyIn::Rich(rich.normalized()));
-            self.write_v3(
-                id.to_owned(),
-                "comment.update",
-                serde_json::to_value(input).expect("serializable comment update"),
-                true,
-                cx,
-            );
-            return;
-        }
-        self.cancel_edit(id, cx);
-    }
-
-    /// Ends editing: saves `text` (or cancels with `None`).
-    pub fn finish_edit(&mut self, id: &str, text: Option<String>, cx: &mut Context<Self>) {
-        if self.writing.contains(id) {
-            return;
-        }
-        if let Some(text) = text {
-            let mut input = self.update_in(id);
-            let body = if let Some((_, field, _)) = self
-                .editing
-                .as_ref()
-                .filter(|(editing, _, _)| editing == id)
-                && field.read(cx).text(cx) == text
-            {
-                CommentBodyIn::Rich(field.read(cx).rich_value(cx))
-            } else {
-                CommentBodyIn::Plain(text)
-            };
-            input.body = Some(body);
-            self.write_v3(
-                id.to_owned(),
-                "comment.update",
-                serde_json::to_value(input).expect("serializable comment update"),
-                true,
-                cx,
-            );
-            return;
-        }
-        self.cancel_edit(id, cx);
-    }
-
-    fn cancel_edit(&mut self, id: &str, cx: &mut Context<Self>) {
-        self.write_errors.remove(id);
-        self.sync_sheet_error(id, cx);
-        if self
-            .editing
-            .as_ref()
-            .is_some_and(|(editing, _, _)| editing == id)
+        self.open_sheet(id, window, cx);
+        if self.is_filled
+            && let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone())
         {
-            self.editing = None;
-            self.data_rev += 1;
-            self.reload(cx);
+            area.update(cx, |a, cx| a.focus(window, cx));
         }
-        cx.notify();
     }
 
-    /// Deletes a comment (`task` cards cannot be deleted here).
+    /// Deletes a comment (`task` cards cannot be deleted here). Cancels any
+    /// pending auto-save debounce without flushing.
     pub fn delete(&mut self, id: &str, cx: &mut Context<Self>) {
         if self
             .items
@@ -1534,21 +2093,49 @@ impl ReviewView {
         {
             return;
         }
+        if self.writing.contains(id) {
+            return;
+        }
+        let key = (self.book.clone(), id.to_owned());
+        self.trailing_flushes.remove(&key);
+        self.recent_body_commits.remove(&key);
+        self.active_body_writes.remove(&key);
+        if self.sheet_id.as_deref() == Some(id)
+            || self.sheet_draft.as_ref().is_some_and(|d| d.id == id)
+        {
+            if let Some(draft) = &mut self.sheet_draft {
+                draft.debounce = None;
+            }
+            let was_docked = self.is_sheet_docked(cx);
+            self.close_sheet_state();
+            if was_docked && self.is_filled {
+                self.recompute_fill_columns(cx);
+            }
+        }
         self.write_v3(
             id.to_owned(),
             "comment.delete",
             serde_json::json!({"book": self.book, "id": id}),
-            true,
+            BodyWait::DrainOnly,
             cx,
         );
     }
 
     /// Dispatches comment `id` (with optional `extra_note`) to the Agent runtime.
     pub fn hand_to_agent(&mut self, id: &str, extra_note: String, cx: &mut Context<Self>) {
+        if self.sheet_draft.as_ref().is_some_and(|d| d.id == id) {
+            self.flush_sheet_edit(false, cx);
+        }
         let Some(state) = &self.v3 else { return };
         let Some(v3_item) = state.snapshot.item(id).cloned() else {
             return;
         };
+        let body = self
+            .sheet_draft
+            .as_ref()
+            .filter(|d| d.id == id && d.area.is_some() && !d.desired_rich.is_plain_empty())
+            .map(|d| d.desired_rich.plain_text())
+            .unwrap_or_else(|| v3_item.comment.body.text.clone());
         let where_str = self.format_where(&v3_item);
         let header_place = if !where_str.is_empty() {
             Some(where_str.to_string())
@@ -1571,14 +2158,14 @@ impl ReviewView {
                 .clone()
                 .or_else(|| v3_item.comment.quote.clone())
         };
-        let req = CommentAgentRequest {
+        let mut req = CommentAgentRequest {
             book_id: self.book.clone(),
             book_name: state.snapshot.book_name.clone(),
             comment_id: id.to_owned(),
             existing_conversation: v3_item.comment.agent_conversation.clone(),
             header,
             quote,
-            body: v3_item.comment.body.text.clone(),
+            body,
             extra_note: extra_note.trim().to_owned(),
         };
         if let Some(flyout) = &mut self.agent_flyout
@@ -1588,7 +2175,64 @@ impl ReviewView {
             flyout.over_row = false;
             flyout.over_box = false;
         }
-        let _ = agent_bridge::dispatch(req, cx);
+        if !self.has_in_flight_body_writes_for(&self.book, id) {
+            let _ = agent_bridge::dispatch(req, cx);
+            cx.notify();
+            return;
+        }
+        let book = self.book.clone();
+        let book_epoch = self.book_epoch;
+        let cid = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            let mut can_pump = true;
+            loop {
+                let drain = this
+                    .update(cx, |v, cx| {
+                        if v.book != book || v.book_epoch != book_epoch || v.v3.is_none() {
+                            return None;
+                        }
+                        if can_pump
+                            && v.sheet_draft.as_ref().is_some_and(|d| {
+                                d.id == cid
+                                    && d.in_flight_rich.is_none()
+                                    && d.desired_rich != d.acked_rich
+                                    && !matches!(d.error, Some(SheetSaveError::Conflict(_)))
+                            })
+                        {
+                            v.pump_sheet_save(false, cx);
+                        }
+                        v.has_in_flight_body_writes_for(&book, &cid)
+                            .then(|| v.drain_body_writes_checked_for(&book, &cid))
+                    })
+                    .ok()
+                    .flatten();
+                match drain {
+                    Some(fut) => {
+                        if fut.await.is_err() {
+                            can_pump = false;
+                        }
+                    }
+                    None => break,
+                }
+            }
+            this.update(cx, |v, cx| {
+                if v.book != book || v.book_epoch != book_epoch || v.v3.is_none() {
+                    return;
+                }
+                if let Some(body) = v
+                    .sheet_draft
+                    .as_ref()
+                    .filter(|d| d.id == cid && d.area.is_some() && !d.desired_rich.is_plain_empty())
+                    .map(|d| d.desired_rich.plain_text())
+                {
+                    req.body = body;
+                }
+                let _ = agent_bridge::dispatch(req, cx);
+                cx.notify();
+            })
+            .ok();
+        })
+        .detach();
         cx.notify();
     }
 
@@ -2206,66 +2850,24 @@ impl ReviewView {
         let pinwheel = self.pinwheel_corner(item, window, cx);
         let has_pinwheel = pinwheel.is_some();
 
-        match &self.editing {
-            Some((editing, field, _)) if *editing == item.id => {
-                let (save, cancel) = (entity.clone(), entity.clone());
-                let (c1, c2) = (comment.clone(), comment.clone());
-                let f = field.clone();
-                body = body.child(field.clone()).child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .justify_end()
-                        .gap(px(8.0))
-                        .child(
-                            Button::new(id("cancel"), self.i18n.t(keys::common::CANCEL).to_owned())
-                                .text()
-                                .small()
-                                .disabled(self.writing.contains(&item.id))
-                                .on_click(move |_, _, cx| {
-                                    cancel.update(cx, |this, cx| this.cancel_edit(&c1, cx));
-                                }),
-                        )
-                        .child(
-                            Button::new(id("save"), self.i18n.t(keys::common::SAVE).to_owned())
-                                .primary()
-                                .small()
-                                .disabled(
-                                    self.writing.contains(&item.id)
-                                        || f.read(cx).text(cx).trim().is_empty(),
-                                )
-                                .on_click(move |_, _, cx| {
-                                    let rich = f.read(cx).rich_value(cx);
-                                    if !rich.is_plain_empty() {
-                                        save.update(cx, |this, cx| {
-                                            this.finish_edit_rich(&c2, Some(rich), cx)
-                                        });
-                                    }
-                                }),
-                        ),
-                );
-            }
-            _ => {
-                let text: SharedString = if item.body.text.trim().is_empty() {
-                    self.i18n.t(keys::comment_rail::card::EMPTY_COMMENT).into()
-                } else {
-                    item.body.text.clone().into()
-                };
-                body = body.child(
-                    div()
-                        .id(id("body"))
-                        .role(gpui::Role::Label)
-                        .aria_label(text.clone())
-                        .when(has_pinwheel, |d| d.pr(px(22.0)))
-                        .font_role(Role::Ui)
-                        .type_px(s.secondary, s.line_body)
-                        .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
-                        // The writing rules for a line's start and end (「：」
-                        // and 「。」 never open a line), as everywhere else.
-                        .child(self.rich_body(item, id("rich-body"), text)),
-                );
-            }
-        }
+        let text: SharedString = if item.body.text.trim().is_empty() {
+            self.i18n.t(keys::comment_rail::card::EMPTY_COMMENT).into()
+        } else {
+            item.body.text.clone().into()
+        };
+        body = body.child(
+            div()
+                .id(id("body"))
+                .role(gpui::Role::Label)
+                .aria_label(text.clone())
+                .when(has_pinwheel, |d| d.pr(px(22.0)))
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
+                // The writing rules for a line's start and end (「：」
+                // and 「。」 never open a line), as everywhere else.
+                .child(self.rich_body(item, id("rich-body"), text)),
+        );
 
         let source_card = self.build_source_card_closure(item, done, is_task, entity.clone());
         let hold_open = self.is_holding_hover_card(&item.id, window, cx);
@@ -2277,7 +2879,6 @@ impl ReviewView {
         let pointed = comment.clone();
         let bounds_cid = comment.clone();
         let bounds_view = entity.downgrade();
-        let editing = self.editing.as_ref().is_some_and(|(e, _, _)| *e == item.id);
         let click_entity = entity.clone();
         let click_comment = comment.clone();
         let is_marker = item.origin == "marker";
@@ -2294,32 +2895,11 @@ impl ReviewView {
         .w_full()
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
-        .when(!editing, |d| {
-            d.cursor_pointer()
-                .on_click(move |e: &ClickEvent, window, cx| {
-                    click_entity.update(cx, |this, cx| {
-                        if this.is_filled {
-                            if e.click_count() >= 2 {
-                                if is_marker && e.modifiers().alt {
-                                    this.jump(&click_comment, window, cx);
-                                } else {
-                                    this.open_sheet(&click_comment, window, cx);
-                                }
-                            } else {
-                                this.toggle_sheet(&click_comment, window, cx);
-                            }
-                        } else if !is_task && e.click_count() >= 2 {
-                            if is_marker && e.modifiers().alt {
-                                this.jump(&click_comment, window, cx);
-                            } else {
-                                this.edit(&click_comment, window, cx);
-                            }
-                        } else {
-                            this.selected_id = Some(click_comment.clone());
-                            cx.notify();
-                        }
-                    });
-                })
+        .cursor_pointer()
+        .on_click(move |e: &ClickEvent, window, cx| {
+            click_entity.update(cx, |this, cx| {
+                this.handle_item_click(&click_comment, is_marker, e, window, cx);
+            });
         })
         .child(
             div()
@@ -2366,9 +2946,6 @@ impl ReviewView {
                     .filter(|request| request.ready && request.id == item.id),
                 |card, request| self.attach_reveal_probe(card, request, cx),
             );
-        if editing {
-            return card.into_any_element();
-        }
         let hc = HoverCard::new(id("source"), card, source_card)
             .beside()
             .keep_open(hold_open);
@@ -2412,6 +2989,28 @@ impl ReviewView {
                 );
             }
         })
+    }
+
+    fn handle_item_click(
+        &mut self,
+        id: &str,
+        is_marker: bool,
+        e: &ClickEvent,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if e.click_count() >= 2 {
+            if is_marker && e.modifiers().alt {
+                self.jump(id, window, cx);
+            } else {
+                self.open_sheet(id, window, cx);
+            }
+        } else if self.is_filled {
+            self.toggle_sheet(id, window, cx);
+        } else {
+            self.selected_id = Some(id.to_owned());
+            cx.notify();
+        }
     }
 
     fn task_row(
@@ -2544,14 +3143,9 @@ impl ReviewView {
                 .px(px(rail.item_gap))
                 .py(px(rail.row_gap + 1.0))
                 .cursor_pointer()
-                .on_click(move |_: &ClickEvent, window, cx| {
+                .on_click(move |e: &ClickEvent, window, cx| {
                     click_entity.update(cx, |this, cx| {
-                        if this.is_filled {
-                            this.toggle_sheet(&click_comment, window, cx);
-                        } else {
-                            this.selected_id = Some(click_comment.clone());
-                            cx.notify();
-                        }
+                        this.handle_item_click(&click_comment, false, e, window, cx);
                     });
                 })
                 .child(
@@ -3065,22 +3659,13 @@ impl ReviewView {
             }
         }
     }
-}
 
-impl Render for ReviewView {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self
-            .reveal
-            .as_ref()
-            .is_some_and(|request| request.reply.is_canceled())
-        {
-            self.reveal = None;
-        }
-        let now = anim::now();
-        self.checks.retain(|_, t| !t.settled(now));
-
-        let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+    fn build_list_content(
+        &mut self,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> (AnyElement, Vec<String>) {
+        let s = theme.scale;
         let rail = theme.density.rail();
         let listing = self.listing();
         let open_count: usize = listing.open.iter().map(|g| g.items.len()).sum();
@@ -3158,7 +3743,7 @@ impl Render for ReviewView {
             GroupMode::ByTarget => self.i18n.t(keys::review_panel::group_by::TARGET).into(),
             GroupMode::Flat => self.i18n.t(keys::review_panel::group_by::FLAT).into(),
         };
-        let narrow = self.panel_width.get() < 260.0;
+        let narrow = self.effective_list_width(self.panel_width.get(), cx) < 260.0;
         let sort_btn = {
             let entity = entity.clone();
             Button::new(
@@ -3323,24 +3908,6 @@ impl Render for ReviewView {
 
         if self.floating_composer.is_some() {
             row_specs.push((ReviewRowKey::FloatingComposer, ReviewRow::FloatingComposer));
-        }
-        if self.v3.is_some()
-            && let Some((editing, _, _)) = &self.editing
-            && !visible_groups
-                .iter()
-                .flat_map(|g| &g.items)
-                .any(|item| &item.id == editing)
-            && let Some(card) = self.items.iter().find(|item| &item.id == editing).cloned()
-        {
-            visible_ids.push(card.id.clone());
-            row_specs.push((
-                ReviewRowKey::Item(card.id.clone()),
-                ReviewRow::Item {
-                    item: Box::new(card),
-                    is_resolved: false,
-                    indented: false,
-                },
-            ));
         }
         if self.loaded && row_specs.is_empty() && visible_groups.is_empty() {
             row_specs.push((ReviewRowKey::Empty, ReviewRow::Empty));
@@ -3534,6 +4101,145 @@ impl Render for ReviewView {
             self.list.scroll_to_reveal_item(index);
         }
 
+        let list_el = div()
+            .relative()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(toolbar)
+            .child({
+                let row_specs = Rc::new(row_specs);
+                let total_rows = row_specs.len();
+                let list_view = cx.weak_entity();
+                let pad_x = rail.pad_x;
+                let card_gap = rail.card_gap;
+                let end_pad = rail.section_gap + 2.0;
+                div()
+                    .id(ElementId::Name(format!("{}-list", self.id).into()))
+                    .flex_1()
+                    .min_h_0()
+                    .size_full()
+                    .child(
+                        list(self.list.clone(), move |ix, window, cx| {
+                            let pb = if ix + 1 == total_rows {
+                                end_pad
+                            } else {
+                                card_gap
+                            };
+                            let el = list_view
+                                .upgrade()
+                                .map(|entity| {
+                                    entity.update(cx, |this, cx| {
+                                        this.render_review_row(&row_specs[ix].1, window, cx)
+                                    })
+                                })
+                                .unwrap_or_else(|| div().into_any_element());
+                            div()
+                                .w_full()
+                                .px(px(pad_x))
+                                .pb(px(pb))
+                                .child(el)
+                                .into_any_element()
+                        })
+                        .size_full(),
+                    )
+            })
+            .into_any_element();
+        (list_el, visible_ids)
+    }
+}
+
+impl Render for ReviewView {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self
+            .reveal
+            .as_ref()
+            .is_some_and(|request| request.reply.is_canceled())
+        {
+            self.reveal = None;
+        }
+        let now = anim::now();
+        self.checks.retain(|_, t| !t.settled(now));
+
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
+
+        let (content, nav_ids): (AnyElement, Vec<String>) = if self.is_filled {
+            let (list_el, nav_ids) = self.build_list_content(&theme, cx);
+            let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
+            (
+                with_side_sheet(list_el, docked_sheet, floating_sheet).into_any_element(),
+                nav_ids,
+            )
+        } else {
+            if theme.reduce_motion && !self.detail_slide.settled(now) {
+                self.detail_slide = Tween::still(self.detail_slide.to);
+            }
+            let progress = self.detail_slide.value(now).clamp(0.0, 1.0);
+            let moving = !self.detail_slide.settled(now);
+            anim::keep_going(moving, window);
+
+            if !moving && progress >= 1.0 && self.sheet_id.is_some() {
+                self.closing_detail = None;
+                if let Some(detail_el) = self.render_rail_detail(window, cx) {
+                    (
+                        div()
+                            .debug_selector(|| "review-rail-detail".into())
+                            .size_full()
+                            .bg(p.desk.solid())
+                            .child(detail_el)
+                            .into_any_element(),
+                        Vec::new(),
+                    )
+                } else {
+                    self.detail_slide = Tween::still(0.0);
+                    self.build_list_content(&theme, cx)
+                }
+            } else if !moving && progress <= 0.0 {
+                self.closing_detail = None;
+                self.build_list_content(&theme, cx)
+            } else if let Some(detail_el) = self.render_rail_detail(window, cx) {
+                let (list_el, nav_ids) = self.build_list_content(&theme, cx);
+                let w = self.panel_width.get().max(240.0);
+                (
+                    div()
+                        .relative()
+                        .size_full()
+                        .overflow_hidden()
+                        .child(
+                            div()
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .w(px(w))
+                                .left(px(-w * 0.22 * progress))
+                                .opacity(1.0 - 0.35 * progress)
+                                .child(list_el),
+                        )
+                        .child(
+                            div()
+                                .debug_selector(|| "review-rail-detail".into())
+                                .absolute()
+                                .top_0()
+                                .bottom_0()
+                                .w(px(w))
+                                .left(px(w * (1.0 - progress)))
+                                .bg(p.desk.solid())
+                                .border_l(px(surface::HAIRLINE))
+                                .border_color(p.hairline())
+                                .child(detail_el),
+                        )
+                        .into_any_element(),
+                    nav_ids,
+                )
+            } else {
+                self.closing_detail = None;
+                self.detail_slide = Tween::still(0.0);
+                self.build_list_content(&theme, cx)
+            }
+        };
+
         let retarget_dialog = self.retarget_for.clone().and_then(|cid| {
             let entries = self.v3.as_ref()?.snapshot.live_entries.clone();
             let e_close = entity.clone();
@@ -3702,93 +4408,54 @@ impl Render for ReviewView {
         });
 
         let width_probe_view = cx.weak_entity();
-        let nav_ids = visible_ids;
-        let main = div()
-            .relative()
-            .size_full()
-            .flex()
-            .flex_col()
-            .child(
-                canvas(
-                    move |bounds, _, cx| {
-                        let w = f32::from(bounds.size.width);
-                        if w > 0.0
-                            && let Some(v) = width_probe_view.upgrade()
-                        {
-                            let prev = v.read(cx).panel_width.get();
-                            if (prev - w).abs() > 4.0 {
-                                v.read(cx).panel_width.set(w);
-                                let crossed = (prev < 260.0) != (w < 260.0);
-                                let cols_changed = {
-                                    let rv = v.read(cx);
-                                    rv.is_filled && fill_columns(Some(w)) != rv.columns
-                                };
-                                if crossed || cols_changed {
-                                    cx.defer(move |cx| {
-                                        v.update(cx, |this, cx| {
-                                            if this.is_filled {
-                                                this.columns =
-                                                    fill_columns(Some(this.panel_width.get()));
-                                            }
-                                            cx.notify();
-                                        });
-                                    });
-                                }
-                            }
+        let width_probe = canvas(
+            move |bounds, _, cx| {
+                let w = f32::from(bounds.size.width);
+                if w > 0.0
+                    && let Some(v) = width_probe_view.upgrade()
+                {
+                    let (prev_total, prev_eff, next_eff, is_filled, cols) = {
+                        let rv = v.read(cx);
+                        let prev = rv.panel_width.get();
+                        (
+                            prev,
+                            rv.effective_list_width(prev, cx),
+                            rv.effective_list_width(w, cx),
+                            rv.is_filled,
+                            rv.columns,
+                        )
+                    };
+                    if (prev_total - w).abs() > 1.0 {
+                        v.read(cx).panel_width.set(w);
+                        let crossed = (prev_eff < 260.0) != (next_eff < 260.0);
+                        let cols_changed = is_filled && fill_columns(Some(next_eff)) != cols;
+                        if crossed || cols_changed {
+                            cx.defer(move |cx| {
+                                v.update(cx, |this, cx| {
+                                    if this.is_filled {
+                                        let total = this.panel_width.get();
+                                        this.columns = fill_columns(Some(
+                                            this.effective_list_width(total, cx),
+                                        ));
+                                    }
+                                    cx.notify();
+                                });
+                            });
                         }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .inset_0()
-                .size_full(),
-            )
-            .child(toolbar)
-            .child({
-                let row_specs = Rc::new(row_specs);
-                let total_rows = row_specs.len();
-                let list_view = cx.weak_entity();
-                let pad_x = rail.pad_x;
-                let card_gap = rail.card_gap;
-                let end_pad = rail.section_gap + 2.0;
-                div()
-                    .id(ElementId::Name(format!("{}-list", self.id).into()))
-                    .flex_1()
-                    .min_h_0()
-                    .size_full()
-                    .child(
-                        list(self.list.clone(), move |ix, window, cx| {
-                            let pb = if ix + 1 == total_rows {
-                                end_pad
-                            } else {
-                                card_gap
-                            };
-                            let el = list_view
-                                .upgrade()
-                                .map(|entity| {
-                                    entity.update(cx, |this, cx| {
-                                        this.render_review_row(&row_specs[ix].1, window, cx)
-                                    })
-                                })
-                                .unwrap_or_else(|| div().into_any_element());
-                            div()
-                                .w_full()
-                                .px(px(pad_x))
-                                .pb(px(pb))
-                                .child(el)
-                                .into_any_element()
-                        })
-                        .size_full(),
-                    )
-            })
-            .into_any_element();
-
-        let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
+                    }
+                }
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .inset_0()
+        .size_full();
 
         div()
             .relative()
             .track_focus(&self.focus)
             .size_full()
+            .child(width_probe)
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
                     "escape" => {
@@ -3807,7 +4474,9 @@ impl Render for ReviewView {
                             cx.notify();
                         }
                     }
-                    "down" if !nav_ids.is_empty() => {
+                    "down"
+                        if !nav_ids.is_empty() && (this.is_filled || this.sheet_id.is_none()) =>
+                    {
                         let next = match this
                             .selected_id
                             .as_deref()
@@ -3822,7 +4491,7 @@ impl Render for ReviewView {
                         cx.stop_propagation();
                         cx.notify();
                     }
-                    "up" if !nav_ids.is_empty() => {
+                    "up" if !nav_ids.is_empty() && (this.is_filled || this.sheet_id.is_none()) => {
                         let prev = match this
                             .selected_id
                             .as_deref()
@@ -3837,7 +4506,7 @@ impl Render for ReviewView {
                         cx.stop_propagation();
                         cx.notify();
                     }
-                    "enter" => {
+                    "enter" if this.is_filled || this.sheet_id.is_none() => {
                         if let Some(cur) = this.selected_id.clone() {
                             this.jump(&cur, window, cx);
                             cx.stop_propagation();
@@ -3846,7 +4515,7 @@ impl Render for ReviewView {
                     _ => {}
                 }
             }))
-            .child(with_side_sheet(main, docked_sheet, floating_sheet))
+            .child(content)
             .children(retarget_dialog)
             .children(snapshot_dialog)
     }
@@ -3983,15 +4652,7 @@ fn source_card(
         let (v1, c1) = (view.clone(), comment.clone());
         top_actions.push(
             CardAction::new(rid("edit"), Icon::Edit, labels.edit.clone())
-                .on_click(move |_, window, cx| {
-                    v1.update(cx, |v, cx| {
-                        if v.is_filled {
-                            v.open_sheet(&c1, window, cx);
-                        } else {
-                            v.edit(&c1, window, cx);
-                        }
-                    })
-                })
+                .on_click(move |_, window, cx| v1.update(cx, |v, cx| v.open_sheet(&c1, window, cx)))
                 .into_any_element(),
         );
     }
@@ -4888,7 +5549,7 @@ mod v3_write_tests {
                 .any(|i| i.id == hidden)
         }));
         cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&a, window, cx)));
-        let field = view.read_with(cx, |v, _| v.editing.as_ref().unwrap().1.clone());
+        let field = view.read_with(cx, |v, _| v.sheet_editor().unwrap());
         let draft = format!("{body}\n{body}");
         field.update(cx, |f, cx| f.set_text(&draft, cx));
         call(
@@ -4900,11 +5561,20 @@ mod v3_write_tests {
         wait(cx, |cx| view.read_with(cx, |v, _| v.pending.is_none()));
         assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), draft);
         view.update(cx, |v, cx| {
-            v.finish_edit(&a, Some(draft.clone()), cx);
+            v.flush_sheet_edit(false, cx);
             v.set_done(&b, true, cx);
         });
         wait(cx, |cx| {
-            view.read_with(cx, |v, _| v.writing.is_empty() && v.pending.is_none())
+            view.read_with(cx, |v, _| {
+                v.has_sheet_conflict() && !v.is_writing(&a) && !v.is_writing(&b)
+            })
+        });
+        assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), draft);
+        view.update(cx, |v, cx| v.flush_sheet_edit(true, cx));
+        wait(cx, |cx| {
+            view.read_with(cx, |v, _| {
+                !v.has_in_flight_writes() && !v.has_sheet_conflict() && v.pending.is_none()
+            })
         });
         let comments = call(&lib, "comment.list", json!({"book":book}));
         let get = |id: &str| {
@@ -4919,26 +5589,27 @@ mod v3_write_tests {
         assert_eq!(get(&a)["agent_conversation"], "conv-elsewhere");
         assert_eq!(get(&b)["status"], "resolved");
         assert_eq!(get(&hidden)["body"]["text"], body);
-        cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&a, window, cx)));
-        let field = view.read_with(cx, |v, _| v.editing.as_ref().unwrap().1.clone());
         let refused = format!("{draft}\n{body}");
         field.update(cx, |f, cx| f.set_text(&refused, cx));
         call(&lib, "comment.delete", json!({"book":book,"id":a}));
         view.update(cx, |v, cx| v.reload(cx));
         wait(cx, |cx| view.read_with(cx, |v, _| v.pending.is_none()));
         assert!(view.read_with(cx, |v, _| v.items.iter().any(|item| item.id == a)));
-        view.update(cx, |v, cx| v.finish_edit(&a, Some(refused.clone()), cx));
+        view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
         wait(cx, |cx| {
             view.read_with(cx, |v, _| v.write_errors.contains_key(&a))
         });
         assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), refused);
-        assert!(view.read_with(cx, |v, _| v.editing.is_some()));
+        assert_eq!(
+            view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
+            Some(a.clone())
+        );
         lib.close();
     }
 
-    /// The composer saves plain text (`kernel-v5.md` §19): the links on the
-    /// words the edit leaves alone stay, a visible one picked with @ and one
-    /// to an entry in Recently Deleted, which comes back with the entry.
+    /// Editing in the detail editor preserves untouched links (`kernel-v5.md` §19),
+    /// including a visible manual link and a hidden link to a trashed entry that
+    /// returns when the entry is restored.
     #[gpui::test]
     fn an_edit_in_the_composer_keeps_the_links_on_unchanged_words(cx: &mut TestAppContext) {
         cx.executor().allow_parking();
@@ -5011,13 +5682,21 @@ mod v3_write_tests {
             v.set_current_only(true, cx);
         });
         wait(cx, |cx| view.read_with(cx, |v, _| v.loaded));
+        use gpui::EntityInputHandler as _;
         cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
-        let field = view.read_with(cx, |v, _| v.editing.as_ref().unwrap().1.clone());
+        let field = view.read_with(cx, |v, _| v.sheet_editor().unwrap());
         assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), text);
         let edited = format!("w {text}");
-        view.update(cx, |v, cx| v.finish_edit(&id, Some(edited.clone()), cx));
+        let prose = field.read_with(cx, |f, _| f.prose_editor().clone());
+        prose.update_in(cx, |e, window, cx| {
+            e.select(0, 0..0, window, cx);
+            e.replace_text_in_range(None, "w ", window, cx);
+        });
+        view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
         wait(cx, |cx| {
-            view.read_with(cx, |v, _| v.writing.is_empty() && v.pending.is_none())
+            view.read_with(cx, |v, _| {
+                !v.has_in_flight_writes() && !v.is_writing(&id) && v.pending.is_none()
+            })
         });
         let body = |lib: &Workspace| {
             call(lib, "comment.list", json!({"book":book}))

@@ -243,11 +243,12 @@ fn a_todo_is_completed_and_a_body_edited_in_place(cx: &mut TestAppContext) {
         .read_with(cx, |v, _| v.listing().resolved_count)
         == 1));
     redraw(cx);
-    // Double-click to edit; Enter saves.
     cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&note, window, cx)));
-    view.update(cx, |v, cx| {
-        v.finish_edit(&note, Some("这里写得太快".into()), cx)
-    });
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("detail editor");
+    editor.update(cx, |a, cx| a.set_text("这里写得太快", cx));
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
     assert!(wait_for(cx, |_| listed(&e).iter().any(|c| c["id"]
         == note.as_str()
         && c["body"]["text"] == "这里写得太快")));
@@ -1491,10 +1492,17 @@ fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestA
     let editor = view
         .read_with(cx, |v, _| v.sheet_editor())
         .expect("sheet editor for manual comment");
+    assert!(
+        cx.debug_bounds("review-sheet-save").is_none(),
+        "manual Save button is retired"
+    );
+    assert!(
+        cx.debug_bounds("review-sheet-revert").is_none(),
+        "manual Revert button is retired"
+    );
     editor.update(cx, |a, cx| a.set_text("更新后的批注内容", cx));
     redraw(cx);
-    let save_pos = cx.debug_bounds("review-sheet-save").unwrap().center();
-    click(cx, save_pos);
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
     assert!(wait_for(cx, |cx| {
         redraw(cx);
         listed(&e)
@@ -1977,8 +1985,9 @@ fn filled_review_sheet_formatting_only_edit_marks_dirty_saves_and_undoes_cleanly
         "bold mark applied locally"
     );
 
-    let save_pos = cx.debug_bounds("review-sheet-save").unwrap().center();
-    click(cx, save_pos);
+    assert!(cx.debug_bounds("review-sheet-save").is_none());
+    assert!(cx.debug_bounds("review-sheet-revert").is_none());
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
     assert!(wait_for(cx, |cx| {
         redraw(cx);
         let raw = read_comment_rich_raw(&e, &cid);
@@ -2078,7 +2087,7 @@ fn unfilled_inline_edit_preserves_rich_formatting_and_at_mentions(cx: &mut TestA
 
     assert!(wait_for(cx, |cx| {
         redraw(cx);
-        view.read_with(cx, |v, _| v.editing_id().is_none())
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
             && read_comment_rich_raw(&e, &cid).blocks.len() == 2
     }));
 
@@ -2097,6 +2106,12 @@ fn unfilled_inline_edit_preserves_rich_formatting_and_at_mentions(cx: &mut TestA
     }));
     assert_eq!(saved.blocks[1].style.list, Some(RichListKind::Bullet));
     assert_eq!(saved.blocks[1].runs[0].text, "补描写");
+
+    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
+        None
+    );
 
     assert!(wait_for(cx, |cx| {
         redraw(cx);
@@ -2131,4 +2146,1239 @@ fn unfilled_inline_edit_preserves_rich_formatting_and_at_mentions(cx: &mut TestA
     }));
     assert_eq!(after.blocks[1].style.list, Some(RichListKind::Bullet));
     assert_eq!(after.blocks[1].runs[0].text, "补描写！");
+}
+
+fn simulate_double_click(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    use gpui::{Modifiers, MouseButton, MouseDownEvent, MouseUpEvent};
+    cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    for count in [1usize, 2usize] {
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+        });
+        redraw(cx);
+    }
+}
+
+fn bind_comment_editor_keys(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+}
+
+#[gpui::test]
+fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "初稿");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    assert!(cx.debug_bounds("review-sheet-editor").is_some());
+    assert!(cx.debug_bounds("review-sheet-save").is_none());
+    assert!(cx.debug_bounds("review-sheet-revert").is_none());
+
+    cx.simulate_input("·防抖");
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(200));
+    cx.run_until_parked();
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid).plain_text(),
+        "初稿",
+        "must not save before AUTOSAVE_AFTER elapses"
+    );
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖"
+    }));
+
+    cx.simulate_input("·失焦");
+    redraw(cx);
+    cx.update(|window, cx| window.blur(cx));
+    cx.run_until_parked();
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖·失焦"
+    }));
+
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    cx.simulate_input("·返回");
+    redraw(cx);
+    let back_pos = cx
+        .debug_bounds("review-detail-back")
+        .expect("back button")
+        .center();
+    cx.simulate_mouse_move(back_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(back_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖·失焦·返回"
+    }));
+
+    assert!(wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.v3_snapshot()
+                .and_then(|s| s.rich_body(&cid))
+                .is_some_and(|r| r.plain_text() == "初稿·防抖·失焦·返回")
+        })
+    }));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·退出");
+    redraw(cx);
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖·失焦·返回·退出"
+    }));
+
+    assert!(wait_for(cx, |cx| {
+        view.read_with(cx, |v, _| {
+            v.v3_snapshot()
+                .and_then(|s| s.rich_body(&cid))
+                .is_some_and(|r| r.plain_text() == "初稿·防抖·失焦·返回·退出")
+        })
+    }));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·解决前");
+    redraw(cx);
+    let resolve_pos = cx
+        .debug_bounds("review-sheet-resolve")
+        .expect("resolve button")
+        .center();
+    cx.simulate_mouse_move(resolve_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(resolve_pos, Modifiers::none());
+    assert!(
+        wait_for(cx, |cx| {
+            redraw(cx);
+            !view.read_with(cx, |v, _| v.is_writing(&cid))
+                && listed(&e).iter().any(|c| {
+                    c["id"] == cid.as_str()
+                        && c["status"] == "resolved"
+                        && c["body"]["text"] == "初稿·防抖·失焦·返回·退出·解决前"
+                })
+        }),
+        "actual comments: {:?}, is_writing={}, conflict={}, err={:?}, editor={:?}",
+        listed(&e),
+        view.read_with(cx, |v, _| v.is_writing(&cid)),
+        view.read_with(cx, |v, _| v.has_sheet_conflict()),
+        view.read_with(cx, |v, _| v.sheet_error().map(str::to_owned)),
+        view.read_with(cx, |v, app| v
+            .sheet_editor()
+            .map(|ed| ed.read(app).text(app))),
+    );
+    assert!(!view.read_with(cx, |v, _| v.has_sheet_conflict()));
+
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    cx.simulate_input("·即将删除");
+    redraw(cx);
+    let delete_pos = cx
+        .debug_bounds("review-sheet-delete")
+        .expect("delete button")
+        .center();
+    cx.simulate_mouse_move(delete_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(delete_pos, Modifiers::none());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        view.read_with(cx, |v, _| v.sheet_id().is_none())
+            && !listed(&e).iter().any(|c| c["id"] == cid.as_str())
+    }));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn typing_while_autosave_is_in_flight_is_not_blocked_and_chains_follow_up_write(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "起笔");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+
+    cx.simulate_input("·第一段");
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(
+        view.read_with(cx, |v, _| v.is_writing(&cid)),
+        "write #1 must be in flight"
+    );
+
+    cx.simulate_input("·第二段");
+    assert_eq!(
+        editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "起笔·第一段·第二段",
+        "CommentEditor must remain enabled and accept typing during in-flight save"
+    );
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "起笔·第一段·第二段"
+    }));
+
+    cx.simulate_input("·第三段");
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(view.read_with(cx, |v, _| v.is_writing(&cid)));
+    cx.simulate_input("·尾句");
+    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "起笔·第一段·第二段·第三段·尾句"
+    }));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn autosave_echo_preserves_local_undo_stack_while_external_undo_updates_editor(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "起笔");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+
+    cx.simulate_input("，补一句");
+    redraw(cx);
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "起笔，补一句"
+            && view.read_with(cx, |v, _| {
+                v.v3_snapshot()
+                    .and_then(|s| s.rich_body(&cid))
+                    .is_some_and(|r| r.plain_text() == "起笔，补一句")
+            })
+    }));
+
+    cx.simulate_keystrokes("secondary-z");
+    redraw(cx);
+    assert_eq!(
+        editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "起笔",
+        "own auto-save echo must not wipe CommentEditor local undo stack"
+    );
+
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "起笔"
+    }));
+    cx.simulate_input("，外部撤销");
+    redraw(cx);
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "起笔，外部撤销"
+            && view.read_with(cx, |v, _| {
+                v.v3_snapshot()
+                    .and_then(|s| s.rich_body(&cid))
+                    .is_some_and(|r| r.plain_text() == "起笔，外部撤销")
+            })
+    }));
+
+    e.ws.undo(&Actor::User).unwrap().expect("workspace undo");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        editor.read_with(cx, |ed, cx| ed.text(cx)) == "起笔"
+    }));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn concurrent_edit_triggers_conflict_preserves_draft_and_retry_commits(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "原稿");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+
+    cx.simulate_input("·本地修改");
+    redraw(cx);
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid, "body": "远端并发修改"}),
+    );
+
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        view.read_with(cx, |v, _| v.has_sheet_conflict())
+            && cx.debug_bounds("review-sheet-retry").is_some()
+    }));
+
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid).plain_text(),
+        "远端并发修改",
+        "guarded save must never silently overwrite concurrent edit"
+    );
+    assert_eq!(editor.read_with(cx, |ed, cx| ed.text(cx)), "原稿·本地修改");
+
+    cx.simulate_input("·再补");
+    redraw(cx);
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    cx.run_until_parked();
+    assert!(view.read_with(cx, |v, _| v.has_sheet_conflict()));
+    assert_eq!(read_comment_rich_raw(&e, &cid).plain_text(), "远端并发修改");
+
+    let retry_pos = cx
+        .debug_bounds("review-sheet-retry")
+        .expect("retry button")
+        .center();
+    cx.simulate_mouse_move(retry_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(retry_pos, Modifiers::none());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.has_sheet_conflict())
+            && cx.debug_bounds("review-sheet-retry").is_none()
+            && read_comment_rich_raw(&e, &cid).plain_text() == "原稿·本地修改·再补"
+    }));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn unfilled_rail_detail_slides_smoothly_jumps_without_closing_and_snaps_under_reduce_motion(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    struct Unfreeze;
+    impl Drop for Unfreeze {
+        fn drop(&mut self) {
+            dr_ui::anim::freeze(None);
+        }
+    }
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。\n核查海图");
+    let doc = format!("body:{ch}/mod-prose");
+    let session = e.ws.prose_session(&doc).unwrap();
+    session
+        .edit(|t| {
+            t.set_block_attrs(
+                9,
+                &dr_model::prose::BlockAttrs {
+                    list: Some(dr_model::kind::ListKind::Task),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    out(
+        &e.ws,
+        "comment.project",
+        json!({"doc": doc, "markers": [], "tasks": []}),
+    );
+    let cid = comment(&e, Some(&ch), "comment", "右栏详情滑动测试");
+    let task_id = listed(&e)
+        .into_iter()
+        .find(|c| c["origin"] == "task")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (view, opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(false), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    let _unfreeze = Unfreeze;
+    let t0 = Instant::now();
+    dr_ui::anim::freeze(Some(t0));
+
+    let card_pos = cx.debug_bounds(card_sel).unwrap().center();
+    simulate_double_click(cx, card_pos);
+
+    dr_ui::anim::freeze(Some(t0 + Duration::from_millis(100)));
+    redraw(cx);
+    let mid = cx
+        .debug_bounds("review-rail-detail")
+        .expect("detail mid slide-in");
+    assert!(
+        mid.left() > px(1.0) && mid.left() < px(319.0),
+        "expected mid-animation horizontal slide between 0 and 320, got {mid:?}"
+    );
+
+    let t_settled = t0 + Duration::from_millis(300);
+    dr_ui::anim::freeze(Some(t_settled));
+    redraw(cx);
+    let settled = cx
+        .debug_bounds("review-rail-detail")
+        .expect("settled rail detail");
+    assert!(settled.left() <= px(1.0), "settled at left=0: {settled:?}");
+    assert!(cx.debug_bounds("review-detail-back").is_some());
+    assert!(cx.debug_bounds("se-sheet-dock").is_none());
+    assert!(cx.debug_bounds("se-sheet-close").is_none());
+
+    let orig_pos = cx
+        .debug_bounds("review-sheet-view-original")
+        .expect("view original link")
+        .center();
+    cx.simulate_mouse_move(orig_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(orig_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        opened.borrow().as_slice(),
+        [format!("entry:{ch}/mod-prose")]
+    );
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    assert!(cx.debug_bounds("review-rail-detail").is_some());
+
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    cx.simulate_input("·保留草稿");
+    redraw(cx);
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    assert!(cx.debug_bounds("peek-sheet").is_some());
+    assert_eq!(
+        editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "右栏详情滑动测试·保留草稿"
+    );
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    assert!(cx.debug_bounds("review-rail-detail").is_some());
+
+    let back_pos = cx
+        .debug_bounds("review-detail-back")
+        .expect("back button")
+        .center();
+    cx.simulate_mouse_move(back_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(back_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
+    );
+
+    dr_ui::anim::freeze(Some(t_settled + Duration::from_millis(100)));
+    redraw(cx);
+    let mid_out = cx
+        .debug_bounds("review-rail-detail")
+        .expect("detail mid slide-out");
+    assert!(
+        mid_out.left() > px(1.0) && mid_out.left() < px(319.0),
+        "expected mid slide-out between 0 and 320, got {mid_out:?}"
+    );
+
+    let t_closed = t_settled + Duration::from_millis(300);
+    dr_ui::anim::freeze(Some(t_closed));
+    redraw(cx);
+    assert!(cx.debug_bounds("review-rail-detail").is_none());
+    assert!(wait_for(cx, |_| {
+        read_comment_rich_raw(&e, &cid).plain_text() == "右栏详情滑动测试·保留草稿"
+    }));
+
+    view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::Task, cx));
+    let task_sel: &'static str =
+        Box::leak(format!("review-test-comment-{task_id}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(task_sel).is_some()
+    }));
+    let task_pos = cx.debug_bounds(task_sel).unwrap().center();
+    simulate_double_click(cx, task_pos);
+    let t_task = t_closed + Duration::from_millis(300);
+    dr_ui::anim::freeze(Some(t_task));
+    redraw(cx);
+    assert!(cx.debug_bounds("review-rail-detail").is_some());
+    assert!(cx.debug_bounds("review-sheet-task-note").is_some());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
+        None
+    );
+    cx.simulate_keystrokes("escape");
+    dr_ui::anim::freeze(Some(t_task + Duration::from_millis(300)));
+    redraw(cx);
+    assert!(cx.debug_bounds("review-rail-detail").is_none());
+
+    view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::All, cx));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+    let t_rm = t_task + Duration::from_millis(600);
+    dr_ui::anim::freeze(Some(t_rm));
+    let card_pos = cx.debug_bounds(card_sel).unwrap().center();
+    simulate_double_click(cx, card_pos);
+    let snapped = cx
+        .debug_bounds("review-rail-detail")
+        .expect("instant open under reduce_motion");
+    assert!(
+        snapped.left() <= px(1.0),
+        "reduce_motion must snap immediately to left=0: {snapped:?}"
+    );
+    let back_pos = cx.debug_bounds("review-detail-back").unwrap().center();
+    cx.simulate_mouse_move(back_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(back_pos, Modifiers::none());
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-rail-detail").is_none(),
+        "reduce_motion must snap closed immediately without sliding"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn settle_for_release_flushes_dirty_debounced_draft_and_reports_conflict(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "待释放初稿");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·退出落盘");
+    redraw(cx);
+
+    assert_eq!(read_comment_rich_raw(&e, &cid).plain_text(), "待释放初稿");
+
+    let result: Rc<RefCell<Option<Result<(), String>>>> = Rc::default();
+    let result_out = result.clone();
+    cx.spawn(async move |cx| {
+        let fut = cx.update(dr_view_review::settle_for_release);
+        let res = fut.await;
+        *result_out.borrow_mut() = Some(res);
+    })
+    .detach();
+    assert!(wait_for(cx, |_| result.borrow().is_some()));
+    assert_eq!(result.borrow_mut().take().unwrap(), Ok(()));
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid).plain_text(),
+        "待释放初稿·退出落盘"
+    );
+
+    cx.simulate_input("·冲突草稿");
+    redraw(cx);
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid, "body": "外部已改"}),
+    );
+    let err_result: Rc<RefCell<Option<Result<(), String>>>> = Rc::default();
+    let err_out = err_result.clone();
+    cx.spawn(async move |cx| {
+        let fut = cx.update(dr_view_review::settle_for_release);
+        let res = fut.await;
+        *err_out.borrow_mut() = Some(res);
+    })
+    .detach();
+    assert!(wait_for(cx, |_| err_result.borrow().is_some()));
+    assert!(
+        err_result.borrow_mut().take().unwrap().is_err(),
+        "settle_for_release must report conflict errors instead of silently succeeding"
+    );
+    assert_eq!(read_comment_rich_raw(&e, &cid).plain_text(), "外部已改");
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn unfilled_slide_animation_survives_per_frame_set_fill_width_none_and_hides_closing_controls(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    struct Unfreeze;
+    impl Drop for Unfreeze {
+        fn drop(&mut self) {
+            dr_ui::anim::freeze(None);
+        }
+    }
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "逐帧滑动测试");
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid, "agent_conversation": "conv-slide"}),
+    );
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(false), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    let _unfreeze = Unfreeze;
+    let t0 = Instant::now();
+    dr_ui::anim::freeze(Some(t0));
+
+    let card_pos = cx.debug_bounds(card_sel).unwrap().center();
+    simulate_double_click(cx, card_pos);
+
+    let mut in_lefts = Vec::new();
+    for ms in [40_u64, 100, 170] {
+        dr_ui::anim::freeze(Some(t0 + Duration::from_millis(ms)));
+        cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+        redraw(cx);
+        let bounds = cx
+            .debug_bounds("review-rail-detail")
+            .expect("detail mid slide-in");
+        in_lefts.push(f32::from(bounds.left()));
+    }
+    assert!(
+        in_lefts[0] < 319.0
+            && in_lefts[0] > in_lefts[1]
+            && in_lefts[1] > in_lefts[2]
+            && in_lefts[2] > 1.0,
+        "slide-in must progress smoothly despite per-frame set_fill_width(None): {in_lefts:?}"
+    );
+
+    let t_settled = t0 + Duration::from_millis(300);
+    dr_ui::anim::freeze(Some(t_settled));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+    redraw(cx);
+    let resolve_top_open = f32::from(
+        cx.debug_bounds("review-sheet-resolve")
+            .expect("open resolve button")
+            .top(),
+    );
+
+    let back_pos = cx
+        .debug_bounds("review-detail-back")
+        .expect("back button")
+        .center();
+    cx.simulate_mouse_move(back_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(back_pos, Modifiers::none());
+
+    let mut out_lefts = Vec::new();
+    for ms in [40_u64, 100, 170] {
+        dr_ui::anim::freeze(Some(t_settled + Duration::from_millis(ms)));
+        cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+        redraw(cx);
+        let bounds = cx
+            .debug_bounds("review-rail-detail")
+            .expect("detail mid slide-out");
+        out_lefts.push(f32::from(bounds.left()));
+        for live_sel in [
+            "review-detail-back",
+            "review-sheet-retarget",
+            "review-sheet-unbind",
+            "review-sheet-resolve",
+            "review-sheet-open-conv",
+            "review-sheet-delete",
+            "review-sheet-hand-agent",
+        ] {
+            assert!(
+                cx.debug_bounds(live_sel).is_none(),
+                "closing slide-out must not expose live selector {live_sel}"
+            );
+        }
+        let closing_resolve_top = f32::from(
+            cx.debug_bounds("review-sheet-resolve-closing")
+                .expect("closing resolve button")
+                .top(),
+        );
+        assert!(
+            (closing_resolve_top - resolve_top_open).abs() < 4.0,
+            "closing actions must not jump vertically on slide-out: open={resolve_top_open}, closing={closing_resolve_top}"
+        );
+    }
+    assert!(
+        out_lefts[0] > 1.0
+            && out_lefts[0] < out_lefts[1]
+            && out_lefts[1] < out_lefts[2]
+            && out_lefts[2] < 319.0,
+        "slide-out must progress smoothly despite per-frame set_fill_width(None): {out_lefts:?}"
+    );
+
+    dr_ui::anim::freeze(Some(t_settled + Duration::from_millis(300)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+    redraw(cx);
+    assert!(cx.debug_bounds("review-rail-detail").is_none());
+
+    let _ = view;
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn reopening_comment_while_dismiss_flush_is_in_flight_preserves_edits_and_trailing_flushes(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "old");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    editor.update(cx, |ed, cx| ed.set_text("v1", cx));
+    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(view.read_with(cx, |v, _| v.is_writing(&cid)));
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    let reopened_editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    assert_eq!(
+        reopened_editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "v1",
+        "reopening while dismiss flush is in flight must show v1, never stale old"
+    );
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "v1"
+            && view.read_with(cx, |v, _| {
+                v.v3_snapshot()
+                    .and_then(|s| s.rich_body(&cid))
+                    .is_some_and(|r| r.plain_text() == "v1")
+            })
+    }));
+    assert_eq!(reopened_editor.read_with(cx, |ed, cx| ed.text(cx)), "v1");
+    assert_eq!(read_comment_rich_raw(&e, &cid).plain_text(), "v1");
+
+    reopened_editor.update(cx, |ed, cx| ed.set_text("v2", cx));
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(view.read_with(cx, |v, _| v.is_writing(&cid)));
+    reopened_editor.update(cx, |ed, cx| ed.set_text("v3", cx));
+    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    let reopened_trailing = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    assert_eq!(
+        reopened_trailing.read_with(cx, |ed, cx| ed.text(cx)),
+        "v3",
+        "reopening with a queued trailing flush must adopt v3"
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "v3"
+    }));
+    assert_eq!(reopened_trailing.read_with(cx, |ed, cx| ed.text(cx)), "v3");
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn failed_flush_on_dismissed_comment_does_not_permanently_block_settle_for_release(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid_a = comment(&e, Some(&ch), "comment", "初稿A");
+    let cid_b = comment(&e, Some(&ch), "comment", "初稿B");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| {
+        let ids = listed_ids(&view, cx);
+        ids.contains(&cid_a) && ids.contains(&cid_b)
+    }));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_a, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·本地改A");
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid_a, "body": "外部改A"}),
+    );
+    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid_a))
+    }));
+
+    let settle = |cx: &mut VisualTestContext| -> Result<(), String> {
+        let out_res: Rc<RefCell<Option<Result<(), String>>>> = Rc::default();
+        let out_clone = out_res.clone();
+        cx.spawn(async move |cx| {
+            let fut = cx.update(dr_view_review::settle_for_release);
+            *out_clone.borrow_mut() = Some(fut.await);
+        })
+        .detach();
+        assert!(wait_for(cx, |_| out_res.borrow().is_some()));
+        out_res.borrow_mut().take().unwrap()
+    };
+
+    assert_eq!(
+        settle(cx),
+        Ok(()),
+        "past background failure on a dismissed comment must not poison later settle_for_release"
+    );
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_b, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·本地改B");
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": cid_b, "body": "外部改B"}),
+    );
+    assert!(settle(cx).is_err());
+
+    view.update(cx, |v, cx| v.delete(&cid_b, cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid_b))
+            && !listed(&e).iter().any(|c| c["id"] == cid_b.as_str())
+    }));
+    assert_eq!(
+        settle(cx),
+        Ok(()),
+        "deleting a conflicted comment must allow subsequent settle_for_release to succeed"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_sheet(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    let e = env();
+    let ch1 = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let ch2 = chapter(&e, "第二章", "风从码头吹来。");
+    let c1 = comment(&e, Some(&ch1), "comment", "钟楼描写");
+    let _c2 = comment(&e, Some(&ch2), "comment", "码头气息");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed_ids(&view, cx).contains(&c1)
+    }));
+
+    assert_eq!(view.read_with(cx, |v, _| v.columns()), 3);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&c1, window, cx)));
+    view.update(cx, |v, cx| {
+        if !v.is_sheet_docked(cx) {
+            v.toggle_sheet_placement(cx);
+        }
+    });
+    redraw(cx);
+    assert!(view.read_with(cx, |v, cx| v.is_sheet_docked(cx)));
+    assert_eq!(view.read_with(cx, |v, _| v.columns()), 2);
+
+    cx.simulate_resize(size(px(1210.0), px(800.0)));
+    redraw(cx);
+    cx.run_until_parked();
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.columns()),
+        2,
+        "width_probe redraw must preserve narrowed docked columns"
+    );
+
+    let sheet_bounds = cx.debug_bounds("peek-sheet").expect("docked sheet");
+    let handle_pos = point(sheet_bounds.left() + px(3.0), sheet_bounds.center().y);
+    let drag_target = point(px(480.0), sheet_bounds.center().y);
+    cx.simulate_mouse_move(handle_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_mouse_down(handle_pos, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        handle_pos - point(px(8.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    cx.simulate_mouse_move(drag_target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    cx.simulate_mouse_up(drag_target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.columns()),
+        1,
+        "dragging docked sheet wider must recompute columns immediately"
+    );
+
+    assert!(
+        cx.debug_bounds("review-test-sort").is_some(),
+        "wide filled toolbar should render inline sort button"
+    );
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(640.0), cx));
+    cx.simulate_resize(size(px(640.0), px(800.0)));
+    redraw(cx);
+    cx.run_until_parked();
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-test-sort").is_none(),
+        "narrow toolbar detection must subtract docked sheet width and collapse sort button"
+    );
+
+    view.update(cx, |v, cx| v.toggle_sheet_placement(cx));
+    redraw(cx);
+}
+
+#[gpui::test]
+fn autosave_echo_with_auto_links_preserves_local_undo_stack(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    e.ws.set_auto_links(true);
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let people = out(&e.ws, "entry.list", json!({"book": e.book, "all": true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|entry| entry["template"] == "tpl-category")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let auto_entry = out(
+        &e.ws,
+        "entry.create",
+        json!({"book": e.book, "parent": people, "title": "青石巷", "template": "tpl-character", "auto_link": true}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let cid = comment(&e, Some(&ch), "comment", "起笔");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+
+    cx.simulate_input("提到青石巷");
+    redraw(cx);
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(
+        wait_for(cx, |cx| {
+            redraw(cx);
+            let raw = read_comment_rich_raw(&e, &cid);
+            !view.read_with(cx, |v, _| v.is_writing(&cid))
+                && raw.plain_text() == "起笔提到青石巷"
+                && raw.blocks[0].runs.iter().any(|r| {
+                    r.text == "青石巷" && r.marks.entity.as_deref() == Some(auto_entry.as_str())
+                })
+                && view.read_with(cx, |v, _| {
+                    v.v3_snapshot()
+                        .and_then(|s| s.rich_body(&cid))
+                        .is_some_and(|r| r.plain_text() == "起笔提到青石巷")
+                })
+        }),
+        "raw={:?}, snap={:?}, editor={:?}",
+        read_comment_rich_raw(&e, &cid),
+        view.read_with(cx, |v, _| v
+            .v3_snapshot()
+            .and_then(|s| s.rich_body(&cid))
+            .cloned()),
+        editor.read_with(cx, |ed, cx| ed.rich_value(cx)),
+    );
+    assert_ne!(
+        view.read_with(cx, |v, _| v
+            .v3_snapshot()
+            .and_then(|s| s.rich_body(&cid))
+            .cloned()),
+        Some(editor.read_with(cx, |ed, cx| ed.rich_value(cx))),
+        "server snapshot differs from local editor rich value after link enrichment"
+    );
+
+    cx.simulate_keystrokes("secondary-z");
+    redraw(cx);
+    assert_eq!(
+        editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "起笔",
+        "own auto-save echo with auto-linked entry must preserve CommentEditor undo stack"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn delete_button_skips_blur_flush_and_hand_to_agent_waits_for_body_flush(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid_del = comment(&e, Some(&ch), "comment", "原稿删除测试");
+    let cid_agent = comment(&e, Some(&ch), "comment", "原稿交办测试");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| {
+        let ids = listed_ids(&view, cx);
+        ids.contains(&cid_del) && ids.contains(&cid_agent)
+    }));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_del, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·不应落盘");
+    redraw(cx);
+    let delete_pos = cx
+        .debug_bounds("review-sheet-delete")
+        .expect("delete button")
+        .center();
+    cx.simulate_mouse_move(delete_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(delete_pos, Modifiers::none());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid_del))
+            && !listed(&e).iter().any(|c| c["id"] == cid_del.as_str())
+    }));
+    e.ws.undo(&Actor::User).unwrap().expect("undo delete");
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid_del).plain_text(),
+        "原稿删除测试",
+        "clicking Delete must not blur-flush an extra comment.update before comment.delete"
+    );
+
+    let ws_for_dispatch = e.ws.clone();
+    let book_for_dispatch = e.book.clone();
+    let observed_at_dispatch: Rc<RefCell<Option<(String, String)>>> = Rc::default();
+    let obs_clone = observed_at_dispatch.clone();
+    cx.update(|_, cx| {
+        agent_bridge::register(
+            Box::new(move |req, _| {
+                let book_id = dr_model::id::BookId::parse(&book_for_dispatch).unwrap();
+                let cid = dr_model::id::CommentId::parse(&req.comment_id).unwrap();
+                let persisted = ws_for_dispatch
+                    .read_book_v3(&book_for_dispatch, move |doc, _| {
+                        let b = dr_doc::v3::BorrowedBookV3::new(doc, &book_id)
+                            .map_err(|err| dr_workspace::WsError::Invalid(err.to_string()))?;
+                        Ok(b.view()
+                            .comment_body_rich_raw(&cid)
+                            .expect("comment body")
+                            .plain_text())
+                    })
+                    .unwrap();
+                *obs_clone.borrow_mut() = Some((req.body, persisted));
+                Ok("conv-agent-flush".to_owned())
+            }),
+            Box::new(|_, _| false),
+            cx,
+        )
+    });
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_agent, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·已落盘");
+    redraw(cx);
+    view.update(cx, |v, cx| {
+        v.hand_to_agent(&cid_agent, "补充意见".into(), cx)
+    });
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        observed_at_dispatch.borrow().is_some()
+    }));
+    assert_eq!(
+        observed_at_dispatch.borrow().as_ref().unwrap(),
+        &(
+            "原稿交办测试·已落盘".to_owned(),
+            "原稿交办测试·已落盘".to_owned()
+        ),
+        "hand_to_agent must wait for body flush to commit before dispatching to Agent"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn non_forced_retry_and_revert_clear_stale_failed_error(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "初稿");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    cx.simulate_input("·失败一次");
+    redraw(cx);
+    out(&e.ws, "comment.delete", json!({"book": e.book, "id": cid}));
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && view.read_with(cx, |v, _| {
+                v.sheet_error().is_some() && !v.has_sheet_conflict()
+            })
+    }));
+
+    e.ws.undo(&Actor::User).unwrap().expect("restore comment");
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(
+        view.read_with(cx, |v, _| v.sheet_error().is_none()),
+        "non-forced retry after Failed error must clear stale error immediately while saving"
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && read_comment_rich_raw(&e, &cid).plain_text() == "初稿·失败一次"
+    }));
+
+    cx.simulate_input("·再失败");
+    out(&e.ws, "comment.delete", json!({"book": e.book, "id": cid}));
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid))
+            && view.read_with(cx, |v, _| {
+                v.sheet_error().is_some() && !v.has_sheet_conflict()
+            })
+    }));
+
+    editor.update(cx, |ed, cx| ed.set_text("初稿·失败一次", cx));
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_error().map(str::to_owned)),
+        None
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }

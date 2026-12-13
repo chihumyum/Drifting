@@ -2,7 +2,8 @@
 //!
 //! - The right sidebar's Review tab ([`panel`]): the book's comments and
 //!   TODOs, filtered (全部 / 批注 / TODO), scoped (当前 or the whole
-//!   project), grouped by where they are; edited in place; a TODO completed
+//!   project), grouped by where they are; opened in the detail view or side
+//!   sheet with auto-saving edits; a TODO completed
 //!   with a check stroke drawn in its round button; jumping to the text.
 //! - The comment composer ([`CommentComposer`]) that comes up beside the
 //!   selected text ([`NewComment`], ⌘⌥M in the prose).
@@ -33,7 +34,7 @@ use gpui::{App, AppContext, Entity, Global, KeyBinding, SharedString, actions};
 pub use composer::{Anchor, CommentComposer, ComposerEvent};
 pub use dr_editor::decor::ReviewFocus;
 pub use model::{Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter};
-pub use panel::ReviewView;
+pub use panel::{AUTOSAVE_AFTER, ReviewView};
 pub use rich_text::to_ui_rich_doc;
 
 actions!(
@@ -130,6 +131,75 @@ pub fn auto_links_changed(cx: &mut App) {
     for view in views {
         view.update(cx, |v, cx| v.reload_now(cx));
     }
+}
+
+/// Flushes any dirty comment drafts across all live Review views and awaits
+/// in-flight writes before the library is released.
+///
+/// Safe to call from `dr_shell::release::before_release` without checking out
+/// any `Window`.
+pub fn settle_for_release(
+    cx: &mut App,
+) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
+    use futures::FutureExt as _;
+
+    let views: Vec<Entity<ReviewView>> = cx
+        .try_global::<Hub>()
+        .map(|h| h.views.values().cloned().collect())
+        .unwrap_or_default();
+
+    let mut targets = Vec::with_capacity(views.len());
+    for view in views {
+        view.update(cx, |v, cx| {
+            v.flush_sheet_edit(false, cx);
+        });
+        targets.push(view.downgrade());
+    }
+
+    let app = cx.to_async();
+    async move {
+        let mut first_err: Option<String> = None;
+        loop {
+            let drains: Vec<futures::future::LocalBoxFuture<'static, Result<(), String>>> = app
+                .update(|cx| {
+                    let mut out = Vec::new();
+                    for weak in &targets {
+                        if let Some(view) = weak.upgrade()
+                            && view.read(cx).has_in_flight_writes()
+                        {
+                            out.push(view.read(cx).drain_writes_checked());
+                        }
+                    }
+                    out
+                });
+            if drains.is_empty() {
+                break;
+            }
+            for drain in drains {
+                if let Err(err) = drain.await
+                    && first_err.is_none()
+                {
+                    first_err = Some(err);
+                }
+            }
+        }
+
+        if let Some(err) = first_err {
+            return Err(err);
+        }
+
+        app.update(|cx| {
+            for weak in &targets {
+                if let Some(view) = weak.upgrade()
+                    && let Some(err) = view.read(cx).open_draft_error()
+                {
+                    return Err(err);
+                }
+            }
+            Ok(())
+        })
+    }
+    .boxed_local()
 }
 
 /// Lets go of the library before quitting.

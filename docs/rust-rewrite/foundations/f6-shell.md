@@ -1535,3 +1535,8 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 - **条目悬停卡移除「层级」开关**：`dr-view-elements` 不再在公共条目悬停卡中注册 `entry-toggle-level`（作者仍可在条目页「下面」、结构设置或模板中切换层级）；`dr-shell/src/v3/card.rs` 随之删除已无调用方的 `STAYS_OPEN` 与 `card::Row::stays_open`，`dr-view-elements/src/panel.rs` 同步清理 `SwitchWait` 键盘回滞状态机。
 - **左栏 Tab 边缘点击平滑横滚**：`dr_ui::components::Segmented::reveal_in` 在非首次挂载且未启用减弱动态时改为平滑缓动滚动，并在玻璃波起点计算中扣除滚动位移，用户手动滚动时立即取消自动滚入（测试 `dr-ui/tests/segmented_reveal.rs`）。
 - **素材库铺满/收起几何钩子**：`pages::set_library_pane_width` 升级为 `pages::set_library_pane_geometry`，下发 `LibraryPaneGeometry { narrow_w, filled_w, drawn_w, fill_progress, filled }`（兼顾单栏与分屏右栏，且 `Workspace::sidebar_drawn_widths` 在 `fill_t >= 1.0` 时直返 `fill_target.round()` 消除末帧 1-ULP 误差），供 `dr-view-material` 预计算起止矩形做无重排抽动的 FLIP 插值（测试 `dr-shell` `library_pane_geometry_matches_drawn_width_at_fill_endpoints`）。
+
+## 2026-12-14：审阅自动保存落盘钩子与纯批注正文免重载（review-rail-autosave）
+
+- **退出与换库前落盘**：`dr-shell/src/lib.rs` 在 `dr_view_review::init` 后注册 `release::before_release(cx, dr_view_review::settle_for_release)`，在 `quit::request` 与 `library::replace` 进入 `after_drain` 和 `dr_view_review::release` 之前自动落盘所有审阅防抖草稿，冲突或写盘失败时中止退出/换库并保留草稿（测试 `dr-shell/tests/v3_release.rs::review_sheet_dirty_edit_flushes_during_before_release_on_replace_and_quit`）。
+- **纯批注正文改动不触发整书重载**：`Workspace::on_library_events`（`dr-shell/src/workspace/mod.rs`）通过 `is_comment_body_only_change` 跳过仅含 `CollectionV3::Comments` 且字段限于 `body`/`updated_at` 的 `WsEvent::Book`，避免审阅自动保存时无谓重读整本 `BookV3`；新建、删除、状态/挂载/目标变更与其他集合照旧重载（测试 `dr-shell/tests/v3_quiet.rs::comment_body_only_edits_do_not_read_the_book_again`）。
