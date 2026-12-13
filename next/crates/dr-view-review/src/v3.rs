@@ -146,6 +146,7 @@ pub struct Snapshot {
     pub items: Vec<Item>,
     /// Live entries `(id, title)` in this book, for retargeting comments.
     pub live_entries: Vec<(String, String)>,
+    preconditions: HashMap<String, dr_workspace::RecordPrecondition>,
     by_id: HashMap<String, usize>,
     by_place: HashMap<Target, usize>,
 }
@@ -254,9 +255,11 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
     }
 
     let allow_auto_links = ws.auto_links();
-    let (book_name, live_entries, mut items, pending_retained) = ws
+    let book_doc = format!("book:{book}");
+    let book_doc_for_obs = book_doc.clone();
+    let (book_name, live_entries, mut items, pending_retained, preconditions) = ws
         .library()
-        .open_doc(&format!("book:{book}"), OpenDoc::Existing)?
+        .open_doc(&book_doc, OpenDoc::Existing)?
         .read(move |doc| {
             if !dr_doc::v3::is_book_doc(doc) {
                 return Err(invalid("v3 review requires a v3 book"));
@@ -299,8 +302,26 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                 embeds.get(&(e.clone(), module.clone())).cloned().flatten()
             });
             if comments.is_empty() {
-                return Ok((book_name, live_entries, Vec::new(), Vec::new()));
+                return Ok((
+                    book_name,
+                    live_entries,
+                    Vec::new(),
+                    Vec::new(),
+                    HashMap::new(),
+                ));
             }
+            let obs_keys: Vec<dr_workspace::RecordKey> = comments
+                .iter()
+                .map(|c| dr_workspace::RecordKey::record("comments", c.id.as_str()))
+                .collect();
+            let preconditions: HashMap<String, dr_workspace::RecordPrecondition> =
+                dr_workspace::observe_records_in(&book_doc_for_obs, doc, &id, &obs_keys)?
+                    .into_iter()
+                    .filter_map(|obs| {
+                        let cid = obs.key.path.first()?.clone();
+                        Some((cid, dr_workspace::RecordPrecondition::from(obs)))
+                    })
+                    .collect();
 
             let mut full_entries: HashMap<m::EntryId, Option<m::Entry>> = HashMap::new();
             let mut patches_cache: HashMap<(m::EntryId, m::ModuleId), Vec<m::PatchV3>> =
@@ -758,7 +779,13 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                     }
                 })
                 .collect();
-            Ok((book_name, live_entries, items, pending_retained))
+            Ok((
+                book_name,
+                live_entries,
+                items,
+                pending_retained,
+                preconditions,
+            ))
         })??;
 
     // Resolve prose paragraph order per referenced body doc for `SortOrder::Position`.
@@ -872,9 +899,54 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
         book_name,
         items,
         live_entries,
+        preconditions,
         by_id,
         by_place,
     })
+}
+
+/// Reads a single comment's precondition and projected rich body in one book read.
+pub(crate) fn read_comment_state(
+    ws: &Workspace,
+    book: &str,
+    comment_id: &str,
+) -> (
+    Option<dr_workspace::RecordPrecondition>,
+    Option<m::RichText>,
+) {
+    let Ok(book_id) = BookId::parse(book) else {
+        return (None, None);
+    };
+    let Ok(cid) = CommentId::parse(comment_id) else {
+        return (None, None);
+    };
+    let allow_auto_links = ws.auto_links();
+    let book_doc = format!("book:{book}");
+    let book_doc_obs = book_doc.clone();
+    let Ok(handle) = ws.library().open_doc(&book_doc, OpenDoc::Existing) else {
+        return (None, None);
+    };
+    handle
+        .read(move |doc| {
+            let prec = dr_workspace::observe_records_in(
+                &book_doc_obs,
+                doc,
+                &book_id,
+                &[dr_workspace::RecordKey::record("comments", cid.as_str())],
+            )
+            .ok()
+            .and_then(|mut v| v.pop())
+            .map(dr_workspace::RecordPrecondition::from);
+            let rich = BorrowedBookV3::new(doc, &book_id).ok().and_then(|b| {
+                let v = b.view();
+                let templates = v.templates_map();
+                let entries = v.entry_headers_with(&templates);
+                v.read_comment_rich_body(&cid, &entries, allow_auto_links)
+                    .map(|r| r.normalized())
+            });
+            (prec, rich)
+        })
+        .unwrap_or((None, None))
 }
 
 fn gone_item(comment: CommentV3, rich_body: m::RichText) -> Item {
@@ -912,6 +984,11 @@ impl Snapshot {
     /// Display rich body for comment `id` (reflecting `auto_links` gating and live titles).
     pub fn rich_body(&self, id: &str) -> Option<&m::RichText> {
         self.item(id).map(|item| &item.rich_body)
+    }
+
+    /// Guarded record precondition captured alongside this snapshot for comment `id`.
+    pub fn precondition(&self, id: &str) -> Option<&dr_workspace::RecordPrecondition> {
+        self.preconditions.get(id)
     }
 
     pub(crate) fn item_for_target(&self, target: &Target) -> Option<&Item> {

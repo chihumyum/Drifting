@@ -43,7 +43,7 @@ pub fn set_fill_width(id: &str, width: Option<f32>, cx: &mut App) {
     }
 }
 
-/// Closes an open temporary editor sheet inside the filled review view.
+/// Closes an open detail view or temporary editor sheet, flushing pending edits first.
 pub fn dismiss_sheet(id: &str, cx: &mut App) -> bool {
     crate::ensure_view(id, cx)
         .is_some_and(|view| view.update(cx, |view, cx| view.dismiss_sheet(cx)))

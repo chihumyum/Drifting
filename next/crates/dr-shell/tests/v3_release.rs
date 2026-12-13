@@ -544,3 +544,251 @@ fn producers_drain_before_checkpoint_and_resume_on_failure(cx: &mut TestAppConte
     wait(cx, || finished.get());
     close(cx);
 }
+
+struct EmptyWindow;
+
+impl gpui::Render for EmptyWindow {
+    fn render(
+        &mut self,
+        _: &mut gpui::Window,
+        _: &mut gpui::Context<Self>,
+    ) -> impl gpui::IntoElement {
+        gpui::Empty
+    }
+}
+
+fn read_comment_body(lib: &Workspace, book: &str, id: &str) -> String {
+    let list = lib
+        .call(&Actor::User, "comment.list", json!({"book": book}))
+        .unwrap();
+    list["output"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["id"].as_str() == Some(id))
+        .unwrap()["body"]["text"]
+        .as_str()
+        .unwrap()
+        .to_owned()
+}
+
+#[gpui::test]
+fn review_sheet_dirty_edit_flushes_during_before_release_on_replace_and_quit(
+    cx: &mut TestAppContext,
+) {
+    let _dir = setup(cx);
+    let (book, cid) = cx.update(|cx| {
+        let lib = cx.global::<Services>().library.as_ref().unwrap();
+        let target = entry(lib);
+        let created = lib
+            .call(
+                &Actor::User,
+                "comment.create",
+                json!({
+                    "book": target.book,
+                    "target": {"kind": "entry", "id": target.entry},
+                    "body": "initial review body",
+                }),
+            )
+            .unwrap();
+        (
+            target.book,
+            created["output"]["id"].as_str().unwrap().to_owned(),
+        )
+    });
+
+    // Minimal host window solely to supply `&mut Window` to `open_sheet`; it is
+    // not a `Workspace`, so `release::input::pause` does not blur the editor and
+    // only `dr_view_review::settle_for_release` registered with `before_release`
+    // can flush the dirty debounced draft.
+    let (_empty, cx) = cx.add_window_view(|_, _| EmptyWindow);
+    let wait_loaded = |cx: &mut gpui::VisualTestContext, pane: &str| {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            let loaded = cx.update(|_, cx| {
+                dr_view_review::view(pane, cx).is_some_and(|v| v.read(cx).is_loaded())
+            });
+            if loaded {
+                return;
+            }
+            assert!(Instant::now() < until, "review view did not load");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    };
+
+    let pane = "review-release-test";
+    cx.update(|_, cx| {
+        dr_view_review::v3_panel::ensure(
+            pane,
+            &book,
+            None,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            Rc::new(|_, _, _| {}),
+            Rc::new(|_| None),
+            cx,
+        )
+        .expect("review hub initialized by dr_shell::init");
+    });
+    wait_loaded(cx, pane);
+
+    cx.update(|window, cx| {
+        let view = dr_view_review::view(pane, cx).unwrap();
+        view.update(cx, |v, cx| v.open_sheet(&cid, window, cx));
+        let field = view.read(cx).sheet_editor().expect("sheet editor open");
+        field.update(cx, |f, cx| f.set_text("flushed-before-replace", cx));
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let lib = cx.global::<Services>().library.as_ref().unwrap();
+        assert_eq!(
+            read_comment_body(lib, &book, &cid),
+            "initial review body",
+            "debounce timer must not have fired before release"
+        );
+    });
+
+    let saw_flushed_in_checkpoint = Rc::new(Cell::new(false));
+    let checkpoint_flag = saw_flushed_in_checkpoint.clone();
+    let book_for_cp = book.clone();
+    let cid_for_cp = cid.clone();
+    let expected_in_cp = Rc::new(RefCell::new("flushed-before-replace"));
+    let expected_cp = expected_in_cp.clone();
+    let replaced = Rc::new(RefCell::new(None));
+    let replaced_out = replaced.clone();
+    cx.update(|_, cx| {
+        release::after_drain(cx, move |cx| {
+            let lib = cx.global::<Services>().library.as_ref().unwrap();
+            assert_eq!(
+                read_comment_body(lib, &book_for_cp, &cid_for_cp),
+                *expected_cp.borrow(),
+                "dirty review draft must be durable before after_drain runs"
+            );
+            checkpoint_flag.set(true);
+            async { Ok(()) }.boxed_local()
+        });
+        library::replace(
+            cx,
+            |root, options| dr_store::Library::open(root, options).map_err(|e| e.to_string()),
+            move |outcome, _| *replaced_out.borrow_mut() = Some(outcome),
+        );
+    });
+    wait(&mut cx.cx, || replaced.borrow().is_some());
+    assert_eq!(replaced.borrow().as_ref().unwrap(), &Ok(()));
+    assert!(saw_flushed_in_checkpoint.get());
+    cx.update(|_, cx| {
+        let lib = cx.global::<Services>().library.as_ref().unwrap();
+        assert_eq!(
+            read_comment_body(lib, &book, &cid),
+            "flushed-before-replace"
+        );
+    });
+
+    cx.update(|_, cx| {
+        dr_view_review::v3_panel::ensure(
+            pane,
+            &book,
+            None,
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            Rc::new(|_, _, _| {}),
+            Rc::new(|_| None),
+            cx,
+        )
+        .expect("review hub re-initialized after library swap");
+    });
+    wait_loaded(cx, pane);
+    cx.update(|window, cx| {
+        let view = dr_view_review::view(pane, cx).unwrap();
+        view.update(cx, |v, cx| v.open_sheet(&cid, window, cx));
+        let field = view.read(cx).sheet_editor().expect("sheet editor open");
+        field.update(cx, |f, cx| f.set_text("flushed-before-quit", cx));
+    });
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        let lib = cx.global::<Services>().library.as_ref().unwrap();
+        assert_eq!(
+            read_comment_body(lib, &book, &cid),
+            "flushed-before-replace",
+            "second edit must stay debounced until quit::request"
+        );
+    });
+
+    let conflict_result = Rc::new(RefCell::new(None));
+    let conflict_out = conflict_result.clone();
+    cx.update(|_, cx| {
+        let lib = cx.global::<Services>().library.as_ref().unwrap();
+        lib.call(
+            &Actor::User,
+            "comment.update",
+            json!({"book": book, "id": cid, "body": "external-concurrent-edit"}),
+        )
+        .unwrap();
+        library::replace(
+            cx,
+            |_, _| unreachable!("conflict in review settle_for_release must stop replacement"),
+            move |outcome, _| *conflict_out.borrow_mut() = Some(outcome),
+        );
+    });
+    wait(&mut cx.cx, || conflict_result.borrow().is_some());
+    assert!(
+        conflict_result.borrow().as_ref().unwrap().is_err(),
+        "conflict during review settle_for_release must reject library release"
+    );
+
+    *expected_in_cp.borrow_mut() = "flushed-before-quit";
+    saw_flushed_in_checkpoint.set(false);
+    cx.update(|_, cx| {
+        let view = dr_view_review::view(pane, cx).unwrap();
+        view.update(cx, |v, cx| {
+            v.dismiss_sheet(cx);
+            v.reload_now(cx);
+        });
+    });
+    {
+        let until = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.run_until_parked();
+            let ready = cx.update(|_, cx| {
+                dr_view_review::view(pane, cx).is_some_and(|v| {
+                    v.read(cx)
+                        .v3_snapshot()
+                        .and_then(|s| s.items.iter().find(|i| i.comment.id.as_str() == cid))
+                        .is_some_and(|i| i.comment.body.text == "external-concurrent-edit")
+                })
+            });
+            if ready {
+                break;
+            }
+            assert!(Instant::now() < until, "review reload did not settle");
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    cx.update(|window, cx| {
+        let view = dr_view_review::view(pane, cx).unwrap();
+        view.update(cx, |v, cx| v.open_sheet(&cid, window, cx));
+        let field = view.read(cx).sheet_editor().expect("sheet editor open");
+        field.update(cx, |f, cx| f.set_text("flushed-before-quit", cx));
+    });
+    cx.run_until_parked();
+    let quit_ran = Rc::new(Cell::new(false));
+    let quit_flag = quit_ran.clone();
+    let book_for_quit = book.clone();
+    let cid_for_quit = cid.clone();
+    cx.update(|_, cx| {
+        quit::before_quit(cx, move |cx| {
+            let lib = cx.global::<Services>().library.as_ref().unwrap();
+            assert_eq!(
+                read_comment_body(lib, &book_for_quit, &cid_for_quit),
+                "flushed-before-quit",
+                "dirty review draft must be durable before quit finishes"
+            );
+            quit_flag.set(true);
+        });
+        quit::request(cx);
+    });
+    wait(&mut cx.cx, || quit_ran.get());
+    assert!(saw_flushed_in_checkpoint.get());
+    close(&mut cx.cx);
+}
