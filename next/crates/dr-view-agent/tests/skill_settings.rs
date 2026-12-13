@@ -259,7 +259,7 @@ fn the_open_skill_saves_as_it_is_edited_but_not_a_name_another_skill_has(cx: &mu
 
     // The name of the other Skill: said under the field, not saved.
     click(cx, "skill-name");
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("去 AI 味");
     wait(cx, |cx| cx.debug_bounds("skill-name-taken").is_some());
     assert_eq!(
@@ -268,7 +268,7 @@ fn the_open_skill_saves_as_it_is_edited_but_not_a_name_another_skill_has(cx: &mu
     );
 
     // A name of its own is saved, as is the body.
-    cx.simulate_keystrokes("cmd-a");
+    cx.simulate_keystrokes("secondary-a");
     cx.simulate_input("对话的节奏");
     click(cx, "skill-body-box");
     cx.simulate_input("一人说话一段。");

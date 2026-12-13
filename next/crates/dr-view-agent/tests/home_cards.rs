@@ -974,9 +974,12 @@ fn the_agent_panel_does_not_look(cx: &mut TestAppContext) {
         .expect("agent head title bounds");
     let header = cx.debug_bounds("agent-continuity").unwrap();
     let first = cx.debug_bounds("agent-empty").unwrap();
+    // The slot is the rail's header height with its hairline along the top.
+    let slot = dr_ui::tokens::RailSpace::STANDARD.header_height(dr_ui::tokens::TypeScale::STANDARD)
+        - dr_ui::tokens::surface::HAIRLINE;
     assert!(
-        head.size.height >= px(40.0),
-        "PanelHead fills the full shell header slot, got {:?}",
+        head.size.height >= px(slot),
+        "PanelHead fills the full shell header slot ({slot}px), got {:?}",
         head.size.height
     );
     let center_diff = f32::from(title.center().y - head.center().y).abs();
