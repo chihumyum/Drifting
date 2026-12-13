@@ -302,9 +302,9 @@ pub mod inline {
 /// A wrong table therefore writes wrong marks into the book for good. Anything
 /// that configures a document holding Drifting text must use exactly this
 /// table and [`DEFAULT_EXPAND`], or better call [`configure`]. In Drifting
-/// only `dr-doc` / `dr-store` configure documents (`dr-editor` does not call
-/// `gpui_prose::schema::configure`); `dr-editor`'s tests compare
-/// `gpui-prose`'s table with this one key by key
+/// persisted documents are configured by `dr-doc` / `dr-store`, while
+/// `dr-editor`'s in-memory comment editor calls `gpui_prose::schema::configure`;
+/// `dr-editor`'s tests compare `gpui-prose`'s table with this one key by key
 /// ([`style_config_mismatches`]), so a change to either is caught. `dr-doc`
 /// does not depend on `gpui-prose`.
 ///

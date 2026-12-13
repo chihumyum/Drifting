@@ -2992,3 +2992,734 @@ fn timeline_hidden_lanes_round_trip_structure_and_field_restore() {
     );
     assert!(structure_lanes(&doc, &roots.narrative_view).is_empty());
 }
+
+#[test]
+fn rich_comment_round_trips_plain_inline_and_block_styles_and_resolves_links() {
+    let mut doc = BookDocV3::create(bid(), 1).unwrap();
+    let e_live = eid("e-live");
+    let e_auto_off = eid("e-auto-off");
+    let e_trashed = eid("e-trashed");
+    doc.edit(Origin::User, |t| {
+        t.entries().create(&e_live, None, "林先生", None, false)?;
+        t.entries().entry(&e_live)?.auto_link(true)?;
+        t.entries().create(&e_auto_off, None, "苏青", None, false)?;
+        t.entries().entry(&e_auto_off)?.auto_link(false)?;
+        t.entries()
+            .create(&e_trashed, None, "旧角色", None, false)?;
+        t.entries().entry(&e_trashed)?.auto_link(true)?;
+        t.entries()
+            .entry(&e_trashed)?
+            .deleted_at(Some(Timestamp(42)))?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let plain_cid = CommentId::parse("c-plain").unwrap();
+    for sample in ["", "hello", "a\nb", "a\n", "\n"] {
+        let rich = RichText::plain(sample);
+        doc.edit(Origin::User, |t| {
+            t.comment(&plain_cid)?.rich_body(&rich)?;
+            Ok::<_, crate::DocError>(())
+        })
+        .0
+        .unwrap();
+        assert_eq!(doc.view().comment_body_rich_raw(&plain_cid), Some(rich));
+        assert_eq!(
+            doc.view().comment_body_raw(&plain_cid),
+            Some(LinkedText::plain(sample))
+        );
+    }
+
+    let inline_cid = CommentId::parse("c-inline").unwrap();
+    let inline_rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![
+                    RichRun {
+                        text: "粗体".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "斜体".into(),
+                        marks: RichMarks {
+                            italic: true,
+                            underline: true,
+                            strike: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "code".into(),
+                        marks: RichMarks {
+                            code: true,
+                            highlight: Some(String::new()),
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "站点".into(),
+                        marks: RichMarks {
+                            highlight: Some("yellow".into()),
+                            link: Some("https://example.com".into()),
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![
+                    RichRun {
+                        text: "林".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            highlight: Some("amber".into()),
+                            entity: Some(e_live.as_str().into()),
+                            entity_manual: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "立".into(),
+                        marks: RichMarks {
+                            italic: true,
+                            entity: Some(e_live.as_str().into()),
+                            entity_manual: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: " ".into(),
+                        marks: RichMarks::default(),
+                    },
+                    RichRun {
+                        text: "旧林".into(),
+                        marks: RichMarks {
+                            italic: true,
+                            entity: Some(e_live.as_str().into()),
+                            entity_manual: false,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: " ".into(),
+                        marks: RichMarks::default(),
+                    },
+                    RichRun {
+                        text: "苏青".into(),
+                        marks: RichMarks {
+                            underline: true,
+                            entity: Some(e_auto_off.as_str().into()),
+                            entity_manual: false,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: " ".into(),
+                        marks: RichMarks::default(),
+                    },
+                    RichRun {
+                        text: "旧角色".into(),
+                        marks: RichMarks {
+                            strike: true,
+                            entity: Some(e_trashed.as_str().into()),
+                            entity_manual: true,
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+        ],
+    };
+    doc.edit(Origin::User, |t| {
+        t.comment(&inline_cid)?.rich_body(&inline_rich)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        doc.view().comment_body_rich_raw(&inline_cid),
+        Some(inline_rich.clone())
+    );
+    assert_eq!(
+        doc.view().comment_body_raw(&inline_cid),
+        Some(inline_rich.to_linked())
+    );
+
+    let all_entries: std::collections::BTreeMap<EntryId, Entry> = doc
+        .view()
+        .entries_raw()
+        .into_iter()
+        .map(|e| (e.id.clone(), e))
+        .collect();
+    let resolved_on = doc
+        .view()
+        .read_comment_rich_body(&inline_cid, &all_entries, true)
+        .unwrap();
+    assert_eq!(
+        resolved_on.to_linked(),
+        doc.view().resolve_linked_text(&inline_rich.to_linked())
+    );
+    assert_eq!(
+        resolved_on.blocks[1].runs,
+        vec![
+            RichRun {
+                text: "林先生".into(),
+                marks: RichMarks {
+                    bold: true,
+                    highlight: Some("amber".into()),
+                    entity: Some(e_live.as_str().into()),
+                    entity_manual: true,
+                    ..Default::default()
+                },
+            },
+            RichRun {
+                text: " ".into(),
+                marks: RichMarks::default(),
+            },
+            RichRun {
+                text: "林先生".into(),
+                marks: RichMarks {
+                    italic: true,
+                    entity: Some(e_live.as_str().into()),
+                    entity_manual: false,
+                    ..Default::default()
+                },
+            },
+            RichRun {
+                text: " ".into(),
+                marks: RichMarks::default(),
+            },
+            RichRun {
+                text: "苏青".into(),
+                marks: RichMarks {
+                    underline: true,
+                    ..Default::default()
+                },
+            },
+            RichRun {
+                text: " ".into(),
+                marks: RichMarks::default(),
+            },
+            RichRun {
+                text: "旧角色".into(),
+                marks: RichMarks {
+                    strike: true,
+                    ..Default::default()
+                },
+            },
+        ]
+    );
+    let resolved_off = doc
+        .view()
+        .read_comment_rich_body(&inline_cid, &all_entries, false)
+        .unwrap();
+    assert_eq!(resolved_off.blocks[1].runs[0].text, "林先生");
+    assert_eq!(
+        resolved_off.blocks[1].runs[0].marks.entity.as_deref(),
+        Some(e_live.as_str())
+    );
+    assert_eq!(resolved_off.blocks[1].runs[2].text, "旧林");
+    assert!(resolved_off.blocks[1].runs[2].marks.italic);
+    assert_eq!(resolved_off.blocks[1].runs[2].marks.entity, None);
+
+    let block_cid = CommentId::parse("c-block").unwrap();
+    let block_rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    quote: true,
+                    indent: 2,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "引用一句".into(),
+                    marks: RichMarks {
+                        bold: true,
+                        ..Default::default()
+                    },
+                }],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Bullet),
+                    list_level: 1,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "嵌套项目".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Ordered),
+                    list_level: 0,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "有序条目".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    list_level: 0,
+                    checked: true,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "已完成".into(),
+                    marks: RichMarks {
+                        entity: Some(e_live.as_str().into()),
+                        entity_manual: true,
+                        ..Default::default()
+                    },
+                }],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    list_level: 0,
+                    checked: false,
+                    ..Default::default()
+                },
+                runs: Vec::new(),
+            },
+            RichBlock::default(),
+        ],
+    };
+    doc.edit(Origin::User, |t| {
+        t.comment(&block_cid)?.rich_body(&block_rich)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    let reloaded = BookDocV3::load(bid(), 2, &[doc.export_snapshot().unwrap()]).unwrap();
+    for book in [&doc, &reloaded] {
+        assert_eq!(
+            book.view().comment_body_rich_raw(&block_cid),
+            Some(block_rich.clone())
+        );
+        assert_eq!(
+            book.view().comment_body_raw(&block_cid),
+            Some(block_rich.to_linked())
+        );
+    }
+
+    doc.edit(Origin::User, |t| {
+        t.comment(&block_cid)?
+            .rich_body(&RichText::plain("回退纯文本"))?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        doc.view().comment_body_rich_raw(&block_cid),
+        Some(RichText::plain("回退纯文本"))
+    );
+    assert_eq!(
+        doc.view().comment_body_raw(&block_cid),
+        Some(LinkedText::plain("回退纯文本"))
+    );
+}
+
+#[test]
+fn rich_comment_is_backwards_compatible_with_plain_linked_text_reads_and_updates() {
+    let mut doc = BookDocV3::create(bid(), 1).unwrap();
+    let e_a = eid("e-a");
+    let e_b = eid("e-b");
+    doc.edit(Origin::User, |t| {
+        t.entries().create(&e_a, None, "林立", None, false)?;
+        t.entries().entry(&e_a)?.auto_link(true)?;
+        t.entries().create(&e_b, None, "苏青", None, false)?;
+        t.entries().entry(&e_b)?.auto_link(true)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let cid = CommentId::parse("c-compat").unwrap();
+    let initial = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    quote: true,
+                    ..Default::default()
+                },
+                runs: vec![
+                    RichRun {
+                        text: "重点".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            highlight: Some("yellow".into()),
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "看林立".into(),
+                        marks: RichMarks::default(),
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    list_level: 1,
+                    checked: true,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "联系苏青".into(),
+                    marks: RichMarks {
+                        italic: true,
+                        ..Default::default()
+                    },
+                }],
+            },
+        ],
+    };
+    doc.edit(Origin::User, |t| {
+        t.comment(&cid)?.rich_body(&initial)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let raw_linked = doc.view().comment_body_raw(&cid).unwrap();
+    assert_eq!(raw_linked, LinkedText::plain("重点看林立\n联系苏青"));
+    assert_eq!(doc.view().comment(&cid).unwrap().body, raw_linked);
+
+    let backfilled = LinkedText {
+        text: "重点看林立\n联系苏青".into(),
+        links: vec![
+            EntryTextLink {
+                start: 3,
+                end: 5,
+                entry: e_a.clone(),
+                manual: false,
+            },
+            EntryTextLink {
+                start: 8,
+                end: 10,
+                entry: e_b.clone(),
+                manual: false,
+            },
+        ],
+    };
+    doc.edit(Origin::User, |t| {
+        t.comment(&cid)?.linked_body(&backfilled)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(doc.view().comment_body_raw(&cid), Some(backfilled.clone()));
+    let after_backfill = doc.view().comment_body_rich_raw(&cid).unwrap();
+    assert_eq!(after_backfill.blocks.len(), 2);
+    assert_eq!(after_backfill.blocks[0].style, initial.blocks[0].style);
+    assert_eq!(after_backfill.blocks[1].style, initial.blocks[1].style);
+    assert_eq!(
+        after_backfill.blocks[0].runs[0],
+        RichRun {
+            text: "重点".into(),
+            marks: RichMarks {
+                bold: true,
+                highlight: Some("yellow".into()),
+                ..Default::default()
+            },
+        }
+    );
+    assert_eq!(
+        after_backfill.blocks[0].runs[2],
+        RichRun {
+            text: "林立".into(),
+            marks: RichMarks {
+                entity: Some(e_a.as_str().into()),
+                entity_manual: false,
+                ..Default::default()
+            },
+        }
+    );
+    assert_eq!(
+        after_backfill.blocks[1].runs[1],
+        RichRun {
+            text: "苏青".into(),
+            marks: RichMarks {
+                italic: true,
+                entity: Some(e_b.as_str().into()),
+                entity_manual: false,
+                ..Default::default()
+            },
+        }
+    );
+
+    let appended = LinkedText {
+        text: "重点看林立\n联系苏青\n补充一行".into(),
+        links: backfilled.links.clone(),
+    };
+    doc.edit(Origin::User, |t| {
+        t.comment(&cid)?.linked_body(&appended)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(doc.view().comment_body_raw(&cid), Some(appended));
+    let after_append = doc.view().comment_body_rich_raw(&cid).unwrap();
+    assert_eq!(after_append.blocks.len(), 3);
+    assert!(after_append.blocks[0].style.quote);
+    assert!(after_append.blocks[0].runs[0].marks.bold);
+    assert_eq!(after_append.blocks[1].style.list, Some(RichListKind::Task));
+    assert!(after_append.blocks[1].style.checked);
+    assert_eq!(after_append.blocks[2].runs[0].text, "补充一行");
+}
+
+#[test]
+fn concurrent_two_device_rich_comment_edits_merge_losslessly() {
+    let mut a = BookDocV3::create(bid(), 101).unwrap();
+    let cid = CommentId::parse("c-merge").unwrap();
+    let seed = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    checked: false,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "alpha beta".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![RichRun {
+                    text: "second".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+        ],
+    };
+    a.edit(Origin::User, |t| {
+        t.comment(&cid)?
+            .status(&dr_model::kind::CommentStatus::Open)?
+            .rich_body(&seed)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let base = a.version();
+    let mut b = BookDocV3::load(bid(), 102, &[a.export_snapshot().unwrap()]).unwrap();
+
+    let a_rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    checked: true,
+                    ..Default::default()
+                },
+                runs: vec![
+                    RichRun {
+                        text: "pre ".into(),
+                        marks: RichMarks::default(),
+                    },
+                    RichRun {
+                        text: "alpha".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: " beta".into(),
+                        marks: RichMarks::default(),
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![RichRun {
+                    text: "second".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+        ],
+    };
+    let b_rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    checked: false,
+                    ..Default::default()
+                },
+                runs: vec![
+                    RichRun {
+                        text: "alpha ".into(),
+                        marks: RichMarks::default(),
+                    },
+                    RichRun {
+                        text: "beta".into(),
+                        marks: RichMarks {
+                            italic: true,
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![RichRun {
+                    text: "second post".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+        ],
+    };
+    a.edit(Origin::User, |t| {
+        t.comment(&cid)?.rich_body(&a_rich)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    b.edit(Origin::User, |t| {
+        t.comment(&cid)?
+            .status(&dr_model::kind::CommentStatus::Resolved)?
+            .author_name(Some("Alice"))?
+            .rich_body(&b_rich)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+
+    let left = a.export_updates_since(&base).unwrap();
+    let right = b.export_updates_since(&base).unwrap();
+    a.import(&right, Origin::Sync).unwrap();
+    b.import(&left, Origin::Sync).unwrap();
+
+    let merged_a = a.view().comment_body_rich_raw(&cid).unwrap();
+    let merged_b = b.view().comment_body_rich_raw(&cid).unwrap();
+    assert_eq!(merged_a, merged_b);
+    assert_eq!(merged_a.plain_text(), "pre alpha beta\nsecond post");
+    assert_eq!(merged_a.blocks[0].style.list, Some(RichListKind::Task));
+    assert!(merged_a.blocks[0].style.checked);
+    assert!(
+        merged_a.blocks[0]
+            .runs
+            .iter()
+            .any(|r| r.text == "alpha" && r.marks.bold)
+    );
+    assert!(
+        merged_a.blocks[0]
+            .runs
+            .iter()
+            .any(|r| r.text == "beta" && r.marks.italic)
+    );
+    for book in [&a, &b] {
+        let comment = book.view().comment(&cid).unwrap();
+        assert_eq!(comment.status, dr_model::kind::CommentStatus::Resolved);
+        assert_eq!(comment.author_name.as_deref(), Some("Alice"));
+        assert_eq!(comment.body.text, "pre alpha beta\nsecond post");
+    }
+}
+
+#[test]
+fn restore_shared_records_at_restores_deleted_and_modified_rich_comment_losslessly() {
+    let mut doc = BookDocV3::create(bid(), 1).unwrap();
+    let target = eid("e-target");
+    let cid = CommentId::parse("c-restore").unwrap();
+    let rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle {
+                    quote: true,
+                    ..Default::default()
+                },
+                runs: vec![
+                    RichRun {
+                        text: "关键".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            highlight: Some("yellow".into()),
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "角色".into(),
+                        marks: RichMarks {
+                            italic: true,
+                            entity: Some(target.as_str().into()),
+                            entity_manual: true,
+                            ..Default::default()
+                        },
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Task),
+                    list_level: 1,
+                    checked: true,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "核对链接".into(),
+                    marks: RichMarks {
+                        link: Some("https://example.org".into()),
+                        ..Default::default()
+                    },
+                }],
+            },
+        ],
+    };
+    doc.edit(Origin::User, |t| {
+        t.entries().create(&target, None, "角色", None, false)?;
+        t.comment(&cid)?
+            .status(&dr_model::kind::CommentStatus::Open)?
+            .rich_body(&rich)?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    let before = doc.frontiers();
+    let snapshot = doc.export_snapshot().unwrap();
+    let old = BookReaderV3::load_at(bid(), &[snapshot], &before).unwrap();
+
+    doc.edit(Origin::User, |t| {
+        t.comment(&cid)?.rich_body(&RichText::plain("已改写"))?;
+        Ok::<_, crate::DocError>(())
+    })
+    .0
+    .unwrap();
+    assert_eq!(
+        doc.view().comment_body_rich_raw(&cid),
+        Some(RichText::plain("已改写"))
+    );
+    doc.edit(Origin::User, |t| {
+        t.restore_shared_records_at(&[(CollectionV3::Comments, cid.to_string())], &old.view())
+    })
+    .0
+    .unwrap();
+    assert_eq!(doc.view().comment_body_rich_raw(&cid), Some(rich.clone()));
+
+    doc.edit(Origin::User, |t| {
+        t.purge(CollectionV3::Comments, cid.as_str())
+    })
+    .0
+    .unwrap();
+    assert!(doc.view().comment(&cid).is_none());
+    doc.edit(Origin::User, |t| {
+        t.restore_shared_records_at(&[(CollectionV3::Comments, cid.to_string())], &old.view())
+    })
+    .0
+    .unwrap();
+    assert_eq!(doc.view().comment_body_rich_raw(&cid), Some(rich.clone()));
+    assert_eq!(doc.view().comment_body_raw(&cid), Some(rich.to_linked()));
+}

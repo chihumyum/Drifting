@@ -607,3 +607,228 @@ fn a_material_without_its_file_says_so(cx: &mut TestAppContext) {
     });
     assert!(!page.read_with(&vcx, |p, _| p.ready()));
 }
+
+#[gpui::test]
+fn rich_region_comment_renders_full_blocks_and_opens_linked_entry(cx: &mut TestAppContext) {
+    use dr_model::v3::{RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun, RichText};
+    use dr_shell::nav::{Open, Target as NavTarget};
+
+    let e = env();
+    out(
+        &e.ws,
+        "entry_template.put",
+        json!({
+            "book": e.book,
+            "template": {
+                "id": "test-char-template",
+                "name": "人物",
+                "modules": [{"id": "mod-prose", "kind": "prose", "name": "正文"}]
+            }
+        }),
+    );
+    let target_entry = out(
+        &e.ws,
+        "entry.create",
+        json!({"book": e.book, "template": "test-char-template", "title": "林间客"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let media = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(640, 400),
+        "海岸图",
+    )
+    .unwrap()
+    .material;
+
+    let rich = RichText {
+        blocks: vec![
+            RichBlock {
+                style: RichBlockStyle::default(),
+                runs: vec![
+                    RichRun {
+                        text: "林间客".into(),
+                        marks: RichMarks {
+                            entity: Some(target_entry.clone()),
+                            entity_manual: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: " 在此处标注".into(),
+                        marks: RichMarks::default(),
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    quote: true,
+                    ..Default::default()
+                },
+                runs: vec![
+                    RichRun {
+                        text: "潮位细节".into(),
+                        marks: RichMarks {
+                            bold: true,
+                            ..Default::default()
+                        },
+                    },
+                    RichRun {
+                        text: "需要对照原图".into(),
+                        marks: RichMarks::default(),
+                    },
+                ],
+            },
+            RichBlock {
+                style: RichBlockStyle {
+                    list: Some(RichListKind::Bullet),
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "核对时间线".into(),
+                    marks: RichMarks::default(),
+                }],
+            },
+        ],
+    };
+
+    let rich_id = out(
+        &e.ws,
+        "comment.create",
+        json!({
+            "book": e.book,
+            "target": {"kind": "asset", "id": media},
+            "part": {"kind": "region", "region": {"x": 0.1, "y": 0.1, "w": 0.3, "h": 0.2}},
+            "body": rich,
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let plain_id = out(
+        &e.ws,
+        "comment.create",
+        json!({
+            "book": e.book,
+            "target": {"kind": "asset", "id": media},
+            "part": {"kind": "region", "region": {"x": 0.1, "y": 0.6, "w": 0.3, "h": 0.2}},
+            "body": "单行对照",
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(
+            dr_shell::settings::registry::UI_LOCALE,
+            "zh-CN".into(),
+            None,
+        )
+        .ok();
+        dr_shell::init(
+            info(),
+            Services {
+                library: Some(e.ws.clone()),
+                ..Default::default()
+            },
+            file,
+            cx,
+        );
+        dr_view_material::init(cx);
+    });
+    let (ws, cx) = cx.add_window_view(dr_shell::Workspace::new);
+    cx.update(|w, _| w.activate_window());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    wait_for(cx, |cx| ws.read_with(cx, |w, _| !w.book.is_empty()));
+
+    let material_target = NavTarget::Material(media.parse().unwrap());
+    ws.update(cx, |w, cx| w.open(material_target.clone(), Open::KEEP, cx));
+    wait_for(cx, |cx| {
+        ws.read_with(cx, |w, _| w.module_page(&material_target).is_some())
+    });
+    let page = ws
+        .read_with(cx, |w, _| w.module_page(&material_target).unwrap().clone())
+        .downcast::<MediaPage>()
+        .unwrap();
+    wait_for(cx, |cx| {
+        page.read_with(cx, |p, _| p.ready() && p.comments().len() == 2)
+    });
+
+    let rich_sel: &'static str =
+        Box::leak(format!("material-card-body-{rich_id}").into_boxed_str());
+    let plain_sel: &'static str =
+        Box::leak(format!("material-card-body-{plain_id}").into_boxed_str());
+    wait_for(cx, |cx| {
+        cx.debug_bounds(rich_sel).is_some() && cx.debug_bounds(plain_sel).is_some()
+    });
+
+    let loaded_rich = page
+        .read_with(cx, |p, _| p.rich_body(&rich_id).cloned())
+        .expect("rich_body loaded");
+    assert_eq!(loaded_rich.blocks.len(), 3);
+    assert!(loaded_rich.blocks[1].style.quote);
+    assert!(
+        loaded_rich.blocks[1]
+            .runs
+            .iter()
+            .any(|r| r.text == "潮位细节" && r.marks.bold)
+    );
+    assert_eq!(loaded_rich.blocks[2].style.list, Some(RichListKind::Bullet));
+
+    let rich_bounds = cx.debug_bounds(rich_sel).unwrap();
+    let plain_bounds = cx.debug_bounds(plain_sel).unwrap();
+    assert!(
+        rich_bounds.size.height > plain_bounds.size.height * 2.5,
+        "rich comment body ({:?}) must render multi-paragraph blocks taller than single-line baseline ({:?})",
+        rich_bounds.size,
+        plain_bounds.size
+    );
+
+    cx.simulate_click(
+        point(
+            rich_bounds.left() + px(30.0),
+            rich_bounds.bottom() - px(8.0),
+        ),
+        Modifiers::none(),
+    );
+    draw(cx);
+    assert_eq!(
+        page.read_with(cx, |p, _| p.selected().map(str::to_owned)),
+        Some(rich_id.clone())
+    );
+    assert_eq!(
+        ws.read_with(cx, |w, _| w.nav.current().cloned()),
+        Some(material_target.clone())
+    );
+
+    cx.simulate_click(plain_bounds.center(), Modifiers::none());
+    draw(cx);
+    assert_eq!(
+        page.read_with(cx, |p, _| p.selected().map(str::to_owned)),
+        Some(plain_id.clone())
+    );
+
+    cx.simulate_click(
+        point(rich_bounds.left() + px(12.0), rich_bounds.top() + px(10.0)),
+        Modifiers::none(),
+    );
+    draw(cx);
+    assert_eq!(
+        ws.read_with(cx, |w, _| w.nav.current().cloned()),
+        Some(NavTarget::Entry {
+            id: target_entry.parse().unwrap(),
+            module: None,
+        })
+    );
+    assert_eq!(
+        page.read_with(cx, |p, _| p.selected().map(str::to_owned)),
+        Some(plain_id),
+        "entity link click must stop propagation instead of selecting the material card"
+    );
+}

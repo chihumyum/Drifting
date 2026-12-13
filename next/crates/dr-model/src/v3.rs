@@ -33,6 +33,7 @@ pub use crate::relations::{
     RelationTypeV3, kept_relation_rows, pair_key, plan_pair_removal, plan_relation_pair,
     relation_type_winners, visible_relation_rows,
 };
+pub use crate::rich_text::{RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun, RichText};
 pub use crate::shared::sort_kv;
 use crate::shared::{
     BlockSnapshot, DEFAULT_DAILY_WORD_TARGET, DEFAULT_WORD_TARGET, EncodedAnchor, EntityRef,

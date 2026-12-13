@@ -446,6 +446,7 @@ impl TableView {
                 style,
                 EditorOptions {
                     fit_content: true,
+                    allow_block_paste: false,
                     ..crate::editor_options()
                 },
                 window,

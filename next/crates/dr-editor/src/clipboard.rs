@@ -655,8 +655,9 @@ pub(crate) fn paste(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut 
         crate::links::clipboard_refused(cx, "unsupported embed placeholder in text paste");
         return true;
     }
-    let has_blocks =
-        blocks.iter().any(|b| !b.is_empty()) && !e.options().fit_content && takes_formatting(e);
+    let has_blocks = blocks.iter().any(|b| !b.is_empty())
+        && e.options().allow_block_paste
+        && takes_formatting(e);
     if sel.spans_chapters() {
         editor.update(cx, move |e, cx| {
             let ok = if has_blocks {
@@ -827,7 +828,7 @@ pub(crate) fn paste_html(editor: &Entity<ProseEditor>, window: &mut Window, cx: 
     let Some(read) = cx.try_global::<ClipboardHtml>().map(|r| r.0.clone()) else {
         return false;
     };
-    if !takes_formatting(e) {
+    if !e.options().allow_block_paste || !takes_formatting(e) {
         return false;
     }
     let Some(fragment) = read().and_then(|html| gpui_prose::html::parse(&html)) else {

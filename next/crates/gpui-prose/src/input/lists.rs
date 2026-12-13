@@ -342,7 +342,7 @@ impl ProseEditor {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if !self.toggle_tasks(cx) {
+        if !self.options.allow_task_toggle || !self.toggle_tasks(cx) {
             cx.propagate();
         }
     }

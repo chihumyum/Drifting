@@ -9,12 +9,15 @@ use dr_doc::peer::random_device_peer;
 use dr_doc::v3::BookDocV3;
 use dr_doc::v3::novel::MOD_PROSE;
 use dr_import_v1::gate::Accept;
-use dr_import_v1::receipt::Receipt;
+use dr_import_v1::receipt::{self, Receipt};
 use dr_import_v1::run::{self, Options, Outcome};
 use dr_import_v1::v3::MappingChoices;
 use dr_model::id::{BlockId, BookId, CommentId, EntryId};
 use dr_model::kind::ProjectionKind;
-use dr_model::v3::{EntryTextLink, LinkedText};
+use dr_model::v3::{
+    EntryTextLink, LinkedText, RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun,
+    RichText,
+};
 use dr_samples::v3 as adapter;
 use dr_store::{Library, LibraryOptions};
 use serde_json::json;
@@ -289,4 +292,422 @@ fn each_relation_not_brought_over_is_counted_once_by_kind_and_kept_in_the_receip
         summary.contains("一头是图片的关系没有导入（1 处"),
         "{summary}"
     );
+}
+
+#[test]
+fn imported_comments_preserve_supported_rich_text_and_flag_only_unsupported() {
+    let old = fixture::build();
+    let rich_body = json!({
+        "type": "doc",
+        "content": [
+            {
+                "type": "paragraph",
+                "content": [
+                    {"type": "text", "text": "加粗", "marks": [{"type": "bold"}]},
+                    {"type": "text", "text": "斜体", "marks": [{"type": "italic"}]},
+                    {"type": "text", "text": "下划线", "marks": [{"type": "underline"}]},
+                    {"type": "text", "text": "删除线", "marks": [{"type": "strike"}]},
+                    {"type": "text", "text": "code()", "marks": [{"type": "code"}]},
+                    {"type": "text", "text": "高亮", "marks": [{"type": "highlight", "attrs": {"color": "#ff0"}}]},
+                    {"type": "text", "text": "外链", "marks": [{"type": "link", "attrs": {"href": "https://example.com/ref"}}]},
+                    {"type": "hardBreak"},
+                    {"type": "text", "text": "手链", "marks": [
+                        {"type": "bold"},
+                        {"type": "entityLink", "attrs": {"targetKind": "element", "targetId": fixture::ELEMENT_OTHER, "manual": true}}
+                    ]},
+                    {"type": "text", "text": "和"},
+                    {"type": "text", "text": "阿Q", "marks": [{"type": "italic"}]},
+                    {"type": "text", "text": "及"},
+                    {"type": "text", "text": "缺图链", "marks": [
+                        {"type": "entityLink", "attrs": {"targetKind": "library_item", "targetId": IMAGE}}
+                    ]},
+                    {"type": "text", "text": "与"},
+                    {"type": "text", "text": "断链", "marks": [
+                        {"type": "entityLink", "attrs": {"targetKind": "element", "targetId": "01900000-0000-7000-8000-000000000099", "manual": true}}
+                    ]}
+                ]
+            },
+            {
+                "type": "blockquote",
+                "content": [
+                    {"type": "paragraph", "content": [{"type": "text", "text": "引文段落"}]}
+                ]
+            },
+            {
+                "type": "bulletList",
+                "content": [
+                    {
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "要点一"}]},
+                            {
+                                "type": "orderedList",
+                                "attrs": {"start": 1},
+                                "content": [
+                                    {
+                                        "type": "listItem",
+                                        "content": [
+                                            {"type": "paragraph", "content": [{"type": "text", "text": "子项一"}]}
+                                        ]
+                                    }
+                                ]
+                            }
+                        ]
+                    }
+                ]
+            },
+            {
+                "type": "taskList",
+                "content": [
+                    {
+                        "type": "taskItem",
+                        "attrs": {"checked": true},
+                        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "已核对"}]}]
+                    },
+                    {
+                        "type": "taskItem",
+                        "attrs": {"checked": false},
+                        "content": [{"type": "paragraph", "content": [{"type": "text", "text": "待补充"}]}]
+                    }
+                ]
+            }
+        ]
+    })
+    .to_string();
+
+    let c = rusqlite::Connection::open(&old.db).unwrap();
+    c.execute(
+        "UPDATE comment SET body_json = ?2 WHERE id = ?1",
+        rusqlite::params![BLOCK_COMMENT, rich_body],
+    )
+    .unwrap();
+    drop(c);
+
+    let block_cid = CommentId::parse(BLOCK_COMMENT).unwrap();
+    for auto_links in [true, false] {
+        let (_temp, receipt, book) = import(&old, auto_links);
+        let rec = receipt.books.iter().find(|b| b.book_id == BOOK).unwrap();
+        assert_eq!(
+            rec.notes.0.get("comment-body-formatting-kept-as-text"),
+            None,
+            "supported comment formatting must not emit fallback notice (auto_links={auto_links})"
+        );
+        assert!(
+            !receipt::differences(rec).iter().any(|d| d
+                .codes
+                .iter()
+                .any(|c| c == "comment-body-formatting-kept-as-text")),
+            "receipt differences must not list comment-body-formatting-kept-as-text"
+        );
+        assert!(
+            !receipt
+                .originals
+                .iter()
+                .any(|(col, id, field, _)| col == "comments"
+                    && id == BLOCK_COMMENT
+                    && field == "body"),
+            "supported rich comment should not be archived as lossy original"
+        );
+
+        let expected = RichText {
+            blocks: vec![
+                RichBlock {
+                    style: RichBlockStyle::default(),
+                    runs: vec![
+                        RichRun {
+                            text: "加粗".into(),
+                            marks: RichMarks {
+                                bold: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "斜体".into(),
+                            marks: RichMarks {
+                                italic: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "下划线".into(),
+                            marks: RichMarks {
+                                underline: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "删除线".into(),
+                            marks: RichMarks {
+                                strike: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "code()".into(),
+                            marks: RichMarks {
+                                code: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "高亮".into(),
+                            marks: RichMarks {
+                                highlight: Some("#ff0".into()),
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "外链".into(),
+                            marks: RichMarks {
+                                link: Some("https://example.com/ref".into()),
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "\u{2028}".into(),
+                            marks: RichMarks::default(),
+                        },
+                        RichRun {
+                            text: "手链".into(),
+                            marks: RichMarks {
+                                bold: true,
+                                entity: Some(fixture::ELEMENT_OTHER.into()),
+                                entity_manual: true,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "和".into(),
+                            marks: RichMarks::default(),
+                        },
+                        RichRun {
+                            text: "阿Q".into(),
+                            marks: RichMarks {
+                                italic: true,
+                                entity: auto_links.then(|| ELEMENT.into()),
+                                entity_manual: false,
+                                ..Default::default()
+                            },
+                        },
+                        RichRun {
+                            text: "及缺图链与断链".into(),
+                            marks: RichMarks::default(),
+                        },
+                    ],
+                },
+                RichBlock {
+                    style: RichBlockStyle {
+                        quote: true,
+                        ..Default::default()
+                    },
+                    runs: vec![RichRun {
+                        text: "引文段落".into(),
+                        marks: RichMarks::default(),
+                    }],
+                },
+                RichBlock {
+                    style: RichBlockStyle {
+                        list: Some(RichListKind::Bullet),
+                        list_level: 0,
+                        ..Default::default()
+                    },
+                    runs: vec![RichRun {
+                        text: "要点一".into(),
+                        marks: RichMarks::default(),
+                    }],
+                },
+                RichBlock {
+                    style: RichBlockStyle {
+                        list: Some(RichListKind::Ordered),
+                        list_level: 1,
+                        ..Default::default()
+                    },
+                    runs: vec![RichRun {
+                        text: "子项一".into(),
+                        marks: RichMarks::default(),
+                    }],
+                },
+                RichBlock {
+                    style: RichBlockStyle {
+                        list: Some(RichListKind::Task),
+                        list_level: 0,
+                        checked: true,
+                        ..Default::default()
+                    },
+                    runs: vec![RichRun {
+                        text: "已核对".into(),
+                        marks: RichMarks::default(),
+                    }],
+                },
+                RichBlock {
+                    style: RichBlockStyle {
+                        list: Some(RichListKind::Task),
+                        list_level: 0,
+                        checked: false,
+                        ..Default::default()
+                    },
+                    runs: vec![RichRun {
+                        text: "待补充".into(),
+                        marks: RichMarks::default(),
+                    }],
+                },
+            ],
+        };
+        let actual = book
+            .view()
+            .comment_body_rich_raw(&block_cid)
+            .expect("rich comment body");
+        assert_eq!(actual, expected, "auto_links={auto_links}");
+        assert_eq!(
+            book.view().comment_body_raw(&block_cid).unwrap(),
+            expected.to_linked(),
+            "raw linked text matches rich projection (auto_links={auto_links})"
+        );
+        let plain_cid = CommentId::parse(COMMENT).unwrap();
+        let plain_rich = book.view().comment_body_rich_raw(&plain_cid).unwrap();
+        assert!(!plain_rich.has_formatting());
+        assert_eq!(
+            book.view().comment_body_raw(&plain_cid).unwrap(),
+            LinkedText::plain("这句好")
+        );
+    }
+
+    let code_comment = json!({
+        "type": "doc",
+        "content": [
+            {"type": "paragraph", "content": [{"type": "text", "text": "看代码：", "marks": [{"type": "bold"}]}]},
+            {"type": "codeBlock", "attrs": {"language": "rust"}, "content": [{"type": "text", "text": "fn demo() {}\nlet x = 1;"}]}
+        ]
+    })
+    .to_string();
+    let table_comment = json!({
+        "type": "doc",
+        "content": [
+            {
+                "type": "table",
+                "content": [
+                    {
+                        "type": "tableRow",
+                        "content": [
+                            {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "列一"}]}]},
+                            {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "列二"}]}]}
+                        ]
+                    }
+                ]
+            }
+        ]
+    })
+    .to_string();
+    let c = rusqlite::Connection::open(&old.db).unwrap();
+    c.execute(
+        "UPDATE comment SET body_json = ?2 WHERE id = ?1",
+        rusqlite::params![COMMENT, code_comment],
+    )
+    .unwrap();
+    c.execute(
+        "UPDATE comment SET body_json = ?1 WHERE id = 'region-1'",
+        rusqlite::params![table_comment],
+    )
+    .unwrap();
+    drop(c);
+
+    let (_temp, receipt, book) = import(&old, true);
+    let rec = receipt.books.iter().find(|b| b.book_id == BOOK).unwrap();
+    assert_eq!(
+        rec.notes
+            .0
+            .get("comment-body-formatting-kept-as-text")
+            .copied(),
+        Some(2),
+        "codeBlock and table comments must both emit comment-body-formatting-kept-as-text"
+    );
+    assert!(receipt::differences(rec).iter().any(|d| {
+        d.codes
+            .iter()
+            .any(|c| c == "comment-body-formatting-kept-as-text")
+            && d.count == 2
+    }));
+    for id in [COMMENT, "region-1"] {
+        assert!(
+            receipt
+                .originals
+                .iter()
+                .any(|(col, oid, field, _)| col == "comments" && oid == id && field == "body"),
+            "missing original JSON for unsupported comment {id}"
+        );
+    }
+
+    let code_cid = CommentId::parse(COMMENT).unwrap();
+    let code_rich = book.view().comment_body_rich_raw(&code_cid).unwrap();
+    assert_eq!(code_rich.plain_text(), "看代码：\nfn demo() {}\nlet x = 1;");
+    assert!(code_rich.blocks[0].runs[0].marks.bold);
+    assert!(code_rich.blocks[1].style.is_default());
+    assert!(code_rich.blocks[2].style.is_default());
+
+    let table_cid = CommentId::parse("region-1").unwrap();
+    let table_rich = book.view().comment_body_rich_raw(&table_cid).unwrap();
+    assert_eq!(table_rich.plain_text(), "列一\n列二");
+    assert!(!table_rich.has_formatting());
+}
+
+#[test]
+fn projected_comment_with_supported_rich_formatting_records_downgrade_and_archives_json() {
+    let old = fixture::build();
+    let formatted_projected = json!({
+        "type": "doc",
+        "content": [
+            {
+                "type": "blockquote",
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            {"type": "text", "text": "核对", "marks": [{"type": "bold"}]},
+                            {"type": "text", "text": "称呼", "marks": [{"type": "italic"}]}
+                        ]
+                    }
+                ]
+            }
+        ]
+    })
+    .to_string();
+
+    let c = rusqlite::Connection::open(&old.db).unwrap();
+    c.execute(
+        "UPDATE comment SET body_json = ?2 WHERE id = ?1",
+        rusqlite::params![NOTE_TODO, formatted_projected],
+    )
+    .unwrap();
+    drop(c);
+
+    let (_temp, receipt, book) = import(&old, true);
+    let rec = receipt.books.iter().find(|b| b.book_id == BOOK).unwrap();
+    assert_eq!(
+        rec.notes
+            .0
+            .get("comment-body-formatting-kept-as-text")
+            .copied(),
+        Some(1)
+    );
+    assert!(receipt::differences(rec).iter().any(|d| {
+        d.codes
+            .iter()
+            .any(|c| c == "comment-body-formatting-kept-as-text")
+            && d.count == 1
+    }));
+    assert!(receipt.originals.iter().any(|(col, oid, field, raw)| {
+        col == "comments" && oid == NOTE_TODO && field == "body" && raw == &formatted_projected
+    }));
+
+    let note_doc = adapter::body_id(NOTE, MOD_PROSE);
+    let projected_cid = CommentId::for_projection(
+        &ProjectionKind::NoteTask,
+        &note_doc,
+        &BlockId::parse("tp1").unwrap(),
+    );
+    let stored = book
+        .view()
+        .comment_body_rich_raw(&projected_cid)
+        .expect("projected comment body");
+    assert!(!stored.has_formatting());
 }

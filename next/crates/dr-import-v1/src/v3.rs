@@ -25,10 +25,10 @@ use crate::{ImportError, Result};
 pub use dr_samples::v3::{MappingChoices, Pending, category_template};
 
 pub(crate) fn mapping_key(options: &Options) -> Result<String> {
-    // A cached pre-RI catalog lacks the recovered association rows. Its
-    // history frontiers cannot be used with the new mapping.
+    // A cached catalog predating relation associations or rich comment bodies
+    // cannot share history frontiers with the current mapping.
     let mut mapping = Sha256::new();
-    mapping.update(b"relation-association-v1\0");
+    mapping.update(b"relation-association-v1\0rich-comment-bodies-v1\0");
     mapping.update(serde_json::to_vec(&options.v3)?);
     Ok(format!(
         "{}-g{}:{:x}",
@@ -232,8 +232,10 @@ pub fn findings(
             span: &|_| None,
             import_ts: crate::time::parse_iso_ms(&project.updated_at).unwrap_or(0) / 1000,
         };
-        let (r, _) = catalog.edit(Origin::Import, |t| book::write(t, &inputs, &mut notes));
-        r?;
+        let (r, _) = catalog.edit(Origin::Import, |t| {
+            book::write_catalog(t, &inputs, &mut notes)
+        });
+        let written = r?;
         if notes.0.contains_key("invalid-id") {
             pending.push(Pending {
                 code: "invalid-id".into(),
@@ -307,7 +309,8 @@ pub fn findings(
                     choices,
                     &dr_samples::v3::ProjectedLines::default(),
                     &relation_times(&rows),
-                )
+                )?;
+                book::apply_rich_comments(t, &written.rich_comments)
             });
             if let Err(error) = r {
                 pending.push(Pending {

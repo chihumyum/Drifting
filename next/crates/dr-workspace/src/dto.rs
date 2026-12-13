@@ -2,7 +2,7 @@
 //! values are strings; positions are the stored keys.
 
 use dr_model::shared::*;
-use dr_model::v3::LinkedText;
+use dr_model::v3::{LinkedText, RichText};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -110,6 +110,84 @@ impl From<LinkedTextIn> for LinkedText {
         match input {
             LinkedTextIn::Plain(text) => Self::plain(text),
             LinkedTextIn::Linked(text) => text,
+        }
+    }
+}
+
+/// Comment bodies accept plain text, text with explicit entry links, or rich
+/// formatted paragraphs ([`RichText`]). Replacing a stored body, plain text
+/// keeps existing links and formatting on unchanged spans; linked text states
+/// its visible links while keeping hidden links on unchanged spans; rich text
+/// states its paragraphs, inline marks, block styles, and visible entry links.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(untagged)]
+pub enum CommentBodyIn {
+    Plain(String),
+    Linked(LinkedText),
+    Rich(RichText),
+}
+
+impl Default for CommentBodyIn {
+    fn default() -> Self {
+        Self::Plain(String::new())
+    }
+}
+
+impl From<String> for CommentBodyIn {
+    fn from(text: String) -> Self {
+        Self::Plain(text)
+    }
+}
+
+impl From<&str> for CommentBodyIn {
+    fn from(text: &str) -> Self {
+        Self::Plain(text.into())
+    }
+}
+
+impl From<LinkedText> for CommentBodyIn {
+    fn from(text: LinkedText) -> Self {
+        Self::Linked(text)
+    }
+}
+
+impl From<LinkedTextIn> for CommentBodyIn {
+    fn from(input: LinkedTextIn) -> Self {
+        match input {
+            LinkedTextIn::Plain(text) => Self::Plain(text),
+            LinkedTextIn::Linked(text) => Self::Linked(text),
+        }
+    }
+}
+
+impl From<RichText> for CommentBodyIn {
+    fn from(rich: RichText) -> Self {
+        Self::Rich(rich)
+    }
+}
+
+impl CommentBodyIn {
+    pub fn into_rich_or_linked(self) -> std::result::Result<RichText, LinkedTextIn> {
+        match self {
+            Self::Plain(text) => Err(LinkedTextIn::Plain(text)),
+            Self::Linked(text) => Err(LinkedTextIn::Linked(text)),
+            Self::Rich(rich) => Ok(rich),
+        }
+    }
+
+    pub fn plain_text(&self) -> String {
+        match self {
+            Self::Plain(text) => text.clone(),
+            Self::Linked(linked) => linked.text.clone(),
+            Self::Rich(rich) => rich.plain_text(),
+        }
+    }
+
+    pub fn is_plain_empty(&self) -> bool {
+        match self {
+            Self::Plain(text) => text.trim().is_empty(),
+            Self::Linked(linked) => linked.text.trim().is_empty(),
+            Self::Rich(rich) => rich.is_plain_empty(),
         }
     }
 }

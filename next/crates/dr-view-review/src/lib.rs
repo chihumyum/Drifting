@@ -18,9 +18,9 @@
 
 pub mod agent_bridge;
 pub mod composer;
-mod linked;
 pub mod model;
 pub mod panel;
+pub mod rich_text;
 mod sheet;
 pub mod v3;
 pub mod v3_panel;
@@ -34,6 +34,7 @@ pub use composer::{Anchor, CommentComposer, ComposerEvent};
 pub use dr_editor::decor::ReviewFocus;
 pub use model::{Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter};
 pub use panel::ReviewView;
+pub use rich_text::to_ui_rich_doc;
 
 actions!(
     review,

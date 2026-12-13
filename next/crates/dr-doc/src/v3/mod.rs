@@ -64,7 +64,7 @@ pub fn is_book_doc(doc: &LoroDoc) -> bool {
 /// Deterministic genesis of a book. Relations start empty.
 pub fn book_genesis(book_id: &BookId) -> Vec<u8> {
     let doc = LoroDoc::new();
-    doc.config_text_style(schema::style_config());
+    schema::configure(&doc);
     let doc_id = DocId::Book(book_id.clone()).to_string();
     doc.set_peer_id(genesis_peer(&doc_id, BOOK_GENESIS_VERSION))
         .expect("genesis peer");

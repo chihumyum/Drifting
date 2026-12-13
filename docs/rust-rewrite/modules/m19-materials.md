@@ -328,3 +328,7 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
 
 - **瀑布流展开/收起目录切换**（`folders.rs`、`library.rs`、`library_render.rs`）：新增 `Tree::all_materials_under` 与设备本地记忆项 `masonry_flatten_folders`（默认关闭）。顶栏折展按钮（`library-toggle-all`）在列表模式照旧展开/折叠全部目录；在瀑布流模式切换平铺展开——开启后平铺所有子目录中的素材叶子卡片（顶层在「当前 / 其他」分组下自动去重，钻入某目录后平铺该目录下全部后代叶子，新建素材夹时自动退出平铺以展示行内重命名），关闭后恢复目录宫格卡片。
 - **铺满/收起零抽动 FLIP 布局**（`lib.rs`、`library.rs`、`library_render.rs`）：接入外壳 `pages::set_library_pane_geometry`（`LibraryPaneGeometry`），将静止态与动画态瀑布流统一为同一套确定性布局器 `compute_masonry_layout`（绝对定位画布、固定媒体高与单行字高、目录 2×2 预览格改用弹性布局）。铺满/收起动画中按 `fill_progress` 直接在起止布局矩形间线性插值（并排抽屉打开时收起先锁存实际主栏宽度，避免首帧跳动），动画帧内跳过悬停卡与拖拽包装并调用 `dr_ui::anim::keep_going` 保证落到精确终点，动画结束 0 px 跳变。回归：`library_v3_tests.rs` 与 `tests/library.rs::fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet`。
+
+## 2026-12-13：素材查看器批注卡升级富文本与实体链接跳转
+
+- `dr-view-material/src/page.rs` 的 `MediaPage` 与 `reload_comments` 同步加载 `dr_view_review::v3::Snapshot::rich_body`，`MediaPage::card` 改用 `dr_ui::rich_text` + `dr_view_review::to_ui_rich_doc` 渲染多段富文本批注，点击批注内实体链接直接打开对应条目页且阻止事件冒泡以免误改区域选中态；框选撰写框自动继承 `ProseEditor` 富文本能力与既有焦点/遮挡契约（回归：`dr-view-material/tests/material.rs::rich_region_comment_renders_full_blocks_and_opens_linked_entry`、`the_region_composer_takes_the_keyboard`、`tests/v5_region_composer.rs`）。

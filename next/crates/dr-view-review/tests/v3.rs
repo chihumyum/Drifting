@@ -555,9 +555,259 @@ fn the_review_tab_follows_the_authors_setting_at_once(cx: &mut gpui::TestAppCont
     cx.update(|_, cx| dr_view_review::auto_links_changed(cx));
     wait_for(cx, vec![off.as_str().unwrap().to_owned()]);
     assert_eq!(body(&f.ws), stored, "nothing is rewritten");
+    view.read_with(cx, |v, _| {
+        let snap = v.v3_snapshot().unwrap();
+        let display = snap.rich_body(&id).expect("rich_body");
+        let display_links: Vec<&str> = display.blocks[0]
+            .runs
+            .iter()
+            .filter_map(|r| r.marks.entity.as_deref())
+            .collect();
+        assert_eq!(display_links, vec![off.as_str().unwrap()]);
+    });
     f.ws.set_auto_links(true);
     cx.update(|_, cx| dr_view_review::auto_links_changed(cx));
     wait_for(cx, both);
+    cx.update(|_, cx| dr_view_review::release(cx));
+    f.ws.close();
+}
+
+#[gpui::test]
+fn editing_comment_with_auto_links_off_keeps_automatic_links_unpromoted(
+    cx: &mut gpui::TestAppContext,
+) {
+    use gpui::{Context, IntoElement, ParentElement, Render, Styled, Window, div, px, size};
+    use std::rc::Rc;
+    use std::time::{Duration, Instant};
+
+    struct Root {
+        book: String,
+    }
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(dr_view_review::v3_panel::panel(
+                "v3-review-edit-auto-links-off",
+                &self.book,
+                None,
+                dr_i18n::Locale::ZhCn,
+                dr_i18n::Platform::Mac,
+                Rc::new(|_, _, _| {}),
+                Rc::new(|_| Some(dr_ui::sand::Kind::Element)),
+                cx,
+            ))
+        }
+    }
+
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+
+    let f = fixture();
+    let people = call(&f.ws, "entry.list", json!({"book":f.book,"all":true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|e| e["template"] == "tpl-category")
+        .unwrap()["id"]
+        .clone();
+    let auto_entry = call(
+        &f.ws,
+        "entry.create",
+        json!({"book":f.book,"parent":people,"title":"白鹭洲","template":"tpl-character"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let manual_entry = call(
+        &f.ws,
+        "entry.create",
+        json!({"book":f.book,"parent":people,"title":"青石巷","template":"tpl-character","auto_link":false}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let id = call(
+        &f.ws,
+        "comment.create",
+        json!({"book":f.book,"body":{"text":"白鹭洲与青石巷","links":[{"start":4,"end":7,"entry":manual_entry}]}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let read_raw = |ws: &Workspace| -> dr_model::v3::RichText {
+        let book_id = dr_model::id::BookId::parse(&f.book).unwrap();
+        let cid = CommentId::parse(&id).unwrap();
+        ws.read_book_v3(&f.book, move |doc, _| {
+            let b = dr_doc::v3::BorrowedBookV3::new(doc, &book_id)
+                .map_err(|e| dr_workspace::WsError::Invalid(e.to_string()))?;
+            Ok(b.view().comment_body_rich_raw(&cid).expect("raw rich body"))
+        })
+        .unwrap()
+    };
+
+    let initial_raw = read_raw(&f.ws);
+    assert!(initial_raw.blocks[0].runs.iter().any(|r| {
+        r.text == "白鹭洲"
+            && r.marks.entity.as_deref() == Some(auto_entry.as_str())
+            && !r.marks.entity_manual
+    }));
+    assert!(initial_raw.blocks[0].runs.iter().any(|r| {
+        r.text == "青石巷"
+            && r.marks.entity.as_deref() == Some(manual_entry.as_str())
+            && r.marks.entity_manual
+    }));
+
+    cx.executor().allow_parking();
+    cx.update(|cx| dr_view_review::init(Some(f.ws.clone()), cx));
+    let (_root, cx) = cx.add_window_view(|_, _| Root {
+        book: f.book.clone(),
+    });
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    let view = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        dr_view_review::view("v3-review-edit-auto-links-off", cx).unwrap()
+    });
+    cx.update(|_, cx| {
+        dr_view_review::v3_panel::set_fill_width("v3-review-edit-auto-links-off", Some(1200.0), cx);
+    });
+
+    let wait_until = |cx: &mut gpui::VisualTestContext,
+                      done: &dyn Fn(&mut gpui::VisualTestContext) -> bool| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            cx.executor().advance_clock(Duration::from_millis(30));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+            if done(cx) {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "timed out waiting for review state"
+            );
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    };
+    let snap_links = |cx: &mut gpui::VisualTestContext| -> Option<Vec<(String, bool)>> {
+        view.read_with(cx, |v, _| {
+            let rich = v.v3_snapshot()?.rich_body(&id)?;
+            Some(
+                rich.blocks[0]
+                    .runs
+                    .iter()
+                    .filter_map(|r| {
+                        r.marks
+                            .entity
+                            .as_ref()
+                            .map(|e| (e.clone(), r.marks.entity_manual))
+                    })
+                    .collect(),
+            )
+        })
+    };
+
+    wait_until(cx, &|cx| {
+        snap_links(cx)
+            == Some(vec![
+                (auto_entry.clone(), false),
+                (manual_entry.clone(), true),
+            ])
+    });
+
+    f.ws.set_auto_links(false);
+    cx.update(|_, cx| dr_view_review::auto_links_changed(cx));
+    wait_until(cx, &|cx| {
+        snap_links(cx) == Some(vec![(manual_entry.clone(), true)])
+    });
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&id, window, cx)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("sheet editor");
+    let seeded_links: Vec<String> = editor.read_with(cx, |ed, cx| {
+        ed.rich_value(cx).blocks[0]
+            .runs
+            .iter()
+            .filter_map(|r| r.marks.entity.clone())
+            .collect()
+    });
+    assert_eq!(seeded_links, vec![manual_entry.clone()]);
+
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    let prose = editor.read_with(cx, |ed, _| ed.prose_editor().clone());
+    prose.update_in(cx, |p, window, cx| p.select(0, 4..7, window, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_keystrokes("secondary-b");
+    prose.update_in(cx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        p.select(0, end..end, window, cx);
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.simulate_input("，补写");
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+
+    view.update(cx, |v, cx| v.save_sheet_edit(cx));
+    wait_until(cx, &|cx| {
+        !view.read_with(cx, |v, _| v.is_writing(&id))
+            && read_raw(&f.ws).plain_text() == "白鹭洲与青石巷，补写"
+            && view.read_with(cx, |v, _| {
+                v.v3_snapshot()
+                    .and_then(|s| s.rich_body(&id))
+                    .is_some_and(|r| r.plain_text() == "白鹭洲与青石巷，补写")
+            })
+    });
+
+    let after_raw = read_raw(&f.ws);
+    assert!(
+        after_raw.blocks[0].runs.iter().any(|r| {
+            r.text == "白鹭洲"
+                && r.marks.entity.as_deref() == Some(auto_entry.as_str())
+                && !r.marks.entity_manual
+        }),
+        "untouched automatic link must stay entity_manual == false: {after_raw:?}"
+    );
+    assert!(
+        after_raw.blocks[0].runs.iter().any(|r| {
+            r.text == "青石巷"
+                && r.marks.entity.as_deref() == Some(manual_entry.as_str())
+                && r.marks.entity_manual
+                && r.marks.bold
+        }),
+        "manual link and bold edit must both be persisted: {after_raw:?}"
+    );
+    assert_eq!(snap_links(cx), Some(vec![(manual_entry.clone(), true)]));
+
+    f.ws.set_auto_links(true);
+    cx.update(|_, cx| dr_view_review::auto_links_changed(cx));
+    wait_until(cx, &|cx| {
+        snap_links(cx)
+            == Some(vec![
+                (auto_entry.clone(), false),
+                (manual_entry.clone(), true),
+            ])
+    });
+    let reloaded_editor_links: Vec<(String, bool)> = editor.read_with(cx, |ed, cx| {
+        ed.rich_value(cx).blocks[0]
+            .runs
+            .iter()
+            .filter_map(|r| {
+                r.marks
+                    .entity
+                    .as_ref()
+                    .map(|e| (e.clone(), r.marks.entity_manual))
+            })
+            .collect()
+    });
+    assert_eq!(
+        reloaded_editor_links,
+        vec![(auto_entry, false), (manual_entry, true)]
+    );
+
     cx.update(|_, cx| dr_view_review::release(cx));
     f.ws.close();
 }

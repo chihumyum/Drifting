@@ -7,7 +7,9 @@
 
 use std::rc::Rc;
 
+use dr_editor::CommentEditor;
 use dr_i18n::keys;
+use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::{
     Button, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SheetPlacement, SheetResizeDrag,
@@ -16,7 +18,6 @@ use dr_ui::components::{
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::input::TextField;
-use dr_ui::linked::LinkedArea;
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{Rgb, radius, surface};
@@ -30,8 +31,8 @@ use crate::panel::{ReviewView, Source};
 
 pub(crate) struct SheetDraft {
     pub(crate) id: String,
-    pub(crate) area: Option<Entity<LinkedArea>>,
-    pub(crate) original_text: String,
+    pub(crate) area: Option<Entity<CommentEditor>>,
+    pub(crate) original_rich: RichText,
     pub(crate) dirty: bool,
     pub(crate) saving: bool,
     pub(crate) agent_note: Entity<TextField>,
@@ -572,7 +573,7 @@ impl ReviewView {
                         .type_px(s.secondary, s.line_body)
                         .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
                         .when(ctx.done, |d| d.line_through())
-                        .child(self.linked_body(
+                        .child(self.rich_body(
                             ctx.item,
                             ElementId::Name(format!("{}-sheet-task-body-{cid}", self.id).into()),
                             text,
@@ -593,7 +594,7 @@ impl ReviewView {
         };
         let dirty = ctx.draft.is_some_and(|d| d.dirty);
         let saving = ctx.draft.is_some_and(|d| d.saving) || ctx.writing;
-        let text_empty = area.read(cx).text().trim().is_empty();
+        let text_empty = area.read(cx).text(cx).trim().is_empty();
         let has_error = self.write_errors.contains_key(cid);
         let (e_save, e_revert) = (entity.clone(), entity.clone());
 
@@ -601,26 +602,7 @@ impl ReviewView {
             .flex()
             .flex_col()
             .gap(px(rail.item_gap))
-            .child(
-                div()
-                    .debug_selector(|| "review-sheet-editor".into())
-                    .w_full()
-                    .min_h(px(104.0))
-                    .px(px(rail.card_pad_x))
-                    .py(px(rail.card_pad_y))
-                    .rounded(px(radius::SM))
-                    .bg(p.page.solid())
-                    .border(px(surface::HAIRLINE))
-                    .border_color(if has_error {
-                        p.danger.alpha(0.6)
-                    } else {
-                        p.hairline()
-                    })
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(1).solid())
-                    .child(area),
-            )
+            .child(area)
             .when(has_error, |el| {
                 el.child(
                     div()

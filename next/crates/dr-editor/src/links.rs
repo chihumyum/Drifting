@@ -99,6 +99,19 @@ pub fn link_kind(value: &LoroValue) -> EntityKind {
 /// Cached `entry_id -> (entry_hex_color, template_name)` for `Kind` colour mode.
 type EntryColorMap = HashMap<String, (Option<String>, Option<String>)>;
 
+/// Input-rule mode for [`DriftingExtension`].
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ExtensionMode {
+    /// Ordinary chapter/manuscript prose.
+    #[default]
+    Prose,
+    /// Material note / formatted prose (Prose rules + code block, highlight, inline code).
+    Note,
+    /// Comment editor (`> ` quote, inline marks, highlight, inline code, URLs;
+    /// no headings, horizontal rules, or fenced code blocks).
+    Comment,
+}
+
 /// gpui-prose's extension for Drifting: entity link looks and Markdown
 /// input rules.
 pub struct DriftingExtension {
@@ -111,8 +124,7 @@ pub struct DriftingExtension {
     auto_links: std::cell::Cell<Option<bool>>,
     pdf_assets: RefCell<Option<HashSet<String>>>,
     markdown: bool,
-    /// A material note's rules too (`==highlight==`).
-    note: std::cell::Cell<bool>,
+    mode: std::cell::Cell<ExtensionMode>,
     /// The paint layers draw the links' dry underline (crate::decor), so
     /// the run gets none of its own.
     dry_underline: std::cell::Cell<bool>,
@@ -132,7 +144,16 @@ pub struct DriftingExtension {
 impl DriftingExtension {
     /// Rules of a material note too (`==highlight==`); set per document.
     pub fn set_note(&self, note: bool) {
-        self.note.set(note);
+        self.mode.set(if note {
+            ExtensionMode::Note
+        } else {
+            ExtensionMode::Prose
+        });
+    }
+
+    pub fn comment_mode(self) -> Self {
+        self.mode.set(ExtensionMode::Comment);
+        self
     }
 
     /// Updates entity link visual appearance settings.
@@ -199,7 +220,7 @@ impl DriftingExtension {
             auto_links: std::cell::Cell::new(None),
             pdf_assets: RefCell::new(None),
             markdown: true,
-            note: std::cell::Cell::new(false),
+            mode: std::cell::Cell::new(ExtensionMode::Prose),
             dry_underline: std::cell::Cell::new(false),
             todos: RefCell::default(),
             file_link_badges: RefCell::default(),
@@ -424,16 +445,15 @@ impl ProseExtension for DriftingExtension {
         if !self.markdown {
             return None;
         }
-        markdown_rule(typed).or_else(|| {
-            self.note
-                .get()
-                .then(|| {
-                    crate::rules::note_block_rule(typed)
-                        .or_else(|| crate::rules::highlight_rule(typed))
-                        .or_else(|| crate::rules::inline_code_rule(typed))
-                })
-                .flatten()
-        })
+        match self.mode.get() {
+            ExtensionMode::Prose => markdown_rule(typed),
+            ExtensionMode::Note => markdown_rule(typed).or_else(|| {
+                crate::rules::note_block_rule(typed)
+                    .or_else(|| crate::rules::highlight_rule(typed))
+                    .or_else(|| crate::rules::inline_code_rule(typed))
+            }),
+            ExtensionMode::Comment => crate::rules::comment_rule(typed),
+        }
     }
 }
 

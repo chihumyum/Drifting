@@ -426,10 +426,32 @@ struct MaterialPickerState {
     folders: Vec<AssetFolderInfo>,
 }
 
+/// Which editor surface an [`Assist`] serves.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum AssistProfile {
+    /// Full prose / material-note editor (all block/note/action choices, file
+    /// mentions, link hover cards, relation arcs).
+    #[default]
+    Full,
+    /// Compact comment editor: comment-allowed slash & selection-bar actions,
+    /// entry-only `@` mentions via [`entity_links::EntrySearch`], no file
+    /// mentions, link cards, or relation overlays.
+    Comment,
+}
+
+struct CommentMentionIndex {
+    search: entity_links::EntrySearch,
+    titles: std::collections::BTreeMap<String, String>,
+}
+
 /// The pickers, automatic links and selection bar of one editor.
 pub struct Assist {
-    ws: Workspace,
+    ws: Option<Workspace>,
     book: String,
+    profile: AssistProfile,
+    /// Entry excluded from `@` mentions and automatic links when `docs` is empty
+    /// (comment editor attached to an entry).
+    owner_entry: Option<String>,
     /// Each chapter's prose document (`node:<id>`, …), in the editor's order.
     docs: Vec<String>,
     editor: Entity<ProseEditor>,
@@ -439,6 +461,7 @@ pub struct Assist {
     /// Every live entry's names, for the @ picker (`kernel-v5.md` §16: it
     /// lists the book's live entries whatever their 「自动链接」).
     mention_names: Option<Rc<NameIndex>>,
+    comment_mentions: Option<CommentMentionIndex>,
     mention_assets: Option<Vec<MentionAsset>>,
     material_picker: Option<MaterialPickerState>,
     /// How many times `asset.list` ran for the slash file picker (for tests;
@@ -532,14 +555,17 @@ impl Assist {
         let undo_counts = Self::counts(&editor, cx);
         let line_counts = Self::lines(&editor, cx);
         let mut assist = Assist {
-            ws,
+            ws: Some(ws),
             book: book.to_owned(),
+            profile: AssistProfile::Full,
+            owner_entry: None,
             docs,
             editor,
             extension: None,
             assist_origin: Rc::new(Cell::new(point(px(0.), px(0.)))),
             names: None,
             mention_names: None,
+            comment_mentions: None,
             mention_assets: None,
             material_picker: None,
             material_list_calls: 0,
@@ -576,6 +602,97 @@ impl Assist {
         // What the book is called now: new names are told from these.
         assist.names();
         assist
+    }
+
+    /// Creates an [`Assist`] configured in [`AssistProfile::Comment`] for an
+    /// in-memory [`crate::comment::CommentEditor`]: no `SessionSource` or
+    /// `docs` required, entry-only `@` mentions via [`entity_links::EntrySearch`],
+    /// and comment-allowed `/` menu and selection bar items only.
+    pub fn for_comment(
+        ws: Option<Workspace>,
+        book: Option<String>,
+        owner_entry: Option<String>,
+        editor: Entity<ProseEditor>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Assist {
+        let events = cx.subscribe_in(&editor, window, |this, _, event, window, cx| {
+            this.on_editor(event, window, cx)
+        });
+        let decor_events = Self::watch_decorations(&editor, window, cx);
+        let composition = cx.observe(&editor, |this, _, cx| this.follow_composition(cx));
+        let undo_counts = Self::counts(&editor, cx);
+        let line_counts = Self::lines(&editor, cx);
+        let auto_links = ws.as_ref().is_some_and(Workspace::auto_links);
+        Assist {
+            ws,
+            book: book.unwrap_or_default(),
+            profile: AssistProfile::Comment,
+            owner_entry,
+            docs: Vec::new(),
+            editor,
+            extension: None,
+            assist_origin: Rc::new(Cell::new(point(px(0.), px(0.)))),
+            names: None,
+            mention_names: None,
+            comment_mentions: None,
+            mention_assets: None,
+            material_picker: None,
+            material_list_calls: 0,
+            names_dropped: 0,
+            auto_links,
+            entity_link_interactive: false,
+            pending: Vec::new(),
+            link_task: None,
+            undo_counts,
+            line_counts,
+            menu: None,
+            menu_fresh: false,
+            before: None,
+            dismissed: None,
+            bar: None,
+            bar_across: false,
+            bar_task: None,
+            writing: false,
+            note: false,
+            chapter_notes: Vec::new(),
+            block_labels: None,
+            entry_label: None,
+            _editor_events: events,
+            pointed_link: None,
+            card: None,
+            card_task: None,
+            over_card: false,
+            _decor_events: decor_events,
+            relate: relate::Relate::new(),
+            composing: None,
+            _composition: composition,
+        }
+    }
+
+    pub fn profile(&self) -> AssistProfile {
+        self.profile
+    }
+
+    /// Whether any assist popup, selection bar, hover card, or relation composer is open.
+    pub fn has_overlay(&self) -> bool {
+        self.menu.is_some() || self.bar.is_some() || self.card.is_some() || self.relate.composing()
+    }
+
+    /// Resets transient picker/bar/undo tracking after the editor's source is
+    /// programmatically replaced (e.g. `CommentEditor::set_rich`).
+    pub fn reset_state(&mut self, cx: &mut Context<Self>) {
+        self.undo_counts = Self::counts(&self.editor, cx);
+        self.line_counts = Self::lines(&self.editor, cx);
+        self.pending.clear();
+        self.link_task = None;
+        self.menu = None;
+        self.material_picker = None;
+        self.dismissed = None;
+        self.before = None;
+        self.hide_bar();
+        self.close_card();
+        cx.notify();
     }
 
     fn watch_decorations(
@@ -682,6 +799,7 @@ impl Assist {
         self.relate.invalidate();
         self.names = None;
         self.mention_names = None;
+        self.comment_mentions = None;
         self.mention_assets = None;
         self.names_dropped += 1;
         cx.notify();
@@ -757,7 +875,11 @@ impl Assist {
 
     fn names(&mut self) -> Option<Rc<NameIndex>> {
         if self.names.is_none() {
-            match NameIndex::load(&self.ws, &self.book, &[]) {
+            let ws = self.ws.as_ref()?;
+            if self.book.is_empty() {
+                return None;
+            }
+            match NameIndex::load(ws, &self.book, &[]) {
                 Ok(names) => self.names = Some(Rc::new(names)),
                 Err(e) => log::warn!("dr-editor: names of {}: {e}", self.book),
             }
@@ -769,7 +891,11 @@ impl Assist {
     /// names change.
     fn mention_names(&mut self) -> Option<Rc<NameIndex>> {
         if self.mention_names.is_none() {
-            match self.ws.book_mention_names(&self.book) {
+            let ws = self.ws.as_ref()?;
+            if self.book.is_empty() {
+                return None;
+            }
+            match ws.book_mention_names(&self.book) {
                 Ok(names) => {
                     let groups = names
                         .iter()
@@ -783,8 +909,82 @@ impl Assist {
         self.mention_names.clone()
     }
 
+    fn comment_mention_rows(&mut self, chapter: usize, query: &str) -> Vec<MenuRow> {
+        if self.comment_mentions.is_none() {
+            let Some(ws) = self.ws.as_ref() else {
+                return Vec::new();
+            };
+            if self.book.is_empty() {
+                return Vec::new();
+            }
+            let own = self.own_id(chapter).map(str::to_owned);
+            let raw = match ws.book_mention_names(&self.book) {
+                Ok(names) => names,
+                Err(e) => {
+                    log::warn!("dr-editor: comment mention entries of {}: {e}", self.book);
+                    return Vec::new();
+                }
+            };
+            let mut by_id: std::collections::BTreeMap<String, (String, Vec<String>)> =
+                std::collections::BTreeMap::new();
+            for item in raw {
+                if item.target.kind != dr_model::kind::EntityKind::Entry {
+                    continue;
+                }
+                if own.as_deref() == Some(item.target.id.as_str()) {
+                    continue;
+                }
+                let name = item.name.trim();
+                if name.is_empty() {
+                    continue;
+                }
+                match by_id.entry(item.target.id) {
+                    std::collections::btree_map::Entry::Vacant(slot) => {
+                        slot.insert((name.to_owned(), Vec::new()));
+                    }
+                    std::collections::btree_map::Entry::Occupied(mut slot) => {
+                        let (title, aliases) = slot.get_mut();
+                        if title != name && !aliases.iter().any(|a| a == name) {
+                            aliases.push(name.to_owned());
+                        }
+                    }
+                }
+            }
+            let mut titles = std::collections::BTreeMap::new();
+            let mut search_entries = Vec::with_capacity(by_id.len());
+            for (id, (title, aliases)) in by_id {
+                titles.insert(id.clone(), title.clone());
+                search_entries.push((id, title, aliases));
+            }
+            self.comment_mentions = Some(CommentMentionIndex {
+                search: entity_links::EntrySearch::new(search_entries),
+                titles,
+            });
+        }
+        let Some(index) = self.comment_mentions.as_ref() else {
+            return Vec::new();
+        };
+        index
+            .search
+            .search(query, index.titles.keys().map(String::as_str))
+            .into_iter()
+            .take(MAX_ROWS)
+            .filter_map(|id| {
+                let title = index.titles.get(id)?;
+                Some(MenuRow::Link {
+                    name: title.clone(),
+                    target: LinkTarget::new(dr_model::kind::EntityKind::Entry, id),
+                    group: entity_links::NameGroup::Entry,
+                })
+            })
+            .collect()
+    }
+
     /// The target id of chapter `chapter`'s own document (never linked).
     fn own_id(&self, chapter: usize) -> Option<&str> {
+        if let Some(owner) = self.owner_entry.as_deref() {
+            return Some(owner);
+        }
         let doc = self.docs.get(chapter)?;
         let (_, id) = doc.split_once(':')?;
         Some(if doc.starts_with("body:") {
@@ -1089,7 +1289,31 @@ impl Assist {
     fn rows(&mut self, kind: MenuKind, chapter: usize, query: &str) -> Vec<MenuRow> {
         match kind {
             MenuKind::Slash => {
-                let mut rows: Vec<MenuRow> = if self.note_in(chapter) {
+                let mut rows: Vec<MenuRow> = if self.profile == AssistProfile::Comment {
+                    [BlockChoice::Body, BlockChoice::Quote]
+                        .into_iter()
+                        .filter(|c| c.matches(query))
+                        .map(MenuRow::Block)
+                        .chain(
+                            [
+                                NoteChoice::Bullet,
+                                NoteChoice::Ordered,
+                                NoteChoice::Task,
+                                NoteChoice::InlineCode,
+                                NoteChoice::Highlight,
+                            ]
+                            .into_iter()
+                            .filter(|c| c.matches(query))
+                            .map(MenuRow::Note),
+                        )
+                        .chain(
+                            [SlashAction::Mention]
+                                .into_iter()
+                                .filter(|a| a.matches(query))
+                                .map(MenuRow::Action),
+                        )
+                        .collect()
+                } else if self.note_in(chapter) {
                     // A material note: the formats, the rule and all insert-group
                     // entries (including 插入素材…), then 人物链接 / 批注.
                     BlockChoice::ALL
@@ -1144,6 +1368,9 @@ impl Assist {
             }
             MenuKind::Material => self.filtered_material_rows(),
             MenuKind::Mention => {
+                if self.profile == AssistProfile::Comment {
+                    return self.comment_mention_rows(chapter, query);
+                }
                 let own = self.own_id(chapter).map(str::to_owned);
                 let mut rows: Vec<MenuRow> = self
                     .mention_names()
@@ -1189,19 +1416,28 @@ impl Assist {
     }
 
     fn load_mention_assets(&mut self) -> &[MentionAsset] {
+        if self.profile == AssistProfile::Comment {
+            return &[];
+        }
         if self.mention_assets.is_none() {
-            let loaded = crate::v3::read(&self.ws, &self.book, |v| {
-                v.assets()
-                    .into_iter()
-                    .map(|a| MentionAsset {
-                        id: a.id.to_string(),
-                        pdf: a.kind == dr_model::kind::AssetKind::Pdf,
-                        initials: crate::pinyin::Initials::of(&a.name),
-                        name: a.name,
+            let loaded = self
+                .ws
+                .as_ref()
+                .and_then(|ws| {
+                    crate::v3::read(ws, &self.book, |v| {
+                        v.assets()
+                            .into_iter()
+                            .map(|a| MentionAsset {
+                                id: a.id.to_string(),
+                                pdf: a.kind == dr_model::kind::AssetKind::Pdf,
+                                initials: crate::pinyin::Initials::of(&a.name),
+                                name: a.name,
+                            })
+                            .collect::<Vec<_>>()
                     })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+                    .ok()
+                })
+                .unwrap_or_default();
             self.mention_assets = Some(loaded);
         }
         self.mention_assets.as_deref().unwrap_or(&[])
@@ -1366,9 +1602,11 @@ impl Assist {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(ws) = self.ws.as_ref() else {
+            return;
+        };
         self.material_list_calls += 1;
-        let mut raw_assets: Vec<AssetInfo> = self
-            .ws
+        let mut raw_assets: Vec<AssetInfo> = ws
             .run::<AssetList>(
                 &Actor::User,
                 ListIn {
@@ -1383,8 +1621,7 @@ impl Assist {
             let pb = b.pos.as_deref().and_then(|s| PosKey::parse(s).ok());
             cmp_pos((pa.as_ref(), &a.id), (pb.as_ref(), &b.id))
         });
-        let mut raw_folders: Vec<AssetFolderInfo> = self
-            .ws
+        let mut raw_folders: Vec<AssetFolderInfo> = ws
             .run::<AssetFolderList>(
                 &Actor::User,
                 AssetFolderListIn {
@@ -1399,7 +1636,7 @@ impl Assist {
             let pb = b.pos.as_deref().and_then(|s| PosKey::parse(s).ok());
             cmp_pos((pa.as_ref(), &a.id), (pb.as_ref(), &b.id))
         });
-        let store = self.ws.library();
+        let store = ws.library();
         let assets: Vec<PickerAsset> = raw_assets
             .into_iter()
             .filter(|a| matches!(a.kind.as_str(), "image" | "pdf"))
@@ -1504,7 +1741,9 @@ impl Assist {
             multiple: true,
             prompt: None,
         });
-        let ws = self.ws.clone();
+        let Some(ws) = self.ws.clone() else {
+            return;
+        };
         let book = self.book.clone();
         let host_fn = crate::file_host::import_paths_fn(cx);
         cx.spawn(async move |this, cx| {
@@ -1641,13 +1880,22 @@ impl Assist {
         let key = inline::entity_key(&target.id);
         // Picked with @: recorded as manual (`kernel-v5.md` §16).
         let value = entity_links::picked_link_value(target);
-        let text = format!("{name} ");
         let len = name.chars().count();
-        self.write(chapter, HostStep::Own, window, cx, move |doc| {
-            doc.replace(range.clone(), &text, ORIGIN_USER);
-            doc.mark(range.start..range.start + len, &key, value, ORIGIN_USER);
-            Some(range.start + len + 1)
-        });
+        if self.profile == AssistProfile::Comment {
+            let text = name.to_owned();
+            self.write(chapter, HostStep::Own, window, cx, move |doc| {
+                doc.replace(range.clone(), &text, ORIGIN_USER);
+                doc.mark(range.start..range.start + len, &key, value, ORIGIN_USER);
+                Some(range.start + len)
+            });
+        } else {
+            let text = format!("{name} ");
+            self.write(chapter, HostStep::Own, window, cx, move |doc| {
+                doc.replace(range.clone(), &text, ORIGIN_USER);
+                doc.mark(range.start..range.start + len, &key, value, ORIGIN_USER);
+                Some(range.start + len + 1)
+            });
+        }
     }
 
     /// Creates a new linkable entry from `@query` and inserts a manual link to it.
@@ -1659,10 +1907,13 @@ impl Assist {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let Some(ws) = self.ws.clone() else {
+            return;
+        };
         // Pick a linkable non-level template from the book without recognizing
         // any built-in template id; prefer a container whose default child
         // template matches it.
-        let picked = crate::v3::read(&self.ws, &self.book, |v| {
+        let picked = crate::v3::read(&ws, &self.book, |v| {
             let entries = v.entries_map();
             let templates = v.templates_map();
             let live_templates: Vec<_> = templates
@@ -1708,7 +1959,7 @@ impl Assist {
         if let Some(p) = parent {
             payload["parent"] = serde_json::Value::String(p);
         }
-        let Ok(out) = crate::v3::call(&self.ws, "entry.create", payload) else {
+        let Ok(out) = crate::v3::call(&ws, "entry.create", payload) else {
             return;
         };
         let Some(id) = out["id"].as_str() else {
@@ -1994,7 +2245,10 @@ impl Assist {
     fn shows_as_link(&self, link: &dr_model::v3::EntityLinkV3, value: &loro::LoroValue) -> bool {
         match &self.extension {
             Some(x) => x.show(&link.kind, &link.target, value).is_link(),
-            None => crate::v3::link_show(&self.ws, &self.book, link).is_link(),
+            None => self
+                .ws
+                .as_ref()
+                .is_some_and(|ws| crate::v3::link_show(ws, &self.book, link).is_link()),
         }
     }
 
@@ -2003,10 +2257,13 @@ impl Assist {
         if self.pointed_link.as_ref() != Some(&(chapter, id.clone())) {
             return;
         }
+        let Some(ws) = self.ws.as_ref() else {
+            return;
+        };
         let Some(target) = self.link_target(chapter, &id, cx) else {
             return;
         };
-        if let Some(facts) = crate::link_card::card_facts(&self.ws, &self.book, &target) {
+        if let Some(facts) = crate::link_card::card_facts(ws, &self.book, &target) {
             self.card = Some(OpenCard { chapter, id, facts });
             cx.notify();
         }
@@ -2083,20 +2340,23 @@ impl Assist {
         link: dr_model::v3::EntityLinkV3,
         cx: &mut Context<Self>,
     ) {
+        let Some(ws) = self.ws.as_ref() else {
+            return;
+        };
         // An automatic link whose entry's 「自动链接」 is off (or any while
         // the setting is off) reads as text and opens nothing
         // (`kernel-v5.md` §16); so does a trashed file's.
-        if !crate::v3::link_show(&self.ws, &self.book, &link).is_link() {
+        if !crate::v3::link_show(ws, &self.book, &link).is_link() {
             return;
         }
         if crate::link_card::card_facts(
-            &self.ws,
+            ws,
             &self.book,
             &LinkTarget::new(link.kind.clone(), link.target.clone()),
         )
         .is_some()
         {
-            crate::links::open_v3(&self.ws, &self.book, link, cx);
+            crate::links::open_v3(ws, &self.book, link, cx);
         }
     }
 
@@ -2582,7 +2842,16 @@ impl Assist {
         let p = theme.palette;
         let strings = crate::file_host::strings(cx);
         let this = cx.entity();
-        let (active, active_blocks): (Vec<bool>, [bool; 5]) = self.editor.update(cx, |e, _| {
+        #[derive(Default)]
+        struct ActiveBlocks {
+            body: bool,
+            h1: bool,
+            h2: bool,
+            h3: bool,
+            quote: bool,
+        }
+        let comment_only = self.profile == AssistProfile::Comment;
+        let (active, active_blocks): (Vec<bool>, ActiveBlocks) = self.editor.update(cx, |e, _| {
             let marks = [
                 inline::BOLD,
                 inline::ITALIC,
@@ -2601,10 +2870,10 @@ impl Assist {
                 vec![(sel.chapter, sel.range())]
             };
             let mut any_line = false;
-            let mut all_body = true;
-            let mut all_h1 = true;
-            let mut all_h2 = true;
-            let mut all_h3 = true;
+            let mut all_body = !comment_only;
+            let mut all_h1 = !comment_only;
+            let mut all_h2 = !comment_only;
+            let mut all_h3 = !comment_only;
             let mut all_quote = true;
             for (chapter, range) in parts {
                 let Some(ch) = e.book().chapters.get(chapter) else {
@@ -2620,22 +2889,30 @@ impl Assist {
                     any_line = true;
                     let line = doc.line(ix);
                     let quoted = line.block.get(block::QUOTE).is_some();
-                    let special = quoted
-                        || line.block.get(block::LIST).is_some()
-                        || line.block.get(block::CODE_BLOCK).is_some()
-                        || line.block.get(block::CALLOUT).is_some()
-                        || line.block.get(block::RULE).is_some();
-                    all_body &= line.kind == BlockKind::Body && !special;
-                    all_h1 &= line.kind == BlockKind::H1;
-                    all_h2 &= line.kind == BlockKind::H2;
-                    all_h3 &= line.kind == BlockKind::H3;
                     all_quote &= quoted;
+                    if !comment_only {
+                        let special = quoted
+                            || line.block.get(block::LIST).is_some()
+                            || line.block.get(block::CODE_BLOCK).is_some()
+                            || line.block.get(block::CALLOUT).is_some()
+                            || line.block.get(block::RULE).is_some();
+                        all_body &= line.kind == BlockKind::Body && !special;
+                        all_h1 &= line.kind == BlockKind::H1;
+                        all_h2 &= line.kind == BlockKind::H2;
+                        all_h3 &= line.kind == BlockKind::H3;
+                    }
                 }
             }
             let blocks = if any_line {
-                [all_body, all_h1, all_h2, all_h3, all_quote]
+                ActiveBlocks {
+                    body: all_body,
+                    h1: all_h1,
+                    h2: all_h2,
+                    h3: all_h3,
+                    quote: all_quote,
+                }
             } else {
-                [false; 5]
+                ActiveBlocks::default()
             };
             (marks, blocks)
         });
@@ -2703,17 +2980,22 @@ impl Assist {
         ];
         let rule = || div().w(px(0.5)).h(px(18.)).mx(px(2.)).bg(p.hairline());
         let mut row = div().flex().flex_row().items_center().p(px(BAR_PAD));
-        for (idx, choice) in [
-            BlockChoice::Body,
-            BlockChoice::H1,
-            BlockChoice::H2,
-            BlockChoice::H3,
-            BlockChoice::Quote,
-        ]
-        .into_iter()
-        .enumerate()
-        {
-            row = row.child(block_button(choice, active_blocks[idx], this.clone()));
+        if comment_only {
+            row = row.child(block_button(
+                BlockChoice::Quote,
+                active_blocks.quote,
+                this.clone(),
+            ));
+        } else {
+            for (choice, selected) in [
+                (BlockChoice::Body, active_blocks.body),
+                (BlockChoice::H1, active_blocks.h1),
+                (BlockChoice::H2, active_blocks.h2),
+                (BlockChoice::H3, active_blocks.h3),
+                (BlockChoice::Quote, active_blocks.quote),
+            ] {
+                row = row.child(block_button(choice, selected, this.clone()));
+            }
         }
         row = row.child(rule());
         for (ix, (key, icon, label, shortcut)) in marks.into_iter().enumerate() {
@@ -2730,15 +3012,17 @@ impl Assist {
             }
             row = row.child(btn);
         }
-        row = row.child(rule());
-        let comment = this.clone();
-        row = row.child(
-            IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
-                .label(strings.bar_add_comment)
-                .in_tray()
-                .disabled(across)
-                .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx))),
-        );
+        if self.profile != AssistProfile::Comment {
+            row = row.child(rule());
+            let comment = this.clone();
+            row = row.child(
+                IconButton::new("dr-editor-bar-comment", Icon::CommentPlus)
+                    .label(strings.bar_add_comment)
+                    .in_tray()
+                    .disabled(across)
+                    .on_click(move |_, _, cx| comment.update(cx, |a, cx| a.bar_comment(cx))),
+            );
+        }
         dr_ui::glass::surface(
             dr_ui::glass::Ground::flat(p.desk),
             div()
@@ -2756,18 +3040,21 @@ impl Assist {
     }
 
     /// The bar's width (its buttons are a fixed size).
-    fn bar_size() -> gpui::Size<Pixels> {
-        let buttons = 12.;
+    fn bar_size(&self) -> gpui::Size<Pixels> {
+        let (buttons, dividers) = match self.profile {
+            AssistProfile::Full => (12., 2.),
+            AssistProfile::Comment => (7., 1.),
+        };
         size(
-            px(buttons * BAR_BUTTON + 2. * 4.5 + 2. * BAR_PAD),
+            px(buttons * BAR_BUTTON + dividers * 4.5 + 2. * BAR_PAD),
             px(BAR_BUTTON + 2. * BAR_PAD),
         )
     }
 
     /// Where the bar goes: centred 8 px above the selection, below it when
     /// there is no room above (and kept inside the window by the overlay).
-    fn bar_place(sel: Bounds<Pixels>) -> Place {
-        let bar = Self::bar_size();
+    fn bar_place(&self, sel: Bounds<Pixels>) -> Place {
+        let bar = self.bar_size();
         let x = sel.center().x - bar.width / 2.;
         let above = sel.top() - px(BAR_GAP) - bar.height;
         let y = if above >= px(dr_ui::components::overlay::MARGIN) {
@@ -2854,7 +3141,9 @@ impl Render for Assist {
             }
         }
         // The relation lines under the card, and the relation composer.
-        root = self.relation_overlay(root, window, cx);
+        if self.profile != AssistProfile::Comment {
+            root = self.relation_overlay(root, window, cx);
+        }
         if let Some(card) = self.card.clone() {
             let painted = self
                 .editor
@@ -2948,7 +3237,7 @@ impl Render for Assist {
         if let Some((chapter, range)) = self.bar.clone().filter(|_| focused) {
             let rect = self.editor.read(cx).range_bounds(chapter, range);
             if let Some(rect) = rect {
-                let place = Self::bar_place(rect);
+                let place = self.bar_place(rect);
                 let bar = self.bar_element(window, cx);
                 root = root.child(dr_ui::components::float(place, Layer::Popover, bar));
             }
@@ -2970,9 +3259,8 @@ pub fn wrap_module(assist: &Entity<Assist>, editor: impl IntoElement) -> impl In
     wrap_at(assist, editor, true, false)
 }
 
-/// [`wrap_module`] for a natural-height (`flow`) prose module inside an
-/// outer scrolling page (`EntryPage`), sizing horizontally (`w_full`) without
-/// clamping height.
+/// [`wrap_module`] for a natural-height (`flow` or `fit_content`) prose editor,
+/// sizing horizontally (`w_full`) without clamping height.
 pub fn wrap_flat_module(assist: &Entity<Assist>, editor: impl IntoElement) -> impl IntoElement {
     wrap_at(assist, editor, true, true)
 }

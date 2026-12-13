@@ -1,5 +1,5 @@
 //! Short text with entry links (RL, `kernel-v5.md` §19, 「描述和批注里的
-//! 链接」): a relation's description, a comment's words.
+//! 链接」): a relation's description.
 //!
 //! - [`linked`]: the text read-only, wrapped by the writing rules like
 //!   [`crate::text::wrapped`]. A link looks like an entity link in the

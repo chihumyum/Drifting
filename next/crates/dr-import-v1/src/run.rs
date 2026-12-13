@@ -1619,15 +1619,17 @@ fn write_library(
             }
         }
         let (r, _) = bdoc.edit_at(Origin::Import, Some(base_ts), |t| {
-            let originals = book::write(t, &inputs, &mut notes)?;
+            let written = book::write_catalog(t, &inputs, &mut notes)?;
             for (o, earliest) in &state {
                 meta::apply(t, o, earliest, &currents[o])?;
             }
-            Ok(originals)
+            Ok(written)
         });
-        for (c, id, f, json) in r? {
+        let written = r?;
+        for (c, id, f, json) in written.originals {
             originals.push((c.to_string(), id, f.to_string(), json));
         }
+        let rich_comments = written.rich_comments;
         timing.book_ms += ms(t2);
 
         let t3 = Instant::now();
@@ -1656,7 +1658,8 @@ fn write_library(
                             &options.v3,
                             &projected_lines,
                             &relation_times,
-                        )
+                        )?;
+                        book::apply_rich_comments(t, &rich_comments)
                     });
                     r?;
                     dr_samples::v3::validate(&v3doc.view()).map_err(ImportError::Invalid)?;

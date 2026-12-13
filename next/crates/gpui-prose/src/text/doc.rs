@@ -121,6 +121,11 @@ impl ProseDoc {
         self.source.as_any().downcast_ref()
     }
 
+    /// The concrete source, mutably, if it is a `T`.
+    pub fn source_as_mut<T: 'static>(&mut self) -> Option<&mut T> {
+        self.source.as_any_mut().downcast_mut()
+    }
+
     /// The built-in source, for standalone hosts and tests.
     pub fn loro_source(&self) -> Option<&LoroSource> {
         self.source_as()
@@ -693,6 +698,20 @@ impl ProseDoc {
         if self.bids.is_dirty() {
             self.bids.rebuild(self.lines.iter().map(Line::bid));
         }
+    }
+
+    /// Rebuilds the mirror from a fresh source read and clears this document's
+    /// author undo history (for programmatic replacement of an in-memory source).
+    pub fn reload_from_source(&mut self) {
+        self.resync();
+        if self.bids.is_dirty() {
+            self.bids.rebuild(self.lines.iter().map(Line::bid));
+        }
+        self.undo.steps.clear();
+        self.undo.redo.clear();
+        self.undo.pending = super::undo::ItemRecord::default();
+        self.undo.force_new_step = false;
+        self.undo.join_last_step = false;
     }
 
     /// Rebuilds the mirror from a fresh read (the source saw another thread's
