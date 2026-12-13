@@ -281,23 +281,39 @@ fn a_named_skill_is_read_before_the_model_is_asked() {
     let message = at(&|e| matches!(e, Event::UserMessage { skills, .. } if *skills == picked));
     let runtime_message =
         at(&|e| matches!(e, Event::AssistantMessage { message } if message.runtime));
+    // Read side by side, as the model's reads are: each result is matched
+    // to its call by the name it asked for, not by where it landed.
+    let asked = |id: &str| {
+        log.iter().find_map(|row| match &row.event {
+            Event::ToolProposed { call } if call.id == id => {
+                call.arguments["name"].as_str().map(str::to_owned)
+            }
+            _ => None,
+        })
+    };
     let finished: Vec<_> = log
         .iter()
         .enumerate()
         .filter_map(|(i, row)| match &row.event {
             Event::ToolFinished { result } if result.call.starts_with("named-skill-") => {
-                Some((i, result.status, result.output.clone()))
+                Some((i, asked(&result.call), result.status, result.output.clone()))
             }
             _ => None,
         })
         .collect();
     assert_eq!(finished.len(), 2);
     assert!(message < runtime_message && finished.iter().all(|(i, ..)| *i > runtime_message));
-    assert_eq!(finished[0].1, ToolStatus::Success);
-    assert_eq!(finished[0].2["name"], "去套话");
-    assert_eq!(finished[0].2["instructions"], BODY);
-    assert_eq!(finished[1].1, ToolStatus::Error, "off in this book");
-    assert_eq!(finished[1].2["error"]["message"], "no such skill");
+    let read = |name: &str| {
+        finished
+            .iter()
+            .find(|(_, asked, ..)| asked.as_deref() == Some(name))
+            .unwrap_or_else(|| panic!("{name} was read"))
+    };
+    assert_eq!(read("去套话").2, ToolStatus::Success);
+    assert_eq!(read("去套话").3["name"], "去套话");
+    assert_eq!(read("去套话").3["instructions"], BODY);
+    assert_eq!(read("打斗戏").2, ToolStatus::Error, "off in this book");
+    assert_eq!(read("打斗戏").3["error"]["message"], "no such skill");
 
     // The conversation keeps them as calls (the panel's `read_skill` rows)
     // and the author's message keeps what it named.
