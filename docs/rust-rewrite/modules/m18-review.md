@@ -263,3 +263,9 @@ kernel-v5 第 15 节第 52 条，作者「全照建议」，`handoff/v5-followup
 
 - **移除「跳到此处」并统一「查看原文」直跳**（`dr-view-review/src/sheet.rs`）：删除右侧临时编辑区中的 `review-sheet-jump`（Go to source）与可折叠快照抽屉；「查看原文」（`review-sheet-view-original`）与未铺满批注卡一致，点击直接跳转到批注对应的条目或正文位置（有摘录时位于摘录区，无摘录但可跳转的条目/素材/任务批注位于来源上下文区）。
 - **字体与操作行统一**：`sheet.rs` 与 `panel.rs` 全面退出 `Role::Index` 改用 `Role::Ui`（页脚时间戳保留 `.tabular_nums()`）；上下文区的「改挂别处 / 取消挂载」改为与「查看原文」同基线、常规字重的 `Role::Ui` 行内操作项（测试 `dr-view-review/tests/review.rs::filled_review_sheet_omits_go_to_source_and_view_original_jumps_for_quoted_and_unquoted`）。
+
+## 2026-12-13：批注内容升级为富文本（方案 B+C，复用 `comments.<id>.body`）
+
+- **零新文档、兼容纯文本存储**（`dr-model/src/rich_text.rs`、`dr-doc/src/v3/linked_text.rs`）：新增 `RichText` 领域模型，直接复用 `book:<id>` 内既有 `comments.<id>.body` `LoroText`（无需独立 `DocId` 或同步协议改动）。带块级样式的批注以携带 `block::ID` 的末尾哨兵 `\n` 存块属性，`linked_text::read_text` 对外自动剥离哨兵 `\n`，`linked_text::update` 与自动链接回填自动保留既有富文本标记与哨兵属性；`CommentInfo.body: LinkedText` 保持不变以兼容 Agent 工具与列表读取。
+- **工作区命令与无损撤销**（`dr-workspace/src/dto.rs`、`commands/v3/comment.rs`）：`CommentCreateIn.body` 与 `CommentUpdateIn.body` 升级为 `CommentBodyIn::{Plain, Linked, Rich}`；纯格式修改触发正常提交，且 `comment.restore_body` 扩展可选 `expected_rich` / `body_rich` 实现富文本无损撤销与并发格式冲突检测（回归 `dr-workspace/tests/comment_rich_body.rs`）。
+- **全部四处编辑入口与卡片展示**（`dr-view-review/src/{v3.rs, rich_text.rs, sheet.rs, panel.rs, composer.rs}`）：铺满右侧编辑抽屉、未铺满卡片行内编辑、撰写浮窗与顶栏悬浮批注框全部迁移至 `dr_editor::CommentEditor`（支持粗体/斜体/下划线/删除线/行内代码/高亮/链接/引用/三类列表/受限斜杠菜单/选区浮条/`@` 提及），纯格式改动即点亮保存与还原；列表卡与铺满卡片改用 `dr_ui::rich_text` 轻量只读富文本渲染（不挂载多份 `ProseEditor`，保留中文避头尾断行与 `auto_links` 开关过滤，关闭自动链接时编辑保存不会把隐藏自动链接晋升为手动链接）。回归：`dr-view-review/tests/review.rs`、`tests/v3.rs`。

@@ -1053,6 +1053,27 @@ impl ProseEditor {
         cx.notify();
     }
 
+    /// Rebuilds `chapter` from its source without needing a window (for
+    /// programmatic replacement of an in-memory source), clearing that
+    /// chapter's undo stack and placing the caret at the end of its text.
+    pub fn reload_chapter_from_source(&mut self, chapter: usize, cx: &mut Context<Self>) {
+        if chapter >= self.book.chapters.len() {
+            return;
+        }
+        self.finish_commit_playback(cx);
+        self.cancel_composition();
+        self.pending_marks.clear();
+        self.book.chapters[chapter].doc.reload_from_source();
+        self.undo_chapters.retain(|c| *c != chapter);
+        self.redo_chapters.retain(|c| *c != chapter);
+        self.sync_chapter(chapter, cx);
+        let end = self.book.chapters[chapter].doc.max_cursor();
+        self.selection = Selection::caret(chapter, end);
+        self.clamp_selection();
+        self.emit_selection_changed(cx);
+        cx.notify();
+    }
+
     pub(crate) fn reveal_cursor(&mut self) {
         self.autoscroll = true;
         if self.options.fit_content {

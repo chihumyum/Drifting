@@ -2475,6 +2475,20 @@ expression: json
           ],
           "type": "object"
         },
+        "CommentBodyIn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LinkedText"
+            },
+            {
+              "$ref": "#/$defs/RichText"
+            }
+          ],
+          "description": "Comment bodies accept plain text, text with explicit entry links, or rich\nformatted paragraphs ([`RichText`]). Replacing a stored body, plain text\nkeeps existing links and formatting on unchanged spans; linked text states\nits visible links while keeping hidden links on unchanged spans; rich text\nstates its paragraphs, inline marks, block styles, and visible entry links."
+        },
         "CommentPart": {
           "description": "Where inside `module` (or directly on an asset) a comment sits (`part` in schema v5).",
           "oneOf": [
@@ -2689,17 +2703,6 @@ expression: json
           ],
           "type": "object"
         },
-        "LinkedTextIn": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "$ref": "#/$defs/LinkedText"
-            }
-          ],
-          "description": "Commands accept plain text or text with explicit entry links. Replacing\na stored text, plain text keeps the links on the spans it leaves\nunchanged, while text with links states its visible links itself (one\nleft out comes off). A link to an entry in Recently Deleted on an\nunchanged span is always kept, and comes back with the entry."
-        },
         "Region": {
           "description": "A rectangle on an image, or on one page of a PDF, as fractions (0–1) of\nthe picture or the page, so it stays put at any size and zoom.",
           "properties": {
@@ -2736,6 +2739,141 @@ expression: json
             "h"
           ],
           "type": "object"
+        },
+        "RichBlock": {
+          "additionalProperties": false,
+          "description": "One paragraph of [`RichText`].",
+          "properties": {
+            "runs": {
+              "items": {
+                "$ref": "#/$defs/RichRun"
+              },
+              "type": "array"
+            },
+            "style": {
+              "$ref": "#/$defs/RichBlockStyle"
+            }
+          },
+          "type": "object"
+        },
+        "RichBlockStyle": {
+          "additionalProperties": false,
+          "description": "Paragraph-level style for a [`RichBlock`]. The default is an ordinary paragraph.",
+          "properties": {
+            "checked": {
+              "type": "boolean"
+            },
+            "indent": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RichListKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "list_level": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "quote": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichListKind": {
+          "description": "List item kind for a rich comment paragraph.",
+          "enum": [
+            "bullet",
+            "ordered",
+            "task"
+          ],
+          "type": "string"
+        },
+        "RichMarks": {
+          "additionalProperties": false,
+          "description": "Inline marks carried by one [`RichRun`].",
+          "properties": {
+            "bold": {
+              "type": "boolean"
+            },
+            "code": {
+              "type": "boolean"
+            },
+            "entity": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "entity_manual": {
+              "type": "boolean"
+            },
+            "highlight": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "italic": {
+              "type": "boolean"
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "strike": {
+              "type": "boolean"
+            },
+            "underline": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichRun": {
+          "additionalProperties": false,
+          "description": "A contiguous run of text sharing identical [`RichMarks`].",
+          "properties": {
+            "marks": {
+              "$ref": "#/$defs/RichMarks"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "RichText": {
+          "additionalProperties": false,
+          "description": "Rich formatted comment body: ordered paragraphs of styled runs.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/RichBlock"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object"
         }
       },
       "properties": {
@@ -2764,7 +2902,7 @@ expression: json
           ]
         },
         "body": {
-          "$ref": "#/$defs/LinkedTextIn",
+          "$ref": "#/$defs/CommentBodyIn",
           "default": ""
         },
         "book": {
@@ -3587,6 +3725,141 @@ expression: json
             "text"
           ],
           "type": "object"
+        },
+        "RichBlock": {
+          "additionalProperties": false,
+          "description": "One paragraph of [`RichText`].",
+          "properties": {
+            "runs": {
+              "items": {
+                "$ref": "#/$defs/RichRun"
+              },
+              "type": "array"
+            },
+            "style": {
+              "$ref": "#/$defs/RichBlockStyle"
+            }
+          },
+          "type": "object"
+        },
+        "RichBlockStyle": {
+          "additionalProperties": false,
+          "description": "Paragraph-level style for a [`RichBlock`]. The default is an ordinary paragraph.",
+          "properties": {
+            "checked": {
+              "type": "boolean"
+            },
+            "indent": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RichListKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "list_level": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "quote": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichListKind": {
+          "description": "List item kind for a rich comment paragraph.",
+          "enum": [
+            "bullet",
+            "ordered",
+            "task"
+          ],
+          "type": "string"
+        },
+        "RichMarks": {
+          "additionalProperties": false,
+          "description": "Inline marks carried by one [`RichRun`].",
+          "properties": {
+            "bold": {
+              "type": "boolean"
+            },
+            "code": {
+              "type": "boolean"
+            },
+            "entity": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "entity_manual": {
+              "type": "boolean"
+            },
+            "highlight": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "italic": {
+              "type": "boolean"
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "strike": {
+              "type": "boolean"
+            },
+            "underline": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichRun": {
+          "additionalProperties": false,
+          "description": "A contiguous run of text sharing identical [`RichMarks`].",
+          "properties": {
+            "marks": {
+              "$ref": "#/$defs/RichMarks"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "RichText": {
+          "additionalProperties": false,
+          "description": "Rich formatted comment body: ordered paragraphs of styled runs.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/RichBlock"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object"
         }
       },
       "properties": {
@@ -3594,12 +3867,34 @@ expression: json
           "$ref": "#/$defs/LinkedText",
           "description": "The text to bring back."
         },
+        "body_rich": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RichText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rich body to bring back, when recorded with formatting state."
+        },
         "book": {
           "type": "string"
         },
         "expected": {
           "$ref": "#/$defs/LinkedText",
           "description": "The text as the recorded write left it, links included."
+        },
+        "expected_rich": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RichText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The rich body as the recorded write left it, when recorded with formatting state."
         },
         "id": {
           "type": "string"
@@ -3637,6 +3932,20 @@ expression: json
     "concurrency": "book",
     "input": {
       "$defs": {
+        "CommentBodyIn": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "$ref": "#/$defs/LinkedText"
+            },
+            {
+              "$ref": "#/$defs/RichText"
+            }
+          ],
+          "description": "Comment bodies accept plain text, text with explicit entry links, or rich\nformatted paragraphs ([`RichText`]). Replacing a stored body, plain text\nkeeps existing links and formatting on unchanged spans; linked text states\nits visible links while keeping hidden links on unchanged spans; rich text\nstates its paragraphs, inline marks, block styles, and visible entry links."
+        },
         "EntryTextLink": {
           "additionalProperties": false,
           "description": "One entry link, using half-open Unicode scalar offsets in the accompanying text.",
@@ -3686,16 +3995,140 @@ expression: json
           ],
           "type": "object"
         },
-        "LinkedTextIn": {
-          "anyOf": [
-            {
-              "type": "string"
+        "RichBlock": {
+          "additionalProperties": false,
+          "description": "One paragraph of [`RichText`].",
+          "properties": {
+            "runs": {
+              "items": {
+                "$ref": "#/$defs/RichRun"
+              },
+              "type": "array"
             },
-            {
-              "$ref": "#/$defs/LinkedText"
+            "style": {
+              "$ref": "#/$defs/RichBlockStyle"
             }
+          },
+          "type": "object"
+        },
+        "RichBlockStyle": {
+          "additionalProperties": false,
+          "description": "Paragraph-level style for a [`RichBlock`]. The default is an ordinary paragraph.",
+          "properties": {
+            "checked": {
+              "type": "boolean"
+            },
+            "indent": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "list": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/RichListKind"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "list_level": {
+              "format": "uint8",
+              "maximum": 255,
+              "minimum": 0,
+              "type": "integer"
+            },
+            "quote": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichListKind": {
+          "description": "List item kind for a rich comment paragraph.",
+          "enum": [
+            "bullet",
+            "ordered",
+            "task"
           ],
-          "description": "Commands accept plain text or text with explicit entry links. Replacing\na stored text, plain text keeps the links on the spans it leaves\nunchanged, while text with links states its visible links itself (one\nleft out comes off). A link to an entry in Recently Deleted on an\nunchanged span is always kept, and comes back with the entry."
+          "type": "string"
+        },
+        "RichMarks": {
+          "additionalProperties": false,
+          "description": "Inline marks carried by one [`RichRun`].",
+          "properties": {
+            "bold": {
+              "type": "boolean"
+            },
+            "code": {
+              "type": "boolean"
+            },
+            "entity": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "entity_manual": {
+              "type": "boolean"
+            },
+            "highlight": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "italic": {
+              "type": "boolean"
+            },
+            "link": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "strike": {
+              "type": "boolean"
+            },
+            "underline": {
+              "type": "boolean"
+            }
+          },
+          "type": "object"
+        },
+        "RichRun": {
+          "additionalProperties": false,
+          "description": "A contiguous run of text sharing identical [`RichMarks`].",
+          "properties": {
+            "marks": {
+              "$ref": "#/$defs/RichMarks"
+            },
+            "text": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "text"
+          ],
+          "type": "object"
+        },
+        "RichText": {
+          "additionalProperties": false,
+          "description": "Rich formatted comment body: ordered paragraphs of styled runs.",
+          "properties": {
+            "blocks": {
+              "items": {
+                "$ref": "#/$defs/RichBlock"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "blocks"
+          ],
+          "type": "object"
         },
         "Target": {
           "description": "A reference to an entity (comment or memory target).",
@@ -3726,7 +4159,7 @@ expression: json
         "body": {
           "anyOf": [
             {
-              "$ref": "#/$defs/LinkedTextIn"
+              "$ref": "#/$defs/CommentBodyIn"
             },
             {
               "type": "null"

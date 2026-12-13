@@ -1,4 +1,4 @@
-//! A note's highlights (the `highlight` mark, note profile only).
+//! Highlights (the `highlight` mark, note and comment profiles).
 //!
 //! The 0.1 client had one highlight, no colours (`@tiptap/extension-highlight`
 //! with `multicolor: false`; old marks import with the value `""`), drawn
@@ -11,7 +11,7 @@
 //! written as `""`.
 //!
 //! Applying it: ⌘⇧H ([`ToggleHighlight`]), the slash menu's 高亮, the
-//! selection bar in a note, and `==text==` as typed.
+//! selection bar in a note or comment, and `==text==` as typed.
 
 use std::ops::Range;
 use std::rc::Rc;

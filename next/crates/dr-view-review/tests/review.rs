@@ -1238,7 +1238,11 @@ fn a_full_stop_never_opens_a_line_in_a_card(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn review_at_links_exclude_the_owner_and_survive_editing_rename_and_trash(cx: &mut TestAppContext) {
-    cx.update(|cx| cx.bind_keys(dr_ui::input::bindings()));
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
     let dir = tempfile::tempdir().unwrap();
     let ws = Workspace::open_dir(dir.path(), "review-at").unwrap();
     let seed = dr_testkit::seed::generate_v3(
@@ -1744,4 +1748,387 @@ fn filled_review_sheet_omits_go_to_source_and_view_original_jumps_for_quoted_and
     assert!(cx.debug_bounds("review-sheet-unbind").is_none());
 
     let _ = view;
+}
+
+fn read_comment_rich_raw(e: &Env, comment_id: &str) -> dr_model::v3::RichText {
+    let book_id = dr_model::id::BookId::parse(&e.book).unwrap();
+    let cid = dr_model::id::CommentId::parse(comment_id).unwrap();
+    e.ws.read_book_v3(&e.book, move |doc, _| {
+        let book = dr_doc::v3::BorrowedBookV3::new(doc, &book_id).unwrap();
+        Ok(book.view().comment_body_rich_raw(&cid).unwrap_or_default())
+    })
+    .unwrap()
+}
+
+fn type_into_comment_editor(
+    editor: &Entity<dr_editor::CommentEditor>,
+    cx: &mut VisualTestContext,
+    text: &str,
+) {
+    use gpui::EntityInputHandler as _;
+    let prose = editor.read_with(cx, |v, _| v.prose_editor().clone());
+    for ch in text.chars() {
+        let s = ch.to_string();
+        prose.update_in(cx, |e, window, cx| {
+            e.replace_text_in_range(None, &s, window, cx);
+        });
+    }
+    redraw(cx);
+}
+
+#[gpui::test]
+fn rich_comment_created_in_composer_persists_in_book_and_renders_in_review_card(
+    cx: &mut TestAppContext,
+) {
+    use dr_model::v3::RichListKind;
+    use gpui::{AppContext as _, Modifiers, point, px, size};
+
+    struct ComposerFrame(Entity<CommentComposer>);
+    impl Render for ComposerFrame {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div().size_full().child(self.0.clone())
+        }
+    }
+
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let target =
+        dr_testkit::seed::acceptance::novel_entry(&e.ws, &e.book, "tpl-character", "林间客", None);
+    let target_id = target["id"].as_str().unwrap().to_owned();
+    out(
+        &e.ws,
+        "module.set_field",
+        json!({
+            "book": e.book,
+            "entry": target_id,
+            "module": "mod-fields",
+            "field": "aliases",
+            "value": ["归鹤"],
+        }),
+    );
+
+    let (frame, vcx) = cx.add_window_view(|window, cx| {
+        ComposerFrame(cx.new(|cx| {
+            CommentComposer::new(
+                e.ws.clone(),
+                e.book.clone(),
+                dr_workspace::dto::Target {
+                    kind: "body".into(),
+                    id: format!("{ch}/mod-prose"),
+                },
+                (0, 2),
+                point(px(12.0), px(12.0)),
+                Locale::ZhCn,
+                window,
+                cx,
+            )
+        }))
+    });
+    vcx.simulate_resize(size(px(520.0), px(420.0)));
+    vcx.update(|window, _| window.activate_window());
+    redraw(vcx);
+
+    let composer = frame.read_with(vcx, |f, _| f.0.clone());
+    let editor = composer.read_with(vcx, |c, _| c.editor().clone());
+    vcx.update(|window, cx| window.blur(cx));
+    redraw(vcx);
+    let field_bounds = vcx
+        .debug_bounds("comment-composer-field")
+        .expect("comment-composer-field bounds");
+    vcx.simulate_click(
+        point(field_bounds.center().x, field_bounds.bottom() - px(6.0)),
+        Modifiers::none(),
+    );
+    redraw(vcx);
+    assert!(
+        vcx.update(|window, cx| editor.read(cx).is_focused(window, cx)),
+        "clicking comment-composer-field must focus the inner ProseEditor"
+    );
+
+    type_into_comment_editor(&editor, vcx, "> 钟楼见 @归鹤");
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    let prose = editor.read_with(vcx, |v, _| v.prose_editor().clone());
+    prose.update_in(vcx, |p, window, cx| p.select(0, 0..2, window, cx));
+    redraw(vcx);
+    vcx.simulate_keystrokes("secondary-b");
+    redraw(vcx);
+    prose.update_in(vcx, |p, window, cx| {
+        let end = p.book().chapters[0].doc.max_cursor();
+        p.select(0, end..end, window, cx);
+    });
+    redraw(vcx);
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    vcx.simulate_keystrokes("enter");
+    redraw(vcx);
+    type_into_comment_editor(&editor, vcx, "- 核对时间");
+
+    vcx.simulate_keystrokes("secondary-enter");
+    assert!(wait_for(vcx, |_| listed(&e).len() == 1));
+    let cid = listed(&e)[0]["id"].as_str().unwrap().to_owned();
+
+    let raw = read_comment_rich_raw(&e, &cid);
+    assert_eq!(raw.blocks.len(), 2, "got {raw:?}");
+    assert!(raw.blocks[0].style.quote);
+    assert!(
+        raw.blocks[0]
+            .runs
+            .iter()
+            .any(|r| r.text == "钟楼" && r.marks.bold),
+        "bold run missing: {:?}",
+        raw.blocks[0].runs
+    );
+    assert!(
+        raw.blocks[0].runs.iter().any(|r| {
+            r.text == "林间客"
+                && r.marks.entity.as_deref() == Some(target_id.as_str())
+                && r.marks.entity_manual
+        }),
+        "manual entity run missing: {:?}",
+        raw.blocks[0].runs
+    );
+    assert_eq!(raw.blocks[1].style.list, Some(RichListKind::Bullet));
+    assert_eq!(raw.blocks[1].runs[0].text, "核对时间");
+
+    let (view, _opened, rcx) = open_tab(cx, &e, None);
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(rcx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+    let snap_rich = view
+        .read_with(rcx, |v, _| v.v3_snapshot()?.rich_body(&cid).cloned())
+        .expect("snapshot rich_body");
+    assert_eq!(snap_rich, raw);
+    let ui_doc = dr_view_review::rich_text::to_ui_rich_doc(&snap_rich);
+    assert_eq!(ui_doc.paragraphs.len(), 2);
+    assert!(ui_doc.paragraphs[0].style.quote);
+    assert_eq!(
+        ui_doc.paragraphs[1].style.list,
+        Some(dr_ui::rich_text::ListKind::Bullet)
+    );
+}
+
+#[gpui::test]
+fn filled_review_sheet_formatting_only_edit_marks_dirty_saves_and_undoes_cleanly(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "钟楼描写要收紧");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    let click = |cx: &mut VisualTestContext, pos| {
+        cx.simulate_mouse_move(pos, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(pos, Modifiers::default());
+        redraw(cx);
+    };
+
+    let card_pos = cx.debug_bounds(card_sel).unwrap().center();
+    click(cx, card_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds("review-sheet-editor").is_some()
+    }));
+
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("sheet editor");
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    let prose = editor.read_with(cx, |ed, _| ed.prose_editor().clone());
+    prose.update_in(cx, |p, window, cx| p.select(0, 0..2, window, cx));
+    redraw(cx);
+    cx.simulate_keystrokes("secondary-b");
+    redraw(cx);
+
+    assert_eq!(
+        editor.read_with(cx, |ed, cx| ed.text(cx)),
+        "钟楼描写要收紧",
+        "plain text stays identical"
+    );
+    assert!(
+        editor.read_with(cx, |ed, cx| ed.rich_value(cx).blocks[0].runs[0].marks.bold),
+        "bold mark applied locally"
+    );
+
+    let save_pos = cx.debug_bounds("review-sheet-save").unwrap().center();
+    click(cx, save_pos);
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        let raw = read_comment_rich_raw(&e, &cid);
+        raw.blocks
+            .first()
+            .and_then(|b| b.runs.first())
+            .is_some_and(|r| r.text == "钟楼" && r.marks.bold)
+    }));
+
+    view.update(cx, |v, cx| v.reload_now(cx));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        view.read_with(cx, |v, _| {
+            v.v3_snapshot()
+                .and_then(|s| s.rich_body(&cid))
+                .and_then(|r| r.blocks.first())
+                .and_then(|b| b.runs.first())
+                .is_some_and(|run| run.text == "钟楼" && run.marks.bold)
+        })
+    }));
+
+    e.ws.undo(&Actor::User)
+        .unwrap()
+        .expect("formatting-only undo step");
+    let undone_raw = read_comment_rich_raw(&e, &cid);
+    assert_eq!(undone_raw.plain_text(), "钟楼描写要收紧");
+    assert!(
+        !undone_raw.has_formatting(),
+        "undo must remove bold formatting: {undone_raw:?}"
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !editor.read_with(cx, |ed, cx| ed.rich_value(cx).has_formatting())
+    }));
+}
+
+#[gpui::test]
+fn unfilled_inline_edit_preserves_rich_formatting_and_at_mentions(cx: &mut TestAppContext) {
+    use dr_model::v3::RichListKind;
+
+    cx.update(|cx| {
+        cx.bind_keys(dr_ui::input::bindings());
+        gpui_prose::bind_keys(cx);
+        cx.bind_keys(dr_editor::highlight::key_bindings());
+    });
+
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let target =
+        dr_testkit::seed::acceptance::novel_entry(&e.ws, &e.book, "tpl-character", "林间客", None);
+    let target_id = target["id"].as_str().unwrap().to_owned();
+    out(
+        &e.ws,
+        "module.set_field",
+        json!({
+            "book": e.book,
+            "entry": target_id,
+            "module": "mod-fields",
+            "field": "aliases",
+            "value": ["归鹤"],
+        }),
+    );
+    let cid = comment(&e, Some(&ch), "comment", "初稿");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid)));
+    redraw(cx);
+
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&cid, window, cx)));
+    redraw(cx);
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("> 重点见 @归鹤");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-left"
+    } else {
+        "home"
+    });
+    cx.simulate_keystrokes("shift-right shift-right");
+    cx.simulate_keystrokes("secondary-b");
+    redraw(cx);
+    cx.simulate_keystrokes(if cfg!(target_os = "macos") {
+        "cmd-right"
+    } else {
+        "end"
+    });
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    cx.simulate_keystrokes("enter");
+    redraw(cx);
+    cx.simulate_input("- 补描写");
+    redraw(cx);
+    cx.simulate_keystrokes("secondary-enter");
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        view.read_with(cx, |v, _| v.editing_id().is_none())
+            && read_comment_rich_raw(&e, &cid).blocks.len() == 2
+    }));
+
+    let saved = read_comment_rich_raw(&e, &cid);
+    assert!(saved.blocks[0].style.quote);
+    assert!(
+        saved.blocks[0]
+            .runs
+            .iter()
+            .any(|r| r.text == "重点" && r.marks.bold)
+    );
+    assert!(saved.blocks[0].runs.iter().any(|r| {
+        r.text == "林间客"
+            && r.marks.entity.as_deref() == Some(target_id.as_str())
+            && r.marks.entity_manual
+    }));
+    assert_eq!(saved.blocks[1].style.list, Some(RichListKind::Bullet));
+    assert_eq!(saved.blocks[1].runs[0].text, "补描写");
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        view.read_with(cx, |v, _| {
+            v.v3_snapshot()
+                .and_then(|s| s.rich_body(&cid))
+                .is_some_and(|r| r.blocks.len() == 2)
+        })
+    }));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&cid, window, cx)));
+    redraw(cx);
+    cx.simulate_input("！");
+    redraw(cx);
+    cx.simulate_keystrokes("secondary-enter");
+
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "重点见 林间客\n补描写！"
+    }));
+    let after = read_comment_rich_raw(&e, &cid);
+    assert!(after.blocks[0].style.quote);
+    assert!(
+        after.blocks[0]
+            .runs
+            .iter()
+            .any(|r| r.text == "重点" && r.marks.bold)
+    );
+    assert!(after.blocks[0].runs.iter().any(|r| {
+        r.text == "林间客"
+            && r.marks.entity.as_deref() == Some(target_id.as_str())
+            && r.marks.entity_manual
+    }));
+    assert_eq!(after.blocks[1].style.list, Some(RichListKind::Bullet));
+    assert_eq!(after.blocks[1].runs[0].text, "补描写！");
 }

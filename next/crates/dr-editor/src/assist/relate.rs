@@ -464,8 +464,9 @@ impl Assist {
 
     fn relation_index(&mut self) -> Option<Rc<Index>> {
         if self.relate.index.is_none() {
+            let ws = self.ws.as_ref()?;
             self.relate.reads += 1;
-            self.relate.index = Index::read(&self.ws, &self.book).map(Rc::new);
+            self.relate.index = Index::read(ws, &self.book).map(Rc::new);
         }
         self.relate.index.clone()
     }
@@ -877,7 +878,10 @@ impl Assist {
                 }),
             ),
         };
-        let placed = self.ws.run::<CreatePair>(
+        let Some(ws) = self.ws.as_ref() else {
+            return false;
+        };
+        let placed = ws.run::<CreatePair>(
             &Actor::User,
             PairIn {
                 book: self.book.clone(),

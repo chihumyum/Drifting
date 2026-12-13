@@ -20,6 +20,7 @@
 //!   pointing at one lights its rectangle and the other way round;
 //!   choosing one turns to its page.
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -131,6 +132,7 @@ pub struct MediaPage {
     /// The comment whose rectangle or card the pointer is on.
     pointed: Option<String>,
     comments: Vec<Listed>,
+    rich_bodies: HashMap<String, dr_model::v3::RichText>,
     composer: Option<(Entity<CommentComposer>, Point<Pixels>, Subscription)>,
     /// The rectangle being written about, drawn while the composer is up
     /// (its page: `None` on an image).
@@ -229,6 +231,7 @@ impl MediaPage {
             selected: None,
             pointed: None,
             comments: Vec::new(),
+            rich_bodies: HashMap::new(),
             composer: None,
             pending: None,
             title,
@@ -660,6 +663,10 @@ impl MediaPage {
 
     pub fn comments(&self) -> &[Listed] {
         &self.comments
+    }
+
+    pub fn rich_body(&self, id: &str) -> Option<&dr_model::v3::RichText> {
+        self.rich_bodies.get(id)
     }
 
     pub fn composer(&self) -> Option<&Entity<CommentComposer>> {
@@ -1198,19 +1205,30 @@ impl MediaPage {
             dr_view_review::v3::load(&lib, &book)
                 .map(|snapshot| {
                     let cards: Vec<_> = snapshot.items.iter().map(|i| i.card()).collect();
-                    if let Some((e, m)) = &place {
+                    let listed = if let Some((e, m)) = &place {
                         regions::listed(&cards, &id, Some((e.as_str(), m.as_str())))
                     } else {
                         let embed_assets = matching_embed_assets(&lib, &cards, &id);
                         regions::listed_for_asset_library(&cards, &id, &embed_assets)
-                    }
+                    };
+                    let rich_bodies: HashMap<String, dr_model::v3::RichText> = listed
+                        .iter()
+                        .filter_map(|l| {
+                            snapshot
+                                .rich_body(&l.item.id)
+                                .cloned()
+                                .map(|rich| (l.item.id.clone(), rich))
+                        })
+                        .collect();
+                    (listed, rich_bodies)
                 })
                 .unwrap_or_default()
         });
         self.reloading = Some(cx.spawn(async move |this, cx| {
-            let comments = task.await;
+            let (comments, rich_bodies) = task.await;
             this.update(cx, |page, cx| {
                 page.comments = comments;
+                page.rich_bodies = rich_bodies;
                 page.reloading = None;
                 cx.notify();
             })
@@ -2009,11 +2027,54 @@ impl MediaPage {
         } else {
             keys::comment_rail::actions::RESOLVE
         };
-        let body: SharedString = if l.item.body.text.trim().is_empty() {
-            t(cx, keys::comment_rail::card::EMPTY_COMMENT)
-        } else {
-            l.item.body.text.clone().into()
+        let empty_label = t(cx, keys::comment_rail::card::EMPTY_COMMENT);
+        let (doc, is_empty, aria_body) = match self
+            .rich_bodies
+            .get(&id)
+            .filter(|rich| !rich.is_plain_empty())
+        {
+            Some(rich) => (
+                dr_view_review::to_ui_rich_doc(rich),
+                false,
+                SharedString::from(rich.plain_text()),
+            ),
+            None if !l.item.body.text.trim().is_empty() => (
+                dr_view_review::to_ui_rich_doc(&dr_model::v3::RichText::from_linked(&l.item.body)),
+                false,
+                SharedString::from(l.item.body.text.clone()),
+            ),
+            None => (
+                dr_ui::rich_text::RichDoc::plain(empty_label.clone()),
+                true,
+                empty_label,
+            ),
         };
+        let body_color = if done || is_empty { p.ink(3) } else { p.ink(1) }.solid();
+        let ws = self.workspace.clone();
+        let body_sel = format!("material-card-body-{id}");
+        let body_el = div()
+            .id(eid("body-wrap"))
+            .w_full()
+            .min_w_0()
+            .debug_selector(move || body_sel.clone())
+            .role(gpui::Role::Label)
+            .aria_label(aria_body)
+            .when(done && todo, |d| d.line_through())
+            .child(
+                dr_ui::rich_text::rich_text(eid("body"), doc)
+                    .font_role(Role::Ui)
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(body_color)
+                    .on_open_entity(move |entry_id, _, cx| {
+                        if let Ok(id) = entry_id.parse()
+                            && let Some(ws) = ws.upgrade()
+                        {
+                            ws.update(cx, |ws, cx| {
+                                ws.open(NavTarget::Entry { id, module: None }, Open::KEEP, cx);
+                            });
+                        }
+                    }),
+            );
         let jump_btn = self.jump_target(l).map(|_| {
             let label = t(cx, keys::v3_review::JUMP_TO_PLACE);
             div()
@@ -2135,13 +2196,7 @@ impl MediaPage {
                         .when(done, |d| d.opacity(0.55))
                         .child(head)
                         .children(where_row)
-                        .child(
-                            div()
-                                .font_role(Role::Ui)
-                                .type_px(s.secondary, s.line_body)
-                                .text_color(p.ink(1).solid())
-                                .child(body),
-                        ),
+                        .child(body_el),
                 ),
             )
             .into_any_element()

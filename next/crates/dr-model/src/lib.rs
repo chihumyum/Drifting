@@ -32,6 +32,7 @@ pub mod pos;
 pub mod project_template;
 pub mod prose;
 pub mod relations;
+pub mod rich_text;
 pub mod shared;
 pub mod skill;
 pub mod time;

@@ -157,6 +157,15 @@ pub struct EditorOptions {
     /// ([`crate::ProseEditor::set_page_scroll`]) so it keeps the text in
     /// place, follows the caret and scrolls while a drag selects.
     pub flow: bool,
+    /// Whether rich pastes may apply paragraph/block styles (quotes, lists,
+    /// headings, indentation). On by default; single-paragraph editors such as
+    /// table cells turn it off.
+    pub allow_block_paste: bool,
+    /// Whether the `ToggleTask` action (`Cmd+Enter` / `Ctrl+Enter`) toggles
+    /// task checkboxes in this editor. On by default; editors that reserve
+    /// `Cmd/Ctrl+Enter` for submit turn it off so the keystroke propagates to
+    /// key-down handlers instead of toggling tasks.
+    pub allow_task_toggle: bool,
 }
 
 impl Default for EditorOptions {
@@ -167,6 +176,8 @@ impl Default for EditorOptions {
             ime_log: false,
             fit_content: false,
             flow: false,
+            allow_block_paste: true,
+            allow_task_toggle: true,
         }
     }
 }

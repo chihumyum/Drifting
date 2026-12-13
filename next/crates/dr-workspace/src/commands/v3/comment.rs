@@ -8,6 +8,7 @@ pub use crate::commands::comment_shared::{
 use crate::commands::comment_shared::{
     MARKER_META_KIND, ProjectionMeta, TASK_META_KIND, anchor_known_in, decode_anchor, has_seen,
 };
+pub use crate::dto::CommentBodyIn;
 use crate::dto::{AnchorBytes, CommentAnchor, CommentPartDto, LinkedTextIn, Region};
 use dr_doc::prose::{BorrowedProse, EmbedView};
 use dr_model::DocId;
@@ -18,9 +19,39 @@ use dr_model::kind::{
 use dr_model::shared::{BlockSnapshot, EntityRef};
 use dr_model::v3::{
     CommentPart, CommentV3 as Comment, EntityLinkV3, EntryTextLink, LinkedText, ModuleKind,
-    check_comment_part_kind,
+    RichText, check_comment_part_kind,
 };
 use std::ops::Range;
+
+enum PlannedBody {
+    Linked(LinkedText),
+    Rich(RichText),
+}
+
+fn validate_rich_entry_ids(rich: &RichText) -> Result<()> {
+    for block in &rich.blocks {
+        for run in &block.runs {
+            if let Some(id) = run.marks.entity.as_deref() {
+                let _: EntryId = pid("entry", id)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn validate_rich_entry_links(view: &dr_doc::v3::BookViewV3<'_>, rich: &RichText) -> Result<()> {
+    for block in &rich.blocks {
+        for run in &block.runs {
+            if let Some(id) = run.marks.entity.as_deref() {
+                let entry: EntryId = pid("entry", id)?;
+                if view.entry_raw(&entry).is_none() {
+                    return Err(WsError::not_found("entry", entry.as_str()));
+                }
+            }
+        }
+    }
+    Ok(())
+}
 
 /// The links a comment's text gets (`autolink::plan_book_text`): `stored` is
 /// the body it replaces (`None` for a new comment).
@@ -29,22 +60,39 @@ fn planned_body(
     slot: &BookSlot,
     target: Option<&EntityRef>,
     stored: Option<&LinkedText>,
-    body: &LinkedTextIn,
-) -> Result<LinkedText> {
+    body: &CommentBodyIn,
+) -> Result<PlannedBody> {
     let owner = target
         .filter(|r| r.kind == EntityKind::Entry)
         .and_then(|r| EntryId::parse(&r.id).ok());
     let automatic = cx.workspace().auto_links()
         && (crate::autolink::links_for(cx.actor()) || matches!(cx.actor(), crate::Actor::User));
     let names = automatic.then(|| crate::autolink::book_cache(slot).2);
-    crate::autolink::plan_book_text_shown(
-        &slot.reader_v3.view(),
-        owner.as_ref(),
-        names.as_deref(),
-        stored,
-        body,
-        cx.workspace().auto_links(),
-    )
+    let view = slot.reader_v3.view();
+    match body.clone().into_rich_or_linked() {
+        Err(linked_in) => Ok(PlannedBody::Linked(crate::autolink::plan_book_text_shown(
+            &view,
+            owner.as_ref(),
+            names.as_deref(),
+            stored,
+            &linked_in,
+            cx.workspace().auto_links(),
+        )?)),
+        Ok(rich) => {
+            let rich = rich.normalized();
+            validate_rich_entry_links(&view, &rich)?;
+            let linked_in = LinkedTextIn::Linked(rich.to_linked());
+            let planned = crate::autolink::plan_book_text_shown(
+                &view,
+                owner.as_ref(),
+                names.as_deref(),
+                stored,
+                &linked_in,
+                cx.workspace().auto_links(),
+            )?;
+            Ok(PlannedBody::Rich(rich.with_links(&planned.links)))
+        }
+    }
 }
 
 /// The body of the comment projected from a checklist item or a TODO marker
@@ -361,7 +409,7 @@ pub struct CommentCreateIn {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub anchor: Option<AnchorBytes>,
     #[serde(default)]
-    pub body: LinkedTextIn,
+    pub body: CommentBodyIn,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub author_name: Option<String>,
 }
@@ -615,7 +663,12 @@ op! {
             let w = txn.comment(&i2)?;
             w.origin(&origin)?.target(target.as_ref())?.module(module.as_ref())?.part(part.as_ref())?
                 .target_block(block.as_ref())?.anchor(anchor.as_ref())?
-                .quote(quote.as_deref())?.linked_body(&body)?.status(&CommentStatus::Open)?
+                .quote(quote.as_deref())?;
+            match &body {
+                PlannedBody::Linked(linked) => { w.linked_body(linked)?; }
+                PlannedBody::Rich(rich) => { w.rich_body(rich)?; }
+            }
+            w.status(&CommentStatus::Open)?
                 .author_kind(if agent { &CommentAuthorKind::Ai } else { &CommentAuthorKind::User })?
                 .author(author)?.author_name(an.as_deref())?
                 .source(if agent { &CommentSource::Api } else { &CommentSource::Manual })?
@@ -645,8 +698,12 @@ op! {
         let checklist = is_checklist(&old);
         let body = if checklist {
             let changed = match &input.body {
-                Some(LinkedTextIn::Plain(text)) => text != &old.body.text,
-                Some(LinkedTextIn::Linked(body)) => body != &old.body,
+                Some(CommentBodyIn::Plain(text)) => text != &old.body.text,
+                Some(CommentBodyIn::Linked(body)) => body != &old.body,
+                Some(CommentBodyIn::Rich(rich)) => {
+                    let norm = rich.normalized();
+                    norm.has_formatting() || norm.to_linked() != old.body
+                }
                 None => false,
             };
             if changed {
@@ -697,10 +754,16 @@ op! {
         };
         let (id, i) = (old.id.clone(), input.clone());
         let target_changed = next_target.is_some();
-        let ((was, written), before) = cx.write_book_v3(&slot, Replaces::record(CollectionV3::Comments, &id), move |txn| {
+        let ((was, written, was_rich, written_rich), before) = cx.write_book_v3(&slot, Replaces::record(CollectionV3::Comments, &id), move |txn| {
             let was = txn.view().comment_body_raw(&id).unwrap_or_default();
+            let was_rich = txn.view().comment_body_rich_raw(&id).unwrap_or_default();
             let w = txn.comment(&id)?;
-            if let Some(b) = &body { w.linked_body(b)?; }
+            if let Some(b) = &body {
+                match b {
+                    PlannedBody::Linked(linked) => { w.linked_body(linked)?; }
+                    PlannedBody::Rich(rich) => { w.rich_body(rich)?; }
+                }
+            }
             if let Some(s) = &status {
                 w.status(s)?.resolved_at((*s == CommentStatus::Resolved).then(now))?;
             }
@@ -713,25 +776,41 @@ op! {
                     .target_block(None)?
                     .anchor(None)?;
             }
-            w.updated_at(Some(now()))?;
             let written = txn.view().comment_body_raw(&id).unwrap_or_default();
-            Ok((was, written))
+            let written_rich = txn.view().comment_body_rich_raw(&id).unwrap_or_default();
+            if was != written
+                || was_rich != written_rich
+                || status.is_some()
+                || task_meta.is_some()
+                || i.agent_conversation.is_some()
+                || next_target.is_some()
+            {
+                w.updated_at(Some(now()))?;
+            }
+            Ok((was, written, was_rich, written_rich))
         })?;
-        cx.effect(EffectAction::Updated, "comment", &input.id, None);
         // The undo of the text brings back only the text, while it still
         // reads as written here: a later resolve, conversation or other text
         // stays (`comment.restore_body`). Status and conversation go back
         // the way they came, as before.
-        let text_changed = editing_text && was != written;
+        let text_changed = editing_text && (was != written || was_rich != written_rich);
+        let meta_changed = input.status.is_some() || input.agent_conversation.is_some();
         if target_changed {
+            cx.effect(EffectAction::Updated, "comment", &input.id, None);
             undo(cx, &slot, &before, vec![key("comments", &old.id)]);
-        } else {
+        } else if text_changed || meta_changed {
+            cx.effect(EffectAction::Updated, "comment", &input.id, None);
             if text_changed {
                 cx.undo_with(Invocation::new("comment.restore_body", CommentRestoreBodyIn {
-                    book: input.book.clone(), id: input.id.clone(), expected: written, body: was,
+                    book: input.book.clone(),
+                    id: input.id.clone(),
+                    expected: written,
+                    body: was,
+                    expected_rich: Some(written_rich),
+                    body_rich: Some(was_rich),
                 }));
             }
-            if input.status.is_some() || input.agent_conversation.is_some() {
+            if meta_changed {
                 cx.undo_with(Invocation::new("comment.update", CommentUpdateIn {
                     book: input.book.clone(), id: input.id.clone(),
                     body: None,
@@ -739,9 +818,9 @@ op! {
                     agent_conversation: input.agent_conversation.as_ref().map(|_| old.agent_conversation.clone()),
                     target: None,
                 }));
-            } else if !text_changed {
-                cx.undo_nothing();
             }
+        } else {
+            cx.undo_nothing();
         }
         Ok(Done { id: input.id })
     }
@@ -755,6 +834,12 @@ pub struct CommentRestoreBodyIn {
     pub expected: LinkedText,
     /// The text to bring back.
     pub body: LinkedText,
+    /// The rich body as the recorded write left it, when recorded with formatting state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expected_rich: Option<RichText>,
+    /// The rich body to bring back, when recorded with formatting state.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub body_rich: Option<RichText>,
 }
 
 op! {
@@ -765,7 +850,38 @@ op! {
         let id: CommentId = pid("comment", &input.id)?;
         let saved = id.clone();
         let (expected, body) = (input.expected.clone(), input.body.clone());
+        let rich_pair = match (&input.expected_rich, &input.body_rich) {
+            (Some(er), Some(br)) => {
+                let er = er.normalized();
+                let br = br.normalized();
+                validate_rich_entry_ids(&er)?;
+                validate_rich_entry_ids(&br)?;
+                Some((er, br))
+            }
+            (None, None) => None,
+            _ => {
+                return Err(WsError::invalid(
+                    "expected_rich and body_rich must either both be set or both be omitted",
+                ));
+            }
+        };
         let (written, _) = cx.write_book_v3(&slot, Replaces::nothing(), move |txn| {
+            if let Some((ref expected_rich, ref body_rich)) = rich_pair {
+                let current_rich = txn.view().comment_body_rich_raw(&saved)
+                    .ok_or_else(|| WsError::not_found("comment", saved.as_str()))?;
+                if current_rich == *body_rich {
+                    return Ok(None);
+                }
+                if current_rich != *expected_rich {
+                    return Err(WsError::Conflict(
+                        "the comment's text changed after the recorded write".into(),
+                    ));
+                }
+                txn.comment(&saved)?.rich_body(body_rich)?.updated_at(Some(now()))?;
+                let next_linked = txn.view().comment_body_raw(&saved).unwrap_or_default();
+                let next_rich = txn.view().comment_body_rich_raw(&saved).unwrap_or_default();
+                return Ok(Some((next_linked, Some(next_rich))));
+            }
             let current = txn.view().comment_body_raw(&saved)
                 .ok_or_else(|| WsError::not_found("comment", saved.as_str()))?;
             if current == body {
@@ -775,13 +891,24 @@ op! {
                 return Err(WsError::Conflict("the comment's text changed after the recorded write".into()));
             }
             txn.comment(&saved)?.linked_body(&body)?.updated_at(Some(now()))?;
-            Ok(txn.view().comment_body_raw(&saved))
+            Ok(txn.view().comment_body_raw(&saved).map(|linked| (linked, None)))
         })?;
         match written {
-            Some(written) => {
+            Some((written_linked, written_rich)) => {
                 cx.effect(EffectAction::Updated, "comment", id.as_str(), None);
+                let (expected_rich, body_rich) = match (written_rich, input.expected_rich) {
+                    (Some(next_rich), Some(prev_expected_rich)) => {
+                        (Some(next_rich), Some(prev_expected_rich.normalized()))
+                    }
+                    _ => (None, None),
+                };
                 cx.undo_with(Invocation::new("comment.restore_body", CommentRestoreBodyIn {
-                    book: input.book, id: input.id.clone(), expected: written, body: input.expected,
+                    book: input.book,
+                    id: input.id.clone(),
+                    expected: written_linked,
+                    body: input.expected,
+                    expected_rich,
+                    body_rich,
                 }));
             }
             None => cx.undo_nothing(),

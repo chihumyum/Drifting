@@ -1531,3 +1531,8 @@ cargo xtask check
 ### 空书架起步的自动换库（2026-11-18）
 
 上一节留下的错误不在导入，在作品主页：没打开项目时主页的全书、每日目标框是空的，底却是默认目标，释放闸门问主页时它说有一处没存，于是换库停在「未能保存」，导入显示失败；在空书架上直接退出也一样。主页现在一开始就让两框显示默认目标，见 [m02-home.md](m02-home.md)「没打开项目时」。macOS 副屏从空的「全部项目」发起导入 RI 的合成 0.1 库：修之前停在换库（`failed`、「Could not save」），修之后 26 步通过，自动换到新库，新库里没开项目时退出，再开导入的书，「关联」三对都在。
+
+### 0.1 批注富文本无损导入（2026-12-13）
+
+- `dr-import-v1/src/book.rs` 新增 `parse_comment_rich_text`，直接解析 0.1 `comment.body_json`（TipTap JSON）中的段落、引用块、无序/有序/任务列表、软换行、粗体/斜体/下划线/删除线/行内代码/高亮/链接与条目实体链接，经 `apply_rich_comments` 在 v3 书目回放时写入 `comments.<id>.body`（保留已有自动链接合并并保持纯文本批注和投射 TODO 字节不变）。
+- 仅当旧批注包含批注富文本子集以外的节点或标记（如标题、代码块、表格、提示框、图片、分割线）时才写入 `"comment-body-formatting-kept-as-text"` 回执差异提示；同步升级 `v3.rs` 的 `mapping_key` 盐值（`rich-comment-bodies-v1`）。回归：`dr-import-v1/tests/v3_import_rd.rs::imported_comments_preserve_supported_rich_text_and_flag_only_unsupported`。

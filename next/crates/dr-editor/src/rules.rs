@@ -40,6 +40,29 @@ pub fn markdown_rule(typed: &Typed<'_>) -> Option<InputRule> {
         .or_else(|| url_rule(typed))
 }
 
+/// What `typed` turns into inside a comment editor: quote (`> `), inline
+/// formatting (`**`/`__`, `*`/`_`, `~~`, `==`, `` ` ``), and URL autolinking.
+/// Headings (`#`/`##`/`###`), horizontal rules (`--- `), and fenced code
+/// blocks (```` ``` ````) stay literal.
+pub fn comment_rule(typed: &Typed<'_>) -> Option<InputRule> {
+    quote_rule(typed)
+        .or_else(|| inline_rule(typed))
+        .or_else(|| highlight_rule(typed))
+        .or_else(|| inline_code_rule(typed))
+        .or_else(|| url_rule(typed))
+}
+
+fn quote_rule(typed: &Typed<'_>) -> Option<InputRule> {
+    if !typed.typed.ends_with(' ') || typed.before != "> " {
+        return None;
+    }
+    Some(InputRule::Block {
+        prefix: 0..2,
+        key: block::QUOTE,
+        value: LoroValue::Bool(true),
+    })
+}
+
 fn block_rule(typed: &Typed<'_>) -> Option<InputRule> {
     if !typed.typed.ends_with(' ') {
         return None;
@@ -473,5 +496,49 @@ mod tests {
             })
         );
         assert_eq!(rule("https:// "), None);
+    }
+
+    #[test]
+    fn comment_rules_keep_quote_inline_and_url_but_reject_headings_rules_and_fences() {
+        let c_rule = |before: &str| {
+            let typed = &before[before.char_indices().last().map_or(0, |(i, _)| i)..];
+            comment_rule(&Typed {
+                before,
+                typed,
+                kind: BlockKind::Body,
+            })
+        };
+        assert_eq!(
+            c_rule("> "),
+            Some(InputRule::Block {
+                prefix: 0..2,
+                key: block::QUOTE,
+                value: LoroValue::Bool(true),
+            })
+        );
+        assert!(
+            matches!(c_rule("**粗体**"), Some(InputRule::Mark { ref key, .. }) if key == inline::BOLD)
+        );
+        assert!(
+            matches!(c_rule("*斜体*"), Some(InputRule::Mark { ref key, .. }) if key == inline::ITALIC)
+        );
+        assert!(
+            matches!(c_rule("~~删除~~"), Some(InputRule::Mark { ref key, .. }) if key == inline::STRIKE)
+        );
+        assert!(
+            matches!(c_rule("`code`"), Some(InputRule::Mark { ref key, .. }) if key == inline::CODE)
+        );
+        assert!(
+            matches!(c_rule("==高亮=="), Some(InputRule::Mark { ref key, .. }) if key == inline::HIGHLIGHT)
+        );
+        assert!(
+            matches!(c_rule("https://example.com "), Some(InputRule::Mark { ref key, .. }) if key == inline::LINK)
+        );
+
+        for forbidden in [
+            "# ", "## ", "### ", "--- ", "___ ", "*** ", "``` ", "```rs ",
+        ] {
+            assert_eq!(c_rule(forbidden), None, "comment must ignore {forbidden:?}");
+        }
     }
 }

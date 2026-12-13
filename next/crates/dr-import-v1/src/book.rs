@@ -11,14 +11,16 @@
 //!   is their owner's `*_kv_json` projection;
 //! - retired values go through `dr_model::import_v1::legacy`; projected TODOs get
 //!   their deterministic ids (computed by the caller, [`Inputs::projected`]);
-//! - comment, patch and material-description bodies are plain text in
-//!   schema v2 (F1 待协调 4): their formatting is counted and their JSON
-//!   kept in the receipt.
+//! - comment bodies preserve supported rich formatting and entity links in
+//!   format 5 (`BookDocV3`), counting only unsupported constructs in the
+//!   receipt; patch and material-description bodies stay plain text with their
+//!   formatting counted and JSON kept in the receipt.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use dr_doc::Anchor;
 use dr_doc::import_v1::{BookTxn, generic_relation_type_id};
+use dr_doc::v3::BookTxnV3;
 use dr_model::Day;
 use dr_model::id::*;
 use dr_model::import_v1::legacy;
@@ -28,6 +30,9 @@ use dr_model::import_v1::{
 };
 use dr_model::kind::*;
 use dr_model::pos::{PosKey, keys_between};
+use dr_model::prose::{LINE_BREAK, LINK_MANUAL, MAX_INDENT};
+use dr_model::rich_text::push_run;
+use dr_model::v3::{RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun, RichText};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
@@ -197,6 +202,13 @@ pub fn format_material_provenance<'a>(
 /// the receipt: (collection, id, field, JSON).
 pub type Originals = Vec<(&'static str, String, &'static str, String)>;
 
+pub(crate) struct WriteOutput {
+    pub originals: Originals,
+    /// Non-projected comments that carry rich formatting or explicit 0.1
+    /// `entityLink` marks, applied to format-5 `BookDocV3` after catalog sync.
+    pub rich_comments: BTreeMap<CommentId, RichText>,
+}
+
 fn id<T>(parse: impl Fn(&str) -> std::result::Result<T, IdError>, s: &str) -> Option<T> {
     parse(s).ok()
 }
@@ -259,6 +271,448 @@ pub fn plain_text(json: &str) -> (String, bool) {
         rich = true;
     }
     (blocks.join("\n"), rich)
+}
+
+#[derive(Clone, Default)]
+struct CommentBlockCtx {
+    quote: bool,
+    quote_indent: u8,
+    lists: Vec<RichListKind>,
+    checked: bool,
+}
+
+impl CommentBlockCtx {
+    fn block_style(&self, indent: u8) -> RichBlockStyle {
+        let list = self.lists.last().copied();
+        let list_level = if list.is_some() {
+            self.lists.len().saturating_sub(1).min(MAX_INDENT as usize) as u8
+        } else {
+            0
+        };
+        RichBlockStyle {
+            quote: self.quote,
+            list,
+            list_level,
+            checked: list == Some(RichListKind::Task) && self.checked,
+            indent: indent.min(MAX_INDENT),
+        }
+        .normalized()
+    }
+}
+
+fn json_int(v: Option<&Value>) -> Option<i64> {
+    v.and_then(|v| v.as_i64().or_else(|| v.as_f64().map(|f| f as i64)))
+}
+
+fn is_inline_node(node: &Value) -> bool {
+    matches!(
+        node.get("type").and_then(Value::as_str),
+        Some("text" | "hardBreak")
+    ) || node.get("text").is_some()
+}
+
+fn collect_plain_inline_text(nodes: &[Value], out: &mut String) {
+    for node in nodes {
+        match node.get("type").and_then(Value::as_str) {
+            Some("text") => {
+                if let Some(t) = node.get("text").and_then(Value::as_str) {
+                    out.push_str(t);
+                }
+            }
+            Some("hardBreak") => out.push(LINE_BREAK),
+            _ => {
+                if let Some(t) = node.get("text").and_then(Value::as_str) {
+                    out.push_str(t);
+                } else if let Some(children) = node.get("content").and_then(Value::as_array) {
+                    collect_plain_inline_text(children, out);
+                }
+            }
+        }
+    }
+}
+
+fn walk_comment_block_plain(node: &Value, blocks: &mut Vec<RichBlock>) {
+    let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
+    let content = node.get("content").and_then(Value::as_array);
+    let inline = content.is_some_and(|c| c.iter().all(is_inline_node));
+    if kind != "doc" && (inline || content.is_none()) {
+        let mut text = String::new();
+        if let Some(children) = content {
+            collect_plain_inline_text(children, &mut text);
+        }
+        blocks.push(RichBlock {
+            style: RichBlockStyle::default(),
+            runs: if text.is_empty() {
+                Vec::new()
+            } else {
+                vec![RichRun {
+                    text,
+                    marks: RichMarks::default(),
+                }]
+            },
+        });
+        return;
+    }
+    for child in content.into_iter().flatten() {
+        walk_comment_block_plain(child, blocks);
+    }
+}
+
+fn parse_comment_marks(marks_json: Option<&Vec<Value>>, had_unsupported: &mut bool) -> RichMarks {
+    let mut marks = RichMarks::default();
+    let Some(list) = marks_json else {
+        return marks;
+    };
+    for mark in list {
+        match mark.get("type").and_then(Value::as_str).unwrap_or("") {
+            "bold" => marks.bold = true,
+            "italic" => marks.italic = true,
+            "underline" => marks.underline = true,
+            "strike" => marks.strike = true,
+            "code" => marks.code = true,
+            "highlight" => {
+                let color = mark
+                    .get("attrs")
+                    .and_then(|a| a.get("color"))
+                    .and_then(Value::as_str)
+                    .unwrap_or("")
+                    .to_owned();
+                marks.highlight = Some(color);
+            }
+            "link" => {
+                if let Some(href) = mark
+                    .get("attrs")
+                    .and_then(|a| a.get("href"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty())
+                {
+                    marks.link = Some(href.to_owned());
+                } else {
+                    *had_unsupported = true;
+                }
+            }
+            "entityLink" => {
+                let attrs = mark.get("attrs");
+                let target = attrs
+                    .and_then(|a| a.get("targetId"))
+                    .and_then(Value::as_str)
+                    .filter(|s| !s.is_empty());
+                let old_kind = legacy::entity_kind(
+                    attrs
+                        .and_then(|a| a.get("targetKind"))
+                        .and_then(Value::as_str)
+                        .unwrap_or("element"),
+                );
+                if let Some(target_id) = target
+                    && dr_samples::v3::map_kind(&old_kind) == EntityKind::Entry
+                {
+                    let picked = matches!(
+                        old_kind,
+                        EntityKind::Material | EntityKind::Storyline | EntityKind::Category
+                    );
+                    let manual = picked
+                        || attrs
+                            .and_then(|a| a.get(LINK_MANUAL))
+                            .and_then(Value::as_bool)
+                            == Some(true);
+                    marks.entity = Some(target_id.to_owned());
+                    marks.entity_manual = manual;
+                } else {
+                    *had_unsupported = true;
+                }
+            }
+            _ => *had_unsupported = true,
+        }
+    }
+    marks.normalized()
+}
+
+fn parse_comment_inline_runs(nodes: &[Value], had_unsupported: &mut bool) -> Vec<RichRun> {
+    let mut runs = Vec::new();
+    let line_break = LINE_BREAK.to_string();
+    for node in nodes {
+        let piece = match node.get("type").and_then(Value::as_str) {
+            Some("text") => node.get("text").and_then(Value::as_str).unwrap_or(""),
+            Some("hardBreak") => line_break.as_str(),
+            _ if node.get("text").is_some() => {
+                *had_unsupported = true;
+                node.get("text").and_then(Value::as_str).unwrap_or("")
+            }
+            _ => {
+                *had_unsupported = true;
+                if let Some(children) = node.get("content").and_then(Value::as_array) {
+                    let mut fallback = String::new();
+                    collect_plain_inline_text(children, &mut fallback);
+                    push_run(&mut runs, &fallback, &RichMarks::default());
+                }
+                continue;
+            }
+        };
+        if piece.is_empty() {
+            continue;
+        }
+        let marks =
+            parse_comment_marks(node.get("marks").and_then(Value::as_array), had_unsupported);
+        push_run(&mut runs, piece, &marks);
+    }
+    runs
+}
+
+fn walk_comment_block(
+    node: &Value,
+    ctx: &CommentBlockCtx,
+    blocks: &mut Vec<RichBlock>,
+    had_unsupported: &mut bool,
+) {
+    let kind = node.get("type").and_then(Value::as_str).unwrap_or("");
+    let content = node.get("content").and_then(Value::as_array);
+    match kind {
+        "doc" => {
+            for child in content.into_iter().flatten() {
+                walk_comment_block(child, ctx, blocks, had_unsupported);
+            }
+        }
+        "blockquote" => {
+            let mut child_ctx = ctx.clone();
+            child_ctx.quote = true;
+            if let Some(raw_indent) = json_int(node.get("attrs").and_then(|a| a.get("indent"))) {
+                if raw_indent < 0 || raw_indent > MAX_INDENT as i64 {
+                    *had_unsupported = true;
+                }
+                if raw_indent > 0 && child_ctx.quote_indent == 0 {
+                    child_ctx.quote_indent = raw_indent.clamp(0, MAX_INDENT as i64) as u8;
+                }
+            }
+            match content {
+                Some(children) if !children.is_empty() => {
+                    for child in children {
+                        walk_comment_block(child, &child_ctx, blocks, had_unsupported);
+                    }
+                }
+                _ => {
+                    blocks.push(RichBlock {
+                        style: child_ctx.block_style(child_ctx.quote_indent),
+                        runs: Vec::new(),
+                    });
+                }
+            }
+        }
+        "bulletList" | "orderedList" | "taskList" => {
+            if kind == "orderedList"
+                && json_int(node.get("attrs").and_then(|a| a.get("start"))).is_some_and(|s| s != 1)
+            {
+                *had_unsupported = true;
+            }
+            let list_kind = match kind {
+                "orderedList" => RichListKind::Ordered,
+                "taskList" => RichListKind::Task,
+                _ => RichListKind::Bullet,
+            };
+            let mut child_ctx = ctx.clone();
+            child_ctx.lists.push(list_kind);
+            if child_ctx.lists.len().saturating_sub(1) > MAX_INDENT as usize {
+                *had_unsupported = true;
+            }
+            child_ctx.checked = false;
+            for child in content.into_iter().flatten() {
+                walk_comment_block(child, &child_ctx, blocks, had_unsupported);
+            }
+        }
+        "listItem" | "taskItem" => {
+            let mut child_ctx = ctx.clone();
+            child_ctx.checked = kind == "taskItem"
+                && node
+                    .get("attrs")
+                    .and_then(|a| a.get("checked"))
+                    .and_then(Value::as_bool)
+                    == Some(true);
+            match content {
+                Some(children) if !children.is_empty() => {
+                    if children.iter().all(is_inline_node) {
+                        let runs = parse_comment_inline_runs(children, had_unsupported);
+                        blocks.push(RichBlock {
+                            style: child_ctx.block_style(child_ctx.quote_indent),
+                            runs,
+                        });
+                    } else {
+                        let mut direct_para_seen = false;
+                        for child in children {
+                            let child_kind =
+                                child.get("type").and_then(Value::as_str).unwrap_or("");
+                            let mut step_ctx = child_ctx.clone();
+                            if child_kind == "paragraph" {
+                                if direct_para_seen {
+                                    step_ctx.checked = false;
+                                }
+                                direct_para_seen = true;
+                            }
+                            walk_comment_block(child, &step_ctx, blocks, had_unsupported);
+                        }
+                    }
+                }
+                _ => {
+                    blocks.push(RichBlock {
+                        style: child_ctx.block_style(child_ctx.quote_indent),
+                        runs: Vec::new(),
+                    });
+                }
+            }
+        }
+        "paragraph" => {
+            let attrs = node.get("attrs");
+            let raw_indent = json_int(attrs.and_then(|a| a.get("indent"))).unwrap_or(0);
+            if raw_indent < 0 || raw_indent > MAX_INDENT as i64 {
+                *had_unsupported = true;
+            }
+            let indent = if raw_indent > 0 {
+                raw_indent.clamp(0, MAX_INDENT as i64) as u8
+            } else {
+                ctx.quote_indent
+            };
+            if let Some(align) = attrs
+                .and_then(|a| a.get("textAlign"))
+                .and_then(Value::as_str)
+                && align != "left"
+            {
+                *had_unsupported = true;
+            }
+            let runs = match content {
+                Some(children) => parse_comment_inline_runs(children, had_unsupported),
+                None => Vec::new(),
+            };
+            blocks.push(RichBlock {
+                style: ctx.block_style(indent),
+                runs,
+            });
+        }
+        _ => {
+            *had_unsupported = true;
+            match content {
+                Some(children) if !children.is_empty() => {
+                    if matches!(kind, "heading" | "codeBlock")
+                        || children.iter().all(is_inline_node)
+                    {
+                        let mut text = String::new();
+                        collect_plain_inline_text(children, &mut text);
+                        blocks.push(RichBlock {
+                            style: RichBlockStyle::default(),
+                            runs: if text.is_empty() {
+                                Vec::new()
+                            } else {
+                                vec![RichRun {
+                                    text,
+                                    marks: RichMarks::default(),
+                                }]
+                            },
+                        });
+                    } else {
+                        for child in children {
+                            walk_comment_block_plain(child, blocks);
+                        }
+                    }
+                }
+                _ => {
+                    blocks.push(RichBlock::default());
+                }
+            }
+        }
+    }
+}
+
+/// Parse a 0.1 TipTap `comment.body_json` into normalized [`RichText`] and
+/// whether it held unsupported constructs (`heading`, `table`, `codeBlock`,
+/// `callout`, `image`, `horizontalRule`, non-left `textAlign`, unknown
+/// block/inline/mark types, etc.) whose formatting had to fall back to text.
+pub fn parse_comment_rich_text(json: &str) -> (RichText, bool) {
+    let trimmed = json.trim();
+    if trimmed.is_empty() || trimmed == "{}" {
+        return (RichText::default(), false);
+    }
+    let Ok(v) = serde_json::from_str::<Value>(json) else {
+        return (RichText::plain(trimmed), false);
+    };
+    if v.as_object().is_some_and(|o| o.is_empty()) {
+        return (RichText::default(), false);
+    }
+    let mut blocks = Vec::new();
+    let mut had_unsupported = v.get("type").and_then(Value::as_str) != Some("doc");
+    walk_comment_block(
+        &v,
+        &CommentBlockCtx::default(),
+        &mut blocks,
+        &mut had_unsupported,
+    );
+    (RichText { blocks }.normalized(), had_unsupported)
+}
+
+fn map_rich_entities(rich: &RichText, entry_ids: &HashSet<EntryId>) -> RichText {
+    let has_entity = rich
+        .blocks
+        .iter()
+        .any(|b| b.runs.iter().any(|r| r.marks.entity.is_some()));
+    if !has_entity {
+        return rich.clone();
+    }
+    let blocks = rich
+        .blocks
+        .iter()
+        .map(|block| {
+            let mut runs = Vec::with_capacity(block.runs.len());
+            for run in &block.runs {
+                let mut marks = run.marks.clone();
+                if let Some(id) = marks.entity.as_deref() {
+                    if let Ok(eid) = EntryId::parse(id)
+                        && entry_ids.contains(&eid)
+                    {
+                        marks.entity = Some(eid.as_str().to_owned());
+                    } else {
+                        marks.entity = None;
+                        marks.entity_manual = false;
+                    }
+                }
+                push_run(&mut runs, &run.text, &marks);
+            }
+            RichBlock {
+                style: block.style.clone(),
+                runs,
+            }
+        })
+        .collect();
+    RichText { blocks }.normalized()
+}
+
+/// Write preserved 0.1 rich comment bodies onto format-5 `BookDocV3`, mapping
+/// legacy entity IDs against the book's entries and merging non-overlapping
+/// auto-detected links from the already-written `linked_body`.
+pub(crate) fn apply_rich_comments(
+    txn: &mut BookTxnV3<'_>,
+    rich_comments: &BTreeMap<CommentId, RichText>,
+) -> Result<()> {
+    if rich_comments.is_empty() {
+        return Ok(());
+    }
+    let view = txn.view();
+    let entry_ids: HashSet<EntryId> = view.entries_raw().into_iter().map(|e| e.id).collect();
+    let mut updates: Vec<(&CommentId, RichText)> = Vec::with_capacity(rich_comments.len());
+    for (cid, raw_rich) in rich_comments {
+        let Some(existing) = view.comment_body_raw(cid) else {
+            continue;
+        };
+        let mapped = map_rich_entities(raw_rich, &entry_ids);
+        let merged = if existing.text == mapped.plain_text() && !existing.links.is_empty() {
+            mapped.merge_links(&existing.links)
+        } else {
+            mapped
+        };
+        if view.comment_body_rich_raw(cid).as_ref() == Some(&merged) {
+            continue;
+        }
+        updates.push((cid, merged));
+    }
+    for (cid, rich) in updates {
+        txn.comment(cid)?.rich_body(&rich)?;
+    }
+    Ok(())
 }
 
 /// Order key/value rows the way their owner's projection lists them.
@@ -379,8 +833,17 @@ fn tree_order(rows: &[TreeRow], notes: &mut Notes, what: &str) -> Vec<(TreeRow, 
 
 /// Write one book. Returns the original JSON of bodies kept as plain text.
 pub fn write(txn: &mut BookTxn<'_>, inp: &Inputs<'_>, notes: &mut Notes) -> Result<Originals> {
+    Ok(write_catalog(txn, inp, notes)?.originals)
+}
+
+pub(crate) fn write_catalog(
+    txn: &mut BookTxn<'_>,
+    inp: &Inputs<'_>,
+    notes: &mut Notes,
+) -> Result<WriteOutput> {
     let r = inp.rows;
     let mut originals: Originals = Vec::new();
+    let mut rich_comments: BTreeMap<CommentId, RichText> = BTreeMap::new();
     let book = inp.book;
     let new_comment_ids: HashMap<String, CommentId> = inp
         .projected
@@ -842,8 +1305,8 @@ pub fn write(txn: &mut BookTxn<'_>, inp: &Inputs<'_>, notes: &mut Notes) -> Resu
             (Some(k), Some(i)) if !i.is_empty() => Some(entity(k, i, &new_comment_ids)),
             _ => None,
         };
-        let w = match inp.projected.get(&c.id) {
-            Some((_, kind, doc, b)) => txn.projected_todo(kind, doc, b)?.1,
+        let (cid_opt, w) = match inp.projected.get(&c.id) {
+            Some((_, kind, doc, b)) => (None, txn.projected_todo(kind, doc, b)?.1),
             None => {
                 let Some(cid) = id(CommentId::parse, &c.id) else {
                     continue;
@@ -852,13 +1315,23 @@ pub fn write(txn: &mut BookTxn<'_>, inp: &Inputs<'_>, notes: &mut Notes) -> Resu
                 w.kind(&CommentKind::parse(&c.kind))?
                     .target(target.as_ref())?
                     .target_block(block(c.target_block_id.as_deref()).as_ref())?;
-                w
+                (Some(cid), w)
             }
         };
-        let (body, rich) = plain_text(&c.body_json);
-        if rich {
+        let (rich_body, had_unsupported) = parse_comment_rich_text(&c.body_json);
+        let body = rich_body.plain_text();
+        if had_unsupported || (cid_opt.is_none() && rich_body.has_formatting()) {
             notes.add("comment-body-formatting-kept-as-text");
             originals.push(("comments", c.id.clone(), "body", c.body_json.clone()));
+        }
+        if let Some(cid) = cid_opt {
+            let has_entity_links = rich_body
+                .blocks
+                .iter()
+                .any(|b| b.runs.iter().any(|r| r.marks.entity.is_some()));
+            if rich_body.has_formatting() || has_entity_links {
+                rich_comments.insert(cid, rich_body);
+            }
         }
         let mut status = legacy::comment_status(&c.status);
         let mut resolved_at = parse_opt(c.resolved_at.as_deref());
@@ -1108,7 +1581,10 @@ pub fn write(txn: &mut BookTxn<'_>, inp: &Inputs<'_>, notes: &mut Notes) -> Resu
             _ => notes.add("writing-day-invalid"),
         }
     }
-    Ok(originals)
+    Ok(WriteOutput {
+        originals,
+        rich_comments,
+    })
 }
 
 #[cfg(test)]
@@ -1128,6 +1604,186 @@ mod tests {
         assert_eq!(t, "x");
         assert!(rich);
         assert_eq!(plain_text("{}").0, "");
+    }
+
+    #[test]
+    fn parse_comment_rich_text_preserves_supported_blocks_marks_and_breaks() {
+        let json = serde_json::json!({
+            "type": "doc",
+            "content": [
+                {
+                    "type": "paragraph",
+                    "content": [
+                        {"type": "text", "text": "粗", "marks": [{"type": "bold"}]},
+                        {"type": "text", "text": "斜", "marks": [{"type": "italic"}, {"type": "underline"}]},
+                        {"type": "text", "text": "删", "marks": [{"type": "strike"}, {"type": "code"}]},
+                        {"type": "text", "text": "黄", "marks": [{"type": "highlight", "attrs": {"color": "yellow"}}]},
+                        {"type": "text", "text": "默", "marks": [{"type": "highlight"}]},
+                        {"type": "text", "text": "链", "marks": [{"type": "link", "attrs": {"href": "https://example.com"}}]},
+                        {"type": "hardBreak"},
+                        {"type": "text", "text": "角色", "marks": [{"type": "entityLink", "attrs": {"targetKind": "element", "targetId": "e1", "manual": true}}]}
+                    ]
+                },
+                {
+                    "type": "blockquote",
+                    "content": [
+                        {"type": "paragraph", "content": [{"type": "text", "text": "引用"}]}
+                    ]
+                },
+                {
+                    "type": "bulletList",
+                    "content": [{
+                        "type": "listItem",
+                        "content": [
+                            {"type": "paragraph", "content": [{"type": "text", "text": "外层"}]},
+                            {
+                                "type": "orderedList",
+                                "attrs": {"start": 1},
+                                "content": [{
+                                    "type": "listItem",
+                                    "content": [
+                                        {"type": "paragraph", "content": [{"type": "text", "text": "内层"}]}
+                                    ]
+                                }]
+                            }
+                        ]
+                    }]
+                },
+                {
+                    "type": "taskList",
+                    "content": [
+                        {
+                            "type": "taskItem",
+                            "attrs": {"checked": true},
+                            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "已完成"}]}]
+                        },
+                        {
+                            "type": "taskItem",
+                            "attrs": {"checked": false},
+                            "content": [{"type": "paragraph", "content": [{"type": "text", "text": "未完成"}]}]
+                        }
+                    ]
+                }
+            ]
+        })
+        .to_string();
+
+        let (rich, had_unsupported) = parse_comment_rich_text(&json);
+        assert!(!had_unsupported);
+        assert!(rich.has_formatting());
+        assert_eq!(rich.blocks.len(), 6);
+
+        assert_eq!(rich.blocks[0].runs.len(), 8);
+        assert!(rich.blocks[0].runs[0].marks.bold);
+        assert!(rich.blocks[0].runs[1].marks.italic && rich.blocks[0].runs[1].marks.underline);
+        assert!(rich.blocks[0].runs[2].marks.strike && rich.blocks[0].runs[2].marks.code);
+        assert_eq!(
+            rich.blocks[0].runs[3].marks.highlight.as_deref(),
+            Some("yellow")
+        );
+        assert_eq!(rich.blocks[0].runs[4].marks.highlight.as_deref(), Some(""));
+        assert_eq!(
+            rich.blocks[0].runs[5].marks.link.as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(rich.blocks[0].runs[6].text, "\u{2028}");
+        assert_eq!(rich.blocks[0].runs[7].marks.entity.as_deref(), Some("e1"));
+        assert!(rich.blocks[0].runs[7].marks.entity_manual);
+
+        assert!(rich.blocks[1].style.quote);
+        assert_eq!(rich.blocks[1].runs[0].text, "引用");
+
+        assert_eq!(rich.blocks[2].style.list, Some(RichListKind::Bullet));
+        assert_eq!(rich.blocks[2].style.list_level, 0);
+        assert_eq!(rich.blocks[3].style.list, Some(RichListKind::Ordered));
+        assert_eq!(rich.blocks[3].style.list_level, 1);
+
+        assert_eq!(rich.blocks[4].style.list, Some(RichListKind::Task));
+        assert!(rich.blocks[4].style.checked);
+        assert_eq!(rich.blocks[5].style.list, Some(RichListKind::Task));
+        assert!(!rich.blocks[5].style.checked);
+    }
+
+    #[test]
+    fn parse_comment_rich_text_flags_unsupported_constructs_and_keeps_text() {
+        let code_and_bold = serde_json::json!({
+            "type": "doc",
+            "content": [
+                {"type": "heading", "attrs": {"level": 2}, "content": [{"type": "text", "text": "标题"}]},
+                {"type": "paragraph", "content": [{"type": "text", "text": "重点", "marks": [{"type": "bold"}, {"type": "subscript"}]}]},
+                {"type": "codeBlock", "content": [{"type": "text", "text": "let a = 1;\nlet b = 2;"}]},
+                {"type": "table", "content": [
+                    {"type": "tableRow", "content": [
+                        {"type": "tableHeader", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "甲"}]}]},
+                        {"type": "tableCell", "content": [{"type": "paragraph", "content": [{"type": "text", "text": "乙"}]}]}
+                    ]}
+                ]},
+                {"type": "horizontalRule"}
+            ]
+        })
+        .to_string();
+
+        let (rich, had_unsupported) = parse_comment_rich_text(&code_and_bold);
+        assert!(had_unsupported);
+        assert_eq!(
+            rich.plain_text(),
+            "标题\n重点\nlet a = 1;\nlet b = 2;\n甲\n乙\n"
+        );
+        assert!(rich.blocks[1].runs[0].marks.bold);
+
+        let (plain, unsupported) = parse_comment_rich_text(
+            r#"{"type":"doc","content":[{"type":"paragraph","content":[{"type":"text","text":"纯文本"}]}]}"#,
+        );
+        assert!(!unsupported);
+        assert!(!plain.has_formatting());
+        assert_eq!(plain.plain_text(), "纯文本");
+    }
+
+    #[test]
+    fn apply_rich_comments_skips_rewrite_when_stored_rich_body_matches() {
+        let book_id = BookId::new_v7();
+        let mut doc =
+            dr_doc::v3::BookDocV3::create(book_id, dr_doc::peer::random_device_peer()).unwrap();
+        let cid = CommentId::new_v7();
+        let (res, _) = doc.edit(dr_model::Origin::Import, |txn| {
+            txn.comment(&cid)?
+                .origin(&CommentOrigin::Manual)?
+                .body("加粗段落")?;
+            Ok(())
+        });
+        res.unwrap();
+
+        let rich = RichText {
+            blocks: vec![RichBlock {
+                style: RichBlockStyle {
+                    quote: true,
+                    ..Default::default()
+                },
+                runs: vec![RichRun {
+                    text: "加粗段落".into(),
+                    marks: RichMarks {
+                        bold: true,
+                        ..Default::default()
+                    },
+                }],
+            }],
+        };
+        let rich_comments = BTreeMap::from([(cid.clone(), rich.clone())]);
+
+        let (first_res, first_commit) = doc.edit(dr_model::Origin::Import, |txn| {
+            apply_rich_comments(txn, &rich_comments)
+        });
+        first_res.unwrap();
+        assert!(first_commit.is_some());
+        assert_eq!(doc.view().comment_body_rich_raw(&cid), Some(rich));
+
+        let frontiers_after_first = doc.frontiers();
+        let (second_res, second_commit) = doc.edit(dr_model::Origin::Import, |txn| {
+            apply_rich_comments(txn, &rich_comments)
+        });
+        second_res.unwrap();
+        assert!(second_commit.is_none());
+        assert_eq!(doc.frontiers(), frontiers_after_first);
     }
 
     #[test]

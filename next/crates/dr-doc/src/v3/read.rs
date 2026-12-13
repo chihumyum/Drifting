@@ -2051,6 +2051,30 @@ impl<'a> BookViewV3<'a> {
         super::linked_text::read(&map, "body")
     }
 
+    /// As written, including inline formatting marks, block styles, and links
+    /// whose targets are in Recently Deleted.
+    pub fn comment_body_rich_raw(&self, id: &CommentId) -> Option<RichText> {
+        let map = self.entity_map(book_v3::COMMENTS, id.as_str())?;
+        super::linked_text::read_rich(&map, "body")
+    }
+
+    /// A comment's rich body resolved against `entries` and the workspace's
+    /// `allow_auto_links` switch (`kernel-v5.md` §16, §19), matching
+    /// [`Self::resolve_linked_text`].
+    pub fn read_comment_rich_body(
+        &self,
+        id: &CommentId,
+        entries: &BTreeMap<EntryId, Entry>,
+        allow_auto_links: bool,
+    ) -> Option<RichText> {
+        let raw = self.comment_body_rich_raw(id)?;
+        Some(raw.resolve_links(|id, manual| {
+            let entry = EntryId::parse(id).ok().and_then(|eid| entries.get(&eid))?;
+            let show = link_show(manual, Some(LinkEntry::from(entry)), allow_auto_links);
+            (show == LinkShow::Live).then(|| entry.title.clone())
+        }))
+    }
+
     pub fn comment(&self, id: &CommentId) -> Option<CommentV3> {
         let v = entity(self.doc, book_v3::COMMENTS, id.as_str())?;
         self.read_comment_with(id.as_str(), &v, None, None)

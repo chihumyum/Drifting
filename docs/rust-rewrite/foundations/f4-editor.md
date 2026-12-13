@@ -512,3 +512,8 @@ GPUI 补丁 G1 什么时候正式挂上，由作者在发布档前定（需要�
 - 选区不能跨章（接口 `BookRange` 已经留好，见 [m05-book.md](../modules/m05-book.md)）。
 - 列表（只在素材笔记里）由 F4d 画出样子：圆点、序号、任务框，见 [f4d-render.md 第三轮](f4d-render.md#第三轮全书视图列表来源悬停卡)；项与项挨紧、代码块和提示框的样子见[第四轮](f4d-render.md#第四轮段距跟着块走代码块和提示框)（每段的字号、留白、收进由 `ProseEditor::para_set` 一处算，估高度和真画同用）；列表的输入（回车续项、Tab 改层级、Markdown 快捷写法）归 F4c；引用、缩进、对齐、分隔线由 F4d 画出（居中、右对齐的多行段落，输入法候选窗和上下移动还按第一行的偏移算，等 F4b 加每行偏移）。
 - 真输入法的手测清单沿用 [P0-B](../spikes/p0-b-editor.md#待作者手测)，命令换成 `cargo run --release -p dr-editor --example prose-bench -- chapter`（`PROSE_BENCH_IME_LOG=1` 打印输入法调用）。
+
+## 2026-12-13：批注富文本编辑器（`CommentSource` 与 `CommentEditor`）
+
+- **`CommentSource`（`dr-editor/src/comment/source.rs`）**：基于独立内存 `LoroSource` 实现 `ProseSource`（各自持有独立本地撤销栈，不向 `book:<id>` 逐键写盘），写入边界仅放行批注允许的块属性（`quote`、`list`、`list_level`、`checked`、`indent`）与行内格式（`bold`、`italic`、`underline`、`strike`、`code`、`highlight`、`link`、`entity:<id>`），自动过滤标题/分割线/代码块/提示框/嵌入与 `\u{FFFC}`，并在边界做 `dr_model::v3::RichText` 与 `entity:<id>` 的无损互转。
+- **`CommentEditor`（`dr-editor/src/comment/mod.rs`）**：以 `EditorOptions { fit_content: true, allow_task_toggle: false, allow_block_paste: true }` 挂载 `ProseEditor`（表格单元格显式置 `allow_block_paste: false`），配套 `ExtensionMode::Comment`、`comment_rule` 与 `AssistProfile::Comment`（斜杠菜单仅保留正文/引用/三类列表/行内代码/高亮/提及；选区浮条去掉标题与添加批注；`@` 提及排除当前目标条目）。`Cmd/Ctrl+Enter` 由 `capture_key_down` 统一触发提交，`Esc` 先收起浮层再取消，禁用态拦截剪切/粘贴并放行复制，`set_text` / `set_rich` 经 `ProseEditor::reload_chapter_from_source` 支持无窗口重载。回归：`dr-editor/tests/comment_editor.rs`。

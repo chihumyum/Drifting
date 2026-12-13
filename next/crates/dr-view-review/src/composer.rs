@@ -1,30 +1,28 @@
 //! The comment composer: a flat floating card that comes up beside the
-//! selected text (docs/design-system/components.md, 新建批注): a slip of
-//! paper to write on (F5's multi-line input), 「批注 | TODO」 as a row of
-//! two, 取消 as a text button and 保存 as the primary one. Enter starts a
-//! new line, ⌘↵ (Ctrl+Enter) saves, Esc cancels. The new comment is
-//! anchored to the selected characters; once written it counts as chosen,
-//! so its sand is drawn along its rows in the prose. The same composer
-//! comes up beside a rectangle just drawn on an image or a PDF page (M19,
-//! [`CommentComposer::for_region`]); that comment marks the rectangle.
+//! selected text (docs/design-system/components.md, 新建批注) with a
+//! [`CommentEditor`] for rich comment prose, 取消 as a text button, and 保存
+//! as the primary button. Enter starts a new line, ⌘↵ (Ctrl+Enter) saves,
+//! Esc cancels. The new comment is anchored to the selected characters; once
+//! written it counts as chosen, so its sand is drawn along its rows in the
+//! prose. The same composer comes up beside a rectangle just drawn on an
+//! image or a PDF page (M19, [`CommentComposer::for_region`]); that comment
+//! marks the rectangle.
 
-use dr_editor::ChapterEditor;
 use dr_editor::decor::ReviewFocus;
+use dr_editor::{ChapterEditor, CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
+use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::Button;
-use dr_ui::fonts::Role;
 use dr_ui::glass::{self, Ground};
-use dr_ui::linked::{Draft, LinkedArea, LinkedEvent};
-use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
 use dr_workspace::commands::comment::CommentCreateIn;
-use dr_workspace::dto::{AnchorBytes, CommentPartDto, Region, Target};
+use dr_workspace::dto::{AnchorBytes, CommentBodyIn, CommentPartDto, Region, Target};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     AppContext, Bounds, Context, Entity, EntityInputHandler, EventEmitter, InteractiveElement as _,
-    IntoElement, ParentElement, Pixels, Point, Render, Styled, Subscription, Window, div, point,
-    px,
+    IntoElement, ParentElement, Pixels, Point, Render, SharedString, Styled, Subscription, Window,
+    div, point, px,
 };
 use gpui_prose::ProseEditor;
 
@@ -62,7 +60,7 @@ pub struct CommentComposer {
     /// Captured while opening a v3 composer, before another writer can move
     /// the selected characters. A capture failure never falls back to offsets.
     source_anchor: Option<Result<AnchorBytes, String>>,
-    field: Entity<LinkedArea>,
+    field: Entity<CommentEditor>,
     at: Point<Pixels>,
     i18n: I18n,
     saving: bool,
@@ -363,7 +361,10 @@ impl CommentComposer {
         cx: &mut Context<Self>,
     ) -> CommentComposer {
         let i18n = I18n::new(locale, Platform::current());
-        let placeholder = i18n.t(keys::review_panel::COMMENT_PLACEHOLDER).to_owned();
+        let placeholder: SharedString = i18n
+            .t(keys::review_panel::COMMENT_PLACEHOLDER)
+            .to_owned()
+            .into();
         let source_doc = format!("{}:{}", target.kind, target.id);
         let v3_prose = target.kind == "body";
         let source_anchor = match &anchor {
@@ -383,23 +384,36 @@ impl CommentComposer {
                 ),
                 _ => (target, explicit_module),
             };
-        let excluded = (target.kind == "entry").then(|| target.id.clone());
-        let candidates = crate::linked::candidates(ws.clone(), book.clone(), excluded);
+        let owner_entry = (target.kind == "entry").then(|| target.id.clone());
+        let min_height = px(Theme::of(window, cx).scale.line_body * 3.0).max(px(68.0));
+        let field_ws = ws.clone();
+        let field_book = book.clone();
         let field = cx.new(|cx| {
-            LinkedArea::new(
-                "comment-composer-field",
-                Draft::default(),
-                candidates,
-                |a| a.placeholder(placeholder),
+            CommentEditor::new(
+                CommentEditorOptions {
+                    id: "comment-composer-field".into(),
+                    initial: RichText::default(),
+                    book: Some(field_book),
+                    owner_entry,
+                    placeholder,
+                    min_height,
+                    max_height: Some(px(220.0)),
+                    workspace: Some(field_ws),
+                },
                 window,
                 cx,
             )
+            .with_debug_selector("comment-composer-field")
         });
-        let sub = cx.subscribe_in(&field, window, |this, _, e: &LinkedEvent, _, cx| match e {
-            LinkedEvent::Submitted => this.save(cx),
-            LinkedEvent::Cancelled if !this.saving => cx.emit(ComposerEvent::Done),
-            _ => {}
-        });
+        let sub = cx.subscribe_in(
+            &field,
+            window,
+            |this, _, e: &CommentEditorEvent, _, cx| match e {
+                CommentEditorEvent::Submitted => this.save(cx),
+                CommentEditorEvent::Cancelled if !this.saving => cx.emit(ComposerEvent::Done),
+                CommentEditorEvent::Changed | CommentEditorEvent::Cancelled => {}
+            },
+        );
         field.update(cx, |f, cx| f.focus(window, cx));
         CommentComposer {
             ws,
@@ -432,6 +446,10 @@ impl CommentComposer {
         self.field.update(cx, |f, cx| f.set_text(text, cx));
     }
 
+    pub fn editor(&self) -> &Entity<CommentEditor> {
+        &self.field
+    }
+
     /// Writes the comment and closes.
     pub fn save(&mut self, cx: &mut Context<Self>) {
         if self.saving {
@@ -446,7 +464,7 @@ impl CommentComposer {
         self.error = None;
         self.field
             .update(cx, |field, cx| field.set_disabled(true, cx));
-        let body = crate::linked::input(self.field.read(cx).draft());
+        let body = CommentBodyIn::Rich(self.field.read(cx).rich_value(cx));
         let (range, part) = match &self.anchor {
             Anchor::Range(start, end) => (Some((*start, *end)), None),
             // Straight on a file of the asset library: a region of it.
@@ -556,22 +574,7 @@ impl Render for CommentComposer {
                         .text_color(p.danger.solid())
                         .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned())
                 }))
-                .child(
-                    // The slip: the paper's colour, the input takes its type.
-                    div()
-                        .debug_selector(|| "comment-composer-field".into())
-                        .min_h(px(theme.scale.line_body * 3.0))
-                        .px(px(8.0))
-                        .py(px(6.0))
-                        .rounded(px(radius::SM))
-                        .bg(p.page.solid())
-                        .border(px(surface::HAIRLINE))
-                        .border_color(p.hairline())
-                        .font_role(Role::Ui)
-                        .type_px(theme.scale.secondary, theme.scale.line_body)
-                        .text_color(p.ink(1).solid())
-                        .child(self.field.clone()),
-                )
+                .child(self.field.clone())
                 .child(
                     div()
                         .flex()
@@ -748,7 +751,7 @@ mod v3_tests {
         composer.update(cx, |c, cx| c.save(cx));
         wait(cx, |cx| composer.read_with(cx, |c, _| c.error.is_some()));
         assert_eq!(
-            composer.read_with(cx, |c, cx| c.field.read(cx).text()),
+            composer.read_with(cx, |c, cx| c.field.read(cx).text(cx)),
             body
         );
         ws.close();

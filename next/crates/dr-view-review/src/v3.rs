@@ -72,6 +72,8 @@ pub enum PartWhere {
 #[derive(Clone, Debug)]
 pub struct Item {
     pub comment: CommentV3,
+    /// Display rich body resolved against live entry titles and `ws.auto_links()`.
+    pub rich_body: m::RichText,
     /// Navigation target for the `→` jump button (`Entry` fallback when `target_missing`).
     pub target: Option<Target>,
     /// Exact scope targets matched when `当前` (`current_only`) is active.
@@ -251,6 +253,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
         embeds.insert((e, module), set);
     }
 
+    let allow_auto_links = ws.auto_links();
     let (book_name, live_entries, mut items, pending_retained) = ws
         .library()
         .open_doc(&format!("book:{book}"), OpenDoc::Existing)?
@@ -265,7 +268,8 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                 return Err(invalid("book is in the trash"));
             }
             let book_name = meta.name.clone();
-            let entries = v.entry_headers();
+            let templates = v.templates_map();
+            let entries = v.entry_headers_with(&templates);
             let mut node_live = HashSet::with_capacity(entries.len());
             let mut node_all = HashSet::with_capacity(entries.len());
             for (eid, e) in &entries {
@@ -297,7 +301,6 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
             if comments.is_empty() {
                 return Ok((book_name, live_entries, Vec::new(), Vec::new()));
             }
-            let templates = v.templates_map();
 
             let mut full_entries: HashMap<m::EntryId, Option<m::Entry>> = HashMap::new();
             let mut patches_cache: HashMap<(m::EntryId, m::ModuleId), Vec<m::PatchV3>> =
@@ -312,9 +315,19 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                 .into_iter()
                 .enumerate()
                 .map(|(idx, comment)| {
+                    let rich_body = v
+                        .read_comment_rich_body(&comment.id, &entries, allow_auto_links)
+                        .unwrap_or_else(|| {
+                            let mut linked = comment.body.clone();
+                            if !allow_auto_links {
+                                linked.links.retain(|l| l.manual);
+                            }
+                            m::RichText::from_linked(&linked)
+                        });
                     let Some(target_ref) = &comment.target else {
                         return Item {
                             comment,
+                            rich_body,
                             target: None,
                             scope_targets: Vec::new(),
                             title: String::new(),
@@ -331,14 +344,14 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                     match target_ref.kind {
                         EntityKind::Asset => {
                             let Ok(aid) = m::AssetId::parse(&target_ref.id) else {
-                                return gone_item(comment);
+                                return gone_item(comment, rich_body);
                             };
                             let asset = assets_cache
                                 .entry(aid.clone())
                                 .or_insert_with(|| v.asset(&aid))
                                 .clone();
                             let Some(asset) = asset else {
-                                return gone_item(comment);
+                                return gone_item(comment, rich_body);
                             };
                             let title = if asset.name.trim().is_empty() {
                                 aid.to_string()
@@ -352,6 +365,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                             let mat_target = Target::Material(aid.to_string());
                             Item {
                                 comment,
+                                rich_body,
                                 target: Some(mat_target.clone()),
                                 scope_targets: vec![mat_target.clone()],
                                 title,
@@ -366,13 +380,13 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                         }
                         EntityKind::Entry => {
                             let Ok(eid) = m::EntryId::parse(&target_ref.id) else {
-                                return gone_item(comment);
+                                return gone_item(comment, rich_body);
                             };
                             if !live_ids.contains(eid.as_str()) {
-                                return gone_item(comment);
+                                return gone_item(comment, rich_body);
                             }
                             let Some(header) = entries.get(&eid) else {
-                                return gone_item(comment);
+                                return gone_item(comment, rich_body);
                             };
                             let title = header.title.clone();
                             let entry_only = Target::Entry {
@@ -384,6 +398,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                             let Some(mod_id) = comment.target_module.clone() else {
                                 return Item {
                                     comment,
+                                    rich_body,
                                     target: Some(entry_only.clone()),
                                     scope_targets: vec![entry_only],
                                     title,
@@ -424,6 +439,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                     let missing = comment.target_missing;
                                     return Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -448,6 +464,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                 ));
                                 return Item {
                                     comment,
+                                    rich_body,
                                     target: Some(entry_only),
                                     scope_targets: vec![entry_mod],
                                     title,
@@ -488,6 +505,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         });
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -516,6 +534,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         .filter(|s| !s.is_empty());
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -554,6 +573,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         .filter(|s| !s.is_empty());
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -590,6 +610,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         .filter(|s| !s.is_empty());
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -631,6 +652,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                     };
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(jump),
                                         scope_targets: vec![entry_mod, mat_scope],
                                         title,
@@ -660,6 +682,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                         });
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(if missing {
                                             entry_only
                                         } else {
@@ -683,6 +706,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                     let region_page = region.page;
                                     Item {
                                         comment,
+                                        rich_body,
                                         target: Some(entry_only),
                                         scope_targets: vec![entry_mod],
                                         title,
@@ -714,6 +738,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                 };
                                 Item {
                                     comment,
+                                    rich_body,
                                     target: Some(mat.clone()),
                                     scope_targets: vec![mat.clone()],
                                     title,
@@ -726,10 +751,10 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
                                     prose_order: None,
                                 }
                             } else {
-                                gone_item(comment)
+                                gone_item(comment, rich_body)
                             }
                         }
-                        _ => gone_item(comment),
+                        _ => gone_item(comment, rich_body),
                     }
                 })
                 .collect();
@@ -852,7 +877,7 @@ pub fn load(ws: &Workspace, book: &str) -> Result<Snapshot> {
     })
 }
 
-fn gone_item(comment: CommentV3) -> Item {
+fn gone_item(comment: CommentV3, rich_body: m::RichText) -> Item {
     let scope_targets = match &comment.target {
         Some(t) if t.kind == EntityKind::Entry => vec![Target::Entry {
             id: t.id.clone(),
@@ -865,6 +890,7 @@ fn gone_item(comment: CommentV3) -> Item {
     };
     Item {
         comment,
+        rich_body,
         target: None,
         scope_targets,
         title: String::new(),
@@ -881,6 +907,11 @@ fn gone_item(comment: CommentV3) -> Item {
 impl Snapshot {
     pub(crate) fn item(&self, id: &str) -> Option<&Item> {
         self.by_id.get(id).and_then(|&idx| self.items.get(idx))
+    }
+
+    /// Display rich body for comment `id` (reflecting `auto_links` gating and live titles).
+    pub fn rich_body(&self, id: &str) -> Option<&m::RichText> {
+        self.item(id).map(|item| &item.rich_body)
     }
 
     pub(crate) fn item_for_target(&self, target: &Target) -> Option<&Item> {

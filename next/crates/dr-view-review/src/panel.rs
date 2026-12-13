@@ -30,7 +30,9 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use dr_editor::decor::{Original, ReviewFocus};
+use dr_editor::{CommentEditor, CommentEditorEvent, CommentEditorOptions};
 use dr_i18n::{I18n, Locale, Platform, keys};
+use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
@@ -43,12 +45,11 @@ use dr_ui::components::{
 use dr_ui::fonts::Role;
 use dr_ui::glass::{self, Ground, Kind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea, TextField};
-use dr_ui::linked::{LinkedArea, LinkedEvent};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{Easing, Rgb, menu as menu_tokens, motion, radius, surface};
 use dr_workspace::commands::comment::{CommentCreateIn, CommentUpdateIn};
-use dr_workspace::dto::{CommentInfo, LinkedTextIn, Target as WsTarget};
+use dr_workspace::dto::{CommentBodyIn, CommentInfo, Target as WsTarget};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     AnyElement, AppContext, Bounds, ClickEvent, Context, DragMoveEvent, ElementId, Entity,
@@ -162,8 +163,8 @@ pub struct ReviewView {
     selected_id: Option<String>,
     auto_scroll_id: Option<String>,
     last_prose_focus: Vec<String>,
-    editing: Option<(String, Entity<LinkedArea>, Subscription)>,
-    floating_composer: Option<(Entity<TextArea>, Subscription)>,
+    editing: Option<(String, Entity<CommentEditor>, Subscription)>,
+    floating_composer: Option<(Entity<CommentEditor>, Subscription)>,
     pub(crate) retarget_for: Option<String>,
     snapshot_modal: Option<String>,
     toolbar_menu_open: bool,
@@ -457,8 +458,8 @@ impl ReviewView {
         self.sheet_id.as_deref()
     }
 
-    /// Live `LinkedArea` of the open temporary editor sheet (non-task comments).
-    pub fn sheet_editor(&self) -> Option<Entity<LinkedArea>> {
+    /// Live `CommentEditor` of the open temporary editor sheet (non-task comments).
+    pub fn sheet_editor(&self) -> Option<Entity<CommentEditor>> {
         self.sheet_draft.as_ref().and_then(|d| d.area.clone())
     }
 
@@ -482,9 +483,8 @@ impl ReviewView {
         if self.sheet_id.as_deref() == Some(id)
             && self.sheet_draft.as_ref().is_some_and(|d| d.id == id)
         {
-            if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.as_ref()) {
-                let handle = gpui::Focusable::focus_handle(area.read(cx), cx);
-                window.focus(&handle, cx);
+            if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
+                area.update(cx, |a, cx| a.focus(window, cx));
             }
             cx.notify();
             return;
@@ -521,72 +521,95 @@ impl ReviewView {
             },
         ));
 
-        let (area, original_text) = if item.origin != "task"
+        let initial_rich = self
+            .v3
+            .as_ref()
+            .and_then(|st| st.snapshot.rich_body(id))
+            .cloned()
+            .unwrap_or_else(|| RichText::from_linked(&item.body))
+            .normalized();
+        let (area, original_rich) = if item.origin != "task"
             && let Some(lib) = self.lib.clone()
         {
-            let body = crate::linked::draft(&item.body);
-            let excluded = item
+            let owner_entry = item
                 .target
                 .as_ref()
                 .filter(|t| t.kind == "entry")
                 .map(|t| t.id.clone());
-            let candidates = crate::linked::candidates(lib, self.book.clone(), excluded);
-            let placeholder = self
+            let placeholder: SharedString = self
                 .i18n
                 .t(keys::review_panel::COMMENT_PLACEHOLDER)
-                .to_owned();
+                .to_owned()
+                .into();
             let field_id = ElementId::Name(format!("{}-sheet-edit-{id}", self.id).into());
+            let book = self.book.clone();
             let field = cx.new(|cx| {
-                LinkedArea::new(
-                    field_id,
-                    body,
-                    candidates,
-                    |a| a.placeholder(placeholder),
+                CommentEditor::new(
+                    CommentEditorOptions {
+                        id: field_id,
+                        initial: initial_rich.clone(),
+                        book: Some(book),
+                        owner_entry,
+                        placeholder,
+                        min_height: px(104.0),
+                        max_height: None,
+                        workspace: Some(lib),
+                    },
                     window,
                     cx,
                 )
+                .with_debug_selector("review-sheet-editor")
             });
-            let orig_text = field.read(cx).text();
+            let orig_rich = field.read(cx).rich_value(cx);
+            let cid_ev = id.to_owned();
             subs.push(cx.subscribe_in(
                 &field,
                 window,
-                |this, _, ev: &LinkedEvent, _, cx| match ev {
-                    LinkedEvent::Submitted => this.save_sheet_edit(cx),
-                    LinkedEvent::Cancelled => {
+                move |this, field, ev: &CommentEditorEvent, _, cx| match ev {
+                    CommentEditorEvent::Changed => {
+                        if let Some(draft) = &mut this.sheet_draft
+                            && draft.id == cid_ev
+                        {
+                            draft.dirty = field.read(cx).rich_value(cx) != draft.original_rich;
+                            cx.notify();
+                        }
+                    }
+                    CommentEditorEvent::Submitted => this.save_sheet_edit(cx),
+                    CommentEditorEvent::Cancelled => {
                         this.dismiss_sheet(cx);
                     }
-                    _ => {}
                 },
             ));
-            let cid_obs = id.to_owned();
-            subs.push(cx.observe(&field, move |this, field, cx| {
-                if let Some(draft) = &mut this.sheet_draft
-                    && draft.id == cid_obs
-                {
-                    let cur = field.read(cx).text();
-                    draft.dirty = cur != draft.original_text;
-                    cx.notify();
-                }
-            }));
-            (Some(field), orig_text)
+            (Some(field), orig_rich)
         } else {
-            (None, item.body.text.clone())
+            (None, initial_rich)
         };
 
         self.sheet_draft = Some(SheetDraft {
             id: id.to_owned(),
             area,
-            original_text,
+            original_rich,
             dirty: false,
             saving: false,
             agent_note,
             _subs: subs,
         });
+        self.sync_sheet_error(id, cx);
         if !was_docked && self.is_sheet_docked(cx) {
             let full = self.fill_width.unwrap_or_else(|| self.panel_width.get());
             self.columns = fill_columns(Some((full * (1.0 - self.sheet_width_ratio)).max(240.0)));
         }
         cx.notify();
+    }
+
+    fn sync_sheet_error(&self, id: &str, cx: &mut Context<Self>) {
+        if let Some(draft) = &self.sheet_draft
+            && draft.id == id
+            && let Some(area) = &draft.area
+        {
+            let has_error = self.write_errors.contains_key(id);
+            area.update(cx, |a, cx| a.set_error(has_error, cx));
+        }
     }
 
     pub fn toggle_sheet(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -609,12 +632,10 @@ impl ReviewView {
         if self.writing.contains(&id) {
             return;
         }
-        let text = area.read(cx).text();
-        if text.trim().is_empty() {
+        let rich = area.read(cx).rich_value(cx);
+        if rich.is_plain_empty() {
             return;
         }
-        let mut draft = area.read(cx).draft().clone();
-        draft.changed(&text);
         if let Some(sheet) = &mut self.sheet_draft
             && sheet.id == id
         {
@@ -622,7 +643,7 @@ impl ReviewView {
         }
         area.update(cx, |a, cx| a.set_disabled(true, cx));
         let mut input = self.update_in(&id);
-        input.body = Some(crate::linked::input(&draft));
+        input.body = Some(CommentBodyIn::Rich(rich));
         self.write_v3(
             id,
             "comment.update",
@@ -856,11 +877,17 @@ impl ReviewView {
                                     && !draft.saving
                                     && !this.writing.contains(&sid)
                                     && let Some(area) = &draft.area
-                                    && item.body.text != draft.original_text
                                 {
-                                    let updated = item.body.text.clone();
-                                    area.update(cx, |a, cx| a.set_text(&updated, cx));
-                                    draft.original_text = area.read(cx).text();
+                                    let updated = snapshot
+                                        .rich_body(&sid)
+                                        .cloned()
+                                        .unwrap_or_else(|| RichText::from_linked(&item.body))
+                                        .normalized();
+                                    if updated != draft.original_rich {
+                                        area.update(cx, |a, cx| a.set_rich(updated, cx));
+                                        draft.original_rich = area.read(cx).rich_value(cx);
+                                        draft.dirty = false;
+                                    }
                                 }
                             } else {
                                 let was_docked = this.is_sheet_docked(cx);
@@ -1088,33 +1115,54 @@ impl ReviewView {
         if self.floating_composer.is_some() {
             return;
         }
-        let ph = self
+        let ph: SharedString = self
             .i18n
             .t(keys::review_panel::COMMENT_PLACEHOLDER)
-            .to_owned();
+            .to_owned()
+            .into();
         let field_id = ElementId::Name(format!("{}-floating-new", self.id).into());
-        let field = cx.new(|cx| TextArea::new(field_id, window, cx).placeholder(ph));
-        let sub = cx.subscribe_in(&field, window, |this, f, ev: &FieldEvent, _, cx| match ev {
-            FieldEvent::Submitted(text) => this.submit_floating_comment(text.clone(), cx),
-            FieldEvent::Cancelled => {
-                this.floating_composer = None;
-                cx.notify();
-            }
-            FieldEvent::Changed(_) => {
-                let _ = f;
-                cx.notify();
-            }
-            _ => {}
+        let book = (!self.book.is_empty()).then(|| self.book.clone());
+        let ws = self.lib.clone();
+        let field = cx.new(|cx| {
+            CommentEditor::new(
+                CommentEditorOptions {
+                    id: field_id,
+                    initial: RichText::default(),
+                    book,
+                    owner_entry: None,
+                    placeholder: ph,
+                    min_height: px(68.0),
+                    max_height: Some(px(220.0)),
+                    workspace: ws,
+                },
+                window,
+                cx,
+            )
         });
-        let handle = field.read(cx).focus_handle(cx);
-        window.focus(&handle, cx);
+        let sub = cx.subscribe_in(
+            &field,
+            window,
+            |this, field, ev: &CommentEditorEvent, _, cx| match ev {
+                CommentEditorEvent::Submitted => {
+                    let rich = field.read(cx).rich_value(cx);
+                    this.submit_floating_rich_comment(rich, cx);
+                }
+                CommentEditorEvent::Cancelled => {
+                    this.floating_composer = None;
+                    cx.notify();
+                }
+                CommentEditorEvent::Changed => {
+                    cx.notify();
+                }
+            },
+        );
+        field.update(cx, |f, cx| f.focus(window, cx));
         self.floating_composer = Some((field, sub));
         cx.notify();
     }
 
-    pub fn submit_floating_comment(&mut self, text: String, cx: &mut Context<Self>) {
-        let trimmed = text.trim();
-        if trimmed.is_empty() || self.book.is_empty() {
+    pub fn submit_floating_rich_comment(&mut self, rich: RichText, cx: &mut Context<Self>) {
+        if rich.is_plain_empty() || self.book.is_empty() {
             return;
         }
         let Some(lib) = self.lib.clone() else { return };
@@ -1127,7 +1175,7 @@ impl ReviewView {
             block_id: None,
             range: None,
             anchor: None,
-            body: LinkedTextIn::Plain(trimmed.to_owned()),
+            body: CommentBodyIn::Rich(rich.normalized()),
             author_name: None,
         };
         self.floating_composer = None;
@@ -1234,6 +1282,7 @@ impl ReviewView {
             return;
         }
         self.write_errors.remove(&id);
+        self.sync_sheet_error(&id, cx);
         if let Some((editing, field, _)) = &self.editing
             && editing == &id
         {
@@ -1294,14 +1343,15 @@ impl ReviewView {
                             && draft.id == id
                         {
                             if let Some(area) = &draft.area {
-                                draft.original_text = area.read(cx).text();
+                                draft.original_rich = area.read(cx).rich_value(cx);
                             }
                             draft.dirty = false;
                         }
                         v.reload(cx);
                     }
                     Err(error) => {
-                        v.write_errors.insert(id, error.to_string());
+                        v.write_errors.insert(id.clone(), error.to_string());
+                        v.sync_sheet_error(&id, cx);
                     }
                 }
                 cx.notify();
@@ -1350,27 +1400,40 @@ impl ReviewView {
         if item.origin == "task" {
             return;
         }
-        let body = crate::linked::draft(&item.body);
         let Some(lib) = self.lib.clone() else {
             return;
         };
-        let excluded = item
+        let initial = self
+            .v3
+            .as_ref()
+            .and_then(|st| st.snapshot.rich_body(id))
+            .cloned()
+            .unwrap_or_else(|| RichText::from_linked(&item.body))
+            .normalized();
+        let owner_entry = item
             .target
             .as_ref()
             .filter(|t| t.kind == "entry")
             .map(|t| t.id.clone());
-        let candidates = crate::linked::candidates(lib, self.book.clone(), excluded);
-        let placeholder = self
+        let placeholder: SharedString = self
             .i18n
             .t(keys::review_panel::COMMENT_PLACEHOLDER)
-            .to_owned();
+            .to_owned()
+            .into();
         let field_id = ElementId::Name(format!("{}-edit-{id}", self.id).into());
+        let book = self.book.clone();
         let field = cx.new(|cx| {
-            LinkedArea::new(
-                field_id,
-                body,
-                candidates,
-                |a| a.placeholder(placeholder),
+            CommentEditor::new(
+                CommentEditorOptions {
+                    id: field_id,
+                    initial,
+                    book: Some(book),
+                    owner_entry,
+                    placeholder,
+                    min_height: px(68.0),
+                    max_height: Some(px(220.0)),
+                    workspace: Some(lib),
+                },
                 window,
                 cx,
             )
@@ -1379,42 +1442,31 @@ impl ReviewView {
         let sub = cx.subscribe_in(
             &field,
             window,
-            move |this, field, e: &LinkedEvent, _, cx| match e {
-                LinkedEvent::Submitted => {
-                    this.finish_edit(&comment, Some(field.read(cx).text()), cx)
+            move |this, field, e: &CommentEditorEvent, _, cx| match e {
+                CommentEditorEvent::Changed => cx.notify(),
+                CommentEditorEvent::Submitted => {
+                    let rich = field.read(cx).rich_value(cx);
+                    this.finish_edit_rich(&comment, Some(rich), cx);
                 }
-                LinkedEvent::Cancelled => this.finish_edit(&comment, None, cx),
-                _ => {}
+                CommentEditorEvent::Cancelled => this.cancel_edit(&comment, cx),
             },
         );
-        let handle = gpui::Focusable::focus_handle(field.read(cx), cx);
-        window.focus(&handle, cx);
+        field.update(cx, |f, cx| f.focus(window, cx));
         self.editing = Some((id.to_owned(), field, sub));
         self.data_rev += 1;
         cx.notify();
     }
 
-    /// Ends editing: saves `text` (or cancels with `None`).
-    pub fn finish_edit(&mut self, id: &str, text: Option<String>, cx: &mut Context<Self>) {
+    pub fn finish_edit_rich(&mut self, id: &str, body: Option<RichText>, cx: &mut Context<Self>) {
         if self.writing.contains(id) {
             return;
         }
-        if let Some(text) = text {
+        if let Some(rich) = body {
+            if rich.is_plain_empty() {
+                return;
+            }
             let mut input = self.update_in(id);
-            let mut draft = self
-                .editing
-                .as_ref()
-                .filter(|(editing, _, _)| editing == id)
-                .map(|(_, field, _)| field.read(cx).draft().clone())
-                .or_else(|| {
-                    self.items
-                        .iter()
-                        .find(|item| item.id == id)
-                        .map(|item| crate::linked::draft(&item.body))
-                })
-                .unwrap_or_default();
-            draft.changed(&text);
-            input.body = Some(crate::linked::input(&draft));
+            input.body = Some(CommentBodyIn::Rich(rich.normalized()));
             self.write_v3(
                 id.to_owned(),
                 "comment.update",
@@ -1424,7 +1476,42 @@ impl ReviewView {
             );
             return;
         }
+        self.cancel_edit(id, cx);
+    }
+
+    /// Ends editing: saves `text` (or cancels with `None`).
+    pub fn finish_edit(&mut self, id: &str, text: Option<String>, cx: &mut Context<Self>) {
+        if self.writing.contains(id) {
+            return;
+        }
+        if let Some(text) = text {
+            let mut input = self.update_in(id);
+            let body = if let Some((_, field, _)) = self
+                .editing
+                .as_ref()
+                .filter(|(editing, _, _)| editing == id)
+                && field.read(cx).text(cx) == text
+            {
+                CommentBodyIn::Rich(field.read(cx).rich_value(cx))
+            } else {
+                CommentBodyIn::Plain(text)
+            };
+            input.body = Some(body);
+            self.write_v3(
+                id.to_owned(),
+                "comment.update",
+                serde_json::to_value(input).expect("serializable comment update"),
+                true,
+                cx,
+            );
+            return;
+        }
+        self.cancel_edit(id, cx);
+    }
+
+    fn cancel_edit(&mut self, id: &str, cx: &mut Context<Self>) {
         self.write_errors.remove(id);
+        self.sync_sheet_error(id, cx);
         if self
             .editing
             .as_ref()
@@ -2124,18 +2211,7 @@ impl ReviewView {
                 let (save, cancel) = (entity.clone(), entity.clone());
                 let (c1, c2) = (comment.clone(), comment.clone());
                 let f = field.clone();
-                let slip = div()
-                    .px(px(8.0))
-                    .py(px(6.0))
-                    .rounded(px(radius::SM))
-                    .bg(p.page.solid())
-                    .border(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(1).solid())
-                    .child(field.clone());
-                body = body.child(slip).child(
+                body = body.child(field.clone()).child(
                     div()
                         .flex()
                         .flex_row()
@@ -2147,7 +2223,7 @@ impl ReviewView {
                                 .small()
                                 .disabled(self.writing.contains(&item.id))
                                 .on_click(move |_, _, cx| {
-                                    cancel.update(cx, |this, cx| this.finish_edit(&c1, None, cx));
+                                    cancel.update(cx, |this, cx| this.cancel_edit(&c1, cx));
                                 }),
                         )
                         .child(
@@ -2156,13 +2232,13 @@ impl ReviewView {
                                 .small()
                                 .disabled(
                                     self.writing.contains(&item.id)
-                                        || f.read(cx).text().trim().is_empty(),
+                                        || f.read(cx).text(cx).trim().is_empty(),
                                 )
                                 .on_click(move |_, _, cx| {
-                                    let text = f.read(cx).text();
-                                    if !text.trim().is_empty() {
+                                    let rich = f.read(cx).rich_value(cx);
+                                    if !rich.is_plain_empty() {
                                         save.update(cx, |this, cx| {
-                                            this.finish_edit(&c2, Some(text), cx)
+                                            this.finish_edit_rich(&c2, Some(rich), cx)
                                         });
                                     }
                                 }),
@@ -2186,7 +2262,7 @@ impl ReviewView {
                         .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
                         // The writing rules for a line's start and end (「：」
                         // and 「。」 never open a line), as everywhere else.
-                        .child(self.linked_body(item, id("linked-body"), text)),
+                        .child(self.rich_body(item, id("rich-body"), text)),
                 );
             }
         }
@@ -2304,19 +2380,27 @@ impl ReviewView {
         hc.into_any_element()
     }
 
-    pub(crate) fn linked_body(
+    pub(crate) fn rich_body(
         &self,
         item: &CommentInfo,
         id: ElementId,
         fallback: SharedString,
     ) -> impl IntoElement + use<> {
-        let draft = if item.body.text.trim().is_empty() {
-            dr_ui::linked::Draft::plain(fallback.to_string())
-        } else {
-            crate::linked::draft(&item.body)
-        };
+        let doc = self
+            .v3
+            .as_ref()
+            .and_then(|st| st.snapshot.rich_body(&item.id))
+            .filter(|rich| !rich.is_plain_empty())
+            .map(crate::rich_text::to_ui_rich_doc)
+            .unwrap_or_else(|| {
+                if item.body.text.trim().is_empty() {
+                    dr_ui::rich_text::RichDoc::plain(fallback)
+                } else {
+                    crate::rich_text::to_ui_rich_doc(&RichText::from_linked(&item.body))
+                }
+            });
         let open = self.v3.as_ref().map(|s| s.open.clone());
-        dr_ui::linked::linked(id, draft).on_open(move |entry, window, cx| {
+        dr_ui::rich_text::rich_text(id, doc).on_open_entity(move |entry, window, cx| {
             if let Some(open) = &open {
                 open(
                     crate::v3::Target::Entry {
@@ -2377,7 +2461,7 @@ impl ReviewView {
                     .type_px(s.secondary, s.line_body)
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(done, |d| d.line_through())
-                    .child(self.linked_body(item, id("linked-body"), text)),
+                    .child(self.rich_body(item, id("rich-body"), text)),
             );
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
@@ -2761,7 +2845,7 @@ impl ReviewView {
                 let f_save = field.clone();
                 let e_save = entity.clone();
                 let e_cancel = entity.clone();
-                let is_empty = field.read(cx).text().trim().is_empty();
+                let is_empty = field.read(cx).text(cx).trim().is_empty();
                 glass::surface(
                     Ground::flat(p.page),
                     div()
@@ -2814,9 +2898,9 @@ impl ReviewView {
                                     .disabled(is_empty)
                                     .on_click(
                                         move |_, _, cx| {
-                                            let text = f_save.read(cx).text();
+                                            let rich = f_save.read(cx).rich_value(cx);
                                             e_save.update(cx, |this, cx| {
-                                                this.submit_floating_comment(text, cx);
+                                                this.submit_floating_rich_comment(rich, cx);
                                             });
                                         },
                                     ),
@@ -4814,7 +4898,7 @@ mod v3_write_tests {
         );
         view.update(cx, |v, cx| v.reload(cx));
         wait(cx, |cx| view.read_with(cx, |v, _| v.pending.is_none()));
-        assert_eq!(field.read_with(cx, |f, _| f.text()), draft);
+        assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), draft);
         view.update(cx, |v, cx| {
             v.finish_edit(&a, Some(draft.clone()), cx);
             v.set_done(&b, true, cx);
@@ -4847,7 +4931,7 @@ mod v3_write_tests {
         wait(cx, |cx| {
             view.read_with(cx, |v, _| v.write_errors.contains_key(&a))
         });
-        assert_eq!(field.read_with(cx, |f, _| f.text()), refused);
+        assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), refused);
         assert!(view.read_with(cx, |v, _| v.editing.is_some()));
         lib.close();
     }
@@ -4929,7 +5013,7 @@ mod v3_write_tests {
         wait(cx, |cx| view.read_with(cx, |v, _| v.loaded));
         cx.update(|window, cx| view.update(cx, |v, cx| v.edit(&id, window, cx)));
         let field = view.read_with(cx, |v, _| v.editing.as_ref().unwrap().1.clone());
-        assert_eq!(field.read_with(cx, |f, _| f.text()), text);
+        assert_eq!(field.read_with(cx, |f, cx| f.text(cx)), text);
         let edited = format!("w {text}");
         view.update(cx, |v, cx| v.finish_edit(&id, Some(edited.clone()), cx));
         wait(cx, |cx| {

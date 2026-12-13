@@ -1488,6 +1488,11 @@ impl CommentWriterV3 {
         super::linked_text::write(&self.map, "body", body)?;
         Ok(self)
     }
+
+    pub fn rich_body(&self, body: &RichText) -> Result<&Self> {
+        super::linked_text::write_rich(&self.map, "body", body)?;
+        Ok(self)
+    }
 }
 
 fn projection_origin(kind: &ProjectionKind) -> CommentOrigin {
@@ -2231,7 +2236,7 @@ impl<'a> BookTxnV3<'a> {
         // Applying a tree diff can allocate new node identities. Verify the
         // real result on a detached copy, never after a partial live write.
         let probe = loro::LoroDoc::new();
-        probe.config_text_style(crate::schema::style_config());
+        crate::schema::configure(&probe);
         probe.import(&self.view.doc.export(loro::ExportMode::Snapshot)?)?;
         probe.apply_diff(scoped.clone())?;
         for (collection, id) in records {

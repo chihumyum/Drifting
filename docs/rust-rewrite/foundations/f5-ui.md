@@ -560,6 +560,7 @@ M3 Pro，release 构建，1280×800 的样张、2 倍屏。帧时间是离屏（
 | `src/sand/` | 图标、记号、砂笔框（`stroke.rs` 是旧版 `lib/sand-frame.ts` 的移植）、读数 |
 | `src/components/` | 组件；`dock.rs` 是标签坞，`reorder.rs` 是拖动让位、落位和药丸长出的几何与时间（纯函数），以及一行先后变了时的让位滑动（`Glide`）；`paper.rs` 是条目页的白纸和纸片，`traces.rs` 是砂笔小控件（r1204） |
 | `src/text.rs` | 按中文规则换行的界面文字（`wrapped`），以及多行输入共用的分段排版 |
+| `src/rich_text.rs` | 轻量只读富文本渲染器（`rich_text`、`rich_paragraph`），直接基于 `text::shape`（保留 `prose-linebreak` 避头尾断行），支持多段、柔底引用块（无左竖条）、三类列表（砂笔任务框）、行内格式/高亮/代码底与可点击实体/网页链接（2026-12-13，审阅与素材批注卡共用） |
 | `src/input/` | 单行输入（`field.rs`，含无边框的 `bare`）、多行输入（`area.rs`：排版、断行、上下移动、软换行处的光标）；`ime.rs` 是 `gpui-ime` 之外的两样：字素边界、让系统丢弃拼音 |
 | `src/transitions.rs` | 翻页（`with_level` 把透明度交给页面）、推进 |
 | `src/components/color.rs` | 色标和系统取色器（macOS `NSColorPanel`、Windows `ChooseColorW`） |

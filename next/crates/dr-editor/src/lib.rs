@@ -22,6 +22,7 @@ pub mod anchors;
 pub mod assist;
 pub mod book;
 mod clipboard;
+pub mod comment;
 pub mod convert;
 pub mod decor;
 pub mod embeds;
@@ -50,8 +51,9 @@ pub use clipboard::{
     ClipboardHtml, ClipboardHtmlWriter, PasteAsPlainText, set_clipboard_html,
     set_clipboard_html_writer,
 };
+pub use comment::{CommentEditor, CommentEditorEvent, CommentEditorOptions, CommentSource};
 pub use embeds::{NoteEmbeds, NoteEvent};
-pub use links::{DriftingExtension, LinkTargets};
+pub use links::{DriftingExtension, ExtensionMode, LinkTargets};
 pub use page::{PageChrome, PageInfo, PageKind};
 pub use settings::{
     EditorSettings, EntityLinkBandStyle, EntityLinkColorMode, EntityLinkHighlightMode,
