@@ -10,8 +10,11 @@
 
 use std::collections::BTreeMap;
 
-use gpui::{Hsla, px};
+use dr_ui::fonts::Role;
+use dr_ui::theme::Theme;
+use gpui::{App, Global, Hsla, Pixels, px};
 use gpui_prose::ProseStyle;
+use gpui_prose::render::BlockStyle;
 use serde_json::Value;
 
 pub const FONT_SIZE: &str = "editor.font_size";
@@ -365,6 +368,69 @@ impl EditorSettings {
         style.justify = self.justify;
         style
     }
+}
+
+/// Entry prose's base style from `theme` before [`EditorSettings`] are applied:
+/// colours, default prose and code faces, and the host's gutter and title size.
+pub fn prose_base_style(theme: &Theme, gutter: Pixels, title_size: Pixels) -> ProseStyle {
+    let p = theme.palette;
+    ProseStyle {
+        font_family: Role::Prose.shared_family(),
+        mono_family: Role::Code.shared_family(),
+        gutter,
+        title_size,
+        text: p.ink(1).solid(),
+        muted: p.muted().solid(),
+        background: gpui::transparent_black(),
+        selection: p.accent.alpha(0.22),
+        cursor: theme.caret_color(),
+        link: p.accent.solid(),
+        ..ProseStyle::default()
+    }
+}
+
+/// Quotes, indents, rules, lists, code blocks, and callouts for entry prose in
+/// `theme` under `settings`.
+pub fn prose_block_style(theme: &Theme, settings: &EditorSettings) -> BlockStyle {
+    let mut style = crate::decor::block_style(theme.palette);
+    style.indent_step = f32::from(settings.tab_indent_width);
+    style
+}
+
+pub(crate) struct SharedProseSettings(EditorSettings);
+
+impl Global for SharedProseSettings {}
+
+/// Updates the shared entry prose [`EditorSettings`] so embedded prose views
+/// (such as [`crate::CommentEditor`] and read-only comment cards) follow live
+/// Appearance settings and redraw when they change.
+pub fn set_prose_settings(settings: EditorSettings, cx: &mut App) {
+    if cx
+        .try_global::<SharedProseSettings>()
+        .is_some_and(|g| g.0 == settings)
+    {
+        return;
+    }
+    cx.set_global(SharedProseSettings(settings));
+    cx.refresh_windows();
+}
+
+/// Returns the active shared entry prose [`EditorSettings`], or
+/// [`EditorSettings::default`] when none have been installed.
+pub fn prose_settings(cx: &App) -> EditorSettings {
+    cx.try_global::<SharedProseSettings>()
+        .map(|g| g.0.clone())
+        .unwrap_or_default()
+}
+
+/// Resolves the shared entry prose style, block style, and settings for
+/// embedded prose surfaces (`gutter = 0`, `title_size = 0`).
+pub fn resolved_prose_style(theme: &Theme, cx: &App) -> (ProseStyle, BlockStyle, EditorSettings) {
+    let settings = prose_settings(cx);
+    let base = prose_base_style(theme, px(0.0), px(0.0));
+    let style = settings.style(&base);
+    let block_style = prose_block_style(theme, &settings);
+    (style, block_style, settings)
 }
 
 #[cfg(test)]

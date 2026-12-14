@@ -36,7 +36,7 @@ pub use dr_editor::{
     ReadingPosition, decor::DecorLooks,
 };
 use dr_text::TextMetrics;
-use dr_ui::{Theme, fonts::Role, tokens::motion};
+use dr_ui::{Theme, tokens::motion};
 use dr_view_stats::LiveWords;
 use gpui::{
     AnyView, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
@@ -294,33 +294,11 @@ pub fn editor_settings(cx: &App) -> EditorSettings {
 /// editor draws no ground of its own: the paper under it is the page, with
 /// its rounded corners.
 pub fn base_style(theme: &Theme) -> ProseStyle {
-    let p = theme.palette;
-    ProseStyle {
-        font_family: Role::Prose.shared_family(),
-        mono_family: Role::Code.shared_family(),
-        gutter: px(PAGE_GUTTER),
-        title_size: px(TITLE_SIZE),
-        text: p.ink(1).solid(),
-        muted: p.muted().solid(),
-        background: gpui::transparent_black(),
-        selection: p.accent.alpha(0.22),
-        cursor: theme.caret_color(),
-        link: p.accent.solid(),
-        ..ProseStyle::default()
-    }
-}
-
-/// Quotes, indents, rules, lists, code blocks and callouts in the theme's
-/// inks: dr-editor's, so the shell and the paint layers hand the editor the
-/// same style.
-pub fn block_style(theme: &Theme) -> BlockStyle {
-    dr_editor::decor::block_style(theme.palette)
+    dr_editor::prose_base_style(theme, px(PAGE_GUTTER), px(TITLE_SIZE))
 }
 
 pub(crate) fn block_style_for(theme: &Theme, settings: &EditorSettings) -> BlockStyle {
-    let mut style = block_style(theme);
-    style.indent_step = f32::from(settings.tab_indent_width);
-    style
+    dr_editor::prose_block_style(theme, settings)
 }
 
 /// How comments, Agent changes, links and find hits look on the prose in
@@ -1269,6 +1247,7 @@ impl Workspace {
         self.editor_settings = settings.clone();
         self.editor_base = base.clone();
         self.editor_reduce = theme.reduce_motion;
+        dr_editor::set_prose_settings(settings.clone(), cx);
         let blocks = block_style_for(&theme, &settings);
         let views = self.all_page_views();
         for view in views {

@@ -7,10 +7,11 @@ use dr_ui::{
     Appearance,
     fonts::Role,
     rich_text::{BlockStyle, ListKind, RichDoc, RichParagraph, RichSpan, SpanStyle, rich_text},
-    theme::force_appearance,
+    theme::{Theme, force_appearance},
+    tokens::{Palette, radius},
 };
 use gpui::{
-    Context, InteractiveElement as _, IntoElement, ParentElement as _, Render,
+    Background, Context, Corners, InteractiveElement as _, IntoElement, ParentElement as _, Render,
     StatefulInteractiveElement as _, Styled as _, TestAppContext, VisualTestContext, Window, div,
     point, px, size,
 };
@@ -760,4 +761,392 @@ fn unhandled_entity_and_unsafe_url_propagate_clicks_and_skip_underlines(cx: &mut
         1,
         "clickable URL must stop propagation to parent container"
     );
+}
+
+#[gpui::test]
+fn font_family_and_paragraph_spacing_preserve_hang_links_and_themes(cx: &mut TestAppContext) {
+    cx.update(|cx| dr_ui::init(cx).unwrap());
+
+    struct Host {
+        opened_entities: Rc<RefCell<Vec<String>>>,
+        card_clicks: Rc<Cell<usize>>,
+    }
+
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let entities = self.opened_entities.clone();
+            let card_clicks = self.card_clicks.clone();
+
+            let two_paras = RichDoc {
+                paragraphs: vec![
+                    RichParagraph::plain("段落一"),
+                    RichParagraph::plain("段落二"),
+                ],
+            };
+            let two_bullets = RichDoc {
+                paragraphs: vec![
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Bullet),
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("列表项一")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Bullet),
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("列表项二")],
+                    ),
+                ],
+            };
+            let two_quotes = RichDoc {
+                paragraphs: vec![
+                    RichParagraph::new(
+                        BlockStyle {
+                            quote: true,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("引用段一")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            quote: true,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("引用段二")],
+                    ),
+                ],
+            };
+            let linked_doc = RichDoc {
+                paragraphs: vec![
+                    RichParagraph::plain("第一段纯文本"),
+                    RichParagraph::new(
+                        BlockStyle::default(),
+                        vec![
+                            RichSpan::new(
+                                "阿Q正传",
+                                SpanStyle {
+                                    bold: true,
+                                    entity: Some("entry-aq".into()),
+                                    ..SpanStyle::default()
+                                },
+                            ),
+                            RichSpan::plain(" 提及此处"),
+                        ],
+                    ),
+                ],
+            };
+
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .items_start()
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-default".into())
+                        .child(rich_text("rt-gap-default", two_paras.clone()).type_px(16.0, 24.0)),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-1em".into())
+                        .child(
+                            rich_text("rt-gap-1em", two_paras.clone())
+                                .font_role(Role::Prose)
+                                .font_family("Custom Prose Serif")
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(1.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-zero".into())
+                        .child(
+                            rich_text("rt-gap-zero", two_paras.clone())
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(0.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-neg".into())
+                        .child(
+                            rich_text("rt-gap-neg", two_paras)
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(-0.5),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-list-1em".into())
+                        .child(
+                            rich_text("rt-gap-list-1em", two_bullets)
+                                .font_family("Custom Prose Serif")
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(1.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-quote-default".into())
+                        .child(
+                            rich_text("rt-gap-quote-default", two_quotes.clone())
+                                .type_px(16.0, 24.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(260.0))
+                        .debug_selector(|| "gap-quote-1em".into())
+                        .child(
+                            rich_text("rt-gap-quote-1em", two_quotes)
+                                .font_family("Custom Prose Serif")
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(1.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(60.0))
+                        .debug_selector(|| "custom-hang-10".into())
+                        .child(
+                            rich_text(
+                                "rt-custom-hang-10",
+                                RichDoc::plain("一二三四五六七八九十。"),
+                            )
+                            .font_role(Role::Prose)
+                            .font_family("Custom Prose Serif")
+                            .type_px(10.0, 20.0)
+                            .paragraph_spacing(1.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .w(px(60.0))
+                        .debug_selector(|| "custom-wrap-11".into())
+                        .child(
+                            rich_text(
+                                "rt-custom-wrap-11",
+                                RichDoc::plain("一二三四五六七八九十甲"),
+                            )
+                            .font_role(Role::Prose)
+                            .font_family("Custom Prose Serif")
+                            .type_px(10.0, 20.0)
+                            .paragraph_spacing(1.0),
+                        ),
+                )
+                .child(
+                    div()
+                        .id("spaced-card")
+                        .debug_selector(|| "spaced-card".into())
+                        .w(px(260.0))
+                        .on_click(move |_, _, _| {
+                            card_clicks.set(card_clicks.get() + 1);
+                        })
+                        .child(
+                            rich_text("rt-spaced-card", linked_doc)
+                                .font_role(Role::Prose)
+                                .font_family("Custom Prose Serif")
+                                .type_px(16.0, 24.0)
+                                .paragraph_spacing(1.0)
+                                .on_open_entity(move |id, _, _| {
+                                    entities.borrow_mut().push(id.to_string());
+                                }),
+                        ),
+                )
+        }
+    }
+
+    let (host, vcx) = cx.add_window_view(|_, _| Host {
+        opened_entities: Rc::default(),
+        card_clicks: Rc::new(Cell::new(0)),
+    });
+    vcx.simulate_resize(size(px(360.0), px(1200.0)));
+    vcx.update(|window, _| window.activate_window());
+    draw(vcx);
+
+    let h = |vcx: &mut VisualTestContext, sel: &'static str| {
+        f32::from(vcx.debug_bounds(sel).expect(sel).size.height)
+    };
+
+    assert_eq!(h(vcx, "gap-default"), 54.0);
+    assert_eq!(h(vcx, "gap-1em"), 64.0);
+    assert_eq!(h(vcx, "gap-zero"), 48.0);
+    assert_eq!(h(vcx, "gap-neg"), 48.0);
+
+    assert_eq!(h(vcx, "gap-list-1em"), 50.0);
+
+    assert_eq!(h(vcx, "gap-quote-default"), 64.0);
+    assert_eq!(h(vcx, "gap-quote-1em"), 76.0);
+
+    assert_eq!(h(vcx, "custom-hang-10"), 20.0);
+    assert_eq!(h(vcx, "custom-wrap-11"), 40.0);
+
+    let card = vcx.debug_bounds("spaced-card").unwrap();
+    assert_eq!(f32::from(card.size.height), 64.0);
+    vcx.simulate_click(
+        point(card.left() + px(12.0), card.top() + px(52.0)),
+        gpui::Modifiers::default(),
+    );
+    draw(vcx);
+    assert_eq!(
+        host.read_with(vcx, |h, _| h.opened_entities.borrow().clone()),
+        ["entry-aq"]
+    );
+    assert_eq!(host.read_with(vcx, |h, _| h.card_clicks.get()), 0);
+
+    vcx.simulate_click(
+        point(card.left() + px(12.0), card.top() + px(12.0)),
+        gpui::Modifiers::default(),
+    );
+    draw(vcx);
+    assert_eq!(host.read_with(vcx, |h, _| h.card_clicks.get()), 1);
+
+    vcx.update(|_, cx| force_appearance(Some(Appearance::Dark), cx));
+    draw(vcx);
+    assert_eq!(h(vcx, "gap-1em"), 64.0);
+    assert_eq!(h(vcx, "gap-list-1em"), 50.0);
+    assert_eq!(h(vcx, "gap-quote-1em"), 76.0);
+    assert_eq!(h(vcx, "custom-hang-10"), 20.0);
+}
+
+#[gpui::test]
+fn entry_prose_block_and_inline_styling_matches_palette_in_light_and_dark(cx: &mut TestAppContext) {
+    cx.update(|cx| dr_ui::init(cx).unwrap());
+
+    struct Host;
+
+    impl Render for Host {
+        fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let p = Theme::of(window, cx).palette;
+            let doc = RichDoc {
+                paragraphs: vec![
+                    RichParagraph::new(
+                        BlockStyle {
+                            quote: true,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("软底色引用，与正文引用保持一致")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle::default(),
+                        vec![
+                            RichSpan::plain("行内代码 "),
+                            RichSpan::new(
+                                "inline_code()",
+                                SpanStyle {
+                                    code: true,
+                                    ..SpanStyle::default()
+                                },
+                            ),
+                        ],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Bullet),
+                            list_level: 0,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("无序列表标记")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Ordered),
+                            list_level: 0,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("有序列表标记")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Task),
+                            checked: false,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("未完成任务")],
+                    ),
+                    RichParagraph::new(
+                        BlockStyle {
+                            list: Some(ListKind::Task),
+                            checked: true,
+                            ..BlockStyle::default()
+                        },
+                        vec![RichSpan::plain("已完成任务")],
+                    ),
+                ],
+            };
+
+            div().size_full().child(
+                div()
+                    .w(px(280.0))
+                    .debug_selector(|| "prose-aligned".into())
+                    .child(
+                        rich_text("rt-prose-aligned", doc)
+                            .font_role(Role::Prose)
+                            .type_px(16.0, 24.0)
+                            .text_color(p.ink(1).solid())
+                            .paragraph_spacing(0.75),
+                    ),
+            )
+        }
+    }
+
+    let (_, vcx) = cx.add_window_view(|_, _| Host);
+    vcx.simulate_resize(size(px(360.0), px(800.0)));
+
+    let assert_palette_quads = |vcx: &mut VisualTestContext, p: &Palette| {
+        draw(vcx);
+        let (scale, quads) =
+            vcx.update(|window, _| (window.scale_factor(), window.painted_quads()));
+        let expected_quote_bg = Background::from(p.desk.alpha(if p.dark { 0.7 } else { 0.5 }));
+        let expected_quote_radius = Corners::all(px(radius::MD).scale(scale));
+        let expected_code_bg = Background::from(p.desk.solid());
+        let expected_list_bg = Background::from(p.ink(2).solid());
+
+        let quote_quad = quads.iter().find(|q| q.background == expected_quote_bg);
+        let quote_quad = quote_quad.unwrap_or_else(|| {
+            panic!(
+                "missing blockquote wash quad (dark={}): expected {expected_quote_bg:?}",
+                p.dark
+            )
+        });
+        assert_eq!(
+            quote_quad.corner_radii, expected_quote_radius,
+            "blockquote should use radius::MD (dark={})",
+            p.dark
+        );
+        assert_eq!(
+            quote_quad.border_widths,
+            gpui::Edges::all(gpui::ScaledPixels(0.0)),
+            "blockquote must stay a soft wash with no border/accent bar (dark={})",
+            p.dark
+        );
+
+        assert!(
+            quads.iter().any(|q| q.background == expected_code_bg),
+            "missing inline code wash quad matching palette.desk.solid() (dark={})",
+            p.dark
+        );
+        assert!(
+            quads.iter().any(|q| q.background == expected_list_bg),
+            "missing bullet list marker quad matching palette.ink(2).solid() (dark={})",
+            p.dark
+        );
+    };
+
+    assert_palette_quads(vcx, &Palette::LIGHT);
+    let light_h = vcx.debug_bounds("prose-aligned").unwrap().size.height;
+
+    vcx.update(|_, cx| force_appearance(Some(Appearance::Dark), cx));
+    assert_palette_quads(vcx, &Palette::DARK);
+    let dark_h = vcx.debug_bounds("prose-aligned").unwrap().size.height;
+    assert_eq!(light_h, dark_h);
 }

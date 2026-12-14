@@ -744,6 +744,7 @@ impl Workspace {
             }),
         ];
         let editor_settings = editors::editor_settings(cx);
+        dr_editor::set_prose_settings(editor_settings.clone(), cx);
         let editor_base = editors::base_style(&Theme::of(window, cx));
         // F3 links the names its text commands write when the author's
         // setting says so (自动要素链接).

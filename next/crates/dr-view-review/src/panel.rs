@@ -64,13 +64,38 @@ use crate::agent_bridge::{self, CommentAgentRequest, CompanionFocusRequest, Conv
 use crate::model::{
     Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter,
 };
-use crate::sheet::{ClosingDetail, SheetDraft, SheetSaveError};
+use crate::sheet::{SheetDraft, SheetSaveError};
 use crate::v3::PartWhere;
 
 /// Trailing debounce delay before an open comment body edit auto-saves.
 pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
 
-const DETAIL_SLIDE: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
+const EXPAND_MOTION: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
+
+pub(crate) struct CollapsingCard {
+    pub(crate) id: String,
+    pub(crate) body_rich: RichText,
+    pub(crate) start_h: f32,
+    pub(crate) end_h: f32,
+    pub(crate) anim: Tween,
+}
+
+enum InlineExpand<'a> {
+    Open {
+        progress: f32,
+        settled: bool,
+    },
+    Collapsing {
+        body_rich: &'a RichText,
+        start_h: f32,
+        end_h: f32,
+        progress: f32,
+    },
+}
+
+fn expanded_card_chrome_height(theme: &Theme) -> f32 {
+    2.0 * theme.density.rail().card_pad_y + theme.scale.line_caption.max(24.0)
+}
 
 fn reduce_motion(cx: &gpui::App) -> bool {
     cx.try_global::<dr_ui::theme::ThemeSettings>()
@@ -238,8 +263,10 @@ pub struct ReviewView {
     pub(crate) sheet_id: Option<String>,
     pub(crate) sheet_width_ratio: f32,
     pub(crate) sheet_draft: Option<SheetDraft>,
-    pub(crate) detail_slide: Tween,
-    pub(crate) closing_detail: Option<ClosingDetail>,
+    pub(crate) expand_anim: Tween,
+    expanded_heights: RefCell<HashMap<String, f32>>,
+    collapsed_heights: RefCell<HashMap<String, f32>>,
+    pub(crate) collapsing: Option<CollapsingCard>,
     expanded_tasks: HashSet<String>,
     collapsed_groups: HashSet<String>,
     reveal: Option<Reveal>,
@@ -370,8 +397,10 @@ impl ReviewView {
             sheet_id: None,
             sheet_width_ratio: DEFAULT_WIDTH_RATIO,
             sheet_draft: None,
-            detail_slide: Tween::still(0.0),
-            closing_detail: None,
+            expand_anim: Tween::still(0.0),
+            expanded_heights: RefCell::new(HashMap::new()),
+            collapsed_heights: RefCell::new(HashMap::new()),
+            collapsing: None,
             expanded_tasks: HashSet::new(),
             collapsed_groups: HashSet::new(),
             reveal: None,
@@ -472,6 +501,8 @@ impl ReviewView {
             self.asking.clear();
             self.recent_body_commits.clear();
             self.close_sheet_state();
+            self.expanded_heights.borrow_mut().clear();
+            self.collapsed_heights.borrow_mut().clear();
             self.agent_flyout = None;
             self.expanded_tasks.clear();
             self.pinwheels.borrow_mut().clear();
@@ -503,6 +534,8 @@ impl ReviewView {
         }
         if changed_book {
             self.reload(cx);
+        } else if changed_target {
+            self.dismiss_hidden_inline_sheet(cx);
         }
         if changed_book || changed_target {
             cx.notify();
@@ -533,8 +566,11 @@ impl ReviewView {
             self.fill_width = None;
             self.columns = 1;
             if was_filled {
-                self.closing_detail = None;
-                self.detail_slide = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+                self.collapsing = None;
+                self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+                if let Some(sid) = self.sheet_id.clone() {
+                    self.auto_scroll_id = Some(sid);
+                }
             }
             if changed {
                 cx.notify();
@@ -546,8 +582,8 @@ impl ReviewView {
         self.is_filled = true;
         self.fill_width = Some(w);
         if !was_filled {
-            self.closing_detail = None;
-            self.detail_slide = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+            self.collapsing = None;
+            self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
         }
         if changed {
             self.columns = fill_columns(Some(self.effective_list_width(w, cx)));
@@ -558,14 +594,45 @@ impl ReviewView {
     fn close_sheet_state(&mut self) {
         self.sheet_id = None;
         self.sheet_draft = None;
-        self.closing_detail = None;
-        self.detail_slide = Tween::still(0.0);
+        self.collapsing = None;
+        self.expand_anim = Tween::still(0.0);
     }
 
-    fn detach_and_flush_sheet_draft(&mut self, cx: &mut Context<Self>) -> Option<ClosingDetail> {
+    fn start_collapsing(&mut self, id: String, body_rich: RichText, now: Instant) {
+        let collapsed_h = self
+            .collapsed_heights
+            .borrow()
+            .get(&id)
+            .copied()
+            .unwrap_or(0.0);
+        let frac = self.expand_anim.value(now).clamp(0.0, 1.0);
+        let start_h = match self.expanded_heights.borrow().get(&id).copied() {
+            Some(full_h) => {
+                let min_h = collapsed_h.min(full_h);
+                min_h + (full_h - min_h) * frac
+            }
+            None => collapsed_h,
+        };
+        let end_h = collapsed_h.min(start_h);
+        if start_h - end_h > 0.5 {
+            let mut anim = Tween::still(1.0);
+            anim.retarget_motion(0.0, now, EXPAND_MOTION, false);
+            self.collapsing = Some(CollapsingCard {
+                id,
+                body_rich,
+                start_h,
+                end_h,
+                anim,
+            });
+        } else {
+            self.collapsing = None;
+        }
+    }
+
+    fn detach_and_flush_sheet_draft(&mut self, cx: &mut Context<Self>) -> Option<RichText> {
         self.flush_sheet_edit(false, cx);
         let closing = self.sheet_id.as_deref().and_then(|cid| {
-            let item = self.items.iter().find(|i| i.id == cid).cloned()?;
+            let item = self.items.iter().find(|i| i.id == cid)?;
             let body_rich = self
                 .sheet_draft
                 .as_ref()
@@ -579,7 +646,7 @@ impl ReviewView {
                 })
                 .unwrap_or_else(|| RichText::from_linked(&item.body))
                 .normalized();
-            Some(ClosingDetail { item, body_rich })
+            Some(body_rich)
         });
         if let Some(draft) = &mut self.sheet_draft {
             draft.debounce = None;
@@ -597,23 +664,29 @@ impl ReviewView {
         closing
     }
 
-    /// Closes the detail view / temporary editor sheet if open, flushing any
+    /// Closes the in-place expanded card or side sheet if open, flushing any
     /// pending edit first. Returns whether one was open.
     pub fn dismiss_sheet(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sheet_id.is_none() && self.sheet_draft.is_none() {
             return false;
         }
+        let prev_id = self.sheet_id.clone();
         let was_docked = self.is_sheet_docked(cx);
         let closing = self.detach_and_flush_sheet_draft(cx);
         self.sheet_id = None;
         self.sheet_draft = None;
         if !self.is_filled && !reduce_motion(cx) {
-            self.closing_detail = closing;
-            self.detail_slide
-                .retarget_motion(0.0, anim::now(), DETAIL_SLIDE, false);
+            if let (Some(cid), Some(detail)) = (prev_id, closing)
+                && self.is_inline_item_visible(&cid)
+            {
+                self.start_collapsing(cid, detail, anim::now());
+            } else {
+                self.collapsing = None;
+            }
+            self.expand_anim = Tween::still(0.0);
         } else {
-            self.closing_detail = None;
-            self.detail_slide = Tween::still(0.0);
+            self.collapsing = None;
+            self.expand_anim = Tween::still(0.0);
             if was_docked && self.is_filled {
                 self.recompute_fill_columns(cx);
             }
@@ -626,9 +699,13 @@ impl ReviewView {
         self.sheet_id.as_deref()
     }
 
-    /// Live `CommentEditor` of the open detail view / temporary editor sheet (non-task comments).
+    /// Live `CommentEditor` of the open in-place expanded card or side sheet (non-task comments).
     pub fn sheet_editor(&self) -> Option<Entity<CommentEditor>> {
         self.sheet_draft.as_ref().and_then(|d| d.area.clone())
+    }
+
+    fn has_sheet_error(&self) -> bool {
+        self.sheet_draft.as_ref().is_some_and(|d| d.error.is_some())
     }
 
     /// Whether the currently open detail draft is paused on a guarded write conflict.
@@ -663,6 +740,14 @@ impl ReviewView {
             return;
         };
         self.selected_id = Some(id.to_owned());
+        self.auto_scroll_id = Some(id.to_owned());
+        if self
+            .agent_flyout
+            .as_ref()
+            .is_some_and(|f| f.comment_id == id)
+        {
+            self.agent_flyout = None;
+        }
         if self.sheet_id.as_deref() == Some(id)
             && self.sheet_draft.as_ref().is_some_and(|d| d.id == id)
         {
@@ -672,19 +757,55 @@ impl ReviewView {
                 window.focus(&self.focus, cx);
             }
             if !self.is_filled {
-                self.closing_detail = None;
                 let reduce = Theme::of(window, cx).reduce_motion;
-                self.detail_slide
-                    .retarget_motion(1.0, anim::now(), DETAIL_SLIDE, reduce);
+                self.expand_anim
+                    .retarget_motion(1.0, anim::now(), EXPAND_MOTION, reduce);
             }
             cx.notify();
             return;
         }
-        if self.sheet_id.is_some() || self.sheet_draft.is_some() {
-            let _ = self.detach_and_flush_sheet_draft(cx);
-        }
+        let now = anim::now();
+        let reduce = Theme::of(window, cx).reduce_motion;
+        let resume_from = self.collapsing.as_ref().filter(|c| c.id == id).map(|c| {
+            let c_p = c.anim.value(now).clamp(0.0, 1.0);
+            let cur_h = c.end_h + (c.start_h - c.end_h) * c_p;
+            let collapsed_h = self
+                .collapsed_heights
+                .borrow()
+                .get(id)
+                .copied()
+                .unwrap_or(0.0);
+            match self.expanded_heights.borrow().get(id).copied() {
+                Some(full_h) => {
+                    let min_h = collapsed_h.min(full_h);
+                    if full_h > min_h + 0.5 {
+                        ((cur_h - min_h) / (full_h - min_h)).clamp(0.0, 1.0)
+                    } else {
+                        1.0
+                    }
+                }
+                None => 0.0,
+            }
+        });
         let was_docked = self.is_sheet_docked(cx);
-        self.closing_detail = None;
+        if self.sheet_id.is_some() || self.sheet_draft.is_some() {
+            let prev_id = self.sheet_id.clone();
+            let closing = self.detach_and_flush_sheet_draft(cx);
+            if !self.is_filled
+                && !reduce
+                && let (Some(prev), Some(detail)) = (prev_id, closing)
+                && self
+                    .v3
+                    .as_ref()
+                    .is_some_and(|st| st.snapshot.item(&prev).is_some())
+            {
+                self.start_collapsing(prev, detail, now);
+            } else {
+                self.collapsing = None;
+            }
+        } else if resume_from.is_some() {
+            self.collapsing = None;
+        }
         self.sheet_id = Some(id.to_owned());
         if item.origin != "marker" {
             self.want_original(id, cx);
@@ -864,9 +985,9 @@ impl ReviewView {
         self.data_rev += 1;
         self.sync_sheet_error(id, cx);
         if !self.is_filled {
-            let reduce = Theme::of(window, cx).reduce_motion;
-            self.detail_slide
-                .retarget_motion(1.0, anim::now(), DETAIL_SLIDE, reduce);
+            self.expand_anim = Tween::still(resume_from.unwrap_or(0.0));
+            self.expand_anim
+                .retarget_motion(1.0, now, EXPAND_MOTION, reduce);
         } else if !was_docked && self.is_sheet_docked(cx) {
             self.recompute_fill_columns(cx);
         }
@@ -1325,6 +1446,8 @@ impl ReviewView {
             if self.v3.is_some() {
                 self.recent_body_commits.clear();
                 self.close_sheet_state();
+                self.expanded_heights.borrow_mut().clear();
+                self.collapsed_heights.borrow_mut().clear();
                 self.agent_flyout = None;
                 self.expanded_tasks.clear();
                 self.writing.clear();
@@ -1470,6 +1593,21 @@ impl ReviewView {
                             // unsaved field from the UI. This card is display-only.
                             this.items.push(card);
                         }
+                        if this
+                            .collapsing
+                            .as_ref()
+                            .is_some_and(|c| !this.items.iter().any(|i| i.id == c.id))
+                        {
+                            this.collapsing = None;
+                        }
+                        let live_ids: HashSet<&str> =
+                            this.items.iter().map(|i| i.id.as_str()).collect();
+                        this.expanded_heights
+                            .borrow_mut()
+                            .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.collapsed_heights
+                            .borrow_mut()
+                            .retain(|id, _| live_ids.contains(id.as_str()));
                         if let Some(sid) = this.sheet_id.clone() {
                             if let Some(item) = this.items.iter().find(|i| i.id == sid).cloned() {
                                 let can_sync = this.sheet_draft.as_ref().is_some_and(|d| {
@@ -1527,6 +1665,7 @@ impl ReviewView {
                         this.loaded = true;
                         this.originals.clear();
                         this.apply_reveal();
+                        this.dismiss_hidden_inline_sheet(cx);
                     }
                     Err(e) => {
                         log::warn!("review: v3 load: {e}");
@@ -1569,7 +1708,7 @@ impl ReviewView {
         self.v3.as_ref().map(|s| &s.snapshot)
     }
 
-    /// Comment currently open in an editable detail view, if any (`task` comments report `None`).
+    /// Comment currently open in an editable in-place expanded card or side sheet, if any (`task` comments report `None`).
     pub fn editing_id(&self) -> Option<&str> {
         self.sheet_draft
             .as_ref()
@@ -1666,21 +1805,123 @@ impl ReviewView {
 
     /// What is listed now (filtered by `origin_filter`, legacy `filter`, `current_only`, and sorted by `sort_order`).
     pub fn listing(&self) -> Listing {
-        self.v3
+        let scope = self
+            .v3
+            .as_ref()
+            .and_then(|state| self.current_only.then_some(state.scope.as_ref()).flatten());
+        let mut listing = self
+            .v3
             .as_ref()
             .map(|state| {
-                state.snapshot.cards_sorted(
-                    self.origin_filter,
-                    self.filter,
-                    self.current_only.then_some(state.scope.as_ref()).flatten(),
-                    self.sort_order,
-                )
+                state
+                    .snapshot
+                    .cards_sorted(self.origin_filter, self.filter, scope, self.sort_order)
             })
-            .unwrap_or_default()
+            .unwrap_or_default();
+        self.inject_preserved_draft(&mut listing, self.origin_filter, self.filter, scope);
+        listing
+    }
+
+    fn inject_preserved_draft(
+        &self,
+        listing: &mut Listing,
+        origin_filter: OriginFilter,
+        filter: Filter,
+        scope: Option<&crate::v3::Target>,
+    ) {
+        let Some(state) = &self.v3 else { return };
+        let Some(draft) = self
+            .sheet_draft
+            .as_ref()
+            .filter(|d| d.has_unsaved_work() || self.write_errors.contains_key(&d.id))
+        else {
+            return;
+        };
+        if state.snapshot.item(&draft.id).is_some()
+            || listing
+                .open
+                .iter()
+                .chain(&listing.resolved)
+                .flat_map(|g| &g.items)
+                .any(|item| item.id == draft.id)
+        {
+            return;
+        }
+        let Some(card) = self.items.iter().find(|item| item.id == draft.id) else {
+            return;
+        };
+        let is_projected = matches!(card.origin.as_str(), "marker" | "task");
+        let matches_kind = match filter {
+            Filter::All => true,
+            Filter::Comments => !is_projected,
+            Filter::Todos => is_projected,
+        };
+        if !matches_kind
+            || !origin_filter.matches(&card.origin)
+            || scope.is_some_and(|sc| !card_matches_scope(card, sc))
+        {
+            return;
+        }
+        let place = preserved_draft_place(state, card);
+        let bucket = if card.status == "resolved" {
+            listing.resolved_count += 1;
+            &mut listing.resolved
+        } else {
+            &mut listing.open
+        };
+        insert_card_into_groups(
+            bucket,
+            place,
+            card.clone(),
+            self.sort_order,
+            Some(&state.snapshot),
+        );
+    }
+
+    fn is_inline_item_visible(&self, id: &str) -> bool {
+        let listing = self.listing();
+        let fold_tasks = self.origin_filter != OriginFilter::Task;
+        for group in listing.open.iter().chain(&listing.resolved) {
+            let Some(item) = group.items.iter().find(|i| i.id == id) else {
+                continue;
+            };
+            if self.group_mode == GroupMode::Flat {
+                return true;
+            }
+            let group_key = group.key();
+            if self.collapsed_groups.contains(&group_key) {
+                return false;
+            }
+            if fold_tasks && item.origin == "task" && !self.expanded_tasks.contains(&group_key) {
+                return false;
+            }
+            return true;
+        }
+        false
+    }
+
+    fn dismiss_hidden_inline_sheet(&mut self, cx: &mut Context<Self>) {
+        if self.is_filled {
+            return;
+        }
+        if let Some(c) = &self.collapsing
+            && !self.is_inline_item_visible(&c.id)
+        {
+            self.collapsing = None;
+        }
+        let Some(sid) = self.sheet_id.clone() else {
+            return;
+        };
+        if self.is_inline_item_visible(&sid) || self.has_sheet_error() {
+            return;
+        }
+        let _ = self.detach_and_flush_sheet_draft(cx);
+        self.close_sheet_state();
     }
 
     pub fn set_filter(&mut self, filter: Filter, cx: &mut Context<Self>) {
         self.filter = filter;
+        self.dismiss_hidden_inline_sheet(cx);
         cx.notify();
     }
 
@@ -1701,6 +1942,7 @@ impl ReviewView {
     pub fn set_origin_filter(&mut self, origin: OriginFilter, cx: &mut Context<Self>) {
         self.origin_filter = origin;
         self.save_prefs();
+        self.dismiss_hidden_inline_sheet(cx);
         cx.notify();
     }
 
@@ -1711,6 +1953,7 @@ impl ReviewView {
     pub fn set_current_only(&mut self, on: bool, cx: &mut Context<Self>) {
         self.current_only = on;
         self.save_prefs();
+        self.dismiss_hidden_inline_sheet(cx);
         cx.notify();
     }
 
@@ -1737,6 +1980,15 @@ impl ReviewView {
     pub fn toggle_group_collapse(&mut self, group_key: &str, cx: &mut Context<Self>) {
         if !self.collapsed_groups.remove(group_key) {
             self.collapsed_groups.insert(group_key.to_owned());
+            if !self.is_filled
+                && let Some(sid) = self.sheet_id.clone()
+                && !self.is_inline_item_visible(&sid)
+                && self.has_sheet_error()
+            {
+                self.collapsed_groups.remove(group_key);
+            } else {
+                self.dismiss_hidden_inline_sheet(cx);
+            }
         }
         cx.notify();
     }
@@ -1889,6 +2141,8 @@ impl ReviewView {
     pub fn toggle_task_fold(&mut self, group_key: &str, cx: &mut Context<Self>) {
         if !self.expanded_tasks.remove(group_key) {
             self.expanded_tasks.insert(group_key.to_owned());
+        } else {
+            self.dismiss_hidden_inline_sheet(cx);
         }
         cx.notify();
     }
@@ -2066,7 +2320,7 @@ impl ReviewView {
         );
     }
 
-    /// Opens the comment detail view to edit a comment (`task` cards cannot be edited here).
+    /// Opens the in-place expanded card or side sheet to edit a comment (`task` cards cannot be edited here).
     pub fn edit(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let Some(item) = self.items.iter().find(|i| i.id == id) else {
             return;
@@ -2111,7 +2365,11 @@ impl ReviewView {
             if was_docked && self.is_filled {
                 self.recompute_fill_columns(cx);
             }
+        } else if self.collapsing.as_ref().is_some_and(|c| c.id == id) {
+            self.collapsing = None;
         }
+        self.expanded_heights.borrow_mut().remove(id);
+        self.collapsed_heights.borrow_mut().remove(id);
         self.write_v3(
             id.to_owned(),
             "comment.delete",
@@ -2685,6 +2943,354 @@ impl ReviewView {
         )
     }
 
+    fn inline_expand_state(&self, id: &str, now: Instant) -> Option<InlineExpand<'_>> {
+        if self.is_filled {
+            return None;
+        }
+        if self.sheet_id.as_deref() == Some(id) {
+            let progress = self.expand_anim.value(now).clamp(0.0, 1.0);
+            let settled = self.expand_anim.settled(now);
+            return Some(InlineExpand::Open { progress, settled });
+        }
+        if let Some(c) = &self.collapsing
+            && c.id == id
+        {
+            let progress = c.anim.value(now).clamp(0.0, 1.0);
+            return Some(InlineExpand::Collapsing {
+                body_rich: &c.body_rich,
+                start_h: c.start_h,
+                end_h: c.end_h,
+                progress,
+            });
+        }
+        None
+    }
+
+    fn is_card_lit(&self, id: &str, cx: &gpui::App) -> bool {
+        let focus = ReviewFocus::get(cx);
+        focus.prose.iter().any(|s| s == id)
+            || focus.cards.iter().any(|s| s == id)
+            || self.selected_id.as_deref() == Some(id)
+            || self.sheet_id.as_deref() == Some(id)
+    }
+
+    fn card_head_meta(
+        &self,
+        item: &CommentInfo,
+        where_label: SharedString,
+        strike_where: bool,
+        theme: &Theme,
+    ) -> impl IntoElement + use<> {
+        let (p, s) = (theme.palette, theme.scale);
+        let origin_word = self.origin_word(item);
+        let meta_sel = format!("{}-card-meta-{}", self.id, item.id);
+        let where_sel = format!("{}-card-where-{}", self.id, item.id);
+        div()
+            .debug_selector(move || meta_sel.clone())
+            .flex_1()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(6.0))
+            .when(!where_label.is_empty(), |d| {
+                d.child(
+                    div()
+                        .debug_selector(move || where_sel.clone())
+                        .min_w_0()
+                        .truncate()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(4).solid())
+                        .when(strike_where, |d| d.line_through())
+                        .child(where_label),
+                )
+            })
+            .when_some(origin_word, |d, word| {
+                d.child(
+                    div()
+                        .flex_none()
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.comment.solid())
+                        .child(word),
+                )
+            })
+    }
+
+    fn wrap_card(
+        &self,
+        wrap_id: ElementId,
+        item_id: &str,
+        collapsed_chrome_h: Option<f32>,
+        inner: impl IntoElement,
+        cx: &mut Context<Self>,
+    ) -> gpui::Stateful<gpui::Div> {
+        let pointed = item_id.to_owned();
+        let bounds_cid = item_id.to_owned();
+        let bounds_view = cx.weak_entity();
+        let card_sel = format!("{}-comment-{item_id}", self.id);
+        div()
+            .id(wrap_id)
+            .debug_selector(move || card_sel.clone())
+            .relative()
+            .w_full()
+            .child(
+                canvas(
+                    move |b, _, cx| {
+                        if let Some(v) = bounds_view.upgrade() {
+                            let rv = v.read(cx);
+                            rv.card_bounds.borrow_mut().insert(bounds_cid.clone(), b);
+                            if let Some(chrome_h) = collapsed_chrome_h {
+                                let body_h = (f32::from(b.size.height) - chrome_h).max(0.0);
+                                rv.collapsed_heights
+                                    .borrow_mut()
+                                    .insert(bounds_cid.clone(), body_h);
+                            }
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full(),
+            )
+            .on_hover(move |hovered, _, cx| {
+                let ids = if *hovered {
+                    vec![pointed.clone()]
+                } else {
+                    Vec::new()
+                };
+                ReviewFocus::point_cards(ids, cx);
+            })
+            .child(inner)
+            .when_some(
+                self.reveal
+                    .as_ref()
+                    .filter(|request| request.ready && request.id == item_id),
+                |card, request| self.attach_reveal_probe(card, request, cx),
+            )
+    }
+
+    fn expanded_card(
+        &self,
+        item: &CommentInfo,
+        resolved: bool,
+        expand: InlineExpand<'_>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let rail = theme.density.rail();
+        let interactive = matches!(expand, InlineExpand::Open { .. });
+        let is_settled = matches!(expand, InlineExpand::Open { settled: true, .. });
+        let closing_rich = match expand {
+            InlineExpand::Open { .. } => None,
+            InlineExpand::Collapsing { body_rich, .. } => Some(body_rich),
+        };
+        let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
+        let entity = cx.entity();
+        let comment = item.id.clone();
+
+        let v3_item = self.v3.as_ref().and_then(|st| st.snapshot.item(&item.id));
+        let target_missing =
+            v3_item.is_some_and(|i| i.target_missing && i.place != crate::v3::Place::Gone);
+        let where_label = v3_item.map(|i| self.format_where(i)).unwrap_or_default();
+        let quote_text = (item.origin != "marker")
+            .then(|| {
+                item.quote
+                    .as_deref()
+                    .map(str::trim)
+                    .filter(|q| !q.is_empty())
+            })
+            .flatten();
+        let strike_where = target_missing && quote_text.is_none();
+        let done = item.status == "resolved";
+        let head_meta = self.card_head_meta(item, where_label, strike_where, &theme);
+
+        let collapse_id = if interactive {
+            ElementId::Name(format!("{}-card-collapse-{}", self.id, item.id).into())
+        } else {
+            ElementId::Name(format!("{}-card-collapse-closing-{}", self.id, item.id).into())
+        };
+        let mut collapse_btn = PanelIconButton::new(collapse_id, Icon::ChevronUp)
+            .label(
+                self.i18n
+                    .t(keys::super_element::isles::detail::CLOSE)
+                    .to_owned(),
+            )
+            .disabled(!interactive);
+        if interactive {
+            let e_collapse = entity.clone();
+            collapse_btn = collapse_btn.on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                e_collapse.update(cx, |this, cx| {
+                    this.dismiss_sheet(cx);
+                });
+            });
+        }
+        let collapse_wrap = div()
+            .when(interactive, |d| {
+                d.debug_selector(|| "review-card-collapse".into())
+            })
+            .flex_none()
+            .when(interactive, |d| {
+                d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            })
+            .child(collapse_btn);
+
+        let head_sel = format!("{}-card-head-{}", self.id, item.id);
+        let check_sel = format!("{}-card-check-{}", self.id, item.id);
+        let e_head = entity.clone();
+        let head = div()
+            .id(id("expanded-head"))
+            .debug_selector(move || head_sel.clone())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .when(interactive, |d| {
+                d.cursor_pointer().on_click(move |e: &ClickEvent, _, cx| {
+                    if e.click_count() == 2 {
+                        cx.stop_propagation();
+                        e_head.update(cx, |this, cx| {
+                            this.dismiss_sheet(cx);
+                        });
+                    }
+                })
+            })
+            .child(head_meta)
+            .child(collapse_wrap)
+            .child(
+                div()
+                    .when(interactive, |d| d.debug_selector(move || check_sel.clone()))
+                    .flex_none()
+                    .child(self.check(item, done, interactive, window, cx)),
+            );
+
+        let detail_body =
+            self.build_inline_expand_body(item, closing_rich, interactive, &theme, cx);
+        let probe_view = entity.downgrade();
+        let probe_cid = comment.clone();
+        let height_probe = interactive.then(|| {
+            canvas(
+                move |bounds, _, cx| {
+                    let h = f32::from(bounds.size.height);
+                    if h > 0.0
+                        && let Some(v) = probe_view.upgrade()
+                    {
+                        let prev = v
+                            .read(cx)
+                            .expanded_heights
+                            .borrow_mut()
+                            .insert(probe_cid.clone(), h);
+                        if prev.is_none() && !is_settled {
+                            cx.defer(move |cx| {
+                                v.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        });
+        let inner = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .children(height_probe)
+            .child(detail_body);
+
+        let drawer = match expand {
+            InlineExpand::Open { progress, settled } => {
+                let mut wrap = div()
+                    .id(id("expanded-drawer"))
+                    .debug_selector(|| "review-card-expanded".into())
+                    .w_full()
+                    .flex()
+                    .flex_col();
+                if !settled || progress < 1.0 {
+                    let collapsed_h = self
+                        .collapsed_heights
+                        .borrow()
+                        .get(&item.id)
+                        .copied()
+                        .unwrap_or(0.0);
+                    let animated_h = match self.expanded_heights.borrow().get(&item.id).copied() {
+                        Some(full_h) => {
+                            let min_h = collapsed_h.min(full_h);
+                            min_h + (full_h - min_h) * progress
+                        }
+                        None => collapsed_h,
+                    };
+                    wrap = wrap.overflow_hidden().h(px(animated_h.max(0.0)));
+                }
+                wrap.child(inner)
+            }
+            InlineExpand::Collapsing {
+                start_h,
+                end_h,
+                progress,
+                ..
+            } => {
+                let animated_h = end_h + (start_h - end_h) * progress;
+                div()
+                    .id(id("expanded-drawer-closing"))
+                    .debug_selector(|| "review-card-expanded-closing".into())
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .overflow_hidden()
+                    .h(px(animated_h.max(0.0)))
+                    .child(inner)
+            }
+        };
+
+        let lit = interactive || self.is_card_lit(&item.id, cx);
+        let card_box = glass::glass_box(
+            id("card"),
+            Kind::Surface,
+            Mode::default(),
+            lit,
+            Spec::new(Tone::Clear, radius::MD),
+            window,
+            cx,
+        )
+        .relative()
+        .w_full()
+        .px(px(rail.card_pad_x))
+        .py(px(rail.card_pad_y))
+        .when(!interactive, |d| {
+            let click_entity = entity.clone();
+            let click_cid = comment.clone();
+            d.cursor_pointer()
+                .on_click(move |e: &ClickEvent, window, cx| {
+                    if e.click_count() == 2 {
+                        cx.stop_propagation();
+                        click_entity.update(cx, |this, cx| {
+                            this.open_sheet(&click_cid, window, cx);
+                        });
+                    }
+                })
+        })
+        .child(
+            div()
+                .w_full()
+                .when(resolved && !interactive, |d| d.opacity(0.58))
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(drawer),
+        );
+
+        self.wrap_card(id("wrap"), &item.id, None, card_box, cx)
+            .into_any_element()
+    }
+
     fn card(
         &self,
         item: &CommentInfo,
@@ -2692,15 +3298,14 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(expand) = self.inline_expand_state(&item.id, anim::now()) {
+            return self.expanded_card(item, resolved, expand, window, cx);
+        }
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let rail = theme.density.rail();
         let is_task = item.origin == "task";
-        let focus = ReviewFocus::get(cx);
-        let lit = focus.prose.contains(&item.id)
-            || focus.cards.contains(&item.id)
-            || self.selected_id.as_deref() == Some(item.id.as_str())
-            || self.sheet_id.as_deref() == Some(item.id.as_str());
+        let lit = self.is_card_lit(&item.id, cx);
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
         let comment = item.id.clone();
@@ -2721,42 +3326,8 @@ impl ReviewView {
                 .map(str::trim)
                 .filter(|q| !q.is_empty())
         };
-        let origin_word = self.origin_word(item);
         let strike_where = target_missing && quote_text.is_none();
-
-        let meta_sel = format!("{}-card-meta-{}", self.id, item.id);
-        let head_meta = div()
-            .debug_selector(move || meta_sel.clone())
-            .flex_1()
-            .min_w_0()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .when(!where_label.is_empty(), |d| {
-                let where_sel = format!("{}-card-where-{}", self.id, item.id);
-                d.child(
-                    div()
-                        .debug_selector(move || where_sel.clone())
-                        .min_w_0()
-                        .truncate()
-                        .font_role(Role::Ui)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.ink(4).solid())
-                        .when(strike_where, |d| d.line_through())
-                        .child(where_label.clone()),
-                )
-            })
-            .when_some(origin_word, |d, word| {
-                d.child(
-                    div()
-                        .flex_none()
-                        .font_role(Role::Ui)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.comment.solid())
-                        .child(word),
-                )
-            });
+        let head_meta = self.card_head_meta(item, where_label, strike_where, &theme);
 
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
         let done = item.status == "resolved";
@@ -2772,7 +3343,7 @@ impl ReviewView {
                 div()
                     .debug_selector(move || check_sel.clone())
                     .flex_none()
-                    .child(self.check(item, done, window, cx)),
+                    .child(self.check(item, done, true, window, cx)),
             );
 
         let mut body = div().flex().flex_col().gap(px(4.0)).child(head);
@@ -2861,12 +3432,8 @@ impl ReviewView {
                 .role(gpui::Role::Label)
                 .aria_label(text.clone())
                 .when(has_pinwheel, |d| d.pr(px(22.0)))
-                .font_role(Role::Ui)
-                .type_px(s.secondary, s.line_body)
                 .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
-                // The writing rules for a line's start and end (「：」
-                // and 「。」 never open a line), as everywhere else.
-                .child(self.rich_body(item, id("rich-body"), text)),
+                .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
         );
 
         let source_card = self.build_source_card_closure(item, done, is_task, entity.clone());
@@ -2876,11 +3443,8 @@ impl ReviewView {
             .as_ref()
             .is_some_and(|f| f.comment_id == item.id && f.force_closed);
 
-        let pointed = comment.clone();
-        let bounds_cid = comment.clone();
-        let bounds_view = entity.downgrade();
         let click_entity = entity.clone();
-        let click_comment = comment.clone();
+        let click_comment = comment;
         let is_marker = item.origin == "marker";
         let card_box = glass::glass_box(
             id("card"),
@@ -2909,43 +3473,13 @@ impl ReviewView {
         )
         .children(pinwheel);
 
-        let card = div()
-            .id(id("wrap"))
-            .debug_selector(|| format!("{}-comment-{}", self.id, item.id))
-            .relative()
-            .w_full()
-            .child(
-                canvas(
-                    move |b, _, cx| {
-                        if let Some(v) = bounds_view.upgrade() {
-                            v.read(cx)
-                                .card_bounds
-                                .borrow_mut()
-                                .insert(bounds_cid.clone(), b);
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .on_hover(move |hovered, _, cx| {
-                let ids = if *hovered {
-                    vec![pointed.clone()]
-                } else {
-                    Vec::new()
-                };
-                ReviewFocus::point_cards(ids, cx);
-            })
-            .child(card_box)
-            .when_some(
-                self.reveal
-                    .as_ref()
-                    .filter(|request| request.ready && request.id == item.id),
-                |card, request| self.attach_reveal_probe(card, request, cx),
-            );
+        let card = self.wrap_card(
+            id("wrap"),
+            &item.id,
+            Some(expanded_card_chrome_height(&theme)),
+            card_box,
+            cx,
+        );
         let hc = HoverCard::new(id("source"), card, source_card)
             .beside()
             .keep_open(hold_open);
@@ -2962,6 +3496,8 @@ impl ReviewView {
         item: &CommentInfo,
         id: ElementId,
         fallback: SharedString,
+        theme: &Theme,
+        cx: &gpui::App,
     ) -> impl IntoElement + use<> {
         let doc = self
             .v3
@@ -2977,18 +3513,20 @@ impl ReviewView {
                 }
             });
         let open = self.v3.as_ref().map(|s| s.open.clone());
-        dr_ui::rich_text::rich_text(id, doc).on_open_entity(move |entry, window, cx| {
-            if let Some(open) = &open {
-                open(
-                    crate::v3::Target::Entry {
-                        id: entry.to_string(),
-                        module: None,
-                    },
-                    window,
-                    cx,
-                );
-            }
-        })
+        crate::rich_text::comment_rich_text(id, doc, theme, cx).on_open_entity(
+            move |entry, window, cx| {
+                if let Some(open) = &open {
+                    open(
+                        crate::v3::Target::Entry {
+                            id: entry.to_string(),
+                            module: None,
+                        },
+                        window,
+                        cx,
+                    );
+                }
+            },
+        )
     }
 
     fn handle_item_click(
@@ -3020,14 +3558,13 @@ impl ReviewView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        if let Some(expand) = self.inline_expand_state(&item.id, anim::now()) {
+            return self.expanded_card(item, resolved, expand, window, cx);
+        }
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
+        let p = theme.palette;
         let rail = theme.density.rail();
-        let focus = ReviewFocus::get(cx);
-        let lit = focus.prose.contains(&item.id)
-            || focus.cards.contains(&item.id)
-            || self.selected_id.as_deref() == Some(item.id.as_str())
-            || self.sheet_id.as_deref() == Some(item.id.as_str());
+        let lit = self.is_card_lit(&item.id, cx);
         let id =
             |part: &str| ElementId::Name(format!("{}-task-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
@@ -3051,16 +3588,18 @@ impl ReviewView {
             .items_start()
             .gap(px(8.0))
             .w_full()
-            .child(div().pt(px(1.0)).child(self.check(item, done, window, cx)))
+            .child(
+                div()
+                    .pt(px(1.0))
+                    .child(self.check(item, done, true, window, cx)),
+            )
             .child(
                 div()
                     .flex_1()
                     .min_w_0()
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(done, |d| d.line_through())
-                    .child(self.rich_body(item, id("rich-body"), text)),
+                    .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
             );
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
@@ -3093,75 +3632,41 @@ impl ReviewView {
             .as_ref()
             .is_some_and(|f| f.comment_id == item.id && f.force_closed);
 
-        let pointed = comment.clone();
-        let click_entity = entity.clone();
-        let click_comment = comment.clone();
-        let bounds_cid = comment;
-        let bounds_view = entity.downgrade();
-        let row = div()
-            .id(id("wrap"))
-            .debug_selector(|| format!("{}-comment-{}", self.id, item.id))
-            .relative()
-            .w_full()
-            .child(
-                canvas(
-                    move |b, _, cx| {
-                        if let Some(v) = bounds_view.upgrade() {
-                            v.read(cx)
-                                .card_bounds
-                                .borrow_mut()
-                                .insert(bounds_cid.clone(), b);
-                        }
-                    },
-                    |_, _, _, _| {},
-                )
-                .absolute()
-                .top_0()
-                .left_0()
-                .size_full(),
-            )
-            .on_hover(move |hovered, _, cx| {
-                let ids = if *hovered {
-                    vec![pointed.clone()]
-                } else {
-                    Vec::new()
-                };
-                ReviewFocus::point_cards(ids, cx);
-            })
-            .child(
-                glass::glass_box(
-                    id("row"),
-                    Kind::Hidden,
-                    Mode::default(),
-                    lit,
-                    Spec::new(Tone::Clear, radius::SM),
-                    window,
-                    cx,
-                )
-                .relative()
+        let click_entity = entity;
+        let click_comment = comment;
+        let row_box = glass::glass_box(
+            id("row"),
+            Kind::Hidden,
+            Mode::default(),
+            lit,
+            Spec::new(Tone::Clear, radius::SM),
+            window,
+            cx,
+        )
+        .relative()
+        .w_full()
+        .px(px(rail.item_gap))
+        .py(px(rail.row_gap + 1.0))
+        .cursor_pointer()
+        .on_click(move |e: &ClickEvent, window, cx| {
+            click_entity.update(cx, |this, cx| {
+                this.handle_item_click(&click_comment, false, e, window, cx);
+            });
+        })
+        .child(
+            div()
                 .w_full()
-                .px(px(rail.item_gap))
-                .py(px(rail.row_gap + 1.0))
-                .cursor_pointer()
-                .on_click(move |e: &ClickEvent, window, cx| {
-                    click_entity.update(cx, |this, cx| {
-                        this.handle_item_click(&click_comment, false, e, window, cx);
-                    });
-                })
-                .child(
-                    div()
-                        .w_full()
-                        .when(resolved, |d| d.opacity(0.62))
-                        .child(row_inner),
-                )
-                .children(pinwheel),
-            )
-            .when_some(
-                self.reveal
-                    .as_ref()
-                    .filter(|request| request.ready && request.id == item.id),
-                |el, request| self.attach_reveal_probe(el, request, cx),
-            );
+                .when(resolved, |d| d.opacity(0.62))
+                .child(row_inner),
+        )
+        .children(pinwheel);
+        let row = self.wrap_card(
+            id("wrap"),
+            &item.id,
+            Some(expanded_card_chrome_height(&theme)),
+            row_box,
+            cx,
+        );
         let hc = HoverCard::new(id("source"), row, source_card)
             .beside()
             .keep_open(hold_open);
@@ -3332,6 +3837,7 @@ impl ReviewView {
         &self,
         item: &CommentInfo,
         done: bool,
+        interactive: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3351,7 +3857,7 @@ impl ReviewView {
             }
             None => (if done { 1.0 } else { 0.0 }, false),
         };
-        let hovered = self.hovered_check.as_deref() == Some(item.id.as_str());
+        let hovered = interactive && self.hovered_check.as_deref() == Some(item.id.as_str());
         let preview_hover = !done && !animating && hovered;
         let clip_ratio = if preview_hover { 1.0 } else { drawn };
         let icon_color = if preview_hover {
@@ -3370,28 +3876,41 @@ impl ReviewView {
             keys::comment_rail::actions::RESOLVE
         };
         let aria: SharedString = self.i18n.t(label_key).into();
-        let clickable = !self.writing.contains(&item.id);
+        let clickable = interactive && !self.writing.contains(&item.id);
+        let wrap_id = if interactive {
+            ElementId::Name(format!("{}-check-wrap-{}", self.id, item.id).into())
+        } else {
+            ElementId::Name(format!("{}-check-wrap-closing-{}", self.id, item.id).into())
+        };
+        let ring_id = if interactive {
+            ElementId::Name(format!("{}-check-{}", self.id, item.id).into())
+        } else {
+            ElementId::Name(format!("{}-check-closing-{}", self.id, item.id).into())
+        };
         div()
-            .id(ElementId::Name(
-                format!("{}-check-wrap-{}", self.id, item.id).into(),
-            ))
+            .id(wrap_id)
             .flex_none()
             .when(clickable, |d| d.cursor_pointer())
-            .on_hover(move |on, _, cx| {
-                hover_entity.update(cx, |this, cx| {
-                    if *on {
-                        this.hovered_check = Some(hover_comment.clone());
-                    } else if this.hovered_check.as_deref() == Some(hover_comment.as_str()) {
-                        this.hovered_check = None;
-                    }
-                    cx.notify();
-                });
+            .when(interactive, |d| {
+                d.on_hover(move |on, _, cx| {
+                    hover_entity.update(cx, |this, cx| {
+                        if *on {
+                            this.hovered_check = Some(hover_comment.clone());
+                        } else if this.hovered_check.as_deref() == Some(hover_comment.as_str()) {
+                            this.hovered_check = None;
+                        }
+                        cx.notify();
+                    });
+                })
             })
             .child(
                 glass::glass_box(
-                    ElementId::Name(format!("{}-check-{}", self.id, item.id).into()),
+                    ring_id,
                     Kind::Rest,
-                    Mode::default(),
+                    Mode {
+                        disabled: !interactive,
+                        ..Mode::default()
+                    },
                     done,
                     Spec::new(Tone::Clear, size / 2.0).ground(glass::Ground::Uneven),
                     window,
@@ -3413,10 +3932,12 @@ impl ReviewView {
                         .overflow_hidden()
                         .child(sand::icon(Icon::Check, size - 6.0, icon_color)),
                 )
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .on_click(move |_, _, cx| {
-                    cx.stop_propagation();
-                    entity.update(cx, |this, cx| this.set_done(&comment, !done, cx));
+                .when(interactive, |d| {
+                    d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, _, cx| {
+                            cx.stop_propagation();
+                            entity.update(cx, |this, cx| this.set_done(&comment, !done, cx));
+                        })
                 }),
             )
             .into_any_element()
@@ -3882,23 +4403,66 @@ impl ReviewView {
             );
         }
 
-        let visible_groups: Vec<Group> = match self.status_filter {
+        let mut pinned_ids: Vec<&str> = Vec::new();
+        if !theme.reduce_motion {
+            pinned_ids.extend(self.checks.keys().map(String::as_str));
+        }
+        if !self.is_filled {
+            if let Some(sid) = self.sheet_id.as_deref() {
+                pinned_ids.push(sid);
+            }
+            if let Some(c) = &self.collapsing {
+                pinned_ids.push(c.id.as_str());
+            }
+        }
+        let snapshot = self.v3.as_ref().map(|st| &st.snapshot);
+        let mut visible_groups: Vec<Group> = match self.status_filter {
             StatusFilter::Open => {
-                if self.checks.is_empty() || theme.reduce_motion {
+                if pinned_ids.is_empty() {
                     listing.open.clone()
                 } else {
-                    merge_groups_with_animating(&listing.open, &listing.resolved, &self.checks)
+                    merge_groups_with_pinned(
+                        &listing.open,
+                        &listing.resolved,
+                        &pinned_ids,
+                        self.sort_order,
+                        snapshot,
+                    )
                 }
             }
             StatusFilter::Resolved => {
-                if self.checks.is_empty() || theme.reduce_motion {
+                if pinned_ids.is_empty() {
                     listing.resolved.clone()
                 } else {
-                    merge_groups_with_animating(&listing.resolved, &listing.open, &self.checks)
+                    merge_groups_with_pinned(
+                        &listing.resolved,
+                        &listing.open,
+                        &pinned_ids,
+                        self.sort_order,
+                        snapshot,
+                    )
                 }
             }
             StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
         };
+        if !self.is_filled
+            && self.has_sheet_error()
+            && let Some(sid) = self.sheet_id.as_deref()
+            && !visible_groups
+                .iter()
+                .flat_map(|g| &g.items)
+                .any(|i| i.id == sid)
+            && let Some(card) = self.items.iter().find(|i| i.id == sid)
+            && let Some(state) = &self.v3
+        {
+            insert_card_into_groups(
+                &mut visible_groups,
+                preserved_draft_place(state, card),
+                card.clone(),
+                self.sort_order,
+                Some(&state.snapshot),
+            );
+        }
 
         let mut row_specs: Vec<(ReviewRowKey, ReviewRow)> = Vec::new();
         let mut visible_ids: Vec<String> = Vec::new();
@@ -3951,7 +4515,14 @@ impl ReviewView {
             for group in &visible_groups {
                 let start = row_specs.len();
                 let group_key = group.key();
-                let group_collapsed = self.collapsed_groups.contains(&group_key);
+                let has_errored_sheet = !self.is_filled
+                    && self.has_sheet_error()
+                    && self
+                        .sheet_id
+                        .as_deref()
+                        .is_some_and(|sid| group.items.iter().any(|i| i.id == sid));
+                let group_collapsed =
+                    !has_errored_sheet && self.collapsed_groups.contains(&group_key);
                 if !(self.current_only && visible_groups.len() == 1) {
                     let (mark, title, jump_target) = self.group_header(group);
                     let mark_color = self.group_color(group);
@@ -4149,6 +4720,12 @@ impl ReviewView {
     }
 }
 
+impl gpui::Focusable for ReviewView {
+    fn focus_handle(&self, _: &gpui::App) -> FocusHandle {
+        self.focus.clone()
+    }
+}
+
 impl Render for ReviewView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         if self
@@ -4173,71 +4750,23 @@ impl Render for ReviewView {
                 nav_ids,
             )
         } else {
-            if theme.reduce_motion && !self.detail_slide.settled(now) {
-                self.detail_slide = Tween::still(self.detail_slide.to);
-            }
-            let progress = self.detail_slide.value(now).clamp(0.0, 1.0);
-            let moving = !self.detail_slide.settled(now);
-            anim::keep_going(moving, window);
-
-            if !moving && progress >= 1.0 && self.sheet_id.is_some() {
-                self.closing_detail = None;
-                if let Some(detail_el) = self.render_rail_detail(window, cx) {
-                    (
-                        div()
-                            .debug_selector(|| "review-rail-detail".into())
-                            .size_full()
-                            .bg(p.desk.solid())
-                            .child(detail_el)
-                            .into_any_element(),
-                        Vec::new(),
-                    )
-                } else {
-                    self.detail_slide = Tween::still(0.0);
-                    self.build_list_content(&theme, cx)
+            if theme.reduce_motion {
+                if !self.expand_anim.settled(now) {
+                    self.expand_anim = Tween::still(self.expand_anim.to);
                 }
-            } else if !moving && progress <= 0.0 {
-                self.closing_detail = None;
-                self.build_list_content(&theme, cx)
-            } else if let Some(detail_el) = self.render_rail_detail(window, cx) {
-                let (list_el, nav_ids) = self.build_list_content(&theme, cx);
-                let w = self.panel_width.get().max(240.0);
-                (
-                    div()
-                        .relative()
-                        .size_full()
-                        .overflow_hidden()
-                        .child(
-                            div()
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(w))
-                                .left(px(-w * 0.22 * progress))
-                                .opacity(1.0 - 0.35 * progress)
-                                .child(list_el),
-                        )
-                        .child(
-                            div()
-                                .debug_selector(|| "review-rail-detail".into())
-                                .absolute()
-                                .top_0()
-                                .bottom_0()
-                                .w(px(w))
-                                .left(px(w * (1.0 - progress)))
-                                .bg(p.desk.solid())
-                                .border_l(px(surface::HAIRLINE))
-                                .border_color(p.hairline())
-                                .child(detail_el),
-                        )
-                        .into_any_element(),
-                    nav_ids,
-                )
-            } else {
-                self.closing_detail = None;
-                self.detail_slide = Tween::still(0.0);
-                self.build_list_content(&theme, cx)
+                self.collapsing = None;
             }
+            let expand_moving = self.sheet_id.is_some() && !self.expand_anim.settled(now);
+            let mut collapse_moving = false;
+            if let Some(c) = &self.collapsing {
+                if c.anim.settled(now) {
+                    self.collapsing = None;
+                } else {
+                    collapse_moving = true;
+                }
+            }
+            anim::keep_going(expand_moving || collapse_moving, window);
+            self.build_list_content(&theme, cx)
         };
 
         let retarget_dialog = self.retarget_for.clone().and_then(|cid| {
@@ -4521,6 +5050,97 @@ impl Render for ReviewView {
     }
 }
 
+fn place_rank(place: &Place) -> u8 {
+    match place {
+        Place::V3(_) => 0,
+        Place::Gone => 1,
+        Place::Floating => 2,
+    }
+}
+
+fn sort_group_items(
+    items: &mut [CommentInfo],
+    sort: SortOrder,
+    snapshot: Option<&crate::v3::Snapshot>,
+) {
+    items.sort_by(|a, b| match sort {
+        SortOrder::Position => {
+            let pa = snapshot
+                .and_then(|s| s.item(&a.id))
+                .and_then(|i| i.prose_order)
+                .unwrap_or(usize::MAX);
+            let pb = snapshot
+                .and_then(|s| s.item(&b.id))
+                .and_then(|i| i.prose_order)
+                .unwrap_or(usize::MAX);
+            pa.cmp(&pb)
+                .then_with(|| b.created_at.cmp(&a.created_at))
+                .then_with(|| b.id.cmp(&a.id))
+        }
+        SortOrder::Newest => b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)),
+        SortOrder::Oldest => a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)),
+    });
+}
+
+fn card_matches_scope(card: &CommentInfo, scope: &crate::v3::Target) -> bool {
+    let Some(target) = &card.target else {
+        return false;
+    };
+    match scope {
+        crate::v3::Target::Entry { id, module } => {
+            target.kind == "entry"
+                && target.id == *id
+                && (module.is_none() || *module == card.module)
+        }
+        crate::v3::Target::Material(id) => {
+            matches!(target.kind.as_str(), "asset" | "material") && target.id == *id
+        }
+    }
+}
+
+fn preserved_draft_place(state: &crate::v3_panel::State, card: &CommentInfo) -> Place {
+    if let Some(target) = &card.target {
+        if target.kind == "entry"
+            && state
+                .snapshot
+                .live_entries
+                .iter()
+                .any(|(id, _)| id == &target.id)
+        {
+            return Place::V3(crate::v3::Target::Entry {
+                id: target.id.clone(),
+                module: None,
+            });
+        }
+        if matches!(target.kind.as_str(), "asset" | "material") {
+            return Place::V3(crate::v3::Target::Material(target.id.clone()));
+        }
+        return Place::Gone;
+    }
+    Place::Floating
+}
+
+fn insert_card_into_groups(
+    groups: &mut Vec<Group>,
+    place: Place,
+    card: CommentInfo,
+    sort: SortOrder,
+    snapshot: Option<&crate::v3::Snapshot>,
+) {
+    if let Some(existing) = groups.iter_mut().find(|g| g.place == place) {
+        if !existing.items.iter().any(|x| x.id == card.id) {
+            existing.items.push(card);
+            sort_group_items(&mut existing.items, sort, snapshot);
+        }
+    } else {
+        groups.push(Group {
+            place,
+            items: vec![card],
+        });
+        groups.sort_by_key(|g| place_rank(&g.place));
+    }
+}
+
 fn merge_all_groups(open: &[Group], resolved: &[Group]) -> Vec<Group> {
     let mut out: Vec<Group> = open.to_vec();
     for g in resolved {
@@ -4530,35 +5150,38 @@ fn merge_all_groups(open: &[Group], resolved: &[Group]) -> Vec<Group> {
             out.push(g.clone());
         }
     }
-    out.sort_by_key(|g| match g.place {
-        Place::V3(_) => 0,
-        Place::Gone => 1,
-        Place::Floating => 2,
-    });
+    out.sort_by_key(|g| place_rank(&g.place));
     out
 }
 
-fn merge_groups_with_animating(
+fn merge_groups_with_pinned(
     primary: &[Group],
     other: &[Group],
-    checks: &HashMap<String, Tween>,
+    pinned: &[&str],
+    sort: SortOrder,
+    snapshot: Option<&crate::v3::Snapshot>,
 ) -> Vec<Group> {
     let mut out: Vec<Group> = primary.to_vec();
     for g in other {
         let moving: Vec<CommentInfo> = g
             .items
             .iter()
-            .filter(|i| checks.contains_key(&i.id))
+            .filter(|i| pinned.contains(&i.id.as_str()))
             .cloned()
             .collect();
         if moving.is_empty() {
             continue;
         }
         if let Some(existing) = out.iter_mut().find(|e| e.place == g.place) {
+            let mut added = false;
             for item in moving {
                 if !existing.items.iter().any(|x| x.id == item.id) {
                     existing.items.push(item);
+                    added = true;
                 }
+            }
+            if added {
+                sort_group_items(&mut existing.items, sort, snapshot);
             }
         } else {
             out.push(Group {
@@ -4567,6 +5190,7 @@ fn merge_groups_with_animating(
             });
         }
     }
+    out.sort_by_key(|g| place_rank(&g.place));
     out
 }
 

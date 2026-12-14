@@ -2,8 +2,8 @@
 //!
 //! - The right sidebar's Review tab ([`panel`]): the book's comments and
 //!   TODOs, filtered (全部 / 批注 / TODO), scoped (当前 or the whole
-//!   project), grouped by where they are; opened in the detail view or side
-//!   sheet with auto-saving edits; a TODO completed
+//!   project), grouped by where they are; opened as an in-place expanded card
+//!   or side sheet with auto-saving edits; a TODO completed
 //!   with a check stroke drawn in its round button; jumping to the text.
 //! - The comment composer ([`CommentComposer`]) that comes up beside the
 //!   selected text ([`NewComment`], ⌘⌥M in the prose).
@@ -35,7 +35,7 @@ pub use composer::{Anchor, CommentComposer, ComposerEvent};
 pub use dr_editor::decor::ReviewFocus;
 pub use model::{Filter, Group, GroupMode, Listing, OriginFilter, Place, SortOrder, StatusFilter};
 pub use panel::{AUTOSAVE_AFTER, ReviewView};
-pub use rich_text::to_ui_rich_doc;
+pub use rich_text::{comment_rich_text, to_ui_rich_doc};
 
 actions!(
     review,
