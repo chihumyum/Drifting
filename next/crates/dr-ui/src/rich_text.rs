@@ -644,7 +644,7 @@ impl gpui::Element for RichLine {
         let mut y = px(0.0);
         let hl_reach = px((f32::from(font_size) * 0.1).min(2.0));
         let code_pad_x = px(1.5);
-        let code_wash = palette.wash_hover();
+        let code_wash = palette.desk.solid();
 
         for para in &paragraphs {
             let mut cursor = para.line.cursor();
@@ -936,8 +936,10 @@ pub fn rich_text(id: impl Into<ElementId>, doc: RichDoc) -> RichTextView {
         on_open_entity: None,
         on_open_url: None,
         font_role: None,
+        font_family: None,
         text_size: None,
         line_height: None,
+        paragraph_spacing: None,
         text_color: None,
     }
 }
@@ -952,8 +954,10 @@ pub struct RichTextView {
     on_open_entity: Option<OnOpen>,
     on_open_url: Option<OnOpen>,
     font_role: Option<Role>,
+    font_family: Option<SharedString>,
     text_size: Option<Pixels>,
     line_height: Option<DefiniteLength>,
+    paragraph_spacing: Option<f32>,
     text_color: Option<Hsla>,
 }
 
@@ -979,6 +983,11 @@ impl RichTextView {
         self
     }
 
+    pub fn font_family(mut self, family: impl Into<SharedString>) -> Self {
+        self.font_family = Some(family.into());
+        self
+    }
+
     pub fn text_size(mut self, size: Pixels) -> Self {
         self.text_size = Some(size);
         self
@@ -986,6 +995,11 @@ impl RichTextView {
 
     pub fn line_height(mut self, line_height: impl Into<DefiniteLength>) -> Self {
         self.line_height = Some(line_height.into());
+        self
+    }
+
+    pub fn paragraph_spacing(mut self, spacing_em: f32) -> Self {
+        self.paragraph_spacing = Some(spacing_em);
         self
     }
 
@@ -1023,6 +1037,15 @@ impl RenderOnce for RichTextView {
         let line_height = window.pixel_snap(raw_line_height);
         let effective_color = self.text_color.unwrap_or(inherited.color);
         let soften_quote_ink = effective_color == p.ink(1).solid();
+        let list_ink = p.ink(2).solid();
+        let para_gap = self
+            .paragraph_spacing
+            .map(|em| (f32::from(font_size) * em).round().max(0.0))
+            .unwrap_or(space::S2);
+        let quote_para_gap = self
+            .paragraph_spacing
+            .map(|_| para_gap)
+            .unwrap_or(space::S1);
 
         let numbers = compute_list_numbers(&self.doc.paragraphs);
         let mut groups = Vec::new();
@@ -1047,6 +1070,7 @@ impl RenderOnce for RichTextView {
             .flex()
             .flex_col()
             .when_some(self.font_role, |d, role| d.font_role(role))
+            .when_some(self.font_family, |d, fam| d.font_family(fam))
             .when_some(self.text_size, |d, size| d.text_size(size))
             .when_some(self.line_height, |d, lh| d.line_height(lh))
             .when_some(self.text_color, |d, color| d.text_color(color));
@@ -1081,16 +1105,13 @@ impl RenderOnce for RichTextView {
                     let marker: AnyElement = match kind {
                         ListKind::Bullet => {
                             let dot = match para.style.list_level % 3 {
-                                0 => div().size(px(4.5)).rounded_full().bg(p.ink(3).solid()),
+                                0 => div().size(px(4.5)).rounded_full().bg(list_ink),
                                 1 => div()
                                     .size(px(4.5))
                                     .rounded_full()
                                     .border(px(surface::INDICATOR))
-                                    .border_color(p.ink(3).solid()),
-                                _ => div()
-                                    .size(px(4.0))
-                                    .rounded(px(radius::XS))
-                                    .bg(p.ink(3).solid()),
+                                    .border_color(list_ink),
+                                _ => div().size(px(4.0)).rounded(px(radius::XS)).bg(list_ink),
                             };
                             div()
                                 .flex_none()
@@ -1114,7 +1135,7 @@ impl RenderOnce for RichTextView {
                                 .items_center()
                                 .justify_end()
                                 .tabular_nums()
-                                .text_color(p.ink(3).solid())
+                                .text_color(list_ink)
                                 .child(format!("{num}."))
                                 .into_any_element()
                         }
@@ -1123,7 +1144,7 @@ impl RenderOnce for RichTextView {
                             let (icon_kind, icon_color) = if para.style.checked {
                                 (Icon::TaskDone, p.accent.solid())
                             } else {
-                                (Icon::TaskTodo, p.ink(3).solid())
+                                (Icon::TaskTodo, p.rule_strong.solid())
                             };
                             div()
                                 .flex_none()
@@ -1172,7 +1193,7 @@ impl RenderOnce for RichTextView {
                     {
                         space::S0
                     }
-                    _ => space::S2,
+                    _ => para_gap,
                 }
             };
 
@@ -1187,8 +1208,8 @@ impl RenderOnce for RichTextView {
                         .flex()
                         .flex_col()
                         .when(group_margin > 0.0, |d| d.mt(px(group_margin)))
-                        .bg(p.wash_hover())
-                        .rounded(px(radius::SM))
+                        .bg(p.desk.alpha(if p.dark { 0.7 } else { 0.5 }))
+                        .rounded(px(radius::MD))
                         .px(px(space::S3))
                         .py(px(space::S2))
                         .when(soften_quote_ink, |d| d.text_color(p.ink(2).solid()));
@@ -1201,7 +1222,7 @@ impl RenderOnce for RichTextView {
                         {
                             space::S0
                         } else {
-                            space::S1
+                            quote_para_gap
                         };
                         quote_box = quote_box.child(render_para(i, inner_margin));
                     }
@@ -1446,6 +1467,24 @@ mod tests {
             false,
         );
         assert_eq!(serif_runs[1].font.weight, weight::BOLD);
+
+        let mut custom_font = Role::Prose.font(weight::REGULAR);
+        custom_font.family = SharedString::from("PingFang SC");
+        let custom_base = TextRun {
+            font: custom_font,
+            ..serif_base
+        };
+        let custom_runs = build_runs(
+            norm.text.len(),
+            &norm.spans,
+            &custom_base,
+            &Palette::LIGHT,
+            false,
+        );
+        assert_eq!(custom_runs[0].font.family.as_ref(), "PingFang SC");
+        assert_eq!(custom_runs[1].font.family.as_ref(), "PingFang SC");
+        assert_eq!(custom_runs[1].font.weight, weight::SEMIBOLD);
+        assert_eq!(custom_runs[2].font.family.as_ref(), fonts::MONO);
     }
 
     #[test]

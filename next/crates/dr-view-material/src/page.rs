@@ -2061,9 +2061,7 @@ impl MediaPage {
             .aria_label(aria_body)
             .when(done && todo, |d| d.line_through())
             .child(
-                dr_ui::rich_text::rich_text(eid("body"), doc)
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
+                dr_view_review::comment_rich_text(eid("body"), doc, &theme, cx)
                     .text_color(body_color)
                     .on_open_entity(move |entry_id, _, cx| {
                         if let Ok(id) = entry_id.parse()

@@ -2,8 +2,8 @@
 //! and an isolated in-memory [`CommentSource`].
 //!
 //! Used across Review surfaces (filled Review right-side sheet, unfilled
-//! right-rail detail view, comment composer popover, and floating comment
-//! composer).
+//! in-place expanded Review card, comment composer popover, and floating
+//! comment composer).
 
 mod source;
 
@@ -15,16 +15,16 @@ use dr_ui::components::scroll_y;
 use dr_ui::fonts::Role;
 use dr_ui::style::{DrStyled as _, child_id};
 use dr_ui::theme::Theme;
-use dr_ui::tokens::{Palette, radius, surface};
+use dr_ui::tokens::{radius, surface};
 use dr_workspace::{Workspace, WsEvent};
 use futures::StreamExt as _;
 use futures::channel::mpsc;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, CursorStyle, ElementId, Entity, EventEmitter,
-    FocusHandle, Focusable, FontWeight, InteractiveElement as _, IntoElement, KeyDownEvent,
-    MouseButton, MouseDownEvent, ParentElement as _, Pixels, Render, SharedString, Styled as _,
-    Subscription, Window, canvas, div, px,
+    FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
+    MouseDownEvent, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
+    Window, canvas, div, px,
 };
 use gpui_prose::ProseStyle;
 use gpui_prose::input::actions::{Cut, Paste, SetH1, SetH2, SetH3};
@@ -37,6 +37,7 @@ use loro::LoroValue;
 use crate::assist::Assist;
 use crate::decor::DecorLooks;
 use crate::links::{DriftingExtension, LinkTargets};
+use crate::settings::{EditorSettings, LinkAppearance, SharedProseSettings};
 
 pub use source::CommentSource;
 
@@ -84,6 +85,14 @@ impl Default for CommentEditorOptions {
     }
 }
 
+#[derive(PartialEq)]
+struct AppliedStyle {
+    style: ProseStyle,
+    block_style: BlockStyle,
+    link_appearance: LinkAppearance,
+    reduce_motion: bool,
+}
+
 pub struct CommentEditor {
     id: ElementId,
     placeholder: SharedString,
@@ -97,7 +106,7 @@ pub struct CommentEditor {
     editor: Entity<ProseEditor>,
     assist: Entity<Assist>,
     looks: Option<DecorLooks>,
-    last_style: Option<(ProseStyle, BlockStyle)>,
+    last_style: Option<AppliedStyle>,
     editor_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     _subs: Vec<Subscription>,
     _ws_events: Option<dr_workspace::events::Subscription>,
@@ -111,57 +120,26 @@ impl Focusable for CommentEditor {
     }
 }
 
-fn comment_style(theme: &Theme, disabled: bool) -> ProseStyle {
-    let p = theme.palette;
-    let s = theme.scale;
-    let body_size = px(s.secondary);
-    let body_line_height = (s.line_body / s.secondary).max(1.35);
-    ProseStyle {
-        font_family: dr_ui::fonts::SANS.into(),
-        mono_family: dr_ui::fonts::MONO.into(),
-        body_size,
-        body_line_height,
-        heading_sizes: [body_size, body_size, body_size],
-        heading_line_height: body_line_height,
-        heading_weight: FontWeight::SEMIBOLD,
-        bold_weight: FontWeight::SEMIBOLD,
-        paragraph_spacing: 0.35,
-        heading_space_above: 0.0,
-        title_size: body_size,
-        max_width: px(4000.0),
-        gutter: px(0.0),
-        text: if disabled {
-            p.ink(4).solid()
-        } else {
-            p.ink(1).solid()
-        },
-        muted: p.muted().solid(),
-        background: gpui::transparent_black(),
-        selection: p.accent.alpha(0.22),
-        cursor: p.accent.solid(),
-        link: p.accent.solid(),
-        first_line_indent: 0.0,
-        justify: false,
-        squeeze: true,
-        typewriter: None,
-    }
-}
-
-fn comment_block_style(palette: &Palette) -> BlockStyle {
-    let mut b = crate::decor::block_style(palette);
-    b.quote_inset = 0.75;
-    b.list_step = 1.35;
-    b.indent_step = 1.35;
-    b.list_gap = 0.15;
-    b.block_radius = px(radius::SM);
-    b
-}
-
 impl CommentEditor {
+    fn resolved_style(
+        theme: &Theme,
+        disabled: bool,
+        cx: &App,
+    ) -> (ProseStyle, BlockStyle, EditorSettings) {
+        let (mut style, block_style, settings) = crate::resolved_prose_style(theme, cx);
+        style.max_width = px(4000.0);
+        style.first_line_indent = 0.0;
+        style.typewriter = None;
+        if disabled {
+            style.text = theme.palette.ink(4).solid();
+        }
+        (style, block_style, settings)
+    }
+
     pub fn new(opts: CommentEditorOptions, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let theme = Theme::of(window, cx);
-        let style = comment_style(&theme, false);
-        let block_style = comment_block_style(theme.palette);
+        let (style, block_style, settings) = Self::resolved_style(&theme, false, cx);
+        let link_appearance = settings.link_appearance();
         let looks = DecorLooks::new(theme.palette, style.link, theme.reduce_motion);
 
         let targets: Option<Box<dyn LinkTargets>> = match (&opts.workspace, &opts.book) {
@@ -173,6 +151,7 @@ impl CommentEditor {
         };
         let extension = Rc::new(DriftingExtension::new(targets).comment_mode());
         extension.set_dry_underline(true);
+        extension.set_appearance(link_appearance.clone());
 
         let source = CommentSource::from_rich(&opts.initial);
         let prose_book = Book::new(vec![Chapter {
@@ -198,6 +177,7 @@ impl CommentEditor {
             e.set_extension(ext);
             e.set_list_shortcuts(true);
             e.set_block_style(initial_block, cx);
+            e.set_reduce_motion(theme.reduce_motion, cx);
             let end = e.book().chapters[0].doc.max_cursor();
             if end > 0 {
                 e.select(0, end..end, window, cx);
@@ -251,6 +231,8 @@ impl CommentEditor {
             cx.notify();
         });
 
+        let settings_events = cx.observe_global::<SharedProseSettings>(|_, cx| cx.notify());
+
         let ws_events = opts
             .workspace
             .as_ref()
@@ -270,9 +252,14 @@ impl CommentEditor {
             editor,
             assist,
             looks: Some(looks),
-            last_style: Some((style, block_style)),
+            last_style: Some(AppliedStyle {
+                style,
+                block_style,
+                link_appearance,
+                reduce_motion: theme.reduce_motion,
+            }),
             editor_bounds: Rc::new(Cell::new(None)),
-            _subs: vec![editor_events, decor_events, blur_events],
+            _subs: vec![editor_events, decor_events, blur_events, settings_events],
             _ws_events: ws_events,
         };
         this.sync_decorations(cx);
@@ -487,25 +474,30 @@ impl CommentEditor {
     }
 
     fn sync_theme(&mut self, theme: &Theme, cx: &mut Context<Self>) {
-        let style = comment_style(theme, self.disabled);
-        let block_style = comment_block_style(theme.palette);
-        if self
-            .last_style
-            .as_ref()
-            .is_some_and(|(s, b)| *s == style && *b == block_style)
-        {
+        let (style, block_style, settings) = Self::resolved_style(theme, self.disabled, cx);
+        let applied = AppliedStyle {
+            style,
+            block_style,
+            link_appearance: settings.link_appearance(),
+            reduce_motion: theme.reduce_motion,
+        };
+        if self.last_style.as_ref() == Some(&applied) {
             return;
         }
         self.looks = Some(DecorLooks::new(
             theme.palette,
-            style.link,
+            applied.style.link,
             theme.reduce_motion,
         ));
+        self.extension
+            .set_appearance(applied.link_appearance.clone());
         self.editor.update(cx, |e, cx| {
-            e.set_style(style.clone(), cx);
-            e.set_block_style(block_style.clone(), cx);
+            e.set_style(applied.style.clone(), cx);
+            e.set_block_style(applied.block_style.clone(), cx);
+            e.set_reduce_motion(applied.reduce_motion, cx);
+            cx.notify();
         });
-        self.last_style = Some((style, block_style));
+        self.last_style = Some(applied);
         self.sync_decorations(cx);
     }
 
@@ -535,7 +527,6 @@ impl Render for CommentEditor {
         self.sync_theme(&theme, cx);
 
         let p = theme.palette;
-        let s = theme.scale;
         let focused = self.is_focused(window, cx);
         let show_placeholder = self.show_placeholder(cx);
 
@@ -546,14 +537,17 @@ impl Render for CommentEditor {
             .w_full()
             .child(ProseEditor::element(&self.editor, cx))
             .when(show_placeholder, |el| {
+                let style = self.editor.read(cx).style();
                 el.child(
                     div()
                         .absolute()
                         .top_0()
                         .left_0()
                         .w_full()
-                        .font_role(Role::Ui)
-                        .type_px(s.secondary, s.line_body)
+                        .font_role(Role::Prose)
+                        .font_family(style.font_family.clone())
+                        .text_size(style.body_size)
+                        .line_height(gpui::relative(style.body_line_height))
                         .text_color(p.ink(4).solid())
                         .child(self.placeholder.clone()),
                 )
@@ -722,5 +716,145 @@ impl Render for CommentEditor {
                 }),
             )
             .child(wrapped)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use dr_ui::theme::set_reduce_motion;
+    use gpui::{TestAppContext, VisualTestContext, hsla, px, size};
+    use gpui_prose::render::Emphasis;
+
+    use super::*;
+    use crate::settings::{
+        EntityLinkBandStyle, EntityLinkColorMode, EntityLinkHighlightMode, set_prose_settings,
+    };
+
+    #[gpui::test]
+    fn link_appearance_only_settings_change_propagates_to_extension_and_looks(
+        cx: &mut TestAppContext,
+    ) {
+        let draw = |vcx: &mut VisualTestContext| {
+            vcx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            vcx.run_until_parked();
+        };
+        let probe_drawn = |view: &Entity<CommentEditor>,
+                           id: &'static str,
+                           seq: u64,
+                           vcx: &mut VisualTestContext| {
+            view.update(vcx, |v, cx| {
+                v.prose_editor().update(cx, |e, cx| {
+                    e.set_decorations(
+                        0,
+                        "probe",
+                        vec![
+                            Decoration::new(id, 0..2, Look::Ink(hsla(0., 0., 0., 1.)))
+                                .emphasis(Emphasis::Drawn(seq)),
+                        ],
+                        cx,
+                    );
+                });
+            });
+            draw(vcx);
+            view.read_with(vcx, |v, cx| {
+                v.prose_editor()
+                    .read(cx)
+                    .painted_decoration(0, "probe", id)
+                    .expect("probe decoration painted")
+                    .drawn
+            })
+        };
+
+        let (view, vcx) = cx.add_window_view(|window, cx| {
+            CommentEditor::new(
+                CommentEditorOptions {
+                    initial: RichText::plain("甲乙丙丁"),
+                    ..CommentEditorOptions::default()
+                },
+                window,
+                cx,
+            )
+        });
+        vcx.simulate_resize(size(px(480.0), px(320.0)));
+        draw(vcx);
+
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.extension.appearance()),
+            LinkAppearance::default()
+        );
+        assert_eq!(
+            view.read_with(vcx, |v, cx| v
+                .prose_editor()
+                .read(cx)
+                .block_style()
+                .indent_step),
+            2.0
+        );
+        assert!(!view.read_with(vcx, |v, _| v.looks.as_ref().unwrap().reduce_motion));
+        assert!(probe_drawn(&view, "d1", 1, vcx).is_some());
+
+        let next = EditorSettings {
+            entity_link_color_mode: EntityLinkColorMode::Kind,
+            entity_link_highlight_mode: EntityLinkHighlightMode::Text,
+            entity_link_band_style: EntityLinkBandStyle::Dots,
+            ..EditorSettings::default()
+        };
+        let expected_appearance = next.link_appearance();
+        vcx.update(|_, cx| set_prose_settings(next, cx));
+        vcx.run_until_parked();
+        draw(vcx);
+
+        assert_eq!(
+            view.read_with(vcx, |v, _| v.extension.appearance()),
+            expected_appearance
+        );
+
+        let indented = EditorSettings {
+            tab_indent_width: 3,
+            ..EditorSettings::default()
+        };
+        vcx.update(|_, cx| set_prose_settings(indented, cx));
+        vcx.run_until_parked();
+        draw(vcx);
+
+        assert_eq!(
+            view.read_with(vcx, |v, cx| v
+                .prose_editor()
+                .read(cx)
+                .block_style()
+                .indent_step),
+            3.0
+        );
+
+        vcx.update(|_, cx| set_reduce_motion(Some(true), cx));
+        vcx.run_until_parked();
+        draw(vcx);
+
+        assert!(view.read_with(vcx, |v, _| v.looks.as_ref().unwrap().reduce_motion));
+        assert_eq!(probe_drawn(&view, "d2", 2, vcx), None);
+
+        let (initial_reduced, vcx_reduced) = cx.add_window_view(|window, cx| {
+            CommentEditor::new(
+                CommentEditorOptions {
+                    initial: RichText::plain("甲乙丙丁"),
+                    ..CommentEditorOptions::default()
+                },
+                window,
+                cx,
+            )
+        });
+        vcx_reduced.simulate_resize(size(px(480.0), px(320.0)));
+        draw(vcx_reduced);
+
+        assert!(
+            initial_reduced.read_with(vcx_reduced, |v, _| v.looks.as_ref().unwrap().reduce_motion)
+        );
+        assert_eq!(
+            probe_drawn(&initial_reduced, "d_init", 1, vcx_reduced),
+            None
+        );
     }
 }

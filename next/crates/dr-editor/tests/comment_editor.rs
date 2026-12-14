@@ -6,10 +6,14 @@ use std::time::{Duration, Instant};
 use dr_doc::v3::CollectionV3;
 use dr_editor::assist::{AssistProfile, BlockChoice, MenuKind, MenuRow, NoteChoice, SlashAction};
 use dr_editor::{
-    CommentEditor, CommentEditorEvent, CommentEditorOptions, CommentSource, PasteAsPlainText,
+    CommentEditor, CommentEditorEvent, CommentEditorOptions, CommentSource, EditorSettings,
+    EntityLinkBandStyle, EntityLinkColorMode, EntityLinkHighlightMode, PasteAsPlainText,
+    prose_base_style, prose_block_style, prose_settings, resolved_prose_style, set_prose_settings,
 };
 use dr_model::v3::{RichBlock, RichBlockStyle, RichListKind, RichMarks, RichRun, RichText};
 use dr_store::Library;
+use dr_ui::fonts::Role;
+use dr_ui::theme::Theme;
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, WsEvent, library_options};
 use gpui::{
     AppContext as _, ClipboardItem, Context, ElementId, Entity, EntityInputHandler, FocusHandle,
@@ -1085,4 +1089,127 @@ fn comments_only_book_events_keep_mention_cache_while_entry_rename_refreshes_it(
             .all(|r| !matches!(r, MenuRow::Link { name, .. } if name == "林间客")),
         "old entry name must be gone after refresh: {stale_rows:?}"
     );
+}
+
+#[gpui::test]
+fn comment_editor_tracks_shared_prose_settings_and_updates_live_on_redraw(cx: &mut TestAppContext) {
+    let (view, _, cx) = mount_editor(
+        cx,
+        CommentEditorOptions {
+            placeholder: "写一条批注…".into(),
+            ..Default::default()
+        },
+    );
+
+    let expected_embedded_style = |theme: &Theme, settings: &EditorSettings, disabled: bool| {
+        let mut style = settings.style(&prose_base_style(theme, px(0.0), px(0.0)));
+        style.gutter = px(0.0);
+        style.max_width = px(4000.0);
+        style.first_line_indent = 0.0;
+        style.typewriter = None;
+        if disabled {
+            style.text = theme.palette.ink(4).solid();
+        }
+        style
+    };
+
+    let theme = cx.update(|window, cx| Theme::of(window, cx));
+    let defaults = EditorSettings::default();
+    assert_eq!(cx.update(|_, cx| prose_settings(cx)), defaults);
+
+    let initial_style = view.read_with(cx, |v, cx| v.prose_editor().read(cx).style().clone());
+    let initial_block = view.read_with(cx, |v, cx| v.prose_editor().read(cx).block_style().clone());
+    assert_eq!(
+        initial_style,
+        expected_embedded_style(&theme, &defaults, false)
+    );
+    assert_eq!(initial_style.font_family, Role::Prose.shared_family());
+    assert_eq!(initial_style.mono_family, Role::Code.shared_family());
+    assert_eq!(initial_style.body_size, px(defaults.font_size));
+    assert_eq!(initial_style.body_line_height, defaults.line_height);
+    assert_eq!(initial_style.paragraph_spacing, defaults.paragraph_spacing);
+    assert_eq!(initial_block, prose_block_style(&theme, &defaults));
+
+    let custom = EditorSettings {
+        font_family: Some("LXGW WenKai".into()),
+        font_size: 21.0,
+        line_height: 1.8,
+        paragraph_spacing: 1.4,
+        page_width: 600.0,
+        paragraph_indent: 2,
+        typewriter: true,
+        justify: true,
+        caret_color: Some("#2266aa".into()),
+        tab_indent_width: 4,
+        entity_link_color_mode: EntityLinkColorMode::Hover,
+        entity_link_highlight_mode: EntityLinkHighlightMode::Band,
+        entity_link_band_style: EntityLinkBandStyle::Dots,
+        ..EditorSettings::default()
+    };
+    cx.update(|_, cx| set_prose_settings(custom.clone(), cx));
+    draw(cx);
+
+    let (resolved_style, resolved_block, resolved_settings) =
+        cx.update(|window, cx| resolved_prose_style(&Theme::of(window, cx), cx));
+    assert_eq!(resolved_settings, custom);
+    assert_eq!(
+        resolved_style,
+        custom.style(&prose_base_style(&theme, px(0.0), px(0.0)))
+    );
+    assert_eq!(resolved_block, prose_block_style(&theme, &custom));
+
+    let live_style = view.read_with(cx, |v, cx| v.prose_editor().read(cx).style().clone());
+    let live_block = view.read_with(cx, |v, cx| v.prose_editor().read(cx).block_style().clone());
+    assert_eq!(live_style, expected_embedded_style(&theme, &custom, false));
+    assert_eq!(live_style.font_family.as_ref(), "LXGW WenKai");
+    assert_eq!(live_style.body_size, px(21.0));
+    assert_eq!(live_style.body_line_height, 1.8);
+    assert_eq!(live_style.paragraph_spacing, 1.4);
+    assert_eq!(live_style.gutter, px(0.0));
+    assert_eq!(live_style.max_width, px(4000.0));
+    assert_eq!(live_style.first_line_indent, 0.0);
+    assert_eq!(live_style.typewriter, None);
+    assert!(live_style.justify);
+    assert_eq!(live_block, prose_block_style(&theme, &custom));
+    assert_eq!(live_block.indent_step, 4.0);
+
+    view.update(cx, |v, cx| v.set_disabled(true, cx));
+    draw(cx);
+    let disabled_style = view.read_with(cx, |v, cx| v.prose_editor().read(cx).style().clone());
+    assert_eq!(
+        disabled_style,
+        expected_embedded_style(&theme, &custom, true)
+    );
+
+    view.update(cx, |v, cx| v.set_disabled(false, cx));
+    draw(cx);
+    let reenabled_style = view.read_with(cx, |v, cx| v.prose_editor().read(cx).style().clone());
+    assert_eq!(
+        reenabled_style,
+        expected_embedded_style(&theme, &custom, false)
+    );
+
+    let updated = EditorSettings {
+        font_family: None,
+        font_size: 15.0,
+        line_height: 1.4,
+        paragraph_spacing: 0.6,
+        caret_color: None,
+        tab_indent_width: 1,
+        justify: false,
+        ..EditorSettings::default()
+    };
+    cx.update(|_, cx| set_prose_settings(updated.clone(), cx));
+    draw(cx);
+
+    let updated_style = view.read_with(cx, |v, cx| v.prose_editor().read(cx).style().clone());
+    let updated_block = view.read_with(cx, |v, cx| v.prose_editor().read(cx).block_style().clone());
+    assert_eq!(
+        updated_style,
+        expected_embedded_style(&theme, &updated, false)
+    );
+    assert_eq!(updated_style.font_family, Role::Prose.shared_family());
+    assert_eq!(updated_style.cursor, theme.caret_color());
+    assert_eq!(updated_block, prose_block_style(&theme, &updated));
+    assert_eq!(updated_block.indent_step, 1.0);
 }

@@ -550,3 +550,50 @@ fn preview_entry_switch_keeps_outgoing_page_on_desk_without_top_paper_flash(
         "preview switch must never flash a full-height top-aligned raised paper sheet"
     );
 }
+
+#[gpui::test]
+fn workspace_publishes_initial_and_updated_prose_settings(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(registry::FONT_SIZE, json!(19.0), None).unwrap();
+        file.set(registry::LINE_HEIGHT, json!(1.6), None).unwrap();
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services::default(),
+            file,
+            cx,
+        );
+    });
+    let (_view, cx) = cx.add_window_view(Workspace::new);
+    cx.update(|window, _| window.activate_window());
+    draw(cx);
+
+    let initial = cx.update(|_, cx| dr_editor::prose_settings(cx));
+    assert_eq!(initial.font_size, 19.0);
+    assert_eq!(initial.line_height, 1.6);
+
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| {
+            f.set(registry::FONT_SIZE, json!(22.0), None).unwrap();
+            f.set(registry::LINE_HEIGHT, json!(1.8), None).unwrap();
+        });
+    });
+    draw(cx);
+
+    let (published, expected) = cx.update(|_, cx| {
+        (
+            dr_editor::prose_settings(cx),
+            dr_shell::workspace::editors::editor_settings(cx),
+        )
+    });
+    assert_eq!(published.font_size, 22.0);
+    assert_eq!(published.line_height, 1.8);
+    assert_eq!(published, expected);
+}

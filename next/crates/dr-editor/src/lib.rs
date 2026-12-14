@@ -57,7 +57,8 @@ pub use links::{DriftingExtension, ExtensionMode, LinkTargets};
 pub use page::{PageChrome, PageInfo, PageKind};
 pub use settings::{
     EditorSettings, EntityLinkBandStyle, EntityLinkColorMode, EntityLinkHighlightMode,
-    LinkAppearance,
+    LinkAppearance, prose_base_style, prose_block_style, prose_settings, resolved_prose_style,
+    set_prose_settings,
 };
 pub use source::SessionSource;
 pub use todo::TodoMarker;

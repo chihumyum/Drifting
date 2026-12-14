@@ -2,7 +2,28 @@
 //! for read-only comment rendering across Review and Material surfaces.
 
 use dr_model::v3::{RichListKind, RichText};
-use dr_ui::rich_text::{BlockStyle, ListKind, RichDoc, RichParagraph, RichSpan, SpanStyle};
+use dr_ui::fonts::Role;
+use dr_ui::rich_text::{
+    BlockStyle, ListKind, RichDoc, RichParagraph, RichSpan, RichTextView, SpanStyle,
+};
+
+/// Builds a read-only [`RichTextView`] styled with the workspace's Entry Prose
+/// typography (`font_family`, `body_size`, `body_line_height`, and
+/// `paragraph_spacing`) from [`dr_editor::resolved_prose_style`].
+pub fn comment_rich_text(
+    id: impl Into<gpui::ElementId>,
+    doc: RichDoc,
+    theme: &dr_ui::Theme,
+    cx: &gpui::App,
+) -> RichTextView {
+    let (style, _, _) = dr_editor::resolved_prose_style(theme, cx);
+    dr_ui::rich_text::rich_text(id, doc)
+        .font_role(Role::Prose)
+        .font_family(style.font_family)
+        .text_size(style.body_size)
+        .line_height(gpui::relative(style.body_line_height))
+        .paragraph_spacing(style.paragraph_spacing)
+}
 
 /// Converts a model [`RichText`] into a render-ready [`RichDoc`], mapping
 /// paragraph block styles, list kinds/nesting/check states, indentation, inline

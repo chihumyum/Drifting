@@ -331,4 +331,4 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
 
 ## 2026-12-13：素材查看器批注卡升级富文本与实体链接跳转
 
-- `dr-view-material/src/page.rs` 的 `MediaPage` 与 `reload_comments` 同步加载 `dr_view_review::v3::Snapshot::rich_body`，`MediaPage::card` 改用 `dr_ui::rich_text` + `dr_view_review::to_ui_rich_doc` 渲染多段富文本批注，点击批注内实体链接直接打开对应条目页且阻止事件冒泡以免误改区域选中态；框选撰写框自动继承 `ProseEditor` 富文本能力与既有焦点/遮挡契约（回归：`dr-view-material/tests/material.rs::rich_region_comment_renders_full_blocks_and_opens_linked_entry`、`the_region_composer_takes_the_keyboard`、`tests/v5_region_composer.rs`）。
+- `dr-view-material/src/page.rs` 的 `MediaPage` 与 `reload_comments` 同步加载 `dr_view_review::v3::Snapshot::rich_body`，`MediaPage::card` 改用 `dr_view_review::comment_rich_text` + `dr_view_review::to_ui_rich_doc` 渲染与 Entry Prose 同源的多段富文本批注，点击批注内实体链接直接打开对应条目页且阻止事件冒泡以免误改区域选中态；框选撰写框自动继承 `ProseEditor` 富文本能力与既有焦点/遮挡契约（回归：`dr-view-material/tests/material.rs::rich_region_comment_renders_full_blocks_and_opens_linked_entry`、`the_region_composer_takes_the_keyboard`、`tests/v5_region_composer.rs`）。
