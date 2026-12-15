@@ -20,16 +20,16 @@ use dr_ui::fonts::{Role, weight};
 use dr_ui::input::TextField;
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
-use dr_ui::tokens::{Rgb, radius, surface};
+use dr_ui::tokens::{Palette, Rgb, radius, surface};
 use dr_workspace::RecordPrecondition;
 use dr_workspace::dto::CommentInfo;
 use gpui::{
     AnyElement, ClickEvent, Context, DragMoveEvent, ElementId, Entity, InteractiveElement,
     IntoElement, MouseButton, ParentElement, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Task, Window, div, prelude::FluentBuilder, px,
+    Subscription, Task, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
-use crate::panel::{ReviewView, Source};
+use crate::panel::{InlineCardMetrics, ReviewView, Source};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SheetSaveError {
@@ -203,97 +203,597 @@ impl ReviewView {
         }
     }
 
+    fn inline_divider(
+        base_gap: f32,
+        pad: f32,
+        progress: f32,
+        settled: bool,
+        palette: &Palette,
+        debug_sel: Option<&'static str>,
+    ) -> AnyElement {
+        if settled {
+            return div()
+                .when_some(debug_sel, |d, sel| d.debug_selector(move || sel.into()))
+                .w_full()
+                .flex_none()
+                .pt(px(pad))
+                .pb(px(pad))
+                .child(
+                    div()
+                        .w_full()
+                        .h(px(surface::HAIRLINE))
+                        .bg(palette.hairline()),
+                )
+                .into_any_element();
+        }
+        let top_gap = (base_gap + (pad - base_gap) * progress).max(0.0);
+        let lower_h = ((surface::HAIRLINE + pad) * progress).max(0.0);
+        div()
+            .when_some(debug_sel, |d, sel| d.debug_selector(move || sel.into()))
+            .w_full()
+            .flex_none()
+            .pt(px(top_gap))
+            .child(
+                div()
+                    .w_full()
+                    .overflow_hidden()
+                    .h(px(lower_h))
+                    .opacity(progress)
+                    .child(
+                        div()
+                            .w_full()
+                            .flex_none()
+                            .h(px(surface::HAIRLINE))
+                            .bg(palette.hairline()),
+                    ),
+            )
+            .into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn animated_inline_slot(
+        &self,
+        item_id: &str,
+        measured_h: Option<f32>,
+        progress: f32,
+        settled: bool,
+        interactive: bool,
+        debug_sel: &'static str,
+        store: fn(&mut InlineCardMetrics, f32) -> Option<f32>,
+        content: impl IntoElement,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let probe_view = cx.weak_entity();
+        let probe_cid = item_id.to_owned();
+        let probe = interactive.then(|| {
+            canvas(
+                move |bounds, _, cx| {
+                    let h = f32::from(bounds.size.height);
+                    if h > 0.0
+                        && let Some(v) = probe_view.upgrade()
+                    {
+                        let prev = {
+                            let rv = v.read(cx);
+                            let mut map = rv.inline_metrics.borrow_mut();
+                            store(map.entry(probe_cid.clone()).or_default(), h)
+                        };
+                        if prev.is_none() && !settled {
+                            cx.defer(move |cx| {
+                                v.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        });
+        let inner = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .children(probe)
+            .child(content);
+        if settled {
+            div()
+                .debug_selector(move || debug_sel.into())
+                .w_full()
+                .flex_none()
+                .child(inner)
+                .into_any_element()
+        } else {
+            let slot_h = measured_h.map_or(0.0, |h| (h * progress).max(0.0));
+            div()
+                .debug_selector(move || debug_sel.into())
+                .w_full()
+                .flex_none()
+                .overflow_hidden()
+                .h(px(slot_h))
+                .opacity(progress)
+                .child(inner)
+                .into_any_element()
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn build_inline_expand_body(
         &self,
         item: &CommentInfo,
         closing_rich: Option<&RichText>,
         interactive: bool,
+        show_retarget: bool,
+        is_editing: bool,
+        has_custom_height: bool,
+        progress: f32,
+        settled: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let rail = theme.density.rail();
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let pad = rail.card_pad_y;
         let ctx = self.sheet_context(item, interactive);
         let entity = cx.entity();
-        div()
+        let metrics = self
+            .inline_metrics
+            .borrow()
+            .get(&item.id)
+            .copied()
+            .unwrap_or_default();
+
+        let has_collapsed_upper = ctx.quote_text.is_some() || ctx.target_missing || ctx.can_jump;
+        let retarget_actions = if show_retarget {
+            self.sheet_retarget_actions(&ctx, true, &entity, theme)
+        } else {
+            Vec::new()
+        };
+        let (upper_retarget, floating_retarget) = if has_collapsed_upper {
+            (retarget_actions, None)
+        } else if !retarget_actions.is_empty() {
+            (
+                Vec::new(),
+                Some(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(8.0))
+                        .opacity(progress)
+                        .children(retarget_actions)
+                        .into_any_element(),
+                ),
+            )
+        } else {
+            (Vec::new(), None)
+        };
+
+        let upper_section = has_collapsed_upper.then(|| {
+            self.inline_quote_and_context_section(
+                &ctx,
+                upper_retarget,
+                metrics,
+                progress,
+                settled,
+                &entity,
+                theme,
+                cx,
+            )
+        });
+
+        let body_section = self.inline_body_section(
+            &ctx,
+            closing_rich,
+            is_editing,
+            has_custom_height,
+            metrics,
+            progress,
+            settled,
+            &entity,
+            theme,
+            cx,
+        );
+
+        let lower_inner = div()
             .w_full()
-            .pt(px(4.0))
             .flex()
             .flex_col()
-            .gap(px(4.0))
-            .children(self.inline_quote_and_context_section(&ctx, &entity, theme))
-            .child(self.sheet_body_section(&ctx, closing_rich, true, &entity, theme, cx))
             .child(
                 div()
-                    .pt(px(rail.item_gap))
-                    .flex()
-                    .flex_col()
-                    .gap(px(rail.item_gap))
-                    .child(self.sheet_actions_section(&ctx, &entity, theme, false))
-                    .child(self.sheet_footer_section(&ctx, theme)),
+                    .when(interactive, |d| {
+                        d.debug_selector(|| "review-card-divider-bottom".into())
+                    })
+                    .w_full()
+                    .pt(px(pad))
+                    .pb(px(pad))
+                    .child(div().w_full().h(px(surface::HAIRLINE)).bg(p.hairline())),
             )
+            .when(ctx.is_task, |d| {
+                d.child(
+                    div()
+                        .pb(px(rail.item_gap))
+                        .when(interactive, |el| {
+                            el.debug_selector(|| "review-sheet-task-note".into())
+                        })
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.muted().solid())
+                        .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
+                )
+            })
+            .child(self.sheet_footer_section(&ctx, false, floating_retarget, theme));
+
+        let lower_slot = self.animated_inline_slot(
+            &item.id,
+            metrics.lower_h,
+            progress,
+            settled,
+            interactive,
+            if interactive {
+                "review-card-lower-slot"
+            } else {
+                "review-card-lower-slot-closing"
+            },
+            |m, h| m.lower_h.replace(h),
+            lower_inner,
+            cx,
+        );
+
+        div()
+            .w_full()
+            .when(has_custom_height && settled, |d| d.flex_1().min_h_0())
+            .flex()
+            .flex_col()
+            .child(Self::inline_divider(
+                4.0,
+                pad,
+                progress,
+                settled,
+                p,
+                interactive.then_some("review-card-divider-top"),
+            ))
+            .children(upper_section)
+            .when(has_collapsed_upper, |el| {
+                el.child(Self::inline_divider(
+                    4.0,
+                    pad,
+                    progress,
+                    settled,
+                    p,
+                    interactive.then_some("review-card-divider-mid"),
+                ))
+            })
+            .child(body_section)
+            .child(lower_slot)
             .into_any_element()
     }
 
+    #[allow(clippy::too_many_arguments)]
+    fn inline_body_section(
+        &self,
+        ctx: &SheetContext<'_>,
+        closing_rich: Option<&RichText>,
+        is_editing: bool,
+        has_custom_height: bool,
+        metrics: InlineCardMetrics,
+        progress: f32,
+        settled: bool,
+        entity: &Entity<Self>,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let cid = &ctx.item.id;
+        let core = if is_editing && closing_rich.is_none() && !ctx.is_task {
+            let e_hover = entity.clone();
+            let cid_hover = cid.clone();
+            div()
+                .id(ElementId::Name(
+                    format!("{}-inline-edit-body-{cid}", self.id).into(),
+                ))
+                .w_full()
+                .on_hover(move |on, _, cx| {
+                    e_hover.update(cx, |this, cx| {
+                        if *on {
+                            if this.over_editing_body.as_deref() != Some(cid_hover.as_str()) {
+                                this.over_editing_body = Some(cid_hover.clone());
+                                cx.notify();
+                            }
+                        } else if this.over_editing_body.as_deref() == Some(cid_hover.as_str()) {
+                            this.over_editing_body = None;
+                            cx.notify();
+                        }
+                    });
+                })
+                .child(self.sheet_body_section(ctx, None, true, entity, theme, cx))
+                .into_any_element()
+        } else if closing_rich.is_some() || ctx.is_task {
+            self.sheet_body_section(ctx, closing_rich, true, entity, theme, cx)
+                .into_any_element()
+        } else {
+            let text: SharedString = if ctx.item.body.text.trim().is_empty() {
+                self.i18n.t(keys::comment_rail::card::EMPTY_COMMENT).into()
+            } else {
+                ctx.item.body.text.clone().into()
+            };
+            let body_sel = format!("{}-card-body-{cid}", self.id);
+            let e_open = entity.clone();
+            let cid_open = cid.clone();
+            let other_err = self.write_errors.contains_key(cid);
+            div()
+                .id(ElementId::Name(
+                    format!("{}-inline-read-body-{cid}", self.id).into(),
+                ))
+                .debug_selector(move || body_sel.clone())
+                .w_full()
+                .flex()
+                .flex_col()
+                .gap(px(rail.item_gap))
+                .when(ctx.interactive && !ctx.writing, |d| {
+                    d.cursor_text()
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(move |_, window, cx| {
+                            cx.stop_propagation();
+                            e_open.update(cx, |this, cx| {
+                                this.open_sheet(&cid_open, window, cx);
+                            });
+                        })
+                })
+                .child(
+                    div()
+                        .when(ctx.interactive, |d| {
+                            d.debug_selector(|| "review-card-inline-body".into())
+                        })
+                        .w_full()
+                        .min_h(px(20.0))
+                        .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
+                        .child(self.rich_body(
+                            ctx.item,
+                            ElementId::Name(format!("{}-inline-rich-{cid}", self.id).into()),
+                            text,
+                            theme,
+                            cx,
+                        )),
+                )
+                .when(other_err, |d| {
+                    d.child(
+                        div()
+                            .font_role(Role::Ui)
+                            .type_px(s.label, s.line_caption)
+                            .text_color(p.danger.solid())
+                            .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned()),
+                    )
+                })
+                .into_any_element()
+        };
+
+        if has_custom_height && settled {
+            return scroll_y(ElementId::Name(
+                format!("{}-card-body-scroll-{cid}", self.id).into(),
+            ))
+            .w_full()
+            .flex_1()
+            .min_h_0()
+            .child(core)
+            .into_any_element();
+        }
+
+        let probe_view = cx.weak_entity();
+        let probe_cid = cid.clone();
+        let probe = ctx.interactive.then(|| {
+            canvas(
+                move |bounds, _, cx| {
+                    let h = f32::from(bounds.size.height);
+                    if h > 0.0
+                        && let Some(v) = probe_view.upgrade()
+                    {
+                        let prev = v
+                            .read(cx)
+                            .inline_metrics
+                            .borrow_mut()
+                            .entry(probe_cid.clone())
+                            .or_default()
+                            .full_body_h
+                            .replace(h);
+                        if prev.is_none() && !settled {
+                            cx.defer(move |cx| {
+                                v.update(cx, |_, cx| cx.notify());
+                            });
+                        }
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        });
+        let inner = div()
+            .w_full()
+            .flex_none()
+            .relative()
+            .children(probe)
+            .child(core);
+        if !settled
+            && let (Some(collapsed_h), Some(full_h)) =
+                (metrics.collapsed_body_h, metrics.full_body_h)
+            && full_h > collapsed_h + 1.0
+        {
+            let anim_h = collapsed_h + (full_h - collapsed_h) * progress;
+            return div()
+                .w_full()
+                .flex_none()
+                .overflow_hidden()
+                .h(px(anim_h.max(0.0)))
+                .child(inner)
+                .into_any_element();
+        }
+        inner.into_any_element()
+    }
+
+    #[allow(clippy::too_many_arguments)]
     fn inline_quote_and_context_section(
         &self,
         ctx: &SheetContext<'_>,
+        retarget_actions: Vec<AnyElement>,
+        metrics: InlineCardMetrics,
+        progress: f32,
+        settled: bool,
         entity: &Entity<Self>,
         theme: &Theme,
-    ) -> Option<AnyElement> {
-        let (p, s) = (theme.palette, theme.scale);
-        let mut context_actions: Vec<AnyElement> = Vec::new();
-        if ctx.can_jump {
-            context_actions.push(
-                self.sheet_view_original_link(ctx, true, entity, theme)
-                    .into_any_element(),
-            );
-        }
-        context_actions.extend(self.sheet_retarget_actions(ctx, true, entity, theme));
-        if ctx.quote_text.is_none() && !ctx.target_missing && context_actions.is_empty() {
-            return None;
-        }
-        Some(
-            div()
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let link_gap = 2.0 + (rail.row_gap - 2.0).max(0.0) * progress;
+        let has_quote = ctx.quote_text.is_some();
+
+        let quote_el = ctx.quote_text.as_ref().map(|quote_text| {
+            let is_long = quote_text.chars().count() > 60;
+            let probe = (ctx.interactive && is_long).then(|| {
+                let probe_view = cx.weak_entity();
+                let probe_cid = ctx.item.id.clone();
+                canvas(
+                    move |bounds, _, cx| {
+                        let h = f32::from(bounds.size.height);
+                        if h > 0.0
+                            && let Some(v) = probe_view.upgrade()
+                        {
+                            let prev = v
+                                .read(cx)
+                                .inline_metrics
+                                .borrow_mut()
+                                .entry(probe_cid.clone())
+                                .or_default()
+                                .full_quote_h
+                                .replace(h);
+                            if prev.is_none() && !settled {
+                                cx.defer(move |cx| {
+                                    v.update(cx, |_, cx| cx.notify());
+                                });
+                            }
+                        }
+                    },
+                    |_, _, _, _| {},
+                )
+                .absolute()
+                .inset_0()
+                .size_full()
+            });
+            let quote_inner = div()
+                .w_full()
+                .flex_none()
+                .relative()
+                .font_role(Role::Prose)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(3).solid())
+                .when(ctx.target_missing, |d| d.line_through())
+                .children(probe)
+                .child(dr_ui::text::wrapped(quote_text.clone()));
+            if is_long && !settled {
+                let collapsed_h = metrics.collapsed_quote_h.unwrap_or(0.0);
+                let anim_h = match metrics.full_quote_h {
+                    Some(full_h) => {
+                        let min_h = collapsed_h.min(full_h);
+                        min_h + (full_h - min_h) * progress
+                    }
+                    None => collapsed_h,
+                };
+                div()
+                    .w_full()
+                    .overflow_hidden()
+                    .h(px(anim_h.max(0.0)))
+                    .child(quote_inner)
+                    .into_any_element()
+            } else {
+                quote_inner.into_any_element()
+            }
+        });
+
+        let (inline_retarget, separate_retarget_slot) = if ctx.can_jump {
+            (retarget_actions, None)
+        } else if !retarget_actions.is_empty() {
+            let row = div()
+                .w_full()
+                .pt(px(rail.item_gap))
                 .flex()
-                .flex_col()
-                .gap(px(2.0))
-                .when_some(ctx.quote_text.as_ref(), |el, quote_text| {
-                    el.child(
-                        div()
-                            .font_role(Role::Prose)
-                            .type_px(s.secondary, s.line_body)
-                            .text_color(p.ink(3).solid())
-                            .when(ctx.target_missing, |d| d.line_through())
-                            .child(dr_ui::text::wrapped(quote_text.clone())),
-                    )
-                })
-                .when(ctx.target_missing, |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(4.0))
-                            .font_role(Role::Ui)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.ink(3).solid())
-                            .child(sand::icon(Icon::StatusWarning, 12.0, p.ink(3).solid()))
-                            .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
-                    )
-                })
-                .when(!context_actions.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .flex_wrap()
-                            .items_center()
-                            .gap(px(10.0))
-                            .children(context_actions),
-                    )
-                })
-                .into_any_element(),
-        )
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(8.0))
+                .children(retarget_actions);
+            let slot = self.animated_inline_slot(
+                &ctx.item.id,
+                metrics.retarget_h,
+                progress,
+                settled,
+                ctx.interactive,
+                if ctx.interactive {
+                    "review-card-retarget-slot"
+                } else {
+                    "review-card-retarget-slot-closing"
+                },
+                |m, h| m.retarget_h.replace(h),
+                row,
+                cx,
+            );
+            (Vec::new(), Some(slot))
+        } else {
+            (Vec::new(), None)
+        };
+
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .children(quote_el)
+            .when(ctx.target_missing, |el| {
+                el.child(
+                    div()
+                        .when(has_quote, |d| d.pt(px(2.0)))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .child(sand::icon(Icon::StatusWarning, 12.0, p.ink(3).solid()))
+                        .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
+                )
+            })
+            .when(ctx.can_jump, |el| {
+                el.child(
+                    div()
+                        .when(has_quote || ctx.target_missing, |d| d.pt(px(link_gap)))
+                        .flex()
+                        .flex_row()
+                        .flex_wrap()
+                        .items_center()
+                        .gap(px(8.0))
+                        .child(self.sheet_view_original_link(ctx, true, entity, theme))
+                        .when(!inline_retarget.is_empty(), |d| {
+                            d.child(
+                                div()
+                                    .debug_selector(move || {
+                                        if ctx.interactive {
+                                            "review-card-retarget-slot".into()
+                                        } else {
+                                            "review-card-retarget-slot-closing".into()
+                                        }
+                                    })
+                                    .flex()
+                                    .flex_row()
+                                    .flex_wrap()
+                                    .items_center()
+                                    .gap(px(8.0))
+                                    .opacity(progress)
+                                    .children(inline_retarget),
+                            )
+                        }),
+                )
+            })
+            .children(separate_retarget_slot)
+            .into_any_element()
     }
 
     fn build_detail_body(
@@ -316,7 +816,7 @@ impl ReviewView {
             .children(self.sheet_quote_section(ctx, &entity, theme))
             .child(self.sheet_body_section(ctx, None, false, &entity, theme, cx))
             .child(self.sheet_actions_section(ctx, &entity, theme, true))
-            .child(self.sheet_footer_section(ctx, theme))
+            .child(self.sheet_footer_section(ctx, true, None, theme))
             .into_any_element()
     }
 
@@ -454,12 +954,13 @@ impl ReviewView {
             self.i18n.t(keys::v3_review::VIEW_ORIGINAL).into()
         };
         let (e_jump, cid_jump) = (entity.clone(), ctx.item.id.clone());
+        let el_id = if ctx.interactive {
+            ElementId::Name(format!("{}-sheet-view-orig-{}", self.id, ctx.item.id).into())
+        } else {
+            ElementId::Name(format!("{}-sheet-view-orig-closing-{}", self.id, ctx.item.id).into())
+        };
         div()
-            .id(if ctx.interactive {
-                "review-sheet-view-original"
-            } else {
-                "review-sheet-view-original-closing"
-            })
+            .id(el_id)
             .when(ctx.interactive, |el| {
                 el.debug_selector(|| "review-sheet-view-original".into())
             })
@@ -471,17 +972,20 @@ impl ReviewView {
             .weight(weight::REGULAR)
             .text_color(p.accent.solid())
             .when(ctx.interactive, |el| {
-                el.cursor_pointer().hover(|st| st.underline()).on_click(
-                    move |_: &ClickEvent, window, cx| {
+                el.cursor_pointer()
+                    .hover(|st| st.underline())
+                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(move |_: &ClickEvent, window, cx| {
                         cx.stop_propagation();
                         e_jump.update(cx, |this, cx| this.jump(&cid_jump, window, cx));
-                    },
-                )
+                    })
             })
             .child(label)
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn sheet_context_action(
+        &self,
         id: &'static str,
         icon: Icon,
         label: SharedString,
@@ -500,12 +1004,12 @@ impl ReviewView {
             p.ink(3).solid()
         };
         let deeper = p.ink(1).solid();
-        let el_id: ElementId = if interactive {
-            id.into()
+        let el_id = if interactive {
+            ElementId::Name(format!("{}-{id}-{}", self.id, ctx.item.id).into())
         } else {
-            ElementId::Name(format!("{id}-closing").into())
+            ElementId::Name(format!("{}-{id}-closing-{}", self.id, ctx.item.id).into())
         };
-        let group = SharedString::from(format!("sheet-ctx-act-{el_id}"));
+        let group = SharedString::from(format!("sheet-ctx-act-{}-{id}-{}", self.id, ctx.item.id));
         let ic = sand::icon(icon, 12.0, rest);
         div()
             .id(el_id)
@@ -532,7 +1036,10 @@ impl ReviewView {
                 ic.group_hover(group, move |st| st.text_color(deeper))
             })
             .child(label)
-            .when(!inactive, |el| el.on_click(on_click))
+            .when(!inactive, |el| {
+                el.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                    .on_click(on_click)
+            })
             .into_any_element()
     }
 
@@ -549,7 +1056,7 @@ impl ReviewView {
         let cid = &ctx.item.id;
         let mut actions: Vec<AnyElement> = Vec::new();
         let (e_ret, cid_ret) = (entity.clone(), cid.clone());
-        actions.push(Self::sheet_context_action(
+        actions.push(self.sheet_context_action(
             "review-sheet-retarget",
             Icon::KnotLinks,
             self.i18n.t(keys::v3_review::RETARGET).to_owned().into(),
@@ -567,23 +1074,25 @@ impl ReviewView {
         ));
         if ctx.item.target.is_some() {
             let (e_unb, cid_unb) = (entity.clone(), cid.clone());
-            actions.push(Self::sheet_context_action(
-                "review-sheet-unbind",
-                Icon::Close,
-                self.i18n
-                    .t(keys::v3_review::UNBIND_TARGET)
-                    .to_owned()
-                    .into(),
-                inline,
-                ctx,
-                theme,
-                move |_, _, cx| {
-                    cx.stop_propagation();
-                    e_unb.update(cx, |this, cx| {
-                        this.retarget_comment(&cid_unb, None, cx);
-                    });
-                },
-            ));
+            actions.push(
+                self.sheet_context_action(
+                    "review-sheet-unbind",
+                    Icon::Close,
+                    self.i18n
+                        .t(keys::v3_review::UNBIND_TARGET)
+                        .to_owned()
+                        .into(),
+                    inline,
+                    ctx,
+                    theme,
+                    move |_, _, cx| {
+                        cx.stop_propagation();
+                        e_unb.update(cx, |this, cx| {
+                            this.retarget_comment(&cid_unb, None, cx);
+                        });
+                    },
+                ),
+            );
         }
         actions
     }
@@ -739,7 +1248,6 @@ impl ReviewView {
             } else {
                 ctx.item.body.text.clone().into()
             };
-            let note_size = if inline { s.caption } else { s.label };
             return div()
                 .flex()
                 .flex_col()
@@ -767,16 +1275,18 @@ impl ReviewView {
                             cx,
                         )),
                 )
-                .child(
-                    div()
-                        .when(ctx.interactive, |el| {
-                            el.debug_selector(|| "review-sheet-task-note".into())
-                        })
-                        .font_role(Role::Ui)
-                        .type_px(note_size, s.line_caption)
-                        .text_color(p.muted().solid())
-                        .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
-                );
+                .when(!inline, |el| {
+                    el.child(
+                        div()
+                            .when(ctx.interactive, |el| {
+                                el.debug_selector(|| "review-sheet-task-note".into())
+                            })
+                            .font_role(Role::Ui)
+                            .type_px(s.label, s.line_caption)
+                            .text_color(p.muted().solid())
+                            .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
+                    )
+                });
         }
 
         if let Some(rich) = closing_rich {
@@ -1015,7 +1525,13 @@ impl ReviewView {
             .children(agent_row)
     }
 
-    fn sheet_footer_section(&self, ctx: &SheetContext<'_>, theme: &Theme) -> impl IntoElement {
+    fn sheet_footer_section(
+        &self,
+        ctx: &SheetContext<'_>,
+        with_top_border: bool,
+        extra_right: Option<AnyElement>,
+        theme: &Theme,
+    ) -> impl IntoElement {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let item = ctx.item;
         let status_text = self
@@ -1054,9 +1570,11 @@ impl ReviewView {
         }
 
         div()
-            .pt(px(rail.item_gap))
-            .border_t(px(surface::HAIRLINE))
-            .border_color(p.hairline())
+            .when(with_top_border, |d| {
+                d.pt(px(rail.item_gap))
+                    .border_t(px(surface::HAIRLINE))
+                    .border_color(p.hairline())
+            })
             .flex()
             .flex_row()
             .flex_wrap()
@@ -1075,6 +1593,7 @@ impl ReviewView {
                     .when(ix > 0, |d| d.child("·"))
                     .child(part)
             }))
+            .when_some(extra_right, |d, right| d.child(div().flex_1()).child(right))
     }
 
     fn sheet_origin_label(&self, item: &dr_workspace::dto::CommentInfo) -> SharedString {

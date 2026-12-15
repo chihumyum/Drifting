@@ -2182,6 +2182,7 @@ fn simulate_double_click(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixel
 fn bind_comment_editor_keys(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.bind_keys(dr_ui::input::bindings());
+        cx.bind_keys(dr_ui::input::area::bindings());
         gpui_prose::bind_keys(cx);
         cx.bind_keys(dr_editor::highlight::key_bindings());
     });
@@ -2234,9 +2235,27 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
         redraw(cx);
         read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖·失焦"
     }));
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None,
+        "blur exits inline content editing"
+    );
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&cid)),
+        "exiting editing on blur must keep card Toggle expanded"
+    );
 
-    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
-    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    let inline_body = cx
+        .debug_bounds("review-card-inline-body")
+        .expect("clickable expanded reading body")
+        .center();
+    cx.simulate_mouse_move(inline_body, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(inline_body, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
     cx.simulate_input("·返回");
     redraw(cx);
     let collapse_pos = cx
@@ -2249,6 +2268,10 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
     assert_eq!(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
         None
+    );
+    assert!(
+        !view.read_with(cx, |v, _| v.is_card_expanded(&cid)),
+        "clicking collapse button collapses the card"
     );
     assert!(wait_for(cx, |cx| {
         redraw(cx);
@@ -2272,6 +2295,10 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
         None
     );
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&cid)),
+        "Escape exits editing without collapsing the card Toggle"
+    );
     assert!(wait_for(cx, |cx| {
         redraw(cx);
         read_comment_rich_raw(&e, &cid).plain_text() == "初稿·防抖·失焦·返回·退出"
@@ -2289,6 +2316,10 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
     assert!(
         cx.debug_bounds("review-sheet-resolve").is_none(),
         "inline expanded card uses header resolve ring instead of duplicate Resolve button"
+    );
+    assert!(
+        cx.debug_bounds("review-sheet-delete").is_none(),
+        "Delete lives in the HoverCard menu, not inside the unfilled expanded card"
     );
     cx.simulate_input("·解决前");
     redraw(cx);
@@ -2321,13 +2352,19 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
     );
     assert!(!view.read_with(cx, |v, _| v.has_sheet_conflict()));
 
-    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
-    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
+    redraw(cx);
     cx.simulate_input("·即将删除");
     redraw(cx);
+    let head_sel: &'static str = Box::leak(format!("review-test-card-head-{cid}").into_boxed_str());
+    let head_pos = cx.debug_bounds(head_sel).expect("expanded head").center();
+    cx.simulate_mouse_move(head_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
     let delete_pos = cx
-        .debug_bounds("review-sheet-delete")
-        .expect("delete button")
+        .debug_bounds("review-hover-delete")
+        .expect("hover menu delete button")
         .center();
     cx.simulate_mouse_move(delete_pos, None::<MouseButton>, Modifiers::none());
     cx.simulate_click(delete_pos, Modifiers::none());
@@ -2650,7 +2687,7 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
         .debug_bounds(card2_sel)
         .expect("sibling card 2 remains visible below expanded card 1");
     assert!(
-        card1_open.size.height > card1_collapsed.size.height + px(80.0),
+        card1_open.size.height > card1_collapsed.size.height + px(40.0),
         "expanded card 1 is taller than collapsed card: open={card1_open:?}, collapsed={card1_collapsed:?}"
     );
     assert!(
@@ -2774,30 +2811,40 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
         Some(c2.clone())
     );
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&c1)
+            && v.is_card_expanded(&c2)),
+        "double-clicking card 2 keeps card 1 expanded for multi-expand"
+    );
     dr_ui::anim::freeze(Some(t_acc_open + Duration::from_millis(100)));
     redraw(cx);
-    let closing_c1 = cx
-        .debug_bounds("review-card-expanded-closing")
-        .expect("card 1 collapsing during accordion switch");
-    let opening_c2 = cx
-        .debug_bounds("review-card-expanded")
-        .expect("card 2 expanding during accordion switch");
-    assert!(f32::from(closing_c1.size.height) > 1.0);
-    assert!(f32::from(opening_c2.size.height) > 1.0);
+    assert!(cx.debug_bounds("review-card-expanded-closing").is_none());
+    let c1_stay = cx.debug_bounds(card1_sel).expect("card 1 stays expanded");
+    let c2_opening = cx.debug_bounds(card2_sel).expect("card 2 expanding");
     assert!(
-        opening_c2.top() >= closing_c1.bottom() - px(1.0),
-        "card 2 expands below collapsing card 1: c1={closing_c1:?}, c2={opening_c2:?}"
+        c2_opening.top() >= c1_stay.bottom() - px(1.0),
+        "card 2 expands below still-expanded card 1: c1={c1_stay:?}, c2={c2_opening:?}"
     );
 
     let t_acc_settled = t_acc_open + Duration::from_millis(300);
     dr_ui::anim::freeze(Some(t_acc_settled));
     redraw(cx);
-    assert!(cx.debug_bounds("review-card-expanded-closing").is_none());
-    assert!(cx.debug_bounds("review-card-expanded").is_some());
     assert!(wait_for(cx, |_| {
         read_comment_rich_raw(&e, &c1).plain_text() == "右栏展开测试一·保留草稿·切卡落盘"
     }));
     cx.simulate_keystrokes("escape");
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
+    );
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&c1)
+            && v.is_card_expanded(&c2)),
+        "Escape exits editing without collapsing expanded cards"
+    );
+    assert!(view.update(cx, |v, cx| v.collapse_card(&c1, cx)));
+    assert!(view.update(cx, |v, cx| v.collapse_card(&c2, cx)));
     let t_after_acc = t_acc_settled + Duration::from_millis(300);
     dr_ui::anim::freeze(Some(t_after_acc));
     redraw(cx);
@@ -2822,7 +2869,12 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
         view.read_with(cx, |v, _| v.editing_id().map(str::to_owned)),
         None
     );
-    cx.simulate_keystrokes("escape");
+    let task_collapse_pos = cx
+        .debug_bounds("review-card-collapse")
+        .expect("task collapse toggle")
+        .center();
+    cx.simulate_mouse_move(task_collapse_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(task_collapse_pos, Modifiers::none());
     dr_ui::anim::freeze(Some(t_task + Duration::from_millis(300)));
     redraw(cx);
     assert!(cx.debug_bounds("review-card-expanded").is_none());
@@ -2963,7 +3015,7 @@ fn unfilled_vertical_expand_survives_per_frame_set_fill_width_none_and_hides_clo
     simulate_double_click(cx, card_pos);
 
     let mut in_heights = Vec::new();
-    for ms in [40_u64, 100, 170] {
+    for ms in [30_u64, 80, 140] {
         dr_ui::anim::freeze(Some(t0 + Duration::from_millis(ms)));
         cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
         redraw(cx);
@@ -2990,10 +3042,22 @@ fn unfilled_vertical_expand_survives_per_frame_set_fill_width_none_and_hides_clo
             && in_heights[2] < full_h - 1.0,
         "expand must progress smoothly despite per-frame set_fill_width(None): {in_heights:?} -> {full_h}"
     );
-    let delete_top_open = f32::from(
-        cx.debug_bounds("review-sheet-delete")
-            .expect("open delete button")
-            .top(),
+    assert!(
+        cx.debug_bounds("review-sheet-delete").is_none()
+            && cx.debug_bounds("review-sheet-hand-agent").is_none(),
+        "Delete and Hand to Agent must not appear inside unfilled expanded card"
+    );
+    let open_lower_h = f32::from(
+        cx.debug_bounds("review-card-lower-slot")
+            .expect("open lower slot")
+            .size
+            .height,
+    );
+    let open_top_div_h = f32::from(
+        cx.debug_bounds("review-card-divider-top")
+            .expect("open top divider")
+            .size
+            .height,
     );
 
     let collapse_pos = cx
@@ -3004,7 +3068,8 @@ fn unfilled_vertical_expand_survives_per_frame_set_fill_width_none_and_hides_clo
     cx.simulate_click(collapse_pos, Modifiers::none());
 
     let mut out_heights = Vec::new();
-    for ms in [40_u64, 100, 170] {
+    let mut out_lower_hs = Vec::new();
+    for ms in [30_u64, 80, 140] {
         dr_ui::anim::freeze(Some(t_settled + Duration::from_millis(ms)));
         cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
         redraw(cx);
@@ -3033,14 +3098,18 @@ fn unfilled_vertical_expand_survives_per_frame_set_fill_width_none_and_hides_clo
                 "collapsing drawer must not expose live selector {live_sel}"
             );
         }
-        let closing_delete_top = f32::from(
-            cx.debug_bounds("review-sheet-delete-closing")
-                .expect("closing delete button")
-                .top(),
-        );
+        let closing_lower = cx
+            .debug_bounds("review-card-lower-slot-closing")
+            .expect("closing lower slot");
+        let lower_h = f32::from(closing_lower.size.height);
+        out_lower_hs.push(lower_h);
+        // Verify upper region (dividers + quote) is also shrinking simultaneously
+        // rather than holding full open height while only the bottom collapses.
+        let non_lower_h = f32::from(bounds.size.height) - lower_h;
         assert!(
-            (closing_delete_top - delete_top_open).abs() < 4.0,
-            "closing actions must not jump vertically on collapse: open={delete_top_open}, closing={closing_delete_top}"
+            non_lower_h < (full_h - open_lower_h) - 0.5,
+            "upper divider/quote spacing must collapse simultaneously with lower slot at +{ms}ms: non_lower={non_lower_h}, open_non_lower={}, open_top_div={open_top_div_h}",
+            full_h - open_lower_h
         );
     }
     assert!(
@@ -3049,6 +3118,12 @@ fn unfilled_vertical_expand_survives_per_frame_set_fill_width_none_and_hides_clo
             && out_heights[1] > out_heights[2]
             && out_heights[2] > 1.0,
         "collapse must progress smoothly despite per-frame set_fill_width(None): {full_h} -> {out_heights:?}"
+    );
+    assert!(
+        out_lower_hs[0] < open_lower_h - 1.0
+            && out_lower_hs[0] > out_lower_hs[1]
+            && out_lower_hs[1] > out_lower_hs[2],
+        "lower slot must collapse monotonically alongside upper region: {open_lower_h} -> {out_lower_hs:?}"
     );
 
     dr_ui::anim::freeze(Some(t_settled + Duration::from_millis(300)));
@@ -3104,14 +3179,21 @@ fn review_cards_and_comment_editor_follow_entry_prose_settings(cx: &mut TestAppC
     };
     cx.update(|_, cx| dr_editor::set_prose_settings(large_settings, cx));
     redraw(cx);
+    let body_sel: &'static str = Box::leak(format!("review-test-card-body-{cid}").into_boxed_str());
     let large_card_h = f32::from(cx.debug_bounds(card_sel).unwrap().size.height);
+    let large_collapsed_body_h = f32::from(cx.debug_bounds(body_sel).unwrap().size.height);
     assert!(
-        large_card_h > small_card_h + 20.0,
-        "collapsed Review card body must follow set_prose_settings: small={small_card_h}, large={large_card_h}"
+        large_card_h > small_card_h + 8.0,
+        "collapsed Review card body must follow set_prose_settings up to clamp: small={small_card_h}, large={large_card_h}"
+    );
+    assert!(
+        large_collapsed_body_h <= 64.5,
+        "collapsed Review card body must stay clamped to conservative 64px max height, got {large_collapsed_body_h}"
     );
 
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
     redraw(cx);
+    let expanded_large_h = f32::from(cx.debug_bounds(card_sel).unwrap().size.height);
     let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
     let prose = editor.read_with(cx, |ed, _| ed.prose_editor().clone());
     prose.read_with(cx, |p, _| {
@@ -3129,6 +3211,11 @@ fn review_cards_and_comment_editor_follow_entry_prose_settings(cx: &mut TestAppC
     };
     cx.update(|_, cx| dr_editor::set_prose_settings(compact_settings, cx));
     redraw(cx);
+    let expanded_compact_h = f32::from(cx.debug_bounds(card_sel).unwrap().size.height);
+    assert!(
+        expanded_compact_h < expanded_large_h - 20.0,
+        "expanded Review card must shrink uncapped when prose settings shrink: large={expanded_large_h}, compact={expanded_compact_h}"
+    );
     prose.read_with(cx, |p, _| {
         let style = p.style();
         assert_eq!(style.body_size, px(15.0));
@@ -3136,11 +3223,11 @@ fn review_cards_and_comment_editor_follow_entry_prose_settings(cx: &mut TestAppC
         assert!((style.paragraph_spacing - 0.5).abs() < 0.01);
     });
 
-    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(view.update(cx, |v, cx| v.collapse_card(&cid, cx)));
     redraw(cx);
     let compact_card_h = f32::from(cx.debug_bounds(card_sel).unwrap().size.height);
     assert!(
-        compact_card_h < large_card_h - 15.0,
+        compact_card_h < large_card_h - 6.0,
         "collapsed Review card must shrink back when prose settings shrink: compact={compact_card_h}, large={large_card_h}"
     );
 
@@ -3484,13 +3571,21 @@ fn delete_button_skips_blur_flush_and_hand_to_agent_waits_for_body_flush(cx: &mu
     }));
     redraw(cx);
 
+    // Unfilled mode: Delete lives in the HoverCard menu and must skip blur-flush.
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_del, window, cx)));
     redraw(cx);
     cx.simulate_input("·不应落盘");
     redraw(cx);
+    let head_sel: &'static str =
+        Box::leak(format!("review-test-card-head-{cid_del}").into_boxed_str());
+    let head_pos = cx.debug_bounds(head_sel).expect("expanded head").center();
+    cx.simulate_mouse_move(head_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
     let delete_pos = cx
-        .debug_bounds("review-sheet-delete")
-        .expect("delete button")
+        .debug_bounds("review-hover-delete")
+        .expect("hover delete button")
         .center();
     cx.simulate_mouse_move(delete_pos, None::<MouseButton>, Modifiers::none());
     cx.simulate_click(delete_pos, Modifiers::none());
@@ -3503,8 +3598,40 @@ fn delete_button_skips_blur_flush_and_hand_to_agent_waits_for_body_flush(cx: &mu
     assert_eq!(
         read_comment_rich_raw(&e, &cid_del).plain_text(),
         "原稿删除测试",
-        "clicking Delete must not blur-flush an extra comment.update before comment.delete"
+        "clicking hover-menu Delete must not blur-flush an extra comment.update before comment.delete"
     );
+
+    // Filled side sheet: Delete button also skips blur-flush.
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    redraw(cx);
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).contains(&cid_del)));
+    cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid_del, window, cx)));
+    redraw(cx);
+    cx.simulate_input("·铺满也不应落盘");
+    redraw(cx);
+    let sheet_delete_pos = cx
+        .debug_bounds("review-sheet-delete")
+        .expect("filled sheet delete button")
+        .center();
+    cx.simulate_mouse_move(sheet_delete_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(sheet_delete_pos, Modifiers::none());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        !view.read_with(cx, |v, _| v.is_writing(&cid_del))
+            && !listed(&e).iter().any(|c| c["id"] == cid_del.as_str())
+    }));
+    e.ws.undo(&Actor::User)
+        .unwrap()
+        .expect("undo filled delete");
+    assert_eq!(
+        read_comment_rich_raw(&e, &cid_del).plain_text(),
+        "原稿删除测试",
+        "clicking filled-sheet Delete must not blur-flush an extra comment.update before comment.delete"
+    );
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+    cx.simulate_resize(size(px(320.0), px(640.0)));
+    redraw(cx);
 
     let ws_for_dispatch = e.ws.clone();
     let book_for_dispatch = e.book.clone();
@@ -3662,7 +3789,7 @@ fn unfilled_multiline_expand_collapse_is_monotonic_zero_dip_and_mid_collapse_reo
     let collapsed_h = f32::from(card1_collapsed.size.height);
     let card2_top_before = f32::from(card2_collapsed.top());
     assert!(
-        collapsed_h > 110.0,
+        collapsed_h > 85.0,
         "multiline collapsed card must be substantially taller than header chrome: {collapsed_h}"
     );
 
@@ -3718,13 +3845,12 @@ fn unfilled_multiline_expand_collapse_is_monotonic_zero_dip_and_mid_collapse_reo
         click_count: 3,
     });
     redraw(cx);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
-        Some(c1.clone()),
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&c1)),
         "an accidental 3rd click on expanded header must not collapse the card"
     );
 
-    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(view.update(cx, |v, cx| v.collapse_card(&c1, cx)));
     redraw(cx);
     let mut collapse_hs = Vec::new();
     for ms in [40_u64, 100, 170, 230] {
@@ -3766,10 +3892,10 @@ fn unfilled_multiline_expand_collapse_is_monotonic_zero_dip_and_mid_collapse_reo
     let h_mid_expand = f32::from(cx.debug_bounds(card1_sel).unwrap().size.height);
     assert!(
         h_mid_expand > collapsed_h + 10.0 && h_mid_expand < full_card_h - 10.0,
-        "must be mid-expand before dismiss: collapsed={collapsed_h}, mid={h_mid_expand}, full={full_card_h}"
+        "must be mid-expand before collapse: collapsed={collapsed_h}, mid={h_mid_expand}, full={full_card_h}"
     );
 
-    assert!(view.update(cx, |v, cx| v.dismiss_sheet(cx)));
+    assert!(view.update(cx, |v, cx| v.collapse_card(&c1, cx)));
     redraw(cx);
     let h_dismiss_frame0 = f32::from(cx.debug_bounds(card1_sel).unwrap().size.height);
     assert!(
@@ -3946,16 +4072,15 @@ fn unfilled_hiding_filters_collapse_fold_and_scope_clear_sheet_while_external_de
     redraw(cx);
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&task_id, window, cx)));
     redraw(cx);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
-        Some(task_id.clone())
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&task_id)),
+        "opening a task row expands it in place"
     );
     view.update(cx, |v, cx| v.toggle_task_fold(&ch1_group, cx));
     redraw(cx);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
-        None,
-        "folding tasks while a task row is expanded must clear sheet_id"
+    assert!(
+        !view.read_with(cx, |v, _| v.is_card_expanded(&task_id)),
+        "folding tasks while a task row is expanded must clear expanded state"
     );
 
     view.update(cx, |v, cx| v.set_current_only(true, cx));
@@ -4223,16 +4348,23 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     let orig_before = cx.debug_bounds(orig_sel).unwrap();
     let body_before = cx.debug_bounds(body_sel).unwrap();
 
-    // Single-clicking the persistent toggle button expands the card in place.
+    // Single-clicking the persistent toggle button expands the card into reading mode with dividers.
     let click_pos = toggle_before.center();
     cx.simulate_mouse_move(click_pos, None::<MouseButton>, Modifiers::none());
     cx.simulate_click(click_pos, Modifiers::none());
     redraw(cx);
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&cid)));
     assert_eq!(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
-        Some(cid.clone())
+        None,
+        "clicking Toggle expands card into reading mode without stealing focus into editing"
     );
     assert!(cx.debug_bounds("review-card-expanded").is_some());
+    assert!(cx.debug_bounds("review-card-divider-top").is_some());
+    assert!(cx.debug_bounds("review-card-divider-mid").is_some());
+    assert!(cx.debug_bounds("review-card-divider-bottom").is_some());
+    assert!(cx.debug_bounds("review-sheet-delete").is_none());
+    assert!(cx.debug_bounds("review-sheet-hand-agent").is_none());
 
     let toggle_after = cx
         .debug_bounds("review-card-collapse")
@@ -4240,12 +4372,9 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     let orig_after = cx
         .debug_bounds("review-sheet-view-original")
         .expect("expanded view original link");
-    let editor_after = cx
-        .debug_bounds("review-sheet-editor")
-        .expect("borderless inline editor");
-    let delete_after = cx
-        .debug_bounds("review-sheet-delete")
-        .expect("delete button");
+    let read_body_after = cx
+        .debug_bounds("review-card-inline-body")
+        .expect("expanded reading body");
 
     assert!(
         (f32::from(toggle_after.left()) - f32::from(toggle_before.left())).abs() < 1.5
@@ -4254,29 +4383,50 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     );
     assert!(
         (f32::from(orig_after.left()) - f32::from(orig_before.left())).abs() < 1.5
-            && (f32::from(orig_after.top()) - f32::from(orig_before.top())).abs() < 1.5,
-        "view original link must stay pinned when expanding: before={orig_before:?}, after={orig_after:?}"
+            && orig_after.top() > orig_before.top(),
+        "top divider gives breathing room above quote/link when expanded: before={orig_before:?}, after={orig_after:?}"
     );
     assert!(
-        (f32::from(editor_after.left()) - f32::from(body_before.left())).abs() < 1.5
-            && (f32::from(editor_after.top()) - f32::from(body_before.top())).abs() < 1.5,
-        "borderless inline editor must align with collapsed card body: before={body_before:?}, after={editor_after:?}"
+        (f32::from(read_body_after.left()) - f32::from(body_before.left())).abs() < 1.5
+            && read_body_after.top() > body_before.top(),
+        "mid divider gives breathing room above body when expanded: before={body_before:?}, after={read_body_after:?}"
+    );
+
+    // Clicking the expanded reading body enters borderless content editing in place.
+    let body_click = read_body_after.center();
+    cx.simulate_mouse_move(body_click, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(body_click, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    let editor_after = cx
+        .debug_bounds("review-sheet-editor")
+        .expect("borderless inline editor");
+    let bot_div_before = cx
+        .debug_bounds("review-card-divider-bottom")
+        .expect("bottom divider");
+    assert!(
+        (f32::from(editor_after.left()) - f32::from(read_body_after.left())).abs() < 1.5
+            && (f32::from(editor_after.top()) - f32::from(read_body_after.top())).abs() < 1.5,
+        "borderless inline editor must align with expanded reading body: read={read_body_after:?}, editor={editor_after:?}"
     );
     assert!(
         (f32::from(editor_after.size.height) - f32::from(body_before.size.height)).abs() < 2.0,
         "borderless single-line editor height must match collapsed card body: before={body_before:?}, after={editor_after:?}"
     );
-    let body_to_delete_gap = f32::from(delete_after.top() - editor_after.bottom());
+    let body_to_footer_gap = f32::from(bot_div_before.top() - editor_after.bottom());
     assert!(
-        (2.0..=24.0).contains(&body_to_delete_gap),
-        "content-to-delete gap must be tight without saved status row or oversized min_height, got {body_to_delete_gap}px (editor={editor_after:?}, delete={delete_after:?})"
+        body_to_footer_gap.abs() <= 4.0,
+        "content-to-bottom-divider gap must stay tight without saved status row or oversized min_height, got {body_to_footer_gap}px"
     );
 
     let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
     assert!(editor.read_with(cx, |ed, _| ed.is_borderless()));
     assert_eq!(editor.read_with(cx, |ed, _| ed.min_height()), px(20.0));
 
-    // Auto-saving must stay silent without inserting a "Saved" row or shifting Delete.
+    // Auto-saving must stay silent without inserting a "Saved" row or shifting footer chrome.
     cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
     cx.simulate_input("，留白。");
     view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
@@ -4284,12 +4434,12 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
         read_comment_rich_raw(&e, &cid).plain_text() == "这里语气可以再轻一点，留白。"
     }));
     redraw(cx);
-    let delete_after_save = cx
-        .debug_bounds("review-sheet-delete")
-        .expect("delete button after auto-save");
+    let bot_div_after_save = cx
+        .debug_bounds("review-card-divider-bottom")
+        .expect("bottom divider after auto-save");
     assert!(
-        (f32::from(delete_after_save.top()) - f32::from(delete_after.top())).abs() < 1.5,
-        "auto-save must not insert status chrome or shift delete button: before={delete_after:?}, after={delete_after_save:?}"
+        (f32::from(bot_div_after_save.top()) - f32::from(bot_div_before.top())).abs() < 1.5,
+        "auto-save must not insert status chrome or shift footer divider: before={bot_div_before:?}, after={bot_div_after_save:?}"
     );
 
     // Switching Filled <-> Unfilled toggles boxed vs borderless editor chrome and hides card toggle in Filled.
@@ -4315,7 +4465,9 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
         None
     );
+    assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&cid)));
     assert!(cx.debug_bounds("review-card-expanded").is_none());
+    assert!(cx.debug_bounds("review-card-divider-top").is_none());
     assert!(cx.debug_bounds(toggle_sel).is_some());
 
     // Checklist rows also show the persistent toggle button in unfilled Review.
@@ -4330,10 +4482,7 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     cx.simulate_mouse_move(task_toggle_pos, None::<MouseButton>, Modifiers::none());
     cx.simulate_click(task_toggle_pos, Modifiers::none());
     redraw(cx);
-    assert_eq!(
-        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
-        Some(task_id.clone())
-    );
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&task_id)));
     assert!(cx.debug_bounds("review-card-expanded").is_some());
     assert!(cx.debug_bounds("review-sheet-task-note").is_some());
 
@@ -4341,10 +4490,482 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     cx.simulate_mouse_move(task_collapse_pos, None::<MouseButton>, Modifiers::none());
     cx.simulate_click(task_collapse_pos, Modifiers::none());
     redraw(cx);
+    assert!(!view.read_with(cx, |v, _| v.is_card_expanded(&task_id)));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_and_expanded(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(
+        &e,
+        Some(&ch),
+        "comment",
+        "第一段长批注用于验证收起态最大高度截断。\n第二段继续增加纵向高度确保超过保守阈值。\n第三段用于确认拖拽底边可以向上或向下调节高度。\n第四段再补一行文字。\n第五段再补一行文字。",
+    );
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(900.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    let body_sel: &'static str = Box::leak(format!("review-test-card-body-{cid}").into_boxed_str());
+    let resize_sel: &'static str =
+        Box::leak(format!("review-test-card-resize-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+            && cx.debug_bounds(body_sel).is_some()
+            && cx.debug_bounds(resize_sel).is_some()
+    }));
+
+    let collapsed_card_before = cx.debug_bounds(card_sel).unwrap();
+    let collapsed_body_before = cx.debug_bounds(body_sel).unwrap();
+    assert!(
+        f32::from(collapsed_body_before.size.height) <= 64.5,
+        "collapsed multiline body must clamp at <= 64px, got {:?}",
+        collapsed_body_before.size.height
+    );
+
+    // Drag collapsed card bottom edge down by +80px.
+    let handle = cx.debug_bounds(resize_sel).unwrap().center();
+    let target = handle + point(px(0.0), px(80.0));
+    cx.simulate_mouse_move(handle, None::<MouseButton>, Modifiers::none());
+    cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        handle + point(px(0.0), px(8.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    let collapsed_card_dragged = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        f32::from(collapsed_card_dragged.size.height)
+            > f32::from(collapsed_card_before.size.height) + 60.0,
+        "dragging bottom edge must grow collapsed card: before={collapsed_card_before:?}, dragged={collapsed_card_dragged:?}"
+    );
+
+    // Expanding uses an independent height key and shows full content.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&cid, window, cx)));
+    redraw(cx);
+    let expanded_before = cx.debug_bounds(card_sel).unwrap();
+    let exp_handle = cx
+        .debug_bounds(resize_sel)
+        .expect("expanded resize handle")
+        .center();
+    let exp_target = exp_handle + point(px(0.0), px(70.0));
+    cx.simulate_mouse_move(exp_handle, None::<MouseButton>, Modifiers::none());
+    cx.simulate_mouse_down(exp_handle, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(
+        exp_handle + point(px(0.0), px(8.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    cx.simulate_mouse_move(exp_target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    cx.simulate_mouse_up(exp_target, MouseButton::Left, Modifiers::none());
+    redraw(cx);
+    let expanded_dragged = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        f32::from(expanded_dragged.size.height) > f32::from(expanded_before.size.height) + 50.0,
+        "dragging bottom edge must grow expanded card: before={expanded_before:?}, dragged={expanded_dragged:?}"
+    );
+
+    // Double-clicking bottom handle resets expanded custom height without losing collapsed custom height.
+    let reset_pos = cx.debug_bounds(resize_sel).unwrap().center();
+    simulate_double_click(cx, reset_pos);
+    let expanded_reset = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        (f32::from(expanded_reset.size.height) - f32::from(expanded_before.size.height)).abs()
+            < 2.0,
+        "double-clicking resize handle resets expanded height: before={expanded_before:?}, reset={expanded_reset:?}"
+    );
+
+    assert!(view.update(cx, |v, cx| v.collapse_card(&cid, cx)));
+    redraw(cx);
+    let collapsed_still_custom = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        (f32::from(collapsed_still_custom.size.height)
+            - f32::from(collapsed_card_dragged.size.height))
+        .abs()
+            < 2.0,
+        "collapsed custom height is preserved independently of expanded reset"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn expanded_card_shows_dividers_hover_only_retarget_and_omits_delete_and_agent(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = out(
+        &e.ws,
+        "comment.create",
+        json!({
+            "book": e.book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": ch},
+            "module": "mod-prose",
+            "range": [0, 8],
+            "body": "展开态分割线与悬浮操作测试",
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(360.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    // Collapsed card has no expanded dividers.
+    assert!(cx.debug_bounds("review-card-divider-top").is_none());
+    assert!(cx.debug_bounds("review-card-divider-mid").is_none());
+    assert!(cx.debug_bounds("review-card-divider-bottom").is_none());
+
+    // Expand while pointer is outside the card.
+    cx.simulate_mouse_move(
+        point(px(2.0), px(2.0)),
+        None::<MouseButton>,
+        Modifiers::none(),
+    );
+    cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&cid, window, cx)));
+    redraw(cx);
+
+    assert!(cx.debug_bounds("review-card-divider-top").is_some());
+    assert!(cx.debug_bounds("review-card-divider-mid").is_some());
+    assert!(cx.debug_bounds("review-card-divider-bottom").is_some());
+    assert!(cx.debug_bounds("review-sheet-delete").is_none());
+    assert!(cx.debug_bounds("review-sheet-hand-agent").is_none());
+    assert!(
+        cx.debug_bounds("review-sheet-retarget").is_none()
+            && cx.debug_bounds("review-sheet-unbind").is_none(),
+        "retarget and unbind must stay hidden until pointer enters expanded card"
+    );
+
+    // Move pointer inside the expanded card -> retarget & unbind appear.
+    let inside = cx.debug_bounds(card_sel).unwrap().center();
+    cx.simulate_mouse_move(inside, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-sheet-retarget").is_some()
+            && cx.debug_bounds("review-sheet-unbind").is_some(),
+        "retarget and unbind must appear while pointer hovers inside expanded card"
+    );
+    assert!(cx.debug_bounds("review-sheet-delete").is_none());
+    assert!(cx.debug_bounds("review-sheet-hand-agent").is_none());
+
+    // Move pointer back outside the card -> retarget & unbind hide again.
+    cx.simulate_mouse_move(
+        point(px(2.0), px(2.0)),
+        None::<MouseButton>,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-sheet-retarget").is_none()
+            && cx.debug_bounds("review-sheet-unbind").is_none(),
+        "retarget and unbind must hide when pointer leaves expanded card"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn expanded_card_hover_menu_hides_only_over_editing_body_and_exiting_edit_keeps_toggle_open(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "编辑态悬浮菜单规则测试");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(800.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let head_sel: &'static str = Box::leak(format!("review-test-card-head-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(head_sel).is_some()
+    }));
+
+    // 1. Expanded reading mode: hovering card shows HoverCard.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&cid, window, cx)));
+    redraw(cx);
+    let read_body_pos = cx
+        .debug_bounds("review-card-inline-body")
+        .expect("reading body")
+        .center();
+    cx.simulate_mouse_move(read_body_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_some(),
+        "expanded reading-mode card must show HoverCard on hover"
+    );
+
+    // 2. Click body to enter Content Editing mode while hovering the body -> HoverCard hides.
+    cx.simulate_click(read_body_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    let editor_pos = cx
+        .debug_bounds("review-sheet-editor")
+        .expect("editing body")
+        .center();
+    cx.simulate_mouse_move(editor_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_none(),
+        "hovering editing body during Content Editing must suppress HoverCard"
+    );
+
+    // 3. Move pointer onto card header while STILL editing -> HoverCard appears!
+    let head_pos = cx.debug_bounds(head_sel).unwrap().center();
+    cx.simulate_mouse_move(head_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_some(),
+        "hovering non-body areas of an actively edited card must still show HoverCard"
+    );
+
+    // 4. Move pointer back over editing body -> HoverCard hides immediately again.
+    cx.simulate_mouse_move(editor_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_none(),
+        "moving back onto editing body must dismiss HoverCard"
+    );
+
+    // 5. Type and press Escape -> auto-saves, exits editing, and KEEPS Toggle expanded.
+    cx.simulate_input("·已保存");
+    redraw(cx);
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
     assert_eq!(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
         None
     );
+    assert!(
+        view.read_with(cx, |v, _| v.is_card_expanded(&cid)),
+        "exiting Content Editing must not auto-collapse Toggle"
+    );
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        read_comment_rich_raw(&e, &cid).plain_text() == "编辑态悬浮菜单规则测试·已保存"
+    }));
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn hover_menu_hand_to_agent_survives_gap_crossing_and_dispatches_note(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let cid = comment(&e, Some(&ch), "comment", "交给Agent穿越间隙测试");
+
+    let dispatched: Rc<RefCell<Option<CommentAgentRequest>>> = Rc::default();
+    let dispatched_out = dispatched.clone();
+    cx.update(|cx| {
+        agent_bridge::register(
+            Box::new(move |req, _| {
+                *dispatched_out.borrow_mut() = Some(req);
+                Ok("conv-gap-test".to_owned())
+            }),
+            Box::new(|_, _| false),
+            cx,
+        );
+    });
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(960.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    // Hover card to open HoverCard.
+    let card_pos = cx.debug_bounds(card_sel).unwrap().center();
+    cx.simulate_mouse_move(card_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
+    let hand_bounds = cx
+        .debug_bounds("review-hover-hand-agent")
+        .expect("Hand to Agent row in HoverCard");
+
+    // Hover Hand to Agent row -> sub-box appears on next redraw.
+    cx.simulate_mouse_move(hand_bounds.center(), None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    redraw(cx);
+    let sub_box = cx
+        .debug_bounds("review-agent-sub-box")
+        .expect("agent note sub-box beside HoverCard");
+
+    // Move pointer into the gap between HoverCard and sub-box and linger 120ms.
+    let hover_card = cx.debug_bounds("review-hover-card").unwrap();
+    let gap_x = if sub_box.left() >= hover_card.right() {
+        (f32::from(hover_card.right()) + f32::from(sub_box.left())) * 0.5
+    } else {
+        (f32::from(sub_box.right()) + f32::from(hover_card.left())) * 0.5
+    };
+    let gap_pos = point(px(gap_x), sub_box.center().y);
+    cx.simulate_mouse_move(gap_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(120));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_some()
+            && cx.debug_bounds("review-agent-sub-box").is_some(),
+        "HoverCard and agent sub-box must remain open while pointer crosses the gap"
+    );
+
+    // Enter sub-box, click input field, type a note, and press Enter to dispatch.
+    let input_pos = sub_box.center();
+    cx.simulate_mouse_move(input_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.simulate_click(input_pos, Modifiers::none());
+    redraw(cx);
+    cx.simulate_input("请重点润色环境描写");
+    redraw(cx);
+    cx.simulate_keystrokes("secondary-enter");
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        dispatched.borrow().is_some()
+    }));
+    let req = dispatched.borrow().clone().unwrap();
+    assert_eq!(req.comment_id, cid);
+    assert_eq!(req.extra_note, "请重点润色环境描写");
+
+    // After submission, HoverCard dismisses and hovering again later still works.
+    redraw(cx);
+    assert!(cx.debug_bounds("review-hover-card").is_none());
+    cx.simulate_mouse_move(
+        point(px(2.0), px(2.0)),
+        None::<MouseButton>,
+        Modifiers::none(),
+    );
+    redraw(cx);
+    cx.simulate_mouse_move(card_pos, None::<MouseButton>, Modifiers::none());
+    redraw(cx);
+    cx.executor().advance_clock(Duration::from_millis(260));
+    redraw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_some(),
+        "HoverCard must remain usable on subsequent hovers after Hand to Agent submit"
+    );
+
+    let _ = view;
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn multiple_cards_expand_simultaneously_and_toggle_all_button_sits_right_of_current(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let c1 = comment(&e, Some(&ch), "comment", "第一条同时展开批注");
+    let c2 = comment(&e, Some(&ch), "comment", "第二条同时展开批注");
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(360.0), px(900.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let t1_sel: &'static str = Box::leak(format!("review-test-card-toggle-{c1}").into_boxed_str());
+    let t2_sel: &'static str = Box::leak(format!("review-test-card-toggle-{c2}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(t1_sel).is_some()
+            && cx.debug_bounds(t2_sel).is_some()
+            && cx.debug_bounds("review-test-scope").is_some()
+            && cx.debug_bounds("review-toggle-all").is_some()
+    }));
+
+    // Toggle All sits immediately to the right of `current` (`scope`) on the same header row.
+    let scope_b = cx.debug_bounds("review-test-scope").unwrap();
+    let toggle_all_b = cx.debug_bounds("review-toggle-all").unwrap();
+    assert!(
+        toggle_all_b.left() >= scope_b.right() - px(1.0)
+            && (f32::from(toggle_all_b.center().y) - f32::from(scope_b.center().y)).abs() < 4.0,
+        "toggle-all button must sit right of current scope button: scope={scope_b:?}, toggle_all={toggle_all_b:?}"
+    );
+
+    // Expanding c1 and c2 keeps both expanded concurrently.
+    let t1_pos = cx.debug_bounds(t1_sel).unwrap().center();
+    cx.simulate_mouse_move(t1_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(t1_pos, Modifiers::none());
+    redraw(cx);
+    let t2_pos = cx.debug_bounds(t2_sel).unwrap().center();
+    cx.simulate_mouse_move(t2_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(t2_pos, Modifiers::none());
+    redraw(cx);
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&c1)
+        && v.is_card_expanded(&c2)));
+    assert_eq!(view.read_with(cx, |v, _| v.expanded_count()), 2);
+
+    // Clicking Toggle All collapses every expanded card.
+    let all_pos = cx.debug_bounds("review-toggle-all").unwrap().center();
+    cx.simulate_mouse_move(all_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(all_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(view.read_with(cx, |v, _| v.expanded_count()), 0);
+    assert!(cx.debug_bounds("review-card-expanded").is_none());
+
+    // Clicking Toggle All again expands all visible cards together.
+    cx.simulate_click(all_pos, Modifiers::none());
+    redraw(cx);
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&c1)
+        && v.is_card_expanded(&c2)));
+    assert_eq!(view.read_with(cx, |v, _| v.expanded_count()), 2);
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }

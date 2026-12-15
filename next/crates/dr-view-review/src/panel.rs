@@ -71,12 +71,43 @@ use crate::v3::PartWhere;
 pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
 
 const EXPAND_MOTION: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
+const COLLAPSED_BODY_MAX_H: f32 = 64.0;
+const MIN_COLLAPSED_CARD_H: f32 = 56.0;
+const MIN_EXPANDED_CARD_H: f32 = 112.0;
+const MAX_CARD_H: f32 = 640.0;
+
+#[derive(Clone)]
+struct CardResizeDrag {
+    id: String,
+    expanded: bool,
+}
+
+impl Render for CardResizeDrag {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().w(px(1.0)).h(px(1.0))
+    }
+}
+
+struct CardResizeAnchor {
+    id: String,
+    expanded: bool,
+    start_y: f32,
+    start_h: f32,
+    dragging: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default)]
+pub(crate) struct InlineCardMetrics {
+    pub(crate) collapsed_quote_h: Option<f32>,
+    pub(crate) full_quote_h: Option<f32>,
+    pub(crate) collapsed_body_h: Option<f32>,
+    pub(crate) full_body_h: Option<f32>,
+    pub(crate) retarget_h: Option<f32>,
+    pub(crate) lower_h: Option<f32>,
+}
 
 pub(crate) struct CollapsingCard {
-    pub(crate) id: String,
     pub(crate) body_rich: RichText,
-    pub(crate) start_h: f32,
-    pub(crate) end_h: f32,
     pub(crate) anim: Tween,
 }
 
@@ -87,14 +118,8 @@ enum InlineExpand<'a> {
     },
     Collapsing {
         body_rich: &'a RichText,
-        start_h: f32,
-        end_h: f32,
         progress: f32,
     },
-}
-
-fn expanded_card_chrome_height(theme: &Theme) -> f32 {
-    2.0 * theme.density.rail().card_pad_y + theme.scale.line_caption.max(24.0)
 }
 
 fn reduce_motion(cx: &gpui::App) -> bool {
@@ -115,7 +140,7 @@ struct AgentSubFlyout {
     force_closed: bool,
     grace: Option<Task<()>>,
     field: Entity<TextArea>,
-    _sub: Subscription,
+    _subs: Vec<Subscription>,
 }
 
 fn fill_columns(width: Option<f32>) -> usize {
@@ -263,10 +288,14 @@ pub struct ReviewView {
     pub(crate) sheet_id: Option<String>,
     pub(crate) sheet_width_ratio: f32,
     pub(crate) sheet_draft: Option<SheetDraft>,
-    pub(crate) expand_anim: Tween,
-    expanded_heights: RefCell<HashMap<String, f32>>,
-    collapsed_heights: RefCell<HashMap<String, f32>>,
-    pub(crate) collapsing: Option<CollapsingCard>,
+    pub(crate) expanded_ids: HashSet<String>,
+    pub(crate) expanding: HashMap<String, Tween>,
+    pub(crate) inline_metrics: RefCell<HashMap<String, InlineCardMetrics>>,
+    pub(crate) collapsing: HashMap<String, CollapsingCard>,
+    custom_card_heights: HashMap<(String, bool), f32>,
+    resize_anchor: Option<CardResizeAnchor>,
+    pub(crate) hovered_card: Option<String>,
+    pub(crate) over_editing_body: Option<String>,
     expanded_tasks: HashSet<String>,
     collapsed_groups: HashSet<String>,
     reveal: Option<Reveal>,
@@ -397,10 +426,14 @@ impl ReviewView {
             sheet_id: None,
             sheet_width_ratio: DEFAULT_WIDTH_RATIO,
             sheet_draft: None,
-            expand_anim: Tween::still(0.0),
-            expanded_heights: RefCell::new(HashMap::new()),
-            collapsed_heights: RefCell::new(HashMap::new()),
-            collapsing: None,
+            expanded_ids: HashSet::new(),
+            expanding: HashMap::new(),
+            inline_metrics: RefCell::new(HashMap::new()),
+            collapsing: HashMap::new(),
+            custom_card_heights: HashMap::new(),
+            resize_anchor: None,
+            hovered_card: None,
+            over_editing_body: None,
             expanded_tasks: HashSet::new(),
             collapsed_groups: HashSet::new(),
             reveal: None,
@@ -501,8 +534,14 @@ impl ReviewView {
             self.asking.clear();
             self.recent_body_commits.clear();
             self.close_sheet_state();
-            self.expanded_heights.borrow_mut().clear();
-            self.collapsed_heights.borrow_mut().clear();
+            self.expanded_ids.clear();
+            self.expanding.clear();
+            self.collapsing.clear();
+            self.inline_metrics.borrow_mut().clear();
+            self.custom_card_heights.clear();
+            self.resize_anchor = None;
+            self.hovered_card = None;
+            self.over_editing_body = None;
             self.agent_flyout = None;
             self.expanded_tasks.clear();
             self.pinwheels.borrow_mut().clear();
@@ -577,10 +616,11 @@ impl ReviewView {
             self.fill_width = None;
             self.columns = 1;
             if was_filled {
-                self.collapsing = None;
-                self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+                self.collapsing.clear();
+                self.expanding.clear();
                 self.sync_sheet_editor_chrome(cx);
                 if let Some(sid) = self.sheet_id.clone() {
+                    self.expanded_ids.insert(sid.clone());
                     self.auto_scroll_id = Some(sid);
                 }
             }
@@ -594,8 +634,10 @@ impl ReviewView {
         self.is_filled = true;
         self.fill_width = Some(w);
         if !was_filled {
-            self.collapsing = None;
-            self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+            self.collapsing.clear();
+            self.expanding.clear();
+            self.resize_anchor = None;
+            self.over_editing_body = None;
             self.sync_sheet_editor_chrome(cx);
         }
         if changed {
@@ -607,60 +649,42 @@ impl ReviewView {
     fn close_sheet_state(&mut self) {
         self.sheet_id = None;
         self.sheet_draft = None;
-        self.collapsing = None;
-        self.expand_anim = Tween::still(0.0);
+        self.over_editing_body = None;
     }
 
-    fn start_collapsing(&mut self, id: String, body_rich: RichText, now: Instant) {
-        let collapsed_h = self
-            .collapsed_heights
-            .borrow()
-            .get(&id)
-            .copied()
-            .unwrap_or(0.0);
-        let frac = self.expand_anim.value(now).clamp(0.0, 1.0);
-        let start_h = match self.expanded_heights.borrow().get(&id).copied() {
-            Some(full_h) => {
-                let min_h = collapsed_h.min(full_h);
-                min_h + (full_h - min_h) * frac
-            }
-            None => collapsed_h,
-        };
-        let end_h = collapsed_h.min(start_h);
-        if start_h - end_h > 0.5 {
-            let mut anim = Tween::still(1.0);
-            anim.retarget_motion(0.0, now, EXPAND_MOTION, false);
-            self.collapsing = Some(CollapsingCard {
-                id,
-                body_rich,
-                start_h,
-                end_h,
-                anim,
-            });
-        } else {
-            self.collapsing = None;
+    pub(crate) fn latest_rich_body(&self, cid: &str) -> Option<RichText> {
+        if let Some(draft) = self
+            .sheet_draft
+            .as_ref()
+            .filter(|d| d.id == cid && d.area.is_some())
+        {
+            return Some(draft.desired_rich.clone().normalized());
         }
+        let key = (self.book.clone(), cid.to_owned());
+        if let Some(trailing) = self.trailing_flushes.get(&key) {
+            return Some(trailing.clone().normalized());
+        }
+        if let Some(active) = self.active_body_writes.get(&key) {
+            return Some(active.sent.clone().normalized());
+        }
+        if let Some((recent, _, _)) = self.recent_body_commits.get(&key) {
+            return Some(recent.clone().normalized());
+        }
+        if let Some(rich) = self.v3.as_ref().and_then(|st| st.snapshot.rich_body(cid)) {
+            return Some(rich.clone().normalized());
+        }
+        self.items
+            .iter()
+            .find(|i| i.id == cid)
+            .map(|item| RichText::from_linked(&item.body).normalized())
     }
 
     fn detach_and_flush_sheet_draft(&mut self, cx: &mut Context<Self>) -> Option<RichText> {
         self.flush_sheet_edit(false, cx);
-        let closing = self.sheet_id.as_deref().and_then(|cid| {
-            let item = self.items.iter().find(|i| i.id == cid)?;
-            let body_rich = self
-                .sheet_draft
-                .as_ref()
-                .filter(|d| d.id == cid && d.area.is_some())
-                .map(|d| d.desired_rich.clone())
-                .or_else(|| {
-                    self.v3
-                        .as_ref()
-                        .and_then(|st| st.snapshot.rich_body(cid))
-                        .cloned()
-                })
-                .unwrap_or_else(|| RichText::from_linked(&item.body))
-                .normalized();
-            Some(body_rich)
-        });
+        let closing = self
+            .sheet_id
+            .as_deref()
+            .and_then(|cid| self.latest_rich_body(cid));
         if let Some(draft) = &mut self.sheet_draft {
             draft.debounce = None;
             if let Some(in_flight) = &draft.in_flight_rich
@@ -677,32 +701,183 @@ impl ReviewView {
         closing
     }
 
-    /// Closes the in-place expanded card or side sheet if open, flushing any
-    /// pending edit first. Returns whether one was open.
+    fn start_collapsing(&mut self, id: String, body_rich: RichText, start_p: f32, now: Instant) {
+        let start_p = start_p.clamp(0.0, 1.0);
+        if start_p > 0.001 {
+            let mut anim = Tween::still(start_p);
+            anim.retarget_motion(0.0, now, EXPAND_MOTION, false);
+            self.collapsing
+                .insert(id, CollapsingCard { body_rich, anim });
+        } else {
+            self.collapsing.remove(&id);
+        }
+    }
+
+    /// Expands card `id` in place in unfilled Review (without collapsing other
+    /// expanded cards or stealing keyboard focus into editing).
+    pub fn expand_card(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filled {
+            self.open_sheet(id, window, cx);
+            return;
+        }
+        let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
+            return;
+        };
+        self.selected_id = Some(id.to_owned());
+        let now = anim::now();
+        let reduce = Theme::of(window, cx).reduce_motion;
+        if self.expanded_ids.contains(id) {
+            if let Some(tw) = self.expanding.get_mut(id) {
+                tw.retarget_motion(1.0, now, EXPAND_MOTION, reduce);
+            }
+            cx.notify();
+            return;
+        }
+        let resume_from = self
+            .collapsing
+            .remove(id)
+            .map(|c| c.anim.value(now).clamp(0.0, 1.0));
+        self.expanded_ids.insert(id.to_owned());
+        if item.origin != "marker" {
+            self.want_original(id, cx);
+        }
+        if !reduce {
+            let mut tw = Tween::still(resume_from.unwrap_or(0.0));
+            tw.retarget_motion(1.0, now, EXPAND_MOTION, false);
+            self.expanding.insert(id.to_owned(), tw);
+        }
+        cx.notify();
+    }
+
+    /// Collapses card `id` in place in unfilled Review, flushing any active edit
+    /// on that card first without affecting other expanded cards.
+    pub fn collapse_card(&mut self, id: &str, cx: &mut Context<Self>) -> bool {
+        if !self.expanded_ids.contains(id) {
+            return false;
+        }
+        let closing = if self.sheet_id.as_deref() == Some(id) {
+            let body = self.detach_and_flush_sheet_draft(cx);
+            self.close_sheet_state();
+            body
+        } else {
+            self.latest_rich_body(id)
+        };
+        let now = anim::now();
+        let start_p = self
+            .expanding
+            .remove(id)
+            .map(|t| t.value(now).clamp(0.0, 1.0))
+            .unwrap_or(1.0);
+        self.expanded_ids.remove(id);
+        if !self.is_filled && !reduce_motion(cx) && self.is_inline_item_visible(id) {
+            if let Some(detail) = closing {
+                self.start_collapsing(id.to_owned(), detail, start_p, now);
+            }
+        } else {
+            self.collapsing.remove(id);
+        }
+        cx.notify();
+        true
+    }
+
+    pub fn toggle_card_expand(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filled {
+            self.toggle_sheet(id, window, cx);
+        } else if self.expanded_ids.contains(id) {
+            self.collapse_card(id, cx);
+        } else {
+            self.expand_card(id, window, cx);
+        }
+    }
+
+    pub fn is_card_expanded(&self, id: &str) -> bool {
+        !self.is_filled && self.expanded_ids.contains(id)
+    }
+
+    pub fn expanded_count(&self) -> usize {
+        self.expanded_ids.len()
+    }
+
+    fn visible_inline_item_ids(&self) -> Vec<String> {
+        let listing = self.listing();
+        let fold_tasks = self.origin_filter != OriginFilter::Task;
+        let groups: Vec<Group> = match self.status_filter {
+            StatusFilter::Open => listing.open,
+            StatusFilter::Resolved => listing.resolved,
+            StatusFilter::All => merge_all_groups(&listing.open, &listing.resolved),
+        };
+        let mut ids = Vec::new();
+        for group in groups {
+            let gk = group.key();
+            if self.group_mode != GroupMode::Flat && self.collapsed_groups.contains(&gk) {
+                continue;
+            }
+            for item in group.items {
+                if self.group_mode != GroupMode::Flat
+                    && fold_tasks
+                    && item.origin == "task"
+                    && !self.expanded_tasks.contains(&gk)
+                {
+                    continue;
+                }
+                ids.push(item.id);
+            }
+        }
+        ids
+    }
+
+    /// Expands every visible card when none are expanded, or collapses all
+    /// currently expanded visible cards.
+    pub fn toggle_all_cards(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.is_filled {
+            return;
+        }
+        let visible = self.visible_inline_item_ids();
+        if visible.is_empty() {
+            return;
+        }
+        if visible.iter().any(|id| self.expanded_ids.contains(id)) {
+            let to_collapse: Vec<String> = visible
+                .into_iter()
+                .filter(|id| self.expanded_ids.contains(id))
+                .collect();
+            for cid in to_collapse {
+                self.collapse_card(&cid, cx);
+            }
+        } else {
+            for cid in visible {
+                self.expand_card(&cid, window, cx);
+            }
+        }
+    }
+
+    /// Exits content editing mode in unfilled Review while keeping the card's
+    /// Toggle expanded. Flushes pending edits first.
+    pub fn exit_inline_edit(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.sheet_id.is_none() && self.sheet_draft.is_none() {
+            return false;
+        }
+        let _ = self.detach_and_flush_sheet_draft(cx);
+        self.close_sheet_state();
+        cx.notify();
+        true
+    }
+
+    /// Closes the filled side sheet or exits inline content editing, flushing
+    /// any pending edit first. In unfilled mode, exiting editing keeps the
+    /// card expanded (collapse uses [`Self::collapse_card`]).
     pub fn dismiss_sheet(&mut self, cx: &mut Context<Self>) -> bool {
         if self.sheet_id.is_none() && self.sheet_draft.is_none() {
             return false;
         }
-        let prev_id = self.sheet_id.clone();
+        if !self.is_filled {
+            return self.exit_inline_edit(cx);
+        }
         let was_docked = self.is_sheet_docked(cx);
-        let closing = self.detach_and_flush_sheet_draft(cx);
-        self.sheet_id = None;
-        self.sheet_draft = None;
-        if !self.is_filled && !reduce_motion(cx) {
-            if let (Some(cid), Some(detail)) = (prev_id, closing)
-                && self.is_inline_item_visible(&cid)
-            {
-                self.start_collapsing(cid, detail, anim::now());
-            } else {
-                self.collapsing = None;
-            }
-            self.expand_anim = Tween::still(0.0);
-        } else {
-            self.collapsing = None;
-            self.expand_anim = Tween::still(0.0);
-            if was_docked && self.is_filled {
-                self.recompute_fill_columns(cx);
-            }
+        let _ = self.detach_and_flush_sheet_draft(cx);
+        self.close_sheet_state();
+        if was_docked && self.is_filled {
+            self.recompute_fill_columns(cx);
         }
         cx.notify();
         true
@@ -771,53 +946,33 @@ impl ReviewView {
             }
             if !self.is_filled {
                 let reduce = Theme::of(window, cx).reduce_motion;
-                self.expand_anim
-                    .retarget_motion(1.0, anim::now(), EXPAND_MOTION, reduce);
+                self.expanded_ids.insert(id.to_owned());
+                if let Some(tw) = self.expanding.get_mut(id) {
+                    tw.retarget_motion(1.0, anim::now(), EXPAND_MOTION, reduce);
+                }
             }
             cx.notify();
             return;
         }
         let now = anim::now();
         let reduce = Theme::of(window, cx).reduce_motion;
-        let resume_from = self.collapsing.as_ref().filter(|c| c.id == id).map(|c| {
-            let c_p = c.anim.value(now).clamp(0.0, 1.0);
-            let cur_h = c.end_h + (c.start_h - c.end_h) * c_p;
-            let collapsed_h = self
-                .collapsed_heights
-                .borrow()
-                .get(id)
-                .copied()
-                .unwrap_or(0.0);
-            match self.expanded_heights.borrow().get(id).copied() {
-                Some(full_h) => {
-                    let min_h = collapsed_h.min(full_h);
-                    if full_h > min_h + 0.5 {
-                        ((cur_h - min_h) / (full_h - min_h)).clamp(0.0, 1.0)
-                    } else {
-                        1.0
-                    }
-                }
-                None => 0.0,
-            }
-        });
+        let already_expanded = !self.is_filled && self.expanded_ids.contains(id);
+        let resume_from = (!self.is_filled)
+            .then(|| {
+                self.collapsing
+                    .remove(id)
+                    .map(|c| c.anim.value(now).clamp(0.0, 1.0))
+            })
+            .flatten();
         let was_docked = self.is_sheet_docked(cx);
         if self.sheet_id.is_some() || self.sheet_draft.is_some() {
-            let prev_id = self.sheet_id.clone();
-            let closing = self.detach_and_flush_sheet_draft(cx);
-            if !self.is_filled
-                && !reduce
-                && let (Some(prev), Some(detail)) = (prev_id, closing)
-                && self
-                    .v3
-                    .as_ref()
-                    .is_some_and(|st| st.snapshot.item(&prev).is_some())
-            {
-                self.start_collapsing(prev, detail, now);
-            } else {
-                self.collapsing = None;
-            }
-        } else if resume_from.is_some() {
-            self.collapsing = None;
+            let _ = self.detach_and_flush_sheet_draft(cx);
+            self.over_editing_body = None;
+        }
+        if !self.is_filled && item.origin == "task" {
+            self.close_sheet_state();
+            self.expand_card(id, window, cx);
+            return;
         }
         self.sheet_id = Some(id.to_owned());
         if item.origin != "marker" {
@@ -930,7 +1085,7 @@ impl ReviewView {
             subs.push(cx.subscribe_in(
                 &field,
                 window,
-                move |this, field, ev: &CommentEditorEvent, _, cx| {
+                move |this, field, ev: &CommentEditorEvent, window, cx| {
                     match ev {
                         CommentEditorEvent::Changed => {
                             this.on_sheet_editor_changed(&cid_ev, draft_gen, field, cx);
@@ -941,7 +1096,15 @@ impl ReviewView {
                                 .as_ref()
                                 .is_some_and(|d| d.id == cid_ev && d.draft_gen == draft_gen)
                             {
-                                this.flush_sheet_edit(false, cx);
+                                if this.is_filled {
+                                    this.flush_sheet_edit(false, cx);
+                                } else {
+                                    let _ = this.detach_and_flush_sheet_draft(cx);
+                                    if !this.has_sheet_error() {
+                                        this.close_sheet_state();
+                                    }
+                                    cx.notify();
+                                }
                             }
                         }
                         CommentEditorEvent::Submitted => {
@@ -959,7 +1122,12 @@ impl ReviewView {
                                 .as_ref()
                                 .is_some_and(|d| d.id == cid_ev && d.draft_gen == draft_gen)
                             {
-                                this.dismiss_sheet(cx);
+                                if this.is_filled {
+                                    this.dismiss_sheet(cx);
+                                } else {
+                                    this.exit_inline_edit(cx);
+                                    window.focus(&this.focus, cx);
+                                }
                             }
                         }
                     }
@@ -999,9 +1167,12 @@ impl ReviewView {
         self.data_rev += 1;
         self.sync_sheet_error(id, cx);
         if !self.is_filled {
-            self.expand_anim = Tween::still(resume_from.unwrap_or(0.0));
-            self.expand_anim
-                .retarget_motion(1.0, now, EXPAND_MOTION, reduce);
+            self.expanded_ids.insert(id.to_owned());
+            if !already_expanded && !reduce {
+                let mut tw = Tween::still(resume_from.unwrap_or(0.0));
+                tw.retarget_motion(1.0, now, EXPAND_MOTION, false);
+                self.expanding.insert(id.to_owned(), tw);
+            }
         } else if !was_docked && self.is_sheet_docked(cx) {
             self.recompute_fill_columns(cx);
         }
@@ -1459,8 +1630,13 @@ impl ReviewView {
             if self.v3.is_some() {
                 self.recent_body_commits.clear();
                 self.close_sheet_state();
-                self.expanded_heights.borrow_mut().clear();
-                self.collapsed_heights.borrow_mut().clear();
+                self.expanded_ids.clear();
+                self.expanding.clear();
+                self.collapsing.clear();
+                self.inline_metrics.borrow_mut().clear();
+                self.custom_card_heights.clear();
+                self.resize_anchor = None;
+                self.hovered_card = None;
                 self.agent_flyout = None;
                 self.expanded_tasks.clear();
                 self.writing.clear();
@@ -1606,21 +1782,19 @@ impl ReviewView {
                             // unsaved field from the UI. This card is display-only.
                             this.items.push(card);
                         }
-                        if this
-                            .collapsing
-                            .as_ref()
-                            .is_some_and(|c| !this.items.iter().any(|i| i.id == c.id))
-                        {
-                            this.collapsing = None;
-                        }
                         let live_ids: HashSet<&str> =
                             this.items.iter().map(|i| i.id.as_str()).collect();
-                        this.expanded_heights
+                        this.expanded_ids
+                            .retain(|id| live_ids.contains(id.as_str()));
+                        this.expanding
+                            .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.collapsing
+                            .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.inline_metrics
                             .borrow_mut()
                             .retain(|id, _| live_ids.contains(id.as_str()));
-                        this.collapsed_heights
-                            .borrow_mut()
-                            .retain(|id, _| live_ids.contains(id.as_str()));
+                        this.custom_card_heights
+                            .retain(|(id, _), _| live_ids.contains(id.as_str()));
                         if let Some(sid) = this.sheet_id.clone() {
                             if let Some(item) = this.items.iter().find(|i| i.id == sid).cloned() {
                                 let can_sync = this.sheet_draft.as_ref().is_some_and(|d| {
@@ -1917,10 +2091,30 @@ impl ReviewView {
         if self.is_filled {
             return;
         }
-        if let Some(c) = &self.collapsing
-            && !self.is_inline_item_visible(&c.id)
-        {
-            self.collapsing = None;
+        let keep_err_id = self
+            .has_sheet_error()
+            .then(|| self.sheet_id.clone())
+            .flatten();
+        let hidden_collapsing: Vec<String> = self
+            .collapsing
+            .keys()
+            .filter(|id| !self.is_inline_item_visible(id))
+            .cloned()
+            .collect();
+        for id in hidden_collapsing {
+            self.collapsing.remove(&id);
+        }
+        let hidden_expanded: Vec<String> = self
+            .expanded_ids
+            .iter()
+            .filter(|id| {
+                keep_err_id.as_deref() != Some(id.as_str()) && !self.is_inline_item_visible(id)
+            })
+            .cloned()
+            .collect();
+        for id in hidden_expanded {
+            self.expanded_ids.remove(&id);
+            self.expanding.remove(&id);
         }
         let Some(sid) = self.sheet_id.clone() else {
             return;
@@ -2379,11 +2573,16 @@ impl ReviewView {
             if was_docked && self.is_filled {
                 self.recompute_fill_columns(cx);
             }
-        } else if self.collapsing.as_ref().is_some_and(|c| c.id == id) {
-            self.collapsing = None;
         }
-        self.expanded_heights.borrow_mut().remove(id);
-        self.collapsed_heights.borrow_mut().remove(id);
+        self.expanded_ids.remove(id);
+        self.expanding.remove(id);
+        self.collapsing.remove(id);
+        self.inline_metrics.borrow_mut().remove(id);
+        self.custom_card_heights.remove(&(id.to_owned(), false));
+        self.custom_card_heights.remove(&(id.to_owned(), true));
+        if self.hovered_card.as_deref() == Some(id) {
+            self.hovered_card = None;
+        }
         self.write_v3(
             id.to_owned(),
             "comment.delete",
@@ -2805,6 +3004,14 @@ impl ReviewView {
                 _ => {}
             },
         );
+        let blur_cid = cid.clone();
+        let blur_sub = cx.on_blur(
+            &field.read(cx).focus_handle(cx),
+            window,
+            move |this, window, cx| {
+                this.schedule_agent_flyout_close(&blur_cid, window, cx);
+            },
+        );
         self.agent_flyout = Some(AgentSubFlyout {
             comment_id: cid,
             card_bounds: None,
@@ -2816,12 +3023,51 @@ impl ReviewView {
             force_closed: false,
             grace: None,
             field,
-            _sub: sub,
+            _subs: vec![sub, blur_sub],
         });
         cx.notify();
     }
 
-    fn leave_agent_part(&mut self, comment_id: &str, from_box: bool, cx: &mut Context<Self>) {
+    fn schedule_agent_flyout_close(
+        &mut self,
+        comment_id: &str,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(flyout) = &mut self.agent_flyout else {
+            return;
+        };
+        if flyout.comment_id != comment_id || flyout.over_row || flyout.over_box {
+            return;
+        }
+        let cid = comment_id.to_owned();
+        flyout.grace = Some(cx.spawn_in(window, async move |this, cx| {
+            cx.background_executor()
+                .timer(Duration::from_millis(320))
+                .await;
+            this.update_in(cx, |this, window, cx| {
+                let close = this.agent_flyout.as_ref().is_some_and(|f| {
+                    f.comment_id == cid
+                        && !f.over_row
+                        && !f.over_box
+                        && !f.field.read(cx).focus_handle(cx).is_focused(window)
+                });
+                if close {
+                    this.agent_flyout = None;
+                    cx.notify();
+                }
+            })
+            .ok();
+        }));
+    }
+
+    fn leave_agent_part(
+        &mut self,
+        comment_id: &str,
+        from_box: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(flyout) = &mut self.agent_flyout else {
             return;
         };
@@ -2833,25 +3079,7 @@ impl ReviewView {
         } else {
             flyout.over_row = false;
         }
-        if !flyout.over_row && !flyout.over_box {
-            let cid = comment_id.to_owned();
-            flyout.grace = Some(cx.spawn(async move |this, cx| {
-                cx.background_executor()
-                    .timer(Duration::from_millis(240))
-                    .await;
-                this.update(cx, |this, cx| {
-                    let close = this
-                        .agent_flyout
-                        .as_ref()
-                        .is_some_and(|f| f.comment_id == cid && !f.over_row && !f.over_box);
-                    if close {
-                        this.agent_flyout = None;
-                        cx.notify();
-                    }
-                })
-                .ok();
-            }));
-        }
+        self.schedule_agent_flyout_close(comment_id, window, cx);
         cx.notify();
     }
 
@@ -2859,7 +3087,10 @@ impl ReviewView {
         self.agent_flyout.as_ref().is_some_and(|f| {
             f.comment_id == comment_id
                 && !f.force_closed
-                && (f.over_box || f.field.read(cx).focus_handle(cx).is_focused(window))
+                && (f.over_row
+                    || f.over_box
+                    || f.grace.is_some()
+                    || f.field.read(cx).focus_handle(cx).is_focused(window))
         })
     }
 
@@ -2961,19 +3192,17 @@ impl ReviewView {
         if self.is_filled {
             return None;
         }
-        if self.sheet_id.as_deref() == Some(id) {
-            let progress = self.expand_anim.value(now).clamp(0.0, 1.0);
-            let settled = self.expand_anim.settled(now);
+        if self.expanded_ids.contains(id) {
+            let (progress, settled) = match self.expanding.get(id) {
+                Some(tw) => (tw.value(now).clamp(0.0, 1.0), tw.settled(now)),
+                None => (1.0, true),
+            };
             return Some(InlineExpand::Open { progress, settled });
         }
-        if let Some(c) = &self.collapsing
-            && c.id == id
-        {
+        if let Some(c) = self.collapsing.get(id) {
             let progress = c.anim.value(now).clamp(0.0, 1.0);
             return Some(InlineExpand::Collapsing {
                 body_rich: &c.body_rich,
-                start_h: c.start_h,
-                end_h: c.end_h,
                 progress,
             });
         }
@@ -2986,6 +3215,7 @@ impl ReviewView {
             || focus.cards.iter().any(|s| s == id)
             || self.selected_id.as_deref() == Some(id)
             || self.sheet_id.as_deref() == Some(id)
+            || (!self.is_filled && self.expanded_ids.contains(id))
     }
 
     fn card_head_meta(
@@ -3036,11 +3266,12 @@ impl ReviewView {
         &self,
         wrap_id: ElementId,
         item_id: &str,
-        collapsed_chrome_h: Option<f32>,
         inner: impl IntoElement,
         cx: &mut Context<Self>,
     ) -> gpui::Stateful<gpui::Div> {
         let pointed = item_id.to_owned();
+        let hover_cid = item_id.to_owned();
+        let hover_view = cx.weak_entity();
         let bounds_cid = item_id.to_owned();
         let bounds_view = cx.weak_entity();
         let card_sel = format!("{}-comment-{item_id}", self.id);
@@ -3053,14 +3284,10 @@ impl ReviewView {
                 canvas(
                     move |b, _, cx| {
                         if let Some(v) = bounds_view.upgrade() {
-                            let rv = v.read(cx);
-                            rv.card_bounds.borrow_mut().insert(bounds_cid.clone(), b);
-                            if let Some(chrome_h) = collapsed_chrome_h {
-                                let body_h = (f32::from(b.size.height) - chrome_h).max(0.0);
-                                rv.collapsed_heights
-                                    .borrow_mut()
-                                    .insert(bounds_cid.clone(), body_h);
-                            }
+                            v.read(cx)
+                                .card_bounds
+                                .borrow_mut()
+                                .insert(bounds_cid.clone(), b);
                         }
                     },
                     |_, _, _, _| {},
@@ -3077,6 +3304,22 @@ impl ReviewView {
                     Vec::new()
                 };
                 ReviewFocus::point_cards(ids, cx);
+                if let Some(v) = hover_view.upgrade() {
+                    v.update(cx, |this, cx| {
+                        if *hovered {
+                            if this.hovered_card.as_deref() != Some(hover_cid.as_str()) {
+                                this.hovered_card = Some(hover_cid.clone());
+                                cx.notify();
+                            }
+                        } else if this.hovered_card.as_deref() == Some(hover_cid.as_str()) {
+                            this.hovered_card = None;
+                            if this.over_editing_body.as_deref() == Some(hover_cid.as_str()) {
+                                this.over_editing_body = None;
+                            }
+                            cx.notify();
+                        }
+                    });
+                }
             })
             .child(inner)
             .when_some(
@@ -3085,6 +3328,102 @@ impl ReviewView {
                     .filter(|request| request.ready && request.id == item_id),
                 |card, request| self.attach_reveal_probe(card, request, cx),
             )
+    }
+
+    fn card_resize_handle(
+        &self,
+        item_id: &str,
+        expanded: bool,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let p = theme.palette;
+        let entity_down = cx.entity();
+        let entity_dbl = cx.entity();
+        let cid_down = item_id.to_owned();
+        let cid_dbl = item_id.to_owned();
+        let cid_drag = item_id.to_owned();
+        let active = self
+            .resize_anchor
+            .as_ref()
+            .is_some_and(|a| a.id == item_id && a.expanded == expanded);
+        let resize_sel = format!("{}-card-resize-{item_id}", self.id);
+        let group = SharedString::from(format!(
+            "{}-card-resize-grp-{item_id}-{}",
+            self.id,
+            u8::from(expanded)
+        ));
+        div()
+            .id(ElementId::Name(
+                format!("{}-card-resize-{item_id}-{}", self.id, u8::from(expanded)).into(),
+            ))
+            .debug_selector(move || resize_sel.clone())
+            .group(group.clone())
+            .absolute()
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .h(px(6.0))
+            .flex()
+            .items_center()
+            .justify_center()
+            .cursor_row_resize()
+            .on_mouse_down(MouseButton::Left, move |e, _, cx| {
+                cx.stop_propagation();
+                entity_down.update(cx, |this, cx| {
+                    let start_h = this
+                        .card_bounds
+                        .borrow()
+                        .get(&cid_down)
+                        .map(|b| f32::from(b.size.height))
+                        .or_else(|| {
+                            this.custom_card_heights
+                                .get(&(cid_down.clone(), expanded))
+                                .copied()
+                        })
+                        .unwrap_or(if expanded {
+                            MIN_EXPANDED_CARD_H
+                        } else {
+                            MIN_COLLAPSED_CARD_H
+                        });
+                    this.resize_anchor = Some(CardResizeAnchor {
+                        id: cid_down.clone(),
+                        expanded,
+                        start_y: f32::from(e.position.y),
+                        start_h,
+                        dragging: false,
+                    });
+                    cx.notify();
+                });
+            })
+            .on_click(move |e: &ClickEvent, _, cx| {
+                cx.stop_propagation();
+                if e.click_count() == 2 {
+                    entity_dbl.update(cx, |this, cx| {
+                        this.custom_card_heights
+                            .remove(&(cid_dbl.clone(), expanded));
+                        cx.notify();
+                    });
+                }
+            })
+            .on_drag(
+                CardResizeDrag {
+                    id: cid_drag,
+                    expanded,
+                },
+                |drag, _, _, cx| cx.new(|_| drag.clone()),
+            )
+            .child(
+                div()
+                    .w(px(28.0))
+                    .h(px(2.0))
+                    .rounded_full()
+                    .when(active, |d| d.bg(p.ink(3).alpha(0.45)))
+                    .when(!active, |d| {
+                        d.group_hover(group, move |st| st.bg(p.ink(3).alpha(0.32)))
+                    }),
+            )
+            .into_any_element()
     }
 
     fn card_toggle_button(
@@ -3125,9 +3464,9 @@ impl ReviewView {
                 cx.stop_propagation();
                 entity.update(cx, |this, cx| {
                     if expanded {
-                        this.dismiss_sheet(cx);
+                        this.collapse_card(&cid, cx);
                     } else {
-                        this.open_sheet(&cid, window, cx);
+                        this.expand_card(&cid, window, cx);
                     }
                 });
             });
@@ -3162,11 +3501,6 @@ impl ReviewView {
         let theme = Theme::of(window, cx);
         let rail = theme.density.rail();
         let interactive = matches!(expand, InlineExpand::Open { .. });
-        let is_settled = matches!(expand, InlineExpand::Open { settled: true, .. });
-        let closing_rich = match expand {
-            InlineExpand::Open { .. } => None,
-            InlineExpand::Collapsing { body_rich, .. } => Some(body_rich),
-        };
         let id = |part: &str| ElementId::Name(format!("{}-{part}-{}", self.id, item.id).into());
         let entity = cx.entity();
         let comment = item.id.clone();
@@ -3191,9 +3525,11 @@ impl ReviewView {
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
         let check_sel = format!("{}-card-check-{}", self.id, item.id);
         let e_head = entity.clone();
+        let cid_head = comment.clone();
         let head = div()
             .id(id("expanded-head"))
             .debug_selector(move || head_sel.clone())
+            .flex_none()
             .flex()
             .flex_row()
             .items_center()
@@ -3203,7 +3539,7 @@ impl ReviewView {
                     if e.click_count() == 2 {
                         cx.stop_propagation();
                         e_head.update(cx, |this, cx| {
-                            this.dismiss_sheet(cx);
+                            this.collapse_card(&cid_head, cx);
                         });
                     }
                 })
@@ -3217,87 +3553,58 @@ impl ReviewView {
                     .child(self.check(item, done, interactive, window, cx)),
             );
 
-        let detail_body =
-            self.build_inline_expand_body(item, closing_rich, interactive, &theme, cx);
-        let probe_view = entity.downgrade();
-        let probe_cid = comment.clone();
-        let height_probe = interactive.then(|| {
-            canvas(
-                move |bounds, _, cx| {
-                    let h = f32::from(bounds.size.height);
-                    if h > 0.0
-                        && let Some(v) = probe_view.upgrade()
-                    {
-                        let prev = v
-                            .read(cx)
-                            .expanded_heights
-                            .borrow_mut()
-                            .insert(probe_cid.clone(), h);
-                        if prev.is_none() && !is_settled {
-                            cx.defer(move |cx| {
-                                v.update(cx, |_, cx| cx.notify());
-                            });
-                        }
-                    }
-                },
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .inset_0()
-            .size_full()
-        });
-        let inner = div()
+        let (progress, settled, closing_rich) = match expand {
+            InlineExpand::Open { progress, settled } => (progress, settled, None),
+            InlineExpand::Collapsing {
+                body_rich,
+                progress,
+            } => (progress, false, Some(body_rich)),
+        };
+        let is_editing = interactive && self.sheet_id.as_deref() == Some(item.id.as_str());
+        let show_retarget = self.hovered_card.as_deref() == Some(item.id.as_str());
+        let custom_h = (interactive && settled)
+            .then(|| {
+                self.custom_card_heights
+                    .get(&(item.id.clone(), true))
+                    .copied()
+            })
+            .flatten();
+        let detail_body = self.build_inline_expand_body(
+            item,
+            closing_rich,
+            interactive,
+            show_retarget,
+            is_editing,
+            custom_h.is_some(),
+            progress,
+            settled,
+            &theme,
+            cx,
+        );
+        let drawer = div()
+            .id(if interactive {
+                id("expanded-drawer")
+            } else {
+                id("expanded-drawer-closing")
+            })
+            .debug_selector(move || {
+                if interactive {
+                    "review-card-expanded".into()
+                } else {
+                    "review-card-expanded-closing".into()
+                }
+            })
             .w_full()
-            .flex_none()
-            .relative()
-            .children(height_probe)
+            .when(custom_h.is_some(), |d| d.flex_1().min_h_0())
+            .flex()
+            .flex_col()
             .child(detail_body);
 
-        let drawer = match expand {
-            InlineExpand::Open { progress, settled } => {
-                let mut wrap = div()
-                    .id(id("expanded-drawer"))
-                    .debug_selector(|| "review-card-expanded".into())
-                    .w_full()
-                    .flex()
-                    .flex_col();
-                if !settled || progress < 1.0 {
-                    let collapsed_h = self
-                        .collapsed_heights
-                        .borrow()
-                        .get(&item.id)
-                        .copied()
-                        .unwrap_or(0.0);
-                    let animated_h = match self.expanded_heights.borrow().get(&item.id).copied() {
-                        Some(full_h) => {
-                            let min_h = collapsed_h.min(full_h);
-                            min_h + (full_h - min_h) * progress
-                        }
-                        None => collapsed_h,
-                    };
-                    wrap = wrap.overflow_hidden().h(px(animated_h.max(0.0)));
-                }
-                wrap.child(inner)
-            }
-            InlineExpand::Collapsing {
-                start_h,
-                end_h,
-                progress,
-                ..
-            } => {
-                let animated_h = end_h + (start_h - end_h) * progress;
-                div()
-                    .id(id("expanded-drawer-closing"))
-                    .debug_selector(|| "review-card-expanded-closing".into())
-                    .w_full()
-                    .flex()
-                    .flex_col()
-                    .overflow_hidden()
-                    .h(px(animated_h.max(0.0)))
-                    .child(inner)
-            }
-        };
-
+        let pinwheel = interactive
+            .then(|| self.pinwheel_corner(item, window, cx))
+            .flatten();
+        let resize_handle =
+            (interactive && settled).then(|| self.card_resize_handle(&item.id, true, &theme, cx));
         let lit = interactive || self.is_card_lit(&item.id, cx);
         let card_box = glass::glass_box(
             id("card"),
@@ -3310,6 +3617,7 @@ impl ReviewView {
         )
         .relative()
         .w_full()
+        .when_some(custom_h, |d, h| d.h(px(h)))
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
         .when(!interactive, |d| {
@@ -3328,15 +3636,36 @@ impl ReviewView {
         .child(
             div()
                 .w_full()
-                .when(resolved && !interactive, |d| d.opacity(0.58))
+                .when(custom_h.is_some(), |d| d.h_full().min_h_0())
+                .when(resolved && !is_editing, |d| d.opacity(0.58))
                 .flex()
                 .flex_col()
                 .child(head)
                 .child(drawer),
-        );
+        )
+        .children(pinwheel)
+        .children(resize_handle);
 
-        self.wrap_card(id("wrap"), &item.id, None, card_box, cx)
-            .into_any_element()
+        let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
+        let is_task = item.origin == "task";
+        let source_card = self.build_source_card_closure(item, done, is_task, entity);
+        let hold_open = self.is_holding_hover_card(&item.id, window, cx);
+        let suppress_hover = !interactive
+            || self.resize_anchor.is_some()
+            || (is_editing && self.over_editing_body.as_deref() == Some(item.id.as_str()))
+            || self
+                .agent_flyout
+                .as_ref()
+                .is_some_and(|f| f.comment_id == item.id && f.force_closed);
+        let hc = HoverCard::new(id("source"), card, source_card)
+            .beside()
+            .keep_open(hold_open);
+        let hc = if suppress_hover {
+            hc.force_open(false)
+        } else {
+            hc
+        };
+        hc.into_any_element()
     }
 
     fn card(
@@ -3397,7 +3726,19 @@ impl ReviewView {
                     .child(self.check(item, done, true, window, cx)),
             );
 
-        let mut body = div().flex().flex_col().gap(px(4.0)).child(head);
+        let custom_h = (!self.is_filled)
+            .then(|| {
+                self.custom_card_heights
+                    .get(&(item.id.clone(), false))
+                    .copied()
+            })
+            .flatten();
+        let mut body = div()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
+            .when(custom_h.is_some(), |d| d.h_full().min_h_0())
+            .child(head);
         if self.write_errors.contains_key(&item.id) {
             body = body.child(
                 div()
@@ -3414,12 +3755,38 @@ impl ReviewView {
             let mut q_col = div().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
                 let short: String = q.chars().take(60).collect();
+                let is_truncated = q.chars().count() > 60;
+                let quote_probe = (!self.is_filled && is_truncated).then(|| {
+                    let probe_view = cx.weak_entity();
+                    let probe_cid = item.id.clone();
+                    canvas(
+                        move |bounds, _, cx| {
+                            let h = f32::from(bounds.size.height);
+                            if h > 0.0
+                                && let Some(v) = probe_view.upgrade()
+                            {
+                                v.read(cx)
+                                    .inline_metrics
+                                    .borrow_mut()
+                                    .entry(probe_cid.clone())
+                                    .or_default()
+                                    .collapsed_quote_h = Some(h);
+                            }
+                        },
+                        |_, _, _, _| {},
+                    )
+                    .absolute()
+                    .inset_0()
+                    .size_full()
+                });
                 q_col = q_col.child(
                     div()
+                        .relative()
                         .font_role(Role::Prose)
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.ink(3).solid())
                         .when(target_missing, |d| d.line_through())
+                        .children(quote_probe)
                         .child(dr_ui::text::wrapped(short)),
                 );
             }
@@ -3478,27 +3845,61 @@ impl ReviewView {
             item.body.text.clone().into()
         };
         let body_sel = format!("{}-card-body-{}", self.id, item.id);
+        let body_probe = (!self.is_filled).then(|| {
+            let probe_view = cx.weak_entity();
+            let probe_cid = item.id.clone();
+            canvas(
+                move |bounds, _, cx| {
+                    let h = f32::from(bounds.size.height);
+                    if h > 0.0
+                        && let Some(v) = probe_view.upgrade()
+                    {
+                        v.read(cx)
+                            .inline_metrics
+                            .borrow_mut()
+                            .entry(probe_cid.clone())
+                            .or_default()
+                            .collapsed_body_h = Some(h);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        });
         body = body.child(
             div()
                 .id(id("body"))
                 .debug_selector(move || body_sel.clone())
+                .relative()
                 .role(gpui::Role::Label)
                 .aria_label(text.clone())
                 .when(has_pinwheel, |d| d.pr(px(22.0)))
+                .when(!self.is_filled && custom_h.is_none(), |d| {
+                    d.max_h(px(COLLAPSED_BODY_MAX_H)).overflow_hidden()
+                })
+                .when(custom_h.is_some(), |d| {
+                    d.flex_1().min_h_0().overflow_hidden()
+                })
                 .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
+                .children(body_probe)
                 .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
         );
 
         let source_card = self.build_source_card_closure(item, done, is_task, entity.clone());
         let hold_open = self.is_holding_hover_card(&item.id, window, cx);
-        let force_closed = self
-            .agent_flyout
-            .as_ref()
-            .is_some_and(|f| f.comment_id == item.id && f.force_closed);
+        let force_closed = self.resize_anchor.is_some()
+            || self
+                .agent_flyout
+                .as_ref()
+                .is_some_and(|f| f.comment_id == item.id && f.force_closed);
 
         let click_entity = entity.clone();
         let click_comment = comment;
         let is_marker = item.origin == "marker";
+        let resize_handle =
+            (!self.is_filled).then(|| self.card_resize_handle(&item.id, false, &theme, cx));
         let card_box = glass::glass_box(
             id("card"),
             Kind::Surface,
@@ -3510,6 +3911,7 @@ impl ReviewView {
         )
         .relative()
         .w_full()
+        .when_some(custom_h, |d, h| d.h(px(h)))
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
         .cursor_pointer()
@@ -3521,18 +3923,14 @@ impl ReviewView {
         .child(
             div()
                 .w_full()
+                .when(custom_h.is_some(), |d| d.h_full().min_h_0())
                 .when(resolved, |d| d.opacity(0.58))
                 .child(body),
         )
-        .children(pinwheel);
+        .children(pinwheel)
+        .children(resize_handle);
 
-        let card = self.wrap_card(
-            id("wrap"),
-            &item.id,
-            Some(expanded_card_chrome_height(&theme)),
-            card_box,
-            cx,
-        );
+        let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
         let hc = HoverCard::new(id("source"), card, source_card)
             .beside()
             .keep_open(hold_open);
@@ -3553,18 +3951,10 @@ impl ReviewView {
         cx: &gpui::App,
     ) -> impl IntoElement + use<> {
         let doc = self
-            .v3
-            .as_ref()
-            .and_then(|st| st.snapshot.rich_body(&item.id))
+            .latest_rich_body(&item.id)
             .filter(|rich| !rich.is_plain_empty())
-            .map(crate::rich_text::to_ui_rich_doc)
-            .unwrap_or_else(|| {
-                if item.body.text.trim().is_empty() {
-                    dr_ui::rich_text::RichDoc::plain(fallback)
-                } else {
-                    crate::rich_text::to_ui_rich_doc(&RichText::from_linked(&item.body))
-                }
-            });
+            .map(|rich| crate::rich_text::to_ui_rich_doc(&rich))
+            .unwrap_or_else(|| dr_ui::rich_text::RichDoc::plain(fallback));
         let open = self.v3.as_ref().map(|s| s.open.clone());
         crate::rich_text::comment_rich_text(id, doc, theme, cx).on_open_entity(
             move |entry, window, cx| {
@@ -3716,13 +4106,7 @@ impl ReviewView {
                 .child(row_inner),
         )
         .children(pinwheel);
-        let row = self.wrap_card(
-            id("wrap"),
-            &item.id,
-            Some(expanded_card_chrome_height(&theme)),
-            row_box,
-            cx,
-        );
+        let row = self.wrap_card(id("wrap"), &item.id, row_box, cx);
         let hc = HoverCard::new(id("source"), row, source_card)
             .beside()
             .keep_open(hold_open);
@@ -3858,9 +4242,7 @@ impl ReviewView {
                             f.card_bounds,
                             f.row_bounds,
                             f.review_bounds.or(review_bounds),
-                            f.over_row
-                                || f.over_box
-                                || f.field.read(cx).focus_handle(cx).is_focused(window),
+                            true,
                         )
                     });
                 (source, labels, original, review_bounds, sub_state)
@@ -4353,6 +4735,33 @@ impl ReviewView {
                 });
             })
         };
+        let toggle_all_btn = (!self.is_filled).then(|| {
+            let visible_ids = self.visible_inline_item_ids();
+            let any_expanded = visible_ids.iter().any(|id| self.expanded_ids.contains(id));
+            let entity = entity.clone();
+            let mut btn = PanelIconButton::new(
+                ElementId::Name(format!("{}-toggle-all", self.id).into()),
+                Icon::ViewList,
+            )
+            .label(self.i18n.t(if any_expanded {
+                keys::v5_files::COLLAPSE_ALL
+            } else {
+                keys::v5_files::EXPAND_ALL
+            }))
+            .disabled(visible_ids.is_empty())
+            .on_click(move |_, window, cx| {
+                entity.update(cx, |this, cx| this.toggle_all_cards(window, cx));
+            });
+            if any_expanded {
+                btn = btn.accent();
+            }
+            let sel = format!("{}-toggle-all", self.id);
+            div().debug_selector(move || sel.clone()).flex_none().child(
+                div()
+                    .debug_selector(|| "review-toggle-all".into())
+                    .child(btn),
+            )
+        });
         let new_comment_btn = {
             let entity = entity.clone();
             PanelIconButton::new(
@@ -4364,12 +4773,14 @@ impl ReviewView {
                 entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
             })
         };
+        let scope_sel = format!("{}-scope", self.id);
         let mut row1_right = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(rail.item_gap))
-            .child(scope)
+            .child(div().debug_selector(move || scope_sel.clone()).child(scope))
+            .children(toggle_all_btn)
             .child(new_comment_btn);
         if narrow {
             let entity = entity.clone();
@@ -4467,9 +4878,7 @@ impl ReviewView {
             if let Some(sid) = self.sheet_id.as_deref() {
                 pinned_ids.push(sid);
             }
-            if let Some(c) = &self.collapsing {
-                pinned_ids.push(c.id.as_str());
-            }
+            pinned_ids.extend(self.collapsing.keys().map(String::as_str));
         }
         let snapshot = self.v3.as_ref().map(|st| &st.snapshot);
         let mut visible_groups: Vec<Group> = match self.status_filter {
@@ -4798,6 +5207,9 @@ impl Render for ReviewView {
         let (p, s) = (theme.palette, theme.scale);
         let entity = cx.entity();
 
+        if !cx.has_active_drag() && self.resize_anchor.as_ref().is_some_and(|a| a.dragging) {
+            self.resize_anchor = None;
+        }
         let (content, nav_ids): (AnyElement, Vec<String>) = if self.is_filled {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
             let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
@@ -4807,21 +5219,14 @@ impl Render for ReviewView {
             )
         } else {
             if theme.reduce_motion {
-                if !self.expand_anim.settled(now) {
-                    self.expand_anim = Tween::still(self.expand_anim.to);
-                }
-                self.collapsing = None;
+                self.expanding.clear();
+                self.collapsing.clear();
+            } else {
+                self.expanding.retain(|_, tw| !tw.settled(now));
+                self.collapsing.retain(|_, c| !c.anim.settled(now));
             }
-            let expand_moving = self.sheet_id.is_some() && !self.expand_anim.settled(now);
-            let mut collapse_moving = false;
-            if let Some(c) = &self.collapsing {
-                if c.anim.settled(now) {
-                    self.collapsing = None;
-                } else {
-                    collapse_moving = true;
-                }
-            }
-            anim::keep_going(expand_moving || collapse_moving, window);
+            let moving = !self.expanding.is_empty() || !self.collapsing.is_empty();
+            anim::keep_going(moving, window);
             self.build_list_content(&theme, cx)
         };
 
@@ -5036,10 +5441,61 @@ impl Render for ReviewView {
         .inset_0()
         .size_full();
 
+        if self.agent_flyout.as_ref().is_some_and(|f| f.force_closed) {
+            let e_clear = entity.clone();
+            window.defer(cx, move |_, cx| {
+                e_clear.update(cx, |this, cx| {
+                    if this.agent_flyout.as_ref().is_some_and(|f| f.force_closed) {
+                        this.agent_flyout = None;
+                        cx.notify();
+                    }
+                });
+            });
+        }
+
         div()
             .relative()
             .track_focus(&self.focus)
             .size_full()
+            .on_mouse_up(
+                MouseButton::Left,
+                cx.listener(|this, _, _, cx| {
+                    if this.resize_anchor.take().is_some() {
+                        cx.notify();
+                    }
+                }),
+            )
+            .on_drag_move(
+                cx.listener(|this, event: &DragMoveEvent<CardResizeDrag>, _, cx| {
+                    let drag = event.drag(cx);
+                    let min_h = if drag.expanded {
+                        MIN_EXPANDED_CARD_H
+                    } else {
+                        MIN_COLLAPSED_CARD_H
+                    };
+                    let next_h = if let Some(anchor) = &mut this.resize_anchor
+                        && anchor.id == drag.id
+                        && anchor.expanded == drag.expanded
+                    {
+                        anchor.dragging = true;
+                        anchor.start_h + (f32::from(event.event.position.y) - anchor.start_y)
+                    } else if let Some(bounds) = this.card_bounds.borrow().get(&drag.id).copied() {
+                        f32::from(event.event.position.y - bounds.top())
+                    } else {
+                        return;
+                    };
+                    let clamped = next_h.clamp(min_h, MAX_CARD_H);
+                    let key = (drag.id.clone(), drag.expanded);
+                    if this
+                        .custom_card_heights
+                        .get(&key)
+                        .is_none_or(|prev| (*prev - clamped).abs() > 0.5)
+                    {
+                        this.custom_card_heights.insert(key, clamped);
+                        cx.notify();
+                    }
+                }),
+            )
             .child(width_probe)
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
@@ -5387,6 +5843,7 @@ fn source_card(
 
     let hand_row = div()
         .id(rid("hand-agent-wrap"))
+        .debug_selector(|| "review-hover-hand-agent".into())
         .w_full()
         .on_hover(move |on, window, cx| {
             if *on {
@@ -5395,7 +5852,7 @@ fn source_card(
                 });
             } else {
                 v_hover.update(cx, |rv, cx| {
-                    rv.leave_agent_part(&c_hover, false, cx);
+                    rv.leave_agent_part(&c_hover, false, window, cx);
                 });
             }
         })
@@ -5428,13 +5885,20 @@ fn source_card(
                 canvas(
                     move |b, _, cx| {
                         if let Some(v) = row_probe_view.upgrade() {
+                            let mut notify = false;
                             v.update(cx, |rv, _| {
                                 if let Some(f) = &mut rv.agent_flyout
                                     && f.comment_id == row_probe_cid
                                 {
+                                    notify = f.row_bounds.is_none();
                                     f.row_bounds = Some(b);
                                 }
                             });
+                            if notify {
+                                cx.defer(move |cx| {
+                                    v.update(cx, |_, cx| cx.notify());
+                                });
+                            }
                         }
                     },
                     |_, _, _, _| {},
@@ -5492,9 +5956,17 @@ fn source_card(
     if !is_task {
         let (v4, c4) = (view.clone(), comment.clone());
         body = body.section(vec![
-            CardAction::new(rid("delete"), Icon::Trash, labels.delete.clone())
-                .danger()
-                .on_click(move |_, _, cx| v4.update(cx, |v, cx| v.delete(&c4, cx)))
+            div()
+                .debug_selector(|| "review-hover-delete".into())
+                .on_mouse_down(MouseButton::Left, |_, window, cx| {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                })
+                .child(
+                    CardAction::new(rid("delete"), Icon::Trash, labels.delete.clone())
+                        .danger()
+                        .on_click(move |_, _, cx| v4.update(cx, |v, cx| v.delete(&c4, cx))),
+                )
                 .into_any_element(),
         ]);
     }
@@ -5538,13 +6010,14 @@ fn source_card(
                     Ground::flat(p.desk),
                     div()
                         .id(rid("agent-sub-box"))
+                        .debug_selector(|| "review-agent-sub-box".into())
                         .relative()
                         .w(px(sub_w))
                         .rounded(px(radius::SHEET))
                         .shadow(float_shadow(p))
                         .occlude()
                         .child(slab_edge(p, radius::SHEET))
-                        .on_hover(move |on, _, cx| {
+                        .on_hover(move |on, window, cx| {
                             v_box.update(cx, |rv, cx| {
                                 if *on {
                                     if let Some(f) = &mut rv.agent_flyout
@@ -5555,13 +6028,15 @@ fn source_card(
                                     }
                                     cx.notify();
                                 } else {
-                                    rv.leave_agent_part(&c_box, true, cx);
+                                    rv.leave_agent_part(&c_box, true, window, cx);
                                 }
                             });
                         })
-                        .child(
+                        .child({
+                            let field_focus = field.clone();
                             div().relative().p(px(12.0)).child(
                                 div()
+                                    .id(rid("agent-note-box"))
                                     .px(px(8.0))
                                     .py(px(6.0))
                                     .min_h(px(64.0))
@@ -5569,12 +6044,17 @@ fn source_card(
                                     .bg(p.page.solid())
                                     .border(px(surface::HAIRLINE))
                                     .border_color(p.hairline())
+                                    .cursor_text()
+                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                        let fh = field_focus.read(cx).focus_handle(cx);
+                                        window.focus(&fh, cx);
+                                    })
                                     .font_role(Role::Ui)
                                     .type_px(s.secondary, s.line_body)
                                     .text_color(p.ink(1).solid())
                                     .child(field),
-                            ),
-                        ),
+                            )
+                        }),
                 ),
             )
             .into_any_element(),
@@ -5582,18 +6062,26 @@ fn source_card(
     });
 
     div()
+        .debug_selector(|| "review-hover-card".into())
         .relative()
         .child(
             canvas(
                 move |b, _, cx| {
                     if let Some(v) = card_probe_view.upgrade() {
+                        let mut notify = false;
                         v.update(cx, |rv, _| {
                             if let Some(f) = &mut rv.agent_flyout
                                 && f.comment_id == card_probe_cid
                             {
+                                notify = f.card_bounds.is_none();
                                 f.card_bounds = Some(b);
                             }
                         });
+                        if notify {
+                            cx.defer(move |cx| {
+                                v.update(cx, |_, cx| cx.notify());
+                            });
+                        }
                     }
                 },
                 |_, _, _, _| {},
