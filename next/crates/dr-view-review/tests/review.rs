@@ -1600,21 +1600,30 @@ fn review_card_omits_header_arrow_and_view_original_jumps_to_passage(cx: &mut Te
     let view_orig_sel: &'static str =
         Box::leak(format!("review-test-card-view-orig-{cid}").into_boxed_str());
 
+    let toggle_sel: &'static str =
+        Box::leak(format!("review-test-card-toggle-{cid}").into_boxed_str());
+
     assert!(wait_for(cx, |cx| {
         redraw(cx);
         cx.debug_bounds(meta_sel).is_some()
+            && cx.debug_bounds(toggle_sel).is_some()
             && cx.debug_bounds(check_sel).is_some()
             && cx.debug_bounds(view_orig_sel).is_some()
     }));
 
-    // The header keeps only the meta row and the resolve circle (4px gap),
-    // with no 20px jump arrow button inserted between them.
+    // The header keeps only the meta row, the persistent expand/collapse toggle,
+    // and the resolve circle (4px gaps), with no jump arrow inserted between them.
     let meta_box = cx.debug_bounds(meta_sel).unwrap();
+    let toggle_box = cx.debug_bounds(toggle_sel).unwrap();
     let check_box = cx.debug_bounds(check_sel).unwrap();
-    let gap = check_box.left() - meta_box.right();
+    let meta_to_toggle = toggle_box.left() - meta_box.right();
+    let toggle_to_check = check_box.left() - toggle_box.right();
     assert!(
-        gap >= gpui::px(0.0) && gap <= gpui::px(8.0),
-        "header has no jump arrow between meta and resolve circle: gap={gap:?}, meta={meta_box:?}, check={check_box:?}"
+        meta_to_toggle >= gpui::px(0.0)
+            && meta_to_toggle <= gpui::px(8.0)
+            && toggle_to_check >= gpui::px(0.0)
+            && toggle_to_check <= gpui::px(8.0),
+        "header has no jump arrow between meta, toggle, and resolve circle: meta={meta_box:?}, toggle={toggle_box:?}, check={check_box:?}"
     );
 
     // Clicking "View original" jumps directly to the passage rather than opening a snapshot modal.
@@ -4138,6 +4147,203 @@ fn resolving_expanded_card_preserves_place_group_order_and_in_group_sort_order(
     assert!(
         top_only_b.top() < float_only_b.top(),
         "pinned resolved entry group must stay above Floating even when no open entry comments remain: top={top_only_b:?}, float={float_only_b:?}"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨停之后，钟声才响。\n核对时间线");
+    let doc = format!("body:{ch}/mod-prose");
+    let session = e.ws.prose_session(&doc).unwrap();
+    session
+        .edit(|t| {
+            t.set_block_attrs(
+                11,
+                &dr_model::prose::BlockAttrs {
+                    list: Some(dr_model::kind::ListKind::Task),
+                    ..Default::default()
+                },
+            )
+        })
+        .unwrap();
+    out(
+        &e.ws,
+        "comment.project",
+        json!({"doc": doc, "markers": [], "tasks": []}),
+    );
+    let cid = out(
+        &e.ws,
+        "comment.create",
+        json!({
+            "book": e.book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": ch},
+            "module": "mod-prose",
+            "range": [0, 10],
+            "body": "这里语气可以再轻一点",
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let task_id = listed(&e)
+        .into_iter()
+        .find(|c| c["origin"] == "task")
+        .unwrap()["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(360.0), px(960.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let toggle_sel: &'static str =
+        Box::leak(format!("review-test-card-toggle-{cid}").into_boxed_str());
+    let orig_sel: &'static str =
+        Box::leak(format!("review-test-card-view-orig-{cid}").into_boxed_str());
+    let body_sel: &'static str = Box::leak(format!("review-test-card-body-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(toggle_sel).is_some()
+            && cx.debug_bounds(orig_sel).is_some()
+            && cx.debug_bounds(body_sel).is_some()
+    }));
+
+    let toggle_before = cx.debug_bounds(toggle_sel).unwrap();
+    let orig_before = cx.debug_bounds(orig_sel).unwrap();
+    let body_before = cx.debug_bounds(body_sel).unwrap();
+
+    // Single-clicking the persistent toggle button expands the card in place.
+    let click_pos = toggle_before.center();
+    cx.simulate_mouse_move(click_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(click_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(cid.clone())
+    );
+    assert!(cx.debug_bounds("review-card-expanded").is_some());
+
+    let toggle_after = cx
+        .debug_bounds("review-card-collapse")
+        .expect("expanded collapse toggle");
+    let orig_after = cx
+        .debug_bounds("review-sheet-view-original")
+        .expect("expanded view original link");
+    let editor_after = cx
+        .debug_bounds("review-sheet-editor")
+        .expect("borderless inline editor");
+    let delete_after = cx
+        .debug_bounds("review-sheet-delete")
+        .expect("delete button");
+
+    assert!(
+        (f32::from(toggle_after.left()) - f32::from(toggle_before.left())).abs() < 1.5
+            && (f32::from(toggle_after.top()) - f32::from(toggle_before.top())).abs() < 1.5,
+        "toggle button must stay pinned when expanding: before={toggle_before:?}, after={toggle_after:?}"
+    );
+    assert!(
+        (f32::from(orig_after.left()) - f32::from(orig_before.left())).abs() < 1.5
+            && (f32::from(orig_after.top()) - f32::from(orig_before.top())).abs() < 1.5,
+        "view original link must stay pinned when expanding: before={orig_before:?}, after={orig_after:?}"
+    );
+    assert!(
+        (f32::from(editor_after.left()) - f32::from(body_before.left())).abs() < 1.5
+            && (f32::from(editor_after.top()) - f32::from(body_before.top())).abs() < 1.5,
+        "borderless inline editor must align with collapsed card body: before={body_before:?}, after={editor_after:?}"
+    );
+    assert!(
+        (f32::from(editor_after.size.height) - f32::from(body_before.size.height)).abs() < 2.0,
+        "borderless single-line editor height must match collapsed card body: before={body_before:?}, after={editor_after:?}"
+    );
+    let body_to_delete_gap = f32::from(delete_after.top() - editor_after.bottom());
+    assert!(
+        (2.0..=24.0).contains(&body_to_delete_gap),
+        "content-to-delete gap must be tight without saved status row or oversized min_height, got {body_to_delete_gap}px (editor={editor_after:?}, delete={delete_after:?})"
+    );
+
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    assert!(editor.read_with(cx, |ed, _| ed.is_borderless()));
+    assert_eq!(editor.read_with(cx, |ed, _| ed.min_height()), px(20.0));
+
+    // Auto-saving must stay silent without inserting a "Saved" row or shifting Delete.
+    cx.update(|window, cx| editor.update(cx, |ed, cx| ed.focus(window, cx)));
+    cx.simulate_input("，留白。");
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    assert!(wait_for(cx, |_| {
+        read_comment_rich_raw(&e, &cid).plain_text() == "这里语气可以再轻一点，留白。"
+    }));
+    redraw(cx);
+    let delete_after_save = cx
+        .debug_bounds("review-sheet-delete")
+        .expect("delete button after auto-save");
+    assert!(
+        (f32::from(delete_after_save.top()) - f32::from(delete_after.top())).abs() < 1.5,
+        "auto-save must not insert status chrome or shift delete button: before={delete_after:?}, after={delete_after_save:?}"
+    );
+
+    // Switching Filled <-> Unfilled toggles boxed vs borderless editor chrome and hides card toggle in Filled.
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1200.0), cx));
+    cx.simulate_resize(size(px(1200.0), px(800.0)));
+    redraw(cx);
+    assert!(!editor.read_with(cx, |ed, _| ed.is_borderless()));
+    assert_eq!(editor.read_with(cx, |ed, _| ed.min_height()), px(68.0));
+    assert!(cx.debug_bounds(toggle_sel).is_none());
+
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", None, cx));
+    cx.simulate_resize(size(px(360.0), px(960.0)));
+    redraw(cx);
+    assert!(editor.read_with(cx, |ed, _| ed.is_borderless()));
+    assert_eq!(editor.read_with(cx, |ed, _| ed.min_height()), px(20.0));
+
+    // Clicking the persistent toggle button collapses the card back down.
+    let collapse_pos = cx.debug_bounds(toggle_sel).unwrap().center();
+    cx.simulate_mouse_move(collapse_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(collapse_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
+    );
+    assert!(cx.debug_bounds("review-card-expanded").is_none());
+    assert!(cx.debug_bounds(toggle_sel).is_some());
+
+    // Checklist rows also show the persistent toggle button in unfilled Review.
+    view.update(cx, |v, cx| v.set_origin_filter(OriginFilter::Task, cx));
+    let task_toggle_sel: &'static str =
+        Box::leak(format!("review-test-card-toggle-{task_id}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(task_toggle_sel).is_some()
+    }));
+    let task_toggle_pos = cx.debug_bounds(task_toggle_sel).unwrap().center();
+    cx.simulate_mouse_move(task_toggle_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(task_toggle_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(task_id.clone())
+    );
+    assert!(cx.debug_bounds("review-card-expanded").is_some());
+    assert!(cx.debug_bounds("review-sheet-task-note").is_some());
+
+    let task_collapse_pos = cx.debug_bounds("review-card-collapse").unwrap().center();
+    cx.simulate_mouse_move(task_collapse_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(task_collapse_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        None
     );
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));

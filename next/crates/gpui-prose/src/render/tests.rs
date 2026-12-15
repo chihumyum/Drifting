@@ -1075,3 +1075,33 @@ fn lists_code_and_callouts_take_their_own_gaps(cx: &mut TestAppContext) {
         }
     });
 }
+
+#[gpui::test]
+fn fit_content_drops_trailing_paragraph_spacing_on_last_line_only(cx: &mut TestAppContext) {
+    let doc = ProseDoc::from_paragraphs([(BlockKind::Body, "第一段"), (BlockKind::Body, "第二段")]);
+    let book = Book::new(vec![Chapter {
+        title: "".into(),
+        doc,
+    }]);
+    let style = ProseStyle::default();
+    let expected_spacing = (f32::from(style.body_size) * style.paragraph_spacing).round();
+    let (editor, cx) = cx.add_window_view(|window, cx| {
+        ProseEditor::with_options(
+            book,
+            style,
+            crate::EditorOptions {
+                fit_content: true,
+                ..crate::EditorOptions::default()
+            },
+            window,
+            cx,
+        )
+    });
+    cx.simulate_resize(size(px(400.), px(400.)));
+    draw(cx);
+
+    editor.update(cx, |e, _| {
+        assert_eq!(e.para_metrics(0, 0).pad_bottom, expected_spacing);
+        assert_eq!(e.para_metrics(0, 1).pad_bottom, 0.);
+    });
+}

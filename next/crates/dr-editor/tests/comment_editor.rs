@@ -1213,3 +1213,66 @@ fn comment_editor_tracks_shared_prose_settings_and_updates_live_on_redraw(cx: &m
     assert_eq!(updated_block, prose_block_style(&theme, &updated));
     assert_eq!(updated_block.indent_step, 1.0);
 }
+
+#[gpui::test]
+fn borderless_comment_editor_fits_single_line_prose_without_box_padding(cx: &mut TestAppContext) {
+    struct Host {
+        editor: Entity<CommentEditor>,
+    }
+    impl Render for Host {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .flex()
+                .flex_col()
+                .child(self.editor.clone())
+        }
+    }
+
+    cx.executor().allow_parking();
+    let (host, cx) = cx.add_window_view(|window, cx| {
+        let editor = cx.new(|cx| {
+            CommentEditor::new(
+                CommentEditorOptions {
+                    initial: RichText::plain("单行批注正文"),
+                    min_height: px(20.0),
+                    borderless: true,
+                    ..Default::default()
+                },
+                window,
+                cx,
+            )
+            .with_debug_selector("comment-composer-field")
+        });
+        Host { editor }
+    });
+    cx.simulate_resize(size(px(520.0), px(420.0)));
+    draw(cx);
+    let view = host.read_with(cx, |h, _| h.editor.clone());
+
+    let line_height = view.read_with(cx, |v, cx| {
+        v.prose_editor().read(cx).para_metrics(0, 0).line_height
+    });
+    let borderless_bounds = cx
+        .debug_bounds("comment-composer-field")
+        .expect("borderless editor bounds");
+    assert!(
+        (f32::from(borderless_bounds.size.height) - line_height).abs() < 2.0,
+        "borderless single-line editor should match natural line height ({line_height}), got {:?}",
+        borderless_bounds.size.height
+    );
+
+    view.update(cx, |v, cx| {
+        v.set_borderless(false, cx);
+        v.set_min_height(px(68.0), cx);
+    });
+    draw(cx);
+    let boxed_bounds = cx
+        .debug_bounds("comment-composer-field")
+        .expect("boxed editor bounds");
+    assert!(
+        f32::from(boxed_bounds.size.height) >= 68.0,
+        "boxed editor should honor min_height=68, got {:?}",
+        boxed_bounds.size.height
+    );
+}
