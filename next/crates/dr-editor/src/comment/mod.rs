@@ -66,6 +66,9 @@ pub struct CommentEditorOptions {
     /// When set, constrains height inside an isolated vertical scroll container
     /// (`dr_ui::components::scroll_y`). When `None`, grows freely with content.
     pub max_height: Option<Pixels>,
+    /// When true, renders without an outer input box, background fill, or
+    /// inner padding so the prose blends directly into its parent surface.
+    pub borderless: bool,
     /// Workspace used to load `@` mention names, link target status, and `auto_links`.
     pub workspace: Option<Workspace>,
 }
@@ -80,6 +83,7 @@ impl Default for CommentEditorOptions {
             placeholder: SharedString::default(),
             min_height: px(68.0),
             max_height: None,
+            borderless: false,
             workspace: None,
         }
     }
@@ -98,6 +102,7 @@ pub struct CommentEditor {
     placeholder: SharedString,
     min_height: Pixels,
     max_height: Option<Pixels>,
+    borderless: bool,
     debug_selector: Option<SharedString>,
     disabled: bool,
     error: bool,
@@ -244,6 +249,7 @@ impl CommentEditor {
             placeholder: opts.placeholder,
             min_height: opts.min_height,
             max_height: opts.max_height,
+            borderless: opts.borderless,
             debug_selector: None,
             disabled: false,
             error: false,
@@ -345,6 +351,30 @@ impl CommentEditor {
         }
         self.error = error;
         cx.notify();
+    }
+
+    pub fn set_borderless(&mut self, borderless: bool, cx: &mut Context<Self>) {
+        if self.borderless == borderless {
+            return;
+        }
+        self.borderless = borderless;
+        cx.notify();
+    }
+
+    pub fn is_borderless(&self) -> bool {
+        self.borderless
+    }
+
+    pub fn set_min_height(&mut self, min_height: Pixels, cx: &mut Context<Self>) {
+        if self.min_height == min_height {
+            return;
+        }
+        self.min_height = min_height;
+        cx.notify();
+    }
+
+    pub fn min_height(&self) -> Pixels {
+        self.min_height
     }
 
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
@@ -530,7 +560,11 @@ impl Render for CommentEditor {
         let focused = self.is_focused(window, cx);
         let show_placeholder = self.show_placeholder(cx);
 
-        let inner_min_h = (self.min_height - px(16.0)).max(px(20.0));
+        let inner_min_h = if self.borderless {
+            self.min_height.max(px(20.0))
+        } else {
+            (self.min_height - px(16.0)).max(px(20.0))
+        };
         let bounds_cell = self.editor_bounds.clone();
         let editor_box = div()
             .relative()
@@ -564,7 +598,11 @@ impl Render for CommentEditor {
             );
 
         let body = if let Some(max_h) = self.max_height {
-            let inner_max_h = (max_h - px(16.0)).max(inner_min_h);
+            let inner_max_h = if self.borderless {
+                max_h.max(inner_min_h)
+            } else {
+                (max_h - px(16.0)).max(inner_min_h)
+            };
             scroll_y(child_id(&self.id, "scroll"))
                 .w_full()
                 .min_h(inner_min_h)
@@ -588,24 +626,26 @@ impl Render for CommentEditor {
             })
             .w_full()
             .relative()
-            .rounded(px(radius::SM))
-            .border(px(surface::HAIRLINE))
-            .border_color(if self.disabled {
-                p.hairline()
-            } else if self.error {
-                p.danger.alpha(0.6)
-            } else if focused {
-                p.accent.alpha(0.55)
-            } else {
-                p.rule_strong.alpha(0.65)
+            .when(!self.borderless, |el| {
+                el.rounded(px(radius::SM))
+                    .border(px(surface::HAIRLINE))
+                    .border_color(if self.disabled {
+                        p.hairline()
+                    } else if self.error {
+                        p.danger.alpha(0.6)
+                    } else if focused {
+                        p.accent.alpha(0.55)
+                    } else {
+                        p.rule_strong.alpha(0.65)
+                    })
+                    .bg(if self.disabled {
+                        p.page.alpha(0.45)
+                    } else {
+                        p.page.solid()
+                    })
+                    .px(px(10.0))
+                    .py(px(8.0))
             })
-            .bg(if self.disabled {
-                p.page.alpha(0.45)
-            } else {
-                p.page.solid()
-            })
-            .px(px(10.0))
-            .py(px(8.0))
             .cursor(if self.disabled {
                 CursorStyle::Arrow
             } else {

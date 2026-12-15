@@ -53,7 +53,6 @@ pub(crate) struct SheetDraft {
     pub(crate) in_flight_rich: Option<RichText>,
     pub(crate) desired_rich: RichText,
     pub(crate) dirty: bool,
-    pub(crate) saved_once: bool,
     pub(crate) base_precondition: Option<RecordPrecondition>,
     pub(crate) base_server_rich: RichText,
     pub(crate) debounce: Option<Task<()>>,
@@ -212,46 +211,89 @@ impl ReviewView {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
+        let rail = theme.density.rail();
         let ctx = self.sheet_context(item, interactive);
         let entity = cx.entity();
-        let context_actions = self.sheet_context_actions(&ctx, &entity, theme);
         div()
             .w_full()
-            .pt(px(rail.card_gap))
+            .pt(px(4.0))
             .flex()
             .flex_col()
-            .gap(px(rail.card_gap))
-            .when(ctx.target_missing, |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.0))
-                        .font_role(Role::Ui)
-                        .type_px(s.label, s.line_caption)
-                        .text_color(p.danger.solid())
-                        .child(sand::icon(Icon::StatusWarning, 12.0, p.danger.solid()))
-                        .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
-                )
-            })
-            .children(self.sheet_quote_section(&ctx, &entity, theme))
-            .when(!context_actions.is_empty(), |el| {
-                el.child(
-                    div()
-                        .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .items_center()
-                        .gap(px(12.0))
-                        .children(context_actions),
-                )
-            })
-            .child(self.sheet_body_section(&ctx, closing_rich, &entity, theme, cx))
-            .child(self.sheet_actions_section(&ctx, &entity, theme, false))
-            .child(self.sheet_footer_section(&ctx, theme))
+            .gap(px(4.0))
+            .children(self.inline_quote_and_context_section(&ctx, &entity, theme))
+            .child(self.sheet_body_section(&ctx, closing_rich, true, &entity, theme, cx))
+            .child(
+                div()
+                    .pt(px(rail.item_gap))
+                    .flex()
+                    .flex_col()
+                    .gap(px(rail.item_gap))
+                    .child(self.sheet_actions_section(&ctx, &entity, theme, false))
+                    .child(self.sheet_footer_section(&ctx, theme)),
+            )
             .into_any_element()
+    }
+
+    fn inline_quote_and_context_section(
+        &self,
+        ctx: &SheetContext<'_>,
+        entity: &Entity<Self>,
+        theme: &Theme,
+    ) -> Option<AnyElement> {
+        let (p, s) = (theme.palette, theme.scale);
+        let mut context_actions: Vec<AnyElement> = Vec::new();
+        if ctx.can_jump {
+            context_actions.push(
+                self.sheet_view_original_link(ctx, true, entity, theme)
+                    .into_any_element(),
+            );
+        }
+        context_actions.extend(self.sheet_retarget_actions(ctx, true, entity, theme));
+        if ctx.quote_text.is_none() && !ctx.target_missing && context_actions.is_empty() {
+            return None;
+        }
+        Some(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(2.0))
+                .when_some(ctx.quote_text.as_ref(), |el, quote_text| {
+                    el.child(
+                        div()
+                            .font_role(Role::Prose)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(3).solid())
+                            .when(ctx.target_missing, |d| d.line_through())
+                            .child(dr_ui::text::wrapped(quote_text.clone())),
+                    )
+                })
+                .when(ctx.target_missing, |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .items_center()
+                            .gap(px(4.0))
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(3).solid())
+                            .child(sand::icon(Icon::StatusWarning, 12.0, p.ink(3).solid()))
+                            .child(self.i18n.t(keys::v3_review::UNLOCATED).to_owned()),
+                    )
+                })
+                .when(!context_actions.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .flex_wrap()
+                            .items_center()
+                            .gap(px(10.0))
+                            .children(context_actions),
+                    )
+                })
+                .into_any_element(),
+        )
     }
 
     fn build_detail_body(
@@ -272,7 +314,7 @@ impl ReviewView {
             .gap(px(rail.section_gap))
             .child(self.sheet_context_section(ctx, &entity, theme))
             .children(self.sheet_quote_section(ctx, &entity, theme))
-            .child(self.sheet_body_section(ctx, None, &entity, theme, cx))
+            .child(self.sheet_body_section(ctx, None, false, &entity, theme, cx))
             .child(self.sheet_actions_section(ctx, &entity, theme, true))
             .child(self.sheet_footer_section(ctx, theme))
             .into_any_element()
@@ -400,10 +442,12 @@ impl ReviewView {
     fn sheet_view_original_link(
         &self,
         ctx: &SheetContext<'_>,
+        inline: bool,
         entity: &Entity<Self>,
         theme: &Theme,
     ) -> gpui::Stateful<gpui::Div> {
         let (p, s) = (theme.palette, theme.scale);
+        let text_size = if inline { s.caption } else { s.label };
         let label: SharedString = if ctx.orig_changed {
             self.i18n.t(keys::comment_rail::original::CHANGED).into()
         } else {
@@ -423,7 +467,7 @@ impl ReviewView {
             .aria_label(label.clone())
             .flex_none()
             .font_role(Role::Ui)
-            .type_px(s.label, s.line_caption)
+            .type_px(text_size, s.line_caption)
             .weight(weight::REGULAR)
             .text_color(p.accent.solid())
             .when(ctx.interactive, |el| {
@@ -441,11 +485,13 @@ impl ReviewView {
         id: &'static str,
         icon: Icon,
         label: SharedString,
+        inline: bool,
         ctx: &SheetContext<'_>,
         theme: &Theme,
         on_click: impl Fn(&ClickEvent, &mut Window, &mut gpui::App) + 'static,
     ) -> AnyElement {
         let (p, s) = (theme.palette, theme.scale);
+        let text_size = if inline { s.caption } else { s.label };
         let interactive = ctx.interactive;
         let inactive = ctx.writing;
         let rest = if inactive {
@@ -472,7 +518,7 @@ impl ReviewView {
             .items_center()
             .gap(px(4.0))
             .font_role(Role::Ui)
-            .type_px(s.label, s.line_caption)
+            .type_px(text_size, s.line_caption)
             .weight(weight::REGULAR)
             .text_color(rest)
             .when(!inactive, |el| {
@@ -490,57 +536,72 @@ impl ReviewView {
             .into_any_element()
     }
 
+    fn sheet_retarget_actions(
+        &self,
+        ctx: &SheetContext<'_>,
+        inline: bool,
+        entity: &Entity<Self>,
+        theme: &Theme,
+    ) -> Vec<AnyElement> {
+        if ctx.is_task {
+            return Vec::new();
+        }
+        let cid = &ctx.item.id;
+        let mut actions: Vec<AnyElement> = Vec::new();
+        let (e_ret, cid_ret) = (entity.clone(), cid.clone());
+        actions.push(Self::sheet_context_action(
+            "review-sheet-retarget",
+            Icon::KnotLinks,
+            self.i18n.t(keys::v3_review::RETARGET).to_owned().into(),
+            inline,
+            ctx,
+            theme,
+            move |_, _, cx| {
+                cx.stop_propagation();
+                e_ret.update(cx, |this, cx| {
+                    this.flush_sheet_edit(false, cx);
+                    this.retarget_for = Some(cid_ret.clone());
+                    cx.notify();
+                });
+            },
+        ));
+        if ctx.item.target.is_some() {
+            let (e_unb, cid_unb) = (entity.clone(), cid.clone());
+            actions.push(Self::sheet_context_action(
+                "review-sheet-unbind",
+                Icon::Close,
+                self.i18n
+                    .t(keys::v3_review::UNBIND_TARGET)
+                    .to_owned()
+                    .into(),
+                inline,
+                ctx,
+                theme,
+                move |_, _, cx| {
+                    cx.stop_propagation();
+                    e_unb.update(cx, |this, cx| {
+                        this.retarget_comment(&cid_unb, None, cx);
+                    });
+                },
+            ));
+        }
+        actions
+    }
+
     fn sheet_context_actions(
         &self,
         ctx: &SheetContext<'_>,
         entity: &Entity<Self>,
         theme: &Theme,
     ) -> Vec<AnyElement> {
-        let cid = &ctx.item.id;
         let mut context_actions: Vec<AnyElement> = Vec::new();
         if ctx.quote_text.is_none() && ctx.can_jump {
             context_actions.push(
-                self.sheet_view_original_link(ctx, entity, theme)
+                self.sheet_view_original_link(ctx, false, entity, theme)
                     .into_any_element(),
             );
         }
-        if !ctx.is_task {
-            let (e_ret, cid_ret) = (entity.clone(), cid.clone());
-            context_actions.push(Self::sheet_context_action(
-                "review-sheet-retarget",
-                Icon::KnotLinks,
-                self.i18n.t(keys::v3_review::RETARGET).to_owned().into(),
-                ctx,
-                theme,
-                move |_, _, cx| {
-                    cx.stop_propagation();
-                    e_ret.update(cx, |this, cx| {
-                        this.flush_sheet_edit(false, cx);
-                        this.retarget_for = Some(cid_ret.clone());
-                        cx.notify();
-                    });
-                },
-            ));
-            if ctx.item.target.is_some() {
-                let (e_unb, cid_unb) = (entity.clone(), cid.clone());
-                context_actions.push(Self::sheet_context_action(
-                    "review-sheet-unbind",
-                    Icon::Close,
-                    self.i18n
-                        .t(keys::v3_review::UNBIND_TARGET)
-                        .to_owned()
-                        .into(),
-                    ctx,
-                    theme,
-                    move |_, _, cx| {
-                        cx.stop_propagation();
-                        e_unb.update(cx, |this, cx| {
-                            this.retarget_comment(&cid_unb, None, cx);
-                        });
-                    },
-                ));
-            }
-        }
+        context_actions.extend(self.sheet_retarget_actions(ctx, false, entity, theme));
         context_actions
     }
 
@@ -654,7 +715,7 @@ impl ReviewView {
                 )
                 .when(ctx.can_jump, |el| {
                     el.child(
-                        self.sheet_view_original_link(ctx, entity, theme)
+                        self.sheet_view_original_link(ctx, false, entity, theme)
                             .self_start(),
                     )
                 }),
@@ -665,6 +726,7 @@ impl ReviewView {
         &self,
         ctx: &SheetContext<'_>,
         closing_rich: Option<&RichText>,
+        inline: bool,
         entity: &Entity<Self>,
         theme: &Theme,
         cx: &gpui::App,
@@ -677,6 +739,7 @@ impl ReviewView {
             } else {
                 ctx.item.body.text.clone().into()
             };
+            let note_size = if inline { s.caption } else { s.label };
             return div()
                 .flex()
                 .flex_col()
@@ -686,12 +749,14 @@ impl ReviewView {
                         .when(ctx.interactive, |el| {
                             el.debug_selector(|| "review-sheet-task-body".into())
                         })
-                        .px(px(rail.card_pad_x))
-                        .py(px(rail.card_pad_y))
-                        .rounded(px(radius::SM))
-                        .bg(p.desk.alpha(0.28))
-                        .border(px(surface::HAIRLINE))
-                        .border_color(p.hairline())
+                        .when(!inline, |el| {
+                            el.px(px(rail.card_pad_x))
+                                .py(px(rail.card_pad_y))
+                                .rounded(px(radius::SM))
+                                .bg(p.desk.alpha(0.28))
+                                .border(px(surface::HAIRLINE))
+                                .border_color(p.hairline())
+                        })
                         .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
                         .when(ctx.done, |d| d.line_through())
                         .child(self.rich_body(
@@ -708,13 +773,12 @@ impl ReviewView {
                             el.debug_selector(|| "review-sheet-task-note".into())
                         })
                         .font_role(Role::Ui)
-                        .type_px(s.label, s.line_caption)
+                        .type_px(note_size, s.line_caption)
                         .text_color(p.muted().solid())
                         .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
                 );
         }
 
-        let status_h = (s.control_height - 6.0).max(24.0);
         if let Some(rich) = closing_rich {
             let fallback: SharedString = if ctx.item.body.text.trim().is_empty() {
                 self.i18n.t(keys::comment_rail::card::EMPTY_COMMENT).into()
@@ -727,28 +791,15 @@ impl ReviewView {
                 crate::rich_text::to_ui_rich_doc(rich)
             };
             return div()
-                .flex()
-                .flex_col()
-                .gap(px(rail.item_gap))
-                .child(
-                    div()
-                        .w_full()
-                        .min_h(px(104.0))
-                        .px(px(10.0))
-                        .py(px(8.0))
-                        .rounded(px(radius::SM))
-                        .bg(p.page.solid())
-                        .border(px(surface::HAIRLINE))
-                        .border_color(p.rule_strong.alpha(0.65))
-                        .text_color(p.ink(1).solid())
-                        .child(crate::rich_text::comment_rich_text(
-                            ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),
-                            doc,
-                            theme,
-                            cx,
-                        )),
-                )
-                .child(div().min_h(px(status_h)));
+                .w_full()
+                .min_h(px(20.0))
+                .text_color(p.ink(1).solid())
+                .child(crate::rich_text::comment_rich_text(
+                    ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),
+                    doc,
+                    theme,
+                    cx,
+                ));
         }
 
         let Some(draft) = ctx.draft else {
@@ -758,30 +809,17 @@ impl ReviewView {
             return div();
         };
 
-        let in_flight = draft.in_flight_rich.is_some();
         let draft_err = draft.error.as_ref();
         let other_err = self.write_errors.contains_key(cid);
-        // Reserve a constant 1-row slot so blur-triggered auto-save ("保存中…")
-        // never shifts action buttons down between mouse-down and mouse-up.
-        let mut status_row = div()
-            .min_h(px(status_h))
-            .flex()
-            .flex_row()
-            .items_center()
-            .justify_between()
-            .gap(px(rail.item_gap));
-        if in_flight {
-            status_row = status_row.child(
-                div()
-                    .font_role(Role::Ui)
-                    .type_px(s.label, s.line_caption)
-                    .text_color(p.muted().solid())
-                    .child(self.i18n.t(keys::common::SAVING).to_owned()),
-            );
-        } else if draft_err.is_some() || other_err {
+        let error_row = (draft_err.is_some() || other_err).then(|| {
             let e_retry = entity.clone();
             let show_retry = draft_err.is_some();
-            status_row = status_row
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .justify_between()
+                .gap(px(rail.item_gap))
                 .child(
                     div()
                         .min_w_0()
@@ -803,23 +841,15 @@ impl ReviewView {
                             e_retry.update(cx, |this, cx| this.pump_sheet_save(true, cx));
                         }),
                     )
-                });
-        } else if draft.saved_once && !draft.dirty {
-            status_row = status_row.child(
-                div()
-                    .font_role(Role::Ui)
-                    .type_px(s.label, s.line_caption)
-                    .text_color(p.muted().solid())
-                    .child(self.i18n.t(keys::template_editor::SAVED).to_owned()),
-            );
-        }
+                })
+        });
 
         div()
             .flex()
             .flex_col()
             .gap(px(rail.item_gap))
             .child(area)
-            .child(status_row)
+            .children(error_row)
     }
 
     fn sheet_actions_section(
@@ -980,7 +1010,7 @@ impl ReviewView {
         div()
             .flex()
             .flex_col()
-            .gap(px(rail.card_gap))
+            .gap(px(rail.item_gap))
             .children(action_row)
             .children(agent_row)
     }

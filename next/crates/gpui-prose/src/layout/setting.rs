@@ -39,8 +39,11 @@ impl ProseEditor {
     pub fn para_set(&self, chapter: usize, line: usize) -> ParaSet {
         let look = self.block_look(chapter, line);
         let kind = self.book.chapters[chapter].doc.line(line).kind;
+        let fit_last = self.options.fit_content
+            && chapter + 1 == self.book.chapters.len()
+            && line + 1 == self.book.chapters[chapter].doc.visible_lines();
         ParaSet {
-            metrics: self.metrics_of(&look, kind),
+            metrics: self.metrics_of(&look, kind, fit_last),
             setting: self.setting_of(&look, kind),
             look,
         }
@@ -56,12 +59,17 @@ impl ProseEditor {
     /// blocks, callouts and lists in place of the paragraph spacing. The
     /// pads of a block go to its first and last paragraph, so the block's
     /// wash covers them and the paragraphs inside it touch.
-    pub(crate) fn metrics_of(&self, look: &BlockLook, kind: BlockKind) -> BlockMetrics {
+    pub(crate) fn metrics_of(
+        &self,
+        look: &BlockLook,
+        kind: BlockKind,
+        fit_last: bool,
+    ) -> BlockMetrics {
         let blocks = &self.paint.block_style;
         let body = f32::from(self.style.body_size);
         let em = |ems: f32| (body * ems).round();
         let mut m = self.style.metrics(kind);
-        let spacing = m.pad_bottom;
+        let spacing = if fit_last { 0. } else { m.pad_bottom };
         if look.code {
             // A heading's size and space above do not reach into code.
             m.font_size = body * blocks.code_size;

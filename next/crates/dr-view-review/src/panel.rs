@@ -558,6 +558,17 @@ impl ReviewView {
         }
     }
 
+    fn sync_sheet_editor_chrome(&self, cx: &mut Context<Self>) {
+        if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
+            let borderless = !self.is_filled;
+            let min_height = if self.is_filled { px(68.0) } else { px(20.0) };
+            area.update(cx, |a, cx| {
+                a.set_borderless(borderless, cx);
+                a.set_min_height(min_height, cx);
+            });
+        }
+    }
+
     pub(crate) fn set_fill_width(&mut self, width: Option<f32>, cx: &mut Context<Self>) {
         let Some(w) = width else {
             let was_filled = self.is_filled;
@@ -568,6 +579,7 @@ impl ReviewView {
             if was_filled {
                 self.collapsing = None;
                 self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+                self.sync_sheet_editor_chrome(cx);
                 if let Some(sid) = self.sheet_id.clone() {
                     self.auto_scroll_id = Some(sid);
                 }
@@ -584,6 +596,7 @@ impl ReviewView {
         if !was_filled {
             self.collapsing = None;
             self.expand_anim = Tween::still(if self.sheet_id.is_some() { 1.0 } else { 0.0 });
+            self.sync_sheet_editor_chrome(cx);
         }
         if changed {
             self.columns = fill_columns(Some(self.effective_list_width(w, cx)));
@@ -893,6 +906,7 @@ impl ReviewView {
                 .into();
             let field_id = ElementId::Name(format!("{}-sheet-edit-{id}", self.id).into());
             let book = self.book.clone();
+            let inline_editor = !self.is_filled;
             let field = cx.new(|cx| {
                 CommentEditor::new(
                     CommentEditorOptions {
@@ -901,8 +915,9 @@ impl ReviewView {
                         book: Some(book),
                         owner_entry,
                         placeholder,
-                        min_height: px(104.0),
+                        min_height: if inline_editor { px(20.0) } else { px(68.0) },
                         max_height: None,
+                        borderless: inline_editor,
                         workspace: Some(lib),
                     },
                     window,
@@ -974,7 +989,6 @@ impl ReviewView {
             in_flight_rich: adopted_in_flight,
             desired_rich: editor_rich,
             dirty,
-            saved_once: false,
             base_precondition,
             base_server_rich,
             debounce: None,
@@ -1237,7 +1251,6 @@ impl ReviewView {
                                     draft.base_precondition = new_prec.clone();
                                 }
                                 draft.error = None;
-                                draft.saved_once = true;
                                 if draft.desired_rich != draft.acked_rich {
                                     draft.dirty = true;
                                     true
@@ -2015,6 +2028,7 @@ impl ReviewView {
                     placeholder: ph,
                     min_height: px(68.0),
                     max_height: Some(px(220.0)),
+                    borderless: false,
                     workspace: ws,
                 },
                 window,
@@ -3073,6 +3087,70 @@ impl ReviewView {
             )
     }
 
+    fn card_toggle_button(
+        &self,
+        item_id: &str,
+        expanded: bool,
+        interactive: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let noun = self.i18n.t(keys::v3_review::COMMENT_FROM_SIMPLE);
+        let label = self.i18n.fmt(
+            if expanded {
+                keys::v3_levels::COLLAPSE
+            } else {
+                keys::v3_levels::EXPAND
+            },
+            &[("name", &noun)],
+        );
+        let btn_id = if interactive {
+            ElementId::Name(format!("{}-card-toggle-{item_id}", self.id).into())
+        } else {
+            ElementId::Name(format!("{}-card-toggle-closing-{item_id}", self.id).into())
+        };
+        let mut btn = PanelIconButton::new(
+            btn_id,
+            if expanded {
+                Icon::ChevronUp
+            } else {
+                Icon::ChevronDown
+            },
+        )
+        .label(label)
+        .disabled(!interactive);
+        if interactive {
+            let entity = cx.entity();
+            let cid = item_id.to_owned();
+            btn = btn.on_click(move |_, window, cx| {
+                cx.stop_propagation();
+                entity.update(cx, |this, cx| {
+                    if expanded {
+                        this.dismiss_sheet(cx);
+                    } else {
+                        this.open_sheet(&cid, window, cx);
+                    }
+                });
+            });
+        }
+        let toggle_sel = format!("{}-card-toggle-{item_id}", self.id);
+        div()
+            .when(interactive, |d| {
+                d.debug_selector(move || toggle_sel.clone())
+            })
+            .flex_none()
+            .when(interactive, |d| {
+                d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            })
+            .child(
+                div()
+                    .when(interactive && expanded, |d| {
+                        d.debug_selector(|| "review-card-collapse".into())
+                    })
+                    .child(btn),
+            )
+            .into_any_element()
+    }
+
     fn expanded_card(
         &self,
         item: &CommentInfo,
@@ -3108,37 +3186,7 @@ impl ReviewView {
         let strike_where = target_missing && quote_text.is_none();
         let done = item.status == "resolved";
         let head_meta = self.card_head_meta(item, where_label, strike_where, &theme);
-
-        let collapse_id = if interactive {
-            ElementId::Name(format!("{}-card-collapse-{}", self.id, item.id).into())
-        } else {
-            ElementId::Name(format!("{}-card-collapse-closing-{}", self.id, item.id).into())
-        };
-        let mut collapse_btn = PanelIconButton::new(collapse_id, Icon::ChevronUp)
-            .label(
-                self.i18n
-                    .t(keys::super_element::isles::detail::CLOSE)
-                    .to_owned(),
-            )
-            .disabled(!interactive);
-        if interactive {
-            let e_collapse = entity.clone();
-            collapse_btn = collapse_btn.on_click(move |_, _, cx| {
-                cx.stop_propagation();
-                e_collapse.update(cx, |this, cx| {
-                    this.dismiss_sheet(cx);
-                });
-            });
-        }
-        let collapse_wrap = div()
-            .when(interactive, |d| {
-                d.debug_selector(|| "review-card-collapse".into())
-            })
-            .flex_none()
-            .when(interactive, |d| {
-                d.on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            })
-            .child(collapse_btn);
+        let toggle_wrap = self.card_toggle_button(&item.id, interactive, interactive, cx);
 
         let head_sel = format!("{}-card-head-{}", self.id, item.id);
         let check_sel = format!("{}-card-check-{}", self.id, item.id);
@@ -3161,7 +3209,7 @@ impl ReviewView {
                 })
             })
             .child(head_meta)
-            .child(collapse_wrap)
+            .child(toggle_wrap)
             .child(
                 div()
                     .when(interactive, |d| d.debug_selector(move || check_sel.clone()))
@@ -3339,6 +3387,9 @@ impl ReviewView {
             .items_center()
             .gap(px(4.0))
             .child(head_meta)
+            .when(!self.is_filled, |d| {
+                d.child(self.card_toggle_button(&item.id, false, true, cx))
+            })
             .child(
                 div()
                     .debug_selector(move || check_sel.clone())
@@ -3426,9 +3477,11 @@ impl ReviewView {
         } else {
             item.body.text.clone().into()
         };
+        let body_sel = format!("{}-card-body-{}", self.id, item.id);
         body = body.child(
             div()
                 .id(id("body"))
+                .debug_selector(move || body_sel.clone())
                 .role(gpui::Role::Label)
                 .aria_label(text.clone())
                 .when(has_pinwheel, |d| d.pr(px(22.0)))
@@ -3600,7 +3653,10 @@ impl ReviewView {
                     .text_color(if done { p.ink(3) } else { p.ink(1) }.solid())
                     .when(done, |d| d.line_through())
                     .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
-            );
+            )
+            .when(!self.is_filled, |d| {
+                d.child(self.card_toggle_button(&item.id, false, true, cx))
+            });
         if can_jump {
             let (entity, comment) = (entity.clone(), comment.clone());
             let jump_label: SharedString = self.i18n.t(keys::v3_review::JUMP_TO_PLACE).into();
