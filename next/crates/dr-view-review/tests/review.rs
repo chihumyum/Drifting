@@ -3183,12 +3183,12 @@ fn review_cards_and_comment_editor_follow_entry_prose_settings(cx: &mut TestAppC
     let large_card_h = f32::from(cx.debug_bounds(card_sel).unwrap().size.height);
     let large_collapsed_body_h = f32::from(cx.debug_bounds(body_sel).unwrap().size.height);
     assert!(
-        large_card_h > small_card_h + 8.0,
+        large_card_h > small_card_h + 20.0,
         "collapsed Review card body must follow set_prose_settings up to clamp: small={small_card_h}, large={large_card_h}"
     );
     assert!(
-        large_collapsed_body_h <= 64.5,
-        "collapsed Review card body must stay clamped to conservative 64px max height, got {large_collapsed_body_h}"
+        large_collapsed_body_h <= 128.5,
+        "collapsed Review card body must stay clamped to 128px max height, got {large_collapsed_body_h}"
     );
 
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&cid, window, cx)));
@@ -4372,6 +4372,9 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
     let orig_after = cx
         .debug_bounds("review-sheet-view-original")
         .expect("expanded view original link");
+    let read_paper_after = cx
+        .debug_bounds(body_sel)
+        .expect("expanded reading paper body");
     let read_body_after = cx
         .debug_bounds("review-card-inline-body")
         .expect("expanded reading body");
@@ -4387,9 +4390,11 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
         "top divider gives breathing room above quote/link when expanded: before={orig_before:?}, after={orig_after:?}"
     );
     assert!(
-        (f32::from(read_body_after.left()) - f32::from(body_before.left())).abs() < 1.5
-            && read_body_after.top() > body_before.top(),
-        "mid divider gives breathing room above body when expanded: before={body_before:?}, after={read_body_after:?}"
+        (f32::from(read_paper_after.left()) - f32::from(body_before.left())).abs() < 1.5
+            && (f32::from(read_paper_after.size.height) - f32::from(body_before.size.height)).abs()
+                < 2.0
+            && read_paper_after.top() > body_before.top(),
+        "expanded paper body keeps same left/height as collapsed paper body below mid divider: before={body_before:?}, after={read_paper_after:?}"
     );
 
     // Clicking the expanded reading body enters borderless content editing in place.
@@ -4413,13 +4418,13 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
         "borderless inline editor must align with expanded reading body: read={read_body_after:?}, editor={editor_after:?}"
     );
     assert!(
-        (f32::from(editor_after.size.height) - f32::from(body_before.size.height)).abs() < 2.0,
-        "borderless single-line editor height must match collapsed card body: before={body_before:?}, after={editor_after:?}"
+        (f32::from(editor_after.size.height) - f32::from(read_body_after.size.height)).abs() < 2.0,
+        "borderless single-line editor height must match expanded reading body: read={read_body_after:?}, editor={editor_after:?}"
     );
     let body_to_footer_gap = f32::from(bot_div_before.top() - editor_after.bottom());
     assert!(
-        body_to_footer_gap.abs() <= 4.0,
-        "content-to-bottom-divider gap must stay tight without saved status row or oversized min_height, got {body_to_footer_gap}px"
+        (0.0..=12.0).contains(&body_to_footer_gap),
+        "content-to-bottom-divider gap must match paper bottom padding without saved status row, got {body_to_footer_gap}px"
     );
 
     let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
@@ -4496,7 +4501,7 @@ fn persistent_toggle_expands_seamlessly_without_saved_chrome_or_excess_gap(
 }
 
 #[gpui::test]
-fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_and_expanded(
+fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_only_up_to_content(
     cx: &mut TestAppContext,
 ) {
     use gpui::{Modifiers, MouseButton, point, px, size};
@@ -4508,7 +4513,7 @@ fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_and_
         &e,
         Some(&ch),
         "comment",
-        "第一段长批注用于验证收起态最大高度截断。\n第二段继续增加纵向高度确保超过保守阈值。\n第三段用于确认拖拽底边可以向上或向下调节高度。\n第四段再补一行文字。\n第五段再补一行文字。",
+        "第一段长批注用于验证收起态最大高度翻倍至 128px。\n第二段继续增加纵向高度确保超过折叠阈值。\n第三段用于确认拖拽底边可以向上或向下调节高度。\n第四段再补一行文字拉高正文内容。\n第五段再补一行文字拉高正文内容。\n第六段再补一行文字拉高正文内容。\n第七段确保展开态完整内容显著超过收起态。\n第八段验证拖拽上限严格止步于完整内容高度。",
     );
 
     let (view, _opened, cx) = open_tab(cx, &e, None);
@@ -4529,15 +4534,16 @@ fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_and_
 
     let collapsed_card_before = cx.debug_bounds(card_sel).unwrap();
     let collapsed_body_before = cx.debug_bounds(body_sel).unwrap();
+    let body_h = f32::from(collapsed_body_before.size.height);
     assert!(
-        f32::from(collapsed_body_before.size.height) <= 64.5,
-        "collapsed multiline body must clamp at <= 64px, got {:?}",
-        collapsed_body_before.size.height
+        (120.0..=128.5).contains(&body_h),
+        "collapsed multiline body must clamp at doubled 128px max height, got {body_h}"
     );
 
-    // Drag collapsed card bottom edge down by +80px.
+    // Drag collapsed card bottom edge far downward (+500px): must grow up to natural full content
+    // height and NEVER stretch into empty void past the content.
     let handle = cx.debug_bounds(resize_sel).unwrap().center();
-    let target = handle + point(px(0.0), px(80.0));
+    let far_target = handle + point(px(0.0), px(500.0));
     cx.simulate_mouse_move(handle, None::<MouseButton>, Modifiers::none());
     cx.simulate_mouse_down(handle, MouseButton::Left, Modifiers::none());
     cx.simulate_mouse_move(
@@ -4546,63 +4552,50 @@ fn collapsed_card_clamps_body_height_and_bottom_edge_drag_resizes_collapsed_and_
         Modifiers::none(),
     );
     redraw(cx);
-    cx.simulate_mouse_move(target, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_move(far_target, MouseButton::Left, Modifiers::none());
     redraw(cx);
-    cx.simulate_mouse_up(target, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(far_target, MouseButton::Left, Modifiers::none());
     redraw(cx);
-    let collapsed_card_dragged = cx.debug_bounds(card_sel).unwrap();
+    let collapsed_card_maxed = cx.debug_bounds(card_sel).unwrap();
     assert!(
-        f32::from(collapsed_card_dragged.size.height)
-            > f32::from(collapsed_card_before.size.height) + 60.0,
-        "dragging bottom edge must grow collapsed card: before={collapsed_card_before:?}, dragged={collapsed_card_dragged:?}"
+        f32::from(collapsed_card_maxed.size.height)
+            > f32::from(collapsed_card_before.size.height) + 40.0,
+        "dragging bottom edge must grow clamped collapsed card: before={collapsed_card_before:?}, maxed={collapsed_card_maxed:?}"
     );
 
-    // Expanding uses an independent height key and shows full content.
+    // Expand card: expanded mode has NO resize handle, fills naturally with uncapped content,
+    // and collapsed max height must never exceed expanded card height.
     cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&cid, window, cx)));
     redraw(cx);
-    let expanded_before = cx.debug_bounds(card_sel).unwrap();
-    let exp_handle = cx
-        .debug_bounds(resize_sel)
-        .expect("expanded resize handle")
-        .center();
-    let exp_target = exp_handle + point(px(0.0), px(70.0));
-    cx.simulate_mouse_move(exp_handle, None::<MouseButton>, Modifiers::none());
-    cx.simulate_mouse_down(exp_handle, MouseButton::Left, Modifiers::none());
-    cx.simulate_mouse_move(
-        exp_handle + point(px(0.0), px(8.0)),
-        MouseButton::Left,
-        Modifiers::none(),
-    );
-    redraw(cx);
-    cx.simulate_mouse_move(exp_target, MouseButton::Left, Modifiers::none());
-    redraw(cx);
-    cx.simulate_mouse_up(exp_target, MouseButton::Left, Modifiers::none());
-    redraw(cx);
-    let expanded_dragged = cx.debug_bounds(card_sel).unwrap();
     assert!(
-        f32::from(expanded_dragged.size.height) > f32::from(expanded_before.size.height) + 50.0,
-        "dragging bottom edge must grow expanded card: before={expanded_before:?}, dragged={expanded_dragged:?}"
+        cx.debug_bounds(resize_sel).is_none(),
+        "expanded card must not allow manual drag resize"
+    );
+    let expanded_bounds = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        f32::from(collapsed_card_maxed.size.height) <= f32::from(expanded_bounds.size.height) + 1.0,
+        "collapsed drag max height must never exceed expanded height: collapsed_max={collapsed_card_maxed:?}, expanded={expanded_bounds:?}"
     );
 
-    // Double-clicking bottom handle resets expanded custom height without losing collapsed custom height.
-    let reset_pos = cx.debug_bounds(resize_sel).unwrap().center();
-    simulate_double_click(cx, reset_pos);
-    let expanded_reset = cx.debug_bounds(card_sel).unwrap();
-    assert!(
-        (f32::from(expanded_reset.size.height) - f32::from(expanded_before.size.height)).abs()
-            < 2.0,
-        "double-clicking resize handle resets expanded height: before={expanded_before:?}, reset={expanded_reset:?}"
-    );
-
+    // Collapse back -> collapsed custom height is preserved; double-clicking bottom handle resets it.
     assert!(view.update(cx, |v, cx| v.collapse_card(&cid, cx)));
     redraw(cx);
     let collapsed_still_custom = cx.debug_bounds(card_sel).unwrap();
     assert!(
         (f32::from(collapsed_still_custom.size.height)
-            - f32::from(collapsed_card_dragged.size.height))
+            - f32::from(collapsed_card_maxed.size.height))
         .abs()
             < 2.0,
-        "collapsed custom height is preserved independently of expanded reset"
+        "collapsed custom height is preserved across expand/collapse"
+    );
+    let reset_pos = cx.debug_bounds(resize_sel).unwrap().center();
+    simulate_double_click(cx, reset_pos);
+    let collapsed_reset = cx.debug_bounds(card_sel).unwrap();
+    assert!(
+        (f32::from(collapsed_reset.size.height) - f32::from(collapsed_card_before.size.height))
+            .abs()
+            < 2.0,
+        "double-clicking bottom handle resets collapsed height: before={collapsed_card_before:?}, reset={collapsed_reset:?}"
     );
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
@@ -4966,6 +4959,172 @@ fn multiple_cards_expand_simultaneously_and_toggle_all_button_sits_right_of_curr
     assert!(view.read_with(cx, |v, _| v.is_card_expanded(&c1)
         && v.is_card_expanded(&c2)));
     assert_eq!(view.read_with(cx, |v, _| v.expanded_count()), 2);
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn scrolling_over_expanded_card_body_and_editor_scrolls_review_list(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let mut ids = Vec::new();
+    for i in 0..8 {
+        ids.push(comment(
+            &e,
+            Some(&ch),
+            "comment",
+            &format!(
+                "第 {i} 条批注正文，用于验证展开态列表滚动。\n补充第二行文字确保列表超出视口高度。"
+            ),
+        ));
+    }
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(320.0), px(360.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+    assert!(wait_for(cx, |cx| listed_ids(&view, cx).len() == ids.len()));
+    let first = view.read_with(cx, |v, _| v.listing().open[0].items[0].id.clone());
+
+    let first_sel: &'static str =
+        Box::leak(format!("review-test-comment-{first}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(first_sel).is_some()
+    }));
+
+    // 1. Expand card into reading mode and scroll directly over its content body.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&first, window, cx)));
+    redraw(cx);
+    let card_top_before = f32::from(cx.debug_bounds(first_sel).unwrap().top());
+    let body_pos = cx
+        .debug_bounds("review-card-inline-body")
+        .expect("expanded reading body")
+        .center();
+    cx.simulate_event(ScrollEvent {
+        position: body_pos,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-90.0))),
+        modifiers: Modifiers::none(),
+        ..ScrollEvent::default()
+    });
+    redraw(cx);
+    let card_top_after_read_scroll = f32::from(cx.debug_bounds(first_sel).unwrap().top());
+    assert!(
+        card_top_after_read_scroll < card_top_before - 20.0,
+        "scrolling over expanded reading body must scroll the card list: before={card_top_before}, after={card_top_after_read_scroll}"
+    );
+
+    // Scroll back to top, click into active CommentEditor, and verify scrolling over editor works too.
+    cx.simulate_event(ScrollEvent {
+        position: body_pos,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(120.0))),
+        modifiers: Modifiers::none(),
+        ..ScrollEvent::default()
+    });
+    redraw(cx);
+    let click_body = cx.debug_bounds("review-card-inline-body").unwrap().center();
+    cx.simulate_mouse_move(click_body, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(click_body, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
+        Some(first.clone())
+    );
+    let card_top_before_edit_scroll = f32::from(cx.debug_bounds(first_sel).unwrap().top());
+    let editor_pos = cx
+        .debug_bounds("review-sheet-editor")
+        .expect("active expanded comment editor")
+        .center();
+    cx.simulate_event(ScrollEvent {
+        position: editor_pos,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-90.0))),
+        modifiers: Modifiers::none(),
+        ..ScrollEvent::default()
+    });
+    redraw(cx);
+    let card_top_after_edit_scroll = f32::from(cx.debug_bounds(first_sel).unwrap().top());
+    assert!(
+        card_top_after_edit_scroll < card_top_before_edit_scroll - 20.0,
+        "scrolling over active expanded CommentEditor must scroll the card list: before={card_top_before_edit_scroll}, after={card_top_after_edit_scroll}"
+    );
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn status_filter_defaults_to_both_with_single_filter_open_toggle_and_micro_timestamp_footer(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let c_open = comment(&e, Some(&ch), "comment", "未解决批注");
+    let c_done = comment(&e, Some(&ch), "comment", "已解决批注");
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": c_done, "status": "resolved"}),
+    );
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(360.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let open_sel: &'static str =
+        Box::leak(format!("review-test-comment-{c_open}").into_boxed_str());
+    let done_sel: &'static str =
+        Box::leak(format!("review-test-comment-{c_done}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(open_sel).is_some()
+            && cx.debug_bounds(done_sel).is_some()
+            && cx.debug_bounds("review-filter-open").is_some()
+    }));
+
+    // Default shows Both (StatusFilter::All) with a single Filter Open toggle button.
+    assert_eq!(
+        view.read_with(cx, |v, _| v.status_filter()),
+        StatusFilter::All
+    );
+
+    // Expand open comment and verify compact micro timestamp footer.
+    cx.update(|window, cx| view.update(cx, |v, cx| v.expand_card(&c_open, window, cx)));
+    redraw(cx);
+    let footer = cx
+        .debug_bounds("review-card-footer")
+        .expect("timestamp-only footer on expanded card");
+    assert!(
+        f32::from(footer.size.height) <= 18.0,
+        "expanded footer must use compact micro typography for timestamps only, got {:?}",
+        footer.size.height
+    );
+
+    // Clicking Filter Open toggles to open-only and hides the resolved card.
+    let filter_pos = cx.debug_bounds("review-filter-open").unwrap().center();
+    cx.simulate_mouse_move(filter_pos, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(filter_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.status_filter()),
+        StatusFilter::Open
+    );
+    assert!(cx.debug_bounds(open_sel).is_some());
+    assert!(cx.debug_bounds(done_sel).is_none());
+
+    // Clicking Filter Open again restores Both (open + resolved).
+    cx.simulate_click(filter_pos, Modifiers::none());
+    redraw(cx);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.status_filter()),
+        StatusFilter::All
+    );
+    assert!(cx.debug_bounds(open_sel).is_some());
+    assert!(cx.debug_bounds(done_sel).is_some());
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
