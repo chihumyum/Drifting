@@ -2245,12 +2245,13 @@ fn autosave_triggers_on_debounce_blur_back_and_escape_without_manual_buttons(
         "exiting editing on blur must keep card Toggle expanded"
     );
 
-    let inline_body = cx
+    let inline_body_b = cx
         .debug_bounds("review-card-inline-body")
-        .expect("clickable expanded reading body")
-        .center();
-    cx.simulate_mouse_move(inline_body, None::<MouseButton>, Modifiers::none());
-    cx.simulate_click(inline_body, Modifiers::none());
+        .expect("clickable expanded reading body");
+    let inline_body_end = gpui::point(inline_body_b.right() - px(2.0), inline_body_b.center().y);
+    cx.simulate_mouse_move(inline_body_end, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(inline_body_end, Modifiers::none());
+    redraw(cx);
     redraw(cx);
     assert_eq!(
         view.read_with(cx, |v, _| v.sheet_id().map(str::to_owned)),
@@ -5125,6 +5126,97 @@ fn status_filter_defaults_to_both_with_single_filter_open_toggle_and_micro_times
     );
     assert!(cx.debug_bounds(open_sel).is_some());
     assert!(cx.debug_bounds(done_sel).is_some());
+
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
+}
+
+#[gpui::test]
+fn clicking_expanded_card_body_places_caret_at_clicked_position_while_collapsed_dblclick_places_at_end(
+    cx: &mut TestAppContext,
+) {
+    use gpui::{Modifiers, MouseButton, point, px, size};
+
+    bind_comment_editor_keys(cx);
+    let e = env();
+    let ch = chapter(&e, "第一章", "雨夜，钟楼停了。");
+    let body_text = "第一行开头到结尾\n第二行中间位置测试\n第三行末尾文字";
+    let cid = comment(&e, Some(&ch), "comment", body_text);
+
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(360.0), px(800.0)));
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
+
+    let card_sel: &'static str = Box::leak(format!("review-test-comment-{cid}").into_boxed_str());
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        cx.debug_bounds(card_sel).is_some()
+    }));
+
+    // 1. Double-clicking a collapsed card expands and puts caret at the end of the text.
+    let collapsed_b = cx.debug_bounds(card_sel).unwrap();
+    let top_left_collapsed = point(collapsed_b.left() + px(16.0), collapsed_b.top() + px(16.0));
+    simulate_double_click(cx, top_left_collapsed);
+    redraw(cx);
+    let editor = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    let max_cursor = editor.read_with(cx, |ed, cx| {
+        ed.prose_editor().read(cx).book().chapters[0]
+            .doc
+            .max_cursor()
+    });
+    let dbl_caret = editor.read_with(cx, |ed, cx| ed.prose_editor().read(cx).selection().head);
+    assert_eq!(
+        dbl_caret, max_cursor,
+        "double-clicking a collapsed card must place caret at the end"
+    );
+
+    // Exit editing (keeping card expanded).
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    assert!(view.read_with(cx, |v, _| v.is_card_expanded(&cid)));
+    assert!(view.read_with(cx, |v, _| v.sheet_id().is_none()));
+
+    // 2. Clicking near the start of line 1 places caret at/near the beginning (not the end).
+    let body_b = cx
+        .debug_bounds("review-card-inline-body")
+        .expect("expanded reading body");
+    let line1_start = point(body_b.left() + px(2.0), body_b.top() + px(8.0));
+    cx.simulate_mouse_move(line1_start, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(line1_start, Modifiers::none());
+    redraw(cx);
+    redraw(cx);
+    let ed1 = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    let caret_start = ed1.read_with(cx, |ed, cx| ed.prose_editor().read(cx).selection().head);
+    assert!(
+        caret_start <= 1,
+        "clicking near start of line 1 on expanded body must place caret at start, got {caret_start} (max={max_cursor})"
+    );
+
+    // 3. Exit editing and click the middle of line 2 -> caret lands inside line 2!
+    cx.simulate_keystrokes("escape");
+    redraw(cx);
+    let body_b = cx.debug_bounds("review-card-inline-body").unwrap();
+    let line2_mid = point(body_b.left() + px(56.0), body_b.center().y);
+    cx.simulate_mouse_move(line2_mid, None::<MouseButton>, Modifiers::none());
+    cx.simulate_click(line2_mid, Modifiers::none());
+    redraw(cx);
+    redraw(cx);
+    let ed2 = view.read_with(cx, |v, _| v.sheet_editor()).unwrap();
+    let caret_mid = ed2.read_with(cx, |ed, cx| ed.prose_editor().read(cx).selection().head);
+    let line1_end = "第一行开头到结尾".chars().count();
+    let line2_end = "第一行开头到结尾\n第二行中间位置测试".chars().count();
+    assert!(
+        caret_mid > line1_end && caret_mid < line2_end,
+        "clicking middle of line 2 on expanded body must place caret inside line 2 ({line1_end}..{line2_end}), got {caret_mid}"
+    );
+    // Typing inserts right at that clicked position rather than at the end!
+    cx.simulate_input("★");
+    redraw(cx);
+    let edited = ed2.read_with(cx, |ed, cx| ed.text(cx));
+    assert!(
+        edited.contains('★') && !edited.ends_with('★'),
+        "typing after clicking middle of expanded body must insert at clicked caret, got {edited:?}"
+    );
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }

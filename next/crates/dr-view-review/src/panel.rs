@@ -924,11 +924,23 @@ impl ReviewView {
     }
 
     pub fn open_sheet(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_sheet_at(id, None, window, cx);
+    }
+
+    pub(crate) fn open_sheet_at(
+        &mut self,
+        id: &str,
+        click_pos: Option<gpui::Point<Pixels>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         let Some(item) = self.items.iter().find(|i| i.id == id).cloned() else {
             return;
         };
         self.selected_id = Some(id.to_owned());
-        self.auto_scroll_id = Some(id.to_owned());
+        if click_pos.is_none() {
+            self.auto_scroll_id = Some(id.to_owned());
+        }
         if self
             .agent_flyout
             .as_ref()
@@ -940,7 +952,13 @@ impl ReviewView {
             && self.sheet_draft.as_ref().is_some_and(|d| d.id == id)
         {
             if let Some(area) = self.sheet_draft.as_ref().and_then(|d| d.area.clone()) {
-                area.update(cx, |a, cx| a.focus(window, cx));
+                area.update(cx, |a, cx| {
+                    if let Some(pos) = click_pos {
+                        a.place_caret_at_point(pos, window, cx);
+                    } else {
+                        a.focus(window, cx);
+                    }
+                });
             } else if !self.is_filled {
                 window.focus(&self.focus, cx);
             }
@@ -1073,6 +1091,7 @@ impl ReviewView {
                         min_height: if inline_editor { px(20.0) } else { px(68.0) },
                         max_height: None,
                         borderless: inline_editor,
+                        initial_caret_point: if inline_editor { click_pos } else { None },
                         workspace: Some(lib),
                     },
                     window,
@@ -2223,6 +2242,7 @@ impl ReviewView {
                     min_height: px(68.0),
                     max_height: Some(px(220.0)),
                     borderless: false,
+                    initial_caret_point: None,
                     workspace: ws,
                 },
                 window,

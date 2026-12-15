@@ -23,8 +23,8 @@ use gpui::prelude::FluentBuilder as _;
 use gpui::{
     App, AppContext as _, Bounds, Context, CursorStyle, ElementId, Entity, EventEmitter,
     FocusHandle, Focusable, InteractiveElement as _, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement as _, Pixels, Render, SharedString, Styled as _, Subscription,
-    Window, canvas, div, px,
+    MouseDownEvent, ParentElement as _, Pixels, Point, Render, SharedString, Styled as _,
+    Subscription, Window, canvas, div, px,
 };
 use gpui_prose::ProseStyle;
 use gpui_prose::input::actions::{Cut, Paste, SetH1, SetH2, SetH3};
@@ -69,6 +69,10 @@ pub struct CommentEditorOptions {
     /// When true, renders without an outer input box, background fill, or
     /// inner padding so the prose blends directly into its parent surface.
     pub borderless: bool,
+    /// Optional window point from the click that opened this editor; after the
+    /// first paint, the caret is placed at the nearest character instead of the
+    /// end of the comment.
+    pub initial_caret_point: Option<Point<Pixels>>,
     /// Workspace used to load `@` mention names, link target status, and `auto_links`.
     pub workspace: Option<Workspace>,
 }
@@ -84,6 +88,7 @@ impl Default for CommentEditorOptions {
             min_height: px(68.0),
             max_height: None,
             borderless: false,
+            initial_caret_point: None,
             workspace: None,
         }
     }
@@ -113,6 +118,7 @@ pub struct CommentEditor {
     looks: Option<DecorLooks>,
     last_style: Option<AppliedStyle>,
     editor_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    pending_caret_point: Option<Point<Pixels>>,
     _subs: Vec<Subscription>,
     _ws_events: Option<dr_workspace::events::Subscription>,
 }
@@ -184,7 +190,7 @@ impl CommentEditor {
             e.set_block_style(initial_block, cx);
             e.set_reduce_motion(theme.reduce_motion, cx);
             let end = e.book().chapters[0].doc.max_cursor();
-            if end > 0 {
+            if end > 0 && opts.initial_caret_point.is_none() {
                 e.select(0, end..end, window, cx);
             }
             e
@@ -209,6 +215,7 @@ impl CommentEditor {
 
         let editor_events = cx.subscribe(&editor, |this, _, event: &EditorEvent, cx| match event {
             EditorEvent::Edited { .. } => {
+                this.pending_caret_point = None;
                 this.sync_decorations(cx);
                 cx.emit(CommentEditorEvent::Changed);
                 cx.notify();
@@ -265,6 +272,7 @@ impl CommentEditor {
                 reduce_motion: theme.reduce_motion,
             }),
             editor_bounds: Rc::new(Cell::new(None)),
+            pending_caret_point: opts.initial_caret_point,
             _subs: vec![editor_events, decor_events, blur_events, settings_events],
             _ws_events: ws_events,
         };
@@ -380,6 +388,25 @@ impl CommentEditor {
     pub fn focus(&self, window: &mut Window, cx: &mut App) {
         let handle = self.editor.read(cx).focus_handle(cx);
         window.focus(&handle, cx);
+    }
+
+    /// Places the caret at the character nearest to window `position`, deferring
+    /// until after the first paint if the editor has not laid out lines yet.
+    pub fn place_caret_at_point(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let placed = self
+            .editor
+            .update(cx, |e, cx| e.place_caret_at_point(position, window, cx));
+        if placed {
+            self.pending_caret_point = None;
+        } else {
+            self.pending_caret_point = Some(position);
+            cx.notify();
+        }
     }
 
     pub fn focus_handle(&self, cx: &App) -> FocusHandle {
@@ -566,6 +593,8 @@ impl Render for CommentEditor {
             (self.min_height - px(16.0)).max(px(20.0))
         };
         let bounds_cell = self.editor_bounds.clone();
+        let pending_pos = self.pending_caret_point;
+        let weak_self = cx.weak_entity();
         let editor_box = div()
             .relative()
             .w_full()
@@ -589,7 +618,27 @@ impl Render for CommentEditor {
             .child(
                 canvas(
                     move |bounds, _, _| bounds_cell.set(Some(bounds)),
-                    |_, _, _, _| {},
+                    move |_, _, window, cx| {
+                        if let Some(pos) = pending_pos {
+                            let view = weak_self.clone();
+                            window.defer(cx, move |window, cx| {
+                                let _ = view.update(cx, |this, cx| {
+                                    if this.pending_caret_point == Some(pos) {
+                                        this.pending_caret_point = None;
+                                        let placed = this.editor.update(cx, |e, cx| {
+                                            e.place_caret_at_point(pos, window, cx)
+                                        });
+                                        if !placed {
+                                            this.editor.update(cx, |e, cx| {
+                                                let end = e.book().chapters[0].doc.max_cursor();
+                                                e.place_caret(0, end, window, cx);
+                                            });
+                                        }
+                                    }
+                                });
+                            });
+                        }
+                    },
                 )
                 .absolute()
                 .top_0()
@@ -739,6 +788,7 @@ impl Render for CommentEditor {
                     if this.disabled {
                         return;
                     }
+                    this.pending_caret_point = None;
                     let handle = this.editor.read(cx).focus_handle(cx);
                     window.focus(&handle, cx);
                     if let Some(bounds) = this.editor_bounds.get()
