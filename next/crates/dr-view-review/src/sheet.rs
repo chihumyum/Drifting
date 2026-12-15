@@ -29,7 +29,7 @@ use gpui::{
     Subscription, Task, Window, canvas, div, prelude::FluentBuilder, px,
 };
 
-use crate::panel::{InlineCardMetrics, ReviewView, Source};
+use crate::panel::{InlineCardMetrics, PAPER_PAD_X, PAPER_PAD_Y, ReviewView, Source};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum SheetSaveError {
@@ -325,7 +325,6 @@ impl ReviewView {
         interactive: bool,
         show_retarget: bool,
         is_editing: bool,
-        has_custom_height: bool,
         progress: f32,
         settled: bool,
         theme: &Theme,
@@ -385,7 +384,6 @@ impl ReviewView {
             &ctx,
             closing_rich,
             is_editing,
-            has_custom_height,
             metrics,
             progress,
             settled,
@@ -394,54 +392,56 @@ impl ReviewView {
             cx,
         );
 
-        let lower_inner = div()
-            .w_full()
-            .flex()
-            .flex_col()
-            .child(
-                div()
-                    .when(interactive, |d| {
-                        d.debug_selector(|| "review-card-divider-bottom".into())
-                    })
-                    .w_full()
-                    .pt(px(pad))
-                    .pb(px(pad))
-                    .child(div().w_full().h(px(surface::HAIRLINE)).bg(p.hairline())),
-            )
-            .when(ctx.is_task, |d| {
-                d.child(
+        let footer_el = self.sheet_footer_section(&ctx, false, floating_retarget, theme);
+        let lower_slot = (ctx.is_task || footer_el.is_some()).then(|| {
+            let lower_inner = div()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(
                     div()
-                        .pb(px(rail.item_gap))
-                        .when(interactive, |el| {
-                            el.debug_selector(|| "review-sheet-task-note".into())
+                        .when(interactive, |d| {
+                            d.debug_selector(|| "review-card-divider-bottom".into())
                         })
-                        .font_role(Role::Ui)
-                        .type_px(s.caption, s.line_caption)
-                        .text_color(p.muted().solid())
-                        .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
+                        .w_full()
+                        .pt(px(pad))
+                        .pb(px(pad))
+                        .child(div().w_full().h(px(surface::HAIRLINE)).bg(p.hairline())),
                 )
-            })
-            .child(self.sheet_footer_section(&ctx, false, floating_retarget, theme));
+                .when(ctx.is_task, |d| {
+                    d.child(
+                        div()
+                            .pb(px(rail.item_gap))
+                            .when(interactive, |el| {
+                                el.debug_selector(|| "review-sheet-task-note".into())
+                            })
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.muted().solid())
+                            .child(self.i18n.t(keys::v3_review::TASK_EDIT_IN_PROSE).to_owned()),
+                    )
+                })
+                .children(footer_el);
 
-        let lower_slot = self.animated_inline_slot(
-            &item.id,
-            metrics.lower_h,
-            progress,
-            settled,
-            interactive,
-            if interactive {
-                "review-card-lower-slot"
-            } else {
-                "review-card-lower-slot-closing"
-            },
-            |m, h| m.lower_h.replace(h),
-            lower_inner,
-            cx,
-        );
+            self.animated_inline_slot(
+                &item.id,
+                metrics.lower_h,
+                progress,
+                settled,
+                interactive,
+                if interactive {
+                    "review-card-lower-slot"
+                } else {
+                    "review-card-lower-slot-closing"
+                },
+                |m, h| m.lower_h.replace(h),
+                lower_inner,
+                cx,
+            )
+        });
 
         div()
             .w_full()
-            .when(has_custom_height && settled, |d| d.flex_1().min_h_0())
             .flex()
             .flex_col()
             .child(Self::inline_divider(
@@ -464,7 +464,7 @@ impl ReviewView {
                 ))
             })
             .child(body_section)
-            .child(lower_slot)
+            .children(lower_slot)
             .into_any_element()
     }
 
@@ -474,7 +474,6 @@ impl ReviewView {
         ctx: &SheetContext<'_>,
         closing_rich: Option<&RichText>,
         is_editing: bool,
-        has_custom_height: bool,
         metrics: InlineCardMetrics,
         progress: f32,
         settled: bool,
@@ -521,39 +520,51 @@ impl ReviewView {
             let cid_open = cid.clone();
             let other_err = self.write_errors.contains_key(cid);
             div()
-                .id(ElementId::Name(
-                    format!("{}-inline-read-body-{cid}", self.id).into(),
-                ))
-                .debug_selector(move || body_sel.clone())
                 .w_full()
                 .flex()
                 .flex_col()
                 .gap(px(rail.item_gap))
-                .when(ctx.interactive && !ctx.writing, |d| {
-                    d.cursor_text()
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(move |_, window, cx| {
-                            cx.stop_propagation();
-                            e_open.update(cx, |this, cx| {
-                                this.open_sheet(&cid_open, window, cx);
-                            });
-                        })
-                })
                 .child(
                     div()
-                        .when(ctx.interactive, |d| {
-                            d.debug_selector(|| "review-card-inline-body".into())
-                        })
+                        .id(ElementId::Name(
+                            format!("{}-inline-read-body-{cid}", self.id).into(),
+                        ))
+                        .debug_selector(move || body_sel.clone())
                         .w_full()
-                        .min_h(px(20.0))
-                        .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
-                        .child(self.rich_body(
-                            ctx.item,
-                            ElementId::Name(format!("{}-inline-rich-{cid}", self.id).into()),
-                            text,
-                            theme,
-                            cx,
-                        )),
+                        .rounded(px(radius::SM))
+                        .bg(p.page.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .px(px(PAPER_PAD_X))
+                        .py(px(PAPER_PAD_Y))
+                        .when(ctx.interactive && !ctx.writing, |d| {
+                            d.cursor_text()
+                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                                .on_click(move |_, window, cx| {
+                                    cx.stop_propagation();
+                                    e_open.update(cx, |this, cx| {
+                                        this.open_sheet(&cid_open, window, cx);
+                                    });
+                                })
+                        })
+                        .child(
+                            div()
+                                .when(ctx.interactive, |d| {
+                                    d.debug_selector(|| "review-card-inline-body".into())
+                                })
+                                .w_full()
+                                .min_h(px(20.0))
+                                .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
+                                .child(self.rich_body(
+                                    ctx.item,
+                                    ElementId::Name(
+                                        format!("{}-inline-rich-{cid}", self.id).into(),
+                                    ),
+                                    text,
+                                    theme,
+                                    cx,
+                                )),
+                        ),
                 )
                 .when(other_err, |d| {
                     d.child(
@@ -566,17 +577,6 @@ impl ReviewView {
                 })
                 .into_any_element()
         };
-
-        if has_custom_height && settled {
-            return scroll_y(ElementId::Name(
-                format!("{}-card-body-scroll-{cid}", self.id).into(),
-            ))
-            .w_full()
-            .flex_1()
-            .min_h_0()
-            .child(core)
-            .into_any_element();
-        }
 
         let probe_view = cx.weak_entity();
         let probe_cid = cid.clone();
@@ -816,7 +816,7 @@ impl ReviewView {
             .children(self.sheet_quote_section(ctx, &entity, theme))
             .child(self.sheet_body_section(ctx, None, false, &entity, theme, cx))
             .child(self.sheet_actions_section(ctx, &entity, theme, true))
-            .child(self.sheet_footer_section(ctx, true, None, theme))
+            .children(self.sheet_footer_section(ctx, true, None, theme))
             .into_any_element()
     }
 
@@ -1257,13 +1257,19 @@ impl ReviewView {
                         .when(ctx.interactive, |el| {
                             el.debug_selector(|| "review-sheet-task-body".into())
                         })
+                        .w_full()
+                        .rounded(px(radius::SM))
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .when(inline, |el| {
+                            el.bg(p.page.solid())
+                                .px(px(PAPER_PAD_X))
+                                .py(px(PAPER_PAD_Y))
+                        })
                         .when(!inline, |el| {
                             el.px(px(rail.card_pad_x))
                                 .py(px(rail.card_pad_y))
-                                .rounded(px(radius::SM))
                                 .bg(p.desk.alpha(0.28))
-                                .border(px(surface::HAIRLINE))
-                                .border_color(p.hairline())
                         })
                         .text_color(if ctx.done { p.ink(3) } else { p.ink(1) }.solid())
                         .when(ctx.done, |d| d.line_through())
@@ -1302,14 +1308,24 @@ impl ReviewView {
             };
             return div()
                 .w_full()
-                .min_h(px(20.0))
-                .text_color(p.ink(1).solid())
-                .child(crate::rich_text::comment_rich_text(
-                    ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),
-                    doc,
-                    theme,
-                    cx,
-                ));
+                .rounded(px(radius::SM))
+                .bg(p.page.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(p.hairline())
+                .px(px(PAPER_PAD_X))
+                .py(px(PAPER_PAD_Y))
+                .child(
+                    div()
+                        .w_full()
+                        .min_h(px(20.0))
+                        .text_color(p.ink(1).solid())
+                        .child(crate::rich_text::comment_rich_text(
+                            ElementId::Name(format!("{}-closing-body-{cid}", self.id).into()),
+                            doc,
+                            theme,
+                            cx,
+                        )),
+                );
         }
 
         let Some(draft) = ctx.draft else {
@@ -1354,11 +1370,31 @@ impl ReviewView {
                 })
         });
 
+        let paper_border = if draft_err.is_some() || other_err {
+            p.danger.alpha(0.6)
+        } else {
+            p.hairline()
+        };
+        let editor_wrap = if inline {
+            div()
+                .w_full()
+                .rounded(px(radius::SM))
+                .bg(p.page.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(paper_border)
+                .px(px(PAPER_PAD_X))
+                .py(px(PAPER_PAD_Y))
+                .child(area)
+                .into_any_element()
+        } else {
+            area.into_any_element()
+        };
+
         div()
             .flex()
             .flex_col()
             .gap(px(rail.item_gap))
-            .child(area)
+            .child(editor_wrap)
             .children(error_row)
     }
 
@@ -1531,78 +1567,57 @@ impl ReviewView {
         with_top_border: bool,
         extra_right: Option<AnyElement>,
         theme: &Theme,
-    ) -> impl IntoElement {
+    ) -> Option<AnyElement> {
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let item = ctx.item;
-        let status_text = self
-            .i18n
-            .t(if ctx.done {
-                keys::v3_review::STATUS_RESOLVED
-            } else {
-                keys::v3_review::STATUS_OPEN
-            })
-            .to_owned();
-        let author_extra = (item.origin != "reader")
-            .then(|| {
-                item.author_name
-                    .as_deref()
-                    .map(str::trim)
-                    .filter(|n| !n.is_empty())
-                    .map(str::to_owned)
-            })
-            .flatten();
         let created_str = item.created_at.map(format_timestamp);
         let updated_str = item
             .updated_at
             .filter(|u| item.created_at.is_none_or(|c| (*u - c).abs() >= 60))
             .map(format_timestamp);
 
-        let mut meta_parts: Vec<SharedString> =
-            vec![self.sheet_origin_label(item), status_text.into()];
-        if let Some(author) = author_extra {
-            meta_parts.push(author.into());
-        }
+        let mut meta_parts: Vec<SharedString> = Vec::new();
         if let Some(created) = created_str {
             meta_parts.push(created.into());
         }
         if let Some(updated) = updated_str {
             meta_parts.push(updated.into());
         }
+        if meta_parts.is_empty() && extra_right.is_none() {
+            return None;
+        }
 
-        div()
-            .when(with_top_border, |d| {
-                d.pt(px(rail.item_gap))
-                    .border_t(px(surface::HAIRLINE))
-                    .border_color(p.hairline())
-            })
-            .flex()
-            .flex_row()
-            .flex_wrap()
-            .items_center()
-            .gap(px(rail.item_gap))
-            .children(meta_parts.into_iter().enumerate().map(|(ix, part)| {
-                div()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(rail.item_gap))
-                    .font_role(Role::Ui)
-                    .tabular_nums()
-                    .type_px(s.label, s.line_caption)
-                    .text_color(p.muted().solid())
-                    .when(ix > 0, |d| d.child("·"))
-                    .child(part)
-            }))
-            .when_some(extra_right, |d, right| d.child(div().flex_1()).child(right))
-    }
-
-    fn sheet_origin_label(&self, item: &dr_workspace::dto::CommentInfo) -> SharedString {
-        self.origin_word(item).unwrap_or_else(|| {
-            self.i18n
-                .t(keys::v3_review::ORIGIN_MANUAL)
-                .to_owned()
-                .into()
-        })
+        Some(
+            div()
+                .when(ctx.interactive, |d| {
+                    d.debug_selector(|| "review-card-footer".into())
+                })
+                .when(with_top_border, |d| {
+                    d.pt(px(rail.item_gap))
+                        .border_t(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                })
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(rail.item_gap))
+                .children(meta_parts.into_iter().enumerate().map(|(ix, part)| {
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(rail.item_gap))
+                        .font_role(Role::Ui)
+                        .tabular_nums()
+                        .type_px(s.micro, s.line_micro)
+                        .text_color(p.muted().solid())
+                        .when(ix > 0, |d| d.child("·"))
+                        .child(part)
+                }))
+                .when_some(extra_right, |d, right| d.child(div().flex_1()).child(right))
+                .into_any_element(),
+        )
     }
 }
 

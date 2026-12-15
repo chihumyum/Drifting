@@ -71,15 +71,14 @@ use crate::v3::PartWhere;
 pub const AUTOSAVE_AFTER: Duration = Duration::from_millis(600);
 
 const EXPAND_MOTION: Motion = Motion::new(motion::PUSH.duration, motion::STRUCTURAL.easing);
-const COLLAPSED_BODY_MAX_H: f32 = 64.0;
+const COLLAPSED_BODY_MAX_H: f32 = 128.0;
 const MIN_COLLAPSED_CARD_H: f32 = 56.0;
-const MIN_EXPANDED_CARD_H: f32 = 112.0;
-const MAX_CARD_H: f32 = 640.0;
+pub(crate) const PAPER_PAD_X: f32 = 10.0;
+pub(crate) const PAPER_PAD_Y: f32 = 7.0;
 
 #[derive(Clone)]
 struct CardResizeDrag {
     id: String,
-    expanded: bool,
 }
 
 impl Render for CardResizeDrag {
@@ -90,9 +89,10 @@ impl Render for CardResizeDrag {
 
 struct CardResizeAnchor {
     id: String,
-    expanded: bool,
     start_y: f32,
     start_h: f32,
+    min_h: f32,
+    max_h: f32,
     dragging: bool,
 }
 
@@ -101,6 +101,7 @@ pub(crate) struct InlineCardMetrics {
     pub(crate) collapsed_quote_h: Option<f32>,
     pub(crate) full_quote_h: Option<f32>,
     pub(crate) collapsed_body_h: Option<f32>,
+    pub(crate) natural_body_h: Option<f32>,
     pub(crate) full_body_h: Option<f32>,
     pub(crate) retarget_h: Option<f32>,
     pub(crate) lower_h: Option<f32>,
@@ -292,7 +293,7 @@ pub struct ReviewView {
     pub(crate) expanding: HashMap<String, Tween>,
     pub(crate) inline_metrics: RefCell<HashMap<String, InlineCardMetrics>>,
     pub(crate) collapsing: HashMap<String, CollapsingCard>,
-    custom_card_heights: HashMap<(String, bool), f32>,
+    custom_card_heights: HashMap<String, f32>,
     resize_anchor: Option<CardResizeAnchor>,
     pub(crate) hovered_card: Option<String>,
     pub(crate) over_editing_body: Option<String>,
@@ -353,7 +354,7 @@ impl ReviewView {
         lib: Option<Workspace>,
         cx: &mut Context<Self>,
     ) -> ReviewView {
-        let mut status_filter = StatusFilter::Open;
+        let mut status_filter = StatusFilter::All;
         let mut origin_filter = OriginFilter::All;
         let mut sort_order = SortOrder::Position;
         let mut group_mode = GroupMode::ByTarget;
@@ -364,9 +365,8 @@ impl ReviewView {
         {
             if let Some(s) = val.get("status").and_then(|v| v.as_str()) {
                 status_filter = match s {
-                    "resolved" => StatusFilter::Resolved,
-                    "all" => StatusFilter::All,
-                    _ => StatusFilter::Open,
+                    "open" => StatusFilter::Open,
+                    _ => StatusFilter::All,
                 };
             }
             if let Some(o) = val.get("origin").and_then(|v| v.as_str()) {
@@ -1794,7 +1794,7 @@ impl ReviewView {
                             .borrow_mut()
                             .retain(|id, _| live_ids.contains(id.as_str()));
                         this.custom_card_heights
-                            .retain(|(id, _), _| live_ids.contains(id.as_str()));
+                            .retain(|id, _| live_ids.contains(id.as_str()));
                         if let Some(sid) = this.sheet_id.clone() {
                             if let Some(item) = this.items.iter().find(|i| i.id == sid).cloned() {
                                 let can_sync = this.sheet_draft.as_ref().is_some_and(|d| {
@@ -2578,8 +2578,7 @@ impl ReviewView {
         self.expanding.remove(id);
         self.collapsing.remove(id);
         self.inline_metrics.borrow_mut().remove(id);
-        self.custom_card_heights.remove(&(id.to_owned(), false));
-        self.custom_card_heights.remove(&(id.to_owned(), true));
+        self.custom_card_heights.remove(id);
         if self.hovered_card.as_deref() == Some(id) {
             self.hovered_card = None;
         }
@@ -3330,10 +3329,21 @@ impl ReviewView {
             )
     }
 
+    fn collapsed_height_bounds(&self, id: &str) -> Option<(f32, f32)> {
+        let card_h = f32::from(self.card_bounds.borrow().get(id)?.size.height);
+        let metrics = self.inline_metrics.borrow().get(id).copied()?;
+        let visible_box_h = metrics.collapsed_body_h?;
+        let natural_inner_h = metrics.natural_body_h?;
+        let chrome_h = (card_h - visible_box_h).max(0.0);
+        let full_box_h = natural_inner_h + 2.0 * surface::HAIRLINE;
+        let max_h = (chrome_h + full_box_h).max(1.0);
+        let min_h = (chrome_h + 36.0).max(MIN_COLLAPSED_CARD_H).min(max_h);
+        Some((min_h, max_h))
+    }
+
     fn card_resize_handle(
         &self,
         item_id: &str,
-        expanded: bool,
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -3343,19 +3353,12 @@ impl ReviewView {
         let cid_down = item_id.to_owned();
         let cid_dbl = item_id.to_owned();
         let cid_drag = item_id.to_owned();
-        let active = self
-            .resize_anchor
-            .as_ref()
-            .is_some_and(|a| a.id == item_id && a.expanded == expanded);
+        let active = self.resize_anchor.as_ref().is_some_and(|a| a.id == item_id);
         let resize_sel = format!("{}-card-resize-{item_id}", self.id);
-        let group = SharedString::from(format!(
-            "{}-card-resize-grp-{item_id}-{}",
-            self.id,
-            u8::from(expanded)
-        ));
+        let group = SharedString::from(format!("{}-card-resize-grp-{item_id}", self.id));
         div()
             .id(ElementId::Name(
-                format!("{}-card-resize-{item_id}-{}", self.id, u8::from(expanded)).into(),
+                format!("{}-card-resize-{item_id}", self.id).into(),
             ))
             .debug_selector(move || resize_sel.clone())
             .group(group.clone())
@@ -3376,21 +3379,17 @@ impl ReviewView {
                         .borrow()
                         .get(&cid_down)
                         .map(|b| f32::from(b.size.height))
-                        .or_else(|| {
-                            this.custom_card_heights
-                                .get(&(cid_down.clone(), expanded))
-                                .copied()
-                        })
-                        .unwrap_or(if expanded {
-                            MIN_EXPANDED_CARD_H
-                        } else {
-                            MIN_COLLAPSED_CARD_H
-                        });
+                        .or_else(|| this.custom_card_heights.get(&cid_down).copied())
+                        .unwrap_or(MIN_COLLAPSED_CARD_H);
+                    let (min_h, max_h) = this
+                        .collapsed_height_bounds(&cid_down)
+                        .unwrap_or((MIN_COLLAPSED_CARD_H.min(start_h), start_h));
                     this.resize_anchor = Some(CardResizeAnchor {
                         id: cid_down.clone(),
-                        expanded,
                         start_y: f32::from(e.position.y),
                         start_h,
+                        min_h,
+                        max_h,
                         dragging: false,
                     });
                     cx.notify();
@@ -3400,19 +3399,14 @@ impl ReviewView {
                 cx.stop_propagation();
                 if e.click_count() == 2 {
                     entity_dbl.update(cx, |this, cx| {
-                        this.custom_card_heights
-                            .remove(&(cid_dbl.clone(), expanded));
+                        this.custom_card_heights.remove(&cid_dbl);
                         cx.notify();
                     });
                 }
             })
-            .on_drag(
-                CardResizeDrag {
-                    id: cid_drag,
-                    expanded,
-                },
-                |drag, _, _, cx| cx.new(|_| drag.clone()),
-            )
+            .on_drag(CardResizeDrag { id: cid_drag }, |drag, _, _, cx| {
+                cx.new(|_| drag.clone())
+            })
             .child(
                 div()
                     .w(px(28.0))
@@ -3562,20 +3556,12 @@ impl ReviewView {
         };
         let is_editing = interactive && self.sheet_id.as_deref() == Some(item.id.as_str());
         let show_retarget = self.hovered_card.as_deref() == Some(item.id.as_str());
-        let custom_h = (interactive && settled)
-            .then(|| {
-                self.custom_card_heights
-                    .get(&(item.id.clone(), true))
-                    .copied()
-            })
-            .flatten();
         let detail_body = self.build_inline_expand_body(
             item,
             closing_rich,
             interactive,
             show_retarget,
             is_editing,
-            custom_h.is_some(),
             progress,
             settled,
             &theme,
@@ -3595,7 +3581,6 @@ impl ReviewView {
                 }
             })
             .w_full()
-            .when(custom_h.is_some(), |d| d.flex_1().min_h_0())
             .flex()
             .flex_col()
             .child(detail_body);
@@ -3603,8 +3588,6 @@ impl ReviewView {
         let pinwheel = interactive
             .then(|| self.pinwheel_corner(item, window, cx))
             .flatten();
-        let resize_handle =
-            (interactive && settled).then(|| self.card_resize_handle(&item.id, true, &theme, cx));
         let lit = interactive || self.is_card_lit(&item.id, cx);
         let card_box = glass::glass_box(
             id("card"),
@@ -3617,7 +3600,6 @@ impl ReviewView {
         )
         .relative()
         .w_full()
-        .when_some(custom_h, |d, h| d.h(px(h)))
         .px(px(rail.card_pad_x))
         .py(px(rail.card_pad_y))
         .when(!interactive, |d| {
@@ -3636,15 +3618,13 @@ impl ReviewView {
         .child(
             div()
                 .w_full()
-                .when(custom_h.is_some(), |d| d.h_full().min_h_0())
                 .when(resolved && !is_editing, |d| d.opacity(0.58))
                 .flex()
                 .flex_col()
                 .child(head)
                 .child(drawer),
         )
-        .children(pinwheel)
-        .children(resize_handle);
+        .children(pinwheel);
 
         let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
         let is_task = item.origin == "task";
@@ -3711,6 +3691,7 @@ impl ReviewView {
         let check_sel = format!("{}-card-check-{}", self.id, item.id);
         let head = div()
             .debug_selector(move || head_sel.clone())
+            .flex_none()
             .flex()
             .flex_row()
             .items_center()
@@ -3726,13 +3707,16 @@ impl ReviewView {
                     .child(self.check(item, done, true, window, cx)),
             );
 
-        let custom_h = (!self.is_filled)
-            .then(|| {
-                self.custom_card_heights
-                    .get(&(item.id.clone(), false))
-                    .copied()
-            })
+        let height_bounds = (!self.is_filled)
+            .then(|| self.collapsed_height_bounds(&item.id))
             .flatten();
+        let custom_h = (!self.is_filled)
+            .then(|| self.custom_card_heights.get(&item.id).copied())
+            .flatten()
+            .map(|h| match height_bounds {
+                Some((min_h, max_h)) => h.clamp(min_h, max_h),
+                None => h.max(MIN_COLLAPSED_CARD_H),
+            });
         let mut body = div()
             .flex()
             .flex_col()
@@ -3742,6 +3726,7 @@ impl ReviewView {
         if self.write_errors.contains_key(&item.id) {
             body = body.child(
                 div()
+                    .flex_none()
                     .text_color(p.danger.solid())
                     .child(self.i18n.t(keys::common::SAVE_FAILED).to_owned()),
             );
@@ -3752,7 +3737,7 @@ impl ReviewView {
             .is_some_and(|o| o.changed == Some(true));
         let show_orig = can_jump;
         if quote_text.is_some() || target_missing || show_orig {
-            let mut q_col = div().flex().flex_col().gap(px(2.0));
+            let mut q_col = div().flex_none().flex().flex_col().gap(px(2.0));
             if let Some(q) = quote_text {
                 let short: String = q.chars().take(60).collect();
                 let is_truncated = q.chars().count() > 60;
@@ -3868,23 +3853,62 @@ impl ReviewView {
             .inset_0()
             .size_full()
         });
+        let natural_probe = (!self.is_filled).then(|| {
+            let probe_view = cx.weak_entity();
+            let probe_cid = item.id.clone();
+            canvas(
+                move |bounds, _, cx| {
+                    let h = f32::from(bounds.size.height);
+                    if h > 0.0
+                        && let Some(v) = probe_view.upgrade()
+                    {
+                        v.read(cx)
+                            .inline_metrics
+                            .borrow_mut()
+                            .entry(probe_cid.clone())
+                            .or_default()
+                            .natural_body_h = Some(h);
+                    }
+                },
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .inset_0()
+            .size_full()
+        });
         body = body.child(
             div()
                 .id(id("body"))
                 .debug_selector(move || body_sel.clone())
                 .relative()
+                .w_full()
+                .rounded(px(radius::SM))
+                .bg(p.page.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(p.hairline())
+                .flex()
+                .flex_col()
                 .role(gpui::Role::Label)
                 .aria_label(text.clone())
-                .when(has_pinwheel, |d| d.pr(px(22.0)))
                 .when(!self.is_filled && custom_h.is_none(), |d| {
                     d.max_h(px(COLLAPSED_BODY_MAX_H)).overflow_hidden()
                 })
                 .when(custom_h.is_some(), |d| {
                     d.flex_1().min_h_0().overflow_hidden()
                 })
-                .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
                 .children(body_probe)
-                .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
+                .child(
+                    div()
+                        .w_full()
+                        .flex_none()
+                        .relative()
+                        .px(px(PAPER_PAD_X))
+                        .py(px(PAPER_PAD_Y))
+                        .when(has_pinwheel, |d| d.pr(px(PAPER_PAD_X + 20.0)))
+                        .text_color(if resolved { p.ink(3) } else { p.ink(1) }.solid())
+                        .children(natural_probe)
+                        .child(self.rich_body(item, id("rich-body"), text, &theme, cx)),
+                ),
         );
 
         let source_card = self.build_source_card_closure(item, done, is_task, entity.clone());
@@ -3898,8 +3922,9 @@ impl ReviewView {
         let click_entity = entity.clone();
         let click_comment = comment;
         let is_marker = item.origin == "marker";
+        let can_resize = height_bounds.is_none_or(|(min_h, max_h)| max_h > min_h + 2.0);
         let resize_handle =
-            (!self.is_filled).then(|| self.card_resize_handle(&item.id, false, &theme, cx));
+            (!self.is_filled && can_resize).then(|| self.card_resize_handle(&item.id, &theme, cx));
         let card_box = glass::glass_box(
             id("card"),
             Kind::Surface,
@@ -4628,31 +4653,34 @@ impl ReviewView {
         let rail = theme.density.rail();
         let listing = self.listing();
         let open_count: usize = listing.open.iter().map(|g| g.items.len()).sum();
-        let resolved_count = listing.resolved_count;
         let entity = cx.entity();
 
-        let status_options = [
-            format!("{} {open_count}", self.i18n.t(keys::v3_review::STATUS_OPEN)),
-            format!(
-                "{} {resolved_count}",
-                self.i18n.t(keys::v3_review::STATUS_RESOLVED)
-            ),
-            self.i18n.t(keys::review_panel::filters::ALL).to_owned(),
-        ];
-        let status_seg = {
+        let filter_open_label =
+            format!("{} {open_count}", self.i18n.t(keys::v3_review::STATUS_OPEN));
+        let filter_open = {
             let entity = entity.clone();
-            Segmented::new(
-                ElementId::Name(format!("{}-status-filter", self.id).into()),
-                status_options,
-                self.status_filter.index(),
+            let sel = format!("{}-filter-open", self.id);
+            div().debug_selector(move || sel.clone()).child(
+                div().debug_selector(|| "review-filter-open".into()).child(
+                    ScopeToggle::new(
+                        ElementId::Name(format!("{}-filter-open", self.id).into()),
+                        filter_open_label,
+                        self.status_filter == StatusFilter::Open,
+                    )
+                    .on_change(move |on, _, cx| {
+                        entity.update(cx, |this, cx| {
+                            this.set_status_filter(
+                                if on {
+                                    StatusFilter::Open
+                                } else {
+                                    StatusFilter::All
+                                },
+                                cx,
+                            );
+                        });
+                    }),
+                ),
             )
-            .pad_x(7.0)
-            .shorter(2.0)
-            .on_change(move |ix, _, cx| {
-                entity.update(cx, |this, cx| {
-                    this.set_status_filter(StatusFilter::ALL[ix], cx)
-                });
-            })
         };
         let scope = {
             let entity = entity.clone();
@@ -4815,7 +4843,7 @@ impl ReviewView {
                     .items_center()
                     .justify_between()
                     .gap(px(rail.item_gap))
-                    .child(status_seg)
+                    .child(filter_open)
                     .child(row1_right),
             )
             .child(
@@ -5468,30 +5496,35 @@ impl Render for ReviewView {
             .on_drag_move(
                 cx.listener(|this, event: &DragMoveEvent<CardResizeDrag>, _, cx| {
                     let drag = event.drag(cx);
-                    let min_h = if drag.expanded {
-                        MIN_EXPANDED_CARD_H
-                    } else {
-                        MIN_COLLAPSED_CARD_H
-                    };
-                    let next_h = if let Some(anchor) = &mut this.resize_anchor
+                    let (next_h, min_h, max_h) = if let Some(anchor) = &mut this.resize_anchor
                         && anchor.id == drag.id
-                        && anchor.expanded == drag.expanded
                     {
                         anchor.dragging = true;
-                        anchor.start_h + (f32::from(event.event.position.y) - anchor.start_y)
+                        (
+                            anchor.start_h + (f32::from(event.event.position.y) - anchor.start_y),
+                            anchor.min_h,
+                            anchor.max_h,
+                        )
                     } else if let Some(bounds) = this.card_bounds.borrow().get(&drag.id).copied() {
-                        f32::from(event.event.position.y - bounds.top())
+                        let start_h = f32::from(bounds.size.height);
+                        let (min_h, max_h) = this
+                            .collapsed_height_bounds(&drag.id)
+                            .unwrap_or((MIN_COLLAPSED_CARD_H.min(start_h), start_h));
+                        (
+                            f32::from(event.event.position.y - bounds.top()),
+                            min_h,
+                            max_h,
+                        )
                     } else {
                         return;
                     };
-                    let clamped = next_h.clamp(min_h, MAX_CARD_H);
-                    let key = (drag.id.clone(), drag.expanded);
+                    let clamped = next_h.clamp(min_h, max_h);
                     if this
                         .custom_card_heights
-                        .get(&key)
+                        .get(&drag.id)
                         .is_none_or(|prev| (*prev - clamped).abs() > 0.5)
                     {
-                        this.custom_card_heights.insert(key, clamped);
+                        this.custom_card_heights.insert(drag.id.clone(), clamped);
                         cx.notify();
                     }
                 }),
