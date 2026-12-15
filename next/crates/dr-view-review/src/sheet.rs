@@ -540,10 +540,11 @@ impl ReviewView {
                         .when(ctx.interactive && !ctx.writing, |d| {
                             d.cursor_text()
                                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(move |_, window, cx| {
+                                .on_click(move |e: &ClickEvent, window, cx| {
                                     cx.stop_propagation();
+                                    let pos = e.position();
                                     e_open.update(cx, |this, cx| {
-                                        this.open_sheet(&cid_open, window, cx);
+                                        this.open_sheet_at(&cid_open, Some(pos), window, cx);
                                     });
                                 })
                         })
@@ -1376,6 +1377,7 @@ impl ReviewView {
             p.hairline()
         };
         let editor_wrap = if inline {
+            let area_click = area.clone();
             div()
                 .w_full()
                 .rounded(px(radius::SM))
@@ -1384,6 +1386,13 @@ impl ReviewView {
                 .border_color(paper_border)
                 .px(px(PAPER_PAD_X))
                 .py(px(PAPER_PAD_Y))
+                .cursor_text()
+                .on_mouse_down(MouseButton::Left, move |e, window, cx| {
+                    cx.stop_propagation();
+                    area_click.update(cx, |ed, cx| {
+                        ed.place_caret_at_point(e.position, window, cx);
+                    });
+                })
                 .child(area)
                 .into_any_element()
         } else {

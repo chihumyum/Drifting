@@ -399,6 +399,7 @@ impl CommentComposer {
                     min_height,
                     max_height: Some(px(220.0)),
                     borderless: false,
+                    initial_caret_point: None,
                     workspace: Some(field_ws),
                 },
                 window,

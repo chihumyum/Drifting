@@ -1291,6 +1291,22 @@ impl ProseEditor {
         })
     }
 
+    /// Places the caret at the character nearest to window `position` using the
+    /// most recently painted paragraph layout. Returns `false` if no lines have
+    /// been painted yet.
+    pub fn place_caret_at_point(
+        &mut self,
+        position: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((chapter, offset)) = self.hit_test(position) else {
+            return false;
+        };
+        self.place_caret(chapter, offset, window, cx);
+        true
+    }
+
     /// The chapter offset under a window position (nearest painted paragraph),
     /// snapped to a grapheme boundary. Read from the lines as painted: with
     /// marked text in one of them, positions after it are the committed
