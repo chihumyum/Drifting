@@ -246,6 +246,9 @@ pub struct HoverCardState {
     /// Opened by the keyboard ([`HoverCard::keys`]): it goes when the
     /// keyboard closes it.
     keyed: bool,
+    /// Suppressed via [`HoverCard::force_open`]`(false)` (e.g. while dragging
+    /// or hovering an inline editor inside an expanded card).
+    suppressed: bool,
 }
 
 impl HoverCardState {
@@ -260,6 +263,7 @@ impl HoverCardState {
             scrolled_at: None,
             task: None,
             keyed: false,
+            suppressed: false,
         }
     }
 
@@ -353,6 +357,13 @@ fn pointer_on_target(
     }
     state.update(cx, |s, cx| {
         s.over_target = true;
+        if s.suppressed {
+            if s.phase != Phase::Idle {
+                s.dismiss();
+            }
+            cx.notify();
+            return;
+        }
         match s.phase {
             Phase::Idle if s.settled(Instant::now()) => {
                 s.phase = Phase::Waiting;
@@ -364,7 +375,8 @@ fn pointer_on_target(
                             .await;
                         cx.update(|window, cx| {
                             let Some(card) = card.upgrade() else { return };
-                            if card.read(cx).phase != Phase::Waiting {
+                            let st = card.read(cx);
+                            if st.phase != Phase::Waiting || st.suppressed {
                                 return;
                             }
                             if let Some(on_open) = &sidebar.on_pointer_open {
@@ -380,7 +392,7 @@ fn pointer_on_target(
                     })
                 } else {
                     after(&cx.entity(), dwell::HOVER_CARD_DELAY, cx, |s| {
-                        if s.phase == Phase::Waiting {
+                        if s.phase == Phase::Waiting && !s.suppressed {
                             s.open_now();
                         }
                     })
@@ -566,14 +578,28 @@ impl RenderOnce for HoverCard {
                 }
             });
         }
+        let suppressed = self.open == Some(false);
+        let mut reopen_after_suppress = false;
+        if state.read(cx).suppressed != suppressed {
+            state.update(cx, |s, _| {
+                s.suppressed = suppressed;
+                if suppressed && s.phase != Phase::Idle {
+                    s.dismiss();
+                } else if !suppressed && s.over_target && s.phase == Phase::Idle {
+                    reopen_after_suppress = true;
+                }
+            });
+        }
         if let Some(open) = self.open {
             state.update(cx, |s, _| {
                 if open && s.phase != Phase::Open {
                     s.open_now();
-                } else if !open && s.phase == Phase::Open {
+                } else if !open && s.phase != Phase::Idle {
                     s.dismiss();
                 }
             });
+        } else if reopen_after_suppress {
+            pointer_on_target(&state, self.sidebar.as_ref(), window, cx);
         }
         let need_probe = {
             let st = state.read(cx);

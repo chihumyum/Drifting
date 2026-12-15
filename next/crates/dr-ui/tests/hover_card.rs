@@ -234,3 +234,72 @@ fn a_pressable_thing_opens_on_a_press_and_closes_on_escape_or_a_press_elsewhere(
     frame(cx);
     assert!(!open(cx, &builds), "a press elsewhere left the card open");
 }
+
+#[gpui::test]
+fn force_open_false_suppresses_waiting_and_reopens_when_lifted_over_target(
+    cx: &mut TestAppContext,
+) {
+    struct SuppressHost {
+        builds: Rc<Cell<usize>>,
+        suppressed: bool,
+    }
+
+    impl Render for SuppressHost {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let builds = self.builds.clone();
+            let hc = HoverCard::new(
+                "suppressed-thing",
+                div().w(px(120.0)).h(px(30.0)).child("批注"),
+                move |_, _| {
+                    builds.set(builds.get() + 1);
+                    div().w(px(100.0)).h(px(60.0)).into_any_element()
+                },
+            );
+            let hc = if self.suppressed {
+                hc.force_open(false)
+            } else {
+                hc
+            };
+            div()
+                .size_full()
+                .child(div().w(px(120.0)).h(px(30.0)).child(hc))
+        }
+    }
+
+    let builds = Rc::new(Cell::new(0));
+    let b = builds.clone();
+    let (view, cx) = cx.add_window_view(move |_, _| SuppressHost {
+        builds: b,
+        suppressed: true,
+    });
+    frame(cx);
+
+    // Hovering while suppressed must never open even past the 220ms dwell.
+    cx.simulate_mouse_move(point(px(20.0), px(15.0)), None, Modifiers::default());
+    frame(cx);
+    wait(cx, 300);
+    assert!(!open(cx, &builds), "opened while force_open(false) active");
+
+    // Lifting suppression while the pointer stays inside target starts the normal dwell.
+    view.update(cx, |v, cx| {
+        v.suppressed = false;
+        cx.notify();
+    });
+    frame(cx);
+    wait(cx, 260);
+    assert!(
+        open(cx, &builds),
+        "must reopen once force_open(false) is lifted over target"
+    );
+
+    // Re-applying suppression dismisses immediately.
+    view.update(cx, |v, cx| {
+        v.suppressed = true;
+        cx.notify();
+    });
+    frame(cx);
+    assert!(
+        !open(cx, &builds),
+        "re-suppressing must dismiss open hover card"
+    );
+}
