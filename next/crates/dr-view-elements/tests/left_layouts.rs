@@ -2826,3 +2826,88 @@ fn scrolling_embedded_level_display_does_not_bleed_into_outer_page(cx: &mut Test
         "outer page must still scroll when pointer is outside embedded LevelDisplay"
     );
 }
+
+#[gpui::test]
+fn left_sidebar_toggle_all_tracks_expanded_state_and_reacts_to_single_fold(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let people = {
+        let snapshot = Book::load(&lib, &book).unwrap();
+        let v = snapshot.v3().unwrap();
+        v.entries
+            .iter()
+            .find(|e| e.title == "人物")
+            .unwrap()
+            .id
+            .clone()
+    };
+    let people_tab = call(
+        &lib,
+        "tab.put",
+        json!({"book": book, "mount": {"kind": "entry", "entry": people}}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_string();
+
+    let (ws, cx) = open(cx, &lib, &book);
+    let sb = sidebar(&ws, cx);
+    sb.update(cx, |s, cx| s.select("tab-all", cx));
+    pump(cx);
+    pump(cx);
+
+    assert!(
+        cx.debug_bounds("v3-collapse-all").is_some(),
+        "left sidebar utility strip renders v3-collapse-all"
+    );
+    let tree = tree_of(&ws, cx).unwrap();
+    // Default is all expanded: has foldable levels and any_expanded is true.
+    let initial = tree.read_with(cx, |t, _| t.collapse_all_state());
+    assert!(initial.has_foldable);
+    assert!(initial.any_expanded);
+
+    // Clicking the header button collapses all foldable levels.
+    let btn = cx.debug_bounds("v3-collapse-all").unwrap().center();
+    cx.simulate_click(btn, Modifiers::none());
+    pump(cx);
+    pump(cx);
+    let collapsed = tree.read_with(cx, |t, _| t.collapse_all_state());
+    assert!(collapsed.has_foldable);
+    assert!(
+        !collapsed.any_expanded,
+        "clicking v3-collapse-all collapses every foldable level"
+    );
+
+    // Expanding one level directly notifies Sidebar and flips any_expanded back to true.
+    tree.update(cx, |t, cx| t.toggle(&ids.manuscript, cx));
+    pump(cx);
+    pump(cx);
+    let partial = tree.read_with(cx, |t, _| t.collapse_all_state());
+    assert!(partial.has_foldable);
+    assert!(partial.any_expanded);
+
+    // Clicking v3-collapse-all again collapses the single expanded level.
+    let btn = cx.debug_bounds("v3-collapse-all").unwrap().center();
+    cx.simulate_click(btn, Modifiers::none());
+    pump(cx);
+    pump(cx);
+    assert!(!tree.read_with(cx, |t, _| t.collapse_all_state().any_expanded));
+
+    // Clicking once more expands all levels back.
+    let btn = cx.debug_bounds("v3-collapse-all").unwrap().center();
+    cx.simulate_click(btn, Modifiers::none());
+    pump(cx);
+    pump(cx);
+    assert!(tree.read_with(cx, |t, _| t.collapse_all_state().any_expanded));
+
+    // Switching to a flat tab with only leaf entries reports has_foldable = false.
+    sb.update(cx, |s, cx| s.select(&people_tab, cx));
+    pump(cx);
+    pump(cx);
+    let flat_tree = tree_of(&ws, cx).unwrap();
+    let flat_state = flat_tree.read_with(cx, |t, _| t.collapse_all_state());
+    assert!(!flat_state.has_foldable);
+    assert!(!flat_state.any_expanded);
+}

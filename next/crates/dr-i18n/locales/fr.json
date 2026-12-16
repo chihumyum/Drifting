@@ -636,9 +636,6 @@
     "valuePlaceholder": "Contenu"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "Tout développer ou réduire"
-    },
     "groups": {
       "driftCount_many": "{{count}} idées",
       "driftCount_one": "{{count}} idée",
@@ -2170,6 +2167,7 @@
     "laneTrack": "Piste {{name}}",
     "locate_current": "Localiser l’entrée actuelle",
     "members": "{{count}} membres",
+    "minimap": "Mini-carte des pistes",
     "moveDown": "Descendre",
     "moveUp": "Monter",
     "newBlankView": "Nouvelle vue vide",

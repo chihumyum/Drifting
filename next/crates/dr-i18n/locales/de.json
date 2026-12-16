@@ -634,9 +634,6 @@
     "valuePlaceholder": "Inhalt"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "Alle auf- oder einklappen"
-    },
     "groups": {
       "driftCount_one": "{{count}} Idee",
       "driftCount_other": "{{count}} Ideen"
@@ -2160,6 +2157,7 @@
     "laneTrack": "Spur {{name}}",
     "locate_current": "Aktuellen Eintrag finden",
     "members": "{{count}} Mitglieder",
+    "minimap": "Spuren-Minikarte",
     "moveDown": "Nach unten",
     "moveUp": "Nach oben",
     "newBlankView": "Neue leere Ansicht",

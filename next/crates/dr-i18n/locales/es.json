@@ -636,9 +636,6 @@
     "valuePlaceholder": "Contenido"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "Expandir o contraer todo"
-    },
     "groups": {
       "driftCount_many": "{{count}} ideas",
       "driftCount_one": "{{count}} idea",
@@ -2170,6 +2167,7 @@
     "laneTrack": "Carril {{name}}",
     "locate_current": "Ubicar entrada actual",
     "members": "{{count}} miembros",
+    "minimap": "Minimapa de carriles",
     "moveDown": "Bajar",
     "moveUp": "Subir",
     "newBlankView": "Nueva vista vacía",

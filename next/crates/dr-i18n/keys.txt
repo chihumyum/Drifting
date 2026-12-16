@@ -258,7 +258,6 @@ kvEditor.addField
 kvEditor.keyPlaceholder
 kvEditor.removeRow
 kvEditor.valuePlaceholder
-leftSidebar.actions.collapseAll
 leftSidebar.groups.driftCount
 leftSidebar.top.close
 leftSidebar.top.open

@@ -2120,13 +2120,15 @@ impl Render for LibraryHead {
         let panel = self.panel.read(cx);
         let count = panel.live_count();
         let mode = panel.view_mode();
-        let flatten_folders = panel.masonry_flatten_folders();
-        let toggle_selected = mode == ViewMode::Masonry && flatten_folders;
-        let toggle_label = match mode {
-            ViewMode::List => t(cx, keys::left_sidebar::actions::COLLAPSE_ALL),
-            ViewMode::Masonry if flatten_folders => t(cx, keys::v5_files::COLLAPSE_ALL),
-            ViewMode::Masonry => t(cx, keys::v5_files::EXPAND_ALL),
-        };
+        let (toggle_enabled, toggle_selected) = panel.toggle_all_state();
+        let toggle_label = t(
+            cx,
+            if toggle_selected {
+                keys::v5_files::COLLAPSE_ALL
+            } else {
+                keys::v5_files::EXPAND_ALL
+            },
+        );
         let (toggle_view, toggle_all, folder, plus) = (
             self.panel.clone(),
             self.panel.clone(),
@@ -2155,6 +2157,7 @@ impl Render for LibraryHead {
 
         let mut toggle_btn = PanelIconButton::new("library-toggle-all", Icon::ViewList)
             .label(toggle_label)
+            .disabled(!toggle_enabled)
             .on_click(move |_, _, cx| {
                 toggle_all.update(cx, |p, cx| {
                     if p.view_mode() == ViewMode::Masonry {
@@ -2167,6 +2170,10 @@ impl Render for LibraryHead {
         if toggle_selected {
             toggle_btn = toggle_btn.accent();
         }
+        let toggle_el = div()
+            .debug_selector(|| "library-toggle-all".into())
+            .flex_none()
+            .child(toggle_btn);
 
         div()
             .size_full()
@@ -2193,7 +2200,7 @@ impl Render for LibraryHead {
                 div()
                     .rounded(px(radius::SM))
                     .when(toggle_selected, |el| el.bg(p.wash_accent()))
-                    .child(toggle_btn),
+                    .child(toggle_el),
             )
             .child(
                 PanelIconButton::new("library-new-folder", Icon::FolderPlus)

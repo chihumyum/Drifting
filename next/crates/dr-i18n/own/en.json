@@ -821,6 +821,7 @@
     "laneTrack": "Lane {{name}}",
     "locate_current": "Locate current entry",
     "members": "{{count}} members",
+    "minimap": "Lanes minimap",
     "moveDown": "Move down",
     "moveUp": "Move up",
     "newBlankView": "New blank view",

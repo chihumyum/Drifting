@@ -636,9 +636,6 @@
     "valuePlaceholder": "Conteúdo"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "Expandir ou recolher tudo"
-    },
     "groups": {
       "driftCount_many": "{{count}} ideias",
       "driftCount_one": "{{count}} ideia",
@@ -2170,6 +2167,7 @@
     "laneTrack": "Faixa {{name}}",
     "locate_current": "Localizar entrada atual",
     "members": "{{count}} membros",
+    "minimap": "Minimapa das faixas",
     "moveDown": "Mover para baixo",
     "moveUp": "Mover para cima",
     "newBlankView": "Nova visualização vazia",

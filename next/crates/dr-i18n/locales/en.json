@@ -634,9 +634,6 @@
     "valuePlaceholder": "Content"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "Expand or collapse all"
-    },
     "groups": {
       "driftCount_one": "{{count}} idea",
       "driftCount_other": "{{count}} ideas"
@@ -2160,6 +2157,7 @@
     "laneTrack": "Lane {{name}}",
     "locate_current": "Locate current entry",
     "members": "{{count}} members",
+    "minimap": "Lanes minimap",
     "moveDown": "Move down",
     "moveUp": "Move up",
     "newBlankView": "New blank view",

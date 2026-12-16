@@ -213,6 +213,10 @@ pub struct Rendered {
     pub tick_strip: Option<TickStrip>,
     /// Optional Collapse-All / Expand-All handler for sidebar tree displays.
     pub toggle_collapse_all: Option<ToggleCollapseAll>,
+    /// Current expand/collapse state for the sidebar Toggle-All button.
+    pub collapse_all_state: Option<ReadCollapseAllState>,
+    /// Optional subscription hook notifying a host whenever this rendered view notifies.
+    pub observe: Option<ObserveRendered>,
     /// What a tree has folded, and a way to fold the same: the left column
     /// carries it to the layout a Tab is switched to ([`Folds`]).
     pub folds: Option<Folds>,
@@ -226,6 +230,14 @@ pub struct Rendered {
 }
 pub type OwnSurface = Rc<dyn Fn(&App) -> bool>;
 pub type ToggleCollapseAll = Rc<dyn Fn(&mut App)>;
+/// State reported by a sidebar tree display for its header Toggle-All button.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CollapseAllState {
+    pub has_foldable: bool,
+    pub any_expanded: bool,
+}
+pub type ReadCollapseAllState = Rc<dyn Fn(&App) -> CollapseAllState>;
+pub type ObserveRendered = Rc<dyn Fn(&mut App, Rc<dyn Fn(&mut App)>) -> gpui::Subscription>;
 /// A tree's folded levels ([`Rendered::folds`]): switching a left-column
 /// Tab between the list and the compact index (through the grid, which folds
 /// nothing) keeps what the author opened.
@@ -257,6 +269,8 @@ impl Rendered {
             head_action: None,
             tick_strip: None,
             toggle_collapse_all: None,
+            collapse_all_state: None,
+            observe: None,
             folds: None,
             close_panel: None,
             own_surface: None,
@@ -284,6 +298,19 @@ impl Rendered {
     /// Registers a Collapse-All / Expand-All handler for sidebar tree displays.
     pub fn on_toggle_collapse_all(mut self, f: impl Fn(&mut App) + 'static) -> Self {
         self.toggle_collapse_all = Some(Rc::new(f));
+        self
+    }
+    /// Reports whether the sidebar tree has foldable items and whether any is currently expanded.
+    pub fn on_collapse_all_state(mut self, f: impl Fn(&App) -> CollapseAllState + 'static) -> Self {
+        self.collapse_all_state = Some(Rc::new(f));
+        self
+    }
+    /// Registers an observation factory so hosts can watch this display's state changes.
+    pub fn on_observe(
+        mut self,
+        f: impl Fn(&mut App, Rc<dyn Fn(&mut App)>) -> gpui::Subscription + 'static,
+    ) -> Self {
+        self.observe = Some(Rc::new(f));
         self
     }
     /// Registers an Escape handler for inner floating panels inside a filled canvas.

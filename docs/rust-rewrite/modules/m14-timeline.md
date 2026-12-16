@@ -547,3 +547,8 @@ v2.2 测试，未合 main、未推送、未改 progress.md。提交本记录后�
 - **模型与 Loro 存储**（`dr-model/src/v3.rs`、`dr-doc/src/v3/`）：`TimelineView` 新增按视图独立的 `hidden_lanes: BTreeSet<EntryId>`（以 LoroMap 持久化并支持并发合并）；`is_view_lane`、`view_lane_ids` 与 `BookStructureV3::view_lanes` 自动排除已隐藏泳道，不删除条目本体，也不影响其他视图。
 - **工作区命令与撤销**（`dr-workspace/src/commands/v3/timeline/edit.rs`、`dr-agent-tools/src/catalog.rs`）：新增 `timeline_view.set_lane_hidden`（及 `TimelineFieldV3::HiddenLane`）与原子批量恢复命令 `timeline_view.restore_hidden_lanes`。隐藏时仅清除不再属于当前视图任一可见泳道的独占摆放，并在该泳道离开最后一个活视图时写回成员顺序（`exit_writebacks`）；恢复单个或全部隐藏泳道时自动把未摆放的活跃成员落到刻度末尾；全部变更走 `timeline_view.restore_fields` 支持一步撤销。`timeline_view.set_level` 与 `entry.purge` 同步清理过期 `hidden_lanes`。两项字段级命令照例排除出 Agent 工具目录。
 - **界面入口**（`dr-view-timeline/src/v3/`、`dr-i18n/own/*.json` 九语）：泳道头部标签悬停卡在危险操作分隔线前新增「移出视图」（`v3-lane-hc-remove-<id>`）；视图动作菜单与全隐藏空态区提供「恢复隐藏泳道（N）」（仅统计当前绑定层级下仍存活的隐藏泳道）。回归测试：`dr-workspace/tests/v3_timeline_edits.rs`、`dr-view-timeline/tests/v5_bottom_lanes.rs`。
+
+### 2026-12-16：底栏顶栏二维泳道缩略图（Minimap）
+
+- **顶栏居中缩略图**（`dr-view-timeline/src/v3/{minimap.rs, mod.rs, render.rs, interaction.rs}`、`dr-i18n/own/*.json` 九语 `v3Timeline.minimap`）：利用 `v3-timeline-header` 左侧视图区与右侧工具按钮之间的空白区域，当视图存在泳道或刻度钉时居中绘制 `v3-timeline-minimap`（收起态最大宽 `380 px`，铺满态最大宽 `520 px`，高随标准/紧凑密度自适应）。
+- **二维视口浮框与双向联动**：画布微缩绘制全部泳道色带、已摆放条目块（当前打开条目高亮）、刻度钉竖线，并以四块不重叠遮罩柔化视口外区域、叠加强调色浮动视口框；视口框随泳道横向/纵向滚动、缩放、铺满切换及窗口尺寸变化实时同步。支持在缩略图内直接点击定位或按住视口框二维拖拽平移（同时同步 `scroll`、`v_scroll` 与左侧泳道名 `rail_scroll`），松手后写回水平滚动记忆。回归：`dr-view-timeline/src/v3/minimap.rs` 单元测试与 `dr-view-timeline/tests/v5_bottom_lanes.rs::header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes`。

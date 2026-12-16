@@ -626,9 +626,6 @@
     "valuePlaceholder": "내용"
   },
   "leftSidebar": {
-    "actions": {
-      "collapseAll": "모두 펼치기 또는 접기"
-    },
     "groups": {
       "driftCount_one": "아이디어 {{count}}개",
       "driftCount_other": "아이디어 {{count}}개"
@@ -2151,6 +2148,7 @@
     "laneTrack": "레인 {{name}}",
     "locate_current": "현재 항목으로 이동",
     "members": "구성원 {{count}}개",
+    "minimap": "레인 미니맵",
     "moveDown": "아래로 이동",
     "moveUp": "위로 이동",
     "newBlankView": "새 빈 보기",

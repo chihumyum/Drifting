@@ -819,8 +819,10 @@ pub mod v3 {
         };
         let refresh = weak.clone();
         let collapse_all = weak.clone();
+        let collapse_state = weak.clone();
         let read_folds = weak.clone();
         let write_folds = weak.clone();
+        let observed = view.clone();
         let mut part = Rendered::new(view)
             .on_refresh(move |book, cx| {
                 let _ = refresh.update(cx, |this, cx| this.refresh(book, cx));
@@ -828,6 +830,16 @@ pub mod v3 {
             .on_toggle_collapse_all(move |cx| {
                 let _ = collapse_all.update(cx, |this, cx| this.collapse_or_expand_all(cx));
             })
+            .on_collapse_all_state(move |cx| {
+                collapse_state
+                    .upgrade()
+                    .map(|view| view.read(cx).collapse_all_state())
+                    .unwrap_or(dr_shell::v3::CollapseAllState {
+                        has_foldable: false,
+                        any_expanded: false,
+                    })
+            })
+            .on_observe(move |cx, notify| cx.observe(&observed, move |_, cx| notify(cx)))
             // Switching 「列表 | 紧凑」 makes the other display afresh
             // (2026-12-06): it opens what this one had open.
             .with_folds(
@@ -1411,13 +1423,11 @@ pub mod v3 {
             self.looks.clone()
         }
 
-        /// Collapses every foldable level inside this tab if any is currently
-        /// expanded; otherwise expands them all.
-        pub fn collapse_or_expand_all(&mut self, cx: &mut Context<Self>) {
+        fn foldable_level_ids(&self) -> Vec<String> {
             let Some(v) = self.host.page.book.v3() else {
-                return;
+                return Vec::new();
             };
-            let mut foldable: Vec<String> = Vec::new();
+            let mut foldable = Vec::new();
             let mut stack: Vec<String> = match below(v, &self.host.level) {
                 Some((children, members)) => children.into_iter().chain(members).collect(),
                 None => Vec::new(),
@@ -1435,6 +1445,24 @@ pub mod v3 {
                     stack.extend(level.members.iter().cloned());
                 }
             }
+            foldable
+        }
+
+        /// Whether this tab has foldable levels and whether any of them is currently expanded.
+        pub fn collapse_all_state(&self) -> dr_shell::v3::CollapseAllState {
+            let foldable = self.foldable_level_ids();
+            let has_foldable = !foldable.is_empty();
+            let any_expanded = foldable.iter().any(|id| !self.folded.contains(id));
+            dr_shell::v3::CollapseAllState {
+                has_foldable,
+                any_expanded,
+            }
+        }
+
+        /// Collapses every foldable level inside this tab if any is currently
+        /// expanded; otherwise expands them all.
+        pub fn collapse_or_expand_all(&mut self, cx: &mut Context<Self>) {
+            let foldable = self.foldable_level_ids();
             if foldable.is_empty() {
                 return;
             }

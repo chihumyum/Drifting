@@ -829,6 +829,36 @@ impl LibraryPanel {
         cx.notify();
     }
 
+    /// Whether the library has any live folders.
+    pub fn has_live_folders(&self) -> bool {
+        !self.live_folders().is_empty()
+    }
+
+    /// Whether any live folder is currently expanded in list mode.
+    pub fn any_folder_open(&self) -> bool {
+        self.live_folders()
+            .iter()
+            .any(|f| !self.collapsed.contains(&f.id))
+    }
+
+    /// `(can_toggle, active_accent)` for the header Toggle-All button in the
+    /// current view mode: List mode tracks whether any folder is expanded;
+    /// Masonry mode tracks whether folders are flattened.
+    pub fn toggle_all_state(&self) -> (bool, bool) {
+        let has_folders = self.has_live_folders();
+        match self.view_mode {
+            ViewMode::List => {
+                let any_open = self.any_folder_open();
+                let can_toggle = has_folders || self.current_collapsed || self.other_collapsed;
+                (can_toggle, any_open)
+            }
+            ViewMode::Masonry => {
+                let flattened = self.masonry_flatten_folders;
+                (has_folders || flattened, flattened)
+            }
+        }
+    }
+
     /// Toggles every folder at once (matching the left sidebar): if any live
     /// folder is open, collapses all of them; otherwise expands all folders
     /// and uncollapses `当前` / `其他`.

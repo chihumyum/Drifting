@@ -852,3 +852,129 @@ fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
         );
     });
 }
+
+#[gpui::test]
+fn library_toggle_all_state_tracks_active_accent_in_list_and_masonry(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Library::open_dir(dir.path(), "v3-library-toggle-accent").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+
+    cx.update(|cx| {
+        if cx.try_global::<dr_shell::strings::Strings>().is_none() {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "0.2.0-dev",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: Some(Appearance::Light),
+                },
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+        }
+        Settings::set_device_memory(cx, MASONRY_FLATTEN_FOLDERS_MEMORY_KEY, None);
+    });
+
+    // Empty library (no folders): disabled in both List and Masonry modes.
+    let snapshot = Rc::new(Book::load(&ws, &book).unwrap());
+    let lib = ws.clone();
+    let window = cx.add_window(move |window, cx| {
+        LibraryPanel::new(WeakEntity::new_invalid(), Some(lib), snapshot, window, cx)
+    });
+    let panel = window.root(cx).unwrap();
+    let mut vcx = VisualTestContext::from_window(window.into(), cx);
+    wait(&mut vcx, |cx| panel.read_with(cx, |p, _| !p.snapshot_stale));
+
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (false, false)
+    );
+    panel.update(&mut vcx, |p, cx| {
+        p.current_collapsed = true;
+        cx.notify();
+    });
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, false),
+        "collapsed section keeps list toggle enabled to expand"
+    );
+    panel.update(&mut vcx, |p, cx| {
+        p.current_collapsed = false;
+        p.set_view_mode(ViewMode::Masonry, cx);
+    });
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (false, false)
+    );
+
+    // Add two folders: List mode starts expanded -> active accent (true, true).
+    let folder_a = folders::create_folder(&ws, &book, "参考", None).unwrap();
+    let folder_b = folders::create_folder(&ws, &book, "草图", None).unwrap();
+    panel.update(&mut vcx, |p, cx| {
+        p.set_view_mode(ViewMode::List, cx);
+        p.set_book(Rc::new(Book::load(&ws, &book).unwrap()), cx);
+    });
+    wait(&mut vcx, |cx| {
+        panel.read_with(cx, |p, _| !p.snapshot_stale && p.live_folders().len() == 2)
+    });
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, true)
+    );
+
+    // Closing one folder keeps active accent while another remains open.
+    panel.update(&mut vcx, |p, cx| p.set_open(&folder_a, false, cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, true)
+    );
+
+    // Closing the last open folder switches to resting neutral (true, false).
+    panel.update(&mut vcx, |p, cx| p.set_open(&folder_b, false, cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, false)
+    );
+
+    // Toggle-all expands all folders back to active accent (true, true).
+    panel.update(&mut vcx, |p, cx| p.collapse_or_expand_all(cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, true)
+    );
+
+    // Toggle-all collapses all folders back to resting neutral (true, false).
+    panel.update(&mut vcx, |p, cx| p.collapse_or_expand_all(cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, false)
+    );
+
+    // Masonry mode tracks flatten_folders independently.
+    panel.update(&mut vcx, |p, cx| p.set_view_mode(ViewMode::Masonry, cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, false)
+    );
+    panel.update(&mut vcx, |p, cx| p.toggle_masonry_flatten_folders(cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, true)
+    );
+    panel.update(&mut vcx, |p, cx| p.toggle_masonry_flatten_folders(cx));
+    assert_eq!(
+        panel.read_with(&vcx, |p, _| p.toggle_all_state()),
+        (true, false)
+    );
+
+    ws.close();
+}

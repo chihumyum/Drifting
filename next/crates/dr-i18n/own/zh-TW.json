@@ -812,6 +812,7 @@
     "laneTrack": "泳道 {{name}}",
     "locate_current": "定位到目前條目",
     "members": "{{count}} 個成員",
+    "minimap": "泳道縮略圖",
     "moveDown": "下移",
     "moveUp": "上移",
     "newBlankView": "新增空白檢視",

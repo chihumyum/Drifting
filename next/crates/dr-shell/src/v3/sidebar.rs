@@ -204,8 +204,9 @@ pub struct Sidebar {
 
     /// What a Tab shows while the column is not filled (its key: the mount
     /// and the layout drawing it, [`Sidebar::display_key`]), made the first
-    /// time it is selected.
-    displays: BTreeMap<String, (String, Rendered)>,
+    /// time it is selected, with an optional subscription keeping the header
+    /// toggle-all state in sync.
+    displays: BTreeMap<String, (String, Rendered, Option<Subscription>)>,
     /// What a Tab's tree had folded when the Tab was last switched to
     /// another layout, and what the Tab was mounted on: the list and the
     /// compact index open what the other had open (the grid folds nothing,
@@ -428,7 +429,7 @@ impl Sidebar {
         if let Some(folds) = self
             .displays
             .get(&tab.id)
-            .and_then(|(_, part)| part.folds.as_ref())
+            .and_then(|(_, part, _)| part.folds.as_ref())
         {
             let folded = (folds.read)(cx);
             self.kept_folds
@@ -497,7 +498,7 @@ impl Sidebar {
                 .filter_map(|tab| Some((tab.id.clone(), self.display_key(tab)?)))
                 .collect();
             self.displays
-                .retain(|id, (key, _)| keys.get(id) == Some(key));
+                .retain(|id, (key, _, _)| keys.get(id) == Some(key));
             self.filled_displays.retain(|id, _| tabs.contains(id));
             // Only a new book snapshot refreshes what the Tabs show: the
             // column redraws every frame, and a refresh sorts the whole list
@@ -505,7 +506,7 @@ impl Sidebar {
             // catches up in `filled_body` instead: only while it is shown,
             // and outside the workspace's update (a canvas may write the
             // workspace's book memory as it refreshes).
-            for part in self.displays.values().map(|(_, part)| part) {
+            for part in self.displays.values().map(|(_, part, _)| part) {
                 if let Some(refresh) = &part.refresh {
                     refresh(self.host.book.clone(), cx);
                 }
@@ -722,7 +723,7 @@ impl Sidebar {
     /// filled), once made: a tree's view (tests, the debug bridge).
     pub fn shown_display(&self) -> Option<AnyView> {
         let id = self.selected.as_ref()?;
-        self.displays.get(id).map(|(_, part)| part.view.clone())
+        self.displays.get(id).map(|(_, part, _)| part.view.clone())
     }
 
     /// Whether the keyboard is on the Tab row.
@@ -759,7 +760,7 @@ impl Sidebar {
             .selected
             .as_ref()
             .and_then(|id| self.displays.get(id))
-            .and_then(|(_, part)| part.keyboard_state.as_ref())
+            .and_then(|(_, part, _)| part.keyboard_state.as_ref())
             .map(|state| state(window, cx));
         let place = if self.tab_focus.is_focused(window) {
             Some("tabs")
@@ -783,7 +784,7 @@ impl Sidebar {
             .selected
             .as_ref()
             .and_then(|id| self.displays.get(id))
-            .map(|(_, part)| part);
+            .map(|(_, part, _)| part);
         let land = if quiet {
             part.and_then(|p| p.land_quiet.clone().or_else(|| p.land.clone()))
         } else {
@@ -1717,7 +1718,7 @@ impl Sidebar {
                 if self
                     .displays
                     .get(&tab.id)
-                    .is_none_or(|(made, _)| made != &key)
+                    .is_none_or(|(made, _, _)| made != &key)
                 {
                     self.displays.remove(&tab.id);
                     let kind = self.unfilled_layout(tab).kind();
@@ -1738,7 +1739,26 @@ impl Sidebar {
                         {
                             (folds.write)(folded.clone(), cx);
                         }
-                        self.displays.insert(tab.id.clone(), (key, part));
+                        let sub = part
+                            .observe
+                            .as_ref()
+                            .zip(part.collapse_all_state.as_ref())
+                            .map(|(watch, read_state)| {
+                                let me = cx.weak_entity();
+                                let read_state = read_state.clone();
+                                let last = std::cell::Cell::new(read_state(cx));
+                                watch(
+                                    cx,
+                                    Rc::new(move |cx| {
+                                        let next = read_state(cx);
+                                        if next != last.get() {
+                                            last.set(next);
+                                            let _ = me.update(cx, |_, cx| cx.notify());
+                                        }
+                                    }),
+                                )
+                            });
+                        self.displays.insert(tab.id.clone(), (key, part, sub));
                     } else if level != ROOT_LEVEL {
                         return scroll_y("v3-sidebar-placeholder")
                             .size_full()
@@ -1747,7 +1767,7 @@ impl Sidebar {
                     }
                 }
                 match self.displays.get(&tab.id) {
-                    Some((_, part)) => part.view.clone().into_any_element(),
+                    Some((_, part, _)) => part.view.clone().into_any_element(),
                     None => div().into_any_element(),
                 }
             }
@@ -2060,10 +2080,18 @@ impl Render for Sidebar {
                 };
                 let badges = super::unread_badges(&self.host.library, cx);
                 let has_unread = super::tab_has_unread(v, &tab.mount, &badges);
-                let toggle_all = self
-                    .displays
-                    .get(&tab.id)
-                    .and_then(|(_, part)| part.toggle_collapse_all.clone());
+                let toggle_all = self.displays.get(&tab.id).and_then(|(_, part, _)| {
+                    let toggle = part.toggle_collapse_all.clone()?;
+                    let state = part
+                        .collapse_all_state
+                        .as_ref()
+                        .map(|read| read(cx))
+                        .unwrap_or(super::CollapseAllState {
+                            has_foldable: true,
+                            any_expanded: false,
+                        });
+                    Some((toggle, state))
+                });
                 let p = Theme::of(window, cx).palette;
                 let s = Theme::of(window, cx).scale;
                 let room = Theme::of(window, cx).density.column();
@@ -2098,11 +2126,28 @@ impl Render for Sidebar {
                         })
                         .child(div().flex_1())
                         .children(switch)
-                        .when_some(toggle_all, |el, toggle| {
-                            el.child(
+                        .when_some(toggle_all, |el, (toggle, state)| {
+                            let mut btn =
                                 PanelIconButton::new(self.id_of("v3-collapse-all"), Icon::ViewList)
-                                    .label(t(cx, keys::left_sidebar::actions::COLLAPSE_ALL))
-                                    .on_click(move |_, _, cx| toggle(cx)),
+                                    .label(t(
+                                        cx,
+                                        if state.any_expanded {
+                                            keys::v5_files::COLLAPSE_ALL
+                                        } else {
+                                            keys::v5_files::EXPAND_ALL
+                                        },
+                                    ))
+                                    .disabled(!state.has_foldable)
+                                    .on_click(move |_, _, cx| toggle(cx));
+                            if state.any_expanded {
+                                btn = btn.accent();
+                            }
+                            let sel = self.id_of("v3-collapse-all");
+                            el.child(
+                                div()
+                                    .debug_selector(move || sel.to_string())
+                                    .flex_none()
+                                    .child(btn),
                             )
                         })
                         .into_any_element(),
@@ -2143,7 +2188,7 @@ impl Render for Sidebar {
                                     .selected
                                     .as_ref()
                                     .and_then(|id| this.displays.get(id))
-                                    .is_some_and(|(_, part)| part.land.is_some());
+                                    .is_some_and(|(_, part, _)| part.land.is_some());
                                 if window.default_prevented() || this.managing.is_some() || !walks {
                                     return;
                                 }

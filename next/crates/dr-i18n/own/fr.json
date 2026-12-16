@@ -824,6 +824,7 @@
     "laneTrack": "Piste {{name}}",
     "locate_current": "Localiser l’entrée actuelle",
     "members": "{{count}} membres",
+    "minimap": "Mini-carte des pistes",
     "moveDown": "Descendre",
     "moveUp": "Monter",
     "newBlankView": "Nouvelle vue vide",

@@ -1,5 +1,6 @@
 //! V3 bottom panel. V2.2 continues to use `BottomTimeline` unchanged.
 mod interaction;
+pub mod minimap;
 pub mod model;
 mod render;
 mod write;
@@ -136,6 +137,13 @@ pub struct Timeline {
     /// Explicit minimum ruler layer count per view id (persisted in book memory
     /// so empty layers survive reopen).
     ruler_layers: std::collections::BTreeMap<String, usize>,
+    /// Last laid-out bounds of the header minimap (`v3-timeline-minimap`).
+    minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Active drag of the header minimap's floating viewport box.
+    minimap_drag: Option<minimap::MinimapDrag>,
+    /// Last laid-out `(scroll_w, scroll_max_x, v_h, v_max_y)` observed after
+    /// prepaint so first layout, resizes, and zooms sync the header minimap.
+    last_viewport: Rc<Cell<(f32, f32, f32, f32)>>,
 }
 
 pub fn init(cx: &mut App) {
@@ -192,6 +200,9 @@ impl Timeline {
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
             ruler_layers: std::collections::BTreeMap::new(),
+            minimap_bounds: Rc::default(),
+            minimap_drag: None,
+            last_viewport: Rc::new(Cell::new((0.0, 0.0, 0.0, 0.0))),
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {
@@ -206,6 +217,7 @@ impl Timeline {
             self.pin_drag_x = None;
             self.rail_resize = None;
             self.ruler_layers.clear();
+            self.minimap_drag = None;
         }
         self.book = host.book.clone();
         self.reconcile_pending();
@@ -373,6 +385,7 @@ impl Timeline {
             self.scroll.set_offset(point(px(0.0), px(0.0)));
             self.v_scroll.set_offset(point(px(0.0), px(0.0)));
             self.rail_scroll.set_offset(point(px(0.0), px(0.0)));
+            self.minimap_drag = None;
         }
         self.filled = filled;
         self.fill_t = t;
@@ -664,6 +677,47 @@ impl Timeline {
     }
     pub fn has_placed_entries(&self) -> bool {
         self.lanes().iter().any(|l| !l.clips.is_empty())
+    }
+    /// Computes the 2D world/viewport metrics backing the header minimap.
+    pub fn minimap_metrics(
+        &self,
+        view: &TimelineView,
+        lanes: &[model::Lane],
+        lane_h: f32,
+        ruler_h: f32,
+    ) -> minimap::MinimapMetrics {
+        let (scale_min, scale_max) = model::extent(view);
+        let scroll_b = self.scroll.bounds();
+        let v_b = self.v_scroll.bounds();
+        let (fallback_w, fallback_h) = self.bounds.get().map_or((1200.0, 180.0), |b| {
+            (f32::from(b.size.width), f32::from(b.size.height))
+        });
+        minimap::compute_metrics(
+            scale_min,
+            scale_max,
+            self.scale().unit(),
+            lane_h,
+            lanes.len(),
+            f32::from(scroll_b.size.width),
+            f32::from(self.scroll.max_offset().x),
+            f32::from(self.scroll.offset().x),
+            f32::from(v_b.size.height),
+            f32::from(self.v_scroll.max_offset().y),
+            f32::from(self.v_scroll.offset().y),
+            fallback_w,
+            fallback_h,
+            self.rail_width(),
+            ruler_h,
+        )
+    }
+    /// Current minimap metrics for the active view (if any).
+    pub fn current_minimap_metrics(&self) -> Option<minimap::MinimapMetrics> {
+        let view = self.view()?;
+        let lanes = self.lanes();
+        let dock = self.density.dock();
+        let lane_h = self.scale_for(dock).band.round();
+        let ruler_h = model::ruler_height(self.ruler_layer_count(view));
+        Some(self.minimap_metrics(view, &lanes, lane_h, ruler_h))
     }
     pub(super) fn active_entry_id(&self, cx: &App) -> Option<String> {
         let ws = self.ws.upgrade()?;
