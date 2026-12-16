@@ -126,8 +126,6 @@ pub struct Timeline {
     resize: Option<interaction::Resizing>,
     clip_drag: Option<interaction::ClipSpringDrag>,
     pin_drag_x: Option<f32>,
-    /// Which way the wheel gesture going on scrolls (2026-12-04).
-    wheel_lock: interaction::WheelLock,
     /// The lane-name column's width in the bar and in the filled panel,
     /// dragged by its right edge (2026-12-06), kept with the zoom.
     bar_rail: f32,
@@ -195,7 +193,6 @@ impl Timeline {
             resize: None,
             clip_drag: None,
             pin_drag_x: None,
-            wheel_lock: Default::default(),
             bar_rail: model::RAIL,
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
