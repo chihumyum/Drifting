@@ -17,10 +17,6 @@ pub const MIN_VIEWPORT_W: f32 = 12.0;
 pub const MIN_VIEWPORT_H: f32 = 7.0;
 /// Minimum rendered width of a miniature clip bar.
 pub const MIN_CLIP_W: f32 = 2.0;
-/// Comfortable max width of the centered minimap in docked bar mode.
-pub const BAR_MAX_W: f32 = 380.0;
-/// Comfortable max width of the centered minimap in filled bottom mode.
-pub const FILLED_MAX_W: f32 = 520.0;
 
 /// Pure geometry of the timeline's 2D world and visible viewport.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -173,7 +169,7 @@ impl MinimapMetrics {
 
         let band_top = (lane_idx as f32 * self.lane_h / total_h) * inner_h;
         let band_h = (self.lane_h / total_h) * inner_h;
-        let rh = (band_h * 0.68).clamp(1.5, 5.5).min(band_h.max(1.5));
+        let rh = (band_h * 0.70).clamp(1.5, 6.5).min(band_h.max(1.5));
         let ry = band_top + (band_h - rh) * 0.5;
 
         MinimapRect {

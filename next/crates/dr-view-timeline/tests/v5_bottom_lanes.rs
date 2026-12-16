@@ -1445,9 +1445,26 @@ fn header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes(cx: &mut TestApp
         "minimap sits inside the header right of the new-view button: new={new_b:?} map={map_b:?} header={header_b:?}"
     );
     assert!(
-        map_b.size.width > px(80.0) && map_b.size.height >= px(20.0),
-        "minimap has legible size in the header: {map_b:?}"
+        map_b.left() - new_b.right() <= px(16.0),
+        "minimap starts right next to left controls without wasted centering margin: new={new_b:?} map={map_b:?}"
     );
+    assert!(
+        map_b.size.width > px(800.0) && map_b.size.height >= px(24.0),
+        "minimap fills the middle blank area adaptively instead of capping narrow: {map_b:?}"
+    );
+
+    // Resizing the window expands and shrinks the minimap width to keep filling the middle.
+    cx.simulate_resize(size(px(900.0), px(180.0)));
+    frame(cx);
+    let narrow_map_b = bounds(cx, "v3-timeline-minimap");
+    assert!(
+        narrow_map_b.size.width < map_b.size.width - px(250.0),
+        "minimap shrinks with narrower header: narrow={narrow_map_b:?} base={map_b:?}"
+    );
+    cx.simulate_resize(size(px(1280.0), px(180.0)));
+    frame(cx);
+    frame(cx);
+    let map_b = bounds(cx, "v3-timeline-minimap");
 
     let inner_w = f32::from(map_b.size.width) - 2.0 * dr_view_timeline::v3::minimap::MINIMAP_INSET;
     let inner_h = f32::from(map_b.size.height) - 2.0 * dr_view_timeline::v3::minimap::MINIMAP_INSET;
