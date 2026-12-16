@@ -1426,3 +1426,131 @@ fn filled_the_wheel_scrolls_one_way_a_gesture_too(cx: &mut TestAppContext) {
     assert_eq!(aside.1, down.1, "the lanes did not scroll up or down");
     assert!(((down.0 - aside.0) - px(34.)).abs() < px(0.5), "{aside:?}");
 }
+
+/// Header minimap sits between left view actions and right toolbar buttons,
+/// tracks horizontal and vertical lane scrolling in 2D, and pans both axes
+/// (keeping the lane-name rail synchronized) on click and drag.
+#[gpui::test]
+fn header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes(cx: &mut TestAppContext) {
+    let (_dir, host, lines, cx) = four_lanes_in_the_bar(cx);
+    frame(cx);
+    let t = host.read_with(cx, |h, _| h.timeline.clone());
+    let first = lines[0].as_str();
+
+    let header_b = bounds(cx, "v3-timeline-header");
+    let new_b = bounds(cx, "v3-timeline-new");
+    let map_b = bounds(cx, "v3-timeline-minimap");
+    assert!(
+        map_b.left() >= new_b.right() - px(1.0) && map_b.right() <= header_b.right(),
+        "minimap sits inside the header right of the new-view button: new={new_b:?} map={map_b:?} header={header_b:?}"
+    );
+    assert!(
+        map_b.size.width > px(80.0) && map_b.size.height >= px(20.0),
+        "minimap has legible size in the header: {map_b:?}"
+    );
+
+    let inner_w = f32::from(map_b.size.width) - 2.0 * dr_view_timeline::v3::minimap::MINIMAP_INSET;
+    let inner_h = f32::from(map_b.size.height) - 2.0 * dr_view_timeline::v3::minimap::MINIMAP_INSET;
+
+    let vp0 = t.read_with(cx, |t, _| {
+        t.current_minimap_metrics()
+            .unwrap()
+            .viewport_rect(inner_w, inner_h)
+    });
+    assert!(
+        vp0.x.abs() < 0.5 && vp0.y.abs() < 0.5,
+        "starts at origin: {vp0:?}"
+    );
+    assert!(
+        vp0.w < inner_w && vp0.h < inner_h,
+        "both axes scrollable: {vp0:?}"
+    );
+
+    // Scroll tracks sideways -> floating viewport box moves right only.
+    let (top, bottom) = lanes_window(cx);
+    let over_lanes = point(
+        bounds(cx, "v3-lane-rail").right() + px(300.0),
+        (top + bottom) / 2.0,
+    );
+    wheel(
+        cx,
+        over_lanes,
+        (-200.0, 0.0),
+        TouchPhase::Started,
+        Modifiers::none(),
+    );
+    let vp_h = t.read_with(cx, |t, _| {
+        t.current_minimap_metrics()
+            .unwrap()
+            .viewport_rect(inner_w, inner_h)
+    });
+    assert!(
+        vp_h.x > vp0.x + 1.0,
+        "viewport frame moved right: {vp_h:?} vs {vp0:?}"
+    );
+    assert!(
+        (vp_h.y - vp0.y).abs() < 0.5,
+        "vertical frame stayed put: {vp_h:?}"
+    );
+
+    // Scroll lanes down -> floating viewport box moves down only.
+    wheel(
+        cx,
+        over_lanes,
+        (0.0, -50.0),
+        TouchPhase::Started,
+        Modifiers::none(),
+    );
+    let vp_hv = t.read_with(cx, |t, _| {
+        t.current_minimap_metrics()
+            .unwrap()
+            .viewport_rect(inner_w, inner_h)
+    });
+    assert!(
+        (vp_hv.x - vp_h.x).abs() < 0.5,
+        "horizontal frame stayed put: {vp_hv:?}"
+    );
+    assert!(
+        vp_hv.y > vp_h.y + 1.0,
+        "viewport frame moved down: {vp_hv:?} vs {vp_h:?}"
+    );
+
+    // Click and drag inside the minimap toward its bottom-right pans both axes together.
+    let before_drag = lanes_at(cx, first);
+    let start_pt = point(
+        map_b.left() + map_b.size.width * 0.65,
+        map_b.top() + map_b.size.height * 0.65,
+    );
+    let end_pt = point(
+        map_b.left() + map_b.size.width * 0.85,
+        map_b.top() + map_b.size.height * 0.90,
+    );
+    cx.simulate_mouse_down(start_pt, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_move(end_pt, Some(MouseButton::Left), Modifiers::none());
+    frame(cx);
+    cx.simulate_mouse_up(end_pt, MouseButton::Left, Modifiers::none());
+    frame(cx);
+
+    let after_drag = lanes_at(cx, first);
+    assert!(
+        after_drag.0 < before_drag.0 - px(10.0),
+        "dragging minimap right scrolled tracks right: {after_drag:?} vs {before_drag:?}"
+    );
+    assert!(
+        after_drag.1.0 < before_drag.1.0 - px(5.0),
+        "dragging minimap down scrolled lanes down: {after_drag:?} vs {before_drag:?}"
+    );
+    went_together(before_drag.1, after_drag.1);
+
+    // Clicking near top-left jumps both axes back to the start.
+    let home_pt = point(map_b.left() + px(4.0), map_b.top() + px(3.0));
+    cx.simulate_mouse_down(home_pt, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(home_pt, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    let m_home = t.read_with(cx, |t, _| t.current_minimap_metrics().unwrap());
+    assert!(
+        m_home.scroll_x < 1.0 && m_home.scroll_y < 1.0,
+        "returned to origin: {m_home:?}"
+    );
+}

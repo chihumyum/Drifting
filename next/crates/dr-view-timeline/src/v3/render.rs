@@ -22,7 +22,114 @@ use dr_ui::{
 };
 
 impl Timeline {
-    fn header(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    fn header_minimap(
+        &self,
+        view: &TimelineView,
+        lanes: &[model::Lane],
+        lane_h: f32,
+        ruler_h: f32,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        if lanes.is_empty() && view.pins.is_empty() {
+            return None;
+        }
+        let dock = theme.density.dock();
+        let palette = theme.palette;
+        let active_entry = self.active_entry_id(cx);
+        let metrics = self.minimap_metrics(view, lanes, lane_h, ruler_h);
+        let mut lane_colors = Vec::with_capacity(lanes.len());
+        let mut clips = Vec::new();
+        for (lane_idx, lane) in lanes.iter().enumerate() {
+            let color = lane
+                .color
+                .as_deref()
+                .and_then(color_of)
+                .unwrap_or(palette.accent);
+            lane_colors.push(color);
+            for clip in &lane.clips {
+                clips.push(minimap::MinimapClip {
+                    lane_idx,
+                    at: clip.at,
+                    span: clip.span.unwrap_or(model::DEFAULT_SPAN),
+                    color,
+                    active: active_entry.as_deref() == Some(clip.entry.as_str()),
+                });
+            }
+        }
+        let pins = view
+            .pins
+            .iter()
+            .filter(|p| p.at.is_finite())
+            .map(|p| minimap::MinimapPin {
+                at: p.at,
+                color: pin_color(p, palette),
+            })
+            .collect();
+        let dragging = self.minimap_drag.is_some();
+        let scene = minimap::MinimapScene {
+            metrics,
+            lane_colors,
+            clips,
+            pins,
+            dragging,
+        };
+        let bounds_cell = self.minimap_bounds.clone();
+        let max_w = if self.filled {
+            minimap::FILLED_MAX_W
+        } else {
+            minimap::BAR_MAX_W
+        };
+        let height = (dock.head_height - 6.0).max(20.0);
+        Some(
+            div()
+                .id("v3-timeline-minimap")
+                .debug_selector(|| "v3-timeline-minimap".into())
+                .w_full()
+                .max_w(px(max_w))
+                .h(px(height))
+                .rounded(px(radius::SM))
+                .bg(palette.paper.solid())
+                .border(px(surface::HAIRLINE))
+                .border_color(if dragging {
+                    palette.accent.alpha(0.55)
+                } else {
+                    palette.hairline()
+                })
+                .hover(|st| st.border_color(palette.ink(3).alpha(0.32)))
+                .when(dragging, |el| el.cursor_grabbing())
+                .when(!dragging, |el| el.cursor_grab())
+                .role(gpui::Role::Group)
+                .aria_label(t(cx, keys::v3_timeline::MINIMAP))
+                .on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                        this.minimap_mouse_down(e.position, cx);
+                    }),
+                )
+                .child(
+                    canvas(
+                        move |b, _, _| bounds_cell.set(Some(b)),
+                        move |b, _, window, _| {
+                            minimap::paint_minimap(b, &scene, palette, window);
+                        },
+                    )
+                    .size_full(),
+                )
+                .into_any_element(),
+        )
+    }
+
+    fn header(
+        &self,
+        lanes: &[model::Lane],
+        lane_h: f32,
+        ruler_h: f32,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let dock = theme.density.dock();
         let mut row = div()
@@ -85,6 +192,9 @@ impl Timeline {
         let has_view = self.view().is_some();
         let has_placed = self.has_placed_entries();
         let has_active_placed = self.active_entry_id(cx).is_some();
+        let minimap = self
+            .view()
+            .and_then(|v| self.header_minimap(v, lanes, lane_h, ruler_h, &theme, cx));
         row.when(has_view, |el| {
             el.child(
                 div()
@@ -109,7 +219,17 @@ impl Timeline {
                     })),
             ),
         )
-        .child(div().flex_1())
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .h_full()
+                .flex()
+                .items_center()
+                .justify_center()
+                .px(px(space::S2))
+                .children(minimap),
+        )
         .when(has_view, |el| {
             let book_view_label = t(cx, keys::v3_shell::BOOK_VIEW);
             let book_view_tip = if has_placed {
@@ -1841,6 +1961,9 @@ impl Render for Timeline {
         let lanes = self.lanes();
         let body = self.bounds.clone();
         let mouse = cx.weak_entity();
+        let lane_h = self.scale_for(dock).band.round();
+        let layer_count = self.view().map_or(1, |view| self.ruler_layer_count(view));
+        let ruler_h = model::ruler_height(layer_count);
         let edit_focus = self.editing.as_ref().map(|e| e.field.focus_handle(cx));
         let mut panel = InlineEdit::wrap_outside_blur(
             div()
@@ -1851,7 +1974,7 @@ impl Render for Timeline {
                 .type_px(theme.scale.secondary, theme.scale.line_body),
             edit_focus,
         )
-        .child(self.header(window, cx));
+        .child(self.header(&lanes, lane_h, ruler_h, window, cx));
         let spring_overlay = if let Some(drag) = &mut self.clip_drag {
             let now = drag.started.elapsed().as_secs_f32();
             let moving = drag.spring.step(now);
@@ -1886,16 +2009,17 @@ impl Render for Timeline {
             None
         };
         if let Some(view) = self.view() {
-            let lane_h = self.scale_for(dock).band.round();
             let pin_rows = model::pin_rows(&view.pins);
-            let layer_count = self.ruler_layer_count(view);
             let mut layer_pin_counts = vec![0usize; layer_count];
             for &row in pin_rows.values() {
                 if let Some(count) = layer_pin_counts.get_mut(row) {
                     *count += 1;
                 }
             }
-            let ruler_h = model::ruler_height(layer_count);
+            let scroll_handle = self.scroll.clone();
+            let v_scroll_handle = self.v_scroll.clone();
+            let last_viewport = self.last_viewport.clone();
+            let sync_me = cx.weak_entity();
             panel = panel.child(
                 div()
                     .relative()
@@ -1933,7 +2057,27 @@ impl Render for Timeline {
                     .children(spring_overlay)
                     .child(
                         canvas(
-                            move |b, _, _| body.set(Some(b)),
+                            move |b, window, cx| {
+                                body.set(Some(b));
+                                let cur = (
+                                    f32::from(scroll_handle.bounds().size.width),
+                                    f32::from(scroll_handle.max_offset().x),
+                                    f32::from(v_scroll_handle.bounds().size.height),
+                                    f32::from(v_scroll_handle.max_offset().y),
+                                );
+                                let prev = last_viewport.get();
+                                if (cur.0 - prev.0).abs() > 0.5
+                                    || (cur.1 - prev.1).abs() > 0.5
+                                    || (cur.2 - prev.2).abs() > 0.5
+                                    || (cur.3 - prev.3).abs() > 0.5
+                                {
+                                    last_viewport.set(cur);
+                                    let sync_me = sync_me.clone();
+                                    window.defer(cx, move |_, cx| {
+                                        sync_me.update(cx, |_, cx| cx.notify()).ok();
+                                    });
+                                }
+                            },
                             move |_, _, window, _| {
                                 let moved = mouse.clone();
                                 window.on_mouse_event(
@@ -1943,7 +2087,17 @@ impl Render for Timeline {
                                                 .update(cx, |this, cx| {
                                                     let held = event.pressed_button
                                                         == Some(MouseButton::Left);
-                                                    if this.rail_resize.is_some() {
+                                                    if this.minimap_drag.is_some() {
+                                                        if held {
+                                                            this.minimap_drag_moved(
+                                                                event.position,
+                                                                cx,
+                                                            );
+                                                            cx.stop_propagation();
+                                                        } else {
+                                                            this.minimap_drag_ended(cx);
+                                                        }
+                                                    } else if this.rail_resize.is_some() {
                                                         if held {
                                                             this.rail_resize_moved(
                                                                 event.position.x,
@@ -1974,7 +2128,10 @@ impl Render for Timeline {
                                     {
                                         ended
                                             .update(cx, |this, cx| {
-                                                if this.rail_resize.is_some() {
+                                                if this.minimap_drag.is_some() {
+                                                    this.minimap_drag_ended(cx);
+                                                    cx.stop_propagation();
+                                                } else if this.rail_resize.is_some() {
                                                     this.rail_resize_ended(cx);
                                                     cx.stop_propagation();
                                                 } else if this.resize.is_some() {

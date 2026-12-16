@@ -622,6 +622,74 @@ impl Timeline {
         }
         cx.notify();
     }
+    pub(super) fn minimap_mouse_down(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(bounds) = self.minimap_bounds.get() else {
+            return;
+        };
+        let Some(metrics) = self.current_minimap_metrics() else {
+            return;
+        };
+        let (lx, ly, inner_w, inner_h) = minimap::inner_coords(bounds, position);
+        let vp = metrics.viewport_rect(inner_w, inner_h);
+        if vp.contains(lx, ly) {
+            self.minimap_drag = Some(minimap::MinimapDrag {
+                grab_x: lx - vp.x,
+                grab_y: ly - vp.y,
+            });
+        } else {
+            let grab_x = vp.w * 0.5;
+            let grab_y = vp.h * 0.5;
+            self.minimap_drag = Some(minimap::MinimapDrag { grab_x, grab_y });
+            let (sx, sy) =
+                metrics.scroll_for_viewport_origin(lx - grab_x, ly - grab_y, inner_w, inner_h);
+            self.apply_minimap_scroll(sx, sy);
+        }
+        cx.notify();
+    }
+    pub(super) fn minimap_drag_moved(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
+        let Some(drag) = self.minimap_drag else {
+            return;
+        };
+        let Some(bounds) = self.minimap_bounds.get() else {
+            return;
+        };
+        let Some(metrics) = self.current_minimap_metrics() else {
+            return;
+        };
+        let (lx, ly, inner_w, inner_h) = minimap::inner_coords(bounds, position);
+        let (sx, sy) = metrics.scroll_for_viewport_origin(
+            lx - drag.grab_x,
+            ly - drag.grab_y,
+            inner_w,
+            inner_h,
+        );
+        self.apply_minimap_scroll(sx, sy);
+        cx.notify();
+    }
+    pub(super) fn minimap_drag_ended(&mut self, cx: &mut Context<Self>) {
+        if self.minimap_drag.take().is_some() {
+            self.remember(cx);
+            cx.notify();
+        }
+    }
+    fn apply_minimap_scroll(&self, scroll_x: f32, scroll_y: f32) {
+        let end_x = f32::from(self.scroll.max_offset().x).max(0.0);
+        let clamped_x = if end_x > 0.0 {
+            scroll_x.clamp(0.0, end_x)
+        } else {
+            0.0
+        };
+        self.scroll.set_offset(point(px(-clamped_x), px(0.0)));
+
+        let end_y = f32::from(self.v_scroll.max_offset().y).max(0.0);
+        let clamped_y = if end_y > 0.0 {
+            scroll_y.clamp(0.0, end_y)
+        } else {
+            0.0
+        };
+        self.v_scroll.set_offset(point(px(0.0), px(-clamped_y)));
+        self.rail_scroll.set_offset(point(px(0.0), px(-clamped_y)));
+    }
     /// The narrowest and the widest the lane-name column may be: room for
     /// the mark and two or three characters; at most [`model::RAIL_MAX`],
     /// and never so wide that less than [`model::TRACKS_MIN`] of the scale

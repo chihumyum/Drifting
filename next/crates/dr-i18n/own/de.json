@@ -821,6 +821,7 @@
     "laneTrack": "Spur {{name}}",
     "locate_current": "Aktuellen Eintrag finden",
     "members": "{{count}} Mitglieder",
+    "minimap": "Spuren-Minikarte",
     "moveDown": "Nach unten",
     "moveUp": "Nach oben",
     "newBlankView": "Neue leere Ansicht",

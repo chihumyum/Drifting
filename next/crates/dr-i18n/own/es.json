@@ -824,6 +824,7 @@
     "laneTrack": "Carril {{name}}",
     "locate_current": "Ubicar entrada actual",
     "members": "{{count}} miembros",
+    "minimap": "Minimapa de carriles",
     "moveDown": "Bajar",
     "moveUp": "Subir",
     "newBlankView": "Nueva vista vacía",

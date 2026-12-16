@@ -824,6 +824,7 @@
     "laneTrack": "Faixa {{name}}",
     "locate_current": "Localizar entrada atual",
     "members": "{{count}} membros",
+    "minimap": "Minimapa das faixas",
     "moveDown": "Mover para baixo",
     "moveUp": "Mover para cima",
     "newBlankView": "Nova visualização vazia",
