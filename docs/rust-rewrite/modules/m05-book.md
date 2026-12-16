@@ -194,3 +194,7 @@ cargo run --release -p dr-editor --example book-bench -- --write
 
 - 整书视图（`dr-view-page/src/whole.rs` 的 `WholeBook::load` 以及外壳 `dr-shell/src/workspace/editors.rs` 的 `BookEditor` 路径）默认开启 `CommitPlaybackOptions::new("agent:")`，并通过 `BookEditor::set_commit_playback` 在章节增删或挪序触发 `install_sections` / `reload` 重建底层 `ProseEditor` 时保持配置不断开，同时跟随「关闭动态效果」（`appearance.reduce_motion`）。回归见 `dr-view-page/tests/playback.rs`。
 
+## 2026-12-16：全应用界面名称统一改称「通读视图 / Read-through view」
+
+- `dr-i18n/own/*.json` 的 `v3Shell.bookView`（覆盖底栏视图顶栏、单条泳道菜单、层级条目页、左栏条目悬停卡及顶部标签栏回退标题）由「整书视图 / Book view」统一更名为「通读视图 / Read-through view」（九语同步），更直观体现按顺序连读并编辑当前容器下全部条目的能力，避免与左栏「成书」Tab 混淆。
+
