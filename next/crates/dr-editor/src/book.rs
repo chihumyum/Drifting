@@ -1167,6 +1167,42 @@ impl BookEditor {
         self.index.get(doc).copied()
     }
 
+    /// Finds a chapter document inside this Read-through view covering
+    /// `entry_id` (and optional `module_id`):
+    /// - When `module_id` is `Some(m)`: returns `Some("body:{entry_id}/{m}")`
+    ///   only if that exact prose module is rendered as a chapter here.
+    /// - When `module_id` is `None`: returns the first chapter owned by
+    ///   `entry_id`, or for a prose-less heading section present here, the
+    ///   first prose chapter following it in reading order.
+    pub fn doc_for_entry(&self, entry_id: &str, module_id: Option<&str>) -> Option<&str> {
+        if let Some(module) = module_id {
+            let doc = format!("body:{entry_id}/{module}");
+            return self
+                .chapter_of(&doc)
+                .and_then(|ix| self.chapters.get(ix))
+                .map(|c| c.doc.as_str());
+        }
+        if let Some(ch) = self.chapters.iter().find(|c| c.entry == entry_id) {
+            return Some(ch.doc.as_str());
+        }
+        let sec_idx = self.sections.iter().position(|s| s.entry == entry_id)?;
+        self.sections[sec_idx..]
+            .iter()
+            .find_map(|s| s.doc.as_deref().filter(|d| self.chapter_of(d).is_some()))
+    }
+
+    /// Whether this Read-through view's paint layers hold a resolved prose
+    /// anchor for `comment_id` (open or resolved).
+    pub fn has_comment_anchor(&self, comment_id: &str, cx: &App) -> bool {
+        self.decor.layers().read(cx).has_comment(comment_id)
+    }
+
+    /// Whether chapter `doc` inside this Read-through view holds a resolved
+    /// prose anchor for `comment_id` (open or resolved).
+    pub fn has_comment_anchor_in(&self, doc: &str, comment_id: &str, cx: &App) -> bool {
+        self.decor.layers().read(cx).has_comment_in(doc, comment_id)
+    }
+
     /// Scrolls to chapter `doc`'s title (the table of contents) and puts the
     /// caret at its start.
     pub fn jump_to(&mut self, doc: &str, window: &mut Window, cx: &mut Context<Self>) -> bool {

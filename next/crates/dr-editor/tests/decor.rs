@@ -269,6 +269,86 @@ fn jumping_to_a_comment_draws_it_and_shows_it(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn jumping_to_a_comment_while_marks_hidden_plays_animation_then_hides(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "雨夜，钟楼停了。\n他在楼下等，等到天亮。");
+    let note = comment(&e, &doc, "note", (12, 16));
+    let other = comment(&e, &doc, "note", (0, 2));
+    let (view, cx) = open(cx, &e, &doc);
+    assert!(wait_for(cx, |cx| {
+        range(&view, cx, "comments", &note) == Some(12..16)
+            && range(&view, cx, "comments", &other) == Some(0..2)
+    }));
+
+    // Hide comment marks (editor bottom-bar toggle OFF).
+    view.update(cx, |v, cx| {
+        v.decor_layers()
+            .update(cx, |l, cx| l.set_comment_marks_visible(false, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(range(&view, cx, "comments", &note), None);
+    assert_eq!(range(&view, cx, "comments", &other), None);
+
+    // Jumping to `note` scrolls to it and temporarily draws its sand animation
+    // while keeping unrelated comments hidden.
+    cx.update(|_, cx| ReviewFocus::jump(&note, cx));
+    cx.run_until_parked();
+    let editor = prose(&view, cx);
+    assert_eq!(editor.read_with(cx, |e, _| e.selection().head), 12);
+    assert_eq!(range(&view, cx, "comments", &note), Some(12..16));
+    assert_eq!(range(&view, cx, "comments", &other), None);
+
+    // Once the animation + hold duration finishes, the mark hides again cleanly.
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(range(&view, cx, "comments", &note), None);
+    assert_eq!(range(&view, cx, "comments", &other), None);
+
+    // Turning comment marks back ON restores every open comment without loss.
+    view.update(cx, |v, cx| {
+        v.decor_layers()
+            .update(cx, |l, cx| l.set_comment_marks_visible(true, cx));
+    });
+    cx.run_until_parked();
+    assert_eq!(range(&view, cx, "comments", &note), Some(12..16));
+    assert_eq!(range(&view, cx, "comments", &other), Some(0..2));
+}
+
+#[gpui::test]
+fn jumping_to_a_resolved_comment_plays_transient_animation_then_hides(cx: &mut TestAppContext) {
+    let e = env();
+    let doc = chapter(&e, "雨夜，钟楼停了。\n他在楼下等，等到天亮。");
+    let note = comment(&e, &doc, "note", (12, 16));
+    let open_note = comment(&e, &doc, "note", (0, 2));
+    let (view, cx) = open(cx, &e, &doc);
+    assert!(wait_for(cx, |cx| {
+        range(&view, cx, "comments", &note) == Some(12..16)
+            && range(&view, cx, "comments", &open_note) == Some(0..2)
+    }));
+
+    out(
+        &e.ws,
+        &Actor::User,
+        "comment.update",
+        json!({"book": e.book, "id": note, "status": "resolved"}),
+    );
+    assert!(wait_for(cx, |cx| range(&view, cx, "comments", &note).is_none()));
+    assert_eq!(range(&view, cx, "comments", &open_note), Some(0..2));
+
+    cx.update(|_, cx| ReviewFocus::jump(&note, cx));
+    cx.run_until_parked();
+    let editor = prose(&view, cx);
+    assert_eq!(editor.read_with(cx, |e, _| e.selection().head), 12);
+    assert_eq!(range(&view, cx, "comments", &note), Some(12..16));
+    assert_eq!(range(&view, cx, "comments", &open_note), Some(0..2));
+
+    cx.executor().advance_clock(Duration::from_secs(2));
+    cx.run_until_parked();
+    assert_eq!(range(&view, cx, "comments", &note), None);
+    assert_eq!(range(&view, cx, "comments", &open_note), Some(0..2));
+}
+
+#[gpui::test]
 fn the_agents_changes_are_inked_and_kept_on_this_device(cx: &mut TestAppContext) {
     let e = env();
     let doc = chapter(&e, "开头。中间。结尾。");

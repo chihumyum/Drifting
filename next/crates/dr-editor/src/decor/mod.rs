@@ -90,16 +90,42 @@ const LINKS_SLICE: usize = 60_000;
 const RESOLVE_AGAIN: Duration = Duration::from_millis(20);
 const RESOLVE_TRIES: u32 = 8;
 
-/// An open comment on a document, where it is.
+/// Timing for temporarily revealing a comment anchor during a Review jump
+/// when comment marks are hidden (or the comment is resolved), matching
+/// `gpui_prose::render::motion::{DRAW, DRAW_PER_ROW}` plus a short readable
+/// hold before fading back out.
+const TRANSIENT_DRAW_BASE: Duration = Duration::from_millis(380);
+const TRANSIENT_DRAW_PER_ROW: Duration = Duration::from_millis(120);
+const TRANSIENT_HOLD: Duration = Duration::from_millis(450);
+const TRANSIENT_REDUCED_HOLD: Duration = Duration::from_millis(650);
+
+fn transient_jump_duration(range_len: usize, reduce_motion: bool) -> Duration {
+    if reduce_motion {
+        return TRANSIENT_REDUCED_HOLD;
+    }
+    let rows = (range_len.max(1) as f32 / 34.0).ceil().clamp(1.0, 8.0) as u32;
+    TRANSIENT_DRAW_BASE + TRANSIENT_DRAW_PER_ROW * rows.saturating_sub(1) + TRANSIENT_HOLD
+}
+
+/// An anchored comment on a document, where it is.
 #[derive(Clone, Debug, PartialEq)]
 struct CommentMark {
     id: String,
     todo: bool,
+    resolved: bool,
     /// Where it was found; once handed to the editor, the editor moves it
     /// with every edit and [`Layers::current_comments`] reads it back.
     range: Range<usize>,
     /// Handed to the editor.
     drawn: bool,
+}
+
+#[derive(Clone, Debug)]
+struct TransientJump {
+    serial: u64,
+    comment: String,
+    chapter: usize,
+    range_len: usize,
 }
 
 /// One chapter of the editor.
@@ -264,6 +290,11 @@ pub struct Layers {
     pub name_reads: usize,
     /// The jump last shown, so a repeated notice does not scroll again.
     shown_jump: u64,
+    /// A single jumped comment temporarily revealed while comment marks are
+    /// hidden (or while jumping to a resolved comment), hidden again once its
+    /// draw animation completes.
+    transient_jump: Option<TransientJump>,
+    transient_hide_task: Option<Task<()>>,
     /// The paragraph last sent as `editing` with `todo.project`, and its
     /// chapter.
     editing: Option<(usize, String)>,
@@ -358,6 +389,8 @@ impl Layers {
             names: None,
             name_reads: 0,
             shown_jump: 0,
+            transient_jump: None,
+            transient_hide_task: None,
             editing: None,
             dirty_editing: false,
             focused: false,
@@ -377,7 +410,7 @@ impl Layers {
                 layers.send_projection(chapter, &markers, None, cx);
             }
         }
-        layers.load_comments(0, cx);
+        layers.load_comments(0, window, cx);
         layers.load_names(cx);
         layers
     }
@@ -434,7 +467,7 @@ impl Layers {
                 }
                 let alive = this.update_in(cx, |this, window, cx| {
                     if notices.contains(&Notice::Comments) {
-                        this.load_comments(0, cx);
+                        this.load_comments(0, window, cx);
                     }
                     if notices.contains(&Notice::Book) || notices.contains(&Notice::Comments) {
                         this.load_names(cx);
@@ -480,6 +513,9 @@ impl Layers {
             self.load_agent(chapter, 0, cx);
             self.parts[chapter].links_dirty = true;
         }
+        if self.transient_jump.is_some() && self.transient_hide_task.is_none() {
+            self.schedule_transient_hide(cx);
+        }
         self.run_links_now(cx);
     }
 
@@ -488,15 +524,32 @@ impl Layers {
         self.index.get(doc).copied()
     }
 
+    /// Whether any chapter in this editor currently holds an anchor range for
+    /// `comment_id` (open or resolved).
+    pub fn has_comment(&self, comment_id: &str) -> bool {
+        self.parts
+            .iter()
+            .any(|part| part.comments.iter().any(|c| c.id == comment_id))
+    }
+
+    /// Whether chapter `doc` in this editor currently holds an anchor range for
+    /// `comment_id` (open or resolved).
+    pub fn has_comment_in(&self, doc: &str, comment_id: &str) -> bool {
+        self.index
+            .get(doc)
+            .and_then(|&ix| self.parts.get(ix))
+            .is_some_and(|part| part.comments.iter().any(|c| c.id == comment_id))
+    }
+
     // ----- comments -------------------------------------------------------------------
 
-    /// Reads every open comment's anchor and where it is now.
-    fn load_comments(&mut self, tried: u32, cx: &mut Context<Layers>) {
+    /// Reads every anchored comment's anchor and where it is now.
+    fn load_comments(&mut self, tried: u32, window: &mut Window, cx: &mut Context<Layers>) {
         let (ws, book) = (self.ws.clone(), self.book.clone());
         let docs: Vec<(String, Option<EventCount>)> = (0..self.parts.len())
             .map(|c| (self.parts[c].doc.clone(), self.event_count(c, cx)))
             .collect();
-        cx.spawn(async move |this, cx| {
+        cx.spawn_in(window, async move |this, cx| {
             if tried > 0 {
                 cx.background_executor().timer(RESOLVE_AGAIN).await;
             }
@@ -504,16 +557,16 @@ impl Layers {
                 .background_executor()
                 .spawn(async move { comment_ranges(&ws, &book, docs) })
                 .await;
-            this.update(cx, |this, cx| match found {
+            this.update_in(cx, |this, window, cx| match found {
                 Ok(read) => {
                     let stale = read
                         .chapters
                         .iter()
                         .any(|(chapter, (_, seen))| !this.shows(*chapter, *seen, cx));
                     if stale && tried < RESOLVE_TRIES {
-                        this.load_comments(tried + 1, cx);
+                        this.load_comments(tried + 1, window, cx);
                     } else {
-                        this.took_comments(read.chapters, cx);
+                        this.took_comments(read.chapters, window, cx);
                     }
                 }
                 Err(e) => log::warn!("dr-editor: comment anchors: {e}"),
@@ -556,18 +609,23 @@ impl Layers {
             .unwrap_or(true)
     }
 
-    fn took_comments(&mut self, found: Vec<(usize, Seen<CommentFound>)>, cx: &mut Context<Layers>) {
+    fn took_comments(
+        &mut self,
+        found: Vec<(usize, Seen<CommentFound>)>,
+        window: &mut Window,
+        cx: &mut Context<Layers>,
+    ) {
         let mut found: HashMap<usize, CommentFound> =
             found.into_iter().map(|(c, (f, _))| (c, f)).collect();
-        // The editor carries the anchors through deletions and undo.
+        // The editor carries open anchors through deletions and undo.
         if let Some(editor) = self.editor.upgrade() {
             editor.update(cx, |e, _| {
                 for (chapter, list) in &found {
                     let Some(c) = e.book_mut().chapters.get_mut(*chapter) else {
                         continue;
                     };
-                    for (id, _, anchor, _) in list {
-                        if let Some(a) = anchors::decode(anchor) {
+                    for (id, _, resolved, anchor, _) in list {
+                        if !*resolved && let Some(a) = anchors::decode(anchor) {
                             c.doc.set_anchor(id.clone(), a);
                         }
                     }
@@ -582,10 +640,11 @@ impl Layers {
             }
             part.comments = list
                 .into_iter()
-                .filter_map(|(id, todo, _, range)| {
+                .filter_map(|(id, todo, resolved, _, range)| {
                     Some(CommentMark {
                         id,
                         todo,
+                        resolved,
                         range: range?,
                         drawn: false,
                     })
@@ -593,6 +652,7 @@ impl Layers {
                 .collect();
             self.submit_comments(chapter, cx);
         }
+        self.apply_review_jump(window, cx);
     }
 
     /// Brings a chapter's comment ranges up to where the editor has moved
@@ -623,17 +683,76 @@ impl Layers {
             return;
         }
         self.comment_marks_visible = visible;
+        if visible
+            && let Some(transient) = &self.transient_jump
+            && self
+                .parts
+                .get(transient.chapter)
+                .and_then(|p| p.comments.iter().find(|c| c.id == transient.comment))
+                .is_some_and(|c| !c.resolved)
+        {
+            self.transient_jump = None;
+            self.transient_hide_task = None;
+        }
         for chapter in 0..self.parts.len() {
             self.submit_comments(chapter, cx);
         }
+    }
+
+    fn schedule_transient_hide(&mut self, cx: &mut Context<Layers>) {
+        let (Some(looks), Some(transient)) = (self.looks.as_ref(), self.transient_jump.clone())
+        else {
+            return;
+        };
+        let wait = transient_jump_duration(transient.range_len, looks.reduce_motion);
+        let serial = transient.serial;
+        let comment = transient.comment;
+        let chapter = transient.chapter;
+        self.transient_hide_task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            this.update(cx, |this, cx| {
+                if this
+                    .transient_jump
+                    .as_ref()
+                    .is_some_and(|t| t.serial == serial)
+                {
+                    this.transient_jump = None;
+                    this.transient_hide_task = None;
+                    if ReviewFocus::get(cx)
+                        .jump
+                        .as_ref()
+                        .is_some_and(|j| j.serial == serial)
+                    {
+                        ReviewFocus::settle(&comment, cx);
+                    }
+                    if chapter < this.parts.len() {
+                        this.submit_comments(chapter, cx);
+                    }
+                }
+            })
+            .ok();
+        }));
     }
 
     fn submit_comments(&mut self, chapter: usize, cx: &mut Context<Layers>) {
         let (Some(looks), Some(editor)) = (self.looks.clone(), self.editor.upgrade()) else {
             return;
         };
-        if !self.comment_marks_visible {
+        let transient = self
+            .transient_jump
+            .as_ref()
+            .filter(|t| t.chapter == chapter)
+            .cloned();
+        let show_all_open = self.comment_marks_visible;
+        let any_wanted = self.parts[chapter].comments.iter().any(|c| {
+            (show_all_open && !c.resolved) || transient.as_ref().is_some_and(|t| t.comment == c.id)
+        });
+        if !any_wanted {
             if self.parts[chapter].had_comments {
+                self.current_comments(chapter, cx);
+                for c in &mut self.parts[chapter].comments {
+                    c.drawn = false;
+                }
                 self.parts[chapter].had_comments = false;
                 editor.update(cx, |e, cx| {
                     e.set_decorations(chapter, "comments", Vec::new(), cx)
@@ -641,48 +760,45 @@ impl Layers {
             }
             return;
         }
-        if self.parts[chapter].comments.is_empty() && !self.parts[chapter].had_comments {
-            return;
-        }
         self.current_comments(chapter, cx);
         let part = &mut self.parts[chapter];
-        for c in &mut part.comments {
-            c.drawn = true;
-        }
-        part.had_comments = !part.comments.is_empty();
         let focus = ReviewFocus::get(cx);
-        let decorations: Vec<Decoration> = part
-            .comments
-            .iter()
-            .map(|c| {
-                let (wash, color) = if c.todo {
-                    (looks.todo_wash(), looks.todo_ink)
-                } else {
-                    (looks.comment_wash(), looks.comment)
-                };
-                let emphasis = match &focus.jump {
-                    Some(j) if j.comment == c.id => Emphasis::Drawn(j.serial),
-                    _ if focus.cards.contains(&c.id) => Emphasis::Hot,
-                    _ => Emphasis::Rest,
-                };
+        let mut decorations = Vec::new();
+        for c in &mut part.comments {
+            let is_transient = transient.as_ref().is_some_and(|t| t.comment == c.id);
+            let keep = (show_all_open && !c.resolved) || is_transient;
+            c.drawn = keep;
+            if !keep {
+                continue;
+            }
+            let (wash, color) = if c.todo {
+                (looks.todo_wash(), looks.todo_ink)
+            } else {
+                (looks.comment_wash(), looks.comment)
+            };
+            let emphasis = match &focus.jump {
+                Some(j) if j.comment == c.id => Emphasis::Drawn(j.serial),
+                _ if is_transient => Emphasis::Drawn(transient.as_ref().map_or(0, |t| t.serial)),
+                _ if focus.cards.contains(&c.id) => Emphasis::Hot,
+                _ => Emphasis::Rest,
+            };
+            decorations.push(
                 Decoration::new(c.id.clone(), c.range.clone(), Look::Wash(wash))
                     .touch(Touch::POINT)
                     .emphasis(emphasis)
                     .tick(Tick {
                         color,
                         lane: TickLane::Span,
-                    })
-            })
-            .collect();
+                    }),
+            );
+        }
+        part.had_comments = !decorations.is_empty();
         editor.update(cx, |e, cx| {
             e.set_decorations(chapter, "comments", decorations, cx)
         });
     }
 
-    fn on_review_focus(&mut self, window: &mut Window, cx: &mut Context<Layers>) {
-        for chapter in 0..self.parts.len() {
-            self.submit_comments(chapter, cx);
-        }
+    fn apply_review_jump(&mut self, window: &mut Window, cx: &mut Context<Layers>) {
         let focus = ReviewFocus::get(cx);
         let Some(jump) = focus.jump.filter(|j| j.serial != self.shown_jump) else {
             return;
@@ -693,18 +809,50 @@ impl Layers {
                 .comments
                 .iter()
                 .find(|c| c.id == jump.comment)
-                .map(|c| (chapter, c.range.clone()))
+                .map(|c| (chapter, c.range.clone(), c.resolved))
         });
-        let Some((chapter, range)) = found else {
+        let Some((chapter, range, resolved)) = found else {
             return;
         };
         self.shown_jump = jump.serial;
+        if !self.comment_marks_visible || resolved {
+            let prev_chapter = self.transient_jump.as_ref().map(|t| t.chapter);
+            self.transient_jump = Some(TransientJump {
+                serial: jump.serial,
+                comment: jump.comment.clone(),
+                chapter,
+                range_len: range.len(),
+            });
+            self.transient_hide_task = None;
+            if let Some(prev) = prev_chapter
+                && prev != chapter
+            {
+                self.submit_comments(prev, cx);
+            }
+            self.submit_comments(chapter, cx);
+            self.schedule_transient_hide(cx);
+        } else {
+            if let Some(prev) = self.transient_jump.take() {
+                self.transient_hide_task = None;
+                if prev.chapter != chapter {
+                    self.submit_comments(prev.chapter, cx);
+                }
+            }
+            self.submit_comments(chapter, cx);
+        }
         if let Some(editor) = self.editor.upgrade() {
             editor.update(cx, |e, cx| {
                 // The caret at its start brings it into view; the sand is
                 // drawn along its rows (`Emphasis::Drawn`).
                 e.select(chapter, range.start..range.start, window, cx);
             });
+        }
+    }
+
+    fn on_review_focus(&mut self, window: &mut Window, cx: &mut Context<Layers>) {
+        self.apply_review_jump(window, cx);
+        for chapter in 0..self.parts.len() {
+            self.submit_comments(chapter, cx);
         }
     }
 
@@ -735,7 +883,21 @@ impl Layers {
                     .update(cx, |m, cx| m.forget(&doc, &[id.as_str()], cx));
             }
             DecorationEvent::Settled { key, .. } if key.group == "comments" => {
+                let cleared = self
+                    .transient_jump
+                    .as_ref()
+                    .is_some_and(|t| t.comment == key.id.as_ref())
+                    .then(|| {
+                        self.transient_hide_task = None;
+                        self.transient_jump.take()
+                    })
+                    .flatten();
                 ReviewFocus::settle(&key.id, cx);
+                if let Some(prev) = cleared
+                    && prev.chapter < self.parts.len()
+                {
+                    self.submit_comments(prev.chapter, cx);
+                }
             }
             DecorationEvent::TickClicked { key, .. } if key.group == "comments" => {
                 ReviewFocus::jump(&key.id, cx);
@@ -1308,9 +1470,9 @@ impl BookEditor {
 
 // ----- work off the main thread ---------------------------------------------------------
 
-/// `(id, is TODO, anchor, range now)` of every open anchored comment on a
+/// `(id, is TODO, resolved, anchor, range now)` of every anchored comment on a
 /// document; ranges are resolved on the document's holder thread.
-type CommentFound = Vec<(String, bool, EncodedAnchor, Option<Range<usize>>)>;
+type CommentFound = Vec<(String, bool, bool, EncodedAnchor, Option<Range<usize>>)>;
 
 /// Found on the holder thread, with the event count it saw there.
 type Seen<T> = (T, Option<u64>);
@@ -1337,11 +1499,13 @@ fn comment_ranges(
     let wanted: HashSet<String> = docs.iter().map(|(d, _)| d.clone()).collect();
     let mut by_doc = handle
         .read(move |d| {
-            let mut out: HashMap<String, Vec<(String, bool, EncodedAnchor)>> = HashMap::new();
+            let mut out: HashMap<String, Vec<(String, bool, bool, EncodedAnchor)>> = HashMap::new();
 
             let reader = dr_doc::v3::BookReaderV3::from_loro(book_id, d)?;
             for c in reader.view().comments() {
-                if c.status != CommentStatus::Open || c.target_missing {
+                if !matches!(c.status, CommentStatus::Open | CommentStatus::Resolved)
+                    || c.target_missing
+                {
                     continue;
                 }
                 let (Some(target), Some(anchor)) = (c.target.as_ref(), c.anchor.as_ref()) else {
@@ -1359,6 +1523,7 @@ fn comment_ranges(
                     out.entry(doc).or_default().push((
                         c.id.to_string(),
                         matches!(c.origin, CommentOrigin::Marker | CommentOrigin::Task),
+                        c.status == CommentStatus::Resolved,
                         anchor.clone(),
                     ));
                 }
@@ -1381,12 +1546,12 @@ fn comment_ranges(
             .read(move |d| {
                 let found = open
                     .into_iter()
-                    .map(|(id, todo, enc)| {
+                    .map(|(id, todo, resolved, enc)| {
                         let range = anchors::decode(&enc)
                             .and_then(|a| a.resolve(d))
                             .filter(|r| !r.collapsed)
                             .map(|r| r.range);
-                        (id, todo, enc, range)
+                        (id, todo, resolved, enc, range)
                     })
                     .collect();
                 (found, count.as_ref().map(EventCount::now))

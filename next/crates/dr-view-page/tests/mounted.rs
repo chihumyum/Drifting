@@ -732,3 +732,195 @@ fn whole_book_opens_from_timeline_view_and_lane_targets_and_closes_when_removed(
         })
     });
 }
+
+#[gpui::test]
+fn review_view_original_jumps_in_place_inside_read_through_view_and_animates_even_when_hidden(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, book, entry) = fixture();
+    let initial = dr_shell::book::Book::load(&lib, &book).unwrap();
+    let v = initial.v3().unwrap();
+    let ms_root = v.roots[0].clone();
+    let prose_mod = "mod-prose";
+
+    // Create a second chapter inside the manuscript with an anchored prose comment,
+    // an unanchored entry-level comment on the first chapter, and a character entry
+    // outside the manuscript.
+    let ch2 = call(
+        &lib,
+        "entry.create",
+        json!({"book": book, "parent": ms_root, "template": "tpl-chapter", "title": "第二章"}),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    call(
+        &lib,
+        "module.set_prose",
+        json!({
+            "book": book,
+            "owner": ch2,
+            "module": prose_mod,
+            "paragraphs": [
+                {"text": "第一段开篇。"},
+                {"text": "雨夜钟楼停了下来。"}
+            ]
+        }),
+    );
+    let ch1_doc = format!("body:{entry}/{prose_mod}");
+    let ch2_doc = format!("body:{ch2}/{prose_mod}");
+    let c_in_book = call(
+        &lib,
+        "comment.create",
+        json!({
+            "book": book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": ch2},
+            "module": prose_mod,
+            "range": [8, 12],
+            "body": "通读视图内跳这里"
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let c_ch1_unanchored = call(
+        &lib,
+        "comment.create",
+        json!({
+            "book": book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": entry},
+            "body": "第一章整条批注"
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let char_entry = v
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-character"))
+        .unwrap()
+        .id
+        .clone();
+    let c_outside = call(
+        &lib,
+        "comment.create",
+        json!({
+            "book": book,
+            "origin": "manual",
+            "target": {"kind": "entry", "id": char_entry},
+            "body": "不在通读视图里"
+        }),
+    )["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+
+    let (ws, cx) = setup(cx, &lib, &book);
+    // Hide editor comment marks to verify jump animation still plays and auto-hides.
+    cx.update(|_, cx| {
+        dr_shell::Settings::update(cx, |f| {
+            f.set(
+                dr_shell::settings::registry::COMMENT_MARKS_VISIBLE,
+                Value::Bool(false),
+                None,
+            )
+            .unwrap();
+        });
+    });
+    let book_target = Target::Book(ms_root.parse().unwrap());
+    ws.update(cx, |w, cx| {
+        w.open(book_target.clone(), Open::KEEP, cx);
+    });
+    wait(cx, |cx| {
+        ws.read_with(cx, |w, cx| {
+            w.book_editor_of(&book_target)
+                .is_some_and(|b| b.read(cx).has_comment_anchor_in(&ch2_doc, &c_in_book, cx))
+        })
+    });
+
+    let book_ed = ws.read_with(cx, |w, _| w.book_editor_of(&book_target).unwrap().clone());
+    let ch1_ix = book_ed.read_with(cx, |b, _| b.chapter_of(&ch1_doc).unwrap());
+    let ch2_ix = book_ed.read_with(cx, |b, _| b.chapter_of(&ch2_doc).unwrap());
+
+    // Initially hidden because COMMENT_MARKS_VISIBLE is false.
+    assert_eq!(
+        book_ed.read_with(cx, |b, cx| b
+            .editor()
+            .read(cx)
+            .decoration_range(ch2_ix, "comments", &c_in_book)),
+        None
+    );
+
+    // Jump to anchored `c_in_book`: stays on Read-through view (no new entry tab!),
+    // moves caret to ch2 anchor, and plays the highlight animation transiently.
+    let ch2_target = target(&ch2, Some(prose_mod));
+    cx.update(|window, cx| {
+        dr_editor::decor::ReviewFocus::jump(&c_in_book, cx);
+        ws.update(cx, |w, cx| {
+            w.open_review_target(ch2_target.clone(), window, cx);
+        });
+    });
+    wait(cx, |cx| {
+        book_ed.read_with(cx, |b, cx| {
+            let e = b.editor().read(cx);
+            e.selection().chapter == ch2_ix
+                && e.selection().head == 8
+                && e.decoration_range(ch2_ix, "comments", &c_in_book) == Some(8..12)
+        })
+    });
+    ws.read_with(cx, |w, _| {
+        assert_eq!(
+            w.nav.current(),
+            Some(&book_target),
+            "must stay inside the open Read-through view without opening a new entry tab"
+        );
+        assert!(
+            !w.nav.tabs().iter().any(|t| t.key() == ch2_target.key()),
+            "no single-entry tab should be spawned for a chapter already in Read-through view"
+        );
+    });
+
+    // After the draw animation + hold finishes, the transient highlight hides again.
+    cx.executor().advance_clock(Duration::from_secs(2));
+    wait(cx, |cx| {
+        book_ed.read_with(cx, |b, cx| {
+            b.editor()
+                .read(cx)
+                .decoration_range(ch2_ix, "comments", &c_in_book)
+                .is_none()
+        })
+    });
+
+    // Unanchored entry-level comment on ch1 also jumps in-place inside Read-through view.
+    let ch1_target = target(&entry, None);
+    cx.update(|window, cx| {
+        dr_editor::decor::ReviewFocus::jump(&c_ch1_unanchored, cx);
+        ws.update(cx, |w, cx| {
+            w.open_review_target(ch1_target.clone(), window, cx);
+        });
+    });
+    wait(cx, |cx| {
+        book_ed.read_with(cx, |b, cx| {
+            b.editor().read(cx).selection().chapter == ch1_ix
+        })
+    });
+    ws.read_with(cx, |w, _| {
+        assert_eq!(w.nav.current(), Some(&book_target));
+        assert!(!w.nav.tabs().iter().any(|t| t.key() == ch1_target.key()));
+    });
+
+    // Jumping to an entry outside this Read-through view still opens its own tab.
+    let outside_target = target(&char_entry, None);
+    cx.update(|window, cx| {
+        dr_editor::decor::ReviewFocus::jump(&c_outside, cx);
+        ws.update(cx, |w, cx| {
+            w.open_review_target(outside_target.clone(), window, cx);
+        });
+    });
+    wait(cx, |cx| {
+        ws.read_with(cx, |w, _| w.nav.current() == Some(&outside_target))
+    });
+}

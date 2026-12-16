@@ -197,4 +197,5 @@ cargo run --release -p dr-editor --example book-bench -- --write
 ## 2026-12-16：全应用界面名称统一改称「通读视图 / Read-through view」
 
 - `dr-i18n/own/*.json` 的 `v3Shell.bookView`（覆盖底栏视图顶栏、单条泳道菜单、层级条目页、左栏条目悬停卡及顶部标签栏回退标题）由「整书视图 / Book view」统一更名为「通读视图 / Read-through view」（九语同步），更直观体现按顺序连读并编辑当前容器下全部条目的能力，避免与左栏「成书」Tab 混淆。
+- 2026-12-17：通读视图打开期间点击审阅卡「查看原文」时，若对应条目或正文模块已包含在当前通读视图内（`BookEditor::doc_for_entry`），不再新开单条目标签页，而是直接在通读视图内跳至锚点并播放批注动画（即使底栏「展示批注」关闭也会播完再自动淡出隐藏）。回归：`dr-view-page/tests/mounted.rs::review_view_original_jumps_in_place_inside_read_through_view_and_animates_even_when_hidden`。
 
