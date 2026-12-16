@@ -75,18 +75,12 @@ impl Timeline {
             dragging,
         };
         let bounds_cell = self.minimap_bounds.clone();
-        let max_w = if self.filled {
-            minimap::FILLED_MAX_W
-        } else {
-            minimap::BAR_MAX_W
-        };
-        let height = (dock.head_height - 6.0).max(20.0);
+        let height = (dock.head_height - 4.0).max(22.0);
         Some(
             div()
                 .id("v3-timeline-minimap")
                 .debug_selector(|| "v3-timeline-minimap".into())
                 .w_full()
-                .max_w(px(max_w))
                 .h(px(height))
                 .rounded(px(radius::SM))
                 .bg(palette.paper.solid())
@@ -226,8 +220,7 @@ impl Timeline {
                 .h_full()
                 .flex()
                 .items_center()
-                .justify_center()
-                .px(px(space::S2))
+                .px(px(space::S1))
                 .children(minimap),
         )
         .when(has_view, |el| {

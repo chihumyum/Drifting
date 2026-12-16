@@ -550,5 +550,5 @@ v2.2 测试，未合 main、未推送、未改 progress.md。提交本记录后�
 
 ### 2026-12-16：底栏顶栏二维泳道缩略图（Minimap）
 
-- **顶栏居中缩略图**（`dr-view-timeline/src/v3/{minimap.rs, mod.rs, render.rs, interaction.rs}`、`dr-i18n/own/*.json` 九语 `v3Timeline.minimap`）：利用 `v3-timeline-header` 左侧视图区与右侧工具按钮之间的空白区域，当视图存在泳道或刻度钉时居中绘制 `v3-timeline-minimap`（收起态最大宽 `380 px`，铺满态最大宽 `520 px`，高随标准/紧凑密度自适应）。
+- **顶栏自适应宽缩略图**（`dr-view-timeline/src/v3/{minimap.rs, mod.rs, render.rs, interaction.rs}`、`dr-i18n/own/*.json` 九语 `v3Timeline.minimap`）：充分利用 `v3-timeline-header` 左侧视图区与右侧工具按钮之间的全部空白区域，当视图存在泳道或刻度钉时以 `flex-1` 自适应宽度填满中部绘制 `v3-timeline-minimap`（无硬编码最大宽上限，高度贴合标准/紧凑顶栏）。
 - **二维视口浮框与双向联动**：画布微缩绘制全部泳道色带、已摆放条目块（当前打开条目高亮）、刻度钉竖线，并以四块不重叠遮罩柔化视口外区域、叠加强调色浮动视口框；视口框随泳道横向/纵向滚动、缩放、铺满切换及窗口尺寸变化实时同步。支持在缩略图内直接点击定位或按住视口框二维拖拽平移（同时同步 `scroll`、`v_scroll` 与左侧泳道名 `rail_scroll`），松手后写回水平滚动记忆。回归：`dr-view-timeline/src/v3/minimap.rs` 单元测试与 `dr-view-timeline/tests/v5_bottom_lanes.rs::header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes`。
