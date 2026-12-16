@@ -175,9 +175,46 @@ impl Workspace {
         self.changed(cx);
     }
 
+    /// Opens the target a Review card's 「查看原文」 points at. When the active
+    /// tab is already a Read-through view (`Target::Book` / `BookView` /
+    /// `BookLane`) containing the target entry/module, stays on that
+    /// Read-through view and jumps directly inside it instead of opening a new
+    /// single-entry tab.
+    pub fn open_review_target(
+        &mut self,
+        target: Target,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Target::Entry { id, module } = &target
+            && let Some(book) = self.book_editor().cloned()
+        {
+            let doc = book
+                .read(cx)
+                .doc_for_entry(id.as_str(), module.as_ref().map(|m| m.as_str()))
+                .map(str::to_owned);
+            if let Some(doc) = doc {
+                self.exit_fill(window, cx);
+                let has_anchor = ReviewFocus::get(cx)
+                    .jump
+                    .as_ref()
+                    .is_some_and(|j| book.read(cx).has_comment_anchor_in(&doc, &j.comment, cx));
+                if !has_anchor {
+                    book.update(cx, |b, cx| {
+                        b.jump_to(&doc, window, cx);
+                    });
+                }
+                self.changed(cx);
+                return;
+            }
+        }
+        self.open(target, Open::KEEP, cx);
+    }
+
     /// Reveal a comment which the caller has resolved in the current book.
     /// Floating/unlocated comments belong in Review; located comments also
-    /// open their actual page and use M18's existing focus signal.
+    /// open their actual page (or jump in-place in an active Read-through view)
+    /// and use M18's existing focus signal.
     pub fn reveal_comment(
         &mut self,
         id: &str,
@@ -193,9 +230,6 @@ impl Workspace {
             return None;
         }
         self.exit_fill(window, cx);
-        if let Some(target) = target {
-            self.open(target, Open::KEEP, cx);
-        }
         let reduce = self.reduce_motion(window, cx);
         self.right.set_open(true, reduce);
         self.right.panes.reveal(super::RightTab::Review);
@@ -205,6 +239,9 @@ impl Workspace {
         };
         let revealed = dr_view_review::reveal_comment(pane, &self.book_id, id, cx)?;
         dr_editor::decor::ReviewFocus::jump(id, cx);
+        if let Some(target) = target {
+            self.open_review_target(target, window, cx);
+        }
         self.changed(cx);
         Some(revealed)
     }

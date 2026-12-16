@@ -1863,14 +1863,14 @@ fn v3_review_open(
 ) -> Option<dr_view_review::v3_panel::Open> {
     let owner = V3PanelOwner::of(ws)?;
     let shell = cx.weak_entity();
-    Some(Rc::new(move |source, _, cx| {
+    Some(Rc::new(move |source, window, cx| {
         let Some(target) = v3_review_target(source) else {
             return;
         };
         shell
             .update(cx, |ws, cx| {
                 if owner.matches(ws) && ws.book.exists(&target) {
-                    ws.open(target, Open::KEEP, cx);
+                    ws.open_review_target(target, window, cx);
                 }
             })
             .ok();
