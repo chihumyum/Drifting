@@ -1263,18 +1263,12 @@ fn four_lanes_in_the_bar(
     (dir, host, lines, cx)
 }
 
-/// 「底栏上下滚动时会触发左右滚动。」(2026-12-04): GPUI turned a vertical
-/// wheel sideways in the box that scrolls only sideways, and gave each
-/// box its own axis of a slanting swipe, so scrolling the lanes also
-/// scrolled the tracks. Now a gesture goes the way its first movement
-/// mostly went, until it ends (the momentum after the lift is part of it):
-/// up and down scrolls only the lanes (their names with them), sideways
-/// only the tracks. A mouse's wheel scrolls up and down; with Shift,
-/// sideways, straight after. ⌘ and the wheel zoom without scrolling. Over
-/// the names the wheel only scrolls up and down, over the ruler only
-/// sideways (each turned the other way before).
+/// Free 2D trackpad panning across both tracks (X) and lanes + rail (Y),
+/// matching the relations force graph and the header 2D minimap. Pure vertical
+/// or horizontal mouse wheel inputs still move only their own axis, ⌘+wheel
+/// zooms without scrolling, and no wheel event bleeds out to outer panes.
 #[gpui::test]
-fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext) {
+fn the_wheel_pans_the_bottom_panel_freely_in_2d(cx: &mut TestAppContext) {
     let (_dir, host, lines, cx) = four_lanes_in_the_bar(cx);
     let first = lines[0].as_str();
     let (top, bottom) = lanes_window(cx);
@@ -1282,46 +1276,35 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     let over_lanes = point(x, (top + bottom) / 2.0);
     let start = lanes_at(cx, first);
 
-    // A trackpad's swipe upwards (the lanes scroll down), drifting
-    // sideways, once mostly so; the lift and the momentum after it.
+    // A diagonal, curving two-finger gesture moves both tracks and lanes
+    // smoothly together without locking to the initial axis.
     let none = Modifiers::none();
-    wheel(cx, over_lanes, (2., -10.), TouchPhase::Started, none);
-    wheel(cx, over_lanes, (-30., -4.), TouchPhase::Moved, none);
-    wheel(cx, over_lanes, (0., -12.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (-20., -10.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-30., -15.), TouchPhase::Moved, none);
+    wheel(cx, over_lanes, (10., 5.), TouchPhase::Moved, none);
     wheel(cx, over_lanes, (0., 0.), TouchPhase::Ended, none);
-    wheel(cx, over_lanes, (-6., -3.), TouchPhase::Moved, none);
-    let down = lanes_at(cx, first);
-    assert_eq!(down.0, start.0, "the tracks did not scroll sideways");
+    let curved = lanes_at(cx, first);
     assert!(
-        ((start.1.0 - down.1.0) - px(29.)).abs() < px(0.5),
-        "the lanes went down 29 px: {down:?} from {start:?}"
+        ((start.0 - curved.0) - px(40.)).abs() < px(0.5),
+        "tracks panned 40 px horizontally: {curved:?} from {start:?}"
     );
-    went_together(start.1, down.1);
-
-    // A sideways swipe, drifting up and down, once mostly so.
-    wheel(cx, over_lanes, (-40., -3.), TouchPhase::Started, none);
-    wheel(cx, over_lanes, (-20., -15.), TouchPhase::Moved, none);
-    wheel(cx, over_lanes, (-5., -30.), TouchPhase::Moved, none);
-    wheel(cx, over_lanes, (0., 0.), TouchPhase::Ended, none);
-    let aside = lanes_at(cx, first);
-    assert_eq!(aside.1, down.1, "the lanes did not scroll up or down");
     assert!(
-        ((down.0 - aside.0) - px(65.)).abs() < px(0.5),
-        "the tracks went 65 px sideways: {aside:?} from {down:?}"
+        ((start.1.0 - curved.1.0) - px(20.)).abs() < px(0.5),
+        "lanes panned 20 px vertically: {curved:?} from {start:?}"
     );
+    went_together(start.1, curved.1);
 
-    // A mouse's wheel, a moment later (a pause ends the swipe's gesture,
-    // the lift does not): up and down; Shift and the wheel (turned
-    // sideways by the system): sideways, straight after; without Shift
-    // again: up and down.
-    cx.executor().advance_clock(Duration::from_millis(150));
+    // Pure mouse wheel vertical moves only lanes; Shift+wheel moves only tracks.
     wheel_lines(cx, over_lanes, (0., -1.), none);
     let turned = lanes_at(cx, first);
-    assert_eq!(turned.0, aside.0);
-    assert!(turned.1.0 < aside.1.0, "{turned:?} from {aside:?}");
+    assert_eq!(
+        turned.0, curved.0,
+        "pure vertical wheel never drifts sideways"
+    );
+    assert!(turned.1.0 < curved.1.0, "{turned:?} from {curved:?}");
     wheel_lines(cx, over_lanes, (-1., 0.), Modifiers::shift());
     let shifted = lanes_at(cx, first);
-    assert_eq!(shifted.1, turned.1);
+    assert_eq!(shifted.1, turned.1, "pure horizontal wheel keeps lanes put");
     assert!(shifted.0 < turned.0, "{shifted:?} from {turned:?}");
     wheel_lines(cx, over_lanes, (0., -1.), none);
     let again = lanes_at(cx, first);
@@ -1340,49 +1323,35 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     assert!(t.read_with(cx, |t, _| t.zoom()) < 1.0);
     assert_eq!(lanes_at(cx, first).1, again.1);
 
-    // Over the names: sideways scrolls the tracks (2026-12-04 作者定：另加
-    // 一处滚动; between the lock and today it did nothing, and before the
-    // lock it was turned into scrolling them up and down); up and down
-    // scrolls them with the lanes.
+    // Over the lane names: both horizontal and vertical deltas pan cleanly.
     let names = bounds(cx, "v3-lane-rail");
     let over_names = point(names.center().x, (top + bottom) / 2.0);
     let before = lanes_at(cx, first);
-    wheel(cx, over_names, (-40., 0.), TouchPhase::Started, none);
-    let sideways = lanes_at(cx, first);
-    assert_eq!(sideways.1, before.1, "the lanes stayed put");
+    wheel(cx, over_names, (-40., 10.), TouchPhase::Started, none);
+    let panned_names = lanes_at(cx, first);
     assert!(
-        ((before.0 - sideways.0) - px(40.)).abs() < px(0.5),
-        "the tracks went 40 px sideways: {sideways:?} from {before:?}"
+        ((before.0 - panned_names.0) - px(40.)).abs() < px(0.5),
+        "tracks went 40 px sideways over names: {panned_names:?} from {before:?}"
     );
-    wheel(cx, over_names, (0., 10.), TouchPhase::Started, none);
-    let up = lanes_at(cx, first);
-    assert_eq!(up.0, sideways.0);
     assert!(
-        ((up.1.0 - sideways.1.0) - px(10.)).abs() < px(0.5),
-        "{up:?}"
+        ((panned_names.1.0 - before.1.0) - px(10.)).abs() < px(0.5),
+        "lanes went 10 px up over names: {panned_names:?} from {before:?}"
     );
-    went_together(sideways.1, up.1);
+    went_together(before.1, panned_names.1);
 
-    // Over the ruler: up and down scrolls the lanes (2026-12-04 作者定：另加
-    // 一处滚动; between the lock and today it did nothing, and before the
-    // lock it was turned into scrolling the tracks sideways); sideways
-    // scrolls the tracks.
+    // Over the ruler: both horizontal and vertical deltas pan cleanly.
     let over_ruler = point(x, top - px(model::RULER / 2.0));
-    wheel(cx, over_ruler, (0., -20.), TouchPhase::Started, none);
-    let ruler_down = lanes_at(cx, first);
-    assert_eq!(ruler_down.0, up.0, "the tracks stayed put");
-    assert!(
-        ((up.1.0 - ruler_down.1.0) - px(20.)).abs() < px(0.5),
-        "the lanes went 20 px down: {ruler_down:?} from {up:?}"
-    );
-    went_together(up.1, ruler_down.1);
-    wheel(cx, over_ruler, (-20., 0.), TouchPhase::Started, none);
+    wheel(cx, over_ruler, (-20., -20.), TouchPhase::Started, none);
     let ruled = lanes_at(cx, first);
-    assert_eq!(ruled.1, ruler_down.1);
     assert!(
-        ((ruler_down.0 - ruled.0) - px(20.)).abs() < px(0.5),
-        "{ruled:?}"
+        ((panned_names.0 - ruled.0) - px(20.)).abs() < px(0.5),
+        "tracks went 20 px sideways over ruler: {ruled:?} from {panned_names:?}"
     );
+    assert!(
+        ((panned_names.1.0 - ruled.1.0) - px(20.)).abs() < px(0.5),
+        "lanes went 20 px down over ruler: {ruled:?} from {panned_names:?}"
+    );
+    went_together(panned_names.1, ruled.1);
     assert_eq!(
         host.read_with(cx, |h, _| h.leaked_scrolls.get()),
         0,
@@ -1390,9 +1359,9 @@ fn the_wheel_scrolls_the_bottom_panel_one_way_a_gesture(cx: &mut TestAppContext)
     );
 }
 
-/// Filled (lanes 76 high) the wheel goes one way a gesture as well.
+/// Filled (lanes 76 high) pans freely in 2D across both axes as well.
 #[gpui::test]
-fn filled_the_wheel_scrolls_one_way_a_gesture_too(cx: &mut TestAppContext) {
+fn filled_the_wheel_pans_freely_in_2d_too(cx: &mut TestAppContext) {
     let (_dir, host, lines, cx) = four_lanes_in_the_bar(cx);
     let ws = host.read_with(cx, |h, _| h.workspace.clone());
     ws.update(cx, |ws, cx| {
@@ -1411,20 +1380,18 @@ fn filled_the_wheel_scrolls_one_way_a_gesture_too(cx: &mut TestAppContext) {
     let over_lanes = point(px(600.), (top + bottom) / 2.0);
     let none = Modifiers::none();
     let start = lanes_at(cx, first);
-    wheel(cx, over_lanes, (1., -10.), TouchPhase::Started, none);
-    wheel(cx, over_lanes, (-25., -5.), TouchPhase::Moved, none);
-    let down = lanes_at(cx, first);
-    assert_eq!(down.0, start.0, "the tracks did not scroll sideways");
+    wheel(cx, over_lanes, (-25., -10.), TouchPhase::Started, none);
+    wheel(cx, over_lanes, (-15., -20.), TouchPhase::Moved, none);
+    let panned = lanes_at(cx, first);
     assert!(
-        ((start.1.0 - down.1.0) - px(15.)).abs() < px(0.5),
-        "{down:?}"
+        ((start.0 - panned.0) - px(40.)).abs() < px(0.5),
+        "tracks panned 40 px sideways: {panned:?}"
     );
-    went_together(start.1, down.1);
-    wheel(cx, over_lanes, (-30., -2.), TouchPhase::Started, none);
-    wheel(cx, over_lanes, (-4., -25.), TouchPhase::Moved, none);
-    let aside = lanes_at(cx, first);
-    assert_eq!(aside.1, down.1, "the lanes did not scroll up or down");
-    assert!(((down.0 - aside.0) - px(34.)).abs() < px(0.5), "{aside:?}");
+    assert!(
+        ((start.1.0 - panned.1.0) - px(30.)).abs() < px(0.5),
+        "lanes panned 30 px down: {panned:?}"
+    );
+    went_together(start.1, panned.1);
 }
 
 /// Header minimap sits between left view actions and right toolbar buttons,
