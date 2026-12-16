@@ -1537,4 +1537,31 @@ fn header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes(cx: &mut TestApp
         m_home.scroll_x < 1.0 && m_home.scroll_y < 1.0,
         "returned to origin: {m_home:?}"
     );
+
+    // Minimap show/hide toggle sits immediately to the left of the read-through view button.
+    let toggle_b = bounds(cx, "v3-timeline-minimap-toggle");
+    let book_b = bounds(cx, "v3-view-open-book");
+    assert!(
+        toggle_b.right() <= book_b.left() + px(1.0)
+            && (f32::from(toggle_b.center().y) - f32::from(book_b.center().y)).abs() < 4.0,
+        "minimap toggle must sit directly left of read-through view: toggle={toggle_b:?} book={book_b:?}"
+    );
+    assert!(t.read_with(cx, |t, _| t.show_minimap()));
+
+    // Clicking the toggle hides the minimap; clicking again restores it.
+    cx.simulate_click(toggle_b.center(), Modifiers::none());
+    frame(cx);
+    assert!(!t.read_with(cx, |t, _| t.show_minimap()));
+    assert!(
+        cx.debug_bounds("v3-timeline-minimap").is_none(),
+        "minimap disappears when toggled off"
+    );
+    let toggle_center = bounds(cx, "v3-timeline-minimap-toggle").center();
+    cx.simulate_click(toggle_center, Modifiers::none());
+    frame(cx);
+    assert!(t.read_with(cx, |t, _| t.show_minimap()));
+    assert!(
+        cx.debug_bounds("v3-timeline-minimap").is_some(),
+        "minimap reappears when toggled back on"
+    );
 }

@@ -135,6 +135,9 @@ pub struct Timeline {
     /// Explicit minimum ruler layer count per view id (persisted in book memory
     /// so empty layers survive reopen).
     ruler_layers: std::collections::BTreeMap<String, usize>,
+    /// Whether the header minimap is currently shown (persisted in book memory,
+    /// default on).
+    show_minimap: bool,
     /// Last laid-out bounds of the header minimap (`v3-timeline-minimap`).
     minimap_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
     /// Active drag of the header minimap's floating viewport box.
@@ -197,6 +200,7 @@ impl Timeline {
             fill_rail: model::FILLED_RAIL,
             rail_resize: None,
             ruler_layers: std::collections::BTreeMap::new(),
+            show_minimap: true,
             minimap_bounds: Rc::default(),
             minimap_drag: None,
             last_viewport: Rc::new(Cell::new((0.0, 0.0, 0.0, 0.0))),
@@ -214,6 +218,7 @@ impl Timeline {
             self.pin_drag_x = None;
             self.rail_resize = None;
             self.ruler_layers.clear();
+            self.show_minimap = true;
             self.minimap_drag = None;
         }
         self.book = host.book.clone();
@@ -297,6 +302,7 @@ impl Timeline {
                             })
                             .collect();
                     }
+                    self.show_minimap = v["minimap"].as_bool().unwrap_or(true);
                     self.scroll.set_offset(point(
                         px(-v["scroll"].as_f64().unwrap_or(0.0).max(0.0) as f32),
                         px(0.0),
@@ -638,6 +644,7 @@ impl Timeline {
             "rail": self.bar_rail,
             "fillRail": self.fill_rail,
             "rulerLayers": self.ruler_layers,
+            "minimap": self.show_minimap,
             "scroll": -f32::from(self.scroll.offset().x),
         });
         let filled = self.filled;
@@ -674,6 +681,20 @@ impl Timeline {
     }
     pub fn has_placed_entries(&self) -> bool {
         self.lanes().iter().any(|l| !l.clips.is_empty())
+    }
+    /// Whether the header minimap is enabled for this book.
+    pub fn show_minimap(&self) -> bool {
+        self.show_minimap
+    }
+    /// Toggles visibility of the header minimap and persists the preference.
+    pub fn toggle_minimap(&mut self, cx: &mut Context<Self>) {
+        self.show_minimap = !self.show_minimap;
+        if !self.show_minimap {
+            self.minimap_drag = None;
+            self.minimap_bounds.set(None);
+        }
+        self.remember(cx);
+        cx.notify();
     }
     /// Computes the 2D world/viewport metrics backing the header minimap.
     pub fn minimap_metrics(

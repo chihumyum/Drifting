@@ -31,7 +31,7 @@ impl Timeline {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        if lanes.is_empty() && view.pins.is_empty() {
+        if !self.show_minimap || (lanes.is_empty() && view.pins.is_empty()) {
             return None;
         }
         let dock = theme.density.dock();
@@ -184,6 +184,9 @@ impl Timeline {
             .is_some_and(|ws| ws.read(cx).is_filled(FillPlace::Bottom));
         let workspace = self.ws.clone();
         let has_view = self.view().is_some();
+        let has_minimap_content = self
+            .view()
+            .is_some_and(|v| !lanes.is_empty() || !v.pins.is_empty());
         let has_placed = self.has_placed_entries();
         let has_active_placed = self.active_entry_id(cx).is_some();
         let minimap = self
@@ -224,6 +227,22 @@ impl Timeline {
                 .children(minimap),
         )
         .when(has_view, |el| {
+            let minimap_active = has_minimap_content && self.show_minimap;
+            let mut minimap_toggle =
+                PanelIconButton::new("v3-timeline-minimap-toggle", Icon::OvFolding)
+                    .label(t(
+                        cx,
+                        if self.show_minimap {
+                            keys::v3_timeline::HIDE_MINIMAP
+                        } else {
+                            keys::v3_timeline::SHOW_MINIMAP
+                        },
+                    ))
+                    .disabled(!has_minimap_content)
+                    .on_click(cx.listener(|this, _, _, cx| this.toggle_minimap(cx)));
+            if minimap_active {
+                minimap_toggle = minimap_toggle.accent();
+            }
             let book_view_label = t(cx, keys::v3_shell::BOOK_VIEW);
             let book_view_tip = if has_placed {
                 book_view_label.clone()
@@ -231,11 +250,22 @@ impl Timeline {
                 t(cx, keys::v3_timeline::EMPTY_BOOK_VIEW)
             };
             el.child(
-                PanelIconButton::new("v3-view-open-book", Icon::OpenBook)
-                    .label(book_view_label)
-                    .tooltip(book_view_tip)
-                    .disabled(!has_placed)
-                    .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
+                div()
+                    .debug_selector(|| "v3-timeline-minimap-toggle".into())
+                    .flex_none()
+                    .child(minimap_toggle),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "v3-view-open-book".into())
+                    .flex_none()
+                    .child(
+                        PanelIconButton::new("v3-view-open-book", Icon::OpenBook)
+                            .label(book_view_label)
+                            .tooltip(book_view_tip)
+                            .disabled(!has_placed)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_book_view(cx))),
+                    ),
             )
             .child(
                 PanelIconButton::new("v3-timeline-spread", Icon::LanesStagger)
