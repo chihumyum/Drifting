@@ -85,6 +85,36 @@ impl BookEditor {
         }
     }
 
+    /// Whether chapter `chapter` shows prose document `doc`.
+    pub(super) fn chapter_is_doc(&self, chapter: usize, doc: &str) -> bool {
+        self.embeds
+            .get(chapter)
+            .and_then(|e| e.as_ref())
+            .is_some_and(|e| e.doc_id() == doc)
+    }
+
+    /// Moves a dragged file embed into paragraph gap `at` = `(chapter, gap)`
+    /// (`None`: the drop line's) of its own chapter. Returns whether it moved.
+    pub fn drop_embed_drag(
+        &mut self,
+        drag: &crate::embeds::EmbedDrag,
+        at: Option<(usize, usize)>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let Some((chapter, line)) =
+            at.or_else(|| self.drop_gap.take().map(|g| (g.chapter, g.line)))
+        else {
+            return false;
+        };
+        if !self.chapter_is_doc(chapter, &drag.doc) {
+            return false;
+        }
+        let Some(embeds) = self.chapter_embeds(chapter) else {
+            return false;
+        };
+        crate::embeds::move_embed_to_gap(&embeds, &drag.embed, line, cx)
+    }
+
     /// Imports the computer's files into the library and embeds them in
     /// paragraph gap `at` = `(chapter, gap)` (`None`: the drop line's, else
     /// at the caret).

@@ -81,7 +81,7 @@ fn sample_text(manuscript: &Manuscript, out: &mut String) {
                 Block::Callout { blocks: inner, .. } | Block::Quote { blocks: inner } => {
                     blocks(inner, out)
                 }
-                Block::Table { rows } => {
+                Block::Table { rows, .. } => {
                     for row in rows {
                         for cell in row {
                             runs(cell, out);

@@ -417,15 +417,18 @@ impl Builder<'_> {
                     self.flow.push(Flow::Space(0.4 * leading));
                     *first = true;
                 }
-                Block::Table { rows } => {
+                Block::Table { rows, header } => {
                     let cell_size = self.metrics.body * 0.95;
                     let cell_leading = cell_size * if self.cjk { 1.6 } else { 1.4 };
                     let cells: Vec<Vec<usize>> = rows
                         .iter()
-                        .map(|row| {
+                        .enumerate()
+                        .map(|(ix, row)| {
+                            // The header row's words bold.
+                            let head = *header && ix == 0;
                             row.iter()
                                 .map(|cell| {
-                                    let mut para = self.para_from_runs(cell, cell_size, false);
+                                    let mut para = self.para_from_runs(cell, cell_size, head);
                                     para.align = Align::Left;
                                     para.line_height = cell_leading;
                                     para.first_indent = 0.0;
@@ -1575,4 +1578,83 @@ pub(crate) fn body_font_names(
         .latin
         .map(|face| fonts.faces[face].post_script_name.clone());
     Ok((body, latin))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::manuscript::Manuscript;
+    use crate::manuscript::text::Timestamp;
+
+    fn cell(text: &str) -> Vec<Run> {
+        vec![Run {
+            text: text.into(),
+            ..Run::default()
+        }]
+    }
+
+    /// The bold of each cell's words, row by row.
+    fn cell_bold(header: bool) -> Vec<Vec<bool>> {
+        let source = Manuscript {
+            title: "合成书稿".into(),
+            author: String::new(),
+            identifier: "synthetic".into(),
+            modified: "2026-12-17T08:00:00Z".into(),
+            locale: "zh-CN".into(),
+            preferred_font: None,
+            cover: None,
+            sections: Vec::new(),
+        };
+        let book = Book {
+            source: &source,
+            language: Language::SimplifiedChinese,
+            modified: Timestamp::parse(&source.modified).unwrap(),
+            cover: None,
+            images: Vec::new(),
+        };
+        let mut builder = Builder {
+            book: &book,
+            metrics: Metrics::new(true),
+            cjk: true,
+            styles: Vec::new(),
+            paras: Vec::new(),
+            flow: Vec::new(),
+            anchors: Vec::new(),
+            image_index: 0,
+        };
+        let table = Block::Table {
+            rows: vec![
+                vec![cell("人物"), cell("称呼")],
+                vec![cell("林深"), cell("船长")],
+            ],
+            header,
+        };
+        builder.blocks(&[table], 0.0, None, &mut true);
+        let Some(Flow::Table { cells, .. }) = builder
+            .flow
+            .iter()
+            .find(|f| matches!(f, Flow::Table { .. }))
+        else {
+            panic!("no table");
+        };
+        cells
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .map(|&para| {
+                        builder.paras[para]
+                            .spans
+                            .iter()
+                            .all(|(_, style)| builder.styles[*style].bold)
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_header_rows_words_are_bold() {
+        assert_eq!(cell_bold(true), [[true, true], [false, false]]);
+        assert_eq!(cell_bold(false), [[false, false], [false, false]]);
+    }
 }

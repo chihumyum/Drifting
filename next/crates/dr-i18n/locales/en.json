@@ -377,6 +377,8 @@
     "fmt_underline": "Underline",
     "mention_create_entry_prefix": "Create entry “",
     "mention_create_entry_suffix": "”",
+    "slash_align_center": "Center",
+    "slash_align_right": "Align right",
     "slash_bullet_list": "Bulleted list",
     "slash_callout": "Callout",
     "slash_code_block": "Code block",
@@ -745,6 +747,9 @@
       "empty": "Drag over the image or page to add the first comment.",
       "listLabel": "Comments on this material",
       "stopDrawing": "Stop commenting"
+    },
+    "table": {
+      "headerRow": "Header row"
     },
     "zoomIn": "Zoom in",
     "zoomOut": "Zoom out",

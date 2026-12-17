@@ -377,6 +377,8 @@
     "fmt_underline": "Unterstrichen",
     "mention_create_entry_prefix": "Eintrag „",
     "mention_create_entry_suffix": "“ erstellen",
+    "slash_align_center": "Zentriert",
+    "slash_align_right": "Rechtsbündig",
     "slash_bullet_list": "Aufzählung",
     "slash_callout": "Hinweisblock",
     "slash_code_block": "Codeblock",
@@ -745,6 +747,9 @@
       "empty": "Über das Bild oder die Seite ziehen, um den ersten Kommentar hinzuzufügen.",
       "listLabel": "Kommentare zu diesem Material",
       "stopDrawing": "Kommentieren beenden"
+    },
+    "table": {
+      "headerRow": "Kopfzeile"
     },
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern",

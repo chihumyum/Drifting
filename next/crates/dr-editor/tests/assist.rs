@@ -466,6 +466,206 @@ fn the_slash_menu_turns_the_paragraph(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn the_slash_menu_centres_and_right_aligns(cx: &mut TestAppContext) {
+    use dr_editor::assist::AlignChoice;
+    use gpui_prose::schema::block::{ALIGN, CODE_BLOCK};
+    let e = env();
+    let doc = chapter(&e, "一", "雨夜。\n钟停了。");
+    let mut o = open(cx, &e, &doc);
+    let align = |o: &mut Open<'_>, line: usize| {
+        o.editor.update(o.cx, |e, _| {
+            e.book().chapters[0]
+                .doc
+                .line(line)
+                .block
+                .get(ALIGN)
+                .and_then(|v| v.as_string().map(|s| s.to_string()))
+        })
+    };
+    // Both come with the formats, after 引用.
+    o.caret(3);
+    o.type_text("/");
+    let rows = o.menu().unwrap().2;
+    let quote = rows
+        .iter()
+        .position(|r| *r == MenuRow::Block(BlockChoice::Quote))
+        .unwrap();
+    assert_eq!(
+        rows[quote + 1..quote + 3],
+        [
+            MenuRow::Align(AlignChoice::Center),
+            MenuRow::Align(AlignChoice::Right)
+        ]
+    );
+    o.cx.simulate_keystrokes("escape");
+    o.action(Backspace);
+    // 居中: the paragraph, not the slash.
+    o.type_text("/居中");
+    assert_eq!(o.menu().unwrap().2, [MenuRow::Align(AlignChoice::Center)]);
+    o.action(Newline);
+    assert_eq!(o.text(), "雨夜。\n钟停了。\n");
+    assert_eq!(align(&mut o, 0).as_deref(), Some("center"));
+    assert_eq!(align(&mut o, 1), None);
+    // 右对齐 over it, then 右对齐 again: back to the left.
+    o.type_text("/右对齐");
+    o.action(Newline);
+    assert_eq!(align(&mut o, 0).as_deref(), Some("right"));
+    o.type_text("/右对齐");
+    o.action(Newline);
+    assert_eq!(align(&mut o, 0), None);
+    assert_eq!(o.text(), "雨夜。\n钟停了。\n");
+    // One step each: the undo takes back the last one only.
+    o.action(Undo);
+    assert_eq!(align(&mut o, 0).as_deref(), Some("right"));
+    // A code block has no alignment.
+    let start = o
+        .editor
+        .update(o.cx, |e, _| e.book().chapters[0].doc.line_start(1));
+    o.editor.update_in(o.cx, |e, window, cx| {
+        e.edit_chapter(0, gpui_prose::HostStep::Own, window, cx, |doc| {
+            doc.set_block_attr(
+                1,
+                CODE_BLOCK,
+                Some("".into()),
+                gpui_prose::text::ORIGIN_USER,
+            );
+            None
+        });
+    });
+    o.caret(start + 1);
+    o.type_text("/");
+    let rows = o.menu().unwrap().2;
+    assert!(
+        !rows.iter().any(|r| matches!(r, MenuRow::Align(_))),
+        "{rows:?}"
+    );
+}
+
+#[gpui::test]
+fn a_pasted_web_address_links_the_selected_words(cx: &mut TestAppContext) {
+    use gpui::ClipboardItem;
+    use gpui_prose::input::actions::Paste;
+    use gpui_prose::schema::inline::LINK;
+    let e = env();
+    let doc = chapter(&e, "一", "去看看雾港的灯塔。");
+    let mut o = open(cx, &e, &doc);
+    let link = |o: &mut Open<'_>, at: usize| {
+        o.editor.update(o.cx, |e, _| {
+            e.marks_at(0, at)
+                .get(LINK)
+                .and_then(|v| v.as_string().map(|s| s.to_string()))
+        })
+    };
+    // 雾港 selected, an address on the clipboard: the words stay and link.
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select(0, 3..5, window, cx));
+    o.cx.write_to_clipboard(ClipboardItem::new_string(
+        " https://example.com/fog\n".into(),
+    ));
+    o.action(Paste);
+    assert_eq!(o.text(), "去看看雾港的灯塔。\n");
+    let url = Some("https://example.com/fog".to_owned());
+    assert_eq!((link(&mut o, 3), link(&mut o, 4)), (url.clone(), url));
+    assert_eq!((link(&mut o, 2), link(&mut o, 5)), (None, None));
+    // One undo takes the link back.
+    o.action(Undo);
+    assert_eq!(o.text(), "去看看雾港的灯塔。\n");
+    assert_eq!(link(&mut o, 3), None);
+    // Anything but one whole address pastes as before, over the words.
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select(0, 3..5, window, cx));
+    o.cx.write_to_clipboard(ClipboardItem::new_string("见 https://example.com".into()));
+    o.action(Paste);
+    assert_eq!(o.text(), "去看看见 https://example.com的灯塔。\n");
+    // And with no selection, the address is pasted as text.
+    o.caret(0);
+    o.cx.write_to_clipboard(ClipboardItem::new_string("https://example.com".into()));
+    o.action(Paste);
+    assert!(
+        o.text().starts_with("https://example.com去看看"),
+        "{}",
+        o.text()
+    );
+}
+
+#[gpui::test]
+fn command_option_c_makes_a_code_block(cx: &mut TestAppContext) {
+    use gpui_prose::schema::block::CODE_BLOCK;
+    let e = env();
+    let doc = chapter(&e, "一", "甲\n乙\n丙");
+    let mut o = open(cx, &e, &doc);
+    o.cx.update(|_, cx| cx.bind_keys(dr_editor::highlight::key_bindings()));
+    let code = |o: &mut Open<'_>| -> Vec<bool> {
+        o.editor.update(o.cx, |e, _| {
+            let doc = &e.book().chapters[0].doc;
+            (0..doc.visible_lines())
+                .map(|ix| doc.line(ix).block.get(CODE_BLOCK).is_some())
+                .collect()
+        })
+    };
+    // The paragraphs the selection touches; one ending at a paragraph's
+    // start leaves that one out.
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select(0, 1..4, window, cx));
+    let keys = if cfg!(target_os = "macos") {
+        "cmd-alt-c"
+    } else {
+        "ctrl-alt-c"
+    };
+    o.cx.simulate_keystrokes(keys);
+    draw(o.cx);
+    assert_eq!(code(&mut o), [true, true, false]);
+    assert_eq!(o.text(), "甲\n乙\n丙\n");
+    // Again over them: body text again; once more where one is not: all.
+    o.cx.simulate_keystrokes(keys);
+    draw(o.cx);
+    assert_eq!(code(&mut o), [false, false, false]);
+    o.caret(4);
+    o.cx.simulate_keystrokes(keys);
+    draw(o.cx);
+    assert_eq!(code(&mut o), [false, false, true]);
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select(0, 0..5, window, cx));
+    o.cx.simulate_keystrokes(keys);
+    draw(o.cx);
+    assert_eq!(code(&mut o), [true, true, true]);
+    // One step: the undo takes back the last one only.
+    o.action(Undo);
+    assert_eq!(code(&mut o), [false, false, true]);
+}
+
+#[gpui::test]
+fn selected_words_drag_in_a_chapter(cx: &mut TestAppContext) {
+    use gpui::{Bounds, Modifiers, MouseButton, point};
+    let e = env();
+    let doc = chapter(&e, "一", "雨夜钟停了。");
+    let mut o = open(cx, &e, &doc);
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select(0, 0..2, window, cx));
+    draw(o.cx);
+    // Wait for the selection bar, as an author would.
+    o.cx.executor().advance_clock(Duration::from_millis(600));
+    draw(o.cx);
+    let painted = |o: &mut Open<'_>, at: usize| {
+        o.editor
+            .update_in(o.cx, |e, window, cx| {
+                e.bounds_for_range(at..at + 1, Bounds::default(), window, cx)
+            })
+            .expect("painted")
+    };
+    let from = painted(&mut o, 0).center();
+    let before = painted(&mut o, 4);
+    let to = point(before.left() + gpui::px(1.), before.center().y);
+    o.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    o.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    o.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    draw(o.cx);
+    assert_eq!(o.text(), "钟停雨夜了。\n");
+    o.action(Undo);
+    assert_eq!(o.text(), "雨夜钟停了。\n");
+}
+
+#[gpui::test]
 fn draftings_own_slash_entries(cx: &mut TestAppContext) {
     use dr_editor::PositionLinkCopied;
     use dr_editor::assist::SlashAction;

@@ -127,6 +127,8 @@ list-ordered.png            1 2 3 brushed small, a row after each
 table.png                   a table with its head row inked solid
 code.png                    </>
 highlight.png               a broad dry swash, a line of text over it
+align-center / align-right  three rows of different lengths, centred / their right ends level
+                            (the slash menu's 居中 / 右对齐, 2026-12-17)
 brush-writing.png           sort by last edit: the brush still on the line it is writing
 alpha-down.png              sort by title or name: the letter A and a falling arrow
 lanes-stagger.png           sort by storyline order: three storyline dashes, each a step later
@@ -1673,6 +1675,20 @@ def highlight(rng):
     _hline(a, rng, 18, 78, 50, T * 0.75)
     return a
 
+def align_center(rng):
+    """居中 (centre the paragraph): three rows of different lengths, each centred."""
+    a = new()
+    for x0, x1, y in ((22, 74, 20), (8, 88, 48), (30, 66, 76)):
+        _hline(a, rng, x0, x1, y, T * 0.8)
+    return a
+
+def align_right(rng):
+    """右对齐 (align the paragraph right): three rows of different lengths, their right ends level."""
+    a = new()
+    for x0, y in ((30, 20), (8, 48), (44, 76)):
+        _hline(a, rng, x0, 88, y, T * 0.8)
+    return a
+
 def brush_writing(rng):
     """续笔 (sort by last edit): the brush still on the line it is writing."""
     a = new()
@@ -1746,6 +1762,7 @@ OBJECTS = {
     "seal-fork": (seal_fork, 8152), "seal-main": (seal_main, 8162), "folder-none": (folder_none, 8180),
     "insert-row": (insert_row, 8192), "list-bullet": (list_bullet, 8201), "list-ordered": (list_ordered, 8211),
     "table": (table, 8222), "code": (code, 8230), "highlight": (highlight, 8240),
+    "align-center": (align_center, 8251), "align-right": (align_right, 8261),
     "brush-writing": (brush_writing, 8081), "alpha-down": (alpha_down, 8091), "lanes-stagger": (lanes_stagger, 8102),
     "pinwheel": (pinwheel, 9201), "pinwheel-solid": (pinwheel_solid, 9202),
     "bridges": (bridges, 9202),

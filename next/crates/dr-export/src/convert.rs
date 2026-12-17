@@ -384,7 +384,11 @@ fn paragraph_blocks(
     if let Some(id) = p.embed() {
         match view.embed(id) {
             Some(EmbedView::Table {
-                cols, rows, cells, ..
+                cols,
+                rows,
+                cells,
+                header_row,
+                ..
             }) if !rows.is_empty() && !cols.is_empty() => {
                 let grid = rows
                     .iter()
@@ -416,7 +420,10 @@ fn paragraph_blocks(
                             .collect()
                     })
                     .collect();
-                out.push(Block::Table { rows: grid });
+                out.push(Block::Table {
+                    rows: grid,
+                    header: header_row,
+                });
             }
             Some(EmbedView::Asset {
                 asset: Some(asset_id),

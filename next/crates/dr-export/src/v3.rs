@@ -334,6 +334,7 @@ fn render_fields_module(
                         if !rows.is_empty() {
                             parts.push(ModulePart::Blocks(vec![Block::Table {
                                 rows: std::mem::take(&mut rows),
+                                header: false,
                             }]));
                         }
                         parts.push(ModulePart::Asset {
@@ -430,7 +431,10 @@ fn render_fields_module(
         }
     }
     if !rows.is_empty() {
-        parts.push(ModulePart::Blocks(vec![Block::Table { rows }]));
+        parts.push(ModulePart::Blocks(vec![Block::Table {
+            rows,
+            header: false,
+        }]));
     }
 }
 
@@ -446,7 +450,10 @@ fn render_kv_module(rows_in: &[KvEntry], parts: &mut Vec<ModulePart>) {
         })
         .collect();
     if !rows.is_empty() {
-        parts.push(ModulePart::Blocks(vec![Block::Table { rows }]));
+        parts.push(ModulePart::Blocks(vec![Block::Table {
+            rows,
+            header: false,
+        }]));
     }
 }
 
@@ -542,7 +549,10 @@ fn render_plot_grid_module(grid: &PlotGridV3, parts: &mut Vec<ModulePart>) {
         }
         rows.push(out_row);
     }
-    parts.push(ModulePart::Blocks(vec![Block::Table { rows }]));
+    parts.push(ModulePart::Blocks(vec![Block::Table {
+        rows,
+        header: false,
+    }]));
 }
 
 fn collect_entry_all_content(

@@ -375,6 +375,8 @@
     "fmt_underline": "下划线",
     "mention_create_entry_prefix": "创建条目「",
     "mention_create_entry_suffix": "」",
+    "slash_align_center": "居中",
+    "slash_align_right": "右对齐",
     "slash_bullet_list": "无序列表",
     "slash_callout": "提示块",
     "slash_code_block": "代码块",
@@ -735,6 +737,9 @@
       "empty": "在画面或页面上拖出区域，写下第一条批注。",
       "listLabel": "这条素材的批注",
       "stopDrawing": "结束批注"
+    },
+    "table": {
+      "headerRow": "表头行"
     },
     "zoomIn": "放大",
     "zoomOut": "缩小",

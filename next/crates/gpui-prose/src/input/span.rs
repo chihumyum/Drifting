@@ -149,7 +149,7 @@ impl ProseEditor {
         self.set_selection(Selection::across(anchor, head), cx);
     }
 
-    fn next_edit_group(&mut self) -> u64 {
+    pub(crate) fn next_edit_group(&mut self) -> u64 {
         self.input.edit_groups += 1;
         self.input.edit_groups
     }
@@ -188,7 +188,12 @@ impl ProseEditor {
 
     /// After an edit across chapters: like the end of a single-chapter edit,
     /// for each chapter it touched.
-    fn after_across(&mut self, touched: &[usize], window: &mut Window, cx: &mut Context<Self>) {
+    pub(crate) fn after_across(
+        &mut self,
+        touched: &[usize],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.selection.goal_x = None;
         self.clamp_selection();
         self.reveal_cursor();
@@ -330,6 +335,58 @@ impl ProseEditor {
         self.after_across(&touched, window, cx);
     }
 
+    /// Toggles paragraph attribute `key` over the paragraphs the selection
+    /// touches (the caret's for a bare caret; a selection ending at a
+    /// paragraph's start leaves that one out): removed where every one has
+    /// it, else `value` on each. Embeds and rules are left as they are. One
+    /// undo step, across chapters too (a code block's ⌘⌥C).
+    pub fn toggle_block_attr(
+        &mut self,
+        key: &'static str,
+        value: loro::LoroValue,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.composition.is_some() {
+            return;
+        }
+        let parts = self.book.split_range(self.selection.book_range());
+        let on = !parts.iter().all(|(chapter, range)| {
+            let doc = &self.book.chapters[*chapter].doc;
+            attr_lines(doc, range.clone())
+                .into_iter()
+                .all(|ix| doc.line(ix).block.get(key).is_some())
+        });
+        let value = on.then_some(value);
+        let edits = move |doc: &ProseDoc, range: Range<usize>| -> Vec<crate::text::Edit<'static>> {
+            attr_lines(doc, range)
+                .into_iter()
+                .map(|ix| crate::text::Edit::SetBlockAttr {
+                    newline: doc.line_start(ix) + doc.line(ix).chars,
+                    key,
+                    value: value.clone(),
+                })
+                .collect()
+        };
+        if self.selection.spans_chapters() {
+            let touched = self.edit_across(cx, |doc, range, _| {
+                let edits = edits(doc, range);
+                if !edits.is_empty() {
+                    doc.edit_batch(&edits, ORIGIN_USER);
+                }
+            });
+            self.after_across(&touched, window, cx);
+            return;
+        }
+        self.edit(window, cx, |doc, sel| {
+            let edits = edits(doc, sel.range());
+            if !edits.is_empty() {
+                doc.checkpoint();
+                doc.edit_batch(&edits, ORIGIN_USER);
+            }
+        });
+    }
+
     /// Whether every chapter's part of a selection across chapters has
     /// `key` (the toolbar's pressed state).
     pub(crate) fn mark_active_across(&mut self, key: &str) -> bool {
@@ -417,4 +474,21 @@ impl ProseEditor {
         self.own_edit = false;
         result
     }
+}
+
+/// The paragraphs of `doc` that `range` touches for a paragraph attribute:
+/// the one a bare caret is in, not one a selection only reaches the start
+/// of, and no embed or rule.
+fn attr_lines(doc: &ProseDoc, range: Range<usize>) -> Vec<usize> {
+    let (first, _) = doc.locate(range.start);
+    let (mut last, inner) = doc.locate(range.end);
+    if !range.is_empty() && inner == 0 && last > first {
+        last -= 1;
+    }
+    (first..=last.min(doc.visible_lines().saturating_sub(1)))
+        .filter(|&ix| {
+            let line = doc.line(ix);
+            line.embed().is_none() && line.block.get(crate::schema::block::RULE).is_none()
+        })
+        .collect()
 }

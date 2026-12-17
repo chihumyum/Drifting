@@ -1454,7 +1454,7 @@ impl BookEditor {
             return false;
         };
         let offset = self.editor.read(cx).selection().head;
-        crate::embeds::insert_table(&embeds, offset, Vec::new(), Vec::new(), window, cx).is_some()
+        crate::embeds::insert_new_table(&embeds, offset, window, cx).is_some()
     }
 
     fn focused_prose(&self, window: &Window, cx: &App) -> Option<Entity<ProseEditor>> {
@@ -1570,11 +1570,27 @@ impl Render for BookEditor {
                     this.update_drop_gap(e.event.position, e.bounds, cx);
                 },
             ))
+            .on_drag_move::<crate::embeds::EmbedDrag>(cx.listener(
+                |this, e: &DragMoveEvent<crate::embeds::EmbedDrag>, _, cx| {
+                    let doc = e.drag(cx).doc.clone();
+                    this.update_drop_gap(e.event.position, e.bounds, cx);
+                    // Only between the paragraphs of its own chapter.
+                    if this
+                        .drop_gap
+                        .is_some_and(|g| !this.chapter_is_doc(g.chapter, &doc))
+                    {
+                        this.drop_gap = None;
+                    }
+                },
+            ))
             .on_drop(cx.listener(|this, drag: &dr_ui::AssetDrag, _, cx| {
                 this.drop_asset_drag(drag, None, cx);
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.drop_external_paths(paths.paths().to_vec(), None, cx);
+            }))
+            .on_drop(cx.listener(|this, drag: &crate::embeds::EmbedDrag, _, cx| {
+                this.drop_embed_drag(drag, None, cx);
             }))
             .capture_action(cx.listener(|this, _: &Copy, window, cx| {
                 if crate::prose_files::copy(this, false, window, cx) {
@@ -1609,6 +1625,11 @@ impl Render for BookEditor {
             .on_action(
                 cx.listener(|this, _: &crate::highlight::ToggleInlineCode, window, cx| {
                     this.toggle_inline_code(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::highlight::ToggleCodeBlock, window, cx| {
+                    crate::highlight::toggle_code_block(&this.editor, window, cx)
                 }),
             )
             .child({

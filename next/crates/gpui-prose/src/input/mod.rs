@@ -23,7 +23,7 @@ pub mod system_ime;
 pub use actions::{KEY_CONTEXT, KeyScheme, bind_keys, bind_keys_for, key_bindings};
 pub use composition::{Composition, Marked16, Marking, Overlay, Virtual16};
 pub use find::{FindEvent, FindHit, FindOptions, FindOutcome, FindScope, FindStatus};
-pub use mouse::Granularity;
+pub use mouse::{Granularity, TEXT_DRAG_THRESHOLD};
 pub use selection::Selection;
 
 /// The input layer's own state in [`crate::ProseEditor`] (one field, so the
@@ -33,6 +33,8 @@ pub(crate) struct InputState {
     pub find: find::FindState,
     /// The unit a drag started by a double or triple click extends by.
     pub drag: Option<mouse::DragUnit>,
+    /// A press on the selected text, which may become a text drag.
+    pub text_drag: Option<mouse::TextDrag>,
     pub a11y: a11y::A11yState,
     /// The last edit group handed out (`span.rs`): edits across chapters.
     pub edit_groups: u64,

@@ -267,7 +267,7 @@ fn real_table_grid_and_cell_text_clipboard_keep_module_and_binary_on_disk(cx: &m
     let link_key = format!("entity:{}", e.entry);
     let cells = vec![vec!["α😀後".to_owned(), "outside".to_owned()]];
     let marks = vec![vec![vec![(0, 3, link_key.clone(), raw("second"))], vec![]]];
-    let item = crate::table::clip::table_item(&cells, &marks).unwrap();
+    let item = crate::table::clip::table_item(&cells, &marks, false).unwrap();
     cx.write_to_clipboard(item);
     let item = cx.read_from_clipboard().unwrap();
     let decoded = crate::table::clip::marks_from_clipboard(&item).unwrap();

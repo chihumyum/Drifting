@@ -57,6 +57,11 @@ pub fn init(cx: &mut App) {
                     slash_table: dr_shell::t(cx, dr_i18n::keys::editor_ui::SLASH_TABLE),
                     slash_code_block: dr_shell::t(cx, dr_i18n::keys::editor_ui::SLASH_CODE_BLOCK),
                     slash_callout: dr_shell::t(cx, dr_i18n::keys::editor_ui::SLASH_CALLOUT),
+                    slash_align_center: dr_shell::t(
+                        cx,
+                        dr_i18n::keys::editor_ui::SLASH_ALIGN_CENTER,
+                    ),
+                    slash_align_right: dr_shell::t(cx, dr_i18n::keys::editor_ui::SLASH_ALIGN_RIGHT),
                     mention_create_entry_prefix: dr_shell::t(
                         cx,
                         dr_i18n::keys::editor_ui::MENTION_CREATE_ENTRY_PREFIX,
@@ -70,6 +75,10 @@ pub fn init(cx: &mut App) {
                     table_delete_row: dr_shell::t(cx, dr_i18n::keys::editor_ui::TABLE_DELETE_ROW),
                     table_delete_col: dr_shell::t(cx, dr_i18n::keys::editor_ui::TABLE_DELETE_COL),
                     table_delete: dr_shell::t(cx, dr_i18n::keys::editor_ui::TABLE_DELETE),
+                    table_header_row: dr_shell::t(
+                        cx,
+                        dr_i18n::keys::material_editor::table::HEADER_ROW,
+                    ),
                 }
             }),
             format_page_count: std::rc::Rc::new(|pages, cx| {

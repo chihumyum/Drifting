@@ -240,6 +240,39 @@ fn undo_stays_in_the_caret_chapter(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn selected_words_dragged_into_another_chapter_undo_in_one_step(cx: &mut TestAppContext) {
+    let e = env();
+    let one = chapter(&e, "一", "雨夜钟停了。");
+    let two = chapter(&e, "二", "天明。");
+    let (view, cx) = open(cx, &e);
+    let editor = view.read_with(cx, |v, _| v.editor().clone());
+    editor.update_in(cx, |e, window, cx| e.select(0, 0..2, window, cx));
+    // Let go before 「明」 in chapter two.
+    let moved = editor.update_in(cx, |e, window, cx| {
+        e.move_selection_to(
+            BookPos {
+                chapter: 1,
+                offset: 1,
+            },
+            false,
+            window,
+            cx,
+        )
+    });
+    assert!(moved);
+    cx.run_until_parked();
+    assert_eq!(stored(&e, &one), ["钟停了。"]);
+    assert_eq!(stored(&e, &two), ["天雨夜明。"]);
+    // The moved words are selected in chapter two; one ⌘Z there puts both
+    // chapters back.
+    assert_eq!(editor.read_with(cx, |e, _| e.selection().chapter), 1);
+    assert!(view.update_in(cx, |v, window, cx| v.undo(window, cx)));
+    cx.run_until_parked();
+    assert_eq!(stored(&e, &one), ["雨夜钟停了。"]);
+    assert_eq!(stored(&e, &two), ["天明。"]);
+}
+
+#[gpui::test]
 fn an_agent_writing_any_chapter_shows_up(cx: &mut TestAppContext) {
     let e = env();
     chapter(&e, "一", "雨夜。");

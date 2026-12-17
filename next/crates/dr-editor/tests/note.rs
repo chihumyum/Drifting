@@ -288,6 +288,7 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
             MenuRow::Block(b) => b.label(),
             MenuRow::Note(n) => n.label(),
             MenuRow::Action(a) => a.label(),
+            MenuRow::Align(a) => a.label(),
             _ => "",
         })
         .collect();
@@ -299,6 +300,8 @@ fn the_slash_menu_of_a_note_has_its_own_entries(cx: &mut TestAppContext) {
             "二级标题",
             "三级标题",
             "引用",
+            "居中",
+            "右对齐",
             "分隔线",
             "无序列表",
             "有序列表",
@@ -455,6 +458,171 @@ fn the_bar_adds_and_deletes_rows_columns_and_the_table(cx: &mut TestAppContext) 
     table.update_in(o.cx, |t, window, cx| t.delete_table(window, cx));
     draw(o.cx);
     assert_eq!(o.lines(), [""], "the table's paragraph went");
+}
+
+#[gpui::test]
+fn the_header_row_switch(cx: &mut TestAppContext) {
+    use gpui::FontWeight;
+    let e = env();
+    let doc = note(&e, "");
+    let mut o = open(cx, &e, &doc);
+    o.filled_table();
+    let table = o.table();
+    // Whether the table has a header row, and the weight of the words in
+    // cells (0, 0) and (1, 0).
+    let state = |o: &mut Open<'_>| {
+        table.read_with(o.cx, |t, cx| {
+            let weight = |r, c| t.cell_editor(r, c).unwrap().read(cx).style().body_weight;
+            (t.header_row(), weight(0, 0), weight(1, 0))
+        })
+    };
+    // A table from the slash menu starts with one: its first row semibold.
+    assert_eq!(
+        state(&mut o),
+        (true, FontWeight::SEMIBOLD, FontWeight::NORMAL)
+    );
+    // The switch takes it off, as one step of the note's history.
+    table.update_in(o.cx, |t, window, cx| t.toggle_header_row(window, cx));
+    draw(o.cx);
+    assert_eq!(
+        state(&mut o),
+        (false, FontWeight::NORMAL, FontWeight::NORMAL)
+    );
+    o.action(Undo);
+    assert_eq!(
+        state(&mut o),
+        (true, FontWeight::SEMIBOLD, FontWeight::NORMAL)
+    );
+    assert_eq!(o.stored()[0], ["甲", "乙", "丙"], "the words stay");
+    // With the first row deleted, the next one is the header row.
+    table.update_in(o.cx, |t, window, cx| t.delete_row(0, window, cx));
+    draw(o.cx);
+    assert_eq!(o.stored()[0], ["丁", "戊", "己"]);
+    assert_eq!(
+        state(&mut o),
+        (true, FontWeight::SEMIBOLD, FontWeight::NORMAL)
+    );
+    // A pasted grid becomes a table without one.
+    let focus = o.editor.read_with(o.cx, |e, cx| e.focus_handle(cx));
+    o.cx.update(|window, cx| window.focus(&focus, cx));
+    o.caret(2);
+    o.cx.write_to_clipboard(ClipboardItem::new_string("名\t值\n甲\t乙".into()));
+    o.action(Paste);
+    let first = table.read_with(o.cx, |t, _| t.embed().to_string());
+    let tables = o.view.read_with(o.cx, |v, cx| {
+        v.note_embeds()
+            .unwrap()
+            .tables()
+            .iter()
+            .map(|t| t.read(cx))
+            .map(|t| (t.embed().as_str() == first, t.header_row()))
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(tables.len(), 2);
+    assert!(
+        tables.contains(&(true, true)) && tables.contains(&(false, false)),
+        "{tables:?}"
+    );
+    // A table copied with its header row pastes with one.
+    let line = o
+        .editor
+        .read_with(o.cx, |e, _| e.embed_line(0, &first))
+        .unwrap();
+    o.editor
+        .update_in(o.cx, |e, window, cx| e.select_embed(0, line, window, cx));
+    o.action(Copy);
+    let item = o.cx.read_from_clipboard().unwrap();
+    assert!(dr_editor::table::clip::header_from_clipboard(&item));
+    let end = o.lines().len() - 1;
+    let end_at = o.lines()[..end]
+        .iter()
+        .map(|l| l.chars().count() + 1)
+        .sum::<usize>();
+    o.cx.update(|window, cx| window.focus(&focus, cx));
+    o.caret(end_at);
+    o.action(Paste);
+    let headers = o.view.read_with(o.cx, |v, cx| {
+        let mut h = v
+            .note_embeds()
+            .unwrap()
+            .tables()
+            .iter()
+            .map(|t| t.read(cx).header_row())
+            .collect::<Vec<_>>();
+        h.sort();
+        h
+    });
+    assert_eq!(headers, [false, true, true]);
+}
+
+#[gpui::test]
+fn a_file_embed_drags_between_paragraphs(cx: &mut TestAppContext) {
+    use gpui::{Bounds, point};
+    let e = env();
+    image_material(&e, "码头旧照");
+    let doc = note(&e, "甲\n乙");
+    let mut o = open(cx, &e, &doc);
+    o.caret(3);
+    o.slash("素材");
+    o.action(Newline);
+    o.action(Newline);
+    assert_eq!(o.lines(), ["甲", "乙", OBJ, ""]);
+    let id = o.editor.read_with(o.cx, |e, _| e.embed_at(0, 2).unwrap().0);
+    let block = o.view.read_with(o.cx, |v, _| {
+        v.note_embeds().unwrap().material_block(&id).expect("drawn")
+    });
+    draw(o.cx);
+    let from = block
+        .read_with(o.cx, |b, _| b.bounds())
+        .expect("drawn")
+        .center();
+    let first = o
+        .editor
+        .update_in(o.cx, |e, window, cx| {
+            e.select(0, 0..0, window, cx);
+            e.bounds_for_range(0..1, Bounds::default(), window, cx)
+        })
+        .expect("the first paragraph is painted");
+    // Dragged by its picture to the top of the first paragraph and let go.
+    let to = point(first.center().x, first.top() + gpui::px(1.));
+    o.cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::default());
+    o.cx.simulate_mouse_move(
+        from + point(gpui::px(0.), gpui::px(-12.)),
+        MouseButton::Left,
+        Modifiers::default(),
+    );
+    o.cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::default());
+    o.cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::default());
+    draw(o.cx);
+    assert_eq!(o.lines(), [OBJ, "甲", "乙", ""]);
+    let moved = o.editor.read_with(o.cx, |e, _| e.embed_at(0, 0).unwrap().0);
+    assert_eq!(moved, id, "the same embed, its look and comments with it");
+    // One undo puts it back.
+    let focus = o.editor.read_with(o.cx, |e, cx| e.focus_handle(cx));
+    o.cx.update(|window, cx| window.focus(&focus, cx));
+    o.action(Undo);
+    assert_eq!(o.lines(), ["甲", "乙", OBJ, ""]);
+    // Into the gap it is in (before or after it, or after the empty last
+    // paragraph, which is the same place): nothing moves.
+    let drag = dr_editor::embeds::EmbedDrag {
+        doc: doc.clone(),
+        embed: dr_model::id::EmbedId::parse(&id).unwrap(),
+        label: "码头旧照".into(),
+    };
+    for gap in [2, 3, 4] {
+        let moved = o
+            .view
+            .update(o.cx, |v, cx| v.drop_embed_drag(&drag, Some(gap), cx));
+        assert!(!moved, "{gap}");
+    }
+    assert_eq!(o.lines(), ["甲", "乙", OBJ, ""]);
+    // Between the two paragraphs.
+    let moved = o
+        .view
+        .update(o.cx, |v, cx| v.drop_embed_drag(&drag, Some(1), cx));
+    draw(o.cx);
+    assert!(moved);
+    assert_eq!(o.lines(), ["甲", OBJ, "乙", ""]);
 }
 
 #[gpui::test]

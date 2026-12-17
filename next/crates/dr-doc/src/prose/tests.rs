@@ -1335,7 +1335,8 @@ fn templates_merge_and_copy_into_new_documents() {
 /// A table as a material note's editor writes it (dr-editor's `CellSource`:
 /// each cell a text, its marks set on that text, the highlighter's
 /// highlight valued ""): a copy keeps every cell's marks where they were,
-/// and the rows and columns under their ids, in their order.
+/// the rows and columns under their ids, in their order, and the header
+/// row switch.
 #[test]
 fn a_copied_tables_cells_keep_their_marks() {
     use super::embed::EmbedView;
@@ -1377,6 +1378,7 @@ fn a_copied_tables_cells_keep_their_marks() {
         typed(&w, "r0", "c1", "代码\u{2028}第二行")?.mark(0..2, inline::CODE, true)?;
         typed(&w, "r1", "c0", "找林立")?.mark(1..3, &inline::entity_key("el-lin"), lin())?;
         typed(&w, "r1", "c2", "素")?;
+        w.set_header_row(true)?;
         Ok(())
     });
 
@@ -1391,12 +1393,14 @@ fn a_copied_tables_cells_keep_their_marks() {
             cols: sc,
             rows: sr,
             cells: scells,
+            header_row: sh,
             ..
         }),
         Some(EmbedView::Table {
             cols: dc,
             rows: dr,
             cells: dcells,
+            header_row: dh,
             ..
         }),
     ) = (src.embed(&tbl), dst.embed(&copied))
@@ -1404,6 +1408,7 @@ fn a_copied_tables_cells_keep_their_marks() {
         panic!("both are tables");
     };
     assert_eq!((&sc, &sr), (&dc, &dr), "line ids, positions and order");
+    assert!(sh && dh, "the header row comes along");
     assert_eq!(scells, dcells);
     assert_eq!(scells.len(), 4, "untyped cells stay uncreated");
     for (r, c) in scells.keys() {
@@ -1485,4 +1490,40 @@ fn a_copied_tables_cells_keep_their_marks() {
             .highlight,
         Some(String::new())
     );
+}
+
+/// The header row switch (2026-12-17): a table written before it has none;
+/// on, it is stored as `header_row: true`; off, the key goes.
+#[test]
+fn a_tables_header_row_is_an_optional_switch() {
+    use super::embed::{EmbedView, HEADER_ROW};
+    let header = |p: &ProseDoc, id: &EmbedId| match p.view().embed(id) {
+        Some(EmbedView::Table { header_row, .. }) => header_row,
+        _ => panic!("a table"),
+    };
+    let stored = |p: &ProseDoc, id: &EmbedId| {
+        let entry = p.inner.embeds.get(id.as_str());
+        match entry {
+            Some(loro::ValueOrContainer::Container(loro::Container::Map(m))) => {
+                m.get(HEADER_ROW).map(|v| format!("{v:?}"))
+            }
+            _ => panic!("a table entry"),
+        }
+    };
+    let tbl = EmbedId::parse("tbl-h").unwrap();
+    let mut p = ProseDoc::create(DocId::parse("material:h").unwrap(), 1).unwrap();
+    user(&mut p, |t| {
+        let w = t.insert_embed(0, &tbl, &EmbedKind::Table)?;
+        w.add_col("c0", &PosKey::first())?;
+        w.add_row("r0", &PosKey::first())?;
+        Ok(())
+    });
+    assert!(!header(&p, &tbl));
+    assert_eq!(stored(&p, &tbl), None);
+    user(&mut p, |t| t.table(&tbl)?.set_header_row(true));
+    assert!(header(&p, &tbl));
+    assert!(stored(&p, &tbl).is_some_and(|v| v.contains("true")));
+    user(&mut p, |t| t.table(&tbl)?.set_header_row(false));
+    assert!(!header(&p, &tbl));
+    assert_eq!(stored(&p, &tbl), None, "off removes the key");
 }
