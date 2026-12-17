@@ -146,11 +146,19 @@ fn internal_note_task_projection_is_never_discovered_or_authorized_by_prose_read
     }
 }
 
+// 2026-12-17 作者定：Agent 能删批注 (E.md G3). A deletion takes the comment's
+// entry into the turn's checkpoint like any other comment write, so the
+// author can still take it back.
 #[test]
-fn comment_deletion_stays_author_only_and_leaves_relation_rows_untouched() {
+fn the_agent_deletes_a_comment_after_listing_it_and_leaves_relation_rows_untouched() {
     let f = Fixture::new();
     let chapters = dr_testkit::seed::acceptance::entries_by_template(&f.ws, &f.book, "tpl-chapter");
-    let comment = f.author("comment.create", json!({"book":f.book,"body":f.text}))["id"].clone();
+    let chapter = chapters[0]["id"].as_str().unwrap().to_owned();
+    let comment = f.author(
+        "comment.create",
+        json!({"book":f.book,"body":f.text,"target":{"kind":"entry","id":chapter}}),
+    )["id"]
+        .clone();
     f.author(
         "relation_row.create_pair",
         json!({
@@ -159,7 +167,18 @@ fn comment_deletion_stays_author_only_and_leaves_relation_rows_untouched() {
         }),
     );
     let original = f.author("relation_type.list", json!({"book":f.book}));
+    let snapshots = |f: &Fixture| {
+        f.author(
+            "entry_snapshot.list",
+            json!({"book":f.book,"entry":chapter}),
+        )
+        .as_array()
+        .unwrap()
+        .len()
+    };
+    let before = snapshots(&f);
     let tools = AgentTools::new();
+    assert!(tools.catalog().descriptor("comment.delete").is_some());
     let actor = Actor::agent("review-comment-delete", 1, "delete");
     let listed = f.invoke(&tools, &actor, "comment.list", json!({})).unwrap();
     assert!(
@@ -169,20 +188,23 @@ fn comment_deletion_stays_author_only_and_leaves_relation_rows_untouched() {
             .iter()
             .any(|item| item["id"] == comment)
     );
-    let before = f.documents();
-    unavailable(f.invoke(&tools, &actor, "comment.delete", json!({"id":comment})));
-    assert_eq!(f.documents(), before);
-    f.author("comment.delete", json!({"book":f.book,"id":comment}));
-    assert_eq!(
-        f.author("relation_type.list", json!({"book":f.book})),
-        original
-    );
+    f.invoke(&tools, &actor, "comment.delete", json!({"id":comment}))
+        .unwrap();
     assert!(
         f.author("comment.list", json!({"book":f.book}))
             .as_array()
             .unwrap()
             .iter()
             .all(|item| item["id"] != comment)
+    );
+    assert_eq!(
+        f.author("relation_type.list", json!({"book":f.book})),
+        original
+    );
+    assert_eq!(
+        snapshots(&f),
+        before + 1,
+        "the comment's entry is checkpointed before the deletion"
     );
 }
 

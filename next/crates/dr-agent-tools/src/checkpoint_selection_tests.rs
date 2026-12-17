@@ -101,7 +101,10 @@ fn reference(ws: &Workspace, key: &TurnKey, call: &ResolvedCall) -> Result<Vec<S
     {
         endpoints.push((EntityKind::from(kind), id.to_owned()));
     }
-    if matches!(call.name.as_str(), "comment.update" | "comment.reanchor")
+    if matches!(
+        call.name.as_str(),
+        "comment.update" | "comment.reanchor" | "comment.delete"
+    )
         && let Some(id) = args["id"].as_str()
     {
         comments.push(id.to_owned());
@@ -248,6 +251,7 @@ const LOOKUPS: &[&str] = &[
     "asset_folder.rename",
     "asset_folder.restore",
     "asset_folder.trash",
+    "comment.delete",
     "comment.reanchor",
     "comment.update",
     "entry.set_below_auto_link",
@@ -453,6 +457,7 @@ fn every_write_selects_the_same_entries_and_only_lookups_need_the_book() {
                             | "relation_type.delete"
                             | "comment.update"
                             | "comment.reanchor"
+                            | "comment.delete"
                             | "asset.rename"
                             | "asset.move"
                             | "asset.trash"

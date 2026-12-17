@@ -304,6 +304,8 @@ async fn main_chain(unix: bool, through_bridge: bool) {
         "module.set_arrangement",
         "asset.list",
         "asset_folder.create",
+        // 2026-12-17 作者定：Agent 能删批注, in the app and over MCP alike.
+        "comment.delete",
         "layout.get",
         "layout.put",
     ] {
@@ -323,11 +325,10 @@ async fn main_chain(unix: bool, through_bridge: bool) {
                     "asset.purge"
                         | "asset_folder.purge"
                         | "entry.purge"
-                        | "comment.delete"
                         | "comment.project"
                 )
         }),
-        "retired material/todo and destructive purge/delete operations must stay excluded from MCP"
+        "retired material/todo and destructive purge operations must stay excluded from MCP"
     );
     let comment_update = listed
         .tools
