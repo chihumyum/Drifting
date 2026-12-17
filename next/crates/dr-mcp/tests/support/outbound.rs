@@ -72,6 +72,15 @@ impl Fixture {
         }
     }
     pub fn start(&self, book: BookId, call: ToolCall) -> (Runtime, RunHandle) {
+        self.start_in(book, ConversationId::new_v7(), call)
+    }
+    /// One call in `conversation` (a durable grant can name it).
+    pub fn start_in(
+        &self,
+        book: BookId,
+        conversation: ConversationId,
+        call: ToolCall,
+    ) -> (Runtime, RunHandle) {
         let driver = Arc::new(ScriptedDriver::new(vec![
             vec![
                 Step::Event(DriverEvent::ToolCall(call)),
@@ -90,7 +99,7 @@ impl Fixture {
             .start(Start {
                 skills: Vec::new(),
                 book,
-                conversation: ConversationId::new_v7(),
+                conversation,
                 input: self.text.clone(),
                 config: RunConfig::new(Provider::Openai, "synthetic-model"),
             })

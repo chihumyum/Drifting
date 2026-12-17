@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "Autoriser une fois"
+        "once": "Autoriser une fois",
+        "project": "Autoriser pour ce projet",
+        "session": "Autoriser pour la session"
       },
       "deny": "Refuser",
       "permissionTitle": "Agent demande une action",
@@ -1342,17 +1344,23 @@
         "editTitle": "Modifier le serveur MCP",
         "empty": "Ce projet n’a aucun serveur MCP.",
         "enable": "Activer",
+        "grantsDesc": "Chaque autorisation est liée exactement au projet, à la configuration, au schéma de l’outil et au hachage des arguments.",
+        "grantsTitle": "Autorisations persistantes",
         "loadFailed": "Impossible de charger la configuration MCP.",
         "name": "Nom",
+        "noGrants": "Aucune autorisation persistante.",
         "noProject": "Ouvrez un projet pour configurer MCP.",
         "notChecked": "Pas encore connecté",
         "policy": {
+          "askRead": "Lecture · demander",
           "askWrite": "Écriture · demander",
+          "autoRead": "Lecture · automatique",
           "disabled": "Désactivé"
         },
         "publicEnv": "Variables publiques (NAME=value par ligne)",
         "publicHeaders": "En-têtes publics (NAME=value par ligne)",
         "reconnect": "Reconnecter",
+        "revoke": "Révoquer",
         "secretEnv": "Variables secrètes (NAME=value par ligne)",
         "secretHeaders": "En-têtes secrets (NAME=value par ligne)",
         "secretHint": "Les secrets restent dans le trousseau système. Laissez une valeur existante vide pour la conserver.",

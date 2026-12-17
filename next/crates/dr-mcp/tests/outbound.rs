@@ -3,8 +3,9 @@ mod support;
 
 use dr_agent::{Event, State, ToolAccess, ToolCall, ToolExecutor, ToolPolicy, ToolStatus, events};
 use dr_mcp::outbound::*;
+use dr_model::id::ConversationId;
 use futures::FutureExt;
-use serde_json::json;
+use serde_json::{Value, json};
 use std::{collections::BTreeMap, time::Duration};
 use support::*;
 
@@ -739,4 +740,298 @@ fn dropping_the_reactor_during_stdio_handshake_signals_the_whole_process_tree() 
         std::thread::sleep(Duration::from_millis(2));
     }
     drop(fixture);
+}
+
+// M32 (作者 2026-12-17; the 0.1 client's tool policy and durable grants):
+// each external tool's level decides whether its call asks; the author's
+// 本会话允许 / 本项目允许 answers the same exact call again without asking,
+// until it is revoked (by the author, a level change, a configuration saved
+// again, the server removed). Device-local (`local_state` scope
+// `mcp.tools`), never synced.
+
+fn asked(f: &Fixture, session: &str) -> bool {
+    events(f.ws.library(), session, 0)
+        .unwrap()
+        .iter()
+        .any(|e| matches!(e.event, Event::PermissionAsked { .. }))
+}
+
+fn settled(f: &Fixture, session: &str) -> (ToolStatus, Value) {
+    events(f.ws.library(), session, 0)
+        .unwrap()
+        .into_iter()
+        .find_map(|e| match e.event {
+            Event::ToolFinished { result } => Some((result.status, result.output)),
+            _ => None,
+        })
+        .unwrap()
+}
+
+/// Runs `call` in `conversation` and answers its question, if it asks,
+/// with `answer`; whether it asked.
+async fn run(
+    f: &Fixture,
+    conversation: &ConversationId,
+    call: ToolCall,
+    answer: impl FnOnce(&Fixture) -> Option<GrantScope>,
+) -> bool {
+    let (runtime, handle) = f.start_in(f.book.clone(), conversation.clone(), call.clone());
+    let session = handle.session.clone();
+    until(|| {
+        handle.control.state() == State::AwaitingPermission
+            || events(f.ws.library(), &session, 0)
+                .unwrap()
+                .iter()
+                .any(|e| matches!(e.event, Event::ToolFinished { .. }))
+    })
+    .await;
+    let asked = asked(f, &session);
+    if asked {
+        let request = permission(f, &handle).await;
+        if let Some(scope) = answer(f) {
+            f.manager
+                .grant(f.book.to_string(), scope, call.arguments.clone())
+                .await
+                .unwrap();
+        }
+        handle.control.permit(request, true).await.unwrap();
+    }
+    assert_eq!(finish(runtime, handle).await, State::Completed);
+    asked
+}
+
+fn rules(f: &Fixture) -> Vec<ToolRules> {
+    f.manager.snapshot().rules
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_tools_level_decides_whether_its_call_asks_and_disabled_is_hidden_and_refused() {
+    let f = Fixture::new();
+    let server = Server::new().await;
+    let info = f
+        .manager
+        .save(f.book.to_string(), draft(&server.url, "levels"))
+        .await
+        .unwrap();
+    f.manager.activate(Some(f.book.to_string())).await.unwrap();
+    let tool = info.tools[0].name.clone();
+    let c = ConversationId::new_v7();
+    // 写入·询问 until the author says otherwise.
+    assert!(rules(&f).is_empty());
+    assert!(run(&f, &c, call(&info, &f.text), |_| None).await);
+    assert_eq!(server.calls(), 1);
+
+    // 只读·自动: runs without asking.
+    f.manager
+        .set_level(
+            f.book.to_string(),
+            info.id.clone(),
+            tool.clone(),
+            ToolLevel::AutoRead,
+        )
+        .await
+        .unwrap();
+    assert_eq!(rules(&f)[0].level, ToolLevel::AutoRead);
+    assert!(!run(&f, &c, call(&info, &f.text), |_| None).await);
+    assert_eq!(server.calls(), 2);
+
+    // 只读·询问 asks again.
+    f.manager
+        .set_level(
+            f.book.to_string(),
+            info.id.clone(),
+            tool.clone(),
+            ToolLevel::AskRead,
+        )
+        .await
+        .unwrap();
+    assert!(run(&f, &c, call(&info, &f.text), |_| None).await);
+    assert_eq!(server.calls(), 3);
+
+    // 禁用: mcp_search leaves it out, a call is refused without asking.
+    f.manager
+        .set_level(
+            f.book.to_string(),
+            info.id.clone(),
+            tool.clone(),
+            ToolLevel::Disabled,
+        )
+        .await
+        .unwrap();
+    let (runtime, handle) = f.start_in(
+        f.book.clone(),
+        c.clone(),
+        ToolCall {
+            id: "search".into(),
+            name: "mcp_search".into(),
+            arguments: json!({}),
+        },
+    );
+    let session = handle.session.clone();
+    finish(runtime, handle).await;
+    assert_eq!(settled(&f, &session).1["tools"], json!([]));
+    let (runtime, handle) = f.start_in(f.book.clone(), c.clone(), call(&info, &f.text));
+    let session = handle.session.clone();
+    assert_eq!(finish(runtime, handle).await, State::Completed);
+    assert!(!asked(&f, &session));
+    assert_eq!(
+        settled(&f, &session),
+        (ToolStatus::Denied, json!({"error":DISABLED}))
+    );
+    assert_eq!(server.calls(), 3);
+    f.shutdown().await;
+    server.close().await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_durable_grant_answers_the_same_exact_call_until_it_is_taken_back() {
+    let f = Fixture::new();
+    let server = Server::new().await;
+    let info = f
+        .manager
+        .save(f.book.to_string(), draft(&server.url, "grants"))
+        .await
+        .unwrap();
+    f.manager.activate(Some(f.book.to_string())).await.unwrap();
+    let tool = info.tools[0].name.clone();
+    let (c1, c2) = (ConversationId::new_v7(), ConversationId::new_v7());
+    let conversation = |c: &ConversationId| GrantScope::Conversation { id: c.to_string() };
+
+    // 本会话允许: the same call in the same conversation does not ask again.
+    let scope = conversation(&c1);
+    assert!(run(&f, &c1, call(&info, &f.text), move |_| Some(scope)).await);
+    assert!(!run(&f, &c1, call(&info, &f.text), |_| None).await);
+    assert_eq!(server.calls(), 2);
+    // Another conversation, or other arguments, still ask.
+    assert!(run(&f, &c2, call(&info, &f.text), |_| None).await);
+    assert!(run(&f, &c1, call(&info, "另一句"), |_| None).await);
+    assert_eq!(server.calls(), 4);
+    let grant = rules(&f)[0].grants[0].clone();
+    assert_eq!(grant.scope, conversation(&c1));
+    assert_eq!(grant.level, ToolLevel::AskWrite);
+    assert!(grant.last_used_ms.is_some(), "the second call used it");
+
+    // Stored on this device only, tied to the book, without the arguments.
+    let stored =
+        f.ws.library()
+            .local_entries("mcp.tools", Some(f.book.as_str()))
+            .unwrap();
+    assert_eq!(stored.len(), 1);
+    let words: String = f.text.chars().take(8).collect();
+    assert!(!stored[0].value.contains(&words));
+    assert!(
+        f.ws.library()
+            .local_entries("mcp.tools", Some(f.other.as_str()))
+            .unwrap()
+            .is_empty()
+    );
+
+    // 本项目允许 answers every conversation of the book.
+    assert!(
+        run(&f, &c2, call(&info, "另一句"), |_| Some(
+            GrantScope::Book
+        ))
+        .await
+    );
+    assert!(
+        !run(
+            &f,
+            &ConversationId::new_v7(),
+            call(&info, "另一句"),
+            |_| None
+        )
+        .await
+    );
+
+    // A fresh manager on the same library still knows them (the reconnect
+    // gives the tool a new revision; the grant binds its definition).
+    f.manager.begin_close().await.unwrap();
+    let reopened = Manager::new(
+        f.ws.library().clone(),
+        f.secrets.clone(),
+        tokio::runtime::Handle::current(),
+    );
+    reopened.activate(Some(f.book.to_string())).await.unwrap();
+    f.slot.replace(Some(reopened.clone()));
+    let current = reopened.list(f.book.to_string()).await.unwrap().remove(0);
+    assert_ne!(current.tools[0].revision, info.tools[0].revision);
+    let mut f = f;
+    f.manager = reopened;
+    assert!(!run(&f, &c1, call(&current, &f.text), |_| None).await);
+
+    // The author takes the conversation's grant back: it asks again, and
+    // the grant stays listed, revoked.
+    f.manager
+        .revoke(
+            f.book.to_string(),
+            current.id.clone(),
+            tool.clone(),
+            grant.id.clone(),
+        )
+        .await
+        .unwrap();
+    assert!(run(&f, &c1, call(&current, &f.text), |_| None).await);
+    let listed = rules(&f)[0].clone();
+    assert_eq!(listed.grants.len(), 2);
+    assert_eq!(
+        listed.grants[0].revoked.as_ref().map(|r| r.reason),
+        Some(RevokeReason::Author)
+    );
+    assert!(listed.grants[1].is_active());
+
+    // A level change takes back the rest.
+    f.manager
+        .set_level(
+            f.book.to_string(),
+            current.id.clone(),
+            tool.clone(),
+            ToolLevel::AskRead,
+        )
+        .await
+        .unwrap();
+    assert!(rules(&f)[0].grants.iter().all(|g| {
+        g.revoked
+            .as_ref()
+            .is_some_and(|r| matches!(r.reason, RevokeReason::Author | RevokeReason::LevelChanged))
+    }));
+    assert!(run(&f, &c2, call(&current, "另一句"), |_| None).await);
+
+    // Saving the configuration again (here: turning it off) takes back
+    // the grants given since, and removing the server those after.
+    let scope = conversation(&c2);
+    assert!(run(&f, &c2, call(&current, "第三句"), move |_| Some(scope)).await);
+    assert!(!run(&f, &c2, call(&current, "第三句"), |_| None).await);
+    let mut off = draft(&server.url, "grants");
+    off.expected_revision = Some(current.revision.clone());
+    off.enabled = false;
+    let off = f.manager.save(f.book.to_string(), off).await.unwrap();
+    assert_eq!(
+        rules(&f)[0]
+            .grants
+            .last()
+            .and_then(|g| g.revoked.as_ref())
+            .map(|r| r.reason),
+        Some(RevokeReason::ConfigurationChanged)
+    );
+    let mut on = draft(&server.url, "grants");
+    on.expected_revision = Some(off.revision.clone());
+    let on = f.manager.save(f.book.to_string(), on).await.unwrap();
+    let scope = conversation(&c2);
+    assert!(run(&f, &c2, call(&on, "第三句"), move |_| Some(scope)).await);
+    f.manager
+        .remove(f.book.to_string(), on.id.clone(), on.revision.clone())
+        .await
+        .unwrap();
+    let after = rules(&f);
+    assert_eq!(
+        after[0]
+            .grants
+            .last()
+            .and_then(|g| g.revoked.as_ref())
+            .map(|r| r.reason),
+        Some(RevokeReason::ServerRemoved)
+    );
+    assert!(after[0].grants.iter().all(|g| !g.is_active()));
+    f.shutdown().await;
+    server.close().await;
 }

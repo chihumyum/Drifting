@@ -107,6 +107,21 @@ pub enum ToolOutput {
     /// Pause this call. The author's answer becomes its result; execute is
     /// not invoked again (and cannot repeat side effects).
     Question(Question),
+    /// Have the run's model look at pictures ([`crate::look`]): after the
+    /// tool group, outside the scheduler, the answer becomes the result.
+    Look(crate::look::Look),
+}
+
+/// Whether a call whose policy is [`crate::ToolPolicy::ExternalPlugin`] runs
+/// as it is, is refused, or asks the author first ([`ToolExecutor::approval`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Approval {
+    Ask,
+    /// The author's standing answer (a tool level that does not ask, or a
+    /// durable grant that matches this call exactly).
+    Allow,
+    /// Refused without asking; the reason is the call's result.
+    Deny(String),
 }
 
 pub trait ToolExecutor: Send + Sync + 'static {
@@ -133,6 +148,20 @@ pub trait ToolExecutor: Send + Sync + 'static {
     /// runs never see them.
     fn book_descriptors(&self, _workspace: &Workspace, _book: &BookId) -> Vec<ToolDescriptor> {
         Vec::new()
+    }
+    /// For an [`crate::ToolPolicy::ExternalPlugin`] call only, before the
+    /// author is asked: a standing answer for `call` in `conversation`
+    /// (M32's tool levels and durable grants). Every other non-local policy
+    /// always asks.
+    fn approval(
+        &self,
+        _workspace: &Workspace,
+        _book: &BookId,
+        _conversation: &dr_model::id::ConversationId,
+        _call: &ToolCall,
+        _descriptor: &ToolDescriptor,
+    ) -> Approval {
+        Approval::Ask
     }
     /// Discard per-run observations after entered tools and writes settle.
     fn finish_session(&self, _session: &str) {}
@@ -169,6 +198,8 @@ pub struct ToolContext {
     pub descriptor: ToolDescriptor,
     pub(crate) workspace: Workspace,
     pub(crate) access: ToolAccess,
+    /// Whether the run's model sees pictures ([`crate::RunConfig::sees_images`]).
+    pub(crate) sees_images: bool,
     // Keep this last: the context's Workspace must drop before a final lease
     // wakes a library-release waiter. Clones share the same execution lease.
     pub(crate) _execution: Arc<ToolExecutionLease>,
@@ -196,6 +227,11 @@ impl ToolContext {
     }
     pub fn workspace(&self) -> &Workspace {
         &self.workspace
+    }
+    /// Whether a [`ToolOutput::Look`] would be answered: the run's model
+    /// sees pictures. A tool can say so before it prepares any.
+    pub fn sees_images(&self) -> bool {
+        self.sees_images
     }
 
     /// Runs the same command the UI runs. Never retries errors: a failed

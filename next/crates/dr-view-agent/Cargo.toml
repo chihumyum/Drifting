@@ -27,6 +27,8 @@ dr-platform.workspace = true
 dr-shell.workspace = true
 dr-store.workspace = true
 dr-ui.workspace = true
+# view_asset: images decoded and PDF pages rendered as the viewer does.
+dr-view-material.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true

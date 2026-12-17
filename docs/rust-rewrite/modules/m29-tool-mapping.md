@@ -1,6 +1,6 @@
 # M29 工具面对照
 
-> 2026-11-15 内核 v5（T7）：下表保留首次迁移时与 0.1 清单的逐项对照记录。格式 5 注册表 2026-12-17 共 **174** 项，开放 **117** 项基础工具、排除 **57** 项（以快照 `next/crates/dr-agent-tools/tests/snapshots/catalog__directory.snap` 为准；11-15 那一批时是 125、94、31），开着书时另加该书层级绑定的模板动作 `action:<book>/<level>/<template>/<verb>`。表中旧 `chapter.*`／`element.*`／`category.*`／`idea.*`／`storyline.*`／`act.*` 已在统一条目模型中收敛为 `entry.*`、`entry_template.*`、`module.*`、`membership.*`、`timeline.*`；格式 5 进一步退役 `material.*`、`material_folder.*` 与 `todo.*`（文本素材并入普通条目，图片与 PDF 归素材库 `asset.*`／`asset_folder.*`，待办并入无优先级的统一 `comment.*`），新增开放 `project.get`／`project.update`、`tab.put`／`tab.remove`／`tab.move`、`book.sequence`、`module.put_media`／`module.remove_media`／`module.set_arrangement`、`layout.get`／`layout.put`／`layout.clear`，并将 `prose.link`／`prose.unlink` 目标扩至 `entry` 与 `asset`。`asset.purge`、`asset_folder.purge`、`comment.delete`、`comment.project` 继续排除。
+> 2026-11-15 内核 v5（T7）：下表保留首次迁移时与 0.1 清单的逐项对照记录。格式 5 注册表 2026-12-17 共 **174** 项，开放 **118** 项基础工具、排除 **56** 项（以快照 `next/crates/dr-agent-tools/tests/snapshots/catalog__directory.snap` 为准；11-15 那一批时是 125、94、31），开着书时另加该书层级绑定的模板动作 `action:<book>/<level>/<template>/<verb>`。表中旧 `chapter.*`／`element.*`／`category.*`／`idea.*`／`storyline.*`／`act.*` 已在统一条目模型中收敛为 `entry.*`、`entry_template.*`、`module.*`、`membership.*`、`timeline.*`；格式 5 进一步退役 `material.*`、`material_folder.*` 与 `todo.*`（文本素材并入普通条目，图片与 PDF 归素材库 `asset.*`／`asset_folder.*`，待办并入无优先级的统一 `comment.*`），新增开放 `project.get`／`project.update`、`tab.put`／`tab.remove`／`tab.move`、`book.sequence`、`module.put_media`／`module.remove_media`／`module.set_arrangement`、`layout.get`／`layout.put`／`layout.clear`，并将 `prose.link`／`prose.unlink` 目标扩至 `entry` 与 `asset`。`asset.purge`、`asset_folder.purge`、`comment.project` 继续排除；`comment.delete` 2026-12-17 作者定开放。
 
 这份表以旧版生成清单的 **97 个内置工具**逐项核对（其中作者域段落列出 88 个）。旧工具名称只用于迁移核对，不是新版的第二份工具目录，也不会恢复旧虚拟路径。新版可用入口由 `dr_workspace::registry` 自动生成；实际可发现的目录及作用域排除项由 `dr-agent-tools/tests/catalog.rs` 的 insta 快照验证。
 
@@ -30,7 +30,7 @@
 | `create_timeline_marker` | `time_pin.create` | 对应注册命令 | — |
 | `delete_act` | `act.delete` | 对应注册命令 | — |
 | `delete_chapter` | `chapter.trash` | 对应注册命令 | — |
-| `delete_comment` | — | 待 F3 关联查询 | comment.delete 会永久级联删除指向已回收对象的隐藏关联；只读 comment.list 不能覆盖它们，目录暂不暴露。 |
+| `delete_comment` | `comment.delete` | 对应注册命令 | 2026-12-17 作者定：Agent 能删批注。写前快照拍下批注所在条目；清单项的批注随正文那一行走，这里删不了。 |
 | `delete_element` | `element.trash` | 对应注册命令 | — |
 | `delete_element_category` | `category.trash` | 对应注册命令 | — |
 | `delete_element_patch` | — | 待 F3 关联查询 | patch.delete 会级联删除隐藏关联；现有 relation.list 不能提供全部受影响记录，目录暂不暴露。 |
@@ -107,7 +107,7 @@
 | `update_task_plan` | — | M30 | 长任务与工作记忆不在 M29 重新实现。 |
 | `update_task_step` | — | M30 | 长任务与工作记忆不在 M29 重新实现。 |
 | `update_timeline_marker` | `time_pin.update` | 对应注册命令 | — |
-| `view_material` | `asset.get` / `asset.read_content` | 当前仅文字 | `asset.read_content` 给 PDF 抽出的文字（分页）和图片的元信息，可带不超过 512 KiB 的 `data:` 地址，但没有地方把它当图片交给模型看；扫描件和没有 ToUnicode 的中文 PDF 抽不出字。要 Agent 看图，作者把图拖进对话（CM4a）。（2026-12-17 核对） |
+| `view_material` | `view_asset`（应用内 Agent 自带，不在注册表） | 另发看图请求 | 2026-12-17 作者定：图片和 PDF 页（一次最多 4 页）缩成 JPEG，另发一次看图请求给当前模型，回来的字是结果；看不了图的模型不发、直接说看不了。见 [M28「看图请求」](m28-model-providers.md#看图请求view_asset2026-12-17)。入站 MCP 没有它（外部 Agent 自己看不到这些字节）。 |
 | `write_plot_grid` | `plot_grid.cell` / `plot_grid.line_add` / `plot_grid.line_update` / `plot_grid.line_remove` / `plot_grid.clear` | 拆分命令 | 新版按单元格和行列编辑；旧版整表替换没有原子等价入口。 |
 
 新版额外可发现的能力同样来自注册表：来源变更查询与撤回、回收站恢复、模板、时间线精确定位与重排等。不把它们补写回旧版清单。全书库生命周期、无当前书籍边界的查询、编辑器/派生状态维护不向当前书籍 Agent 暴露；这不是权限档或危险操作开关。`history.restore_point` 目前也不暴露：它先写历史标签，再检查正文修订，必须等 F3 增加原子受控的标签与恢复接口；`history.undo_agent` 和 `prose.restore` 仍可用。
@@ -118,7 +118,7 @@
 
 来源撤回是专门操作：先读指定 session/turn 的结算清单，对清单中文档的当前版本做 CAS，再由 F3 只撤回自该来源写入后未被改动的字段或正文。它只授予该来源撤回范围，不表示已读过正文或实体内容，也不能授权普通替换。
 
-实体永久清除（`*.purge`）、`comment.delete`、`material.delete`、`patch.delete`、`relation_type.delete` 的隐藏关联级联暂不暴露，等待 F3 的完整受影响关联查询。普通移入回收站及已读取的单条关联删除仍可用。分类/章节模板的字段和正文观察分别记录；正文替换目前要求模板文档已经存在。
+实体永久清除（`*.purge`）的隐藏关联级联暂不暴露，等待 F3 的完整受影响关联查询（2026-12-17 核对：`comment.delete` 已按作者决定开放，`relation_type.delete` 已随 RD 开放，`material.delete`、`patch.delete` 已不在注册表里）。普通移入回收站及已读取的单条关联删除仍可用。分类/章节模板的字段和正文观察分别记录；正文替换目前要求模板文档已经存在。
 
 F3 第十轮新增的 `idea.to_chapter` 和 `idea.to_element` 也明确排除，不补写成旧版映射中的已完成能力。转章节会解绑幕与时间钉，需要完整的实际受影响集合；转要素需要完整源正文及取副本时的版本检查，另有自动补链产生的跨正文影响。将源正文只加入写入 guard 不能保护先前读到的副本；关闭自动补链也不能替代覆盖和结算。等 F3 提供相应受控接口后，再以并发修改、部分读取、部分提交和来源撤回的真实回归开放。
 

@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "仅这一次"
+        "once": "仅这一次",
+        "project": "本项目允许",
+        "session": "本会话允许"
       },
       "deny": "拒绝",
       "permissionTitle": "Agent 请求执行操作",
@@ -1317,17 +1319,23 @@
         "editTitle": "编辑 MCP 服务器",
         "empty": "当前项目还没有 MCP 服务器。",
         "enable": "启用",
+        "grantsDesc": "这里只列出精确绑定到项目、服务器配置、工具 schema 与参数哈希的授权。",
+        "grantsTitle": "持续授权",
         "loadFailed": "无法读取 MCP 配置。",
         "name": "名称",
+        "noGrants": "没有持续授权。",
         "noProject": "打开一个项目后配置 MCP。",
         "notChecked": "尚未连接",
         "policy": {
+          "askRead": "只读 · 询问",
           "askWrite": "写入 · 询问",
+          "autoRead": "只读 · 自动",
           "disabled": "禁用"
         },
         "publicEnv": "公开环境变量（每行 NAME=value）",
         "publicHeaders": "公开 Header（每行 NAME=value）",
         "reconnect": "重连",
+        "revoke": "撤销",
         "secretEnv": "私密环境变量（每行 NAME=value）",
         "secretHeaders": "私密 Header（每行 NAME=value）",
         "secretHint": "私密值只写入系统 Keychain。编辑时保留空值代表沿用现有密钥。",

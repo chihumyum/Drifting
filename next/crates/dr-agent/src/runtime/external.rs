@@ -508,6 +508,8 @@ impl Worker {
                 cancellation: queued.cancel.token.clone(),
                 workspace: self.inner.ws.clone(),
                 access: descriptor.access,
+                // An external scope has no model of its own to look with.
+                sees_images: false,
                 descriptor,
                 _execution: lease,
             };
@@ -538,6 +540,11 @@ impl Worker {
                 Ok(ToolOutput::Question(_)) => {
                     result.status = ToolStatus::Error;
                     result.output = json!({"error":"external scopes cannot ask the author"});
+                }
+                Ok(ToolOutput::Look(_)) => {
+                    result.status = ToolStatus::Error;
+                    result.output =
+                        json!({"error":"external scopes have no model to look at pictures"});
                 }
                 Err(error) => {
                     result.status = ToolStatus::Error;

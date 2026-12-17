@@ -602,3 +602,121 @@ fn adjacent_reads_overlap_and_later_write_waits_for_both() {
     assert_eq!(run.join().unwrap(), State::Completed);
     assert_eq!(writes.load(Ordering::SeqCst), 1);
 }
+
+/// M32 (作者 2026-12-17): an external plugin's call with a standing answer
+/// runs without asking, or is refused without asking; a paid image asks
+/// whatever its executor says.
+#[test]
+fn a_standing_answer_skips_the_question_for_plugins_only() {
+    struct Standing {
+        answer: dr_agent::tools::Approval,
+        policy: ToolPolicy,
+        executions: AtomicUsize,
+        asked: Mutex<Vec<(String, String)>>,
+    }
+    impl ToolExecutor for Standing {
+        fn descriptors(&self) -> Vec<ToolDescriptor> {
+            vec![descriptor("plugin", ToolAccess::Write, self.policy)]
+        }
+        fn approval(
+            &self,
+            _: &Workspace,
+            _: &BookId,
+            conversation: &ConversationId,
+            call: &ToolCall,
+            _: &ToolDescriptor,
+        ) -> dr_agent::tools::Approval {
+            self.asked
+                .lock()
+                .unwrap()
+                .push((conversation.to_string(), call.id.clone()));
+            self.answer.clone()
+        }
+        fn execute(&self, _: ToolContext, _: ToolCall) -> BoxFuture<'static, Result<ToolOutput>> {
+            self.executions.fetch_add(1, Ordering::SeqCst);
+            futures::future::ready(Ok(ToolOutput::Value(json!("ran")))).boxed()
+        }
+    }
+    use dr_agent::tools::Approval;
+    let disabled = "This external tool is disabled by local policy.";
+    for (answer, policy) in [
+        (Approval::Allow, ToolPolicy::ExternalPlugin),
+        (Approval::Deny(disabled.into()), ToolPolicy::ExternalPlugin),
+        (Approval::Allow, ToolPolicy::PaidImage),
+    ] {
+        let f = Fixture::new();
+        let tools = Arc::new(Standing {
+            answer: answer.clone(),
+            policy,
+            executions: AtomicUsize::new(0),
+            asked: Mutex::new(Vec::new()),
+        });
+        let driver = Arc::new(ScriptedDriver::new(vec![
+            tool_round(vec![call("plugin-1", "plugin")]),
+            complete(),
+        ]));
+        let runtime =
+            Runtime::new(f.ws.clone(), driver, tools.clone(), Options::default()).unwrap();
+        let conversation = ConversationId::new_v7();
+        let run = runtime
+            .start(Start {
+                skills: Vec::new(),
+                config: dr_agent::RunConfig::new(dr_agent::Provider::Openai, "synthetic-model"),
+                book: f.book.clone(),
+                conversation: conversation.clone(),
+                input: f.text.clone(),
+            })
+            .unwrap();
+        let session = run.session.clone();
+        if policy == ToolPolicy::PaidImage {
+            wait_until(|| run.control.state() == State::AwaitingPermission);
+            assert!(
+                tools.asked.lock().unwrap().is_empty(),
+                "a paid image never consults a standing answer"
+            );
+            let request = events(f.ws.library(), &session, 0)
+                .unwrap()
+                .into_iter()
+                .find_map(|event| match event.event {
+                    Event::PermissionAsked { request, .. } => Some(request),
+                    _ => None,
+                })
+                .unwrap();
+            block_on(run.control.permit(request, false)).unwrap();
+            assert_eq!(run.join().unwrap(), State::Completed);
+            assert_eq!(tools.executions.load(Ordering::SeqCst), 0);
+            continue;
+        }
+        assert_eq!(run.join().unwrap(), State::Completed);
+        let rows = events(f.ws.library(), &session, 0).unwrap();
+        assert!(
+            !rows
+                .iter()
+                .any(|row| matches!(row.event, Event::PermissionAsked { .. })),
+            "{answer:?}: the author is not asked"
+        );
+        assert_eq!(
+            *tools.asked.lock().unwrap(),
+            vec![(conversation.to_string(), "plugin-1".to_owned())]
+        );
+        let finished = rows
+            .iter()
+            .find_map(|row| match &row.event {
+                Event::ToolFinished { result } if result.call == "plugin-1" => Some(result.clone()),
+                _ => None,
+            })
+            .unwrap();
+        match answer {
+            Approval::Allow => {
+                assert_eq!(tools.executions.load(Ordering::SeqCst), 1);
+                assert_eq!(finished.status, ToolStatus::Success);
+                assert_eq!(finished.output, json!("ran"));
+            }
+            _ => {
+                assert_eq!(tools.executions.load(Ordering::SeqCst), 0);
+                assert_eq!(finished.status, ToolStatus::Denied);
+                assert_eq!(finished.output, json!({"error":disabled}));
+            }
+        }
+    }
+}

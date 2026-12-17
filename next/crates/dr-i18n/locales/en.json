@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "Allow once"
+        "once": "Allow once",
+        "project": "Allow for project",
+        "session": "Allow for session"
       },
       "deny": "Deny",
       "permissionTitle": "Agent requests an action",
@@ -1332,17 +1334,23 @@
         "editTitle": "Edit MCP server",
         "empty": "This project has no MCP servers.",
         "enable": "Enable",
+        "grantsDesc": "Each grant is exactly bound to its project, server config, tool schema, and argument hash.",
+        "grantsTitle": "Durable grants",
         "loadFailed": "MCP configuration could not be loaded.",
         "name": "Name",
+        "noGrants": "No durable grants.",
         "noProject": "Open a project to configure MCP.",
         "notChecked": "Not connected yet",
         "policy": {
+          "askRead": "Read · ask",
           "askWrite": "Write · ask",
+          "autoRead": "Read · automatic",
           "disabled": "Disabled"
         },
         "publicEnv": "Public environment (NAME=value per line)",
         "publicHeaders": "Public headers (NAME=value per line)",
         "reconnect": "Reconnect",
+        "revoke": "Revoke",
         "secretEnv": "Secret environment (NAME=value per line)",
         "secretHeaders": "Secret headers (NAME=value per line)",
         "secretHint": "Secret values are written only to the system Keychain. Leave an existing value blank to keep it.",

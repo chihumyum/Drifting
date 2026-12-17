@@ -228,3 +228,36 @@ fn the_set_prose_tool_says_how_checklist_items_are_written() {
     assert!(description.contains("checklist"), "{description}");
     assert!(description.contains("resolve"), "{description}");
 }
+
+// 2026-12-17 作者定：Agent 能删批注; a checklist item's comment still goes
+// only with its line, for the Agent as for the author.
+#[test]
+fn the_agent_cannot_delete_a_checklist_items_comment() {
+    let f = Fixture::new();
+    let mut paragraphs = f.read(1);
+    paragraphs.push(json!({"list":"task","text":"核对城门巡夜时间"}));
+    f.write(1, Value::Array(paragraphs));
+    let task = by_body(&f.tasks(), "核对城门巡夜时间").clone();
+    f.call(
+        2,
+        "comment.list",
+        json!({"target":{"kind":"entry","id":f.entry},"module":MOD_PROSE}),
+    );
+    let refused = f
+        .tools
+        .invoke(
+            &f.ws,
+            &f.book,
+            &Actor::agent("t7b-checklist", 2, "comment.delete"),
+            CallRequest {
+                name: "comment.delete".into(),
+                arguments: json!({"id":task["id"]}),
+                revision: None,
+                edited_text: None,
+            },
+        )
+        .unwrap_err()
+        .to_string();
+    assert!(refused.contains("delete the line"), "{refused}");
+    assert_eq!(by_body(&f.tasks(), "核对城门巡夜时间")["id"], task["id"]);
+}

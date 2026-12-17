@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "允許一次"
+        "once": "允許一次",
+        "project": "此作品允許",
+        "session": "此工作階段允許"
       },
       "deny": "拒絕",
       "permissionTitle": "Agent 請求執行操作",
@@ -1324,17 +1326,23 @@
         "editTitle": "編輯 MCP 伺服器",
         "empty": "此作品尚無 MCP 伺服器。",
         "enable": "啟用",
+        "grantsDesc": "每項授權都精確綁定作品、伺服器設定、工具結構與參數雜湊。",
+        "grantsTitle": "持續授權",
         "loadFailed": "無法載入 MCP 設定。",
         "name": "名稱",
+        "noGrants": "沒有持續授權。",
         "noProject": "開啟作品以設定 MCP。",
         "notChecked": "尚未連接",
         "policy": {
+          "askRead": "讀取 · 詢問",
           "askWrite": "寫入 · 詢問",
+          "autoRead": "讀取 · 自動",
           "disabled": "已停用"
         },
         "publicEnv": "公開環境變數（每行 NAME=value）",
         "publicHeaders": "公開標頭（每行 NAME=value）",
         "reconnect": "重新連線",
+        "revoke": "撤銷",
         "secretEnv": "機密環境變數（每行 NAME=value）",
         "secretHeaders": "機密標頭（每行 NAME=value）",
         "secretHint": "機密值僅寫入系統鑰匙圈。現有欄位留白即可保留原值。",

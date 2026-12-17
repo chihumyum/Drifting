@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "한 번 허용"
+        "once": "한 번 허용",
+        "project": "이 작품에서 허용",
+        "session": "이 세션에서 허용"
       },
       "deny": "거부",
       "permissionTitle": "Agent가 작업을 요청합니다",
@@ -1324,17 +1326,23 @@
         "editTitle": "MCP 서버 편집",
         "empty": "이 작품에는 MCP 서버가 없습니다.",
         "enable": "사용",
+        "grantsDesc": "각 권한은 작품·서버 설정·도구 스키마·인수 해시에 정확히 연결됩니다.",
+        "grantsTitle": "지속 권한",
         "loadFailed": "MCP 설정을 불러올 수 없습니다.",
         "name": "이름",
+        "noGrants": "지속 권한이 없습니다.",
         "noProject": "작품을 열어 MCP를 설정하세요.",
         "notChecked": "아직 연결하지 않음",
         "policy": {
+          "askRead": "읽기 · 확인",
           "askWrite": "쓰기 · 확인",
+          "autoRead": "읽기 · 자동",
           "disabled": "사용 안 함"
         },
         "publicEnv": "공개 환경 변수(한 줄에 NAME=value)",
         "publicHeaders": "공개 헤더(한 줄에 NAME=value)",
         "reconnect": "다시 연결",
+        "revoke": "취소",
         "secretEnv": "비밀 환경 변수(한 줄에 NAME=value)",
         "secretHeaders": "비밀 헤더(한 줄에 NAME=value)",
         "secretHint": "비밀 값은 시스템 키체인에만 저장됩니다. 기존 값을 유지하려면 비워 두세요.",

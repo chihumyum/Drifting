@@ -92,5 +92,8 @@ pub struct ServerInfo {
 pub struct Snapshot {
     pub book: Option<String>,
     pub servers: Vec<ServerInfo>,
+    /// The levels and durable grants of the book's tools that have any
+    /// (a tool without a row is 写入·询问 with no grant).
+    pub rules: Vec<super::ToolRules>,
     pub closed: bool,
 }
