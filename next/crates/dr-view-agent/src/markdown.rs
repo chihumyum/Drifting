@@ -5,39 +5,60 @@
 //! horizontal rules, GFM pipe tables, inline emphasis/code/strike, external
 //! `http(s)://` links, and clickable `drifting:` deep links into the open book.
 //!
-//! Plain text blocks without links render via `StyledText` with zero focusable
-//! child controls so disclosure Tab order in the transcript stays deterministic.
+//! Every run of inline text is one [`dr_ui::selectable`] element: in the
+//! panel each is a piece of its message ([`Pieces`]), so a drag selects
+//! across paragraphs, list items and table cells and ⌘C copies the words
+//! (2026-12-17). The text holds no focusable child controls, so disclosure
+//! Tab order in the transcript stays deterministic.
 
 use std::{ops::Range, rc::Rc};
 
+use dr_model::id::BlockId;
 use dr_shell::nav::Target;
 use dr_ui::{
     Theme,
     fonts::{Role, weight},
-    sand::{self, Icon},
+    sand::Icon,
+    selectable::{Joint, SelectableText, TextSelection, selectable},
     style::DrStyled as _,
     tokens::radius,
 };
 use gpui::{
     AnyElement, App, ElementId, FontStyle, HighlightStyle, InteractiveElement as _, IntoElement,
-    ParentElement as _, SharedString, StatefulInteractiveElement as _, StrikethroughStyle,
-    Styled as _, StyledText, UnderlineStyle, Window, div, prelude::FluentBuilder as _, px,
+    ParentElement as _, SharedString, StrikethroughStyle, Styled as _, UnderlineStyle, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
-pub type OpenTargetFn = Rc<dyn Fn(Target, &mut Window, &mut App)>;
+/// Where a `drifting:` link in a reply goes.
+#[derive(Clone, Debug, PartialEq)]
+pub struct DeepLink {
+    pub target: Target,
+    /// For a link into an entry's prose module: the first and last
+    /// paragraph to show, by the block ids `prose.read` and `entry.search`
+    /// give.
+    pub blocks: Option<(BlockId, BlockId)>,
+}
 
-/// Parses a `drifting:` deep link into a workspace [`Target`].
+pub type OpenLinkFn = Rc<dyn Fn(DeepLink, &mut Window, &mut App)>;
+
+/// Parses a `drifting:` deep link.
 ///
 /// Supported forms:
 /// - `drifting:entry/<id>` or `drifting://entry/<id>`
 /// - `drifting:entry/<id>/<module>`
+/// - `drifting:entry/<id>/<module>#<block>` or
+///   `drifting:entry/<id>/<module>#<first block>..<last block>`: those
+///   paragraphs of the prose module
 /// - `drifting:material/<id>` or `drifting:asset/<id>`
 /// - `drifting:template/<id>`
 /// - `drifting:book-view/<id>` or `drifting:timeline/<id>`
-pub fn parse_drifting_link(url: &str) -> Option<Target> {
+pub fn parse_drifting_link(url: &str) -> Option<DeepLink> {
     let rest = url
         .strip_prefix("drifting://")
         .or_else(|| url.strip_prefix("drifting:"))?;
+    let (rest, fragment) = rest
+        .split_once('#')
+        .map_or((rest, None), |(r, f)| (r, Some(f)));
     let rest = rest.trim_start_matches('/');
     let mut parts = rest.splitn(3, '/');
     let kind = parts.next()?;
@@ -56,7 +77,28 @@ pub fn parse_drifting_link(url: &str) -> Option<Target> {
         "book-view" | "timeline" | "timeline-view" => format!("book-view:{id}"),
         _ => return None,
     };
-    Target::from_key(&key)
+    let target = Target::from_key(&key)?;
+    let blocks = match fragment {
+        None => None,
+        // Only a module's paragraphs have an address.
+        Some(f) => {
+            if !matches!(
+                target,
+                Target::Entry {
+                    module: Some(_),
+                    ..
+                }
+            ) {
+                return None;
+            }
+            let (a, b) = f.split_once("..").unwrap_or((f, f));
+            Some((
+                BlockId::parse(a.trim()).ok()?,
+                BlockId::parse(b.trim()).ok()?,
+            ))
+        }
+    };
+    Some(DeepLink { target, blocks })
 }
 
 #[derive(Clone, Debug)]
@@ -394,59 +436,92 @@ fn highlight_style(kind: InlineKind, window: &Window, cx: &App) -> HighlightStyl
     }
 }
 
-fn render_inline(
-    id_prefix: &str,
+/// The room an internal link's arrow takes before its words: four
+/// no-break spaces (in every face the panel uses), which a copy leaves out.
+const ICON_SLOT: &str = "\u{a0}\u{a0}\u{a0}\u{a0}";
+
+/// One message's words in the panel's selection: their group, and the
+/// number the next piece takes (a message's text blocks number on, so a
+/// drag crosses them).
+pub struct Pieces {
+    selection: TextSelection,
+    group: SharedString,
+    next: usize,
+}
+
+impl Pieces {
+    pub fn new(selection: &TextSelection, group: impl Into<SharedString>) -> Self {
+        Self {
+            selection: selection.clone(),
+            group: group.into(),
+            next: 0,
+        }
+    }
+
+    /// `text` as the message's next piece, after `joint`; its bounds are
+    /// `<group>:p<n>` for tests.
+    pub fn place(&mut self, text: SelectableText, joint: Joint) -> AnyElement {
+        let n = self.next;
+        self.next += 1;
+        let selector = format!("{}:p{n}", self.group);
+        div()
+            .min_w_0()
+            .debug_selector(move || selector)
+            .child(text.in_selection(&self.selection, self.group.clone(), n, joint))
+            .into_any_element()
+    }
+}
+
+/// `text` as a piece when the words are selectable here.
+fn place(pieces: &mut Option<&mut Pieces>, text: SelectableText, joint: Joint) -> AnyElement {
+    match pieces {
+        Some(pieces) => pieces.place(text, joint),
+        None => text.into_any_element(),
+    }
+}
+
+/// A run of inline Markdown as one text: its styles, its links (an internal
+/// one with its arrow before the words) and what pressing them opens.
+fn inline_text(
+    id: &str,
     text: &str,
-    on_open: &Option<OpenTargetFn>,
+    on_open: &Option<OpenLinkFn>,
     window: &Window,
     cx: &App,
-) -> AnyElement {
-    let segments = parse_inline(text);
-    if segments.is_empty() {
-        return div().into_any_element();
-    }
-    let p = Theme::of(window, cx).palette;
-    let has_links = segments
-        .iter()
-        .any(|s| matches!(s, InlineSegment::Link { .. }));
-    if !has_links && let [InlineSegment::Styled { text, highlights }] = segments.as_slice() {
-        if highlights.is_empty() {
-            return dr_ui::text::wrapped(text.clone()).into_any_element();
-        }
-        let styled = StyledText::new(SharedString::from(text.clone())).with_highlights(
-            highlights
-                .iter()
-                .map(|(range, kind)| (range.clone(), highlight_style(*kind, window, cx))),
-        );
-        return div().min_w_0().child(styled).into_any_element();
-    }
-    let mut row = div()
-        .flex()
-        .flex_wrap()
-        .items_baseline()
-        .gap_x(px(2.0))
-        .min_w_0();
-    for (idx, seg) in segments.into_iter().enumerate() {
+) -> SelectableText {
+    let accent = Theme::of(window, cx).palette.accent.solid();
+    let mut words = String::new();
+    let mut highlights = Vec::new();
+    let mut icons = Vec::new();
+    let mut links: Vec<(Range<usize>, Rc<dyn Fn(&mut Window, &mut App)>)> = Vec::new();
+    for seg in parse_inline(text) {
         match seg {
-            InlineSegment::Styled { text, highlights } => {
-                let styled = StyledText::new(SharedString::from(text)).with_highlights(
-                    highlights
-                        .into_iter()
-                        .map(|(range, kind)| (range, highlight_style(kind, window, cx))),
-                );
-                row = row.child(div().min_w_0().child(styled));
+            InlineSegment::Styled {
+                text,
+                highlights: styles,
+            } => {
+                let base = words.len();
+                words.push_str(&text);
+                highlights.extend(styles.into_iter().map(|(range, kind)| {
+                    (
+                        range.start + base..range.end + base,
+                        highlight_style(kind, window, cx),
+                    )
+                }));
             }
             InlineSegment::Link { label, url } => {
-                let link_id = ElementId::Name(format!("{id_prefix}:link:{idx}").into());
-                let target = parse_drifting_link(&url);
-                let web = crate::data::web_url(&url);
-                let opener = on_open.clone();
-                let accent = p.accent.solid();
-                let is_internal = target.is_some();
-                let len = label.len();
-                let styled_link = StyledText::new(SharedString::from(label)).with_highlights([(
-                    0..len,
+                let start = words.len();
+                let deep = parse_drifting_link(&url);
+                if deep.is_some() {
+                    words.push_str(ICON_SLOT);
+                    icons.push(start..words.len());
+                }
+                let label_start = words.len();
+                words.push_str(&label);
+                highlights.push((
+                    label_start..words.len(),
                     HighlightStyle {
+                        color: Some(accent),
                         underline: Some(UnderlineStyle {
                             thickness: px(1.0),
                             color: Some(accent),
@@ -454,41 +529,57 @@ fn render_inline(
                         }),
                         ..Default::default()
                     },
-                )]);
-                let mut el = div()
-                    .id(link_id)
-                    .cursor_pointer()
-                    .text_color(accent)
-                    .px(px(2.0))
-                    .rounded(px(radius::SM))
-                    .hover(move |st| st.bg(p.wash_accent()))
-                    .when(is_internal, |el| {
-                        el.flex()
-                            .flex_row()
-                            .items_center()
-                            .gap(px(3.0))
-                            .child(sand::icon(Icon::ArrowOut, 11.0, accent))
-                    })
-                    .child(styled_link);
-                if let Some(target) = target {
-                    if let Some(open) = opener {
-                        el = el.on_click(move |_, window, cx| open(target.clone(), window, cx));
-                    }
-                } else if let Some(web) = web {
-                    el = el.on_click(move |_, _, cx| cx.open_url(&web));
+                ));
+                let open: Option<Rc<dyn Fn(&mut Window, &mut App)>> = match deep {
+                    Some(link) => on_open.clone().map(|open| {
+                        Rc::new(move |window: &mut Window, cx: &mut App| {
+                            open(link.clone(), window, cx)
+                        }) as Rc<dyn Fn(&mut Window, &mut App)>
+                    }),
+                    None => crate::data::web_url(&url).map(|web| {
+                        Rc::new(move |_: &mut Window, cx: &mut App| cx.open_url(&web))
+                            as Rc<dyn Fn(&mut Window, &mut App)>
+                    }),
+                };
+                if let Some(open) = open {
+                    links.push((start..words.len(), open));
                 }
-                row = row.child(el);
             }
         }
     }
-    row.into_any_element()
+    let mut out = selectable(ElementId::Name(id.to_owned().into()), words).highlights(highlights);
+    for slot in icons {
+        out = out.icon(slot, Icon::ArrowOut, accent);
+    }
+    for (range, open) in links {
+        out = out.link(range, move |window, cx| open(window, cx));
+    }
+    out
 }
 
-/// Renders `markdown` into a clean GPUI element column.
+fn render_inline(
+    id_prefix: &str,
+    text: &str,
+    joint: Joint,
+    on_open: &Option<OpenLinkFn>,
+    pieces: &mut Option<&mut Pieces>,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
+    if text.is_empty() {
+        return div().into_any_element();
+    }
+    let text = inline_text(&format!("{id_prefix}:text"), text, on_open, window, cx);
+    place(pieces, text, joint)
+}
+
+/// Renders `markdown` into a clean GPUI element column. With `pieces` its
+/// words go on numbering the message's pieces in the panel's selection.
 pub fn render_markdown(
     id_prefix: &str,
     markdown: &str,
-    on_open: Option<OpenTargetFn>,
+    on_open: Option<OpenLinkFn>,
+    mut pieces: Option<&mut Pieces>,
     window: &Window,
     cx: &App,
 ) -> AnyElement {
@@ -498,10 +589,11 @@ pub fn render_markdown(
     if blocks.is_empty() {
         return dr_ui::text::wrapped(markdown.to_owned()).into_any_element();
     }
+    let block = Joint::Block;
     let mut col = div().flex().flex_col().gap(px(8.0)).min_w_0();
-    for (idx, block) in blocks.into_iter().enumerate() {
+    for (idx, item) in blocks.into_iter().enumerate() {
         let block_id = format!("{id_prefix}:b{idx}");
-        match block {
+        match item {
             Block::Heading { level, text } => {
                 let (size, line) = match level {
                     1 => (s.body + 4.0, s.line_body + 5.0),
@@ -516,13 +608,30 @@ pub fn render_markdown(
                         .type_px(size, line)
                         .weight(weight::BOLD)
                         .text_color(p.ink(1).solid())
-                        .child(render_inline(&block_id, &text, &on_open, window, cx)),
+                        .child(render_inline(
+                            &block_id,
+                            &text,
+                            block,
+                            &on_open,
+                            &mut pieces,
+                            window,
+                            cx,
+                        )),
                 );
             }
             Block::Paragraph(text) => {
-                col = col.child(render_inline(&block_id, &text, &on_open, window, cx));
+                col = col.child(render_inline(
+                    &block_id,
+                    &text,
+                    block,
+                    &on_open,
+                    &mut pieces,
+                    window,
+                    cx,
+                ));
             }
             Block::Code { lang, code } => {
+                let code = selectable(ElementId::Name(format!("{block_id}:code").into()), code);
                 col = col.child(
                     div()
                         .min_w_0()
@@ -549,7 +658,7 @@ pub fn render_markdown(
                                 .font_role(Role::Code)
                                 .type_px((s.body - 1.5).max(11.5), (s.line_body - 2.0).max(16.0))
                                 .text_color(p.ink(1).solid())
-                                .child(dr_ui::text::wrapped(code)),
+                                .child(place(&mut pieces, code, block)),
                         ),
                 );
             }
@@ -566,7 +675,9 @@ pub fn render_markdown(
                         .child(render_inline(
                             &block_id,
                             &lines.join("\n"),
+                            block,
                             &on_open,
+                            &mut pieces,
                             window,
                             cx,
                         )),
@@ -579,6 +690,7 @@ pub fn render_markdown(
                 let mut list = div().flex().flex_col().gap(px(4.0)).min_w_0();
                 for (item_idx, (marker, text)) in items.into_iter().enumerate() {
                     let item_id = format!("{block_id}:i{item_idx}");
+                    let joint = if item_idx == 0 { block } else { Joint::Line };
                     list = list.child(
                         div()
                             .flex()
@@ -593,12 +705,15 @@ pub fn render_markdown(
                                     .text_color(p.ink(3).solid())
                                     .child(marker),
                             )
-                            .child(
-                                div()
-                                    .flex_1()
-                                    .min_w_0()
-                                    .child(render_inline(&item_id, &text, &on_open, window, cx)),
-                            ),
+                            .child(div().flex_1().min_w_0().child(render_inline(
+                                &item_id,
+                                &text,
+                                joint,
+                                &on_open,
+                                &mut pieces,
+                                window,
+                                cx,
+                            ))),
                     );
                 }
                 col = col.child(list);
@@ -621,6 +736,7 @@ pub fn render_markdown(
                     .border_color(p.hairline());
                 for (c_idx, h) in headers.iter().enumerate() {
                     let cell_id = format!("{block_id}:th{c_idx}");
+                    let joint = if c_idx == 0 { block } else { Joint::Cell };
                     head = head.child(
                         div()
                             .flex_1()
@@ -629,7 +745,15 @@ pub fn render_markdown(
                             .py(px(5.0))
                             .weight(weight::MEDIUM)
                             .type_px(s.caption, s.line_caption)
-                            .child(render_inline(&cell_id, h, &on_open, window, cx)),
+                            .child(render_inline(
+                                &cell_id,
+                                h,
+                                joint,
+                                &on_open,
+                                &mut pieces,
+                                window,
+                                cx,
+                            )),
                     );
                 }
                 table = table.child(head);
@@ -639,6 +763,7 @@ pub fn render_markdown(
                     });
                     for (c_idx, cell) in row.iter().enumerate() {
                         let cell_id = format!("{block_id}:r{r_idx}c{c_idx}");
+                        let joint = if c_idx == 0 { Joint::Line } else { Joint::Cell };
                         tr = tr.child(
                             div()
                                 .flex_1()
@@ -646,7 +771,15 @@ pub fn render_markdown(
                                 .px(px(8.0))
                                 .py(px(5.0))
                                 .type_px(s.caption, s.line_caption)
-                                .child(render_inline(&cell_id, cell, &on_open, window, cx)),
+                                .child(render_inline(
+                                    &cell_id,
+                                    cell,
+                                    joint,
+                                    &on_open,
+                                    &mut pieces,
+                                    window,
+                                    cx,
+                                )),
                         );
                     }
                     table = table.child(tr);
@@ -664,34 +797,40 @@ mod tests {
 
     #[test]
     fn parses_drifting_deep_links() {
-        assert_eq!(
-            parse_drifting_link("drifting:entry/abc").unwrap().key(),
-            "entry:abc"
-        );
-        assert_eq!(
-            parse_drifting_link("drifting://entry/abc/mod-prose")
-                .unwrap()
-                .key(),
-            "entry:abc/mod-prose"
-        );
-        assert_eq!(
-            parse_drifting_link("drifting:material/m1").unwrap().key(),
-            "material:m1"
-        );
-        assert_eq!(
-            parse_drifting_link("drifting:template/tpl-chapter")
-                .unwrap()
-                .key(),
-            "template:tpl-chapter"
-        );
-        assert_eq!(
-            parse_drifting_link("drifting:book-view/tv-1")
-                .unwrap()
-                .key(),
-            "book-view:tv-1"
-        );
+        let key = |url: &str| parse_drifting_link(url).unwrap().target.key();
+        assert_eq!(key("drifting:entry/abc"), "entry:abc");
+        assert_eq!(key("drifting://entry/abc/mod-prose"), "entry:abc/mod-prose");
+        assert_eq!(key("drifting:material/m1"), "material:m1");
+        assert_eq!(key("drifting:template/tpl-chapter"), "template:tpl-chapter");
+        assert_eq!(key("drifting:book-view/tv-1"), "book-view:tv-1");
         assert!(parse_drifting_link("https://example.com").is_none());
         assert!(parse_drifting_link("drifting:unknown/x").is_none());
+        assert_eq!(
+            parse_drifting_link("drifting:entry/abc").unwrap().blocks,
+            None
+        );
+    }
+
+    /// 2026-12-17: a link names paragraphs of a prose module by the block
+    /// ids `prose.read` gives: one, or the first and last of a range.
+    #[test]
+    fn parses_paragraph_links_by_block_id() {
+        let block = |s: &str| BlockId::parse(s).unwrap();
+        let one = parse_drifting_link("drifting:entry/abc/mod-prose#12@3").unwrap();
+        assert_eq!(one.target.key(), "entry:abc/mod-prose");
+        assert_eq!(one.blocks, Some((block("12@3"), block("12@3"))));
+        let range = parse_drifting_link("drifting:entry/abc/mod-prose#12@3..15@3").unwrap();
+        assert_eq!(range.blocks, Some((block("12@3"), block("15@3"))));
+        // Only a module's paragraphs have an address.
+        assert!(parse_drifting_link("drifting:entry/abc#12@3").is_none());
+        assert!(parse_drifting_link("drifting:material/m1#12@3").is_none());
+        assert!(parse_drifting_link("drifting:entry/abc/mod-prose#").is_none());
+        // The Markdown around it reads the whole address as the link's.
+        let segs = parse_inline("See [the storm](drifting:entry/abc/mod-prose#12@3..15@3).");
+        assert!(segs.iter().any(|s| matches!(
+            s,
+            InlineSegment::Link { url, .. } if url == "drifting:entry/abc/mod-prose#12@3..15@3"
+        )));
     }
 
     #[test]

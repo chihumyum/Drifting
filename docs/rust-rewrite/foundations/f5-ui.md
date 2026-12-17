@@ -206,6 +206,7 @@ gpui_platform::application()
 | 件 | 说明 |
 | --- | --- |
 | `text::wrapped(文字)` | 界面上的一段文字，按编辑器的中文规则换行（`prose-linebreak`：点号和后引号不落行首、英文单词不拆、放不下的标点悬挂）。字体、字号、颜色、行高跟外面；外面的 `text_center()`、`whitespace_nowrap()`、`line_clamp(n)`、`text_ellipsis()` 照样生效（或 `.max_lines(n)`），所以 `div().line_clamp(2).text_ellipsis().child(文字)` 改成 `.child(wrapped(文字))` 就行。悬停卡摘要、空状态那句话、对话框副标题已经用它 |
+| `selectable::selectable(id, 文字)` | 能用鼠标选、能复制的只读文字（2026-12-17，Agent 的回复和作者的消息用）：换行同 `text::wrapped`，可带样式、链接（按下即打开，不开始选）、链接前的图标（复制时跳过）和砂笔下划线。`in_selection(&TextSelection, 组, 段序号, Joint)` 把它放进一个视图的选区：一组（一条消息）的字摊成按阅读顺序编号的段，选区两端是（段序号、字节偏移）；拖动跨段，双击选词，三击选段，Shift 延伸；`TextSelection::copy` 把选中的字按段间的 `Joint`（空行、换行、制表符）接成纯文字放上剪贴板。选中的底色同输入框（强调色淡底，失焦更淡）。宿主把 `TextSelection` 的焦点挂进自己的树并接 ⌘C，见 [M31](../modules/m31-agent-panel.md)「回复的字能选、能复制；位置链接」 |
 | `sand::icon(Icon, 尺寸, 颜色)` | 132 个砂笔图标，`Icon` 是编译期枚举（从 `assets/icons/` 生成，测试守着两边一致） |
 | `sand::thinking(…)` | 思考的星芒，六帧来回播，每帧 120 ms；停下时是整颗钝头星 |
 | `KindMark` | 实体记号：章节圆印（按 id 取六枚之一）、要素方印、故事线短横、类目折角、构想小漩涡（不在分组里更淡）、构想分组、素材纸条、通览全书的强调色星号；空心版给 Preview。出现时从 0.8 倍淡入长大（0.3 s），`.shown(false)` 整块淡出 |
@@ -560,6 +561,7 @@ M3 Pro，release 构建，1280×800 的样张、2 倍屏。帧时间是离屏（
 | `src/sand/` | 图标、记号、砂笔框（`stroke.rs` 是旧版 `lib/sand-frame.ts` 的移植）、读数 |
 | `src/components/` | 组件；`dock.rs` 是标签坞，`reorder.rs` 是拖动让位、落位和药丸长出的几何与时间（纯函数），以及一行先后变了时的让位滑动（`Glide`）；`paper.rs` 是条目页的白纸和纸片，`traces.rs` 是砂笔小控件（r1204） |
 | `src/text.rs` | 按中文规则换行的界面文字（`wrapped`），以及多行输入共用的分段排版 |
+| `src/selectable.rs` | 能选、能复制的只读文字和一个视图的选区（`selectable`、`TextSelection`，2026-12-17） |
 | `src/rich_text.rs` | 轻量只读富文本渲染器（`rich_text`），直接基于 `text::shape`（保留 `prose-linebreak` 避头尾断行），支持 `.font_family` 与 `.paragraph_spacing` 跟随 Entry Prose 外观，柔底引用块（`radius::MD`、无左竖条）、三类列表（砂笔任务框）、行内代码/高亮底色均与 `dr_editor::decor::block_style` 对齐，支持可点击实体/网页链接（审阅与素材批注卡共用） |
 | `src/input/` | 单行输入（`field.rs`，含无边框的 `bare`）、多行输入（`area.rs`：排版、断行、上下移动、软换行处的光标）；`ime.rs` 是 `gpui-ime` 之外的两样：字素边界、让系统丢弃拼音 |
 | `src/transitions.rs` | 翻页（`with_level` 把透明度交给页面）、推进 |

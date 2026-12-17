@@ -187,28 +187,54 @@ impl AgentPanel {
     }
 
     /// The author's words, each Skill they named a 「/名字」 link as in
-    /// the composer.
+    /// the composer; selectable as the message's piece (2026-12-17).
     pub(super) fn user_words(
         &self,
         message: &ChatMessage,
-        _: &mut gpui::Window,
-        _: &mut gpui::App,
+        pieces: &mut crate::markdown::Pieces,
+        window: &mut gpui::Window,
+        cx: &mut gpui::App,
     ) -> gpui::AnyElement {
         use gpui::{InteractiveElement as _, IntoElement as _, ParentElement as _, Styled as _};
         let MessageContent::User { text, skills, .. } = &message.content else {
             return gpui::Empty.into_any_element();
         };
+        let id = SharedString::from(format!("agent-message-words-{}", message.id));
+        let mut words = dr_ui::selectable::selectable(id, text.clone());
         if skills.is_empty() {
-            return dr_ui::text::wrapped(text.clone()).into_any_element();
+            return pieces.place(words, dr_ui::selectable::Joint::Block);
+        }
+        // The links in reading order, none over another.
+        let mut links: Vec<_> = message_draft(text, skills)
+            .links
+            .into_iter()
+            .map(|l| l.range)
+            .collect();
+        links.sort_by_key(|r| (r.start, std::cmp::Reverse(r.end)));
+        let mut end = 0;
+        links.retain(|r| {
+            let keep = r.start >= end;
+            end = end.max(r.end);
+            keep
+        });
+        let accent = dr_ui::Theme::of(window, cx).palette.accent.solid();
+        words = words.highlights(links.iter().map(|r| {
+            (
+                r.clone(),
+                gpui::HighlightStyle {
+                    color: Some(accent),
+                    ..Default::default()
+                },
+            )
+        }));
+        for range in links {
+            words = words.stroke(range);
         }
         let selector = format!("agent-message-skills-{}", message.id);
         gpui::div()
             .min_w_0()
             .debug_selector(move || selector)
-            .child(dr_ui::linked::linked(
-                SharedString::from(format!("agent-message-words-{}", message.id)),
-                message_draft(text, skills),
-            ))
+            .child(pieces.place(words, dr_ui::selectable::Joint::Block))
             .into_any_element()
     }
 

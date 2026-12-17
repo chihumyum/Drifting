@@ -32,6 +32,7 @@ pub mod linked;
 pub mod rich_text;
 pub mod sand;
 pub mod scroll_activity;
+pub mod selectable;
 pub mod style;
 pub mod text;
 pub mod theme;
