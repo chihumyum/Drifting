@@ -6,6 +6,8 @@
 
 ## 现在跑的是什么
 
+- **2026-12-17：对照 0.1 补齐缺口（r1217，七路加一路返工）。** 监管会话对照 0.1 审了一遍 `next/` 的功能完整性，没有整块缺的功能，缺的是入口和几处毛病。作者逐条答「确定的全做……全做。做完验收推送。」补回的：编辑器（选中字粘网址成链接、斜杠菜单居中和右对齐、表格表头行、代码块 ⌘⌥C、拖着选中的字和正文里的图挪位置，见 [f4e](foundations/f4e-editor.md)）；条目（悬停卡和「⋯」里改写作状态、「移动到…」、层级页列表筛选，见 [m11](modules/m11-elements.md)）；群岛「聚焦」开关（[m22](modules/m22-element-overview.md)）；统计的段落与句、对白比、核心条目、「出现在哪里」（照 0.1 类目在各故事线的分布，[m20](modules/m20-stats.md)）；Agent 回复能选中复制、回复里的段落链接（[m31](modules/m31-agent-panel.md)）；Agent 能删批注、能看素材库里的图片和 PDF 页（[m29](modules/m29-agent-tools.md)、[m28](modules/m28-model-providers.md)）；外部 MCP 工具分档和持续授权（[m32](modules/m32-mcp.md)）；登录出错说清原因、第二台设备拉书进度、加附件前查 Hosted 配额、同步悬停卡三句、登出等上传的进度（[m35](modules/m35-account.md)、[m36](modules/m36-sync-v2.md)）；0.1 字体来源和大纲开关的导入、0.1 整库备份导入、按项目的 Markdown 文件夹位置、资料库打不开页的恢复和重试、菜单栏全屏（[m10](modules/m10-import.md)、[m40](modules/m40-markdown-folder-v5.md)、[f6](foundations/f6-shell.md)）；素材全屏查看、素材页批注列换成审阅卡、审阅卡键盘动作、「按更新时间」排序（[m18](modules/m18-review.md)、[m19](modules/m19-materials.md)）。不做的：要素全景「只看它」（作者 12-06 删过）、Agent 压缩和起手请求维持现状；常驻字数就是作品主页那几个数（m07）。顺带修了 `main` 上从 12-15 起红的 `v5_kb_keyboard` 测试（批注框换成富文本编辑器后，测试还在找旧输入框）。**没在真窗口里看过**：这一轮屏幕一直睡着，各路只用 GPUI 测试验了画面和数据，重放场景在 `~/Drifting-autopilot-logs/r1217/<路>/scenario.json`。
+
 - **2026-12-13**  [恢复与同步](recovery-and-sync.md) 汇总导入续传、正文写盘重试、书架只读摘要和 Hosted 远端写入的现行规则与测试。存储迁移 0009 区分远端子文档和整书删除。书目格式仍为 5。
 
 - `next/` 是 Rust + GPUI + Loro 的桌面客户端：54 个 crate 加可执行程序和 `xtask`，约 39 万行。结构见 [README.md 的「架构」](README.md#架构)。
