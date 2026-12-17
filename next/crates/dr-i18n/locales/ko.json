@@ -315,6 +315,12 @@
       "week": "이번 주"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "복구를 완료하지 못했습니다. 검증되지 않은 데이터베이스는 활성화되지 않았습니다.",
+    "export": "안전 복사본 내보내기",
+    "exported": "안전 복사본을 내보냈습니다.",
+    "restore": "안전 복사본 복원"
+  },
   "edgeKindManager": {
     "empty": "이 보기에는 아직 관계가 없습니다"
   },
@@ -647,6 +653,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "업그레이드 전의 라이브러리를 따로 보관해 두었습니다.",
+    "retryUpgrade": "업그레이드 다시 시도",
     "title": "라이브러리를 열지 못했습니다",
     "unchanged": "라이브러리는 변경되지 않았습니다."
   },

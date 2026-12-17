@@ -315,6 +315,12 @@
       "week": "本週"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "復原操作未完成，未啟用任何未經驗證的資料庫。",
+    "export": "匯出安全副本",
+    "exported": "已匯出安全副本。",
+    "restore": "還原安全副本"
+  },
   "edgeKindManager": {
     "empty": "此檢視尚無關係"
   },
@@ -647,6 +653,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
+    "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },

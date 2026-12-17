@@ -190,6 +190,10 @@ common.words
 common.wordsCount
 dashboard.today.streak
 dashboard.today.week
+databaseRecovery.actionFailed
+databaseRecovery.export
+databaseRecovery.exported
+databaseRecovery.restore
 edgeKindManager.empty
 editorOutline.aria
 editorTopBar.actions.collapsePlotPlanner

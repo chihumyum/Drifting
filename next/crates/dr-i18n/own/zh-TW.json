@@ -258,6 +258,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
+    "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },

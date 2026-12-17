@@ -258,6 +258,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "アップグレード前のライブラリは別に保存してあります。",
+    "retryUpgrade": "アップグレードを再試行",
     "title": "ライブラリを開けませんでした",
     "unchanged": "ライブラリは変更されていません。"
   },

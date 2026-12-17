@@ -28,6 +28,10 @@ use crate::migrate::{self, Durability, MIGRATIONS, Migration, MigrationFault, Op
 use crate::origin::Origin;
 use crate::{now_ms, random_peer_id, random_u64};
 
+/// Where [`Library::set_aside`] keeps a library a restore replaced, under
+/// `safety-snapshots/`.
+pub const SET_ASIDE_DIR: &str = "set-aside";
+
 /// When a document holder writes a fresh snapshot. A holder compacts once it
 /// has been idle for `idle` with at least `max_updates` updates or
 /// `max_bytes` of updates since the last snapshot, and when it closes with
@@ -821,6 +825,46 @@ impl Library {
         let library = Self::restore_backup(paths.root.clone(), &staged, options);
         let _ = fs::remove_file(&staged);
         library
+    }
+
+    /// The safety snapshot the recovery receipt `recovery_id` names, after
+    /// checking its hash and size (the recovery page's 「导出安全副本」).
+    pub fn recovery_snapshot(root: impl Into<PathBuf>, recovery_id: &str) -> Result<PathBuf> {
+        let paths = LibraryPaths::new(root);
+        let receipt = migrate::recovery_receipts(&paths.safety_snapshots)?
+            .into_iter()
+            .find(|r| r.recovery_id == recovery_id)
+            .ok_or_else(|| StoreError::NotFound(format!("recovery receipt {recovery_id}")))?;
+        migrate::verified_snapshot(&paths.safety_snapshots, &receipt)
+    }
+
+    /// Keeps the library in `root` as it is now, byte for byte (its file
+    /// and the `-wal` beside it, when there is one), in a new folder under
+    /// `safety-snapshots/set-aside/`, before a restore puts something else
+    /// in its place (2026-12-17). The library must not be open. Returns the
+    /// folder.
+    pub fn set_aside(root: impl Into<PathBuf>) -> Result<PathBuf> {
+        let paths = LibraryPaths::new(root);
+        let _lock = take_lock(&paths)?;
+        let dir = paths.safety_snapshots.join(SET_ASIDE_DIR).join(format!(
+            "{}-{:016x}",
+            now_ms(),
+            random_u64()
+        ));
+        fs::create_dir_all(&dir)?;
+        let name = paths.db.file_name().unwrap_or_default().to_os_string();
+        for suffix in ["", "-wal"] {
+            let mut file = name.clone();
+            file.push(suffix);
+            let from = paths.db.with_file_name(&file);
+            if from.is_file() {
+                let to = dir.join(&file);
+                fs::copy(&from, &to)?;
+                sync_file(&to)?;
+            }
+        }
+        crate::file_io::sync_directory(&dir)?;
+        Ok(dir)
     }
 
     pub fn paths(&self) -> &LibraryPaths {

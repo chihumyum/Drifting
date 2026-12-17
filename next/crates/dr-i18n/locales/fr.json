@@ -317,6 +317,12 @@
       "week": "Cette semaine"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "La récupération n’a pas abouti. Aucune base non vérifiée n’a été activée.",
+    "export": "Exporter la copie de sécurité",
+    "exported": "La copie de sécurité a été exportée.",
+    "restore": "Restaurer la copie de sécurité"
+  },
   "edgeKindManager": {
     "empty": "Aucune relation dans cette vue pour le moment"
   },
@@ -658,6 +664,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Une copie de la bibliothèque d’avant la mise à niveau a été conservée.",
+    "retryUpgrade": "Réessayer la mise à niveau",
     "title": "Impossible d’ouvrir la bibliothèque",
     "unchanged": "La bibliothèque n’a pas été modifiée."
   },

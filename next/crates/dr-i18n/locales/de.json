@@ -315,6 +315,12 @@
       "week": "Diese Woche"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "Die Wiederherstellung konnte nicht abgeschlossen werden. Keine ungeprüfte Datenbank wurde aktiviert.",
+    "export": "Sicherheitskopie exportieren",
+    "exported": "Sicherheitskopie exportiert.",
+    "restore": "Sicherheitskopie wiederherstellen"
+  },
   "edgeKindManager": {
     "empty": "In dieser Ansicht gibt es noch keine Beziehungen"
   },
@@ -655,6 +661,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Eine Kopie der Bibliothek von vor dem Upgrade wurde aufbewahrt.",
+    "retryUpgrade": "Upgrade wiederholen",
     "title": "Bibliothek konnte nicht geöffnet werden",
     "unchanged": "Die Bibliothek wurde nicht verändert."
   },

@@ -256,6 +256,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
+    "retryUpgrade": "重试升级",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },

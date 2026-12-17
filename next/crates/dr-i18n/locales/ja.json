@@ -315,6 +315,12 @@
       "week": "今週"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "復旧を完了できませんでした。未検証のデータベースは有効化されていません。",
+    "export": "安全コピーをエクスポート",
+    "exported": "安全コピーをエクスポートしました。",
+    "restore": "安全コピーを復元"
+  },
   "edgeKindManager": {
     "empty": "このビューには関係がまだありません"
   },
@@ -647,6 +653,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "アップグレード前のライブラリは別に保存してあります。",
+    "retryUpgrade": "アップグレードを再試行",
     "title": "ライブラリを開けませんでした",
     "unchanged": "ライブラリは変更されていません。"
   },

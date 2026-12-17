@@ -202,6 +202,13 @@ fn main() {
                 .filter(|b| !b.trim().is_empty()),
         };
         dr_shell::init(info, services, settings, cx);
+        // The failure page's 「重试升级」「恢复安全副本」「导出安全副本」.
+        if let Some(dirs) = dirs.as_ref() {
+            dr_shell::library_failure::set_recovery(
+                cx,
+                library::recovery(dirs.own.clone(), env!("CARGO_PKG_VERSION")),
+            );
+        }
         let locale = dr_shell::Settings::locale(cx);
         match dr_platform::tray::TrayController::install(
             platform,

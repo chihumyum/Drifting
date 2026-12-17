@@ -315,6 +315,12 @@
       "week": "This week"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "The recovery action could not be completed. No unverified database was activated.",
+    "export": "Export safety copy",
+    "exported": "The safety copy was exported.",
+    "restore": "Restore safety copy"
+  },
   "edgeKindManager": {
     "empty": "No relations in this view yet"
   },
@@ -655,6 +661,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
+    "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },

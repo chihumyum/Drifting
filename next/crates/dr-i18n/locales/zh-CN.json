@@ -313,6 +313,12 @@
       "week": "本周"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "恢复操作未能完成；未激活任何未经校验的数据库。",
+    "export": "导出安全副本",
+    "exported": "安全副本已导出。",
+    "restore": "恢复安全副本"
+  },
   "edgeKindManager": {
     "empty": "当前视图尚无关联"
   },
@@ -645,6 +651,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
+    "retryUpgrade": "重试升级",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },

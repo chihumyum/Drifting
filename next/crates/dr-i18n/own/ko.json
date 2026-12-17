@@ -258,6 +258,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "업그레이드 전의 라이브러리를 따로 보관해 두었습니다.",
+    "retryUpgrade": "업그레이드 다시 시도",
     "title": "라이브러리를 열지 못했습니다",
     "unchanged": "라이브러리는 변경되지 않았습니다."
   },

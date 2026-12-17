@@ -266,6 +266,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
+    "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },

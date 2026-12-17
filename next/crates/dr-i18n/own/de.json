@@ -266,6 +266,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Eine Kopie der Bibliothek von vor dem Upgrade wurde aufbewahrt.",
+    "retryUpgrade": "Upgrade wiederholen",
     "title": "Bibliothek konnte nicht geöffnet werden",
     "unchanged": "Die Bibliothek wurde nicht verändert."
   },

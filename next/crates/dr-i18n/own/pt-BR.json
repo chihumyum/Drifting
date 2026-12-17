@@ -268,6 +268,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
+    "retryUpgrade": "Tentar atualizar novamente",
     "title": "Não foi possível abrir a biblioteca",
     "unchanged": "A biblioteca não foi alterada."
   },

@@ -317,6 +317,12 @@
       "week": "Esta semana"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "A recuperação não foi concluída. Nenhum banco de dados não verificado foi ativado.",
+    "export": "Exportar cópia de segurança",
+    "exported": "A cópia de segurança foi exportada.",
+    "restore": "Restaurar cópia de segurança"
+  },
   "edgeKindManager": {
     "empty": "Ainda não há relações nesta visualização"
   },
@@ -658,6 +664,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
+    "retryUpgrade": "Tentar atualizar novamente",
     "title": "Não foi possível abrir a biblioteca",
     "unchanged": "A biblioteca não foi alterada."
   },

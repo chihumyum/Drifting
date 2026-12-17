@@ -26,8 +26,9 @@
 //! says why.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
-use dr_shell::library_failure::{Cause, LibraryFailure};
+use dr_shell::library_failure::{Cause, LibraryFailure, Recover, Recovery};
 use dr_workspace::{Workspace, WorkspaceOptions, WsError};
 
 /// The library's folder inside this client's own data folder (F2's
@@ -67,7 +68,78 @@ pub fn failure(error: &WsError, data: Option<&Path>) -> LibraryFailure {
         cause: open_failure_cause(error),
         code: open_failure_code(error),
         folder: reveal_folder(data),
+        safety_copy: data.and_then(|data| safety_copy(error, &active_dir(data))),
     }
+}
+
+/// The recovery id of the safety snapshot `error` left in the library at
+/// `library_dir` (a failed upgrade's, or a receipt's that stops the open),
+/// when the snapshot is there with the hash and size its receipt records.
+fn safety_copy(error: &WsError, library_dir: &Path) -> Option<String> {
+    use dr_store::StoreError;
+
+    let id = match error {
+        WsError::Store(StoreError::Migration(failure)) => failure.recovery_id.clone()?,
+        WsError::Store(StoreError::Recovery { recovery_id, .. }) => recovery_id.clone(),
+        _ => return None,
+    };
+    dr_store::Library::recovery_snapshot(library_dir, &id)
+        .is_ok()
+        .then_some(id)
+}
+
+/// What the failure page's 「重试升级」「恢复安全副本」「导出安全副本」 do for
+/// the active library of the data folder `data` (2026-12-17 作者定):
+/// opening it again; setting it aside (`safety-snapshots/set-aside/`) and
+/// putting the safety snapshot in its place; writing the snapshot where
+/// the author chose.
+pub fn recovery(data: PathBuf, app_version: &'static str) -> Recovery {
+    let opening = data.clone();
+    Recovery {
+        open: Arc::new(move |how| {
+            let data = opening.as_path();
+            let opened = match how {
+                Recover::Retry => open_active(data, app_version),
+                Recover::Restore(id) => restore(data, &id, app_version),
+            };
+            opened.map_err(|error| {
+                log::error!(
+                    "the library could not be opened again: {error} ({})",
+                    open_failure_code(&error)
+                );
+                failure(&error, Some(data))
+            })
+        }),
+        export: Arc::new(move |id, to| {
+            let snapshot = dr_store::Library::recovery_snapshot(active_dir(&data), id)
+                .map_err(|e| e.to_string())?;
+            copy_durably(&snapshot, to).map_err(|e| e.to_string())
+        }),
+    }
+}
+
+/// 「恢复安全副本」: the library as it is set aside, then the safety snapshot
+/// `id` names restored in its place (checked, with a new epoch) and opened.
+fn restore(data: &Path, id: &str, app_version: &str) -> dr_workspace::Result<Workspace> {
+    let library_dir = active_dir(data);
+    let aside = dr_store::Library::set_aside(&library_dir)?;
+    log::info!("the library was set aside in {}", aside.display());
+    let lib =
+        dr_store::Library::restore_from_receipt(&library_dir, id, options(data, app_version))?;
+    Workspace::open(lib, WorkspaceOptions::default())
+}
+
+/// Copies `from` to `to` by way of a file beside `to`, synced before it
+/// takes `to`'s name.
+fn copy_durably(from: &Path, to: &Path) -> std::io::Result<()> {
+    let partial = dr_store::file_io::temporary_sibling(to)?;
+    let copied = std::fs::copy(from, &partial)
+        .and_then(|_| dr_store::file_io::sync_file(&partial))
+        .and_then(|()| std::fs::rename(&partial, to));
+    if copied.is_err() {
+        let _ = std::fs::remove_file(&partial);
+    }
+    copied
 }
 
 /// A failure that is no error of the store's or the workspace's (opening
@@ -78,6 +150,7 @@ pub fn other_failure(code: &str, data: Option<&Path>) -> LibraryFailure {
         cause: Cause::Unknown,
         code: code.to_owned(),
         folder: reveal_folder(data),
+        safety_copy: None,
     }
 }
 
@@ -95,9 +168,9 @@ fn reveal_folder(data: Option<&Path>) -> Option<PathBuf> {
 
 /// Which of the page's causes `error` is, from the error itself: the
 /// storage layer's refusal and SQLite's or the system's class of error.
-/// Anything not plainly one of them is unknown (in 0.2.0 that includes a
-/// recovery receipt that needs attention: there is no restore on the page
-/// yet).
+/// Anything not plainly one of them is unknown (that includes a recovery
+/// receipt that needs attention: the page offers its snapshot's restore,
+/// [`failure`]).
 ///
 /// | error | cause |
 /// | --- | --- |
@@ -153,6 +226,12 @@ pub fn open_failure_code(error: &WsError) -> String {
 }
 
 fn open_at(data: &Path, library_dir: &Path, app_version: &str) -> dr_workspace::Result<Workspace> {
+    let lib = dr_store::Library::open(library_dir, options(data, app_version))?;
+    Workspace::open(lib, WorkspaceOptions::default())
+}
+
+/// How the library is opened: this build's options with this device.
+fn options(data: &Path, app_version: &str) -> dr_store::LibraryOptions {
     let mut options = dr_workspace::library_options(app_version);
     match dr_store::Device::open(data) {
         Ok(device) => {
@@ -167,8 +246,7 @@ fn open_at(data: &Path, library_dir: &Path, app_version: &str) -> dr_workspace::
             )
         }
     }
-    let lib = dr_store::Library::open(library_dir, options)?;
-    Workspace::open(lib, WorkspaceOptions::default())
+    options
 }
 
 #[cfg(test)]
@@ -406,6 +484,7 @@ mod tests {
                 cause: Cause::Newer,
                 code: "schema-newer".into(),
                 folder: Some(newer.path().join(LIBRARY_DIR)),
+                safety_copy: None,
             }
         );
 
@@ -477,6 +556,114 @@ mod tests {
         assert_eq!(
             std::fs::read(data.path().join(IDENTITY_FILE)).unwrap(),
             b"broken"
+        );
+    }
+
+    /// A library whose last upgrade stopped half-way (its receipt says the
+    /// replacement happened, the library says it did not): the page offers
+    /// the checked snapshot, 「导出安全副本」 writes it where asked, and
+    /// 「恢复安全副本」 sets the library aside, restores the snapshot and the
+    /// window takes it up in this run (2026-12-17).
+    #[gpui::test]
+    fn a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        use dr_shell::library_failure::{self as page, PageButton, Recover};
+        use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
+        use dr_store::migrate::{FaultMode, MigrationFault, ReceiptState};
+
+        cx.executor().allow_parking();
+        let data = tempfile::tempdir().unwrap();
+        close(open_active(data.path(), VERSION).unwrap());
+        let dir = active_dir(data.path());
+        let mut later = dr_store::MIGRATIONS.to_vec();
+        later.push(dr_store::Migration {
+            name: "9999_test_later",
+            sql: "CREATE TABLE test_later (id INTEGER PRIMARY KEY) STRICT;",
+        });
+        let mut crash = options(data.path(), VERSION);
+        crash.migration_fault = Some(MigrationFault {
+            stage: dr_store::MigrationStage::Copy,
+            mode: FaultMode::Crash,
+        });
+        assert!(dr_store::Library::open_with_migrations(&dir, crash, &later).is_err());
+        let snapshots = dir.join("safety-snapshots");
+        let mut receipt = dr_store::migrate::recovery_receipts(&snapshots)
+            .unwrap()
+            .remove(0);
+        receipt.state = ReceiptState::Replacing;
+        receipt.shadow_file = Some(".library.sqlite.gone.part".into());
+        dr_store::migrate::write_receipt(&snapshots, &receipt).unwrap();
+        let before = std::fs::read(dir.join("library.sqlite")).unwrap();
+
+        let error = open_active(data.path(), VERSION).err().expect("stopped");
+        let stopped = failure(&error, Some(data.path()));
+        assert_eq!(stopped.cause, Cause::Unknown);
+        assert_eq!(
+            stopped.safety_copy.as_deref(),
+            Some(receipt.recovery_id.as_str())
+        );
+
+        let recovery = recovery(data.path().to_path_buf(), VERSION);
+        let to = data.path().join("exported.sqlite");
+        (recovery.export)(&receipt.recovery_id, &to).unwrap();
+        let snapshot = dr_store::Library::recovery_snapshot(&dir, &receipt.recovery_id).unwrap();
+        assert_eq!(
+            std::fs::read(&to).unwrap(),
+            std::fs::read(&snapshot).unwrap()
+        );
+
+        cx.update(|cx| {
+            dr_shell::init(
+                ShellInfo {
+                    app_name: crate::identity::APP_NAME,
+                    bundle_id: crate::identity::BUNDLE_ID,
+                    version: VERSION,
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services {
+                    library_failure: Some(stopped.clone()),
+                    ..Services::default()
+                },
+                SettingsFile::in_memory(),
+                cx,
+            );
+            page::set_recovery(cx, recovery);
+            assert_eq!(
+                page::buttons(&stopped, cx),
+                [
+                    PageButton::Restore,
+                    PageButton::Export,
+                    PageButton::Reveal,
+                    PageButton::Feedback,
+                    PageButton::Quit
+                ]
+            );
+        });
+        let (view, cx) = cx.add_window_view(Workspace::new);
+        cx.run_until_parked();
+        cx.update(|_, cx| page::recover(Recover::Restore(receipt.recovery_id.clone()), cx));
+        cx.run_until_parked();
+        view.read_with(cx, |ws, cx| {
+            assert_eq!(ws.library_failure(cx), None);
+            assert!(ws.library.is_some(), "the window took it up, in this run");
+        });
+        assert_eq!(cx.update(|_, cx| page::said(cx)), None);
+        let aside: Vec<_> = std::fs::read_dir(snapshots.join(dr_store::SET_ASIDE_DIR))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        assert_eq!(aside.len(), 1);
+        assert_eq!(
+            std::fs::read(aside[0].join("library.sqlite")).unwrap(),
+            before
+        );
+        assert!(cx.update(|_, cx| cx.global::<Services>().library.is_some()));
+        assert!(
+            dr_store::migrate::recovery_receipts(&snapshots)
+                .unwrap()
+                .is_empty()
         );
     }
 }
