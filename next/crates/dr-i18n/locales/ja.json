@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "今回だけ許可"
+        "once": "今回だけ許可",
+        "project": "この作品で許可",
+        "session": "このセッションで許可"
       },
       "deny": "拒否",
       "permissionTitle": "Agentが操作を求めています",
@@ -1324,17 +1326,23 @@
         "editTitle": "MCPサーバーを編集",
         "empty": "この作品にMCPサーバーはありません。",
         "enable": "有効化",
+        "grantsDesc": "各許可は作品、サーバー設定、ツールスキーマ、引数ハッシュに厳密に結び付いています。",
+        "grantsTitle": "継続許可",
         "loadFailed": "MCP設定を読み込めませんでした。",
         "name": "名前",
+        "noGrants": "継続許可はありません。",
         "noProject": "作品を開いてMCPを設定してください。",
         "notChecked": "まだ接続していません",
         "policy": {
+          "askRead": "読み取り・確認",
           "askWrite": "書き込み・確認",
+          "autoRead": "読み取り・自動",
           "disabled": "無効"
         },
         "publicEnv": "公開環境変数（1行にNAME=value）",
         "publicHeaders": "公開ヘッダー（1行にNAME=value）",
         "reconnect": "再接続",
+        "revoke": "取り消す",
         "secretEnv": "機密環境変数（1行にNAME=value）",
         "secretHeaders": "機密ヘッダー（1行にNAME=value）",
         "secretHint": "機密値はシステムキーチェーンだけに保存します。既存の値を空欄にすると元の値を保ちます。",

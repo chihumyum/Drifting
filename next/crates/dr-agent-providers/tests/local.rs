@@ -754,3 +754,46 @@ async fn a_local_model_that_sees_gets_image_url_parts() {
     );
     assert!(content.contains("cannot view images"));
 }
+
+/// A tool's look at pictures (E.md G2, 作者 2026-12-17) on a local model
+/// that sees: the look request's pictures go out as `image_url` parts after
+/// its words, under its own instructions, without tools.
+#[tokio::test]
+async fn a_look_reaches_a_local_model_that_sees() {
+    let fake = Fake::new(Box::new(|seen| match seen.path.as_str() {
+        "/v1/chat/completions" => (200, chat("一座灯塔")),
+        _ => (404, "{}".into()),
+    }));
+    let driver = driver(Credentials::new(Arc::new(SecretStore::in_memory())));
+    let png = dr_testkit::media::png(32, 24);
+    let mut config = (*request(&fake.url, true).config).clone();
+    config.capabilities = Some(dr_agent::ModelCapabilities {
+        image_input: Some(true),
+        ..Default::default()
+    });
+    let look = dr_agent::look::Look {
+        prompt: "Asset: 草图\n\n画的是什么？".into(),
+        images: vec![Arc::from(png.as_slice())],
+        result: json!({}),
+    };
+    let input = dr_agent::look::request(&config, "session", 1, "call-1", &look).unwrap();
+    let got = events(&driver, input).await;
+    assert!(got.iter().all(Result::is_ok), "{got:?}");
+    let sent = fake.requests("/v1/chat/completions");
+    let body = &sent[0].body;
+    assert!(body.get("tools").is_none());
+    assert_eq!(
+        body["messages"][0]["content"],
+        dr_agent::look::SYSTEM_PROMPT
+    );
+    assert_eq!(
+        body["messages"][1]["content"],
+        json!([
+            {"type":"text","text":"Asset: 草图\n\n画的是什么？"},
+            {"type":"image_url","image_url":{"url":format!(
+                "data:image/png;base64,{}",
+                base64::Engine::encode(&base64::engine::general_purpose::STANDARD, &png)
+            )}},
+        ])
+    );
+}

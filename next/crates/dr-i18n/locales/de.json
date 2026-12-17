@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "Einmal erlauben"
+        "once": "Einmal erlauben",
+        "project": "Für dieses Projekt erlauben",
+        "session": "Für diese Sitzung erlauben"
       },
       "deny": "Ablehnen",
       "permissionTitle": "Agent bittet um eine Aktion",
@@ -1332,17 +1334,23 @@
         "editTitle": "MCP-Server bearbeiten",
         "empty": "Dieses Projekt hat keine MCP-Server.",
         "enable": "Aktivieren",
+        "grantsDesc": "Jede Freigabe ist exakt an Projekt, Serverkonfiguration, Werkzeugschema und Argument-Hash gebunden.",
+        "grantsTitle": "Dauerhafte Freigaben",
         "loadFailed": "Die MCP-Konfiguration konnte nicht geladen werden.",
         "name": "Name",
+        "noGrants": "Keine dauerhaften Freigaben.",
         "noProject": "Öffne ein Projekt, um MCP einzurichten.",
         "notChecked": "Noch nicht verbunden",
         "policy": {
+          "askRead": "Lesen · nachfragen",
           "askWrite": "Schreiben · nachfragen",
+          "autoRead": "Lesen · automatisch",
           "disabled": "Deaktiviert"
         },
         "publicEnv": "Öffentliche Umgebung (NAME=value pro Zeile)",
         "publicHeaders": "Öffentliche Header (NAME=value pro Zeile)",
         "reconnect": "Erneut verbinden",
+        "revoke": "Widerrufen",
         "secretEnv": "Geheime Umgebung (NAME=value pro Zeile)",
         "secretHeaders": "Geheime Header (NAME=value pro Zeile)",
         "secretHint": "Geheime Werte werden nur im Systemschlüsselbund gespeichert. Vorhandene Werte leer lassen, um sie zu behalten.",

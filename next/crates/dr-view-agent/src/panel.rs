@@ -1216,6 +1216,52 @@ impl AgentPanel {
         }
     }
 
+    /// 本会话允许 / 本项目允许 on an external tool's question (M32, 作者
+    /// 2026-12-17): the grant is stored first, then this call is allowed.
+    fn permit_durably(
+        &mut self,
+        request: RequestId,
+        call: dr_agent::ToolCall,
+        whole_book: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(book), Some(conversation)) = (self.book.clone(), self.selected.clone()) else {
+            return;
+        };
+        let Some(manager) = cx
+            .try_global::<crate::mcp::McpGlobal>()
+            .and_then(|global| global.service.read(cx).manager())
+        else {
+            self.error = Some("MCP plugins are unavailable".into());
+            cx.notify();
+            return;
+        };
+        let Some(control) = self
+            .controller
+            .as_ref()
+            .and_then(|c| c.control(&request.session))
+        else {
+            return;
+        };
+        let scope = if whole_book {
+            dr_mcp::outbound::GrantScope::Book
+        } else {
+            dr_mcp::outbound::GrantScope::Conversation {
+                id: conversation.to_string(),
+            }
+        };
+        let granted = manager.grant(book.to_string(), scope, call.arguments);
+        self.control(
+            async move {
+                granted.await.map_err(dr_agent::Error::Tool)?;
+                control.permit(request, true).await
+            }
+            .boxed(),
+            None,
+            cx,
+        );
+    }
+
     fn change(
         &mut self,
         change: &data::ChangeTarget,
@@ -2049,6 +2095,12 @@ impl AgentPanel {
         {
             let request = permission.request.clone();
             let deny = request.clone();
+            // An external tool's question can be answered for good (0.1's
+            // scopes: 本会话允许, 本项目允许; 仅这一次 last, the primary).
+            let durable = permission.policy == dr_agent::ToolPolicy::ExternalPlugin
+                && permission.call.name == "mcp_call";
+            let (session_request, project_request) = (request.clone(), request.clone());
+            let (session_call, project_call) = (permission.call.clone(), permission.call.clone());
             let (tool_label, tool_preview) = tool_call_summary(&permission.call);
             let inner = div()
                 .flex()
@@ -2090,6 +2142,48 @@ impl AgentPanel {
                                     panel.permit(deny.clone(), false, cx)
                                 })),
                         )
+                        .when(durable, |row| {
+                            row.child(
+                                div().debug_selector(|| "agent-allow-session".into()).child(
+                                    Button::new(
+                                        "agent-allow-session",
+                                        t(cx, k::control::allow::SESSION),
+                                    )
+                                    .small()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.permit_durably(
+                                                session_request.clone(),
+                                                session_call.clone(),
+                                                false,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(
+                                div().debug_selector(|| "agent-allow-project".into()).child(
+                                    Button::new(
+                                        "agent-allow-project",
+                                        t(cx, k::control::allow::PROJECT),
+                                    )
+                                    .small()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.permit_durably(
+                                                project_request.clone(),
+                                                project_call.clone(),
+                                                true,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                ),
+                            )
+                        })
                         .child(
                             Button::new("agent-allow", t(cx, k::control::allow::ONCE))
                                 .small()

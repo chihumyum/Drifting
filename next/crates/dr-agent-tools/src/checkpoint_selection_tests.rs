@@ -104,8 +104,7 @@ fn reference(ws: &Workspace, key: &TurnKey, call: &ResolvedCall) -> Result<Vec<S
     if matches!(
         call.name.as_str(),
         "comment.update" | "comment.reanchor" | "comment.delete"
-    )
-        && let Some(id) = args["id"].as_str()
+    ) && let Some(id) = args["id"].as_str()
     {
         comments.push(id.to_owned());
     }

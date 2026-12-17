@@ -2209,6 +2209,7 @@ dependencies = [
  "dr-testkit",
  "dr-ui",
  "dr-view-home",
+ "dr-view-material",
  "dr-workspace",
  "futures",
  "gpui",

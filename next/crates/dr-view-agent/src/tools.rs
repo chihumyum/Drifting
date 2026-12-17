@@ -54,6 +54,9 @@ fn companion_descriptor(name: &str) -> Option<ToolDescriptor> {
     if name == "ask_user" {
         return Some(ask_descriptor());
     }
+    if name == crate::view_asset::NAME {
+        return Some(crate::view_asset::descriptor());
+    }
     dr_agent::long_task::describe_tool(name)
         .or_else(|| dr_agent::memory::describe_tool(name))
         .or_else(|| dr_agent::skills::describe_tool(name))
@@ -63,6 +66,7 @@ impl ToolExecutor for CompanionTools {
     fn descriptors(&self) -> Vec<ToolDescriptor> {
         let mut descriptors = self.book.descriptors();
         descriptors.push(ask_descriptor());
+        descriptors.push(crate::view_asset::descriptor());
         descriptors.push(dr_agent::long_task::read_descriptor());
         descriptors.push(dr_agent::long_task::update_descriptor());
         descriptors.push(dr_agent::memory::read_descriptor());
@@ -108,6 +112,22 @@ impl ToolExecutor for CompanionTools {
             log::warn!("imported skills cannot be read: {error}");
             Vec::new()
         })
+    }
+    /// An external tool's standing answer (M32's levels and grants).
+    fn approval(
+        &self,
+        workspace: &dr_workspace::Workspace,
+        book: &dr_model::id::BookId,
+        conversation: &dr_model::id::ConversationId,
+        call: &ToolCall,
+        descriptor: &ToolDescriptor,
+    ) -> dr_agent::tools::Approval {
+        match &self.plugins {
+            Some(plugins) if plugins.describe(call).is_some() => {
+                plugins.approval(workspace, book, conversation, call, descriptor)
+            }
+            _ => dr_agent::tools::Approval::Ask,
+        }
     }
     fn finish_session(&self, session: &str) {
         self.book.finish_session(session);
@@ -163,6 +183,9 @@ impl ToolExecutor for CompanionTools {
                 Some(self.memory_conflicts.clone()),
             );
         }
+        if call.name == crate::view_asset::NAME {
+            return crate::view_asset::execute(context, call);
+        }
         if call.name != "ask_user" {
             if let Some(plugins) = &self.plugins
                 && plugins.describe(&call).is_some()
@@ -199,6 +222,7 @@ mod tests {
                 "read_working_memory",
                 "tool_search",
                 "update_task_plan",
+                "view_asset",
             ]
         );
         let mut book_names: Vec<_> = AgentTools::new()

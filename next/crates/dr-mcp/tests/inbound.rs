@@ -322,10 +322,7 @@ async fn main_chain(unix: bool, through_bridge: bool) {
                 || name.starts_with("todo.")
                 || matches!(
                     name,
-                    "asset.purge"
-                        | "asset_folder.purge"
-                        | "entry.purge"
-                        | "comment.project"
+                    "asset.purge" | "asset_folder.purge" | "entry.purge" | "comment.project"
                 )
         }),
         "retired material/todo and destructive purge operations must stay excluded from MCP"

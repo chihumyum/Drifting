@@ -891,3 +891,89 @@ fn each_protocol_writes_images_its_own_way() {
         }
     }
 }
+
+/// A tool's look at pictures (E.md G2, 作者 2026-12-17): the look request
+/// (`dr_agent::look::request`) goes out on each route that sees like an
+/// author message with images: the pictures as each protocol writes them,
+/// then the words; its own instructions, no tools, no web search, the
+/// 0.1 client's 4000-token ceiling where the route sends one.
+#[test]
+fn a_look_carries_its_pictures_on_every_route_that_sees() {
+    use base64::Engine as _;
+    let text = source_text();
+    let (map, quadrants) = (
+        dr_testkit::media::png(32, 24),
+        dr_testkit::media::quadrants(20, 10),
+    );
+    let data = |bytes: &[u8]| base64::engine::general_purpose::STANDARD.encode(bytes);
+    let look = dr_agent::look::Look {
+        prompt: format!("Asset: {text}\n\nWhat is drawn?"),
+        images: vec![Arc::from(map.as_slice()), Arc::from(quadrants.as_slice())],
+        result: json!({}),
+    };
+    for provider in [Provider::Anthropic, Provider::Openai, Provider::Chatgpt] {
+        let mut config = (*request(provider, true).config).clone();
+        config.system_prompt = "the run's own instructions".into();
+        config.capabilities = Some(dr_agent::ModelCapabilities {
+            image_input: Some(true),
+            ..Default::default()
+        });
+        assert!(config.sees_images());
+        let input =
+            dr_agent::look::request(&config, "synthetic-session", 1, "call-1", &look).unwrap();
+        let reply = match provider {
+            Provider::Anthropic => anthropic_response(&text, "end_turn"),
+            _ => response(&text, false),
+        };
+        let mut service = Service::new(vec![Reply {
+            status: 200,
+            body: reply,
+        }]);
+        let events = collect(&driver(&service), input);
+        service.join();
+        assert!(events.iter().all(Result::is_ok), "{provider:?}: {events:?}");
+        let body = service.requests.lock().unwrap()[0].1.clone();
+        let words = format!("Asset: {text}\n\nWhat is drawn?");
+        assert!(body.get("tools").is_none(), "{provider:?}");
+        assert!(
+            !body.to_string().contains("the run's own instructions"),
+            "{provider:?}"
+        );
+        assert!(
+            body.to_string()
+                .contains("You look at images from a novelist's research library"),
+            "{provider:?}"
+        );
+        match provider {
+            Provider::Anthropic => {
+                assert_eq!(body["max_tokens"], 4000);
+                let content = &body["messages"][0]["content"];
+                assert_eq!(
+                    content[0],
+                    json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":data(&map)}})
+                );
+                assert_eq!(
+                    content[1],
+                    json!({"type":"image","source":{"type":"base64","media_type":"image/png","data":data(&quadrants)}})
+                );
+                assert_eq!(content[2]["text"], words);
+                assert_eq!(content.as_array().unwrap().len(), 3);
+            }
+            _ => {
+                assert_eq!(
+                    body["input"][0]["content"],
+                    json!([
+                        {"type":"input_text","text":words},
+                        {"type":"input_image","image_url":format!("data:image/png;base64,{}", data(&map))},
+                        {"type":"input_image","image_url":format!("data:image/png;base64,{}", data(&quadrants))},
+                    ])
+                );
+                if provider == Provider::Openai {
+                    assert_eq!(body["max_output_tokens"], 4000);
+                } else {
+                    assert!(body.get("max_output_tokens").is_none());
+                }
+            }
+        }
+    }
+}

@@ -110,6 +110,33 @@
 
 **测试**（对着本机假服务，不连真服务）：`tests/transport.rs` 的 `each_protocol_writes_images_its_own_way`（Anthropic 看得了图有字、只有图、看不了图三种，OpenAI、ChatGPT 订阅、DeepSeek 各一种；对上面那张表逐字核对，base64 和发出去的字节一致，看不了图时请求里没有字节）；`tests/local.rs` 的 `what_each_server_says_about_images_is_what_counts`（Ollama 的 `vision`、LM Studio 的 `vlm`/`llm`、llama.cpp 的 `input_modalities` 和 `/props` 四种组合、认不出的服务）和 `a_local_model_that_sees_gets_image_url_parts`；`tests/auth_catalog.rs` 的 `only_a_list_that_says_so_makes_a_model_take_images`（Anthropic 说能、说不能、`capabilities: null`；OpenAI、DeepSeek 的清单和内置清单都不说，冻结以后 OpenAI 的都看得了、DeepSeek 的都看不了，Anthropic 的内置清单看不了；订阅清单 `input_modalities` 写了有图、写了没图、没写、写成字符串、写成 `null` 五种，没写的能看图），各自冻结进运行配置后 `sees_images` 对得上；`dr-agent` 的 `config::tests::which_runs_see_images`（五条路线、清单说能／说不能／没说）。**没调过任何真实模型**：三家和订阅、本地软件的真实服务都没验过。
 
+## 看图请求（view_asset，2026-12-17）
+
+2026-12-17 作者定（r1217 AG2）：Agent 能看素材库里的图片和 PDF 页（0.1 的 `view_material`；工具本身见 [M29](m29-agent-tools.md) 文首）。看图用**当前对话的同一个模型、同一条路线另发一次请求**（下面叫「看图请求」），不是把图片塞进工具结果。
+
+**看图请求长什么样**（`dr_agent::look`，由运行时在这一组工具跑完后发出，不占共享调度器）：
+
+- 用途 `RequestPurpose::SingleRequest`：不带工具、不联网搜索、不开思考（总在思考的模型照各家适配器的规则退回）。
+- 系统提示是 0.1 的看图提示原文（`look::SYSTEM_PROMPT`），输出上限 4000 token（`look::MAX_OUTPUT_TOKENS`，0.1 的 `VISION_MAX_OUTPUT_TOKENS`）；ChatGPT 订阅路线照旧不写输出上限。
+- 一条作者消息：先一行字说这是素材库里的哪张图、或哪个 PDF 的第几页（共几页），空一行，接作者的问题（没问就用默认的「把整张图说一遍、能读出来的字逐字抄下」）；后面是 1–4 张 JPEG。图片的写法就是上面「图片」那张表（作者消息带图同一条路，各家一样）。
+- 模型回的字（最多 64 KiB）放进工具结果的 `answer`，回到对话里；图片字节不进 journal、不同步、不存。这次请求的用量不记进对话（和 0.1 一样）。中途作者停下，这次调用按取消结算；模型报错、回了空的、想调工具，调用都是错误。
+
+**为什么另发一次（乙），不放进工具结果（甲）**：
+
+| | 甲：工具结果里带图 | 乙：另发一次看图请求（选这个） |
+| --- | --- | --- |
+| 各条路线 | 本地模型的 Chat Completions 工具消息只收字；DeepSeek 没有图片写法；OpenAI Responses／ChatGPT 订阅的 `function_call_output` 带图各家支持不一，要一家一家另写、另测 | 四条看得了图的路线都走 CM4a 已经测过的作者消息带图写法，一样的代码 |
+| 对话里存什么 | 图片要跟着工具结果进 journal、跟着同步，或者另做一套「只在这次请求里」的结果 | journal 只存回来的字 |
+| 和 0.1 | 不一样 | 一样（0.1 的 `runVisionRequest`） |
+
+代价：多一次请求的时间和费用，回答是模型转述的字，后面几轮不能再看原图（要再看就再调一次）。
+
+**看不了图的模型**：哪些模型看得了图就是上面那张表（`RunConfig::sees_images`；OpenAI API Key 一律能、ChatGPT 订阅清单没写的能，都是 11-24 作者定的）。看不了的不发请求，工具调用直接以错误结束，原话是：`The current model (<模型>) cannot view images, so nothing was looked at. To have the pictures looked at, the author switches this conversation to a model that can see images and asks again.` 外部 Agent 的会话（入站 MCP）没有模型可问，`view_asset` 也不在入站目录里。
+
+**上限（照 0.1）**：一次最多 4 页 PDF（`pages` 认 `"3"`、`"2-4"`，`-`、`–`、`~`、`至`、`到` 都算；后页超出时截到起页后第 4 页、再截到总页数，起页超出总页数是错误）；图片和 PDF 页都缩到长边不超过 1600 px，PDF 页渲染倍率最多 3 倍，透明处垫白，JPEG 质量 85。PDF 用 `dr-view-material` 已有的 hayro 渲染（带中文后备字体）。
+
+**测试**（只用合成数据和脚本模型，没调过真实模型）：`dr-agent/tests/look.rs`（看得了图的模型收到一次单独的请求：没有工具、系统提示和上限对、图片在作者消息里，回答进结果；看不了图的不发请求、结果说看不了；模型报错或回空是错误）；`dr-agent-providers/tests/transport.rs` 的 `a_look_carries_its_pictures_on_every_route_that_sees`（Anthropic、OpenAI、ChatGPT 订阅各家写法与上限）、`tests/local.rs` 的 `a_look_reaches_a_local_model_that_sees`；`dr-view-agent/tests/view_asset.rs`（2400×1200 的图缩成 1600×800 的 JPEG；三页 PDF 问 `2-9` 送第 2、3 页，高 1600；看不了图的模型只有两次请求；找不到的素材、超出的页码在看之前就报错）。
+
 ## 自定义服务（本地模型 LM 2026-11-16；网上的服务 CA 2026-11-24）
 
 作者 2026-11-16 定稿、说「做」：Agent 能用本机或局域网里部署的模型。交回后的七处同日定（「都按你倾向的」），本模块跟着改了两处：滤完一个不剩不再当「没有清单」，「测试连接」真发一句。2026-11-23 作者改主意、把网上的第三方服务也放进来，2026-11-24 在原型「第五版 网上的地址」上五处都照推荐定（「自定义服务地址按照你的推荐来就行。」），定了的十处在下面和 M31 同名一节。代码里的名字（`Provider::Local`、`local::*`、`byok.local.*`）没改。

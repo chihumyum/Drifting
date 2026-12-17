@@ -1,5 +1,11 @@
 # M32 MCP
 
+> 2026-12-17 作者定（r1217 AG2，对照 0.1 补回）：
+>
+> - **外部 MCP 工具有了 0.1 的四档和持续授权。** 设置里每个外部工具旁边选「只读 · 自动 / 只读 · 询问 / 写入 · 询问 / 禁用」（新工具是「写入 · 询问」）；Agent 调一个要问的工具时，确认卡除了「拒绝」「仅这一次」，还有「本会话允许」「本项目允许」；设置里「持续授权」列出还有效的授权，每条能「撤销」。只存在这台设备上、不同步（0.1 也是）。见下面「外部工具的档位与持续授权」。
+> - **入站目录跟着 M29 开放 `comment.delete`**（外部 Agent 也能删批注；清单项的批注照旧只能删正文那一行）。现在注册表 **174** 项，开放 **118**、排除 **56**；下面 11-15 写的 94 项是那时的数。
+> - **应用内 Agent 能看素材库里的图片和 PDF 页**（`view_asset`，见 [M28「看图请求」](m28-model-providers.md#看图请求view_asset2026-12-17)）。它是应用内 Agent 自带的工具，入站目录里没有：外部 Agent 那头没有我们这边的模型可问。
+
 > 2026-11-19（外部审计保留核查与非破坏性分页）：确认本机外部审计日志（`local_state` 的 `agent.external.sessions`／`agent.external.events`）永久保留在用户本机且随书彻底清除（`book.purge`）一并删除，不做自动裁剪。`Runtime::recover_external()` 与 `Journal::reconcile()` 改为按 256 行分页扫描，已结清（`Closed`／`Interrupted`）会话在恢复时直接跳过不读事件表，崩溃遗留的 `Open` 会话仍完整核对每一页回执与连续序号；同时新增 `dr_agent::{external_sessions, external_events}` 与 `AgentController::{external_sessions, external_events}` 只读分页接口（最新会话优先游标分页、按书过滤、事件按 `after_seq` 分页）。另确认 M30 新注册的四个会话级计划／工作记忆工具只挂在 `CompanionTools` 上，入站 MCP 目录不变且外部 `ExternalScope` 直接调用一律拒绝。见 [M27](m27-agent-runtime.md) 文末。
 
 **2026-11-17，RD。** 入站工具从共享目录读取 `relation_type.*` 和 `relation_row.*`。关系查询返回定义和左右两组条目的行，创建配对返回落到的行 id。批注与关系描述可附条目链接。入站合成测试覆盖建配对、扩行、记录读取及删行。
@@ -66,7 +72,7 @@
 
 设置里有 Codex、Claude Code、Antigravity 的连接、重新配置、配置和撤销，以及手动连接。没有只读／允许修改档位，读旧授权时丢弃这类字段。复制或写入客户端的配置只有应用路径及连接文件参数，令牌留在私有文件中。
 
-帮手也能连接外部 MCP 服务。每本书保存自己的 stdio／HTTP 配置，秘密值放 F7 的钥匙串。`mcp_search` 查本机发现的目录；`mcp_call` 每次都走 M27 的 `ExternalPlugin` 确认，确认绑定当次配置与工具修订。切书不把仍在原书运行的聊天转向新书的插件。
+帮手也能连接外部 MCP 服务。每本书保存自己的 stdio／HTTP 配置，秘密值放 F7 的钥匙串。`mcp_search` 查本机发现的目录；`mcp_call` 默认每次都走 M27 的 `ExternalPlugin` 确认，确认绑定当次配置与工具修订。2026-12-17 起作者可以按工具定档位、在确认时选「本会话允许」「本项目允许」，见「外部工具的档位与持续授权」。切书不把仍在原书运行的聊天转向新书的插件。
 
 ## 定下的事
 
@@ -100,6 +106,35 @@
 
 stdio 清理在排入异步回收任务之前立即终止进程组／Job；尚未执行的清理任务被 runtime 销毁时也有 Drop 兜底。正常关闭等待 reap 和 stderr 读取任务结束后才确认完成，已回收的组不会再次收到信号。紧急 runtime 销毁的回归只验证终止信号路径，不把它当作正常会话结算的证据；专门的主／孙进程回归区分这两个边界。
 
+## 外部工具的档位与持续授权（2026-12-17）
+
+2026-12-17 作者定（r1217 AG2）：照 0.1（`AgentMcpToolPolicy`、`agent_permission_grant`）补回。文案都是 0.1 原有的，九种语言照 0.1 的抄（`dr-i18n/keys.txt`）。
+
+**档位**（`dr_mcp::outbound::ToolLevel`，每本书、每个服务、每个工具一个）：
+
+| 档位 | 0.1 | Agent 调它时 |
+| --- | --- | --- |
+| 只读 · 自动（`AutoRead`） | `read`＋`automatic` | 不问，直接跑 |
+| 只读 · 询问（`AskRead`） | `read`＋`ask` | 问；可以持续授权 |
+| 写入 · 询问（`AskWrite`，新工具的默认） | `write`＋`ask` | 问；可以持续授权 |
+| 禁用（`Disabled`） | `deny` | `mcp_search` 里不出现；照旧调了直接拒，不问，结果是 0.1 的原话 `This external tool is disabled by local policy.`，不碰服务 |
+
+**怎么接进运行时**：M27 在问作者之前先问工具执行器 `ToolExecutor::approval`（默认「问」）。只对 `ExternalPlugin` 的调用起作用：`PluginTools` 照档位和授权答「放行」「拒绝（带原因）」或「问」，放行的不记 `PermissionAsked`，拒绝的以 Denied 结算。付费生图照旧每次都问。作者在卡片上的回答照旧记进 journal（`PermissionAnswered`），持续授权本身不进 journal、不同步。
+
+「只读」「写入」在新版只是作者给的标签，也写进授权：`mcp_call` 在运行时里照旧是一次写入（串行、绑配置和工具修订），没有因为标了只读就并行或跳过结算。
+
+**确认卡**：`mcp_call` 问的时候，按钮从左到右是「拒绝」「本会话允许」「本项目允许」「仅这一次」（最后一个是主按钮，0.1 的顺序）。别的 `ExternalPlugin` 确认（付费生图）照旧只有「拒绝」「仅这一次」。点「本会话允许」「本项目允许」时先存授权、存成了再放行这一次；存不成（服务这时已经断了、档位刚被改）就不放行，卡片上显示原因，作者可以再点「仅这一次」或「拒绝」。
+
+**一条授权**（`ToolGrant`）只认一次完全一样的调用：这个服务当时的配置修订、这个工具的定义（名字、说明、参数 Schema 的哈希，所以重连换了工具修订照样认，工具改了定义就不认）、这次的参数（规范化 JSON 的 SHA-256，存的是哈希不是参数原文）、给的时候的档位；范围是这个对话（本会话）或整本书（本项目）。Agent 下次发出完全一样的调用就不再问，同一个工具换了参数照样问。用到一次记一次最后使用时间。
+
+**什么时候失效**：作者在设置里「撤销」；这个工具改了档位（这个工具的全部授权）；这个服务的配置再存一次（编辑、启用、停用，这个服务的全部授权；0.1 也是配置一变就失效）；这个服务被删。失效的授权照旧存着（带时间和原因），设置里只列还有效的。
+
+**存在哪**：和服务配置一样只在这台设备上，`local_state` 的 `mcp.tools`，一个工具一行（键是书、服务和工具名的哈希），跟着书：书彻底清除时一起删。不同步：0.1 里这也是「这台设备上的安全决定」。改档位、加授权、撤销和配置的保存、删除排在同一把锁后面，设置里看到的总是最后存下的。
+
+**设置**：每个工具一行，右边是档位下拉（`Select`，调试选择器 `mcp-level-<服务>-<工具>`）。服务列表下面一节「持续授权」：标题、0.1 的说明句（「这里只列出精确绑定到项目、服务器配置、工具 schema 与参数哈希的授权。」）、每条有效授权一行（工具名；下一行「本会话允许」或「本项目允许」· 档位），右边「撤销」（`mcp-revoke-<授权 id>`）；没有就是「没有持续授权。」。0.1 那行里的原始 `{scope} · {access} · {status}` 换成了已有的按钮和档位文案，没加新句子。
+
+**测试**：`dr-mcp/tests/outbound.rs` 的 `a_tools_level_decides_whether_its_call_asks_and_disabled_is_hidden_and_refused`（四档各调一次，禁用的不出现在 `mcp_search`、调了是 Denied 和原话、服务没收到）和 `a_durable_grant_answers_the_same_exact_call_until_it_is_taken_back`（本会话允许只管这个对话和这组参数；本项目允许管全书；只存在这本书的 `mcp.tools`、不含参数原文；换一个 Manager 重连后照样认；撤销、改档位、配置再存、删服务各自让授权失效，原因对得上）；`dr-agent/tests/controls.rs` 的 `a_standing_answer_skips_the_question_for_plugins_only`（站着的回答只对 `ExternalPlugin` 起作用，付费生图照旧问）；GPUI：`dr-view-agent/tests/mcp_grants.rs`（真面板、合成 stdio 服务：确认卡有四个按钮，点「本项目允许」后调用跑了、授权存了，同样的调用第二次不问）、`mcp_settings::extensions` 的 `tool_levels_are_chosen_and_durable_grants_revoked_in_the_settings`（「持续授权」列出授权，点「撤销」后消失；档位下拉选「禁用」后存下）。
+
 ## 旧版 89 项与新版目录差异
 
 旧版 `drifting-workspace-tool-contract.ts` 的 26 个读工具、62 个写工具，加 `read_tool_result`，组成对外 89 项；M29 的旧内置清单另外包含 8 个非对外工具，因此其总数是 97。新版对外直接导出 M29 的基础目录；完整名字由 [目录快照](../../../next/crates/dr-agent-tools/tests/snapshots/catalog__directory.snap) 验证，逐个旧作者工具的映射沿用 [M29 对照表](m29-tool-mapping.md)。开着书时再加这本书模板绑定的动作，数量随书而变，不进快照。数量变化不代表逐项等价或开放了 M29 排除的命令。
@@ -110,11 +145,12 @@ stdio 清理在排入异步回收任务之前立即终止进程组／Job；尚�
 | `revise_chapter`、`revise_element`、`revise_inspiration`、`revise_storyline`、`revise_material_note` | `prose.read`＋`prose.replace`；目前只支持已有段落的精确替换，保留 M29 的完整读取与版本要求。 |
 | 六个 `replace_*_body` | 未开放整篇结构替换；不能借新建正文绕过 F3 缺失接口。 |
 | `replace_storyline_chapters`、`update_relation` | 没有原子等价入口，继续等待 F3；不把多次调用称作一次事务。 |
-| `delete_comment`、`delete_element_patch`、`delete_relation_type` | 隐藏关联的准确读取接口未具备，维持 M29 排除。 |
+| `delete_comment` | `comment.delete`，2026-12-17 作者定开放（M29 文首）。 |
+| `delete_element_patch`、`delete_relation_type` | `patch.delete` 已不在注册表里；`relation_type.delete` 已随 RD 开放。 |
 | `create_relation` | 必须省略 id，禁止重写未读的隐藏关系。 |
 | `get_project_facts`／`update_project_facts` | 改为事实条目列表、put／remove；不是旧虚拟文件的整段覆盖。 |
 | `write_plot_grid` | 拆成格子和行列命令；不提供旧整表替换的原子保证。 |
-| `view_material` | 只有素材和资产元数据；不声称代理已读取图片或 PDF 内容。 |
+| `view_material` | 入站目录没有：外部 Agent 只拿得到素材和资产元数据（`asset.list`／`get`），不声称它看过图片或 PDF 内容。应用内 Agent 有 `view_asset`（2026-12-17 作者定），见 [M28「看图请求」](m28-model-providers.md#看图请求view_asset2026-12-17)。 |
 | `read_tool_result` | 暂无旧结果工件分页；过大结果明确失败并要求更小读取。 |
 | 来源撤回、回收站恢复、模板、布局及其他新版注册查询 | 直接来自 M29 的已开放目录，不为 MCP 再造别名或私有能力。 |
 
@@ -138,7 +174,7 @@ stdio 清理在排入异步回收任务之前立即终止进程组／Job；尚�
 - 入站集成测试经真实 Unix／回环连接列出 M29 目录、完整读章、修改段落并按来源撤回；还覆盖重复请求 id、长度限制、撤销、切书及切回、取消、断线、延迟创建 scope 和关闭时的实际写入结算。
 - 书的目录（`tests/inbound.rs`，F8 小种子的两本书，动作从种子书的目录里找，不写死模板 id；夹具的目录来源读夹具 Runtime 自己的 `AgentTools`，并用 `Host::follow` 跟书目事件）：开着书时列出的名字、顺序、说明和 Schema 与 `catalog_for_book` 一致，动作带作者名称作 title、不含另一本书的动作；列目录前后 scope 为零，外部会话、审计事件与 workspace journal 的行数不变。书稿上的动作未读先拒（`read_required`）且不发通知，读后经同一 Runtime 新建条目并留下本 session 的回执。没开书时是基础目录，调动作报「没有打开的书」，不开 scope、不留审计。另一本书的动作、本书未绑定的动作和未注册的名字都在进入前拒绝：没有 scope、没有审计、没有回执。切书和回书架各收到一次 `list_changed`，重新列出的就是新书或基础目录；列过之后第一次调用仍报切书。改名一个普通条目不发通知；作者关掉动作住处的层级开关后，客户端什么都没调就收到一次 `list_changed`，按旧列表调用在进入前被拒、不重放；重新列出、重读后按新绑定在动作自己的层级下建成，前后只通知一次。
 - 应用适配（`dr-view-agent/tests/mcp_lifecycle.rs`）：经适配层的目录来源读到的目录，与 `McpGlobal` 里帮手共享的 `AgentTools` 为同一本书算出的是同一个缓存实例（指针相等）；换库后重建的后端读新库的目录。
-- 出站集成测试运行合成 stdio／HTTP 服务，覆盖发现、分页、秘密引用、每次批准与配置修订失效、取消、子进程退出、过期会话不重放、无尾斜线 URL、配置回滚及删除书后不复活。
+- 出站集成测试运行合成 stdio／HTTP 服务，覆盖发现、分页、秘密引用、每次批准与配置修订失效、取消、子进程退出、过期会话不重放、无尾斜线 URL、配置回滚及删除书后不复活；2026-12-17 起另覆盖工具档位和持续授权（见「外部工具的档位与持续授权」）。
 - 清理故障注入经真实 Runtime 许可及 HTTP 调用，验证等待清理期间就失效旧目录，清理失败与状态 CAS 失败都保留原未知结果，错误原文不泄露，也不重发调用。
 - 应用二进制回归验证：远端 EOF 后，即使客户端保留 stdin 打开，`--mcp` 进程仍退出；不打开 GUI、stdout 没有非协议文字。
 - GPUI 回归覆盖不打开帮手栏时的书切换、F6 换库／端点保留、原生初始化时序，以及服务就绪后的真实点击和名称键盘输入。
