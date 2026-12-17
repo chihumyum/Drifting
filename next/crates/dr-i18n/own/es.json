@@ -268,6 +268,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Se guardó aparte una copia de la biblioteca anterior a la actualización.",
+    "retryUpgrade": "Reintentar la actualización",
     "title": "No se pudo abrir la biblioteca",
     "unchanged": "La biblioteca no ha cambiado."
   },
@@ -451,7 +452,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "Este archivo se exportó con Drifting 0.1. Impórtalo allí y luego pasa esa biblioteca a esta versión.",
+      "legacy": "Este archivo es un solo libro exportado con Drifting 0.1 y esta versión no puede leerlo. Exporta toda la biblioteca con «Exportar copia…» en Drifting 0.1 y luego impórtala aquí con «Elegir copia…».",
       "older": "Este archivo de libro usa un formato anterior que esta versión ya no lee."
     },
     "trash": {
@@ -511,7 +512,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Es una copia de seguridad de Drifting 0.1 y esta versión no puede restaurarla directamente. Restáurala en Drifting 0.1 y después importa esa biblioteca con «Importar · Drifting 0.1» en la estantería."
+          "legacy": "Es una copia de seguridad de Drifting 0.1, que se lee con «Importar · Drifting 0.1», y ahora no se pudo empezar la importación. La biblioteca actual no ha cambiado."
         }
       }
     },

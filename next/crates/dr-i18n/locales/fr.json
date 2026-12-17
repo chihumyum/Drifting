@@ -325,6 +325,12 @@
       "week": "Cette semaine"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "La récupération n’a pas abouti. Aucune base non vérifiée n’a été activée.",
+    "export": "Exporter la copie de sécurité",
+    "exported": "La copie de sécurité a été exportée.",
+    "restore": "Restaurer la copie de sécurité"
+  },
   "edgeKindManager": {
     "empty": "Aucune relation dans cette vue pour le moment"
   },
@@ -667,6 +673,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Une copie de la bibliothèque d’avant la mise à niveau a été conservée.",
+    "retryUpgrade": "Réessayer la mise à niveau",
     "title": "Impossible d’ouvrir la bibliothèque",
     "unchanged": "La bibliothèque n’a pas été modifiée."
   },
@@ -1087,7 +1094,7 @@
       "exportFailedTitle": "Exportation impossible",
       "importFailedTitle": "Importation impossible",
       "invalid": "Ce fichier est endommagé et ne peut pas être importé.",
-      "legacy": "Ce fichier a été exporté par Drifting 0.1. Importez-le là, puis transférez cette bibliothèque vers cette version.",
+      "legacy": "Ce fichier est un livre seul exporté par Drifting 0.1, que cette version ne peut pas lire. Exportez toute la bibliothèque avec « Exporter la sauvegarde… » dans Drifting 0.1, puis importez-la ici avec « Choisir une sauvegarde… ».",
       "older": "Ce fichier de livre utilise un format antérieur que cette version ne lit plus."
     },
     "delete": {
@@ -1731,7 +1738,7 @@
       "backup": {
         "errors": {
           "invalid": "Ce fichier n’est pas une sauvegarde Drifting valide ou il est endommagé. La bibliothèque actuelle n’a pas été modifiée.",
-          "legacy": "C’est une sauvegarde de Drifting 0.1, que cette version ne peut pas restaurer directement. Restaurez-la dans Drifting 0.1, puis importez cette bibliothèque avec « Importer · Drifting 0.1 » dans la bibliothèque.",
+          "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée.",
           "newer": "Cette sauvegarde provient d’une version plus récente de Drifting. Mettez l’application à jour avant de la restaurer.",
           "unknown": "L’opération n’a pas abouti et la bibliothèque actuelle n’a pas été modifiée : {{detail}}"
         },
@@ -1761,14 +1768,18 @@
         "allProjects": "Tous les projets",
         "allProjectsUnset": "Tous les projets · Aucun emplacement choisi",
         "choose": "Choisir un dossier",
+        "chooseProject": "Choisir pour ce projet",
         "copied": "Chemin copié",
         "copy": "Copier le chemin",
         "error": "Échec de la mise à jour",
         "offHint": "Désactivé : plus d’écriture Markdown ni d’intégration des éditions externes. Les fichiers existants restent en place.",
         "offTitle": "Désactiver le dossier Markdown ?",
         "pending": "Mise à jour",
+        "projectCustom": "« {{project}} » · Emplacement propre",
+        "projectDefault": "« {{project}} » · Emplacement commun",
         "ready": "À jour",
         "refresh": "Mettre à jour maintenant",
+        "resetProject": "Suivre l’emplacement commun",
         "reveal": "Afficher dans le Finder",
         "title": "Dossier Markdown",
         "turnOff": "Désactiver le dossier Markdown",

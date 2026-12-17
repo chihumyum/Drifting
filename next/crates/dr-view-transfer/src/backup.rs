@@ -11,6 +11,13 @@
 //!   which books, and that the current library is saved first. 「替换并恢复」
 //!   hands the checked copy to the shell's [`Replace`], which closes the
 //!   library, replaces it and opens it again; 「取消」 lets the copy go.
+//! - A Drifting 0.1 backup chosen there (2026-12-17 作者定：0.1 的整库备份
+//!   走 0.1 导入) is checked as 0.1 did and extracted, still 「正在校验…」,
+//!   into `<library>/legacy-backup/<the backup's name>/` as a 0.1 library
+//!   (an earlier one there removed first); the dialog goes and the 0.1
+//!   import (M10, [`set_import_legacy`]) takes that folder, as 「导入 ·
+//!   Drifting 0.1」 takes a chosen folder: its dialogs, its receipt, a new
+//!   library. The backup file is only read.
 //!
 //! A failure says why and leaves the library as it was.
 
@@ -100,6 +107,61 @@ pub fn replacer(cx: &App) -> Replace {
                 })
             })
         })
+}
+
+/// Hands the folder a 0.1 backup was extracted into to the 0.1 import
+/// (M10): `false` when it cannot take it now (an import is open, or this
+/// build has none).
+pub type ImportLegacy = Rc<dyn Fn(PathBuf, &mut App) -> bool>;
+
+struct LegacyImporter(ImportLegacy);
+
+impl gpui::Global for LegacyImporter {}
+
+/// Registers the 0.1 import's entry for 0.1 backups ([`ImportLegacy`]),
+/// wired by the app. Without one a 0.1 backup is refused as before.
+pub fn set_import_legacy(cx: &mut App, import: ImportLegacy) {
+    cx.set_global(LegacyImporter(import));
+}
+
+/// Where a 0.1 backup is extracted for the import, inside the library's
+/// folder.
+pub const LEGACY_DIR: &str = "legacy-backup";
+
+/// Extracts the 0.1 backup `package` into `<root>/legacy-backup/<its
+/// name>/` (what was there before removed first): the folder the 0.1
+/// import reads.
+pub fn extract_legacy(
+    root: &Path,
+    package: &Path,
+    report: &mut ReportProgress,
+) -> Result<PathBuf, StoreError> {
+    let base = root.join(LEGACY_DIR);
+    match std::fs::remove_dir_all(&base) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
+    let name = package
+        .file_stem()
+        .map(|s| s.to_string_lossy().trim().to_owned())
+        .filter(|s| !s.is_empty() && !s.starts_with('.'))
+        .unwrap_or_else(|| "Drifting 0.1".to_owned());
+    let folder = base.join(name);
+    match dr_import_v1::backup::extract(package, &folder, &mut |p| report(p)) {
+        Ok(summary) => {
+            log::info!(
+                "a 0.1 backup from {} ({} projects) extracted for the import",
+                summary.app_version,
+                summary.projects.len()
+            );
+            Ok(folder)
+        }
+        Err(e) => {
+            let _ = std::fs::remove_dir_all(&base);
+            Err(e)
+        }
+    }
 }
 
 /// `1.5 MB`, as 0.1 wrote sizes in these sentences.
@@ -269,13 +331,41 @@ pub fn restore_path(
     let root = lib.library().paths().root.clone();
     let version = lib.library().options().app_version.clone();
     let (mut report, updates) = report_to(&dialog, cx);
-    let job = cx
-        .background_executor()
-        .spawn(async move { store_backup::stage_with(root, &path, &version, &mut report) });
+    let legacy = cx.try_global::<LegacyImporter>().map(|i| i.0.clone());
+    let can_import = legacy.is_some();
+    let job = cx.background_executor().spawn(async move {
+        match store_backup::stage_with(&root, &path, &version, &mut report) {
+            // A 0.1 backup goes to the 0.1 import.
+            Err(e) if is_legacy(&e) && can_import => {
+                extract_legacy(&root, &path, &mut report).map(Staged::Legacy)
+            }
+            staged => staged.map(Staged::Backup),
+        }
+    });
     let shown = dialog.clone();
     cx.spawn(async move |cx| {
         let staged = job.await;
         updates.await;
+        let staged = match staged {
+            Ok(Staged::Legacy(folder)) => {
+                shown.update(cx, |d, cx| {
+                    let import = legacy.expect("extracted only with an import");
+                    if import(folder, cx) {
+                        d.done(cx);
+                    } else {
+                        d.fail(
+                            k::RESTORE_TITLE,
+                            k::errors::LEGACY,
+                            "the 0.1 import could not take the backup now".into(),
+                            cx,
+                        );
+                    }
+                });
+                return;
+            }
+            Ok(Staged::Backup(staged)) => Ok(staged),
+            Err(e) => Err(e),
+        };
         shown.update(cx, |d, cx| match staged {
             Ok(staged) => {
                 let s = staged.summary();
@@ -319,6 +409,18 @@ pub fn restore_path(
     })
     .detach();
     dialog
+}
+
+/// What checking a chosen file gave.
+enum Staged {
+    /// One of this build's backups, ready to replace the library.
+    Backup(StagedBackup),
+    /// A 0.1 backup, extracted for the 0.1 import into this folder.
+    Legacy(PathBuf),
+}
+
+fn is_legacy(e: &StoreError) -> bool {
+    matches!(e, StoreError::Backup { code, .. } if *code == store_backup::LEGACY)
 }
 
 fn run_replace(

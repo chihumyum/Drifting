@@ -277,6 +277,7 @@ tags: [待改]
 〔沿用 0.1〕细节见 [docs/markdown-mirror.md](../../markdown-mirror.md) 和 [m40-markdown-folder.md](m40-markdown-folder.md) 的「定下的事」：
 
 - **位置**：每台设备自己选一个位置放所有项目的文件夹，没有默认位置，没选就什么都不写；首次运行问一次；设置「本地数据」里能改位置、在访达中打开、关掉。位置和开关存在本机，不同步。
+- **单个项目的位置**（2026-12-17 作者定：照 0.1 补回「为本项目单独选择」）：选了总位置、又开着一个项目时，设置「本地数据」里多一行「<项目名> 的 Markdown 文件夹」，「为本项目单独选择」给这个项目另选一个位置（项目文件夹放在那里，还是用项目名），「跟随所有项目」回到总位置；单独选了的那一行下面写出路径。也存在本机（设备值 `markdown.project_folders`：书 id → 位置），不同步。换位置时旧位置先做最后一轮（外面改过的先合进来），文件留在旧位置原处，新位置重新写一份；台账按位置分开记（每个位置各一份）。总位置关掉时单独的也停。单独的位置不可达只影响这一个项目，通知中心照「文件夹不可达」说；其他项目照常。代码：`dr-mirror` 的 `Options::book_roots`、`root_of`，外壳 `dr-shell/src/mirror.rs` 的 `set_project_folder`、`choose_for_project`；测试 `dr-mirror/tests/folder.rs` 的 `a_project_with_its_own_folder_is_written_and_read_there`、`dr-shell/src/mirror/tests.rs` 的 `a_project_gets_a_folder_of_its_own_and_follows_all_projects_again` 和 `the_open_project_has_its_own_location_row`。
 - **关掉**：关之前先把等着的外部修改合进来；关着时不写也不读，已有文件留在原处；再打开时每个文件重新核一遍。
 - **独占**：一个文件夹只归一台设备上的一个 Drifting（`.drifting/owner.json`）；跨设备走 Hosted 同步，每台设备有自己的文件夹。
 - **写文件**：先写临时文件、刷盘、再替换；作者的文件只给自己读写（0600），App 写的只读文件（`目录.md`、`素材库/` 的副本）0400。

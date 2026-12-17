@@ -71,8 +71,8 @@ pub use holder::{
 pub use identity::Device;
 pub use library::{
     CloseRefused, CompactStats, CompactionPolicy, DocActivity, DocHead, DocInfo, EpochChange,
-    Library, LibraryOptions, LibraryPaths, LoadStats, LocalTx, OpenDoc, Settlement, StoredUpdate,
-    UploadBatch, ValidateImport,
+    Library, LibraryOptions, LibraryPaths, LoadStats, LocalTx, OpenDoc, SET_ASIDE_DIR, Settlement,
+    StoredUpdate, UploadBatch, ValidateImport,
 };
 pub use local_book::LocalBook;
 pub use migrate::{Durability, MIGRATIONS, Migration, MigrationStage, OpenReport};

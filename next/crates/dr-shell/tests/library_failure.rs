@@ -12,7 +12,11 @@
 //!   version wrote;
 //! - 「提交反馈」 opens the feedback dialog with the first line and the code
 //!   written in; 「退出 Drifting」 quits through the ordinary quit flow;
-//! - a library that opens shows no page.
+//! - a library that opens shows no page;
+//! - 「重试升级」 for the two upgrade causes, 「恢复安全副本」
+//!   「导出安全副本」 with a checked safety snapshot (2026-12-17): a retry
+//!   that fails shows the new failure and 0.1's line, one that opens takes
+//!   the library up in this run; the export writes where the dialog says.
 
 use std::cell::{Cell, RefCell};
 use std::path::PathBuf;
@@ -21,7 +25,9 @@ use std::rc::Rc;
 use dr_i18n::Locale;
 use dr_shell::actions::SendFeedback;
 use dr_shell::dialogs::FeedbackOpening;
-use dr_shell::library_failure::{self as page, Cause, LibraryFailure, PageButton, UpdateButton};
+use dr_shell::library_failure::{
+    self as page, Cause, LibraryFailure, PageButton, Recover, Recovery, UpdateButton,
+};
 use dr_shell::strings::Strings;
 use dr_shell::workspace::FIRST_RUN_DONE;
 use dr_shell::{Services, Settings, SettingsFile, ShellInfo, Workspace, pages, quit};
@@ -56,6 +62,7 @@ fn failure(cause: Cause, code: &str) -> LibraryFailure {
         cause,
         code: code.into(),
         folder: Some(PathBuf::from("/Users/example/Library/Drifting/library")),
+        safety_copy: None,
     }
 }
 
@@ -154,6 +161,9 @@ fn shown(cx: &mut VisualTestContext) -> Vec<&'static str> {
 fn drawn_buttons(cx: &mut VisualTestContext) -> Vec<(PageButton, String)> {
     let all = [
         PageButton::Update,
+        PageButton::Retry,
+        PageButton::Restore,
+        PageButton::Export,
         PageButton::Reveal,
         PageButton::Feedback,
         PageButton::Quit,
@@ -380,6 +390,9 @@ fn every_word_on_the_page_is_in_each_of_the_nine_languages(cx: &mut TestAppConte
     let f = failure(Cause::Damaged, "sqlite:database-corrupt");
     let buttons = [
         PageButton::Update,
+        PageButton::Retry,
+        PageButton::Restore,
+        PageButton::Export,
         PageButton::Reveal,
         PageButton::Feedback,
         PageButton::Quit,
@@ -468,4 +481,196 @@ fn a_library_that_opens_shows_no_page(cx: &mut TestAppContext) {
     });
     assert!(cx.debug_bounds("library-failure-heading").is_none());
     assert_eq!(seen.shelves.get(), 1);
+}
+
+/// A stand-in for the app's recovery: each open answers the next of
+/// `answers` (a failure, or a library made in `dir`), and records what it
+/// was asked; the export copies a fixed text.
+fn stand_in_recovery(
+    dir: PathBuf,
+    answers: Vec<Option<LibraryFailure>>,
+) -> (Recovery, std::sync::Arc<std::sync::Mutex<Vec<Recover>>>) {
+    let asked = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+    let answers = std::sync::Arc::new(std::sync::Mutex::new(answers));
+    let log = asked.clone();
+    let recovery = Recovery {
+        open: std::sync::Arc::new(move |how| {
+            log.lock().unwrap().push(how);
+            match answers.lock().unwrap().remove(0) {
+                Some(failure) => Err(failure),
+                None => Ok(Library::open_dir(&dir, VERSION).unwrap()),
+            }
+        }),
+        export: std::sync::Arc::new(|id, to| {
+            std::fs::write(to, format!("safety copy {id}")).map_err(|e| e.to_string())
+        }),
+    };
+    (recovery, asked)
+}
+
+/// 「重试升级」 for the two upgrade causes; 「恢复安全副本」「导出安全副本」
+/// only with a checked safety snapshot; none of them without the app's
+/// recovery; each before 「在访达中打开」.
+#[gpui::test]
+fn the_recovery_buttons_follow_the_cause_and_the_safety_copy(cx: &mut TestAppContext) {
+    setup(cx, Services::default());
+    let with_copy = |cause| LibraryFailure {
+        safety_copy: Some("0123456789abcdef0123".into()),
+        ..failure(cause, "a-code")
+    };
+    use PageButton::*;
+    cx.update(|cx| {
+        assert_eq!(
+            page::buttons(&with_copy(Cause::UpgradeUnfinished), cx),
+            [Reveal, Feedback, Quit],
+            "no recovery registered"
+        );
+    });
+    let dir = tempfile::tempdir().unwrap();
+    let (recovery, _) = stand_in_recovery(dir.path().to_path_buf(), Vec::new());
+    cx.update(|cx| {
+        page::set_recovery(cx, recovery);
+        for (f, expected) in [
+            (
+                failure(Cause::UpgradeUnfinished, "migration:migrate"),
+                vec![Retry, Reveal, Feedback, Quit],
+            ),
+            (
+                with_copy(Cause::UpgradeUnfinished),
+                vec![Retry, Restore, Export, Reveal, Feedback, Quit],
+            ),
+            (
+                with_copy(Cause::UpgradedUnopenable),
+                vec![Retry, Restore, Export, Reveal, Feedback, Quit],
+            ),
+            (
+                with_copy(Cause::Unknown),
+                vec![Restore, Export, Reveal, Feedback, Quit],
+            ),
+            (
+                failure(Cause::Damaged, "sqlite:database-corrupt"),
+                vec![Reveal, Feedback, Quit],
+            ),
+            (
+                with_copy(Cause::Newer),
+                vec![Update, Restore, Export, Reveal, Feedback, Quit],
+            ),
+        ] {
+            assert_eq!(page::buttons(&f, cx), expected, "{:?}", f.cause);
+        }
+        assert_eq!(page::button_label(Retry, cx), "重试升级");
+        assert_eq!(page::button_label(Restore, cx), "恢复安全副本");
+        assert_eq!(page::button_label(Export, cx), "导出安全副本");
+        assert_eq!(
+            page::export_name("0123456789abcdef0123"),
+            "Drifting-database-safety-0123456789abcdef.sqlite"
+        );
+    });
+}
+
+/// A retry that fails again shows that failure and 0.1's line under the
+/// buttons; a restore that opens the library takes it up in this run: no
+/// page, the bookshelf.
+#[gpui::test]
+fn a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up(
+    cx: &mut TestAppContext,
+) {
+    let first = LibraryFailure {
+        safety_copy: Some("aaaaaaaaaaaaaaaa1111".into()),
+        ..failure(Cause::UpgradeUnfinished, "migration:migrate")
+    };
+    let second = LibraryFailure {
+        safety_copy: Some("bbbbbbbbbbbbbbbb2222".into()),
+        ..failure(Cause::UpgradedUnopenable, "migration:reopen")
+    };
+    let seen = setup(
+        cx,
+        Services {
+            library_failure: Some(first),
+            ..Services::default()
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    seed::generate_v3(Preset::Tiny, seed::DEFAULT_SEED)
+        .unwrap()
+        .write_to(Library::open_dir(dir.path(), VERSION).unwrap().library())
+        .unwrap();
+    let (recovery, asked) =
+        stand_in_recovery(dir.path().to_path_buf(), vec![Some(second.clone()), None]);
+    cx.update(|cx| page::set_recovery(cx, recovery));
+    let (view, cx) = open(cx);
+    assert!(cx.debug_bounds("library-failure-said").is_none());
+
+    click(PageButton::Retry.id(), cx);
+    draw(cx);
+    view.read_with(cx, |ws, cx| {
+        assert_eq!(ws.library_failure(cx), Some(second.clone()));
+        assert!(!ws.shelf_open);
+    });
+    let said = cx.update(|_, cx| page::said(cx));
+    assert_eq!(said, Some(page::Said::Failed));
+    assert!(cx.debug_bounds("library-failure-said").is_some());
+    assert_eq!(
+        shown(cx),
+        [
+            "library-failure-heading",
+            "library-failure-second",
+            "library-failure-what-to-do"
+        ]
+    );
+
+    click(PageButton::Restore.id(), cx);
+    view.read_with(cx, |ws, cx| {
+        assert_eq!(ws.library_failure(cx), None);
+        assert!(ws.shelf_open, "the bookshelf, in this run");
+    });
+    assert_eq!(cx.update(|_, cx| page::said(cx)), None);
+    assert_eq!(seen.shelves.get(), 1);
+    assert!(cx.update(|_, cx| cx.global::<Services>().library.is_some()));
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            Recover::Retry,
+            Recover::Restore("bbbbbbbbbbbbbbbb2222".into())
+        ]
+    );
+    draw(cx);
+    assert!(cx.debug_bounds("library-failure-heading").is_none());
+}
+
+/// 「导出安全副本」 offers 0.1's name and writes the copy where the dialog
+/// says; 「安全副本已导出。」 under the buttons.
+#[gpui::test]
+fn the_safety_copy_is_exported_where_the_dialog_says(cx: &mut TestAppContext) {
+    setup(
+        cx,
+        Services {
+            library_failure: Some(LibraryFailure {
+                safety_copy: Some("cccccccccccccccc3333".into()),
+                ..failure(Cause::UpgradedUnopenable, "migration:reopen")
+            }),
+            ..Services::default()
+        },
+    );
+    let dir = tempfile::tempdir().unwrap();
+    let (recovery, asked) = stand_in_recovery(dir.path().to_path_buf(), Vec::new());
+    cx.update(|cx| page::set_recovery(cx, recovery));
+    let (_view, cx) = open(cx);
+    let to = dir.path().join("exported.sqlite");
+    let chosen = to.clone();
+    click(PageButton::Export.id(), cx);
+    assert!(cx.did_prompt_for_new_path());
+    cx.simulate_new_path_selection(move |_| Some(chosen));
+    cx.run_until_parked();
+    assert_eq!(
+        std::fs::read_to_string(&to).unwrap(),
+        "safety copy cccccccccccccccc3333"
+    );
+    assert_eq!(
+        cx.update(|_, cx| page::said(cx)),
+        Some(page::Said::Exported)
+    );
+    assert!(asked.lock().unwrap().is_empty(), "nothing opened");
+    draw(cx);
+    assert!(cx.debug_bounds("library-failure-said").is_some());
 }

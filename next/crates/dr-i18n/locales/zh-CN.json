@@ -321,6 +321,12 @@
       "week": "本周"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "恢复操作未能完成；未激活任何未经校验的数据库。",
+    "export": "导出安全副本",
+    "exported": "安全副本已导出。",
+    "restore": "恢复安全副本"
+  },
   "edgeKindManager": {
     "empty": "当前视图尚无关联"
   },
@@ -654,6 +660,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
+    "retryUpgrade": "重试升级",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },
@@ -1071,7 +1078,7 @@
       "exportFailedTitle": "无法导出",
       "importFailedTitle": "无法导入",
       "invalid": "这个文件已损坏，无法导入。",
-      "legacy": "这个文件是 Drifting 0.1 导出的。请在旧版里导入它，再把旧版资料库交接给新版。",
+      "legacy": "这个文件是 Drifting 0.1 导出的单本书，这一版读不了。请在 Drifting 0.1 里用「导出备份…」导出整个资料库，再在这里用「选择备份…」导入。",
       "older": "这是以前格式的书文件，这一版已经不再读取。"
     },
     "delete": {
@@ -1706,7 +1713,7 @@
       "backup": {
         "errors": {
           "invalid": "这个文件不是有效的 Drifting 备份，或已经损坏。当前资料库没有改动。",
-          "legacy": "这是 Drifting 0.1 的备份，这一版不能直接恢复。请先在 Drifting 0.1 里恢复它，再在书架上用「导入 · Drifting 0.1」导入那个资料库。",
+          "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。",
           "newer": "这个备份来自更新版本的 Drifting。请先更新应用再恢复。",
           "unknown": "操作没有完成，当前资料库没有改动：{{detail}}"
         },
@@ -1736,14 +1743,18 @@
         "allProjects": "所有项目",
         "allProjectsUnset": "所有项目 · 未选择位置",
         "choose": "选择文件夹",
+        "chooseProject": "为本项目单独选择",
         "copied": "已复制路径",
         "copy": "复制路径",
         "error": "更新失败",
         "offHint": "已关闭：项目不再写出 Markdown，外部修改也不再合并回来。已有文件留在原处。",
         "offTitle": "关闭 Markdown 文件夹？",
         "pending": "正在更新",
+        "projectCustom": "「{{project}}」 · 单独的位置",
+        "projectDefault": "「{{project}}」 · 跟随所有项目",
         "ready": "已更新",
         "refresh": "立即更新",
+        "resetProject": "跟随所有项目",
         "reveal": "在访达中打开",
         "title": "Markdown 文件夹",
         "turnOff": "关闭 Markdown 文件夹",

@@ -18,6 +18,9 @@ color_quant = { workspace = true, optional = true }
 chrono.workspace = true
 dr-export.workspace = true
 dr-i18n.workspace = true
+# A 0.1 whole-library backup extracted as the 0.1 library the import reads
+# (`backup`, 2026-12-17).
+dr-import-v1.workspace = true
 dr-shell.workspace = true
 dr-store.workspace = true
 dr-ui.workspace = true
@@ -40,6 +43,8 @@ dr-view-account.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 serde_json.workspace = true
 tempfile.workspace = true
+# A 0.1 backup package written by hand (`tests/backup.rs`).
+zip.workspace = true
 
 [[example]]
 name = "transfer-capture"

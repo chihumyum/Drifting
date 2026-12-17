@@ -323,6 +323,12 @@
       "week": "本週"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "復原操作未完成，未啟用任何未經驗證的資料庫。",
+    "export": "匯出安全副本",
+    "exported": "已匯出安全副本。",
+    "restore": "還原安全副本"
+  },
   "edgeKindManager": {
     "empty": "此檢視尚無關係"
   },
@@ -656,6 +662,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
+    "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },
@@ -1074,7 +1081,7 @@
       "exportFailedTitle": "無法匯出",
       "importFailedTitle": "無法匯入",
       "invalid": "此檔案已損壞，無法匯入。",
-      "legacy": "這個檔案是 Drifting 0.1 匯出的。請在舊版裡匯入它，再把舊版資料庫交接給新版。",
+      "legacy": "這個檔案是 Drifting 0.1 匯出的單本書，這一版讀不了。請在 Drifting 0.1 裡用「匯出備份…」匯出整個資料庫，再在這裡用「選擇備份…」匯入。",
       "older": "這是以前格式的書檔案，這一版已經不再讀取。"
     },
     "delete": {
@@ -1713,7 +1720,7 @@
       "backup": {
         "errors": {
           "invalid": "此檔案不是有效的 Drifting 備份，或已損壞。目前資料庫未變更。",
-          "legacy": "這是 Drifting 0.1 的備份，這一版不能直接還原。請先在 Drifting 0.1 裡還原它，再在書架上用「匯入 · Drifting 0.1」匯入那個資料庫。",
+          "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。",
           "newer": "此備份由較新的 Drifting 版本建立，請先更新應用程式再還原。",
           "unknown": "操作未完成，目前資料庫未變更：{{detail}}"
         },
@@ -1743,14 +1750,18 @@
         "allProjects": "所有作品",
         "allProjectsUnset": "所有作品 · 未選擇位置",
         "choose": "選擇資料夾",
+        "chooseProject": "為此作品選擇位置",
         "copied": "已複製路徑",
         "copy": "複製路徑",
         "error": "更新失敗",
         "offHint": "已關閉：作品不再寫入 Markdown，外部修改也不再合併回來。現有檔案保留原處。",
         "offTitle": "要關閉 Markdown 資料夾嗎？",
         "pending": "更新中",
+        "projectCustom": "「{{project}}」· 獨立位置",
+        "projectDefault": "「{{project}}」· 跟隨所有作品",
         "ready": "已是最新",
         "refresh": "立即更新",
+        "resetProject": "跟隨所有作品",
         "reveal": "在 Finder 中顯示",
         "title": "Markdown 資料夾",
         "turnOff": "關閉 Markdown 資料夾",

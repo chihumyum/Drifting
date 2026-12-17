@@ -323,6 +323,12 @@
       "week": "이번 주"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "복구를 완료하지 못했습니다. 검증되지 않은 데이터베이스는 활성화되지 않았습니다.",
+    "export": "안전 복사본 내보내기",
+    "exported": "안전 복사본을 내보냈습니다.",
+    "restore": "안전 복사본 복원"
+  },
   "edgeKindManager": {
     "empty": "이 보기에는 아직 관계가 없습니다"
   },
@@ -656,6 +662,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "업그레이드 전의 라이브러리를 따로 보관해 두었습니다.",
+    "retryUpgrade": "업그레이드 다시 시도",
     "title": "라이브러리를 열지 못했습니다",
     "unchanged": "라이브러리는 변경되지 않았습니다."
   },
@@ -1074,7 +1081,7 @@
       "exportFailedTitle": "내보낼 수 없음",
       "importFailedTitle": "가져올 수 없음",
       "invalid": "파일이 손상되어 가져올 수 없습니다.",
-      "legacy": "이 파일은 Drifting 0.1에서 내보냈습니다. 이전 버전에서 가져온 뒤 그 라이브러리를 새 버전으로 넘겨 주세요.",
+      "legacy": "이 파일은 Drifting 0.1에서 내보낸 책 한 권이라 이 버전에서는 읽을 수 없습니다. Drifting 0.1의 “백업 내보내기…”로 라이브러리 전체를 내보낸 뒤 여기서 “백업 선택…”으로 가져오세요.",
       "older": "이전 형식의 책 파일이므로 이 버전에서는 더 이상 읽지 않습니다."
     },
     "delete": {
@@ -1713,7 +1720,7 @@
       "backup": {
         "errors": {
           "invalid": "유효한 Drifting 백업이 아니거나 파일이 손상되었습니다. 현재 라이브러리는 변경되지 않았습니다.",
-          "legacy": "Drifting 0.1의 백업이라 이 버전에서는 바로 복원할 수 없습니다. Drifting 0.1에서 복원한 뒤 책장의 “가져오기 · Drifting 0.1”로 그 라이브러리를 가져오세요.",
+          "legacy": "Drifting 0.1의 백업이라 “가져오기 · Drifting 0.1”로 가져옵니다. 지금은 가져오기를 시작하지 못했습니다. 현재 라이브러리는 변경되지 않았습니다.",
           "newer": "이 백업은 더 최신 버전의 Drifting에서 만들었습니다. 앱을 업데이트한 뒤 복원하세요.",
           "unknown": "작업을 완료하지 못했으며 현재 라이브러리는 변경되지 않았습니다: {{detail}}"
         },
@@ -1743,14 +1750,18 @@
         "allProjects": "모든 작품",
         "allProjectsUnset": "모든 작품 · 위치를 선택하지 않음",
         "choose": "폴더 선택",
+        "chooseProject": "이 작품의 위치 선택",
         "copied": "경로를 복사했습니다",
         "copy": "경로 복사",
         "error": "업데이트 실패",
         "offHint": "꺼짐: Markdown을 기록하지 않고 외부 수정도 병합하지 않습니다. 기존 파일은 그대로 남습니다.",
         "offTitle": "Markdown 폴더를 끌까요?",
         "pending": "업데이트 중",
+        "projectCustom": "“{{project}}” · 개별 위치",
+        "projectDefault": "“{{project}}” · 전체 작품 설정 따르기",
         "ready": "최신 상태",
         "refresh": "지금 업데이트",
+        "resetProject": "전체 작품 설정 따르기",
         "reveal": "Finder에서 보기",
         "title": "Markdown 폴더",
         "turnOff": "Markdown 폴더 끄기",

@@ -2,7 +2,7 @@
 
 use std::{
     cell::Cell,
-    collections::{HashMap, HashSet},
+    collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
     rc::Rc,
     sync::{
@@ -28,11 +28,15 @@ use crate::{
     Services, Settings, ShellInfo,
     notifications::{NoticeAction, Notifications, Source},
     release, settings,
-    strings::{Strings, t, tp},
+    strings::{Strings, t, tf, tp},
 };
 
 pub const FOLDER_KEY: &str = "markdown.folder";
 pub const OFF_KEY: &str = "markdown.disabled";
+/// The projects with a folder of their own on this device, book id → the
+/// folder their project folder goes in (0.1's 「为本项目单独选择」,
+/// 2026-12-17 作者定).
+pub const PROJECT_FOLDERS_KEY: &str = "markdown.project_folders";
 
 type Drain = Shared<Task<Result<(), String>>>;
 type IssueKey = (PathBuf, Problem, Option<PathBuf>);
@@ -120,6 +124,65 @@ pub fn folder(cx: &App) -> Option<PathBuf> {
         .as_str()
         .filter(|s| !s.is_empty())
         .map(PathBuf::from)
+}
+
+/// Every project with a folder of its own ([`PROJECT_FOLDERS_KEY`]).
+pub fn project_folders(cx: &App) -> BTreeMap<String, PathBuf> {
+    Settings::device_memory(cx, PROJECT_FOLDERS_KEY)
+        .and_then(|value| value.as_object().cloned())
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|(book, folder)| {
+            let folder = folder.as_str().filter(|s| !s.is_empty())?.to_owned();
+            Some((book, PathBuf::from(folder)))
+        })
+        .collect()
+}
+
+/// `book`'s own folder, when it has one.
+pub fn project_folder(book: &str, cx: &App) -> Option<PathBuf> {
+    project_folders(cx).remove(book)
+}
+
+/// Gives `book` a folder of its own (`Some`), or has it follow all
+/// projects again (`None`). As when the folder for all projects changes:
+/// the last pass runs where the project was, and the copy there stays.
+pub fn set_project_folder(book: String, folder: Option<PathBuf>, cx: &mut App) {
+    reconfigure(cx, move |cx| {
+        let mut all = project_folders(cx);
+        match folder {
+            Some(folder) => all.insert(book, folder),
+            None => all.remove(&book),
+        };
+        let value = (!all.is_empty()).then(|| {
+            serde_json::Value::Object(
+                all.into_iter()
+                    .map(|(book, folder)| (book, folder.to_string_lossy().into_owned().into()))
+                    .collect(),
+            )
+        });
+        Settings::set_device_memory(cx, PROJECT_FOLDERS_KEY, value);
+    });
+}
+
+/// 「为本项目单独选择」: asks for the folder `book`'s project folder goes in.
+pub fn choose_for_project(book: String, cx: &mut App) {
+    let prompt = t(cx, keys::settings::sync::projection::CHOOSE_PROJECT);
+    let pending = cx.prompt_for_paths(gpui::PathPromptOptions {
+        files: false,
+        directories: true,
+        multiple: false,
+        prompt: Some(prompt),
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = pending.await else {
+            return;
+        };
+        if let Some(folder) = paths.into_iter().next() {
+            cx.update(|cx| set_project_folder(book, Some(folder), cx));
+        }
+    })
+    .detach();
 }
 
 pub fn is_on(cx: &App) -> bool {
@@ -261,6 +324,10 @@ fn start(cx: &mut App) {
         .try_global::<ShellInfo>()
         .map_or("cc.drifting.next.dev", |info| info.bundle_id);
     let mut options = Options::new(root, installation, app);
+    options.book_roots = project_folders(cx)
+        .into_iter()
+        .filter_map(|(book, folder)| Some((dr_model::id::BookId::parse(&book).ok()?, folder)))
+        .collect();
     options.names = projection_names(cx);
     options.author = t(cx, keys::notifications::markdown_folder::SOURCE).to_string();
     options.conflict = t(cx, keys::notifications::markdown_folder::OVERLAP).to_string();
@@ -406,17 +473,23 @@ fn problem_key(problem: Problem) -> Key {
     }
 }
 
+/// The project open in the front window: its id and name.
+fn active_project(cx: &App) -> Option<(String, String)> {
+    let handle = crate::workspace::active_workspace(cx)?;
+    let ws = handle.read(cx).ok()?;
+    (!ws.book_id.is_empty()).then(|| (ws.book_id.clone(), ws.book.name.trim().to_owned()))
+}
+
 fn active_project_folder(root: &std::path::Path, cx: &App) -> PathBuf {
-    if let Some(ws_entity) = crate::workspace::active_workspace(cx)
-        && let Ok(ws) = ws_entity.read(cx)
-    {
-        let book_name = ws.book.name.trim();
-        if !book_name.is_empty() {
-            let sub = root.join(book_name);
+    if let Some((book, name)) = active_project(cx) {
+        let root = project_folder(&book, cx).unwrap_or_else(|| root.to_path_buf());
+        if !name.is_empty() {
+            let sub = root.join(&name);
             if sub.is_dir() {
                 return sub;
             }
         }
+        return root;
     }
     root.to_path_buf()
 }
@@ -594,6 +667,47 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
         return top;
     };
     let mut out = div().flex().flex_col().child(top).child(location);
+    // The open project's own location (0.1's 「为本项目单独选择」 /
+    // 「跟随所有项目」), once there is one for all projects.
+    if folder.is_some()
+        && let Some((book, name)) = active_project(cx)
+    {
+        let own = project_folder(&book, cx);
+        let label = tf(
+            cx,
+            if own.is_some() {
+                k::PROJECT_CUSTOM
+            } else {
+                k::PROJECT_DEFAULT
+            },
+            &[("project", &name)],
+        );
+        let choose_book = book.clone();
+        let controls = div()
+            .flex()
+            .items_center()
+            .gap(px(6.0))
+            .child(
+                Button::new("markdown-project-choose", t(cx, k::CHOOSE_PROJECT))
+                    .small()
+                    .disabled(busy)
+                    .on_click(move |_, _, cx| choose_for_project(choose_book.clone(), cx)),
+            )
+            .child(
+                Button::new("markdown-project-reset", t(cx, k::RESET_PROJECT))
+                    .small()
+                    .disabled(busy || own.is_none())
+                    .on_click(move |_, _, cx| set_project_folder(book.clone(), None, cx)),
+            );
+        let mut project = settings::Row::new(
+            "local.markdown_project_location",
+            label,
+            controls.into_any_element(),
+        );
+        project.description = own.map(|path| path.display().to_string().into());
+        project.rule = true;
+        out = out.child(project.render(&theme));
+    }
     if on && preserved_count > 0 {
         out = out.child(
             div()

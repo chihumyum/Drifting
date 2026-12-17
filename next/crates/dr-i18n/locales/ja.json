@@ -323,6 +323,12 @@
       "week": "今週"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "復旧を完了できませんでした。未検証のデータベースは有効化されていません。",
+    "export": "安全コピーをエクスポート",
+    "exported": "安全コピーをエクスポートしました。",
+    "restore": "安全コピーを復元"
+  },
   "edgeKindManager": {
     "empty": "このビューには関係がまだありません"
   },
@@ -656,6 +662,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "アップグレード前のライブラリは別に保存してあります。",
+    "retryUpgrade": "アップグレードを再試行",
     "title": "ライブラリを開けませんでした",
     "unchanged": "ライブラリは変更されていません。"
   },
@@ -1074,7 +1081,7 @@
       "exportFailedTitle": "エクスポートできませんでした",
       "importFailedTitle": "インポートできませんでした",
       "invalid": "ファイルが破損しており、インポートできません。",
-      "legacy": "このファイルは Drifting 0.1 で書き出されました。旧版で読み込んでから、そのライブラリを新しいバージョンに引き継いでください。",
+      "legacy": "このファイルは Drifting 0.1 で書き出された1冊の本で、このバージョンでは読めません。Drifting 0.1 の「バックアップを出力…」でライブラリ全体を書き出し、ここで「バックアップを選択…」から読み込んでください。",
       "older": "以前の形式のブックファイルです。このバージョンでは読み込めません。"
     },
     "delete": {
@@ -1713,7 +1720,7 @@
       "backup": {
         "errors": {
           "invalid": "有効なDriftingバックアップではないか、破損しています。現在のライブラリは変更されていません。",
-          "legacy": "これは Drifting 0.1 のバックアップで、このバージョンでは直接復元できません。Drifting 0.1 で復元してから、本棚の「読み込む · Drifting 0.1」でそのライブラリを読み込んでください。",
+          "legacy": "これは Drifting 0.1 のバックアップで、「読み込む · Drifting 0.1」で読み込みます。いまは読み込みを始められませんでした。現在のライブラリは変更されていません。",
           "newer": "新しいバージョンのDriftingで作成されたバックアップです。アプリを更新してから復元してください。",
           "unknown": "操作を完了できませんでした。現在のライブラリは変更されていません：{{detail}}"
         },
@@ -1743,14 +1750,18 @@
         "allProjects": "全作品",
         "allProjectsUnset": "全作品・場所が未選択",
         "choose": "フォルダを選択",
+        "chooseProject": "この作品の場所を選択",
         "copied": "パスをコピーしました",
         "copy": "パスをコピー",
         "error": "更新失敗",
         "offHint": "無効：Markdownを出力せず、外部編集も統合しません。既存ファイルは元の場所に残ります。",
         "offTitle": "Markdownフォルダを無効にしますか？",
         "pending": "更新中",
+        "projectCustom": "「{{project}}」・個別の場所",
+        "projectDefault": "「{{project}}」・全作品の設定に従う",
         "ready": "最新です",
         "refresh": "今すぐ更新",
+        "resetProject": "全作品の設定に従う",
         "reveal": "Finderで表示",
         "title": "Markdownフォルダ",
         "turnOff": "Markdownフォルダを無効化",

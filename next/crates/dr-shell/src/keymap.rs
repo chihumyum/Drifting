@@ -209,6 +209,9 @@ pub static REGISTRY: &[Shortcut] = &[
     fixed("app::Hide", &["cmd-h"], None, Only::Mac),
     fixed("app::HideOthers", &["alt-cmd-h"], None, Only::Mac),
     fixed("window::Minimize", &["cmd-m"], None, Only::Mac),
+    // The View menu's Enter Full Screen, the system's ⌃⌘F; macOS only, like
+    // the menu.
+    fixed("window::ToggleFullScreen", &["ctrl-cmd-f"], None, Only::Mac),
     // Not in the workspace, where ⌘W closes the tab: a binding without a
     // context outranks every context in GPUI.
     fixed(
@@ -373,7 +376,7 @@ pub fn apply(overrides: &Map<String, Value>, cx: &mut App) {
         }
     }
     cx.bind_keys(made);
-    cx.set_menus(crate::menus::app_menus(cx));
+    crate::menus::install(cx);
 }
 
 /// The left column's own keys (KB): the tree's arrows, Enter, Space and

@@ -592,6 +592,7 @@ fn the_library_failure_page_opens_it_with_its_first_line_and_code(cx: &mut TestA
                     cause: Cause::Newer,
                     code: "schema-newer".into(),
                     folder: None,
+                    safety_copy: None,
                 }),
                 ..Services::default()
             },

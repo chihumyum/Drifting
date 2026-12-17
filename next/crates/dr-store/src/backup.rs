@@ -31,7 +31,9 @@
 //!   with every asset file it names; before the replacement nothing of the
 //!   current library has changed.
 //! - A 0.1 backup (format version 1) is refused with [`LEGACY`]: it holds a
-//!   0.1 database, which the 0.1 import (M10) reads.
+//!   0.1 database, which the 0.1 import (M10) reads. [`extract_legacy`]
+//!   checks one as 0.1 did and extracts it for that import (2026-12-17
+//!   作者定：0.1 的整库备份走 0.1 导入).
 
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
@@ -865,20 +867,24 @@ pub fn stage_with(
     }
 }
 
+/// The package's `manifest.json`, within [`MANIFEST_LIMIT`].
+fn manifest_bytes<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<Vec<u8>> {
+    let not_a_backup = || bad(INVALID, "the file is not a Drifting library backup");
+    let mut entry = archive.by_name(MANIFEST_PATH).map_err(|_| not_a_backup())?;
+    if entry.size() > MANIFEST_LIMIT {
+        return Err(bad(INVALID, "the backup manifest is too large"));
+    }
+    let mut bytes = Vec::new();
+    (&mut entry)
+        .take(MANIFEST_LIMIT + 1)
+        .read_to_end(&mut bytes)
+        .map_err(|_| not_a_backup())?;
+    Ok(bytes)
+}
+
 fn read_manifest<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<BackupManifest> {
     let not_a_backup = || bad(INVALID, "the file is not a Drifting library backup");
-    let bytes = {
-        let mut entry = archive.by_name(MANIFEST_PATH).map_err(|_| not_a_backup())?;
-        if entry.size() > MANIFEST_LIMIT {
-            return Err(bad(INVALID, "the backup manifest is too large"));
-        }
-        let mut bytes = Vec::new();
-        (&mut entry)
-            .take(MANIFEST_LIMIT + 1)
-            .read_to_end(&mut bytes)
-            .map_err(|_| not_a_backup())?;
-        bytes
-    };
+    let bytes = manifest_bytes(archive)?;
     let header: Header = serde_json::from_slice(&bytes).map_err(|_| not_a_backup())?;
     if header.format != FORMAT {
         return Err(not_a_backup());
@@ -914,6 +920,125 @@ fn read_manifest<R: Read + Seek>(archive: &mut ZipArchive<R>) -> Result<BackupMa
         }
     }
     Ok(manifest)
+}
+
+/// A 0.1 backup's manifest (`crates/drifting-core/src/library_backup.rs`,
+/// format version 1).
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyManifest {
+    format: String,
+    format_version: u32,
+    app_version: String,
+    created_at_ms: u64,
+    database: BackupFile,
+    projects: Vec<LegacyProject>,
+    assets: Vec<BackupFile>,
+    #[allow(dead_code)]
+    missing_assets: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct LegacyProject {
+    #[allow(dead_code)]
+    id: String,
+    name: String,
+}
+
+/// What a 0.1 backup says it holds.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LegacySummary {
+    pub app_version: String,
+    pub created_at_ms: u64,
+    /// Its projects' names, in the manifest's order.
+    pub projects: Vec<String>,
+    pub asset_files: u64,
+}
+
+/// 0.1's asset path in its package: `assets/<project>/<asset>/<variant>.<ext>`,
+/// each segment in its stored form, the extension ASCII letters and digits
+/// (at most 16). The path under `assets/`.
+fn legacy_asset_path(path: &str) -> Option<&str> {
+    let rest = path.strip_prefix(ASSETS_PREFIX)?;
+    let mut parts = rest.split('/');
+    let (project, asset, file) = (parts.next()?, parts.next()?, parts.next()?);
+    let segment = |s: &str| sanitized_segment(s).is_ok_and(|c| c == s);
+    let (variant, ext) = file.split_once('.')?;
+    let file_ok = Variant::parse(variant).is_some()
+        && !ext.is_empty()
+        && ext.len() <= 16
+        && ext.bytes().all(|b| b.is_ascii_alphanumeric());
+    (parts.next().is_none() && segment(project) && segment(asset) && file_ok).then_some(rest)
+}
+
+/// Checks the Drifting 0.1 backup at `package` as 0.1 did (its manifest,
+/// nothing in it the manifest does not list, every size and checksum) and
+/// extracts its database to `database` and its asset files under `assets`
+/// (`<project>/<asset>/<variant>.<ext>`, where 0.1 keeps them), reporting
+/// [`Step::Extract`]. The package is only read. A package that is not a 0.1
+/// backup is [`INVALID`] (one of this build's own is not imported); on an
+/// error, what was written so far stays for the caller to remove.
+pub fn extract_legacy(
+    package: &Path,
+    database: &Path,
+    assets: &Path,
+    progress: &mut ProgressFn<'_>,
+) -> Result<LegacySummary> {
+    let mut reporter = Reporter::new(progress);
+    let not_a_backup = || bad(INVALID, "the file is not a Drifting 0.1 library backup");
+    let file = File::open(package)?;
+    let mut archive = ZipArchive::new(file).map_err(|_| not_a_backup())?;
+    let bytes = manifest_bytes(&mut archive)?;
+    let header: Header = serde_json::from_slice(&bytes).map_err(|_| not_a_backup())?;
+    if header.format != FORMAT || header.format_version != 1 {
+        return Err(not_a_backup());
+    }
+    let manifest: LegacyManifest = serde_json::from_slice(&bytes)
+        .map_err(|e| bad(INVALID, format!("the backup manifest is unreadable: {e}")))?;
+    if manifest.format != FORMAT
+        || manifest.format_version != 1
+        || manifest.database.path != DATABASE_PATH
+        || manifest.database.size_bytes > DATABASE_LIMIT
+    {
+        return Err(bad(INVALID, "the backup's database entry is invalid"));
+    }
+    let mut expected: HashSet<&str> = HashSet::new();
+    for asset in &manifest.assets {
+        if legacy_asset_path(&asset.path).is_none()
+            || asset.size_bytes > ASSET_FILE_LIMIT
+            || !expected.insert(asset.path.as_str())
+        {
+            return Err(bad(INVALID, format!("invalid asset path {}", asset.path)));
+        }
+    }
+    expected.insert(MANIFEST_PATH);
+    expected.insert(DATABASE_PATH);
+    if archive.len() != expected.len()
+        || archive
+            .file_names()
+            .any(|n| n.map_or(true, |n| !expected.contains(n.as_ref())))
+    {
+        return Err(bad(
+            INVALID,
+            "the backup holds files its manifest does not list",
+        ));
+    }
+    reporter.step(
+        Step::Extract,
+        manifest.database.size_bytes + manifest.assets.iter().map(|a| a.size_bytes).sum::<u64>(),
+    )?;
+    extract_verified(&mut archive, &manifest.database, database, &mut reporter)?;
+    for asset in &manifest.assets {
+        let under = legacy_asset_path(&asset.path).expect("checked above");
+        extract_verified(&mut archive, asset, &assets.join(under), &mut reporter)?;
+    }
+    Ok(LegacySummary {
+        app_version: manifest.app_version,
+        created_at_ms: manifest.created_at_ms,
+        projects: manifest.projects.into_iter().map(|p| p.name).collect(),
+        asset_files: manifest.assets.len() as u64,
+    })
 }
 
 fn extract_verified<R: Read + Seek>(

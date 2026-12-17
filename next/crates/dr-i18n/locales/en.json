@@ -323,6 +323,12 @@
       "week": "This week"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "The recovery action could not be completed. No unverified database was activated.",
+    "export": "Export safety copy",
+    "exported": "The safety copy was exported.",
+    "restore": "Restore safety copy"
+  },
   "edgeKindManager": {
     "empty": "No relations in this view yet"
   },
@@ -664,6 +670,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
+    "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },
@@ -1082,7 +1089,7 @@
       "exportFailedTitle": "Could not export",
       "importFailedTitle": "Could not import",
       "invalid": "This file is damaged and cannot be imported.",
-      "legacy": "This file was exported by Drifting 0.1. Import it there, then hand that library over to this version.",
+      "legacy": "This is a single book exported by Drifting 0.1, which this version cannot read. Export the whole library with “Export backup…” in Drifting 0.1, then import it here with “Choose backup…”.",
       "older": "This book file is in an earlier format that this version no longer reads."
     },
     "delete": {
@@ -1721,7 +1728,7 @@
       "backup": {
         "errors": {
           "invalid": "This file is not a valid Drifting backup, or it is damaged. The current library was not changed.",
-          "legacy": "This is a Drifting 0.1 backup, which this version cannot restore directly. Restore it in Drifting 0.1, then import that library with “Import · Drifting 0.1” on the bookshelf.",
+          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed.",
           "newer": "This backup was made by a newer version of Drifting. Update the app before restoring it.",
           "unknown": "The operation did not finish and the current library was not changed: {{detail}}"
         },
@@ -1751,14 +1758,18 @@
         "allProjects": "All projects",
         "allProjectsUnset": "All projects · No location chosen",
         "choose": "Choose folder",
+        "chooseProject": "Choose for this project",
         "copied": "Path copied",
         "copy": "Copy path",
         "error": "Update failed",
         "offHint": "Off: projects no longer write Markdown and outside edits no longer merge back. Existing files stay where they are.",
         "offTitle": "Turn off the Markdown folder?",
         "pending": "Updating",
+        "projectCustom": "“{{project}}” · Its own location",
+        "projectDefault": "“{{project}}” · Follows all projects",
         "ready": "Up to date",
         "refresh": "Update now",
+        "resetProject": "Follow all projects",
         "reveal": "Show in Finder",
         "title": "Markdown folder",
         "turnOff": "Turn off Markdown folder",

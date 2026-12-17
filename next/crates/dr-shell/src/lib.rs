@@ -108,8 +108,10 @@ pub fn init(info: ShellInfo, services: Services, file: SettingsFile, cx: &mut Ap
     // library; successful quitting leaves it stopped.
     // Before quitting, F3 brings the open documents' search index up to date
     // and lets each one close (nothing is lost without it). The hook finds
-    // the library when it runs: holding a handle would keep it open.
-    if services.library.is_some() {
+    // the library when it runs: holding a handle would keep it open. Also
+    // registered without one: the start-up failure page can take one up
+    // later (`library::open_after_failure`).
+    {
         release::after_drain(cx, |cx| {
             let library = cx.try_global::<Services>().and_then(|s| s.library.clone());
             Box::pin(cx.background_executor().spawn(async move {

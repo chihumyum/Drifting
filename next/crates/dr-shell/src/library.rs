@@ -142,6 +142,52 @@ pub fn replace_with_commit(
     });
 }
 
+/// The start-up failure page's 「重试升级」 and 「恢复安全副本」
+/// (`crate::library_failure`, 2026-12-17): with no library in use, the
+/// release gate is claimed as for a swap (services that hold nothing let
+/// go of nothing), `job` opens a library off the main thread, and the app
+/// takes it up as after a swap: `Services`, the Stats and Review tabs,
+/// every window (which shows the bookshelf instead of the page), then the
+/// services start over it (`release::after_release`). `done` hears `None`
+/// once it is in use (or when a library already is, or the gate is taken:
+/// nothing to do), or the failure to show instead.
+pub fn open_after_failure(
+    cx: &mut App,
+    job: impl FnOnce() -> Result<Library, crate::library_failure::LibraryFailure> + Send + 'static,
+    done: impl FnOnce(Option<crate::library_failure::LibraryFailure>, &mut App) + 'static,
+) {
+    let in_use = cx
+        .try_global::<Services>()
+        .is_some_and(|s| s.library.is_some());
+    if in_use || crate::release::is_releasing(cx) {
+        cx.defer(move |cx| done(None, cx));
+        return;
+    }
+    let prepare = crate::release::begin(cx).expect("release gate checked in this dispatch");
+    cx.defer(move |cx| {
+        cx.spawn(async move |cx| {
+            // Nothing holds a library: what the services' prepare says is
+            // only that they stopped taking work.
+            if let Err(why) = prepare.await {
+                log::warn!("before opening the library again: {why}");
+            }
+            let opened = cx.background_executor().spawn(async move { job() }).await;
+            cx.update(move |cx| {
+                let failure = match opened {
+                    Ok(lib) => {
+                        take_up(lib, cx);
+                        None
+                    }
+                    Err(failure) => Some(failure),
+                };
+                crate::release::finish(cx);
+                done(failure, cx);
+            });
+        })
+        .detach();
+    });
+}
+
 /// The asynchronous prepare can finish after a window's current frame. Its
 /// old click/input handlers still own editors until a new frame replaces
 /// them. Draw that empty-library frame before starting shutdown, rather than

@@ -26,7 +26,10 @@ pub(crate) fn start_dir() -> PathBuf {
 }
 
 /// What the import dialog says for `e` (the 0.1 reasons, and 0.1's own
-/// files).
+/// files). A 0.1 book file (`.driftingbook`: a CBOR map holding a 0.1 sync
+/// package with its Yjs state) stays refused (2026-12-17): this client
+/// reads no Yjs. Its sentence sends the author to 0.1's whole-library
+/// backup, which 「选择备份…」 takes ([`crate::backup`]).
 pub fn import_reason(e: &BookFileError) -> Key {
     match e {
         BookFileError::NotABook => project::NOT_PROJECT,

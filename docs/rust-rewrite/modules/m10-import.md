@@ -278,21 +278,22 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 | `settings-storage.agentTurnIterationLimit` | `agent.max_model_rounds`（账号） | 正整数；`null` 两边都是不限 |
 | `settings-storage.sendCrashLogs` | `privacy.crash_reports`（本机） | 开关 |
 | `project-checkin.enabled` | `agent.proactive_suggestions`（本机） | 开关（「主动建议」） |
+| `settings-storage.accentColor` | `appearance.accent_color`（账号） | 取值原样；新版不认的记下不带（下面几行同） |
+| `settings-storage.agentEditRevealAnimation` | `appearance.agent_edit_reveal_animation`（账号） | 开关 |
+| `settings-storage.editorFontSource` | `editor.font_source`（本机） | 2026-12-17 作者定：`system-serif` / `system-sans` / `system-mono` 原样；`system-custom`（0.1 的「自定字体」）换成新版的 `system`，字体名由下一行带过来，名字是空的就留默认、记下原因；`imported`（0.1 导入的字体文件）留默认、回执里写原因：0.1 把那个字体文件存在 WebView 的 IndexedDB 里（macOS 是 WebKit 自己的记录格式，Windows 是 Chromium 的 LevelDB），新版读不可靠 |
+| `settings-storage.editorSystemFontFamily` | `editor.font_family`（本机） | 字体名原样 |
+| `settings-storage.editorTextWrap` | `editor.text_wrap`（本机） | 取值原样 |
+| `settings-storage.editorIndentStep` | `editor.tab_indent_width`（账号） | 取值原样，超出范围的收进 |
+| `settings-storage.caretColor` | `editor.caret_color`（账号） | 取值原样 |
+| `settings-storage.commentMarksVisible` | `editor.comment_marks_visible`（账号） | 开关 |
+| `settings-storage.entityLinkInteractive`、`entityLinkColorMode`、`entityLinkHighlightMode`、`entityLinkBandStyle`、`entityLinkKindColors` | `editor.entity_link_interactive`、`editor.entity_link_color_mode`、`editor.entity_link_highlight_mode`、`editor.entity_link_band_style`、`editor.entity_link_kind_colors`（账号） | 取值原样 |
+| `settings-storage.outlineRailMode` | 设备值 `workspace.outline_hidden_by_default`（本机） | 2026-12-17 作者定：`hidden` 记成「大纲默认收起」，还没存过布局的书打开时大纲是收起的（存过布局的书照它自己的）；`visible` / `always` / `auto` 和新版默认一样，不写 |
 | `shortcuts-storage.bindings.<id>`，账号里是 `shortcutBindings` | `keys.bindings.<同一 id>`（账号） | `closeActiveTab`、`findInEditor`、`globalSearch`、`goBack`、`goForward`、`prevTab`、`nextTab`、`toggleBottomTimeline`、`toggleImmersiveWriting`、`newEntity`；只带和 0.1 默认不一样、也和新版默认不一样的 |
 
 没有对应、不带的（0.1 的值不是 0.1 默认时，回执和摘要里记下）：
 
 | 0.1 键 | 为什么 |
 | --- | --- |
-| `accentColor` | 新版没有强调色设置 |
-| `agentEditRevealAnimation` | 新版没有改动揭示动画的设置 |
-| `editorFontSource`、`editorSystemFontFamily` | 新版没有正文字体选择 |
-| `editorIndentStep` | 新版没有 Tab 缩进宽度 |
-| `editorTextWrap` | 新版没有换行方式选择 |
-| `caretColor` | 新版没有光标颜色 |
-| `outlineRailMode` | 新版没有大纲栏开关 |
-| `commentMarksVisible` | 新版没有批注标记开关 |
-| `entityLinkInteractive`、`entityLinkColorMode`、`entityLinkHighlightMode`、`entityLinkBandStyle`、`entityLinkKindColors` | 新版没有人物链接外观设置 |
 | `recentEntitiesLimit` | 新版没有最近列表长度 |
 | `editorUndoDepth` | 新版没有撤销步数设置 |
 | `autoSnapshot` | 新版历史一直记（M09），没有开关 |
@@ -305,9 +306,9 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 | 快捷键 `saveCurrentEditor` | 新版不用手动保存 |
 | 快捷键 `closeProject` | 2026-11-14 去掉了 |
 
-新版独有、0.1 没有的：`editor.justify`、`appearance.reduce_motion`、`agent.thinking`（见上）、快捷键 `focusLeftSidebar`。交接里还有书架封面画风、导出对话框记的名字和选项、各书布局等，不是注册表里的设置，这一轮没带（见「没做的」）。
+新版独有、0.1 没有的：`editor.justify`、`appearance.reduce_motion`、`appearance.interface_density`、`agent.thinking`（见上）、快捷键 `focusLeftSidebar`。交接里还有书架封面画风、导出对话框记的名字和选项、各书布局等，不是注册表里的设置，这一轮没带（见「没做的」）。
 
-表在代码里是 `next/crates/dr-shell/src/settings/v1.rs` 的 `FIELDS`、`NO_EQUIVALENT`、`SHORTCUTS`；测试 `every_field_of_the_01_state_is_mapped_or_has_a_reason` 钉住 0.1 `settings-store.ts` 的 40 个字段每个要么有对应、要么有原因。
+表在代码里是 `next/crates/dr-shell/src/settings/v1.rs` 的 `FIELDS`、`NO_EQUIVALENT`、`SHORTCUTS`，字体来源的换算在 `font_source`，大纲收起在 `outline_rail`；测试 `every_field_of_the_01_state_is_mapped_or_has_a_reason` 钉住 0.1 `settings-store.ts` 的 40 个字段每个要么有对应、要么有原因，`the_01_font_sources_and_the_hidden_outline_come_over` 钉住上面两条 2026-12-17 的规则，`dr-shell/tests/ui_polish.rs` 的 `a_book_without_a_layout_opens_with_the_outline_the_01_switch_hid` 钉住没存过布局的书打开时大纲收起、存过的照自己的。
 
 ### 什么时候、在哪里做
 
@@ -1362,18 +1363,27 @@ cargo xtask check
 
 `dr-import-v1/tests/v3_import.rs` 核对合成旧库的内容哈希和修改时间、普通关系定义、左边的三条笔记、右边的章与要素、两行三对、同名合并、残留关系的回执及续导和重复导入。`v3_import_rd.rs` 核对未带过来的关系按第一个不支持的端点计一次。
 
+## 0.1 的整库备份（2026-12-17）
+
+2026-12-17 作者定：照推荐，新版收 0.1 的整库备份 `.drifting`（至少备份；单本书文件见「没做的」）。
+
+- **入口。** 设置「本地数据」里「从备份恢复」那一行的「选择备份…」。选中的文件是 0.1 的备份（清单 `formatVersion` 为 1）时，不再说「这是 Drifting 0.1 的备份，这一版不能直接恢复……」，而是照 0.1 的规矩核对（清单、包里没有清单外的文件、每个文件的大小和 SHA-256），一边仍显示「正在校验…」，一边解压到当前资料库文件夹里的 `legacy-backup/<备份文件名>/`，摆成一个 0.1 资料库根目录（`databases/drifting-library.db` 加 `assets/<书>/<素材>/<变体>.<扩展名>`）；上次解压在那里的先删掉。然后这个对话框关掉，交给「导入 · Drifting 0.1」，和在文件夹面板里选了一个 0.1 资料库文件夹完全一样：同样的对话框、同样的回执、导成一个新的资料库，当前资料库原样留着。备份文件只读不写。
+- **导入接不了时**（已经开着一个导入、正在换库）：对话框说「这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。」
+- **核对不过**（损坏、多了文件、路径不是 0.1 写的样子）：和新版自己的备份一样说「这个文件不是有效的 Drifting 备份，或已经损坏。」解压了一半的删掉。
+- **代码。** 核对和解压：`dr-store/src/backup.rs` 的 `extract_legacy`（只管包，不管 0.1 的文件夹样子）；摆成 0.1 资料库：`dr-import-v1/src/backup.rs` 的 `extract`；对话框：`dr-view-transfer/src/backup.rs` 的 `restore_path`、`extract_legacy`、`set_import_legacy`；交给导入：`dr-view-import` 的 `import_folder`；接线在 `app/drifting/src/main.rs`。
+- **测试。** `dr-store/tests/backup.rs` 的 `a_01_backup_is_checked_and_extracted_for_the_01_import`；`dr-view-transfer/tests/backup.rs` 的 `a_01_backup_is_handed_to_the_01_import`（解出来的文件夹 `locate::resolve` 认、不替换资料库、文件不动、导入接不了时说原因、没有导入时照旧拒绝）；`dr-view-import/tests/import.rs` 的 `a_01_backup_extracted_as_a_library_is_imported_like_a_chosen_folder`（合成 0.1 库打成备份、解开、导完，书在新库里）。
+
 ## 没做的，和下一个里程碑建议
 
 - **没做**：
   - 按计划不在这一轮的：同步（M36）、Markdown 文件夹（M40）、`.driftingbook`（M41，书架上的「导入书」）。
   - 系统的选文件夹面板是原生窗口，调试桥点不到，真窗口验收里没走它（GPUI 测试平台上模拟过）。
-  - 整库备份 `.drifting`（ZIP：SQLite 加资源文件，读的部分来自 `library_backup.rs`）。
-  - 旧的 `.driftingbook` v1：只有 Yjs 状态，新版读不了，要先导入旧版再交接。
+  - 旧的 `.driftingbook` v1：CBOR 里包着 0.1 的同步包（第 2 版）和 Yjs 状态，新版没有 Yjs，读不了。2026-12-17 作者定：照推荐，单本书文件继续拒绝；拒绝的话改成让作者在 0.1 里「导出备份…」整个资料库，再在新版用「选择备份…」导入（见下面「0.1 的整库备份」）。
   - 资源文件的 `display` / `thumbnail` 只给新版自己解不开的图片搬（2026-11-21，见「资源文件」）；PNG、JPEG 等和 PDF 的不搬，新版显示时自己做（不写回库里）。
   - Windows 上「旧版是否开着」的判断（独占打开）只在 CI 能验。
 - **下一个里程碑建议**：
   1. ~~按账号库逐个导入的流程~~：2026-11-20 改成登录哪个账号就导进哪个账号的书库（见「登录状态下导入」），不一次导多个库；
-  2. 导入 `.drifting` 整库备份（解压到暂存目录后走同一条路）；
+  2. ~~导入 `.drifting` 整库备份~~：2026-12-17 做了，见「0.1 的整库备份」；
   3. F2 不再给导入的文档打 `close` 历史点之后，测试里去掉对它的豁免（待协调 1）；
   4. 阶段 7：用最后一个 0.1 标签重新生成五份测试库，作为 release 附件，测试里钉住 SHA-256，`m10-measure` 改读附件。
 

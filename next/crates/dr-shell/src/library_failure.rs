@@ -20,11 +20,31 @@
 //!   「退出 Drifting」 (the tray menu's words; the ordinary quit).
 //!
 //! The code is never on the page: only in the feedback's first line, the log
-//! and the report. There is no 「重试」 (quitting and opening again is that)
-//! and no restore from a snapshot or a backup yet.
+//! and the report.
+//!
+//! 2026-12-17 作者定：0.1 的 「重试升级」「恢复安全副本」「导出安全副本」 come
+//! over, before 「在访达中打开」 ([`set_recovery`]; the app registers what
+//! they do):
+//!
+//! - 「重试升级」, for the two upgrade causes: the library is opened again,
+//!   in this run; opened, every window takes it up as after a restore
+//!   (`crate::library::open_after_failure`);
+//! - 「恢复安全副本」, when the failure names a safety snapshot the storage
+//!   layer has checked ([`LibraryFailure::safety_copy`]): the library as it
+//!   is now is set aside first (`safety-snapshots/set-aside/`), then the
+//!   snapshot takes its place and is opened. Nothing is lost, so the button
+//!   asks nothing first;
+//! - 「导出安全副本」, with the same snapshot: a save dialog, and the copy
+//!   written there.
+//!
+//! While one of them runs its button turns and the others wait. Under the
+//! buttons one line says 「安全副本已导出。」 or, when one could not finish,
+//! 0.1's 「恢复操作未能完成；未激活任何未经校验的数据库。」; a retry or a
+//! restore that ends in another failure shows that failure's page.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::Arc;
 
 use dr_i18n::keys::library_open_failed as k;
 use dr_ui::{
@@ -99,6 +119,10 @@ pub struct LibraryFailure {
     /// folder when that one does not exist. `None` (no data folder at all):
     /// the button is left out.
     pub folder: Option<PathBuf>,
+    /// The recovery id of the safety snapshot the failure left, once the
+    /// storage layer checked it (hash and size): 「恢复安全副本」 and
+    /// 「导出安全副本」 use it. `None`: neither button.
+    pub safety_copy: Option<String>,
 }
 
 /// The page's three lines in the interface language.
@@ -151,6 +175,12 @@ pub fn feedback_message(failure: &LibraryFailure, cx: &App) -> String {
 pub enum PageButton {
     /// 「检查更新」 and the update service's states after it.
     Update,
+    /// 「重试升级」.
+    Retry,
+    /// 「恢复安全副本」.
+    Restore,
+    /// 「导出安全副本」.
+    Export,
     /// 「在访达中打开」 (Windows: 「在文件资源管理器中打开」).
     Reveal,
     /// 「提交反馈」.
@@ -164,6 +194,9 @@ impl PageButton {
     pub fn id(self) -> &'static str {
         match self {
             PageButton::Update => "library-failure-update",
+            PageButton::Retry => "library-failure-retry",
+            PageButton::Restore => "library-failure-restore",
+            PageButton::Export => "library-failure-export",
             PageButton::Reveal => "library-failure-reveal",
             PageButton::Feedback => "library-failure-feedback",
             PageButton::Quit => "library-failure-quit",
@@ -172,12 +205,27 @@ impl PageButton {
 }
 
 /// The page's buttons, in their order: 「检查更新」 first for a library a
-/// newer version wrote (when this build can update), 「在访达中打开」 when
-/// there is a folder to open, 「提交反馈」, 「退出 Drifting」.
+/// newer version wrote (when this build can update); with the app's
+/// recovery registered, 「重试升级」 for the two upgrade causes and
+/// 「恢复安全副本」「导出安全副本」 when there is a checked safety snapshot;
+/// 「在访达中打开」 when there is a folder to open, 「提交反馈」,
+/// 「退出 Drifting」.
 pub fn buttons(failure: &LibraryFailure, cx: &App) -> Vec<PageButton> {
-    let mut out = Vec::with_capacity(4);
+    let mut out = Vec::with_capacity(7);
     if failure.cause == Cause::Newer && update_button(cx).is_some() {
         out.push(PageButton::Update);
+    }
+    if cx.has_global::<RecoveryHook>() {
+        if matches!(
+            failure.cause,
+            Cause::UpgradeUnfinished | Cause::UpgradedUnopenable
+        ) {
+            out.push(PageButton::Retry);
+        }
+        if failure.safety_copy.is_some() {
+            out.push(PageButton::Restore);
+            out.push(PageButton::Export);
+        }
     }
     if failure.folder.is_some() {
         out.push(PageButton::Reveal);
@@ -193,6 +241,9 @@ pub fn button_label(button: PageButton, cx: &App) -> SharedString {
         PageButton::Update => update_button(cx)
             .map(|b| b.label)
             .unwrap_or_else(|| t(cx, dr_i18n::keys::settings::update::CHECK_ACTION)),
+        PageButton::Retry => t(cx, k::RETRY_UPGRADE),
+        PageButton::Restore => t(cx, dr_i18n::keys::database_recovery::RESTORE),
+        PageButton::Export => t(cx, dr_i18n::keys::database_recovery::EXPORT),
         PageButton::Reveal => t(cx, dr_i18n::keys::settings::sync::projection::REVEAL),
         PageButton::Feedback => t(cx, dr_i18n::keys::feedback::TITLE),
         PageButton::Quit => quit_label(cx),
@@ -243,6 +294,163 @@ pub(crate) fn update_button(cx: &App) -> Option<UpdateButton> {
     make(cx)
 }
 
+/// What 「重试升级」 or 「恢复安全副本」 asks the app for.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Recover {
+    /// Open the library again.
+    Retry,
+    /// Set the library aside, put the safety snapshot with this recovery id
+    /// in its place and open it.
+    Restore(String),
+}
+
+/// Opens the library for [`Recover`], off the main thread: the workspace,
+/// or the failure to show instead.
+pub type OpenLibrary =
+    Arc<dyn Fn(Recover) -> Result<dr_workspace::Workspace, LibraryFailure> + Send + Sync>;
+
+/// Writes the safety snapshot with this recovery id to the path, off the
+/// main thread.
+pub type ExportCopy = Arc<dyn Fn(&str, &Path) -> Result<(), String> + Send + Sync>;
+
+/// What the page's recovery buttons do: the app's (it knows where the
+/// library lives and how it is opened).
+#[derive(Clone)]
+pub struct Recovery {
+    pub open: OpenLibrary,
+    pub export: ExportCopy,
+}
+
+struct RecoveryHook(Recovery);
+
+impl Global for RecoveryHook {}
+
+/// Registers the page's 「重试升级」「恢复安全副本」「导出安全副本」; without
+/// it the page has none of them.
+pub fn set_recovery(cx: &mut App, recovery: Recovery) {
+    cx.set_global(RecoveryHook(recovery));
+}
+
+/// What the line under the buttons says.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Said {
+    /// 「安全副本已导出。」
+    Exported,
+    /// 「恢复操作未能完成；未激活任何未经校验的数据库。」
+    Failed,
+}
+
+/// The recovery buttons' state: which one runs, and the line under them.
+#[derive(Default)]
+struct Progress {
+    busy: Option<PageButton>,
+    said: Option<Said>,
+}
+
+impl Global for Progress {}
+
+/// The line under the buttons now, if any.
+pub fn said(cx: &App) -> Option<Said> {
+    cx.try_global::<Progress>().and_then(|p| p.said)
+}
+
+/// The recovery button running now, if any.
+pub fn busy(cx: &App) -> Option<PageButton> {
+    cx.try_global::<Progress>().and_then(|p| p.busy)
+}
+
+fn set_progress(cx: &mut App, busy: Option<PageButton>, said: Option<Said>) {
+    let progress = cx.default_global::<Progress>();
+    progress.busy = busy;
+    progress.said = said;
+    cx.refresh_windows();
+}
+
+/// 「重试升级」 or 「恢复安全副本」: the app opens the library (off the main
+/// thread) and the windows take it up; another failure replaces this one.
+pub fn recover(how: Recover, cx: &mut App) {
+    let Some(recovery) = cx.try_global::<RecoveryHook>().map(|h| h.0.clone()) else {
+        return;
+    };
+    if busy(cx).is_some() {
+        return;
+    }
+    let button = match how {
+        Recover::Retry => PageButton::Retry,
+        Recover::Restore(_) => PageButton::Restore,
+    };
+    set_progress(cx, Some(button), None);
+    crate::library::open_after_failure(
+        cx,
+        move || (recovery.open)(how),
+        |failure, cx| {
+            let failed = failure.is_some();
+            if let Some(failure) = failure
+                && cx.has_global::<Services>()
+            {
+                log::error!(
+                    "the library still could not be opened: {} ({})",
+                    failure.cause.slug(),
+                    failure.code
+                );
+                cx.global_mut::<Services>().library_failure = Some(failure);
+            }
+            set_progress(cx, None, failed.then_some(Said::Failed));
+        },
+    );
+}
+
+/// The name 「导出安全副本」 offers, 0.1's: `Drifting-database-safety-<the
+/// first 16 characters of the recovery id>.sqlite`.
+pub fn export_name(recovery_id: &str) -> String {
+    let short: String = recovery_id.chars().take(16).collect();
+    format!("Drifting-database-safety-{short}.sqlite")
+}
+
+/// 「导出安全副本」: a save dialog in the home folder, then the copy written
+/// there off the main thread.
+pub fn export(cx: &mut App) {
+    let Some(recovery) = cx.try_global::<RecoveryHook>().map(|h| h.0.clone()) else {
+        return;
+    };
+    let Some(id) = current(cx).and_then(|f| f.safety_copy) else {
+        return;
+    };
+    if busy(cx).is_some() {
+        return;
+    }
+    let home = std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from("."));
+    let chosen = cx.prompt_for_new_path(&home, Some(&export_name(&id)));
+    set_progress(cx, Some(PageButton::Export), None);
+    cx.spawn(async move |cx| {
+        let to = match chosen.await {
+            Ok(Ok(Some(to))) => to,
+            _ => {
+                cx.update(|cx| set_progress(cx, None, None));
+                return;
+            }
+        };
+        let written = cx
+            .background_executor()
+            .spawn(async move { (recovery.export)(&id, &to) })
+            .await;
+        cx.update(|cx| {
+            let said = match written {
+                Ok(()) => Said::Exported,
+                Err(why) => {
+                    log::error!("the safety copy could not be exported: {why}");
+                    Said::Failed
+                }
+            };
+            set_progress(cx, None, Some(said));
+        });
+    })
+    .detach();
+}
+
 /// The failure the app started with, while no library has been taken up
 /// since.
 pub fn current(cx: &App) -> Option<LibraryFailure> {
@@ -262,6 +470,8 @@ const HEADING_GAP: f32 = 14.0;
 const LINE_GAP: f32 = 6.0;
 const BUTTONS_GAP: f32 = 28.0;
 const BUTTON_GAP: f32 = 8.0;
+/// The line under the buttons: as far under them as the lines are apart.
+const SAID_GAP: f32 = 14.0;
 /// The heading: the structure face, a little larger than 「全部项目」.
 const HEADING_SIZE: f32 = 24.0;
 const HEADING_LINE: f32 = 32.0;
@@ -284,10 +494,26 @@ pub(crate) fn page(
             .debug_selector(move || id.to_owned())
             .child(dr_ui::text::wrapped(text))
     };
+    let running = busy(cx);
     let row = buttons(failure, cx).into_iter().map(|which| {
         let label = button_label(which, cx);
         let button = Button::new(which.id(), label);
         match which {
+            PageButton::Retry | PageButton::Restore | PageButton::Export => {
+                let copy = failure.safety_copy.clone();
+                button
+                    .busy(running == Some(which))
+                    .disabled(running.is_some())
+                    .on_click(move |_, _, cx| match which {
+                        PageButton::Retry => recover(Recover::Retry, cx),
+                        PageButton::Restore => {
+                            if let Some(id) = copy.clone() {
+                                recover(Recover::Restore(id), cx)
+                            }
+                        }
+                        _ => export(cx),
+                    })
+            }
             PageButton::Update => match update_button(cx) {
                 Some(update) => button
                     .busy(update.busy)
@@ -355,7 +581,20 @@ pub(crate) fn page(
                         .flex_wrap()
                         .gap(px(BUTTON_GAP))
                         .children(row),
-                ),
+                )
+                .when_some(said(cx), |el, said| {
+                    let words = match said {
+                        Said::Exported => dr_i18n::keys::database_recovery::EXPORTED,
+                        Said::Failed => dr_i18n::keys::database_recovery::ACTION_FAILED,
+                    };
+                    el.child(
+                        line("library-failure-said", t(cx, words))
+                            .mt(px(SAID_GAP))
+                            .font_role(Role::Ui)
+                            .type_px(s.secondary, s.line_body + 2.0)
+                            .text_color(p.ink(2).solid()),
+                    )
+                }),
         )
         .into_any_element()
 }

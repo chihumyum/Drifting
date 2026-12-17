@@ -1380,3 +1380,88 @@ fn the_line_comes_after_the_count_lines_and_is_a_named_button(cx: &mut TestAppCo
     let body = &src[at..at + src[at..].find("\n}\n").unwrap()];
     assert!(body.contains(".dialog_text(strings)") && !body.contains(".text(strings)"));
 }
+
+/// The 0.1 library at `root` packed as 0.1 packed a whole-library backup
+/// (format version 1): its database and its asset files.
+fn pack_v1_backup(root: &Path, out: &Path) {
+    use std::io::Write as _;
+    let mut files = vec![(
+        "library.sqlite".to_owned(),
+        std::fs::read(root.join("databases/drifting-library.db")).unwrap(),
+    )];
+    let mut stack = vec![root.join("assets")];
+    while let Some(dir) = stack.pop() {
+        for e in std::fs::read_dir(&dir).unwrap() {
+            let p = e.unwrap().path();
+            if p.is_dir() {
+                stack.push(p);
+            } else {
+                let rel = p
+                    .strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/");
+                files.push((rel, std::fs::read(&p).unwrap()));
+            }
+        }
+    }
+    let entry = |(path, bytes): &(String, Vec<u8>)| serde_json::json!({"path": path, "sha256": common::sha256_bytes(bytes), "sizeBytes": bytes.len()});
+    let manifest = serde_json::json!({
+        "format": "drifting-library-backup",
+        "formatVersion": 1,
+        "appVersion": "0.1.0-alpha.16",
+        "createdAtMs": 1_765_000_000_000u64,
+        "database": entry(&files[0]),
+        "projects": [{"id": common::BOOK, "name": "阿Q正传"}],
+        "assets": files[1..].iter().map(entry).collect::<Vec<_>>(),
+        "missingAssets": 0
+    });
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("manifest.json", options).unwrap();
+    zip.write_all(manifest.to_string().as_bytes()).unwrap();
+    for (path, bytes) in &files {
+        zip.start_file(path.as_str(), options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// 2026-12-17 (0.1 的整库备份走 0.1 导入): a 0.1 backup, extracted as a 0.1
+/// library (`dr_import_v1::backup`), goes through the same import as a
+/// chosen folder (`import_folder`): ready, then a new library with the
+/// book in it; not while another import is open.
+#[gpui::test]
+fn a_01_backup_extracted_as_a_library_is_imported_like_a_chosen_folder(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let original = lib.library().paths().root.clone();
+    let (_view, cx) = setup(cx, lib);
+    let old = common::build_v3(true);
+    let package = dir.path().join("Drifting-2026-11-30.drifting");
+    pack_v1_backup(&old.root, &package);
+    let before = std::fs::read(&package).unwrap();
+    let folder = original.join("legacy-backup").join("Drifting-2026-11-30");
+    let summary =
+        dr_import_v1::backup::extract(&package, &folder, &mut |_| true).expect("extracted");
+    assert_eq!(summary.projects, ["阿Q正传"]);
+
+    assert!(cx.update(|_, cx| dr_view_import::import_folder(folder.clone(), cx)));
+    cx.run_until_parked();
+    let State::Ready(ready) = state(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(ready.folder, "Drifting-2026-11-30");
+    assert!(
+        !cx.update(|_, cx| dr_view_import::import_folder(folder.clone(), cx)),
+        "not while an import is open"
+    );
+    start(cx);
+    let State::Done(done) = settled(cx) else {
+        panic!("{:?}", state(cx))
+    };
+    assert_eq!(done.books[0].status, "imported");
+    let current = active(cx);
+    assert_ne!(current.library().paths().root, original);
+    assert!(dr_shell::book::Book::load(&current, common::BOOK).is_ok());
+    assert_eq!(std::fs::read(&package).unwrap(), before, "only read");
+}
