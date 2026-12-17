@@ -641,6 +641,9 @@
       "driftCount_one": "{{count}} idée",
       "driftCount_other": "{{count}} idées"
     },
+    "sort": {
+      "updatedAt": "Date de modification"
+    },
     "top": {
       "close": "Fermer la barre gauche",
       "open": "Ouvrir la barre gauche"
@@ -737,6 +740,7 @@
       "text": "Note"
     },
     "preview": {
+      "fullscreen": "Plein écran",
       "loading": "Chargement…",
       "loadingPdf": "Chargement du PDF…",
       "nextPage": "Suivant",

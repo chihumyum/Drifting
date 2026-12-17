@@ -630,6 +630,9 @@
       "driftCount_one": "{{count}} 個構想",
       "driftCount_other": "{{count}} 個構想"
     },
+    "sort": {
+      "updatedAt": "更新時間"
+    },
     "top": {
       "close": "關閉左側欄",
       "open": "開啟左側欄"
@@ -726,6 +729,7 @@
       "text": "筆記"
     },
     "preview": {
+      "fullscreen": "全螢幕",
       "loading": "載入中…",
       "loadingPdf": "正在載入 PDF…",
       "nextPage": "下一頁",

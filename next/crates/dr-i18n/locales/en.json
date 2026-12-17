@@ -638,6 +638,9 @@
       "driftCount_one": "{{count}} idea",
       "driftCount_other": "{{count}} ideas"
     },
+    "sort": {
+      "updatedAt": "Updated time"
+    },
     "top": {
       "close": "Close left sidebar",
       "open": "Open left sidebar"
@@ -734,6 +737,7 @@
       "text": "Note"
     },
     "preview": {
+      "fullscreen": "Fullscreen",
       "loading": "Loading…",
       "loadingPdf": "Loading PDF…",
       "nextPage": "Next",

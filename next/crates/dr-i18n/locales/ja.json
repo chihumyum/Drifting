@@ -630,6 +630,9 @@
       "driftCount_one": "{{count}}件のアイデア",
       "driftCount_other": "{{count}}件のアイデア"
     },
+    "sort": {
+      "updatedAt": "更新日時"
+    },
     "top": {
       "close": "左サイドバーを閉じる",
       "open": "左サイドバーを開く"
@@ -726,6 +729,7 @@
       "text": "メモ"
     },
     "preview": {
+      "fullscreen": "全画面",
       "loading": "読み込み中…",
       "loadingPdf": "PDFを読み込み中…",
       "nextPage": "次へ",

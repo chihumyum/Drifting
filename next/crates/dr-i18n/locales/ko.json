@@ -630,6 +630,9 @@
       "driftCount_one": "아이디어 {{count}}개",
       "driftCount_other": "아이디어 {{count}}개"
     },
+    "sort": {
+      "updatedAt": "수정일"
+    },
     "top": {
       "close": "왼쪽 사이드바 닫기",
       "open": "왼쪽 사이드바 열기"
@@ -726,6 +729,7 @@
       "text": "메모"
     },
     "preview": {
+      "fullscreen": "전체 화면",
       "loading": "불러오는 중…",
       "loadingPdf": "PDF 불러오는 중…",
       "nextPage": "다음",

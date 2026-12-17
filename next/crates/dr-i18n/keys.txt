@@ -259,6 +259,7 @@ kvEditor.keyPlaceholder
 kvEditor.removeRow
 kvEditor.valuePlaceholder
 leftSidebar.groups.driftCount
+leftSidebar.sort.updatedAt
 leftSidebar.top.close
 leftSidebar.top.open
 manuscriptExport.author
@@ -313,6 +314,7 @@ memoMaterial.error.pickFailed
 memoMaterial.kind.image
 memoMaterial.kind.pdf
 memoMaterial.kind.text
+memoMaterial.preview.fullscreen
 memoMaterial.preview.loading
 memoMaterial.preview.loadingPdf
 memoMaterial.preview.nextPage

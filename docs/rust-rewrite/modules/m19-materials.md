@@ -159,10 +159,10 @@ debug 构建里 hayro 和图片解码都没优化，发布版会快很多（试�
 
 ## 待协调
 
-1. **全屏（旧版的 ⤢ 灯箱）没做。**
-2. **来源说明与关联仍缺**：AI 生成信息、曾是谁的设定图，以及通用关联的关系标签/选择器。⋯ 菜单的「用默认应用打开」「移到素材夹」「删除素材」已在第三部分补上；笔记的任务 → TODO 开关尚缺实际投射行为，不能只放一个开关。
+1. ~~**全屏（旧版的 ⤢ 灯箱）没做。**~~ 2026-12-17 做了，见[文末同日一节](#2026-12-17全屏查看批注列换成审阅卡r1217-mt)。
+2. **来源说明仍缺**：AI 生成信息、曾是谁的设定图。（原来这里还算上「通用关联的关系标签/选择器」：内核 v5 第 19 节关系重做以后关系只连条目，图片、PDF 上不再挂关系，这一项不再是缺口。）⋯ 菜单的「用默认应用打开」「移到素材夹」「删除素材」已在第三部分补上；笔记的任务 → TODO 开关尚缺实际投射行为，不能只放一个开关。
 3. ~~**HEIC 读不了**（旧版靠系统解码）。~~ 2026-11-21 起 HEIC、HEIF、AVIF 交给系统解码，见[「HEIC 与 AVIF」](#heic-与-avif2026-11-21)。图片导入的 display / thumbnail 管线已由第二部分 `import.rs` 实现（2048 px / 256 px，PDF 首图）。
-4. **列里的卡比审阅卡简单**：没有双击编辑、来源卡、删除、转 TODO（这些在右栏审阅里能做）。
+4. ~~**列里的卡比审阅卡简单**：没有双击编辑、来源卡、删除、转 TODO（这些在右栏审阅里能做）。~~ 2026-12-17 列里的卡换成了审阅卡本身，见文末同日一节；「转 TODO」随内核 v5 T6 去掉待办种类，两边都没有了。
 5. **从审阅卡点箭头跳到区域批注**：会打开素材页，但还不会选中那条、翻到那一页。要外壳把「打开并定位到某条批注」传给模块页。
 6. **加密的 PDF 打不开**（hayro 不支持），页面上显示「无法打开 PDF」。
 7. **深色主题下，白色 PDF 页上的区域框偏淡。** 砂笔在深色主题里往白里提（为了压在深色桌面上），落在白纸上就淡了。要不要让画面上的砂笔不提亮，留给设计定。
@@ -223,10 +223,10 @@ debug 构建里 hayro 和图片解码都没优化，发布版会快很多（试�
 
 ### 待协调
 
-1. **「展开预览」**（旧版行内展开大图或整段笔记）和**关联**（行内的关系标签、「关联…」）没做；关联在 M23 和要素页里有，以后可以把同一个选择器放进悬停卡。
+1. **「展开预览」**（旧版行内展开大图或整段笔记）没做。（原来这里还算上**关联**（行内的关系标签、「关联…」）：内核 v5 第 19 节去掉了条目页的「关联」模块，关系只连条目，文件上不再挂关系，素材库里也就没有它了。）
 2. **拖动的截图没有。** 离屏截图程序模拟不了从系统拖文件进来；行与行之间的拖动在测试里用 `move_to` 覆盖了，真窗口里的拖动手感没看过。
 3. **移动不是一步撤销**（见上）。
-4. **审阅里的区域批注卡**（第一部分的待协调）还在。
+4. ~~**审阅里的区域批注卡**（第一部分的待协调）还在。~~ 2026-12-17 素材页的列换成了审阅卡，见文末同日一节。
 
 ### 给 M23 的接口
 
@@ -261,9 +261,9 @@ M23「审阅与素材」可以直接用这些（都在 `dr_view_material` 下）
 | --- | --- |
 | 真缺：笔记任务自动投射 TODO 和开关 | 旧版 `MaterialNotePage.tsx` 调 `note-todo-links.ts`，按 `taskTodos` 扫描/同步任务；Rust `MaterialInfo.task_todos` 与 `MaterialUpdateIn.task_todos` 目前只有存取；`dr-editor` 已能读取关联 TODO 状态，点击任务框会完成／重开对应 TODO，且有双向状态契约。剩余是自动创建／关联、对账和开关；现有 `todo.project` 只处理正文段首文字标记，并拒绝素材文档，不能直接充当这条投射。 |
 | 真缺：来源 | 模型 `dr-model/src/book.rs` 保留 `Material.provenance`，`dr-workspace/src/dto.rs::MaterialInfo` 未暴露。需一个只读来源 DTO（生成模型/日期/提示词及 former portrait 的要素 id），素材页按旧版只读展开，不引入生成产品。 |
-| 真缺：通用关联 | 旧 `MaterialRelations` 只显示通用关联的 chips 和 picker。当前素材整页/笔记页未挂；复用关系的选择/增删能力即可，不应直接把全关系管理塞进本页。素材库的行内关联与展开预览也仍缺。 |
-| 真缺：区域批注卡完整动作与定位 | 当前列只有选择、解决/重开；旧版有编辑、来源、删除、转 TODO。审阅箭头打开素材后还需模块级 `open-and-select-comment` 接口（含 PDF 页码），待外壳协调。 |
-| 真缺/作者决定：灯箱、格式支持 | 全屏灯箱未做；HEIC 的系统解码 2026-11-21 已做（见「HEIC 与 AVIF」）；加密 PDF 是 hayro 的已知限制，若换引擎涉及分发/安装，交作者决定。 |
+| ~~真缺：通用关联~~ | 内核 v5 第 19 节关系重做：关系只连条目，图片、PDF 上不再挂关系，条目页的「关联」模块也去掉了，这一行不再是缺口。素材库的展开预览仍缺。 |
+| 真缺：区域批注卡的定位 | 列里的卡 2026-12-17 已换成审阅卡（编辑、来源、删除、解决、交给 Agent 都有，见文末同日一节；「转 TODO」随待办种类去掉）。剩下的是审阅箭头打开素材后还需模块级 `open-and-select-comment` 接口（含 PDF 页码），待外壳协调。 |
+| 作者决定：格式支持 | 全屏灯箱 2026-12-17 已做（文末同日一节）；HEIC 的系统解码 2026-11-21 已做（见「HEIC 与 AVIF」）；加密 PDF 是 hayro 的已知限制，若换引擎涉及分发/安装，交作者决定。 |
 | 文档过时 | 导入 display/thumbnail 已做；F4 的列表、任务块、代码块、提示框、表格与斜杠菜单已存在，不能把整类编辑能力仍列为未做。 |
 | 作者手测/设计 | 系统默认应用实际接管及系统失败反馈；触控板/拖放手感；深色主题白色 PDF 上批注框的对比度与视觉决定。 |
 
@@ -331,8 +331,26 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
 
 ## 2026-12-13：素材查看器批注卡升级富文本与实体链接跳转
 
-- `dr-view-material/src/page.rs` 的 `MediaPage` 与 `reload_comments` 同步加载 `dr_view_review::v3::Snapshot::rich_body`，`MediaPage::card` 改用 `dr_view_review::comment_rich_text` + `dr_view_review::to_ui_rich_doc` 渲染与 Entry Prose 同源的多段富文本批注，点击批注内实体链接直接打开对应条目页且阻止事件冒泡以免误改区域选中态；框选撰写框自动继承 `ProseEditor` 富文本能力与既有焦点/遮挡契约（回归：`dr-view-material/tests/material.rs::rich_region_comment_renders_full_blocks_and_opens_linked_entry`、`the_region_composer_takes_the_keyboard`、`tests/v5_region_composer.rs`）。
+- （2026-12-17 起列里的卡换成审阅卡，富文本由审阅卡自己读，`MediaPage::rich_body` 去掉了；见文末同日一节。）`dr-view-material/src/page.rs` 的 `MediaPage` 与 `reload_comments` 同步加载 `dr_view_review::v3::Snapshot::rich_body`，`MediaPage::card` 改用 `dr_view_review::comment_rich_text` + `dr_view_review::to_ui_rich_doc` 渲染与 Entry Prose 同源的多段富文本批注，点击批注内实体链接直接打开对应条目页且阻止事件冒泡以免误改区域选中态；框选撰写框自动继承 `ProseEditor` 富文本能力与既有焦点/遮挡契约（回归：`dr-view-material/tests/material.rs::rich_region_comment_renders_full_blocks_and_opens_linked_entry`、`the_region_composer_takes_the_keyboard`、`tests/v5_region_composer.rs`）。
 
 ## 2026-12-16：素材库顶栏折展按钮统一高亮变色机制
 
 - `dr-view-material/src/library.rs` 新增 `has_live_folders`、`any_folder_open` 与 `toggle_all_state`，`library_render.rs` 的 `library-toggle-all` 在列表模式与瀑布流模式统一对齐审阅与左栏的变色、禁用与文案语义：列表模式任一素材夹展开时强调色高亮且提示「全部收起」，全部收起时回落中性墨色且提示「全部展开」，无素材夹且「当前 / 其他」均未折叠时禁用；瀑布流模式继续跟随 `masonry_flatten_folders` 高亮/回落，且无素材夹且未平铺时禁用。回归：`dr-view-material/src/library_v3_tests.rs::library_toggle_all_state_tracks_active_accent_in_list_and_masonry`。
+
+## 2026-12-17：全屏查看、批注列换成审阅卡（r1217 MT）
+
+依据 0.1 对照审计（D.md 1.2、1.1）。
+
+- **全屏查看图片和 PDF。** 2026-12-17 作者定：照 0.1 的 `LibraryItemPreview`。
+  - 素材页工具栏最右多一个「全屏」（`material-fullscreen`，文案沿用 0.1 的 `memoMaterial.preview.fullscreen`），一直在。图标用砂笔的 `Icon::WindowMax`（一个方框）：四角的 `Icon::Fullscreen` 已是素材库悬停卡的「框一块写批注」，也是时间线、自定义模块的「铺满」，那几处都不改。
+  - 点下去，整个窗口盖一层桌面色（`--paper-deep` 96%），放在外壳的对话框槽里（`dr_shell::dialogs::show_in`，浮在 `Layer::Dialog`）。这一层就是同一个 `MediaPage` 的灯箱模式（`MediaPage::open_lightbox`）：接着素材页当时的画面和页码，缩放、平移、PDF 翻页和按键都是素材页那一套，没有另写一份；不画工具栏、框选、区域框、纸影和批注列，PDF 的翻页条留着。右上角一个圆的关闭按钮（`material-lightbox-close`）。
+  - Esc、关闭按钮、在画面上按下又在原处松开（不拖动）都关上；关上后键盘回到素材页，素材页的页码和缩放不动。
+  - 0.1 里素材库卡片的缩略图和素材夹树里的图片名上写着「全屏查看图片」，实际点下去是打开素材标签页，不是灯箱；这里照 0.1 实际的做法，入口只在工具栏。
+  - 回归 `tests/material.rs::fullscreen_lays_the_picture_over_the_window_and_esc_closes_it`（画出的层铺满窗口、关闭按钮在、工具栏不在、接着第 2 页、比素材页上大、→ 翻页和 ⌘= 放大在灯箱里起作用而素材页不动、Esc 关上、再开后点一下画面也关上）。
+- **批注列换成审阅卡。** 2026-12-17 作者定：照 0.1 素材页的批注列（上面一行编号印，下面一张 `ReviewItemCard`）。
+  - 列里每条批注：上面一行是区域的编号印和去它「用在」那处的箭头（没有就不出这一行），下面就是审阅栏的那张卡。素材页用一个自己 id（`material-<实体 id>`）的审阅视图来画（`dr-view-review` 的 `ReviewView::host`、`render_card`，见 [M18](m18-review.md) 同日一节）。
+  - 所以双击原地编辑、悬停卡（编辑、查看原文、改挂、解除挂载、解决/重开、交给 Agent、打开对话、删除）、空心圆解决、展开收起、⇧F10 都和审阅栏一样。「交给 Agent」打开对话时，外壳切到当前右栏的 Agent。
+  - 指着卡照旧点亮它的框，指着框照旧点亮它的卡（`ReviewFocus::point_prose`）；点卡或点画面上的框照旧选中并翻到那页，列里它的卡跟着亮成选中（`ReviewView::choose`）。卡里的链接经外壳的 `open_review_target` 打开；链到这份素材自己时，在这里选中那条。
+  - 旧的素材页专用卡（只有解决/重开）和 `MediaPage::set_done`、`comment_where`、`rich_body` 去掉了。素材页关掉时调 `dr_view_review::forget`。
+  - 回归 `tests/material.rs::a_card_in_the_column_resolves_deletes_and_edits_like_a_review_card`（Tab 进列里的卡、⇧F10 打开悬停卡用键盘解决，悬停卡上删除，写进书库；双击原地编辑存盘）；`the_column_reads_in_page_order_and_a_choice_turns_to_its_page` 末尾加一句：点画面上的框，列里它的卡是选中的；`rich_region_comment_renders_full_blocks_and_opens_linked_entry` 改找审阅卡的正文（`<审阅视图 id>-card-body-<批注 id>`）。
+

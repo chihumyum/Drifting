@@ -63,14 +63,18 @@ pub enum SortOrder {
     Position,
     Newest,
     Oldest,
+    /// Last modified first (`updated_at`, a comment never changed counting
+    /// from its creation): the 0.1 client's 「按更新时间」.
+    Updated,
 }
 impl SortOrder {
-    pub const ALL: [Self; 3] = [Self::Position, Self::Newest, Self::Oldest];
+    pub const ALL: [Self; 4] = [Self::Position, Self::Newest, Self::Oldest, Self::Updated];
     pub fn as_str(self) -> &'static str {
         match self {
             Self::Position => "position",
             Self::Newest => "newest",
             Self::Oldest => "oldest",
+            Self::Updated => "updated",
         }
     }
     pub fn parse(raw: &str) -> Option<Self> {
@@ -78,6 +82,7 @@ impl SortOrder {
             "position" => Some(Self::Position),
             "newest" => Some(Self::Newest),
             "oldest" => Some(Self::Oldest),
+            "updated" => Some(Self::Updated),
             _ => None,
         }
     }
@@ -85,7 +90,8 @@ impl SortOrder {
         match self {
             Self::Position => Self::Newest,
             Self::Newest => Self::Oldest,
-            Self::Oldest => Self::Position,
+            Self::Oldest => Self::Updated,
+            Self::Updated => Self::Position,
         }
     }
 }
