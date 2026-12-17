@@ -1062,3 +1062,58 @@ fn a_directory_symlink_out_of_the_folder_is_neither_read_nor_written() {
     assert!(fs::symlink_metadata(&dir).unwrap().file_type().is_symlink());
     assert!(!listing.is_empty());
 }
+
+/// 2026-12-17 (0.1's 「为本项目单独选择」 / 「跟随所有项目」): a project with
+/// a folder of its own is written there and read back from there, nothing
+/// of it in the folder for all projects. Following all projects again, it
+/// is written in the folder for all projects, and the copy in its own
+/// folder is left as it was. Its own folder gone, the pass says so for
+/// that project.
+#[test]
+fn a_project_with_its_own_folder_is_written_and_read_there() {
+    let mut f = Fixture::new(Preset::Tiny);
+    let own = tempfile::tempdir().unwrap();
+    f.options
+        .book_roots
+        .insert(f.book.clone(), own.path().to_path_buf());
+    let (_, doc) = f.chapter("自己的位置", "灯下的一句。");
+    let report = f.pass().run().unwrap();
+    assert!(report.issues.is_empty(), "{:?}", report.issues);
+    assert!(files(f.out.path()).is_empty(), "nothing for all projects");
+    let file = find(own.path(), "自己的位置.md");
+    assert!(
+        f.pass()
+            .folder(&f.book)
+            .unwrap()
+            .unwrap()
+            .starts_with(own.path().canonicalize().unwrap())
+    );
+    let edited = fs::read_to_string(&file).unwrap().replace("灯下", "窗前");
+    fs::write(&file, &edited).unwrap();
+    f.pass().run().unwrap();
+    assert_eq!(f.texts(&doc), ["窗前的一句。"]);
+
+    // Back to following all projects.
+    f.options.book_roots.clear();
+    f.pass().run().unwrap();
+    let shared = find(f.out.path(), "自己的位置.md");
+    assert!(
+        fs::read_to_string(&shared)
+            .unwrap()
+            .contains("窗前的一句。")
+    );
+    assert_eq!(fs::read_to_string(&file).unwrap(), edited, "left as it was");
+
+    // Its own folder cannot be reached: one issue, for that project.
+    let gone = own.path().join("不在了");
+    f.options.book_roots.insert(f.book.clone(), gone.clone());
+    let report = f.pass().run().unwrap();
+    let issue = report
+        .issues
+        .iter()
+        .find(|i| i.problem == Problem::Disk)
+        .expect("the project's folder is unreachable");
+    assert_eq!(issue.book, f.book.to_string());
+    assert_eq!(issue.path, gone);
+    assert!(!gone.exists());
+}

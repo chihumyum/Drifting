@@ -23,7 +23,12 @@ const DISK_CHECK_INTERVAL: Duration = Duration::from_secs(4);
 
 #[derive(Clone)]
 pub struct Options {
+    /// The folder every project's folder goes in.
     pub root: PathBuf,
+    /// Projects with a folder of their own (0.1's 「为本项目单独选择」,
+    /// 2026-12-17): the project's folder goes in this one instead of
+    /// `root`. Each folder keeps its own ledger, as `root` does.
+    pub book_roots: BTreeMap<BookId, PathBuf>,
     pub installation: String,
     pub app: String,
     pub names: Names,
@@ -45,6 +50,7 @@ impl Options {
     ) -> Self {
         Self {
             root: root.into(),
+            book_roots: BTreeMap::new(),
             installation: installation.into(),
             app: app.into(),
             names: Names {
@@ -61,6 +67,19 @@ impl Options {
             composing: Arc::new(|| false),
             marker: |_| None,
         }
+    }
+
+    /// The folder `book`'s project folder goes in.
+    pub fn root_of(&self, book: &BookId) -> &Path {
+        self.book_roots.get(book).unwrap_or(&self.root)
+    }
+
+    /// Every folder a project's folder goes in: `root` and the projects'
+    /// own, once each.
+    fn roots(&self) -> BTreeSet<PathBuf> {
+        std::iter::once(self.root.clone())
+            .chain(self.book_roots.values().cloned())
+            .collect()
     }
 }
 
@@ -84,9 +103,9 @@ struct State {
 }
 
 /// Only this worker advances the ledger or edits files under the chosen
-/// root; synchronous drains join before the library can be replaced.
+/// roots; synchronous drains join before the library can be replaced.
 pub struct Mirror {
-    root: PathBuf,
+    options: Options,
     tx: mpsc::Sender<Msg>,
     shared: Arc<Mutex<State>>,
     _watcher: notify::RecommendedWatcher,
@@ -98,6 +117,14 @@ impl Mirror {
     pub fn start(ws: Workspace, mut options: Options) -> std::io::Result<Self> {
         std::fs::create_dir_all(&options.root)?;
         options.root = options.root.canonicalize()?;
+        // A project's own folder that cannot be made or reached now is the
+        // pass's to report; the others go on.
+        for root in options.book_roots.values_mut() {
+            let _ = std::fs::create_dir_all(&*root);
+            if let Ok(canonical) = root.canonicalize() {
+                *root = canonical;
+            }
+        }
         let (tx, rx) = mpsc::channel();
         let events = tx.clone();
         let subscription = ws.subscribe(move |event| {
@@ -112,7 +139,8 @@ impl Mirror {
             }
         });
         let file_events = tx.clone();
-        let root = options.root.clone();
+        let roots = options.roots();
+        let watched = roots.clone();
         let mut watcher =
             notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
                 let Ok(event) = event else { return };
@@ -126,7 +154,13 @@ impl Mirror {
                 let paths: Vec<_> = event
                     .paths
                     .into_iter()
-                    .filter(|p| !ignored(p.strip_prefix(&root).unwrap_or(p)))
+                    .filter(|p| {
+                        let inside = watched
+                            .iter()
+                            .filter_map(|root| p.strip_prefix(root).ok())
+                            .min_by_key(|rest| rest.components().count());
+                        !ignored(inside.unwrap_or(p))
+                    })
                     .collect();
                 if !paths.is_empty() {
                     let _ = file_events.send(Msg::Disk(paths));
@@ -136,14 +170,20 @@ impl Mirror {
         watcher
             .watch(&options.root, notify::RecursiveMode::Recursive)
             .map_err(std::io::Error::other)?;
+        for root in roots.iter().filter(|root| **root != options.root) {
+            // The metadata check still finds its changes (`Index::check`).
+            if let Err(error) = watcher.watch(root, notify::RecursiveMode::Recursive) {
+                log::warn!("Markdown folder: a project's own folder is not watched: {error}");
+            }
+        }
         let shared = Arc::new(Mutex::new(State::default()));
         let state = shared.clone();
-        let root = options.root.clone();
+        let kept = options.clone();
         let worker = std::thread::Builder::new()
             .name("dr-mirror".into())
             .spawn(move || run(ws, options, rx, state))?;
         Ok(Self {
-            root,
+            options: kept,
             tx,
             shared,
             worker: Some(worker),
@@ -181,7 +221,7 @@ impl Mirror {
     }
 
     pub fn can_acknowledge(&self, issue: &Issue) -> bool {
-        preserved_relative(&self.root, issue).is_some()
+        preserved_relative(issue_root(&self.options, issue), issue).is_some()
     }
 
     /// Queue a durable acknowledgement. Issue listeners see the removal
@@ -423,7 +463,8 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
                 let _ = reply.send(result.map_err(|e| e.to_string()));
             }
             Ok(Msg::Acknowledge(issue)) => {
-                if let Err(err) = acknowledge(ws.library(), &options.root, &state, &issue) {
+                let root = issue_root(&options, &issue);
+                if let Err(err) = acknowledge(ws.library(), root, &state, &issue) {
                     log::warn!("Markdown folder acknowledgement: {err}");
                 }
             }
@@ -490,6 +531,14 @@ fn run(ws: Workspace, options: Options, rx: mpsc::Receiver<Msg>, state: Arc<Mute
                 Err(err) => log::warn!("Markdown folder: {err}"),
             }
         }
+    }
+}
+
+/// The folder the project of `issue` goes in.
+fn issue_root<'a>(options: &'a Options, issue: &Issue) -> &'a Path {
+    match BookId::parse(&issue.book) {
+        Ok(book) => options.root_of(&book),
+        Err(_) => &options.root,
     }
 }
 
