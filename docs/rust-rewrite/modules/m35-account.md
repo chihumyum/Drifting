@@ -12,7 +12,7 @@
    - 链接在构建时给：`DRIFTING_TERMS_URL`（不给就没有服务条款那一行）、`DRIFTING_PRIVACY_URL`（不给就指仓库的 `PRIVACY.md`），对应 0.1 的 `VITE_TERMS_URL` / `VITE_PRIVACY_URL`。正式版的发布工作流（M42）要和 `DRIFTING_API_BASE_URL` 一起设成 `https://drifting.cc/terms`、`https://drifting.cc/privacy`。
 3. **四种登录、注册与找回方式**：
    - **邮箱 + 密码登录**：未验证邮箱返回 `EMAIL_NOT_VERIFIED` 时直接跳到 6 位验证码核验页；
-   - **邮箱注册 + 6 位验证码验证**：支持重发验证码及 30 秒倒计时；邮件配额用尽或投递失败时明确提示作者仍可先在本机写作；
+   - **邮箱注册 + 6 位验证码验证**：支持重发验证码及 30 秒倒计时；邮件配额用尽或投递失败时明确提示作者仍可先在本机写作（2026-12-17 才真的接上，之前一律说「请检查邮箱和密码」，见下面「出错时说什么」）；
    - **邮箱 6 位验证码直接登录**（免密）；
    - **忘记密码**：发 6 位验证码并用新密码重置；
    - **Google OAuth 登录**：当服务端 `GET /api/auth/providers` 声明支持 `google` 时显示按钮，生成 256 位随机 `state` 与 PKCE S256 `challenge` 落盘到 `<数据目录>/native-oauth-state.json`（有效期 10 分钟），用系统浏览器打开 `/api/auth/oauth-redirect/google`，通过 `drifting://auth/callback`（或开发 scheme `drifting-next-dev://auth/callback`）收一次性 `code`，在后台向 `/api/auth/native-exchange` 换取会话令牌。即使弹窗关掉或应用冷启动收到深链也能完成登录。
@@ -22,6 +22,38 @@
    - 内置示例书（《慢钟》等）只在本地书库首次打开时写入，账号书库保持空白留给 M36 恢复云端项目；
    - 离线启动或会话令牌过期（401 `NeedsReauth`）时**不踢回本地书库**，继续打开上次的账号书库离线写作。
 5. **个人资料与改密**：在「设置 → 账号」里支持修改显示名（`1..=80` UTF-16 码元）、选择头像图片（JPG/PNG/WebP ≤ 5 MiB，自动居中裁成 256×256 并在 `#141210` 底色上合成为 ≤ 128 KiB 的 JPEG Data URL）或移除头像、修改密码（校验当前密码，新密码 ≥ 8 字节，成功后轮换本机令牌并使其他设备下线）。
+
+## 出错时说什么、登录的最后一步、登出等上传（2026-12-17）
+
+2026-12-17 作者定：这三处照 0.1 补上。
+
+**出错时说什么**（0.1 的 `features/auth/auth-errors.ts` 和 `nativeOAuthErrorKey`）。登录对话框里每一种请求（密码登录、注册、发验证码、核验证码、找回密码、浏览器登录）失败时都经 `dialog.rs` 的 `map_auth_error`：
+
+| 失败 | 说什么 |
+| --- | --- |
+| 服务端回 `MAIL_QUOTA_EXHAUSTED` | 「今天的验证邮件已经发完了。Drifting 不登录也能完整写作……」（0.1 原句） |
+| 服务端回 `MAIL_DELIVERY_FAILED` | 「验证邮件暂时发不出去。……」（0.1 原句） |
+| 连不上服务 | 「未能完成操作，请检查网络后重试。」（0.1 设置里账号出错的那句） |
+| 429 太频繁 | 「尝试次数太多，请稍后再试。」（新写的一句，九种语言，见下） |
+| 浏览器里取消了登录（`error=access_denied`） | 「已在浏览器中取消登录。」 |
+| 邮箱已注册但没验证（`error=account_not_linked`） | 「这个邮箱已注册但还没验证，请先用邮箱登录并完成验证。」 |
+| 浏览器登录等太久（`error=expired`、`state_mismatch`） | 「登录等待超时，请重新开始。」 |
+| 打不开浏览器 | 「无法打开浏览器，请重试。」 |
+| 邮箱或密码不对 | 照旧「请检查邮箱和密码」 |
+| 验证码不对或过期 | 「验证失败」；找回密码那一步是「重置失败」 |
+| 其余 | 服务端回包里的原话（`message`）；没有原话时按哪一步失败说「登录失败」「注册失败」「发送失败」「发送验证码失败」「验证失败」「重置失败」「登录没有完成」 |
+
+- `dr-account` 认得两个邮件码（`AccountErrorCode::MailQuotaExhausted`、`MailDeliveryFailed`）；`AccountError` 多了 `server_message`，是回包里去掉首尾空白、不空的 `message`（或 `error`）。浏览器回来的 `drifting://auth/callback?error=…` 按上表分成 `OAuthCancelled`、`OAuthAccountNotLinked`、`OAuthStateExpired`，别的仍是 `InvalidOAuthCallback`。浏览器登录失败的回调由 `handle_oauth_deep_link` 记进 `Service`，开着的对话框不再等、说原因。
+- 429 在 0.1 里显示服务端的原话（英文的「Too many requests」）；作者点了「太频繁」要有一句，0.1 没有现成的，所以新写了 `auth.errors.rateLimited`（`dr-i18n/own`）。「设置 → 账号」的改密码本来就按码说，也用上这一句。
+- 和以前不一样：注册时邮箱已存在、名字不合规这几种，原来一律「请重试注册」，现在照 0.1 说服务端的原话。
+
+**登录的最后一步**（0.1 登录流程的「正在同步书库」）。不管哪种方式登录成功，只要 App 里有同步监督（`dr_shell::sync::has_control`），对话框不关，换成「正在同步书库」「正在同步这个账号的项目，请保持应用打开。」；账号的书正在拉下来时下面一条进度和「已下载 x / y」（M36「第二台设备拉书的进度」）。登录以后完成一轮同步就自己关。一轮失败（这一轮停下来，而且在重试、离线、空间满、要重新登录或没能启动）就换成「同步没有完成」「暂时未能完成同步；正文已保存在本机，会自动重试。」，两个按钮：「稍后再说」关掉（后台照常重试），「重试」立刻再同步一轮、回到「正在同步书库」。右上角 ✕ 随时能关。和 0.1 不同：失败那句用的是设置里同一种状态的话，不用 0.1 的 `auth.sync.failedDetail`（它让人按「连接并同步」，新版没有这个按钮）；也不显示原始错误文字。
+
+**登出等上传**（0.1 的 `SignOutDialog`）。还有改动没传上去时点登出，对话框问「直接登出 / 传完再登出」。按「传完再登出」对话框不关，写「正在把这台 Mac 上的改动传上去，还剩 N 条。」，条数随同步往下走；传完自己登出、关上。中途两个按钮：「取消」不登出，同步接着跑（为登出停下的同步重新开始）；「不等了，直接登出」马上登出，没传的留在这台设备上，下次登录同一个账号接着传。正在登出时只剩一个灰掉的「登出中…」，关不掉。「设置 → 账号」里「断开同步」的对话框没改（还是关上、后台传完再断）。
+
+**代码**：`dr-account/src/profile.rs`（两个邮件码）、`oauth.rs`（回调里的 `error=`）、`client.rs`（`server_message`）、`fake_server.rs`（`fail_route`：让某条路回指定的状态、码和原话）；`dr-view-account/src/dialog.rs`（`map_auth_error`、最后一步）、`lib.rs`（`SignOutDialog` 三个阶段、浏览器登录失败记进 `Service`）、`settings_view.rs`（改密码的 429）。
+
+**测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`。都对着本机假服务和 GPUI 测试平台。
 
 ## 跟着系统代理走（NP，2026-11-24）
 

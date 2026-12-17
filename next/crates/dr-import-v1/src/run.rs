@@ -2193,7 +2193,9 @@ fn copy_assets(
             (Some(w), Some(h)) if w > 0 && h > 0 => Some((w as u32, h as u32)),
             _ => None,
         };
-        lib.import_asset(&dr_store::asset::SourceImport {
+        // The author's own 0.1 library comes in whole; Hosted's quota
+        // speaks at the next sync, not here (dr-store's `AssetGate`).
+        lib.import_asset_unchecked(&dr_store::asset::SourceImport {
             book_id: book,
             asset_id: &a.id,
             source: &source,

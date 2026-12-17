@@ -41,6 +41,11 @@
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Too many attempts. Try again later."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

@@ -6,7 +6,8 @@
   },
   "auth": {
     "signOut": {
-      "pending": "Changes on this PC the cloud doesn't have yet: {{count}}. If you sign out now, they stay on this PC and upload when you sign back in to this account."
+      "pending": "Changes on this PC the cloud doesn't have yet: {{count}}. If you sign out now, they stay on this PC and upload when you sign back in to this account.",
+      "uploading": "Uploading this PC's changes: {{count}} left."
     }
   },
   "settings": {

@@ -2310,7 +2310,6 @@ dependencies = [
  "dr-platform",
  "dr-shell",
  "dr-ui",
- "dr-view-update",
  "gpui",
  "gpui_platform",
  "log",

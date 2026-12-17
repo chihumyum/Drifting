@@ -43,6 +43,11 @@
     "trashEmpty": "No hay proyectos eliminados recientemente.",
     "trashSub": "Los proyectos se guardan aquí 30 días y después se eliminan definitivamente."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Demasiados intentos. Inténtalo más tarde."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

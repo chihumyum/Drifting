@@ -21,8 +21,9 @@ use dr_ui::{
     tokens::space,
 };
 use gpui::{
-    App, AppContext as _, Context, Entity, IntoElement, ParentElement, Render, SharedString,
-    Styled, Subscription, Task, Window, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, BorrowAppContext as _, Context, Entity, InteractiveElement as _,
+    IntoElement, ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use crate::{Service, apply_account_state};
@@ -38,6 +39,16 @@ pub enum AuthMode {
     ForgotPassword,
 }
 
+/// The sign-in dialog's last step (2026-12-17 作者定, as 0.1): it stays
+/// until a sync of the account's library has finished after the sign-in,
+/// and says so when one fails, with 重试 and 稍后再说.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct SyncingStep {
+    /// When the author signed in ([`dr_shell::sync::current_time_ms`]).
+    since_ms: u64,
+    failed: bool,
+}
+
 pub struct AuthDialog {
     mode: AuthMode,
     pen_name: Entity<TextField>,
@@ -50,6 +61,9 @@ pub struct AuthDialog {
     waiting_oauth: bool,
     busy: bool,
     error: Option<SharedString>,
+    /// Signed in, the dialog's last step: waiting for the account's library
+    /// to finish its first sync (0.1's「正在同步书库」).
+    syncing: Option<SyncingStep>,
     close: Close,
     task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -82,6 +96,12 @@ impl AuthDialog {
         for field in [&pen_name, &email, &password, &confirm_password, &otp] {
             subs.push(cx.subscribe_in(field, window, Self::on_field));
         }
+        subs.push(cx.observe_global_in::<Service>(window, Self::on_account));
+        subs.push(
+            cx.observe_global_in::<dr_shell::sync::StatusChanged>(window, |d, window, cx| {
+                d.check_sync(window, cx)
+            }),
+        );
 
         Self {
             mode: AuthMode::SignIn,
@@ -95,6 +115,7 @@ impl AuthDialog {
             waiting_oauth: false,
             busy: false,
             error: None,
+            syncing: None,
             close,
             task: None,
             _subscriptions: subs,
@@ -103,6 +124,38 @@ impl AuthDialog {
 
     pub fn mode(&self) -> AuthMode {
         self.mode
+    }
+
+    /// Whether the dialog is at its last step, waiting for the first sync.
+    pub fn is_syncing(&self) -> bool {
+        self.syncing.is_some()
+    }
+
+    /// The browser sign-in came back (the callback deep link): signed in,
+    /// on to the last step; turned down, say why.
+    fn on_account(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.waiting_oauth {
+            return;
+        }
+        let Some((connected, err)) = cx.try_global::<Service>().map(|svc| {
+            (
+                svc.state.status == dr_account::SessionStatus::Connected,
+                svc.oauth_error.clone(),
+            )
+        }) else {
+            return;
+        };
+        if connected {
+            self.waiting_oauth = false;
+            self.after_sign_in(window, cx);
+        } else if let Some(err) = err {
+            cx.update_global::<Service, _>(|svc, _| {
+                svc.take_oauth_error();
+            });
+            self.waiting_oauth = false;
+            self.error = Some(map_auth_error(&err, AuthStep::Browser, cx));
+            cx.notify();
+        }
     }
 
     pub fn set_mode(&mut self, mode: AuthMode, cx: &mut Context<Self>) {
@@ -150,7 +203,8 @@ impl AuthDialog {
                 cx.notify();
             }
             Err(err) => {
-                self.error = Some(map_auth_error(&err, cx));
+                log::info!("browser sign-in did not start: {err}");
+                self.error = Some(t(cx, keys::auth::errors::BROWSER_FAILED));
                 cx.notify();
             }
         }
@@ -202,7 +256,12 @@ impl AuthDialog {
                         d.error = None;
                     }
                     Err(err) => {
-                        d.error = Some(map_auth_error(&err, cx));
+                        let step = if mode == AuthMode::ForgotPassword {
+                            AuthStep::SendResetCode
+                        } else {
+                            AuthStep::SendCode
+                        };
+                        d.error = Some(map_auth_error(&err, step, cx));
                     }
                 }
                 cx.notify();
@@ -251,7 +310,7 @@ impl AuthDialog {
                                 d.send_code(cx);
                             }
                             Err(err) => {
-                                d.error = Some(map_auth_error(&err, cx));
+                                d.error = Some(map_auth_error(&err, AuthStep::SignIn, cx));
                                 cx.notify();
                             }
                         }
@@ -296,7 +355,7 @@ impl AuthDialog {
                                 cx.notify();
                             }
                             Err(err) => {
-                                d.error = Some(map_auth_error(&err, cx));
+                                d.error = Some(map_auth_error(&err, AuthStep::SignUp, cx));
                                 cx.notify();
                             }
                         }
@@ -325,7 +384,7 @@ impl AuthDialog {
                         match res {
                             Ok(state) => d.finish_signed_in(state, window, cx),
                             Err(err) => {
-                                d.error = Some(map_auth_error(&err, cx));
+                                d.error = Some(map_auth_error(&err, AuthStep::Verify, cx));
                                 cx.notify();
                             }
                         }
@@ -357,7 +416,7 @@ impl AuthDialog {
                         match res {
                             Ok(state) => d.finish_signed_in(state, window, cx),
                             Err(err) => {
-                                d.error = Some(map_auth_error(&err, cx));
+                                d.error = Some(map_auth_error(&err, AuthStep::Verify, cx));
                                 cx.notify();
                             }
                         }
@@ -396,8 +455,8 @@ impl AuthDialog {
                                 d.reset_done = true;
                                 d.error = None;
                             }
-                            Err(_) => {
-                                d.error = Some(t(cx, keys::auth::forgot::RESET_FAILED));
+                            Err(err) => {
+                                d.error = Some(map_auth_error(&err, AuthStep::Reset, cx));
                             }
                         }
                         cx.notify();
@@ -415,23 +474,195 @@ impl AuthDialog {
         cx: &mut Context<Self>,
     ) {
         apply_account_state(state, cx);
-        (self.close.clone())(window, cx);
+        self.after_sign_in(window, cx);
+    }
+
+    /// Signed in: the last step while the account's library syncs, or done
+    /// where nothing syncs (no supervisor).
+    fn after_sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !dr_shell::sync::has_control(cx) {
+            (self.close.clone())(window, cx);
+            return;
+        }
+        self.error = None;
+        self.syncing = Some(SyncingStep {
+            since_ms: dr_shell::sync::current_time_ms(),
+            failed: false,
+        });
+        cx.notify();
+        self.check_sync(window, cx);
+    }
+
+    /// At the last step: closes once a sync has finished since the sign-in,
+    /// turns to 「同步没有完成」 when one failed.
+    fn check_sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(step) = self.syncing else {
+            return;
+        };
+        let st = dr_shell::sync::status(cx);
+        if st.connected && st.last_sync_ok_ms.is_some_and(|ok| ok >= step.since_ms) {
+            self.syncing = None;
+            (self.close.clone())(window, cx);
+            return;
+        }
+        // A cycle under way has not failed yet, whatever the last one did.
+        let failed = !st.syncing
+            && (st.init_failed
+                || (st.connected
+                    && (st.retrying || st.offline || st.quota_blocked || st.reauth_required)));
+        if failed && !step.failed {
+            self.syncing = Some(SyncingStep {
+                failed: true,
+                ..step
+            });
+        }
+        cx.notify();
+    }
+
+    /// 重试 at the failed last step: another sync now; the next word from
+    /// the supervisor says how it went.
+    fn retry_sync(&mut self, cx: &mut Context<Self>) {
+        if let Some(step) = self.syncing.as_mut() {
+            step.failed = false;
+        }
+        dr_shell::sync::sync_now(cx);
+        cx.notify();
     }
 }
 
-pub(crate) fn map_auth_error(err: &AccountError, cx: &App) -> SharedString {
+/// Which request of the dialog failed: it picks the sentence for a failure
+/// the client has no sentence of its own for and the service said nothing
+/// about (0.1's `authErrorMessage` fallback keys).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AuthStep {
+    SignIn,
+    SignUp,
+    /// A sign-in or verification code.
+    SendCode,
+    /// The code that lets the author set a new password.
+    SendResetCode,
+    /// Checking a code: the email's verification, a code sign-in.
+    Verify,
+    /// Setting the new password with the code.
+    Reset,
+    /// The browser sign-in came back without a session.
+    Browser,
+}
+
+/// What the dialog says about a failed request (2026-12-17, as 0.1): mail
+/// that cannot go out, the network, too many attempts and the browser's
+/// refusals each have their sentence; otherwise the service's own words,
+/// and when it said nothing, the step's own failure.
+pub(crate) fn map_auth_error(err: &AccountError, step: AuthStep, cx: &App) -> SharedString {
     use keys::auth::errors as e;
     let key: Key = match err.code {
-        AccountErrorCode::InvalidCredentials => e::SIGN_IN_CHECK,
-        AccountErrorCode::InvalidOtp | AccountErrorCode::OtpExpired => e::VERIFY_FAILED,
+        AccountErrorCode::MailQuotaExhausted => e::MAIL_QUOTA_EXHAUSTED,
+        AccountErrorCode::MailDeliveryFailed => e::MAIL_DELIVERY_FAILED,
+        AccountErrorCode::Network => keys::settings::hosted::account_errors::GENERIC,
+        AccountErrorCode::RateLimited => e::RATE_LIMITED,
+        AccountErrorCode::OAuthCancelled => e::OAUTH_CANCELLED,
+        AccountErrorCode::OAuthAccountNotLinked => e::OAUTH_ACCOUNT_NOT_LINKED,
         AccountErrorCode::OAuthStateExpired => e::OAUTH_EXPIRED,
         AccountErrorCode::OAuthStateMismatch | AccountErrorCode::InvalidOAuthCallback => {
             e::OAUTH_FAILED
         }
-        AccountErrorCode::EmailAlreadyExists | AccountErrorCode::InvalidName => e::SIGN_UP_RETRY,
-        _ => e::SIGN_IN_CHECK,
+        AccountErrorCode::InvalidCredentials => e::SIGN_IN_CHECK,
+        AccountErrorCode::InvalidOtp | AccountErrorCode::OtpExpired => match step {
+            AuthStep::Reset => keys::auth::forgot::RESET_FAILED,
+            _ => e::VERIFY_FAILED,
+        },
+        _ => {
+            if let Some(said) = &err.server_message {
+                return SharedString::from(said.clone());
+            }
+            match step {
+                AuthStep::SignIn => e::SIGN_IN_FAILED,
+                AuthStep::SignUp => e::SIGN_UP_FAILED,
+                AuthStep::SendCode => e::SEND_FAILED,
+                AuthStep::SendResetCode => e::SEND_CODE_FAILED,
+                AuthStep::Verify => e::VERIFY_FAILED,
+                AuthStep::Reset => keys::auth::forgot::RESET_FAILED,
+                AuthStep::Browser => e::OAUTH_FAILED,
+            }
+        }
     };
     t(cx, key)
+}
+
+impl AuthDialog {
+    /// The last step: 「正在同步书库」 with how far the account's books have
+    /// come down, or 「同步没有完成」 with 稍后再说 and 重试.
+    fn render_syncing(
+        &self,
+        step: SyncingStep,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
+        use keys::auth::sync as sy;
+        let p = theme.palette;
+        let s = theme.scale;
+        let entity = cx.entity();
+        let title = if step.failed {
+            t(cx, sy::FAILED_TITLE)
+        } else {
+            t(cx, sy::TITLE)
+        };
+        let line = |text: SharedString| {
+            div()
+                .font_role(Role::Ui)
+                .type_px(s.secondary, s.line_body)
+                .text_color(p.ink(2).solid())
+                .child(dr_ui::text::wrapped(text))
+        };
+        let mut body = div()
+            .id("auth-syncing")
+            .debug_selector(|| "auth-syncing".into())
+            .flex()
+            .flex_col()
+            .gap(px(space::S3));
+        if step.failed {
+            body = body.child(line(t(cx, keys::settings::hosted::RETRYING)));
+        } else {
+            body = body.child(line(t(cx, sy::DETAIL)));
+            if let Some(progress) = dr_shell::sync::status(cx).restore {
+                body = body
+                    .child(
+                        sand::Readout::new("auth-syncing-progress", progress.ratio())
+                            .color(p.accent),
+                    )
+                    .child(
+                        div()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.muted().solid())
+                            .child(progress.line(cx)),
+                    );
+            }
+        }
+        let mut dialog = Dialog::new("auth-dialog", title)
+            .eyebrow(t(cx, keys::auth::DIALOG_LABEL))
+            .width(WIDTH)
+            .on_close({
+                let close = self.close.clone();
+                move |window, cx| close(window, cx)
+            })
+            .body(body);
+        if step.failed {
+            let close = self.close.clone();
+            dialog = dialog
+                .action(
+                    Button::new("auth-sync-later", t(cx, sy::LATER))
+                        .text()
+                        .on_click(move |_, window, cx| close(window, cx)),
+                )
+                .action(
+                    Button::new("auth-sync-retry", t(cx, sy::RETRY))
+                        .primary()
+                        .on_click(move |_, _, cx| entity.update(cx, |d, cx| d.retry_sync(cx))),
+                );
+        }
+        dialog
+    }
 }
 
 impl Render for AuthDialog {
@@ -448,6 +679,10 @@ impl Render for AuthDialog {
         let p = theme.palette;
         let s = theme.scale;
         let entity = cx.entity();
+
+        if let Some(step) = self.syncing {
+            return div().child(self.render_syncing(step, &theme, cx));
+        }
 
         let title_key = match self.mode {
             AuthMode::SignIn => ti::SIGNIN,
@@ -838,5 +1073,305 @@ impl Render for AuthDialog {
             });
 
         div().child(dialog.action(submit_btn))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::rc::Rc;
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use dr_account::AccountService;
+    use dr_account::fake_server::FakeAuthServer;
+    use dr_platform::SecretStore;
+    use dr_shell::{Services, SettingsFile};
+    use gpui::{TestAppContext, VisualTestContext, WindowHandle};
+    use tempfile::TempDir;
+
+    use super::*;
+    use crate::tests::{fake_sync_control, shell_info};
+
+    fn service(server: &FakeAuthServer, dir: &TempDir) -> Arc<AccountService> {
+        Arc::new(
+            AccountService::new(
+                server.config(),
+                dir.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        )
+    }
+
+    fn start(svc: Arc<AccountService>, cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            crate::init(crate::Service::with_service(svc), cx);
+        });
+    }
+
+    fn open(
+        cx: &mut TestAppContext,
+    ) -> (WindowHandle<AuthDialog>, VisualTestContext, Rc<Cell<bool>>) {
+        let closed = Rc::new(Cell::new(false));
+        let close: Close = Rc::new({
+            let closed = Rc::clone(&closed);
+            move |_, _| closed.set(true)
+        });
+        let window = cx.add_window(|window, cx| AuthDialog::new(close, window, cx));
+        let vcx = VisualTestContext::from_window(*window, cx);
+        (window, vcx, closed)
+    }
+
+    /// Runs until the dialog's request is answered.
+    fn settle(window: WindowHandle<AuthDialog>, vcx: &mut VisualTestContext) {
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            vcx.run_until_parked();
+            let busy = window
+                .update(vcx, |d, _, _| d.busy || d.task.is_some())
+                .expect("dialog");
+            if !busy {
+                return;
+            }
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for the request"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    fn error(
+        window: WindowHandle<AuthDialog>,
+        vcx: &mut VisualTestContext,
+    ) -> Option<SharedString> {
+        window
+            .update(vcx, |d, _, _| d.error.clone())
+            .expect("dialog")
+    }
+
+    /// 2026-12-17 作者定 (0.1's `authErrorMessage`): mail that cannot go out,
+    /// too many attempts and the network each have their sentence; a reason
+    /// the client has none for shows the service's own words, and the
+    /// step's own failure when it said nothing.
+    #[gpui::test]
+    fn the_dialog_says_why_a_code_was_not_sent(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, _) = open(cx);
+        window
+            .update(&mut vcx, |d, _, cx| {
+                d.set_mode(AuthMode::EmailOtp, cx);
+                d.email
+                    .update(cx, |f, cx| f.set_text("codes@example.test", cx));
+            })
+            .expect("dialog");
+        let send = "/api/auth/email-otp/send-verification-otp";
+        let reset = "/api/auth/email-otp/request-password-reset";
+        // The route, how it fails (status, code, message; `None`: the
+        // service unreachable), the dialog's mode and what it says.
+        type Failure<'a> = Option<(u16, &'a str, &'a str)>;
+        let cases: [(&str, Failure, AuthMode, Key); 6] = [
+            (
+                send,
+                Some((503, "MAIL_QUOTA_EXHAUSTED", "Daily mail quota reached")),
+                AuthMode::EmailOtp,
+                keys::auth::errors::MAIL_QUOTA_EXHAUSTED,
+            ),
+            (
+                send,
+                Some((502, "MAIL_DELIVERY_FAILED", "Mail provider rejected")),
+                AuthMode::EmailOtp,
+                keys::auth::errors::MAIL_DELIVERY_FAILED,
+            ),
+            (
+                send,
+                Some((429, "", "Too many requests")),
+                AuthMode::EmailOtp,
+                keys::auth::errors::RATE_LIMITED,
+            ),
+            (
+                send,
+                Some((400, "SOMETHING_NEW", "")),
+                AuthMode::EmailOtp,
+                keys::auth::errors::SEND_FAILED,
+            ),
+            (
+                reset,
+                Some((400, "SOMETHING_NEW", "")),
+                AuthMode::ForgotPassword,
+                keys::auth::errors::SEND_CODE_FAILED,
+            ),
+            (
+                send,
+                None,
+                AuthMode::EmailOtp,
+                keys::settings::hosted::account_errors::GENERIC,
+            ),
+        ];
+        for (route, failure, mode, key) in cases {
+            server.fail_route(route, failure);
+            server.set_offline(failure.is_none());
+            window
+                .update(&mut vcx, |d, _, cx| {
+                    d.set_mode(mode, cx);
+                    d.send_code(cx);
+                })
+                .expect("dialog");
+            settle(window, &mut vcx);
+            let expected = vcx.update(|_, cx| t(cx, key));
+            assert_eq!(
+                error(window, &mut vcx),
+                Some(expected),
+                "{route} {failure:?}"
+            );
+            server.fail_route(route, None);
+        }
+        server.set_offline(false);
+
+        // The service's own words for a reason the client has no sentence for.
+        server.fail_route(send, Some((400, "SOMETHING_NEW", "这个邮箱暂时不能注册")));
+        window
+            .update(&mut vcx, |d, _, cx| {
+                d.set_mode(AuthMode::EmailOtp, cx);
+                d.send_code(cx);
+            })
+            .expect("dialog");
+        settle(window, &mut vcx);
+        assert_eq!(
+            error(window, &mut vcx).as_deref(),
+            Some("这个邮箱暂时不能注册")
+        );
+    }
+
+    /// The browser hands back a refusal in place of a code: the dialog stops
+    /// waiting and says so (0.1's `nativeOAuthErrorKey`).
+    #[gpui::test]
+    fn a_browser_sign_in_turned_down_says_so(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (window, mut vcx, closed) = open(cx);
+        for (error_param, key) in [
+            ("access_denied", keys::auth::errors::OAUTH_CANCELLED),
+            (
+                "account_not_linked",
+                keys::auth::errors::OAUTH_ACCOUNT_NOT_LINKED,
+            ),
+            ("expired", keys::auth::errors::OAUTH_EXPIRED),
+        ] {
+            window
+                .update(&mut vcx, |d, _, cx| d.start_google(cx))
+                .expect("dialog");
+            assert!(
+                window
+                    .update(&mut vcx, |d, _, _| d.waiting_oauth)
+                    .expect("dialog")
+            );
+            vcx.update(|_, cx| {
+                crate::handle_oauth_deep_link(
+                    format!("drifting://auth/callback?error={error_param}&state=synthetic"),
+                    cx,
+                );
+            });
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while window
+                .update(&mut vcx, |d, _, _| d.waiting_oauth)
+                .expect("dialog")
+            {
+                assert!(std::time::Instant::now() < deadline, "timed out");
+                std::thread::sleep(Duration::from_millis(10));
+                vcx.run_until_parked();
+            }
+            let expected = vcx.update(|_, cx| t(cx, key));
+            assert_eq!(error(window, &mut vcx), Some(expected), "{error_param}");
+        }
+        assert!(!closed.get());
+    }
+
+    /// 2026-12-17 作者定 (0.1's last sign-in step): signed in, the dialog
+    /// stays 「正在同步书库」 with how far the books have come down; a failed
+    /// sync turns it to 「同步没有完成」 with 稍后再说 and 重试; a finished
+    /// sync closes it.
+    #[gpui::test]
+    fn signing_in_waits_for_the_first_sync_and_offers_a_retry(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let other = TempDir::new().expect("tempdir");
+        service(&server, &other)
+            .sign_up_email("林昭", "first-sync@example.test", "correct-horse-battery")
+            .expect("sign up elsewhere");
+        let tmp = TempDir::new().expect("tempdir");
+        start(service(&server, &tmp), cx);
+        let (status, sync_now) = cx.update(fake_sync_control);
+        {
+            let mut st = status.borrow_mut();
+            st.syncing = true;
+            st.restore = Some(dr_shell::sync::RestoreProgress {
+                done_bytes: 1 << 20,
+                total_bytes: 4 << 20,
+            });
+        }
+        let (window, mut vcx, closed) = open(cx);
+        window
+            .update(&mut vcx, |d, _, cx| {
+                d.email
+                    .update(cx, |f, cx| f.set_text("first-sync@example.test", cx));
+                d.password
+                    .update(cx, |f, cx| f.set_text("correct-horse-battery", cx));
+            })
+            .expect("dialog");
+        window
+            .update(&mut vcx, |d, window, cx| d.submit(window, cx))
+            .expect("dialog");
+        settle(window, &mut vcx);
+        assert!(!closed.get(), "the dialog waits for the first sync");
+        assert!(
+            window
+                .update(&mut vcx, |d, _, _| d.is_syncing())
+                .expect("dialog")
+        );
+        assert!(vcx.debug_bounds("auth-syncing").is_some());
+        assert!(vcx.debug_bounds("auth-sync-retry").is_none());
+
+        // The cycle failed.
+        {
+            let mut st = status.borrow_mut();
+            st.syncing = false;
+            st.retrying = true;
+        }
+        vcx.update(|_, cx| dr_shell::sync::notify_status_changed(cx));
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("auth-sync-later").is_some());
+        let retry = vcx.debug_bounds("auth-sync-retry").expect("重试");
+        vcx.simulate_click(retry.center(), gpui::Modifiers::none());
+        vcx.run_until_parked();
+        assert_eq!(sync_now.get(), 1);
+        assert!(vcx.debug_bounds("auth-sync-retry").is_none());
+        assert!(!closed.get());
+
+        // The retry finished.
+        {
+            let mut st = status.borrow_mut();
+            st.retrying = false;
+            st.restore = None;
+            st.last_sync_ok_ms = Some(dr_shell::sync::current_time_ms() + 1);
+        }
+        vcx.update(|_, cx| dr_shell::sync::notify_status_changed(cx));
+        vcx.run_until_parked();
+        assert!(closed.get());
     }
 }

@@ -143,8 +143,15 @@ pub fn parse_oauth_callback_url(
             _ => {}
         }
     }
-    if error.is_some() {
-        return Err(AccountErrorCode::InvalidOAuthCallback);
+    if let Some(error) = error {
+        // What the service says went wrong, as 0.1 read it
+        // (`nativeOAuthErrorKey`).
+        return Err(match error.as_str() {
+            "access_denied" => AccountErrorCode::OAuthCancelled,
+            "expired" | "state_mismatch" => AccountErrorCode::OAuthStateExpired,
+            "account_not_linked" => AccountErrorCode::OAuthAccountNotLinked,
+            _ => AccountErrorCode::InvalidOAuthCallback,
+        });
     }
     let code = code.ok_or(AccountErrorCode::InvalidOAuthCallback)?;
     let native_state = native_state.ok_or(AccountErrorCode::OAuthStateMismatch)?;

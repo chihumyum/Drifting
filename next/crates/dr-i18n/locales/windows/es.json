@@ -6,7 +6,8 @@
   },
   "auth": {
     "signOut": {
-      "pending": "Hay {{count}} cambios de este PC que la nube no tiene. Si sales ahora, quedarán aquí y se subirán cuando vuelvas a esta cuenta."
+      "pending": "Hay {{count}} cambios de este PC que la nube no tiene. Si sales ahora, quedarán aquí y se subirán cuando vuelvas a esta cuenta.",
+      "uploading": "Subiendo cambios de este PC: quedan {{count}}."
     }
   },
   "settings": {

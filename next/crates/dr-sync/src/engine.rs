@@ -99,6 +99,28 @@ pub struct SyncCycleReport {
 pub type BeforeRemotePurgeHook = Arc<dyn Fn(&str) + Send + Sync>;
 pub type AfterRemotePurgeHook = Arc<dyn Fn(&str, Option<&str>) + Send + Sync>;
 
+/// How far a download of the whole change feed has got: a library's first
+/// sync on this device (its books coming down from the account) or a
+/// restore, which both read the feed from its start (cursor 0). The feed is
+/// listed to its end first, so the totals are known before anything is
+/// applied (2026-12-17 作者定：「正在从云端恢复 · 已下载 x / y」). Only what
+/// this device does not have counts: a document not known to be on the
+/// server, an asset file not in the library. A feed with none of those (the
+/// device's own uploads coming back) reports nothing.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PullProgress {
+    /// The records to bring down, and how many of them are applied.
+    pub total_records: u64,
+    pub done_records: u64,
+    /// Their objects' bytes ([`RemoteObjectRecord::byte_length`]), and how
+    /// many of them are in.
+    pub total_bytes: u64,
+    pub done_bytes: u64,
+}
+
+/// Told each step of a pull from the feed's start, on the sync thread.
+pub type PullProgressHook = Arc<dyn Fn(PullProgress) + Send + Sync>;
+
 /// Hosted Sync v2 engine coordinating incremental upload, download, restore,
 /// quota enforcement and sync health tracking for a [`Library`].
 pub struct SyncEngine {
@@ -111,6 +133,7 @@ pub struct SyncEngine {
     cancel: Arc<AtomicBool>,
     before_remote_purge: Option<BeforeRemotePurgeHook>,
     after_remote_purge: Option<AfterRemotePurgeHook>,
+    pull_progress: Option<PullProgressHook>,
     pub(crate) workspace: Option<dr_workspace::WeakWorkspace>,
 }
 
@@ -132,8 +155,16 @@ impl SyncEngine {
             cancel: Arc::new(AtomicBool::new(false)),
             before_remote_purge: None,
             after_remote_purge: None,
+            pull_progress: None,
             workspace: None,
         })
+    }
+
+    /// Who is told how far a pull from the feed's start has got
+    /// ([`PullProgress`]); without one such a pull lists and applies page
+    /// by page like any other.
+    pub fn set_pull_progress(&mut self, hook: Option<PullProgressHook>) {
+        self.pull_progress = hook;
     }
 
     pub fn set_before_remote_purge(&mut self, hook: Option<BeforeRemotePurgeHook>) {
@@ -284,27 +315,6 @@ impl SyncEngine {
     /// Fetch the account's current Hosted Sync storage usage and quota limits.
     pub fn fetch_usage(&self, access_token: &str) -> Result<HostedUsage, SyncError> {
         self.client.fetch_usage(access_token)
-    }
-
-    /// Check whether importing a new local asset of `incoming_asset_bytes` is
-    /// allowed under the account's Hosted Sync quota (500 MiB soft limit).
-    pub fn check_new_asset_quota(
-        &mut self,
-        library: &Library,
-        access_token: &str,
-        incoming_asset_bytes: u64,
-    ) -> Result<HostedUsage, SyncError> {
-        let usage = self.client.fetch_usage(access_token)?;
-        let pending_bytes: u64 = library
-            .assets_pending_upload()?
-            .iter()
-            .map(|a| a.size)
-            .sum();
-        if let Err(err) = check_asset_quota(&usage, pending_bytes, incoming_asset_bytes) {
-            self.health.finish_cycle_err(None, &err, current_time_ms());
-            return Err(err);
-        }
-        Ok(usage)
     }
 
     /// Drain pending local changes (documents, assets and purges) to the server
@@ -572,6 +582,11 @@ impl SyncEngine {
         access_token: &str,
         report: &mut SyncCycleReport,
     ) -> Result<(), SyncError> {
+        if self.state.cursor == 0
+            && let Some(hook) = self.pull_progress.clone()
+        {
+            self.pull_from_start(library, access_token, report, &hook)?;
+        }
         loop {
             let page =
                 self.client
@@ -582,21 +597,7 @@ impl SyncEngine {
             }
 
             for record in &page.changes {
-                if let Err(err) = self.apply_remote_record(library, access_token, record, report) {
-                    // An update that waits for operations this device lacks
-                    // (a cursor ahead of the data, say after a backup was
-                    // restored): the feed holds them in order, so read it
-                    // again from the start, once per document. Applied
-                    // records are recognised and skipped on the way.
-                    if let SyncError::MissingDependencies { doc_id, .. } = &err
-                        && !self.replayed_for.contains(doc_id)
-                    {
-                        self.set_cursor(library, 0)?;
-                        self.replayed_for.insert(doc_id.clone());
-                    }
-                    return Err(err);
-                }
-                self.set_cursor(library, record.seq)?;
+                self.apply_in_order(library, access_token, record, report)?;
             }
 
             if !page.has_more {
@@ -605,6 +606,98 @@ impl SyncEngine {
             }
         }
         Ok(())
+    }
+
+    /// Lists the whole feed, then applies it in order, telling `hook` the
+    /// totals and each record applied. The loop after it in
+    /// [`Self::pull_remote_changes`] picks up what arrived meanwhile.
+    fn pull_from_start(
+        &mut self,
+        library: &Library,
+        access_token: &str,
+        report: &mut SyncCycleReport,
+        hook: &PullProgressHook,
+    ) -> Result<(), SyncError> {
+        let mut records = Vec::new();
+        let mut after = 0;
+        loop {
+            let page = self
+                .client
+                .list_changes(access_token, after, DEFAULT_PAGE_LIMIT)?;
+            let Some(last) = page.changes.last().map(|r| r.seq) else {
+                break;
+            };
+            records.extend(page.changes);
+            if !page.has_more {
+                break;
+            }
+            after = last;
+        }
+        let incoming: Vec<bool> = records
+            .iter()
+            .map(|record| self.is_incoming(library, record))
+            .collect();
+        let mut progress = PullProgress::default();
+        for (record, _) in records.iter().zip(&incoming).filter(|(_, new)| **new) {
+            progress.total_records += 1;
+            progress.total_bytes += record.byte_length;
+        }
+        if progress.total_records > 0 {
+            hook(progress);
+        }
+        for (record, new) in records.iter().zip(incoming) {
+            self.apply_in_order(library, access_token, record, report)?;
+            if new {
+                progress.done_records += 1;
+                progress.done_bytes += record.byte_length;
+                hook(progress);
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether `record` brings this device something it does not have
+    /// ([`PullProgress`]): a document not known to be on the server, an
+    /// asset file not in the library. What cannot be looked up counts
+    /// (applying it says what is wrong).
+    fn is_incoming(&self, library: &Library, record: &RemoteObjectRecord) -> bool {
+        match &record.payload {
+            RemoteObjectPayload::LoroUpdate { doc_id, .. } => {
+                !self.state.registered_docs.contains(doc_id)
+            }
+            RemoteObjectPayload::AssetBlob {
+                asset_id, variant, ..
+            } => parse_variant(variant)
+                .ok()
+                .and_then(|variant| library.asset(asset_id, variant).ok())
+                .is_none_or(|found| found.is_none()),
+            RemoteObjectPayload::DocPurge { .. } => false,
+        }
+    }
+
+    /// Applies the feed's next record and moves the cursor past it.
+    fn apply_in_order(
+        &mut self,
+        library: &Library,
+        access_token: &str,
+        record: &RemoteObjectRecord,
+        report: &mut SyncCycleReport,
+    ) -> Result<(), SyncError> {
+        if let Err(err) = self.apply_remote_record(library, access_token, record, report) {
+            // An update that waits for operations this device lacks
+            // (a cursor ahead of the data, say after a backup was
+            // restored): the feed holds them in order, so read it
+            // again from the start, once per document. Applied
+            // records are recognised and skipped on the way.
+            if let SyncError::MissingDependencies { doc_id, .. } = &err
+                && !self.replayed_for.contains(doc_id)
+            {
+                self.set_cursor(library, 0)?;
+                self.replayed_for.insert(doc_id.clone());
+            }
+            return Err(err);
+        }
+        self.set_cursor(library, record.seq)
     }
 
     fn apply_remote_record(
@@ -752,8 +845,9 @@ impl SyncEngine {
                 )?;
 
                 let import_res = match parsed_variant {
+                    // On the server already: not the quota's to refuse.
                     Variant::Source => library
-                        .import_asset(&SourceImport {
+                        .import_asset_unchecked(&SourceImport {
                             book_id,
                             asset_id,
                             source: &staging_path,

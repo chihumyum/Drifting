@@ -14,7 +14,6 @@ dr-platform.workspace = true
 dr-shell.workspace = true
 dr-ui.workspace = true
 # The update service's state for the diagnostic summary (M42).
-dr-view-update.workspace = true
 gpui.workspace = true
 log.workspace = true
 

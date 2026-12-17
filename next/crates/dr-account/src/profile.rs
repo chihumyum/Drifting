@@ -42,6 +42,17 @@ pub enum AccountErrorCode {
     OAuthStateMismatch,
     OAuthStateExpired,
     InvalidOAuthCallback,
+    /// The author turned the sign-in down in the browser (the callback's
+    /// `error=access_denied`).
+    OAuthCancelled,
+    /// The provider's email belongs to an account not verified yet (the
+    /// callback's `error=account_not_linked`).
+    OAuthAccountNotLinked,
+    /// Today's verification mail is used up (the service's
+    /// `MAIL_QUOTA_EXHAUSTED`, its docs/mail-pool-v1.md).
+    MailQuotaExhausted,
+    /// The verification mail could not be sent (`MAIL_DELIVERY_FAILED`).
+    MailDeliveryFailed,
     RateLimited,
     Unknown,
 }
@@ -66,6 +77,8 @@ impl AccountErrorCode {
             "OAUTH_STATE_MISMATCH" | "INVALID_OAUTH_CODE" => Self::OAuthStateMismatch,
             "OAUTH_STATE_EXPIRED" => Self::OAuthStateExpired,
             "UNAUTHORIZED" | "SESSION_EXPIRED" => Self::Unauthorized,
+            "MAIL_QUOTA_EXHAUSTED" => Self::MailQuotaExhausted,
+            "MAIL_DELIVERY_FAILED" => Self::MailDeliveryFailed,
             _ if status == Some(429) => Self::RateLimited,
             _ if status == Some(403) && msg_upper.contains("VERIF") => Self::EmailNotVerified,
             _ if matches!(status, Some(401 | 403)) => Self::Unauthorized,

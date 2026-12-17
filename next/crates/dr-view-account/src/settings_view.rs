@@ -390,6 +390,7 @@ fn map_account_error_code(code: AccountErrorCode, cx: &App) -> SharedString {
         AccountErrorCode::InvalidCurrentPassword => ae::INVALID_PASSWORD,
         AccountErrorCode::PasswordTooShort => ae::INVALID_PASSWORD_LENGTH,
         AccountErrorCode::Unauthorized => ae::UNAUTHORIZED,
+        AccountErrorCode::RateLimited => keys::auth::errors::RATE_LIMITED,
         _ => ae::GENERIC,
     };
     t(cx, key)
@@ -496,7 +497,9 @@ impl Render for AccountSettingsView {
         if state.status.has_account() {
             self.refresh_usage_if_needed(cx);
             let sync_st = dr_shell::sync::status(cx);
-            let sync_headline = if sync_st.quota_blocked {
+            let sync_headline = if sync_st.restore.is_some() {
+                t(cx, h::restore::TITLE)
+            } else if sync_st.quota_blocked {
                 t(cx, h::QUOTA_BLOCKED)
             } else if sync_st.init_failed {
                 t(cx, h::NOT_STARTED)
@@ -521,6 +524,52 @@ impl Render for AccountSettingsView {
                     })
                     .child(dr_ui::text::wrapped(sync_headline)),
             );
+
+            // The account's books coming down to this device: how far
+            // (2026-12-17 作者定, as 0.1's restore row).
+            if let Some(progress) = sync_st.restore {
+                sync_meta = sync_meta.child(
+                    div()
+                        .id("account-sync-restore")
+                        .debug_selector(|| "account-sync-restore".into())
+                        .flex()
+                        .flex_col()
+                        .gap(px(rail.row_gap))
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(rail.item_gap))
+                                .child(
+                                    div().flex_1().child(
+                                        sand::Readout::new(
+                                            "account-sync-restore-progress",
+                                            progress.ratio(),
+                                        )
+                                        .color(p.accent),
+                                    ),
+                                )
+                                .child(
+                                    div()
+                                        .font_role(Role::Index)
+                                        .type_px(s.caption, s.line_caption)
+                                        .text_color(p.muted().solid())
+                                        .child(format!(
+                                            "{}%",
+                                            (progress.ratio() * 100.0).round() as u32
+                                        )),
+                                ),
+                        )
+                        .child(
+                            div()
+                                .font_role(Role::Ui)
+                                .type_px(s.caption, s.line_caption)
+                                .text_color(p.muted().solid())
+                                .child(progress.line(cx)),
+                        ),
+                );
+            }
 
             if let Some(last_ms) = sync_st.last_sync_ok_ms {
                 let time_label = format_sync_time(last_ms);

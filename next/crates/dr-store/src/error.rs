@@ -57,6 +57,12 @@ pub enum StoreError {
     Invalid { what: &'static str, value: String },
     #[error("asset: {0}")]
     Asset(String),
+    /// The library's asset gate ([`crate::asset::AssetGate`]) turned a new
+    /// asset away: with it, Hosted's storage would hold more than its
+    /// quota. `used` counts what is stored and waiting to upload. Nothing
+    /// of the asset was kept.
+    #[error("hosted storage is full ({used} of {quota} bytes)")]
+    QuotaExceeded { used: u64, quota: u64 },
     /// A library backup that cannot be restored: `code` is one of
     /// [`crate::backup::INVALID`], [`crate::backup::LEGACY`] or
     /// [`crate::backup::NEWER`]. Nothing was changed.
@@ -127,6 +133,7 @@ impl StoreError {
             Self::ReadPanicked(_) => "read-panicked".into(),
             Self::Invalid { what, .. } => format!("invalid:{}", kebab(what)),
             Self::Asset(_) => "asset".into(),
+            Self::QuotaExceeded { .. } => "quota-exceeded".into(),
             Self::Backup { code, .. } => format!("backup:{code}"),
             Self::Recovery { code, .. } => format!("recovery:{code}"),
             Self::Identity(_) => "identity".into(),

@@ -195,10 +195,19 @@
     "creating": "Creating…",
     "dialogLabel": "Account",
     "errors": {
+      "browserFailed": "Could not open the browser. Please try again.",
+      "mailDeliveryFailed": "Verification emails can't be sent right now. Drifting works fully without an account, so keep writing on this device and sign in later to turn on sync.",
+      "mailQuotaExhausted": "Today's verification emails have all been sent. Drifting works fully without an account, so keep writing on this device and come back tomorrow to sign in and turn on sync.",
+      "oauthAccountNotLinked": "This email is registered but not verified yet. Sign in with your email first to verify it.",
+      "oauthCancelled": "Sign-in was cancelled in the browser.",
       "oauthExpired": "Sign-in timed out. Please start again.",
       "oauthFailed": "Sign-in didn't finish. Please try again.",
+      "rateLimited": "Too many attempts. Try again later.",
       "sendCodeFailed": "Could not send the verification code",
+      "sendFailed": "Send failed",
       "signInCheck": "Sign in failed. Check your email and password.",
+      "signInFailed": "Sign in failed",
+      "signUpFailed": "Sign up failed",
       "signUpRetry": "Sign up failed. Please try again later.",
       "verifyFailed": "Verification failed"
     },
@@ -243,8 +252,10 @@
     "signOut": {
       "now": "Sign out now",
       "pending": "Changes on this Mac the cloud doesn't have yet: {{count}}. If you sign out now, they stay on this Mac and upload when you sign back in to this account.",
+      "stopWaiting": "Sign out without waiting",
       "title": "Sign out",
-      "uploadFirst": "Upload, then sign out"
+      "uploadFirst": "Upload, then sign out",
+      "uploading": "Uploading this Mac's changes: {{count}} left."
     },
     "signUp": "Sign up",
     "signingIn": "Signing in…",
@@ -252,6 +263,13 @@
       "continueWith": "Continue with {{provider}}",
       "or": "or",
       "waiting": "Waiting for browser authorization…"
+    },
+    "sync": {
+      "detail": "Syncing this account’s projects. Keep the app open until it finishes.",
+      "failedTitle": "Sync didn't finish",
+      "later": "Not now",
+      "retry": "Retry",
+      "title": "Syncing your library"
     },
     "titles": {
       "forgot": "Reset password",
@@ -442,6 +460,9 @@
         "title": "New"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted storage is full ({{used}} of {{quota}} used), so this attachment was not imported. Writing and structure keep syncing; delete attachments or projects you no longer need to free space."
   },
   "immersiveWriting": {
     "enter": "Immersive writing",
@@ -959,14 +980,17 @@
   },
   "paperSync": {
     "failing": "Cloud sync failed",
+    "failingCode": "Error code: {{code}} · {{count}} times in a row",
     "notStarted": "Sync could not start",
     "notStartedDetail": "Your writing stays saved on this device.",
     "offline": "Offline",
     "offlineDetail": "You can keep writing locally.",
+    "offlinePending": "{{count}} items waiting to sync",
     "openSettings": "Open Settings",
     "quota": "Hosted storage is full",
     "reauth": "Session expired",
     "reauthDetail": "Sign in to the same account again.",
+    "restored": "Sync resumed",
     "retry": "Retry",
     "retrying": "Sync could not finish",
     "retryingDetail": "Your writing is saved on this device. Retrying automatically.",
@@ -1599,6 +1623,10 @@
       "profile_title": "Profile",
       "quota_blocked": "Hosted storage is full and an attachment could not be uploaded, so this project cannot sync further for now. Deleting attachments or projects you no longer need resumes it; local content is unaffected.",
       "remove_avatar": "Remove",
+      "restore": {
+        "downloading": "Downloaded {{done}} of {{total}}",
+        "title": "Restoring from the cloud"
+      },
       "resume": "Resume",
       "retrying": "Sync could not finish. Writing remains saved locally; retrying automatically.",
       "save_profile": "Save profile",

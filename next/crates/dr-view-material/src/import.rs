@@ -359,6 +359,18 @@ fn record(
     })
 }
 
+/// Why a file was skipped when Hosted's quota turned it away. The sync
+/// supervisor has told the author already (`dr_shell::sync::show_quota_refusal`),
+/// so the import's own report leaves it out.
+pub const QUOTA_REFUSED: &str = "quota";
+
+fn store_reason(e: dr_store::StoreError) -> String {
+    match e {
+        dr_store::StoreError::QuotaExceeded { .. } => QUOTA_REFUSED.into(),
+        e => e.to_string(),
+    }
+}
+
 /// One file into a material in `folder`.
 pub fn import_path(
     lib: &Library,
@@ -390,7 +402,7 @@ pub fn import_path(
             dimensions,
             limit: MAX_COPY_BYTES,
         })
-        .map_err(|e| e.to_string())?;
+        .map_err(store_reason)?;
     let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
     record(lib, book, folder, &asset, kind, &title_of(name))
 }
@@ -438,7 +450,7 @@ pub fn import_bytes(
         let _ = import.abandon();
         return Err(e.to_string());
     }
-    import.commit().map_err(|e| e.to_string())?;
+    import.commit().map_err(store_reason)?;
     record(lib, book, folder, &asset, kind, title.trim())
 }
 

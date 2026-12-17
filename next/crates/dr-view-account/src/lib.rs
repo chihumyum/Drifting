@@ -14,7 +14,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dr_account::{
-    AccountService, AccountState, HostedConfig, PreferenceLedger, SessionStatus, decode_avatar_rgba,
+    AccountError, AccountService, AccountState, HostedConfig, PreferenceLedger, SessionStatus,
+    decode_avatar_rgba,
 };
 use dr_i18n::keys;
 use dr_platform::{Identity, SecretStore};
@@ -34,9 +35,9 @@ use dr_ui::{
 };
 use dr_view_sea::first_run::{self, Done, Step};
 use gpui::{
-    AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Global, IntoElement,
-    ParentElement, Render, RenderImage, SharedString, Styled, Window, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, BorrowAppContext as _, Context, Global,
+    InteractiveElement as _, IntoElement, ParentElement, Render, RenderImage, SharedString, Styled,
+    Window, div, prelude::FluentBuilder as _, px,
 };
 use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
@@ -47,7 +48,7 @@ pub use settings_view::AccountSettingsView;
 pub use sync_mark::{
     PAPER_SYNC_CORNER_INSET, PinnedSyncNotices, SyncStatusCopy, paper_sync_mark_for,
     reconcile_sync_problem_notifications, render_paper_sync_mark, sync_action_label,
-    sync_status_copy,
+    sync_status_copy, sync_status_reading,
 };
 
 /// Device-memory key remembering that the first-run account choice has been answered.
@@ -91,6 +92,9 @@ pub struct Service {
     /// The account-scoped settings as they were when last looked at, to tell
     /// a change to one of them from a change to a device-only setting.
     last_observed_synced: BTreeMap<String, Option<serde_json::Value>>,
+    /// Why the last browser sign-in came back without a session (the
+    /// callback deep link), for the sign-in dialog waiting on it to say.
+    oauth_error: Option<AccountError>,
 }
 
 impl Global for Service {}
@@ -140,7 +144,13 @@ impl Service {
             applying_remote_preferences: false,
             recording_preference_timestamps: false,
             last_observed_synced: BTreeMap::new(),
+            oauth_error: None,
         }
+    }
+
+    /// Takes why the last browser sign-in failed, if it did.
+    pub(crate) fn take_oauth_error(&mut self) -> Option<AccountError> {
+        self.oauth_error.take()
     }
 
     /// Number of times [`schedule_preference_sync`] has queued a debounced sync
@@ -470,14 +480,112 @@ pub fn request_sign_out(window: &mut Window, cx: &mut App) {
             dr_shell::dialogs::hide(cx, id);
         }
     });
-    let view = cx.new(|_| SignOutDialog { pending, close });
+    let view = cx.new(|cx| SignOutDialog::new(pending, close, cx));
     slot.set(Some(view.entity_id()));
     dr_shell::dialogs::show_in(handle, cx, view.into());
 }
 
-struct SignOutDialog {
+/// Where the sign-out dialog is (2026-12-17 作者定, as 0.1's
+/// `SignOutDialog`): asking, uploading first (it stays open and counts down
+/// what is left, and can stop waiting and sign out now), signing out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SignOutPhase {
+    Asking,
+    Uploading,
+    SigningOut,
+}
+
+pub struct SignOutDialog {
     pending: usize,
+    phase: SignOutPhase,
     close: dr_shell::dialogs::Close,
+    /// Waiting for the upload, then signing out; dropped to stop waiting.
+    task: Option<gpui::Task<()>>,
+    _status: gpui::Subscription,
+}
+
+impl SignOutDialog {
+    pub fn new(pending: usize, close: dr_shell::dialogs::Close, cx: &mut Context<Self>) -> Self {
+        Self {
+            pending,
+            phase: SignOutPhase::Asking,
+            close,
+            task: None,
+            // What is left to upload is read as it is drawn.
+            _status: cx.observe_global::<dr_shell::sync::StatusChanged>(|_, cx| cx.notify()),
+        }
+    }
+
+    pub fn phase(&self) -> SignOutPhase {
+        self.phase
+    }
+
+    /// 「N 条改动还没上传……」 while asking; 「正在上传，还剩 N 条」 while
+    /// uploading, counted as it goes down.
+    fn status_text(&self, cx: &App) -> SharedString {
+        use keys::auth::sign_out as so;
+        match self.phase {
+            SignOutPhase::Uploading => tf(
+                cx,
+                so::UPLOADING,
+                &[("count", &dr_shell::sync::pending_count(cx))],
+            ),
+            _ => tf(cx, so::PENDING, &[("count", &self.pending)]),
+        }
+    }
+
+    /// 传完再登出: the dialog stays, saying how much is left, until the
+    /// upload is done; then it signs out.
+    pub fn upload_first(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.phase != SignOutPhase::Asking {
+            return;
+        }
+        let Some(drain) = dr_shell::sync::run_before_sign_out(cx) else {
+            self.sign_out_now(window, cx);
+            return;
+        };
+        self.phase = SignOutPhase::Uploading;
+        cx.notify();
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            drain.await;
+            this.update_in(cx, |d, window, cx| d.sign_out_now(window, cx))
+                .ok();
+        }));
+    }
+
+    /// 直接登出, or 不等了，直接登出 while uploading.
+    pub fn sign_out_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.phase == SignOutPhase::SigningOut {
+            return;
+        }
+        // Stops waiting for the upload, if it was.
+        self.task = None;
+        self.phase = SignOutPhase::SigningOut;
+        cx.notify();
+        let Some(signing_out) = sign_out_task(false, cx) else {
+            (self.close.clone())(window, cx);
+            return;
+        };
+        self.task = Some(cx.spawn_in(window, async move |this, cx| {
+            signing_out.await;
+            this.update_in(cx, |d, window, cx| (d.close.clone())(window, cx))
+                .ok();
+        }));
+    }
+
+    /// 取消: still signed in. An upload under way goes on, and sync picks
+    /// up again (the upload for the sign-out paused it).
+    pub fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.phase == SignOutPhase::SigningOut {
+            return;
+        }
+        let was_uploading = self.phase == SignOutPhase::Uploading;
+        self.task = None;
+        (self.close.clone())(window, cx);
+        if was_uploading {
+            dr_shell::sync::sync_now(cx);
+        }
+    }
 }
 
 impl Render for SignOutDialog {
@@ -486,46 +594,62 @@ impl Render for SignOutDialog {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
-        let close_cancel = self.close.clone();
-        let close_now = self.close.clone();
-        let close_upload = self.close.clone();
-        let close_x = self.close.clone();
+        let entity = cx.entity();
 
+        let text = self.status_text(cx);
         let body = div()
+            .id("sign-out-status")
+            .debug_selector(|| "sign-out-status".into())
             .font_role(Role::Ui)
             .type_px(s.secondary, s.line_body)
             .text_color(p.ink(2).solid())
-            .child(dr_ui::text::wrapped(tf(
-                cx,
-                so::PENDING,
-                &[("count", &self.pending)],
-            )));
+            .child(dr_ui::text::wrapped(text));
 
-        div().child(
-            Dialog::new("sign-out-confirm-dialog", t(cx, so::TITLE))
-                .width(420.0)
-                .on_close(move |window, cx| close_x(window, cx))
-                .body(body)
-                .action(
-                    Button::new("sign-out-cancel", t(cx, keys::common::CANCEL))
-                        .text()
-                        .on_click(move |_, window, cx| close_cancel(window, cx)),
+        let mut dialog = Dialog::new("sign-out-confirm-dialog", t(cx, so::TITLE))
+            .width(420.0)
+            .body(body);
+        if self.phase != SignOutPhase::SigningOut {
+            let e = entity.clone();
+            dialog = dialog.on_close(move |window, cx| e.update(cx, |d, cx| d.cancel(window, cx)));
+        }
+        let cancel = {
+            let e = entity.clone();
+            Button::new("sign-out-cancel", t(cx, keys::common::CANCEL))
+                .text()
+                .on_click(move |_, window, cx| e.update(cx, |d, cx| d.cancel(window, cx)))
+        };
+        dialog = match self.phase {
+            SignOutPhase::Asking => {
+                let e_now = entity.clone();
+                let e_upload = entity.clone();
+                dialog
+                    .action(cancel)
+                    .action(Button::new("sign-out-now", t(cx, so::NOW)).on_click(
+                        move |_, window, cx| e_now.update(cx, |d, cx| d.sign_out_now(window, cx)),
+                    ))
+                    .action(
+                        Button::new("sign-out-upload-first", t(cx, so::UPLOAD_FIRST))
+                            .primary()
+                            .on_click(move |_, window, cx| {
+                                e_upload.update(cx, |d, cx| d.upload_first(window, cx))
+                            }),
+                    )
+            }
+            SignOutPhase::Uploading => {
+                let e_now = entity.clone();
+                dialog.action(cancel).action(
+                    Button::new("sign-out-stop-waiting", t(cx, so::STOP_WAITING)).on_click(
+                        move |_, window, cx| e_now.update(cx, |d, cx| d.sign_out_now(window, cx)),
+                    ),
                 )
-                .action(Button::new("sign-out-now", t(cx, so::NOW)).on_click(
-                    move |_, window, cx| {
-                        close_now(window, cx);
-                        sign_out_immediate(cx);
-                    },
-                ))
-                .action(
-                    Button::new("sign-out-upload-first", t(cx, so::UPLOAD_FIRST))
-                        .primary()
-                        .on_click(move |_, window, cx| {
-                            close_upload(window, cx);
-                            sign_out(cx);
-                        }),
-                ),
-        )
+            }
+            SignOutPhase::SigningOut => dialog.action(
+                Button::new("sign-out-signing-out", t(cx, keys::user_menu::SIGNING_OUT))
+                    .disabled(true)
+                    .busy(true),
+            ),
+        };
+        div().child(dialog)
     }
 }
 
@@ -544,13 +668,19 @@ pub fn sign_out_immediate(cx: &mut App) {
 }
 
 fn sign_out_with_drain(drain: bool, cx: &mut App) {
-    let Some(inner) = cx
+    if let Some(task) = sign_out_task(drain, cx) {
+        task.detach();
+    }
+}
+
+/// Signs out (after the upload, with `drain`); the task ends once the
+/// account's state is applied. `None` when no account service is installed
+/// or a sign-out is already under way.
+fn sign_out_task(drain: bool, cx: &mut App) -> Option<gpui::Task<()>> {
+    let inner = cx
         .try_global::<Service>()
         .filter(|s| !s.signing_out)
-        .map(|s| s.inner.clone())
-    else {
-        return;
-    };
+        .map(|s| s.inner.clone())?;
     cx.update_global::<Service, _>(|svc, _| {
         svc.signing_out = true;
     });
@@ -560,7 +690,7 @@ fn sign_out_with_drain(drain: bool, cx: &mut App) {
     } else {
         None
     };
-    cx.spawn(async move |cx| {
+    Some(cx.spawn(async move |cx| {
         if let Some(drain_fut) = pre_drain {
             drain_fut.await;
         }
@@ -579,8 +709,7 @@ fn sign_out_with_drain(drain: bool, cx: &mut App) {
             }
             cx.refresh_windows();
         });
-    })
-    .detach();
+    }))
 }
 
 /// Handles a `drifting://auth/callback?...` deep link off the main thread.
@@ -593,9 +722,13 @@ pub fn handle_oauth_deep_link(url: String, cx: &mut App) {
             .background_executor()
             .spawn(async move { inner.complete_oauth_callback_url(&url) })
             .await;
-        cx.update(|cx| {
-            if let Ok(state) = res {
-                apply_account_state(state, cx);
+        cx.update(|cx| match res {
+            Ok(state) => apply_account_state(state, cx),
+            Err(err) => {
+                log::info!("browser sign-in came back without a session: {err}");
+                if cx.has_global::<Service>() {
+                    cx.update_global::<Service, _>(|svc, _| svc.oauth_error = Some(err));
+                }
             }
         });
     })
@@ -1243,7 +1376,7 @@ mod tests {
     use gpui::TestAppContext;
     use tempfile::TempDir;
 
-    fn shell_info() -> ShellInfo {
+    pub(crate) fn shell_info() -> ShellInfo {
         ShellInfo {
             app_name: "Drifting Next",
             bundle_id: "cc.drifting.next.dev",
@@ -1854,6 +1987,152 @@ mod tests {
         }
     }
 
+    /// 2026-12-17 作者定 (0.1's card and bell): the corner's hover card reads
+    /// 「N 项待同步」 offline with something waiting, 「错误代码 · 连续 N 次」
+    /// while failing; a problem's pinned bell row gives way to an ordinary
+    /// 「同步已恢复」 once it is resolved, unless Hosted is off by then.
+    #[gpui::test]
+    fn the_hover_card_reads_and_a_recovery_is_told(cx: &mut TestAppContext) {
+        use dr_shell::notifications::{Notifications, Source};
+        use dr_sync::{SyncBookHealthSnapshot, SyncCornerState, SyncHealthSnapshot, SyncProblem};
+
+        cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            let ps = keys::paper_sync::OFFLINE_PENDING;
+            let health = SyncHealthSnapshot {
+                hosted_enabled: true,
+                ..Default::default()
+            };
+            assert_eq!(
+                sync_status_reading(SyncCornerState::Offline, &health, None, 3, cx),
+                Some(tf(cx, ps, &[("count", &3usize)]))
+            );
+            assert_eq!(
+                sync_status_reading(SyncCornerState::Offline, &health, None, 0, cx),
+                None
+            );
+
+            let mut failing = SyncHealthSnapshot {
+                hosted_enabled: true,
+                library_failed_cycles: 4,
+                library_failing_since_ms: Some(1_000),
+                last_error_code: Some("SERVER_ERROR".into()),
+                ..Default::default()
+            };
+            failing.books.insert(
+                "b1".into(),
+                SyncBookHealthSnapshot {
+                    consecutive_failed_cycles: 6,
+                    ..Default::default()
+                },
+            );
+            let fc = keys::paper_sync::FAILING_CODE;
+            let state = SyncCornerState::Problem(SyncProblem::Failing);
+            assert_eq!(
+                sync_status_reading(state, &failing, Some("b1"), 0, cx),
+                Some(tf(cx, fc, &[("code", &"SERVER_ERROR"), ("count", &6u32)]))
+            );
+            let mut no_code = failing.clone();
+            no_code.last_error_code = None;
+            assert_eq!(
+                sync_status_reading(state, &no_code, None, 0, cx),
+                Some(tf(
+                    cx,
+                    fc,
+                    &[("code", &"SYNC_CYCLE_FAILED"), ("count", &4u32)]
+                ))
+            );
+            assert_eq!(
+                sync_status_reading(SyncCornerState::Syncing, &failing, None, 3, cx),
+                None
+            );
+
+            let rows = |cx: &App| -> Vec<(String, bool)> {
+                Notifications::items(cx)
+                    .iter()
+                    .filter(|n| n.source == Source::Sync)
+                    .map(|n| (n.text.to_string(), n.pinned))
+                    .collect()
+            };
+            let restored = t(cx, keys::paper_sync::RESTORED).to_string();
+            let recovered = SyncHealthSnapshot {
+                hosted_enabled: true,
+                ..Default::default()
+            };
+
+            reconcile_sync_problem_notifications(&failing, 5_000, None, cx);
+            let pinned = rows(cx);
+            assert_eq!(pinned.len(), 1);
+            assert!(pinned[0].1, "a problem's row is pinned");
+            reconcile_sync_problem_notifications(&recovered, 6_000, None, cx);
+            assert_eq!(rows(cx), vec![(restored.clone(), false)]);
+            // Nothing new resolved: told once.
+            reconcile_sync_problem_notifications(&recovered, 7_000, None, cx);
+            assert_eq!(rows(cx).len(), 1);
+
+            // Hosted off by the time it resolved: nothing to tell.
+            reconcile_sync_problem_notifications(&failing, 8_000, None, cx);
+            reconcile_sync_problem_notifications(&SyncHealthSnapshot::default(), 9_000, None, cx);
+            assert_eq!(rows(cx), vec![(restored, false)]);
+        });
+    }
+
+    /// 2026-12-17 作者定 (0.1's restore row): Settings › Account says the
+    /// account's books are coming down and how far, while they do.
+    #[gpui::test]
+    fn settings_account_shows_the_books_coming_down(cx: &mut TestAppContext) {
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "restore@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let status = cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            fake_sync_control(cx).0
+        });
+        {
+            let mut st = status.borrow_mut();
+            st.syncing = true;
+            st.restore = Some(dr_shell::sync::RestoreProgress {
+                done_bytes: 512 << 10,
+                total_bytes: 2 << 20,
+            });
+        }
+        let window = cx.add_window(AccountSettingsView::new);
+        let mut vcx = gpui::VisualTestContext::from_window(*window, cx);
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("account-sync-restore").is_some());
+
+        status.borrow_mut().restore = None;
+        vcx.update(|window, _| window.refresh());
+        vcx.run_until_parked();
+        assert!(vcx.debug_bounds("account-sync-restore").is_none());
+    }
+
     #[gpui::test]
     fn changing_account_scoped_setting_in_settings_schedules_preference_sync_without_device_noise(
         cx: &mut TestAppContext,
@@ -2373,5 +2652,174 @@ mod tests {
                 lib.close();
             }
         });
+    }
+
+    /// A sync control whose status the test sets, counting 「立即同步」.
+    pub(crate) fn fake_sync_control(
+        cx: &mut App,
+    ) -> (
+        Rc<std::cell::RefCell<dr_shell::sync::SyncUiStatus>>,
+        Rc<std::cell::Cell<usize>>,
+    ) {
+        let status = Rc::new(std::cell::RefCell::new(dr_shell::sync::SyncUiStatus {
+            hosted_enabled: true,
+            connected: true,
+            ..Default::default()
+        }));
+        let sync_now = Rc::new(std::cell::Cell::new(0));
+        dr_shell::sync::set_control_hook(
+            cx,
+            dr_shell::sync::SyncControl {
+                status: Rc::new({
+                    let status = Rc::clone(&status);
+                    move |_| status.borrow().clone()
+                }),
+                sync_now: Rc::new({
+                    let sync_now = Rc::clone(&sync_now);
+                    move |_| sync_now.set(sync_now.get() + 1)
+                }),
+                set_paused: Rc::new(|_, _| {}),
+                fetch_usage: Rc::new(|_| None),
+            },
+        );
+        (status, sync_now)
+    }
+
+    /// 2026-12-17 作者定 (0.1's `SignOutDialog`): 传完再登出 keeps the
+    /// dialog open, saying how much is left as it goes down, and 不等了，
+    /// 直接登出 signs out without waiting for the upload; 取消 while
+    /// uploading stays signed in and lets sync pick up again.
+    #[gpui::test]
+    fn sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting(cx: &mut TestAppContext) {
+        use std::cell::{Cell, RefCell};
+        use std::future::Future;
+        use std::task::{Context as TaskContext, Poll};
+
+        /// An upload that never ends unless the test says so.
+        struct Never;
+        impl Future for Never {
+            type Output = ();
+            fn poll(self: std::pin::Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<()> {
+                Poll::Pending
+            }
+        }
+
+        cx.executor().allow_parking();
+        let server = FakeAuthServer::start();
+        server.set_require_signup_verification(false);
+        let origin = server.origin();
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        svc.sign_up_email("林昭", "upload-first@example.test", "correct-horse-battery")
+            .expect("sign up");
+        let token = svc.current_token().expect("token");
+        let drains = Rc::new(Cell::new(0));
+        let (status, sync_now) = cx.update(|cx| {
+            let _ = dr_ui::fonts::register(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc.clone()), cx);
+            apply_account_state(svc.state(), cx);
+            let drains = Rc::clone(&drains);
+            dr_shell::sync::set_before_account_action(cx, move |_| {
+                drains.set(drains.get() + 1);
+                Some(Box::pin(Never))
+            });
+            fake_sync_control(cx)
+        });
+        status.borrow_mut().pending_count = 3;
+
+        let open = |cx: &mut TestAppContext| {
+            let closed = Rc::new(Cell::new(false));
+            let close: dr_shell::dialogs::Close = Rc::new({
+                let closed = Rc::clone(&closed);
+                move |_, _| closed.set(true)
+            });
+            let window = cx.add_window(|_, cx| SignOutDialog::new(3, close, cx));
+            let vcx = gpui::VisualTestContext::from_window(*window, cx);
+            (window, vcx, closed)
+        };
+        let click = |vcx: &mut gpui::VisualTestContext, id: &'static str| {
+            vcx.run_until_parked();
+            let at = vcx
+                .debug_bounds(id)
+                .unwrap_or_else(|| panic!("{id} is drawn"));
+            vcx.simulate_click(at.center(), gpui::Modifiers::none());
+            vcx.run_until_parked();
+        };
+
+        // 取消 while uploading: still signed in, sync picks up again.
+        let (window, mut vcx, closed) = open(cx);
+        click(&mut vcx, "sign-out-upload-first");
+        window
+            .update(&mut vcx, |d, _, _| {
+                assert_eq!(d.phase(), SignOutPhase::Uploading)
+            })
+            .expect("dialog");
+        assert!(!closed.get(), "the dialog stays while it uploads");
+        click(&mut vcx, "sign-out-cancel");
+        assert!(closed.get());
+        assert_eq!(sync_now.get(), 1, "sync picks up again");
+        assert_eq!(svc.current_token().as_deref(), Some(token.as_str()));
+
+        // 传完再登出, then 不等了，直接登出.
+        let (window, mut vcx, closed) = open(cx);
+        click(&mut vcx, "sign-out-upload-first");
+        assert_eq!(drains.get(), 2);
+        let texts = RefCell::new(Vec::new());
+        let read = |vcx: &mut gpui::VisualTestContext| {
+            window
+                .update(vcx, |d, _, cx| texts.borrow_mut().push(d.status_text(cx)))
+                .expect("dialog");
+        };
+        read(&mut vcx);
+        status.borrow_mut().pending_count = 1;
+        vcx.update(|_, cx| dr_shell::sync::notify_status_changed(cx));
+        read(&mut vcx);
+        let expected: Vec<SharedString> = vcx.update(|_, cx| {
+            [3usize, 1]
+                .iter()
+                .map(|n| tf(cx, keys::auth::sign_out::UPLOADING, &[("count", n)]))
+                .collect()
+        });
+        assert_eq!(*texts.borrow(), expected);
+        assert!(vcx.debug_bounds("sign-out-upload-first").is_none());
+        assert!(!closed.get());
+
+        click(&mut vcx, "sign-out-stop-waiting");
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !closed.get() {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "timed out waiting for the sign-out"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+            vcx.run_until_parked();
+        }
+        assert_eq!(
+            drains.get(),
+            2,
+            "signing out now does not wait for another upload"
+        );
+        assert!(svc.current_token().is_none());
+        assert!(
+            svc.client()
+                .get_session(&origin, &token)
+                .expect("query session")
+                .is_none(),
+            "the session was revoked"
+        );
     }
 }

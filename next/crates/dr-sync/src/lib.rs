@@ -8,11 +8,13 @@ pub mod engine;
 pub mod fake_server;
 pub mod health;
 pub mod protocol;
+pub mod quota_gate;
 pub mod runtime;
 
 pub use diagnostics::diagnostics_snapshot;
 pub use engine::{
-    AfterRemotePurgeHook, BeforeRemotePurgeHook, SYNC_STATE_SCOPE, SyncCycleReport, SyncEngine,
+    AfterRemotePurgeHook, BeforeRemotePurgeHook, PullProgress, PullProgressHook, SYNC_STATE_SCOPE,
+    SyncCycleReport, SyncEngine,
 };
 pub use fake_server::FakeSyncServer;
 pub use health::{
@@ -29,6 +31,7 @@ pub use protocol::{
     SyncHttpClient, check_asset_quota, sha256_digest, validate_staging_path, validate_sync_url,
     verify_payload_integrity, write_verified_file_atomic,
 };
+pub use quota_gate::{AssetRefusedCallback, QuotaGate, USAGE_MAX_AGE};
 pub use runtime::{
     StateChangeCallback, SyncRuntime, SyncRuntimeSnapshot, SyncScheduleConfig, SyncSessionMode,
     SyncTarget, attach_workspace_target,
@@ -297,22 +300,81 @@ mod tests {
         let lib = Library::open(dir.path(), test_opts()).expect("open");
         let mut engine = SyncEngine::new(server.base_url(), &lib).expect("engine");
 
-        // 1. Client preflight against 500 MiB soft quota (`DEFAULT_QUOTA_BYTES`).
+        // 1. The library's gate against the 500 MiB soft quota
+        // (`DEFAULT_QUOTA_BYTES`): what Hosted stores, what waits to upload
+        // and the new asset (2026-12-17 作者定, 0.1's
+        // `assertHostedQuotaAllows`).
         server.set_used_bytes_override(Some(DEFAULT_QUOTA_BYTES - 1024));
-        let ok_usage = engine
-            .check_new_asset_quota(&lib, "tok-quota", 512)
-            .expect("within 500 MiB soft limit");
-        assert_eq!(ok_usage.quota_bytes, DEFAULT_QUOTA_BYTES);
-
-        let err = engine
-            .check_new_asset_quota(&lib, "tok-quota", 2048)
-            .expect_err("exceeding 500 MiB soft limit must fail");
-        assert!(err.is_quota_exceeded());
-        assert_eq!(
-            engine.corner_state(None, 5_000),
-            Some(SyncCornerState::Problem(SyncProblem::Quota))
+        let gate =
+            std::sync::Arc::new(QuotaGate::new(server.base_url(), "tok-quota").expect("gate"));
+        let refused = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        lib.set_asset_gate(Some(gate.gate(Some({
+            let refused = refused.clone();
+            std::sync::Arc::new(move |used, quota| refused.lock().unwrap().push((used, quota)))
+        }))));
+        let small = dir.path().join("small.png");
+        fs::write(&small, [0u8; 512]).expect("write");
+        let import = |id: &str, source: &std::path::Path| {
+            lib.import_asset(&SourceImport {
+                book_id: "b1",
+                asset_id: id,
+                source,
+                mime: "image/png",
+                ext: "png",
+                dimensions: None,
+                limit: MAX_COPY_BYTES,
+            })
+        };
+        import("asset-within-quota", &small).expect("within 500 MiB soft limit");
+        let big = dir.path().join("big.png");
+        fs::write(&big, [0u8; 2048]).expect("write");
+        let err =
+            import("asset-past-quota", &big).expect_err("exceeding 500 MiB soft limit must fail");
+        // Used counts the first asset, still waiting to upload.
+        let used = DEFAULT_QUOTA_BYTES - 1024 + 512;
+        assert!(
+            matches!(err, dr_store::StoreError::QuotaExceeded { used: u, quota: q }
+                if u == used && q == DEFAULT_QUOTA_BYTES),
+            "{err:?}"
         );
-        assert_eq!(engine.active_problems(5_000), vec![SyncProblem::Quota]);
+        assert_eq!(*refused.lock().unwrap(), vec![(used, DEFAULT_QUOTA_BYTES)]);
+        assert!(
+            lib.asset("asset-past-quota", Variant::Source)
+                .expect("read")
+                .is_none()
+        );
+        assert!(!lib.paths().assets.join("asset-past-quota").exists());
+        // Turning an import away is not a sync problem.
+        assert_eq!(engine.corner_state(None, 5_000), None);
+        // What sync brings down is on the server already: not asked.
+        lib.import_asset_unchecked(&SourceImport {
+            book_id: "b1",
+            asset_id: "asset-from-sync",
+            source: &big,
+            mime: "image/png",
+            ext: "png",
+            dimensions: None,
+            limit: MAX_COPY_BYTES,
+        })
+        .expect("a synced asset is not asked");
+        // A book kept on this device uploads nothing: not asked.
+        lib.keep_local("b-local", "").expect("keep local");
+        write_loro_text(&lib, "book:b-local", "book", Some("b-local"), "here");
+        lib.import_asset(&SourceImport {
+            book_id: "b-local",
+            asset_id: "asset-kept-here",
+            source: &big,
+            mime: "image/png",
+            ext: "png",
+            dimensions: None,
+            limit: MAX_COPY_BYTES,
+        })
+        .expect("a book kept on this device is not asked");
+        assert_eq!(refused.lock().unwrap().len(), 1);
+        lib.set_asset_gate(None);
+        for id in ["asset-within-quota", "asset-from-sync", "asset-kept-here"] {
+            lib.remove_asset(id).expect("remove");
+        }
 
         // 2. Server-enforced 413 QUOTA_EXCEEDED during upload when storage hits quota.
         server.set_quota_bytes(100, 200);
@@ -427,6 +489,89 @@ mod tests {
                 .is_empty(),
             "restored assets must be marked uploaded"
         );
+    }
+
+    /// 2026-12-17 作者定: a second device's first sync says how much of the
+    /// account it has brought down; the device whose uploads they are says
+    /// nothing, and neither does a later cycle.
+    #[test]
+    fn a_first_sync_on_another_device_counts_what_it_brings_down() {
+        use std::sync::{Arc, Mutex};
+
+        let server = FakeSyncServer::start("tok-progress");
+        let dir_origin = TempDir::new().expect("origin");
+        let dir_second = TempDir::new().expect("second");
+
+        let lib_origin = Library::open(dir_origin.path(), test_opts()).expect("open origin");
+        for (id, kind, text) in [
+            ("book:main", "v3-project", "Project root"),
+            ("item:ch-01", "v3-item", "First chapter"),
+            ("item:ch-02", "v3-item", "Second chapter"),
+        ] {
+            write_loro_text(&lib_origin, id, kind, Some("b-progress"), text);
+        }
+        let src_file = dir_origin.path().join("map.jpg");
+        fs::write(&src_file, b"synthetic-jpeg-for-progress").expect("write map");
+        lib_origin
+            .import_asset(&SourceImport {
+                book_id: "b-progress",
+                asset_id: "asset-map",
+                source: &src_file,
+                mime: "image/jpeg",
+                ext: "jpg",
+                dimensions: Some((64, 64)),
+                limit: MAX_COPY_BYTES,
+            })
+            .expect("import map");
+
+        let seen = Arc::new(Mutex::new(Vec::<PullProgress>::new()));
+        let hook = |seen: &Arc<Mutex<Vec<PullProgress>>>| -> PullProgressHook {
+            let seen = Arc::clone(seen);
+            Arc::new(move |p| seen.lock().expect("seen").push(p))
+        };
+
+        let mut engine_origin =
+            SyncEngine::new(server.base_url(), &lib_origin).expect("engine origin");
+        engine_origin.set_pull_progress(Some(hook(&seen)));
+        engine_origin
+            .sync_once(&lib_origin, "tok-progress")
+            .expect("upload origin");
+        assert!(
+            seen.lock().expect("seen").is_empty(),
+            "the device's own uploads coming back are nothing to report"
+        );
+
+        let lib_second = Library::open(dir_second.path(), test_opts()).expect("open second");
+        let mut engine_second =
+            SyncEngine::new(server.base_url(), &lib_second).expect("engine second");
+        engine_second.set_pull_progress(Some(hook(&seen)));
+        let report = engine_second
+            .sync_once(&lib_second, "tok-progress")
+            .expect("first sync on the second device");
+        assert_eq!(report.downloaded_docs, 3);
+        assert_eq!(report.downloaded_assets, 1);
+
+        let seen_now = seen.lock().expect("seen").clone();
+        let first = seen_now.first().expect("progress reported");
+        assert_eq!(first.done_records, 0);
+        assert!(first.total_records >= 4, "{first:?}");
+        assert!(first.total_bytes > 0, "{first:?}");
+        let last = seen_now.last().expect("progress reported");
+        assert_eq!(last.done_records, last.total_records);
+        assert_eq!(last.done_bytes, last.total_bytes);
+        assert_eq!(last.total_bytes, first.total_bytes);
+        assert!(
+            seen_now
+                .windows(2)
+                .all(|w| w[0].done_bytes <= w[1].done_bytes),
+            "progress only moves forward: {seen_now:?}"
+        );
+
+        seen.lock().expect("seen").clear();
+        engine_second
+            .sync_once(&lib_second, "tok-progress")
+            .expect("a later cycle");
+        assert!(seen.lock().expect("seen").is_empty());
     }
 
     #[test]

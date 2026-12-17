@@ -41,6 +41,11 @@
     "trashEmpty": "최근 삭제한 프로젝트가 없습니다.",
     "trashSub": "프로젝트는 여기에 30일 동안 보관된 뒤 영구 삭제됩니다."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요."
+    }
+  },
   "customModule": {
     "countOf": "{{name}} {{count}}개"
   },
