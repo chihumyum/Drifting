@@ -2251,13 +2251,10 @@ fn the_keyboard_follows_the_cards_rows(cx: &mut TestAppContext) {
     run(&ws, cx, "entry-write-comment");
     wait(&ws, cx, "the comment box", |w, _| w.composer.is_some());
     let in_text = cx.update(|window, cx| {
-        ws.read(cx).composer.as_ref().is_some_and(|c| {
-            c.view()
-                .read(cx)
-                .editor()
-                .read(cx)
-                .is_focused(window, cx)
-        })
+        ws.read(cx)
+            .composer
+            .as_ref()
+            .is_some_and(|c| c.view().read(cx).editor().read(cx).is_focused(window, cx))
     });
     assert!(in_text, "「写批注」: the comment box has the keyboard");
     assert!(!kb(&ws, cx).1);
