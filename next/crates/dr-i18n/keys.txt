@@ -165,6 +165,8 @@ auth.useOtp
 auth.verify.sent
 auth.verify.submit
 auth.verify.verifying
+categoryEditor.filters.unused
+categoryEditor.filters.used
 chapterEditor.synopsisPlaceholder
 chapterEditor.untitledChapter
 commentRail.actions.close
@@ -261,6 +263,7 @@ kvEditor.keyPlaceholder
 kvEditor.removeRow
 kvEditor.valuePlaceholder
 leftSidebar.groups.driftCount
+leftSidebar.groups.unaffiliated
 leftSidebar.top.close
 leftSidebar.top.open
 manuscriptExport.author
@@ -512,6 +515,7 @@ rightSidebar.kickers.stats.none
 rightSidebar.kickers.stats.storyline
 rightSidebar.stats.completion
 rightSidebar.stats.created
+rightSidebar.stats.dialogueRatio
 rightSidebar.stats.dimensions
 rightSidebar.stats.discardedParen
 rightSidebar.stats.embeddedMaterials
@@ -521,6 +525,8 @@ rightSidebar.stats.materialCoordinates
 rightSidebar.stats.materialFile
 rightSidebar.stats.name
 rightSidebar.stats.openComments
+rightSidebar.stats.paragraphSentence
+rightSidebar.stats.paragraphSentenceValue
 rightSidebar.stats.recent
 rightSidebar.stats.references
 rightSidebar.stats.snapshotButton
@@ -949,9 +955,12 @@ storyGraph.edge.hideKind
 storyGraph.edge.showKind
 storyGraph.spread
 storylineEditor.filters.all
+storylineEditor.filters.unwritten
+storylineEditor.filters.written
 storylineEditor.labels.color
 superElement.empty.categoryNoElements
 superElement.empty.noCategories
+superElement.focus
 superElement.isles.detail.close
 superElement.isles.detail.companions
 superElement.isles.detail.edit

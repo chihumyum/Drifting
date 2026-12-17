@@ -271,6 +271,12 @@
       "verifying": "Verificando…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "Vacío",
+      "used": "Completos"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "Sinopsis…",
     "untitledChapter": "Capítulo sin título"
@@ -641,7 +647,8 @@
     "groups": {
       "driftCount_many": "{{count}} ideas",
       "driftCount_one": "{{count}} idea",
-      "driftCount_other": "{{count}} ideas"
+      "driftCount_other": "{{count}} ideas",
+      "unaffiliated": "Sin vincular"
     },
     "top": {
       "close": "Cerrar barra izquierda",
@@ -1253,6 +1260,7 @@
     "stats": {
       "completion": "Finalización",
       "created": "Creado",
+      "dialogueRatio": "Proporción de diálogo",
       "dimensions": "Dimensiones",
       "discardedParen": " (descartados {{count}})",
       "embeddedMaterials": "Materiales incrustados",
@@ -1262,6 +1270,8 @@
       "materialFile": "Archivo",
       "name": "Nombre",
       "openComments": "Comentarios y tareas pendientes",
+      "paragraphSentence": "Párrafos / frases",
+      "paragraphSentenceValue": "{{paragraphs}} párrafos · {{sentences}} frases",
       "recent": "Reciente",
       "references": "Referencias",
       "snapshotButton": "Capturas históricas…",
@@ -1887,7 +1897,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "Todo"
+      "all": "Todo",
+      "unwritten": "Sin empezar",
+      "written": "Escritos"
     },
     "labels": {
       "color": "Color"
@@ -1898,6 +1910,7 @@
       "categoryNoElements": "Aún no hay elementos",
       "noCategories": "Aún no hay categorías de elementos"
     },
+    "focus": "Enfoque",
     "isles": {
       "detail": {
         "close": "Cerrar",
@@ -2133,6 +2146,8 @@
     "markFromTemplate": "Usar la marca de la plantilla",
     "markGlyph": "Un carácter",
     "markSand": "Marcas de arena",
+    "moveTo": "Mover a…",
+    "moveToTitle": "Mover a",
     "newEntry": "Nuevo",
     "newTemplate": "Nueva plantilla",
     "open": "Abrir",
@@ -2324,6 +2339,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Resumen de hijos",
+    "coreEntries": "Entradas principales",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -2340,6 +2356,7 @@
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
     "medianWords": "Median",
+    "membershipDistribution": "Distribución de asignaciones",
     "outboundLinks": "Referencias",
     "paragraphsCount": "Paragraphs",
     "projectOverview": "Resumen del proyecto",

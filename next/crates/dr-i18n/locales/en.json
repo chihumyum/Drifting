@@ -269,6 +269,12 @@
       "verifying": "Verifying…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "Empty",
+      "used": "Filled"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "Synopsis…",
     "untitledChapter": "Untitled chapter"
@@ -638,7 +644,8 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} idea",
-      "driftCount_other": "{{count}} ideas"
+      "driftCount_other": "{{count}} ideas",
+      "unaffiliated": "Unaffiliated"
     },
     "top": {
       "close": "Close left sidebar",
@@ -1243,6 +1250,7 @@
     "stats": {
       "completion": "Completion",
       "created": "Created",
+      "dialogueRatio": "Dialogue ratio",
       "dimensions": "Dimensions",
       "discardedParen": " (discarded {{count}})",
       "embeddedMaterials": "Embedded materials",
@@ -1252,6 +1260,8 @@
       "materialFile": "File",
       "name": "Name",
       "openComments": "Open comments & TODOs",
+      "paragraphSentence": "Paragraphs / sentences",
+      "paragraphSentenceValue": "{{paragraphs}} paragraphs · {{sentences}} sentences",
       "recent": "Recent",
       "references": "References",
       "snapshotButton": "History snapshots…",
@@ -1877,7 +1887,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "All"
+      "all": "All",
+      "unwritten": "Not started",
+      "written": "Written"
     },
     "labels": {
       "color": "Color"
@@ -1888,6 +1900,7 @@
       "categoryNoElements": "No elements yet",
       "noCategories": "No element categories yet"
     },
+    "focus": "Focus",
     "isles": {
       "detail": {
         "close": "Close",
@@ -2123,6 +2136,8 @@
     "markFromTemplate": "Use the template’s mark",
     "markGlyph": "One character",
     "markSand": "Sand marks",
+    "moveTo": "Move to…",
+    "moveToTitle": "Move to",
     "newEntry": "New",
     "newTemplate": "New template",
     "open": "Open",
@@ -2314,6 +2329,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Subtree summary",
+    "coreEntries": "Core entries",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -2330,6 +2346,7 @@
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
     "medianWords": "Median",
+    "membershipDistribution": "Where they're assigned",
     "outboundLinks": "References",
     "paragraphsCount": "Paragraphs",
     "projectOverview": "Project overview",

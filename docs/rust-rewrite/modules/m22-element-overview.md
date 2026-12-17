@@ -120,3 +120,8 @@ kernel-v5 第 15 节第 51、53 条，作者「全照建议」，由 `handoff/v5
 RL2 在画布上用卡片和已放标签的实际显示框检查碰撞。先放指针命中的曲线名称，再放点中的卡或已选曲线的名称，余下的按线的顺序放。被挤掉的名字让出位置，曲线和箭头仍在。在已有「建立」按钮和输入法组字处理上接回车。
 
 回归在 `dr-view-element-overview/src/view/relations.rs`（标签相撞、指针命中、卡片避让）和 `tests/element_overview.rs`（Shift 选两头、回车建立、按钮和失败留稿）。
+
+## r1217 SH：「聚焦」（2026-12-17）
+
+0.1 要素全景的「聚焦」补回来：画布头上阈值那一格右边多一个开关「聚焦」（`se-focus-control`）。开着时只画两头的卡都在视口里的线（同现的砂笔线和关系线一样），一头在视口外的线不画；拖动、缩放后照新的视口重算（`ElementOverview::in_sight`）。关着照旧全画。开关记在这块画布的记忆里（`OverviewMemory.focus`），下次打开还是这样。0.1 的「只看它」这次不做。测试：`tests/element_overview.rs` 的 `focus_draws_only_the_lines_between_cards_in_sight`（两张卡之间连一条关系，开聚焦、两张都在视口里时画、凑近其中一张让另一张出了视口就不画、关掉又画）。
+

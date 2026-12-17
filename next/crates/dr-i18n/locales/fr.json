@@ -271,6 +271,12 @@
       "verifying": "Vérification…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "Vide",
+      "used": "Renseignés"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "Synopsis…",
     "untitledChapter": "Chapitre sans titre"
@@ -641,7 +647,8 @@
     "groups": {
       "driftCount_many": "{{count}} idées",
       "driftCount_one": "{{count}} idée",
-      "driftCount_other": "{{count}} idées"
+      "driftCount_other": "{{count}} idées",
+      "unaffiliated": "Sans appartenance"
     },
     "top": {
       "close": "Fermer la barre gauche",
@@ -1253,6 +1260,7 @@
     "stats": {
       "completion": "Achèvement",
       "created": "Créé",
+      "dialogueRatio": "Part de dialogue",
       "dimensions": "Dimensions",
       "discardedParen": " (écartés {{count}})",
       "embeddedMaterials": "Ressources intégrées",
@@ -1262,6 +1270,8 @@
       "materialFile": "Fichier",
       "name": "Nom",
       "openComments": "Commentaires et tâches ouverts",
+      "paragraphSentence": "Paragraphes / phrases",
+      "paragraphSentenceValue": "{{paragraphs}} paragraphes · {{sentences}} phrases",
       "recent": "Récent",
       "references": "Références",
       "snapshotButton": "Instantanés historiques…",
@@ -1887,7 +1897,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "Tout"
+      "all": "Tout",
+      "unwritten": "Non commencé",
+      "written": "Rédigés"
     },
     "labels": {
       "color": "Couleur"
@@ -1898,6 +1910,7 @@
       "categoryNoElements": "Aucun élément pour le moment",
       "noCategories": "Aucune catégorie d’éléments pour le moment"
     },
+    "focus": "Focus",
     "isles": {
       "detail": {
         "close": "Fermer",
@@ -2133,6 +2146,8 @@
     "markFromTemplate": "Utiliser le signe du modèle",
     "markGlyph": "Un caractère",
     "markSand": "Signes de sable",
+    "moveTo": "Déplacer vers…",
+    "moveToTitle": "Déplacer vers",
     "newEntry": "Nouveau",
     "newTemplate": "Nouveau modèle",
     "open": "Ouvrir",
@@ -2324,6 +2339,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Résumé des enfants",
+    "coreEntries": "Entrées centrales",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -2340,6 +2356,7 @@
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
     "medianWords": "Median",
+    "membershipDistribution": "Répartition des rattachements",
     "outboundLinks": "Références",
     "paragraphsCount": "Paragraphs",
     "projectOverview": "Aperçu du projet",
