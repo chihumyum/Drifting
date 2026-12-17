@@ -121,7 +121,11 @@ jobs:
           path: next/target/bundle/*.dmg
           if-no-files-found: error
           retention-days: 7
-      - run: cargo fmt --all --check
+      # rustfmt ignores cfg, so one platform checks every file. On Windows
+      # cargo fmt passes every target's root file in one command line,
+      # which outgrew the 32767-character limit (os error 206).
+      - if: ${{ matrix.platform == 'macos' }}
+        run: cargo fmt --all --check
       # --keep-going and --no-fail-fast: a run reports every crate and every
       # test binary that fails, not only the first. A Windows run takes over
       # an hour, and what stops there often passes on macOS.
