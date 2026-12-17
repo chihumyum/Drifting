@@ -292,6 +292,50 @@ pub static FIELDS: &[Field] = &[
     ),
 ];
 
+/// 0.1's outline rail switch (`settings-storage.outlineRailMode`, one for
+/// the whole device). Here the outline is a book's own (the corner's
+/// outline button, kept in the book's layout), so 「hidden」 comes over as
+/// [`OUTLINE_HIDDEN`]: the outline starts hidden in a book this device has
+/// no layout for yet (2026-12-17 作者定).
+pub const OUTLINE_RAIL_MODE: &str = "outlineRailMode";
+/// Device value: a book without a layout here opens with its outline
+/// hidden ([`OUTLINE_RAIL_MODE`]).
+pub const OUTLINE_HIDDEN: &str = "workspace.outline_hidden_by_default";
+
+/// Why 0.1's imported font (`editorFontSource: imported`) does not come
+/// over (2026-12-17 作者定: take it over if this client can read it
+/// reliably, otherwise the default and the reason in the receipt).
+pub const IMPORTED_FONT_WHY: &str = "0.1 kept the imported font file in its WebView's \
+     IndexedDB (WebKit's own record format on macOS, Chromium's LevelDB on Windows), \
+     which this client cannot read reliably; this client's default font stays";
+
+/// 0.1's `editorFontSource` as this client's value: the three system faces
+/// are the same, `system-custom` is `system` (the named face is
+/// `editorSystemFontFamily`, which 0.1 needed for it), `imported` does not
+/// come over ([`IMPORTED_FONT_WHY`]). Anything else 0.1 itself read as its
+/// default.
+fn font_source(old: &Value, state: &Map<String, Value>) -> Result<Value, (Outcome, &'static str)> {
+    match old.as_str() {
+        Some(face @ ("system-serif" | "system-sans" | "system-mono")) => Ok(Value::from(face)),
+        Some("system-custom") => {
+            let named = state
+                .get("editorSystemFontFamily")
+                .and_then(Value::as_str)
+                .is_some_and(|family| !family.trim().is_empty());
+            if named {
+                Ok(Value::from("system"))
+            } else {
+                Err((
+                    Outcome::Default,
+                    "a system font without a name, which 0.1 showed as its default",
+                ))
+            }
+        }
+        Some("imported") => Err((Outcome::NoEquivalent, IMPORTED_FONT_WHY)),
+        _ => Err((Outcome::Invalid, "an unknown 0.1 font source")),
+    }
+}
+
 /// A 0.1 field that is not taken over, its 0.1 default, and why.
 #[derive(Clone, Copy, Debug)]
 pub struct NoEquivalent {
@@ -310,11 +354,6 @@ const fn none(field: &'static str, default: Default01, why: &'static str) -> NoE
 
 /// Every other field of 0.1's `settings-storage` state.
 pub static NO_EQUIVALENT: &[NoEquivalent] = &[
-    none(
-        "outlineRailMode",
-        D::Str("visible"),
-        "no outline rail switch here",
-    ),
     none(
         "recentEntitiesLimit",
         D::Num(10.0),
@@ -781,6 +820,23 @@ pub fn adopt(
             rows.push(row);
             continue;
         }
+        let translated;
+        let old = if f.key == registry::FONT_SOURCE {
+            match font_source(old, state) {
+                Ok(value) => {
+                    translated = value;
+                    &translated
+                }
+                Err((outcome, why)) => {
+                    row.outcome = outcome;
+                    row.detail = Some(why.to_owned());
+                    rows.push(row);
+                    continue;
+                }
+            }
+        } else {
+            old
+        };
         let Some((value, clamped)) = convert(f, old, *version) else {
             row.outcome = Outcome::Invalid;
             rows.push(row);
@@ -805,11 +861,17 @@ pub fn adopt(
         row.new_value = Some(value);
         rows.push(row);
     }
+    if let Some((state, _)) = &settings
+        && let Some(old) = state.get(OUTLINE_RAIL_MODE)
+    {
+        rows.push(outline_rail(file, old));
+    }
     if let Some((state, _)) = &settings {
         let mapped = |name: &str| {
-            FIELDS
-                .iter()
-                .any(|f| f.store == SETTINGS_STORE && f.field == name)
+            name == OUTLINE_RAIL_MODE
+                || FIELDS
+                    .iter()
+                    .any(|f| f.store == SETTINGS_STORE && f.field == name)
         };
         for (name, old) in state {
             if mapped(name) {
@@ -849,6 +911,30 @@ pub fn adopt(
         rows.extend(shortcut_rows);
     }
     rows
+}
+
+/// 0.1's outline rail switch into [`OUTLINE_HIDDEN`]. 0.1 read `visible`
+/// and its retired `always` / `auto` as shown, its default.
+fn outline_rail(file: &mut SettingsFile, old: &Value) -> Carried {
+    let mut row = Carried {
+        kind: "setting",
+        old_key: format!("{SETTINGS_STORE}.{OUTLINE_RAIL_MODE}"),
+        new_key: Some(OUTLINE_HIDDEN.to_owned()),
+        outcome: Outcome::Default,
+        old_value: Some(old.clone()),
+        new_value: None,
+        detail: None,
+    };
+    match old.as_str() {
+        Some("hidden") => {
+            file.set_device_memory(OUTLINE_HIDDEN, Some(Value::Bool(true)));
+            row.outcome = Outcome::Adopted;
+            row.new_value = Some(Value::Bool(true));
+        }
+        Some("visible" | "always" | "auto") => {}
+        _ => row.outcome = Outcome::Invalid,
+    }
+    row
 }
 
 /// The 0.1 key a synced key of this client was synced under by 0.1, if any.
@@ -996,11 +1082,14 @@ mod tests {
             let mapped = FIELDS
                 .iter()
                 .filter(|f| f.store == SETTINGS_STORE && f.field == name)
-                .count();
+                .count()
+                + usize::from(name == OUTLINE_RAIL_MODE);
             let unmapped = NO_EQUIVALENT.iter().filter(|n| n.field == name).count();
             assert_eq!(mapped + unmapped, 1, "{name}");
         }
-        assert_eq!(FIELDS.len() + NO_EQUIVALENT.len(), state.len() + 1);
+        // + the outline rail (a device value, not a key); - the check-in's
+        // switch (another store).
+        assert_eq!(FIELDS.len() + NO_EQUIVALENT.len() + 1, state.len() + 1);
         for f in FIELDS {
             assert!(find(f.key).is_some(), "{}", f.key);
         }
@@ -1041,7 +1130,7 @@ mod tests {
             json!({
                 "themeMode": "dark", "accentColor": "#aa5500",
                 "agentEditRevealAnimation": false, "interfaceTextSize": "large", "uiLocale": "ja",
-                "editorFontSource": "system", "editorSystemFontFamily": "Georgia",
+                "editorFontSource": "system-custom", "editorSystemFontFamily": "Georgia",
                 "bodyFontSize": 20, "lineHeight": 1.8, "editorTextWrap": "pretty",
                 "paragraphSpacing": 0.5, "maxLineWidth": 900, "paragraphIndent": "two",
                 "editorIndentStep": 4, "autoImmersiveWriting": true,
@@ -1152,6 +1241,56 @@ mod tests {
         assert_eq!(outcome(&rows, &s("accentColor")), Outcome::Default);
         assert_eq!(outcome(&rows, &s("entityLinkKindColors")), Outcome::Default);
         assert_eq!(file.get(AGENT_PROVIDER), json!("deepseek"));
+    }
+
+    /// 2026-12-17: 0.1's own font source names, its imported font, and its
+    /// outline rail switch.
+    #[test]
+    fn the_01_font_sources_and_the_hidden_outline_come_over() {
+        let s = |f: &str| format!("{SETTINGS_STORE}.{f}");
+        let mut file = SettingsFile::in_memory();
+        let mut state = defaults();
+        state["editorFontSource"] = json!("system-custom");
+        state["editorSystemFontFamily"] = json!("Georgia");
+        state[OUTLINE_RAIL_MODE] = json!("hidden");
+        let rows = adopt(&mut file, &entries(state, None, None), &here(&|_| false));
+        assert_eq!(outcome(&rows, &s("editorFontSource")), Outcome::Adopted);
+        assert_eq!(file.get(FONT_SOURCE), json!("system"));
+        assert_eq!(file.get(FONT_FAMILY), json!("Georgia"));
+        assert_eq!(outcome(&rows, &s(OUTLINE_RAIL_MODE)), Outcome::Adopted);
+        assert_eq!(file.device_memory(OUTLINE_HIDDEN), Some(&json!(true)));
+
+        for (source, family, want) in [
+            // 0.1 showed its default for a system font without a name.
+            ("system-custom", "  ", Outcome::Default),
+            // The file stayed in 0.1's WebView storage.
+            ("imported", "", Outcome::NoEquivalent),
+            // Not one of 0.1's names (this client's own `system`).
+            ("system", "Georgia", Outcome::Invalid),
+        ] {
+            let mut file = SettingsFile::in_memory();
+            let mut state = defaults();
+            state["editorFontSource"] = json!(source);
+            state["editorSystemFontFamily"] = json!(family);
+            state[OUTLINE_RAIL_MODE] = json!("always");
+            let rows = adopt(&mut file, &entries(state, None, None), &here(&|_| false));
+            let row = rows
+                .iter()
+                .find(|r| r.old_key == s("editorFontSource"))
+                .unwrap();
+            assert_eq!(row.outcome, want, "{source}");
+            assert!(row.detail.is_some(), "{source} says why");
+            if source == "imported" {
+                assert_eq!(row.detail.as_deref(), Some(IMPORTED_FONT_WHY));
+            }
+            assert!(
+                file.stored(find(FONT_SOURCE).unwrap(), None).is_none(),
+                "{source}: this client's default"
+            );
+            // 0.1's retired `always` was its shown rail.
+            assert_eq!(outcome(&rows, &s(OUTLINE_RAIL_MODE)), Outcome::Default);
+            assert_eq!(file.device_memory(OUTLINE_HIDDEN), None);
+        }
     }
 
     #[test]
