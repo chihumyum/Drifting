@@ -337,9 +337,14 @@ impl<'a> ProseTxn<'a> {
         let fresh = EmbedId::new_v7();
         match from.embed(id) {
             Some(EmbedView::Table {
-                cols, rows, cells, ..
+                cols,
+                rows,
+                cells,
+                header_row,
+                ..
             }) => {
                 let t = self.insert_embed(para_start, &fresh, &EmbedKind::Table)?;
+                t.set_header_row(header_row)?;
                 for (lines, col) in [(&cols, true), (&rows, false)] {
                     let mut last: Option<PosKey> = None;
                     for l in lines {

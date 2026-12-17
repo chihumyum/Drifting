@@ -552,6 +552,11 @@ fn convert(raw: &[Raw], defs: &Defs, images: &mut usize, out: &mut Vec<Block>, m
                             .collect()
                     })
                     .collect(),
+                // Only the Markdown folder keeps tables (`mirror`), and every
+                // table's file starts with a header line, so the line says
+                // nothing about the table's own switch (`header_row`), which
+                // the folder leaves as it is.
+                header: false,
             }),
             Raw::Rule => out.push(Block::Break),
             Raw::Code(lines) => {

@@ -6,6 +6,17 @@
 
 2026-11-08。F4 编辑引擎的输入子线（[f4-editor.md](f4-editor.md)「下一轮怎么拆」的 F4c 一行，和「GPUI 补丁台账」的 G4）。代码在 `next/crates/gpui-prose/src/input/`（MIT OR Apache-2.0，不依赖任何 `dr-*`），`editor.rs` 只加了一个字段、一行注册和一处视图包装（见「改了 editor.rs 的哪几行」）。
 
+## 拖动选中的字（2026-12-17）
+
+作者 12-17 定，照 0.1（ProseMirror）的样子补：
+
+- **怎么拖**：在选中的字上按下（只按一下、不按 ⇧），先不放光标；移动不到 4 px（`TEXT_DRAG_THRESHOLD`）就松开，当作一次点击，光标放到那里。移动到 4 px 以上就是在拖：指针下面画一条不闪的竖线（`CursorLayer` 的落点），表示松开时字放到哪里；拖到窗口边会和拖选一样滚动。
+- **松开**：选中的字挪到那条竖线的位置，挪过去以后还是选中的。字带着自己的格式；选的是整段的话，段落的样子（标题级别、引用、列表……）也带着，和剪贴板粘贴的规则一样（`ProseDoc::fragment` 再 `PastePlan`）。松开时按着 ⌥（Windows 是 Alt）就是复制，原来的字不动。
+- **撤销**：同一章里一步撤销。整书视图里拖到另一章：两章各改一步，记成一组，⌘Z（光标此时在落下的那章）一起撤回。
+- **什么时候不动**：松开在选中的字上面（包括两头）、不在字上、在嵌入或分隔线那一段、在编辑器外面，都什么也不挪；拖着出了编辑器再松开也一样。选区里有嵌入（表格、图片）或跨章时不能拖：在上面按下就是普通的点击。组字时不拖。
+- **和 0.1 不同的**：拖着时按 Esc 不会取消（拖回选区上松开就是取消）；挪动的字上挂的批注锚点和剪切再粘贴一样收拢；待办链接（`block::TODO`）不跟着挪，和粘贴一样。
+- 代码：`gpui-prose/src/input/mouse.rs` 的 `TextDrag`、`move_selection_to`、`text_drop`，`render/cursor.rs` 的落点，`text/fragment.rs` 的 `ProseDoc::fragment`；`editor.rs` 多注册一个 `on_mouse_up_out`（拖出编辑器松开时收尾）。测试：`gpui-prose` 的 `input/tests/text_drag.rs` 六条，`dr-editor` 的 `tests/assist.rs` `selected_words_drag_in_a_chapter`、`tests/book.rs` `selected_words_dragged_into_another_chapter_undo_in_one_step`。
+
 ## 轨道 2：输入对齐（2026-11-09）
 
 本轮从 `main` 的 `f930cd90` 分出 `codex/track2-editor-input`，只接编辑引擎、输入、数字格式、公共播放接口与性能测量；不改人物链接、按种类的画层或数据模型，不合 main、不推送。共享改动限于下述 `dr-ui` 输入入口和 `PlatformHooks` 调用方。

@@ -345,6 +345,8 @@
     "fmt_underline": "밑줄",
     "mention_create_entry_prefix": "항목 「",
     "mention_create_entry_suffix": "」 만들기",
+    "slash_align_center": "가운데 정렬",
+    "slash_align_right": "오른쪽 정렬",
     "slash_bullet_list": "글머리 기호 목록",
     "slash_callout": "콜아웃",
     "slash_code_block": "코드 블록",
@@ -697,6 +699,9 @@
       "empty": "이미지나 페이지 위를 드래그하여 첫 댓글을 추가하세요.",
       "listLabel": "이 자료의 댓글",
       "stopDrawing": "댓글 달기 종료"
+    },
+    "table": {
+      "headerRow": "머리글 행"
     },
     "zoomIn": "확대",
     "zoomOut": "축소",

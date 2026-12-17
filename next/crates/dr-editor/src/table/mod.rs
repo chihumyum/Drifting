@@ -14,8 +14,14 @@
 //! - ← → at a cell's start or end, ↑ ↓ on its first or last row: the
 //!   neighbouring cell; past the table's edge, the text before or after it.
 //! - The bar above the focused cell (hidden while typing, back 600 ms after
-//!   the last keystroke): 加一行, 加一列, 删除行, 删除列, 删除表格. No header
-//!   row: the schema has none (0.1's header cells import as cells).
+//!   the last keystroke): 加一行, 加一列, 删除行, 删除列, 删除表格.
+//! - The header row (2026-12-17 作者定): one switch per table, 「表头行」 in
+//!   the table's `⋯` menu, stored as the table's optional `header_row`
+//!   (`loro-schema.md`). Its cells' words are semibold (0.1's `th`, no wash).
+//!   A table from the slash menu starts with one. A table copied here from
+//!   its header row down (the whole table, or cells from its first row)
+//!   pastes as a table with one ([`clip::HEADER_KEY`]); another program's
+//!   grid or tab-separated text does not.
 //! - Equal columns over the text's width, cells top-aligned, hairline rules.
 //! - Undo: one history for the note. A cell's typing and the bar's changes
 //!   are folded into the body editor's steps, and ⌘Z in a cell undoes there.
@@ -103,6 +109,16 @@ fn sub_map(m: &loro::LoroMap, key: &str) -> Option<loro::LoroMap> {
         loro::ValueOrContainer::Container(loro::Container::Map(m)) => Some(m),
         _ => None,
     }
+}
+
+/// Whether table `embed`'s first row is its header row.
+pub(crate) fn read_header_row(doc: &LoroDoc, embed: &str) -> bool {
+    sub_map(&doc.get_map(cell::EMBEDS), embed).is_some_and(|entry| {
+        matches!(
+            entry.get(dr_doc::prose::HEADER_ROW),
+            Some(loro::ValueOrContainer::Value(loro::LoroValue::Bool(true)))
+        )
+    })
 }
 
 /// Table `embed`'s columns and rows in order, if it is a table.
@@ -265,6 +281,8 @@ pub(crate) fn write_grid(
 
 struct CellView {
     editor: Entity<ProseEditor>,
+    /// Drawn as a header cell (the header row's).
+    header: bool,
     items: Arc<AtomicUsize>,
     accepted_input: cell::InputReceipt,
     bounds: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
@@ -320,6 +338,8 @@ pub struct TableView {
     parked: Option<Parked>,
     /// Open row/column/table `⋯` menu (Plot Grid-style handle menu, 2026-12-09).
     axis_menu: Option<(TableAxis, String)>,
+    /// Whether the first row is the header row.
+    header_row: bool,
 }
 
 impl EventEmitter<TableEvent> for TableView {}
@@ -328,10 +348,16 @@ impl TableView {
     /// Opens table `embed` of the note; `None` if it is not a table.
     pub(crate) fn open(host: Rc<NoteHost>, embed: EmbedId) -> Option<TableView> {
         let feed = Arc::new(TableFeed::default());
-        let (subscription, structure) = {
+        let (subscription, structure, header_row) = {
             let (feed, embed) = (feed.clone(), embed.to_string());
             host.handle
-                .read(move |doc| (feed.subscribe(doc, &embed), read_structure(doc, &embed)))
+                .read(move |doc| {
+                    (
+                        feed.subscribe(doc, &embed),
+                        read_structure(doc, &embed),
+                        read_header_row(doc, &embed),
+                    )
+                })
                 .ok()?
         };
         let (cols, rows) = structure?;
@@ -363,6 +389,7 @@ impl TableView {
             drag_from: None,
             parked: None,
             axis_menu: None,
+            header_row,
         })
     }
 
@@ -376,6 +403,16 @@ impl TableView {
 
     pub fn cols(&self) -> &[TableLine] {
         &self.cols
+    }
+
+    /// Whether the first row is the header row.
+    pub fn header_row(&self) -> bool {
+        self.header_row
+    }
+
+    /// Whether cell `key` is drawn as a header cell.
+    fn is_header(&self, key: &CellKey) -> bool {
+        self.header_row && self.rows.first().is_some_and(|r| r.id == key.0)
     }
 
     /// The editor of cell (`row`, `col`) (by index), once drawn.
@@ -406,9 +443,15 @@ impl TableView {
             .collect()
     }
 
-    fn cell_style(&self) -> ProseStyle {
+    /// A cell's look; a header cell's words semibold, as 0.1's `th`.
+    fn cell_style(&self, header: bool) -> ProseStyle {
         let body = self.host.style.borrow();
         ProseStyle {
+            body_weight: if header {
+                gpui::FontWeight::SEMIBOLD
+            } else {
+                body.body_weight
+            },
             body_size: px(14.5),
             body_line_height: 1.6,
             paragraph_spacing: 0.,
@@ -438,7 +481,8 @@ impl TableView {
             title: "".into(),
             doc: ProseDoc::open(Box::new(source)),
         }]);
-        let style = self.cell_style();
+        let header = self.is_header(key);
+        let style = self.cell_style(header);
         let extension = self.host.extension.clone();
         let editor = cx.new(|cx| {
             let mut e = ProseEditor::with_options(
@@ -466,6 +510,7 @@ impl TableView {
         let events = Subscription::join(events, typed);
         CellView {
             editor,
+            header,
             items,
             accepted_input,
             bounds: Rc::default(),
@@ -530,16 +575,17 @@ impl TableView {
     pub(crate) fn sync(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.feed.take_structure() {
             let embed = self.embed.to_string();
-            if let Ok(Some((cols, rows))) = self
+            if let Ok((Some((cols, rows)), header_row)) = self
                 .host
                 .handle
-                .read(move |doc| read_structure(doc, &embed))
+                .read(move |doc| (read_structure(doc, &embed), read_header_row(doc, &embed)))
             {
                 self.cols = cols;
                 self.rows = rows;
+                self.header_row = header_row;
             }
         }
-        let style = self.cell_style();
+        let style = self.cell_style(false);
         let restyle = self.style.as_ref() != Some(&style);
         let keys: Vec<CellKey> = self
             .rows
@@ -553,6 +599,21 @@ impl TableView {
                 self.cells.insert(key.clone(), view);
             }
         }
+        // The header row's cells, as the switch and the first row now are.
+        let headers: Vec<(CellKey, bool)> = self
+            .cells
+            .iter()
+            .map(|(key, view)| (key.clone(), view.header))
+            .filter(|(key, header)| restyle || self.is_header(key) != *header)
+            .collect();
+        for (key, _) in headers {
+            let header = self.is_header(&key);
+            let style = self.cell_style(header);
+            if let Some(view) = self.cells.get_mut(&key) {
+                view.header = header;
+                view.editor.update(cx, |e, cx| e.set_style(style, cx));
+            }
+        }
         let commits = self.feed.commits();
         if commits != self.seen || restyle || self.refresh_cells {
             self.refresh_cells = false;
@@ -560,9 +621,6 @@ impl TableView {
             for view in self.cells.values() {
                 view.editor.update(cx, |e, cx| {
                     e.refresh_chapter(0, cx);
-                    if restyle {
-                        e.set_style(style.clone(), cx);
-                    }
                     crate::highlight::decorate(e, 0, cx);
                 });
             }
@@ -978,6 +1036,16 @@ impl TableView {
         );
     }
 
+    /// 表头行: the first row becomes the header row, or an ordinary row
+    /// again; one step.
+    pub fn toggle_header_row(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let on = !self.header_row;
+        if self.write(cx, move |w| w.set_header_row(on)).is_some() {
+            self.header_row = on;
+        }
+        self.sync(window, cx);
+    }
+
     /// 删除表格: the embed paragraph goes (its entry stays for undo).
     pub fn delete_table(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let (chapter, embed) = (self.host.chapter, self.embed.to_string());
@@ -1333,6 +1401,7 @@ impl TableView {
                 let last_c = self.cols.len().saturating_sub(1);
                 let t_row = this.clone();
                 let t_col = this.clone();
+                let t_head = this.clone();
                 let t_del = this.clone();
                 menu = menu
                     .item(
@@ -1356,6 +1425,21 @@ impl TableView {
                                     t.focus_cell(0, last_c + 1, false, window, cx);
                                 });
                             }),
+                    )
+                    .item(
+                        MenuItem::new(
+                            "dr-table-menu-header-row",
+                            Icon::Table,
+                            strings.table_header_row,
+                        )
+                        .checked(self.header_row)
+                        .on_click(move |_, window, cx| {
+                            t_head.update(cx, |t, cx| {
+                                t.axis_menu = None;
+                                t.end_cell_selection(cx);
+                                t.toggle_header_row(window, cx);
+                            });
+                        }),
                     )
                     .item(
                         MenuItem::new("dr-table-menu-delete", Icon::Trash, strings.table_delete)

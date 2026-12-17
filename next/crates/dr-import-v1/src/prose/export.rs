@@ -131,7 +131,11 @@ fn embed_block(p: &Para, e: &EmbedView) -> Value {
             json!({"type": "materialEmbed", "attrs": a})
         }
         EmbedView::Table {
-            rows, cols, cells, ..
+            rows,
+            cols,
+            cells,
+            header_row,
+            ..
         } => {
             let mut a = Map::new();
             if let Some(id) = &p.id {
@@ -139,7 +143,9 @@ fn embed_block(p: &Para, e: &EmbedView) -> Value {
             }
             let rows: Vec<Value> = rows
                 .iter()
-                .map(|r| {
+                .enumerate()
+                .map(|(ix, r)| {
+                    let kind = cell_kind(*header_row && ix == 0);
                     let cells: Vec<Value> = cols
                         .iter()
                         .filter_map(|c| cells.get(&(r.id.clone(), c.id.clone())))
@@ -155,7 +161,7 @@ fn embed_block(p: &Para, e: &EmbedView) -> Value {
                                     json!({"type": "paragraph", "content": content})
                                 })
                                 .collect();
-                            json!({"type": "tableCell", "content": paras})
+                            json!({"type": kind, "content": paras})
                         })
                         .collect();
                     json!({"type": "tableRow", "content": cells})
@@ -165,6 +171,11 @@ fn embed_block(p: &Para, e: &EmbedView) -> Value {
         }
         EmbedView::Other { .. } => json!({"type": "paragraph", "content": []}),
     }
+}
+
+/// A cell of the header row is 0.1's `tableHeader`.
+fn cell_kind(header: bool) -> &'static str {
+    if header { "tableHeader" } else { "tableCell" }
 }
 
 fn list_type(kind: &ListKind) -> &'static str {
@@ -495,7 +506,11 @@ fn embed_block_v3(p: &Para, e: &EmbedView) -> Value {
             json!({"type": "materialEmbed", "attrs": a})
         }
         EmbedView::Table {
-            rows, cols, cells, ..
+            rows,
+            cols,
+            cells,
+            header_row,
+            ..
         } => {
             let mut a = Map::new();
             if let Some(id) = &p.id {
@@ -503,7 +518,9 @@ fn embed_block_v3(p: &Para, e: &EmbedView) -> Value {
             }
             let rows: Vec<Value> = rows
                 .iter()
-                .map(|r| {
+                .enumerate()
+                .map(|(ix, r)| {
+                    let kind = cell_kind(*header_row && ix == 0);
                     let row_cells: Vec<Value> = cols
                         .iter()
                         .filter_map(|c| {
@@ -517,7 +534,7 @@ fn embed_block_v3(p: &Para, e: &EmbedView) -> Value {
                                 vec![json!({"type": "text", "text": text})]
                             };
                             Some(json!({
-                                "type": "tableCell",
+                                "type": kind,
                                 "content": [{"type": "paragraph", "content": content}]
                             }))
                         })

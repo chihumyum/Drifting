@@ -54,6 +54,8 @@
     "fmt_underline": "底線",
     "mention_create_entry_prefix": "建立條目「",
     "mention_create_entry_suffix": "」",
+    "slash_align_center": "置中",
+    "slash_align_right": "靠右對齊",
     "slash_bullet_list": "項目符號清單",
     "slash_callout": "提示區塊",
     "slash_code_block": "程式碼區塊",

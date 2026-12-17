@@ -56,6 +56,8 @@
     "fmt_underline": "Souligné",
     "mention_create_entry_prefix": "Créer l’entrée « ",
     "mention_create_entry_suffix": " »",
+    "slash_align_center": "Centrer",
+    "slash_align_right": "Aligner à droite",
     "slash_bullet_list": "Liste à puces",
     "slash_callout": "Encadré",
     "slash_code_block": "Bloc de code",

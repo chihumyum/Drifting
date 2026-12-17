@@ -100,7 +100,7 @@
     {
       "app": "state.get",
       "expect": {
-        "/import/differences/total": 24,
+        "/import/differences/total": 21,
         "/import/differences/open": false,
         "/import/books/0/differing": 21,
         "/import/books/1/differing": 3
@@ -112,7 +112,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样",
+        "label": "有 21 处和旧版不完全一样",
         "timeout_ms": 10000
       },
       "expect": {
@@ -135,7 +135,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       }
     },
     {
@@ -151,7 +151,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       },
       "expect": {
         "/count": 1
@@ -298,7 +298,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       }
     },
     {
@@ -423,7 +423,7 @@
     {
       "app": "state.get",
       "expect": {
-        "/import/differences/total": 24,
+        "/import/differences/total": 21,
         "/import/differences/open": false,
         "/import/books/0/differing": 21,
         "/import/books/1/differing": 3
@@ -434,7 +434,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样",
+        "label": "有 21 处和旧版不完全一样",
         "timeout_ms": 10000
       },
       "expect": {
@@ -456,7 +456,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       }
     },
     {
@@ -472,7 +472,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       },
       "expect": {
         "/count": 1
@@ -611,7 +611,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "有 24 处和旧版不完全一样"
+        "label": "有 21 处和旧版不完全一样"
       }
     },
     {
@@ -736,7 +736,7 @@
     {
       "app": "state.get",
       "expect": {
-        "/import/differences/total": 24,
+        "/import/differences/total": 21,
         "/import/differences/open": false,
         "/import/books/0/differing": 21,
         "/import/books/1/differing": 3
@@ -747,7 +747,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1",
+        "label": "21 places aren't quite the same as in 0.1",
         "timeout_ms": 10000
       },
       "expect": {
@@ -769,7 +769,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       }
     },
     {
@@ -785,7 +785,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       },
       "expect": {
         "/count": 1
@@ -924,7 +924,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       }
     },
     {
@@ -1049,7 +1049,7 @@
     {
       "app": "state.get",
       "expect": {
-        "/import/differences/total": 24,
+        "/import/differences/total": 21,
         "/import/differences/open": false,
         "/import/books/0/differing": 21,
         "/import/books/1/differing": 3
@@ -1060,7 +1060,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1",
+        "label": "21 places aren't quite the same as in 0.1",
         "timeout_ms": 10000
       },
       "expect": {
@@ -1082,7 +1082,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       }
     },
     {
@@ -1098,7 +1098,7 @@
       "app": "ui.find",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       },
       "expect": {
         "/count": 1
@@ -1237,7 +1237,7 @@
       "app": "ui.press",
       "params": {
         "role": "Button",
-        "label": "24 places aren't quite the same as in 0.1"
+        "label": "21 places aren't quite the same as in 0.1"
       }
     },
     {

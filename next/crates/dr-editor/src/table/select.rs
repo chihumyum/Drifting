@@ -465,7 +465,9 @@ impl TableView {
             .unwrap_or_default();
         let texts = rect(&cells, &rows, &cols);
         let marks = rect(&marks, &rows, &cols);
-        let item = match clip::table_item(&texts, &marks) {
+        // Copied from the header row down: the cells keep it.
+        let header = self.header_row() && rows.start == 0;
+        let item = match clip::table_item(&texts, &marks, header) {
             Ok(item) => item,
             Err(e) => {
                 crate::links::clipboard_refused(cx, e);

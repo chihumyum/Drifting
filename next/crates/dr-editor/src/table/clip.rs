@@ -11,6 +11,8 @@
 //! program takes its cells' marks from the HTML the platform reads beside
 //! the text, when that HTML is the same table
 //! ([`crate::clipboard::html_table_marks`]); otherwise it pastes plain.
+//! A copy whose first row is the table's header row says so
+//! ([`HEADER_KEY`], 2026-12-17), so the table pasted from it has one too.
 //!
 //! When text is a table: [`parse_grid`] reads any tab-separated text; the
 //! note decides by size (a grid pasted into a cell fills from there; into
@@ -25,6 +27,10 @@ use super::CELL_BREAK;
 
 /// The metadata key of a copied table: `{"drifting_table": [[cell, …], …]}`.
 pub const TABLE_KEY: &str = "drifting_table";
+
+/// The metadata key saying the copied cells' first row is a header row:
+/// `true`, written only then.
+pub const HEADER_KEY: &str = "drifting_table_header";
 
 /// The metadata key of its cells' marks, shaped as the cells: each cell's
 /// `[[start, end, key, value], …]` (characters of the cell).
@@ -64,8 +70,12 @@ pub fn to_tsv(cells: &[Vec<String>]) -> String {
 }
 
 /// The clipboard item for a copied table: the text, the cells and their
-/// marks.
-pub fn table_item(cells: &[Vec<String>], marks: &GridMarks) -> Result<ClipboardItem, String> {
+/// marks, and whether its first row is a header row.
+pub fn table_item(
+    cells: &[Vec<String>],
+    marks: &GridMarks,
+    header: bool,
+) -> Result<ClipboardItem, String> {
     for (r, row) in marks.iter().enumerate() {
         for (c, cell) in row.iter().enumerate() {
             let text = cells
@@ -83,14 +93,24 @@ pub fn table_item(cells: &[Vec<String>], marks: &GridMarks) -> Result<ClipboardI
                 .collect::<Result<Vec<_>, _>>()
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let mut meta = json!({ TABLE_KEY: cells, "drifting_table_marks_v3": marks });
+    if header {
+        meta[HEADER_KEY] = json!(true);
+    }
     Ok(ClipboardItem::new_string_with_json_metadata(
         to_tsv(cells),
-        json!({ TABLE_KEY: cells, "drifting_table_marks_v3": marks }),
+        meta,
     ))
 }
 
 pub fn table_from_clipboard(item: &ClipboardItem) -> Option<Vec<Vec<String>>> {
     serde_json::from_value(crate::clipboard::metadata(item)?.get(TABLE_KEY)?.clone()).ok()
+}
+
+/// Whether the copied table's first row is a header row.
+pub fn header_from_clipboard(item: &ClipboardItem) -> bool {
+    crate::clipboard::metadata(item)
+        .is_some_and(|m| m.get(HEADER_KEY).and_then(serde_json::Value::as_bool) == Some(true))
 }
 
 /// A malformed rich item is an error, never permission to discard its marks.
@@ -250,7 +270,11 @@ mod tests {
                 ),
             ],
         ]];
-        let item = table_item(&cells, &marks).unwrap();
+        let item = table_item(&cells, &marks, false).unwrap();
+        assert!(!header_from_clipboard(&item));
+        let headed = table_item(&cells, &marks, true).unwrap();
+        assert!(header_from_clipboard(&headed));
+        assert_eq!(table_from_clipboard(&headed).as_ref(), Some(&cells));
         assert_eq!(table_from_clipboard(&item), Some(cells));
         assert_eq!(marks_from_clipboard(&item).unwrap(), marks);
         assert_eq!(marks_at(&marks, 0, 1).len(), 2);

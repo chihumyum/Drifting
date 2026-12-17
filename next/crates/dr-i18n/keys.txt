@@ -298,6 +298,7 @@ materialEditor.regions.drawHint
 materialEditor.regions.empty
 materialEditor.regions.listLabel
 materialEditor.regions.stopDrawing
+materialEditor.table.headerRow
 materialEditor.zoomIn
 materialEditor.zoomOut
 materialEditor.zoomReset

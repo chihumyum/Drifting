@@ -54,6 +54,8 @@
     "fmt_underline": "Unterstrichen",
     "mention_create_entry_prefix": "Eintrag „",
     "mention_create_entry_suffix": "“ erstellen",
+    "slash_align_center": "Zentriert",
+    "slash_align_right": "Rechtsbündig",
     "slash_bullet_list": "Aufzählung",
     "slash_callout": "Hinweisblock",
     "slash_code_block": "Codeblock",

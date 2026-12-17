@@ -10,6 +10,10 @@ use loro::{LoroMap, LoroText, LoroValue, ValueOrContainer};
 
 use crate::error::Result;
 
+/// A table entry's key: `true` when its first row is the header row
+/// (2026-12-17). Absent (every table written before it): no header row.
+pub const HEADER_ROW: &str = "header_row";
+
 /// What an embed is.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EmbedKind {
@@ -55,6 +59,9 @@ pub enum EmbedView {
         /// `(row, col) → cell text`; cells whose row or column is gone are
         /// left out.
         cells: BTreeMap<(String, String), String>,
+        /// Whether the first row is the table's header row (optional
+        /// `header_row = true`; a table without the key has none).
+        header_row: bool,
     },
     Asset {
         id: EmbedId,
@@ -132,6 +139,10 @@ impl EmbedView {
                     cols,
                     rows,
                     cells,
+                    header_row: matches!(
+                        m.get(HEADER_ROW),
+                        Some(ValueOrContainer::Value(LoroValue::Bool(true)))
+                    ),
                 }
             }
             Some("asset") => EmbedView::Asset {
@@ -183,6 +194,17 @@ impl TableWriter {
     /// Add (or move) a row at position `pos`.
     pub fn add_row(&self, id: &str, pos: &PosKey) -> Result<()> {
         self.line("rows", id, pos).map(|_| ())
+    }
+
+    /// Makes the first row the header row, or an ordinary row again (the
+    /// key is written only while on).
+    pub fn set_header_row(&self, on: bool) -> Result<()> {
+        if on {
+            self.entry.insert(HEADER_ROW, true)?;
+        } else if self.entry.get(HEADER_ROW).is_some() {
+            self.entry.delete(HEADER_ROW)?;
+        }
+        Ok(())
     }
 
     pub fn remove_row(&self, id: &str) -> Result<()> {

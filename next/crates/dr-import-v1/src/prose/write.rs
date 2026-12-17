@@ -109,9 +109,11 @@ fn insert_embed(txn: &mut ProseTxn<'_>, pos: usize, embed: &EmbedView) -> Result
             cols,
             rows,
             cells,
+            header_row,
         } => {
             let stale = txn.view().embed(id);
             let table = txn.insert_embed(pos, id, &EmbedKind::Table)?;
+            table.set_header_row(*header_row)?;
             if let Some(EmbedView::Table {
                 cols: old_cols,
                 rows: old_rows,
@@ -380,9 +382,11 @@ fn insert_embed_v3(
             cols,
             rows,
             cells,
+            header_row,
         } => {
             let stale = txn.view().embed(id);
             let table = txn.insert_embed(pos, id, &EmbedKind::Table)?;
+            table.set_header_row(*header_row)?;
             if let Some(EmbedView::Table {
                 cols: old_cols,
                 rows: old_rows,

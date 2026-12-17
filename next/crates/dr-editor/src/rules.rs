@@ -103,39 +103,51 @@ fn url_rule(typed: &Typed<'_>) -> Option<InputRule> {
         .iter()
         .rposition(|c| c.is_whitespace())
         .map_or(0, |i| i + 1);
-    let mut end = raw_end;
-    while end > start
-        && matches!(
-            chars[end - 1],
-            '.' | ','
-                | ';'
-                | ':'
-                | '!'
-                | '?'
-                | ')'
-                | ']'
-                | '}'
-                | '>'
-                | '。'
-                | '，'
-                | '、'
-                | '；'
-                | '：'
-                | '！'
-                | '？'
-                | '）'
-                | '】'
-                | '》'
-                | '」'
-                | '』'
-        )
-    {
-        end -= 1;
-    }
-    if end <= start {
-        return None;
-    }
-    let url: String = chars[start..end].iter().collect();
+    let word: String = chars[start..raw_end].iter().collect();
+    let url = web_url(&word)?;
+    let end = start + url.chars().count();
+    Some(InputRule::Mark {
+        open: start..start,
+        inner: start..end,
+        close: end..end,
+        key: inline::LINK.to_owned(),
+        value: LoroValue::String(url.into()),
+    })
+}
+
+/// Punctuation a web address written in prose does not end in.
+fn trails_url(c: char) -> bool {
+    matches!(
+        c,
+        '.' | ','
+            | ';'
+            | ':'
+            | '!'
+            | '?'
+            | ')'
+            | ']'
+            | '}'
+            | '>'
+            | '。'
+            | '，'
+            | '、'
+            | '；'
+            | '：'
+            | '！'
+            | '？'
+            | '）'
+            | '】'
+            | '》'
+            | '」'
+            | '』'
+    )
+}
+
+/// The web address `word` (no whitespace) is, its trailing punctuation left
+/// off: `http://` or `https://`, then a host with a dot in it or
+/// `localhost`. `None` when it is not one.
+fn web_url(word: &str) -> Option<&str> {
+    let url = word.trim_end_matches(trails_url);
     let rest = url
         .strip_prefix("https://")
         .or_else(|| url.strip_prefix("http://"))?;
@@ -147,13 +159,18 @@ fn url_rule(typed: &Typed<'_>) -> Option<InputRule> {
     {
         return None;
     }
-    Some(InputRule::Mark {
-        open: start..start,
-        inner: start..end,
-        close: end..end,
-        key: inline::LINK.to_owned(),
-        value: LoroValue::String(url.into()),
-    })
+    Some(url)
+}
+
+/// The web address pasted `text` is, taken whole (spaces and line breaks
+/// around it aside): the typed-address rule's address with nothing before
+/// or after it, not even trailing punctuation. `None` for anything else.
+pub(crate) fn pasted_url(text: &str) -> Option<&str> {
+    let text = text.trim();
+    if text.chars().any(char::is_whitespace) {
+        return None;
+    }
+    web_url(text).filter(|url| url.len() == text.len())
 }
 
 /// `==text==`: highlight mark (with the same CJK freedom as `**`: the marker
@@ -496,6 +513,34 @@ mod tests {
             })
         );
         assert_eq!(rule("https:// "), None);
+    }
+
+    /// Pasting links selected words only when the clipboard's text, taken
+    /// whole, is one web address by the typed-address rule (2026-12-17).
+    #[test]
+    fn a_pasted_web_address_is_taken_whole() {
+        assert_eq!(
+            pasted_url("https://example.com/a?b=1#c"),
+            Some("https://example.com/a?b=1#c")
+        );
+        assert_eq!(
+            pasted_url("  http://localhost:3000/x\n"),
+            Some("http://localhost:3000/x")
+        );
+        for not_one in [
+            "",
+            "example.com",
+            "ftp://example.com",
+            "https://",
+            "https://intranet",
+            "看 https://example.com",
+            "https://example.com 和 https://example.org",
+            "https://example.com/a。",
+            "https://example.com.",
+            "https://example.com\nhttps://example.org",
+        ] {
+            assert_eq!(pasted_url(not_one), None, "{not_one:?}");
+        }
     }
 
     #[test]

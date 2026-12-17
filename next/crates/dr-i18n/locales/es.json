@@ -347,6 +347,8 @@
     "fmt_underline": "Subrayado",
     "mention_create_entry_prefix": "Crear entrada «",
     "mention_create_entry_suffix": "»",
+    "slash_align_center": "Centrar",
+    "slash_align_right": "Alinear a la derecha",
     "slash_bullet_list": "Lista con viñetas",
     "slash_callout": "Aviso",
     "slash_code_block": "Bloque de código",
@@ -708,6 +710,9 @@
       "empty": "Arrastra sobre la imagen o página para añadir el primer comentario.",
       "listLabel": "Comentarios de este material",
       "stopDrawing": "Dejar de comentar"
+    },
+    "table": {
+      "headerRow": "Fila de encabezado"
     },
     "zoomIn": "Acercar",
     "zoomOut": "Alejar",

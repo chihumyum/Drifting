@@ -141,6 +141,11 @@ impl MaterialBlock {
         &self.look
     }
 
+    /// Where the block was last drawn, in window coordinates.
+    pub fn bounds(&self) -> Option<Bounds<Pixels>> {
+        self.bounds.get()
+    }
+
     /// The live file's facts; `None` when it is in Recently Deleted or purged.
     pub fn facts(&mut self) -> Option<&MaterialFacts> {
         self.ensure_state();
@@ -358,6 +363,15 @@ impl MaterialBlock {
                 e.press_backspace(window, cx);
             });
         }
+    }
+
+    /// What dragging this file carries ([`crate::embeds::EmbedDrag`]).
+    fn drag(&self, label: &str) -> Option<crate::embeds::EmbedDrag> {
+        Some(crate::embeds::EmbedDrag {
+            doc: self.host.doc_id.clone(),
+            embed: EmbedId::parse(&self.embed).ok()?,
+            label: label.to_owned().into(),
+        })
     }
 
     fn select(&self, window: &mut Window, cx: &mut App) {
@@ -820,8 +834,12 @@ impl Render for MaterialBlock {
                     let fig_box = match facts.picture.clone() {
                         Some(path) => {
                             let (open_ent, pick_ent) = (this.clone(), this.clone());
+                            let drag = self.drag(&facts.title);
                             div()
                                 .id("picture")
+                                .when_some(drag, |d, drag| {
+                                    d.on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                                })
                                 .w_full()
                                 .relative()
                                 .rounded(px(radius::SM))
@@ -971,8 +989,12 @@ impl Render for MaterialBlock {
                         .into_any_element(),
                 };
                 let open_ent = cx.entity();
+                let drag = self.drag(&facts.title);
                 let card_inner = div()
                     .id("pdf-card")
+                    .when_some(drag, |d, drag| {
+                        d.on_drag(drag, |drag, _, _, cx| cx.new(|_| drag.clone()))
+                    })
                     .relative()
                     .w_full()
                     .flex()

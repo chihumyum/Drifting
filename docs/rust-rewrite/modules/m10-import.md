@@ -128,7 +128,7 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 - 内置的「关联」类型本身、一头是图片／PDF／批注／待办／补丁的关系：[kernel-v5 第 19 节「导入 0.1」](../kernel-v5.md#导入-01)（原值在 `import_original` 的 `relations / dropped`）。
 - 关系类型的角色名、颜色、端点种类：同上，只进回执。
 - 批注正文的格式（加粗、列表）：批注正文是纯文字加链接（上文「待协调」4，kernel-v5 第 19 节），原 JSON 在 `import_original`，回执 `comment-body-formatting-kept-as-text`。
-- 表格的表头按普通格：上文「正文」的规整清单（`table-header-cell`）。格子里的格式现在保留。
+- 表格的表头：2026-12-17 作者定，第一行全是表头格的表格，导成带表头行的表格（`header_row`），不再记 `table-header-cell`；别处的表头格（第一行只有一部分是表头格、或在第一行以外）仍按普通格，每格记一次 `table-header-cell`（原来是每个段落一次）。格子里的格式现在保留。
 - 0.1 Copilot 的采纳／拒绝动作：上文「书目文档：逐表怎么落」。
 - ~~还有快照历史没有预览就整库拒绝~~：同日改成跳过并记下，见下一节「旧库里新版不能照原样收下的：默认处理」。
 
@@ -884,7 +884,7 @@ cargo test -p dr-import-v1 --test v3_manifest --locked
 | `paragraph-after-final-embed` | 嵌入在最后，后面补空段 | 0 |
 | `block-id-assigned`（正文回执） | 旧数据里没有块 ID 或重复，dr-doc 修复补上 | 轻量 172、重型 3343 |
 | `list-item-extra-paragraph` | 一个列表项里有几段，新版每段一项 | 0 |
-| `table-header-cell` / `table-cell-marks` / `table-cell-span` / `table-cell-paragraphs-joined` | 表头按普通格；格子里的格式、合并和列宽不保留；格子里几段合成一段 | 0 |
+| `table-header-cell` / `table-cell-marks` / `table-cell-span` / `table-cell-paragraphs-joined` | 第一行以外或只占第一行一部分的表头格按普通格（第一行全是表头格的，2026-12-17 起导成表头行，不记）；格子里的格式、合并和列宽不保留；格子里几段合成一段 | 0 |
 | `ordered-list-start` / `align-unsupported` / `heading-level-clamped` / `indent-clamped` | 编号起点、两端对齐、超范围的标题层级和缩进 | 0 |
 | `unknown-inline:<类型>` / `unknown-mark:<类型>` / `unknown-block:<类型>` / `unknown-container:<类型>` | 新版不认识的节点和标记：行内对象从正文去掉、JSON 原样进回执；格式去掉、文字保留；块按普通段落 | 0 |
 | `highlight-in-prose` / `code-in-prose` / `note-attribute-in-prose` | 笔记才有的格式出现在正文里（旧版不允许，不该出现） | 0 |

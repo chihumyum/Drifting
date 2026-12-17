@@ -345,6 +345,8 @@
     "fmt_underline": "下線",
     "mention_create_entry_prefix": "項目「",
     "mention_create_entry_suffix": "」を作成",
+    "slash_align_center": "中央揃え",
+    "slash_align_right": "右揃え",
     "slash_bullet_list": "箇条書き",
     "slash_callout": "コールアウト",
     "slash_code_block": "コードブロック",
@@ -697,6 +699,9 @@
       "empty": "画像やページ上をドラッグして、最初のコメントを追加します。",
       "listLabel": "この資料へのコメント",
       "stopDrawing": "コメントを終了"
+    },
+    "table": {
+      "headerRow": "見出し行"
     },
     "zoomIn": "拡大",
     "zoomOut": "縮小",

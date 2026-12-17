@@ -20,16 +20,25 @@
 //!   the name linked to its target and a space, one undo step. Creating
 //!   makes the element (in the book's first category) and links it.
 //! - **Slash menu.** `/` (or `／`) anywhere; the query stops at whitespace.
-//!   Rows: 正文, 一级标题, 二级标题, 三级标题, 引用, 分隔线, matched by
-//!   their words or by `h1`, `quote`, `rule` …. Choosing removes `/query`
-//!   and changes the paragraph, one undo step. With no matching row nothing
-//!   shows (the 0.1 client showed an empty menu).
+//!   Rows in a chapter or an entry's body: 正文, 一级标题, 二级标题,
+//!   三级标题, 引用, 居中, 右对齐, 分隔线; then the inserts (the three
+//!   lists, 表格, 代码块, 行内代码, 提示块, 高亮, 图片或 PDF…); then
+//!   条目链接, 待办, 批注, 位置链接. A material note leaves out 待办 and
+//!   位置链接; a comment offers only 正文, 引用, the lists, 行内代码, 高亮
+//!   and 条目链接. Rows match by their words or by `h1`, `quote`, `rule` ….
+//!   Choosing removes `/query` and does it, one undo step. With no matching
+//!   row nothing shows (the 0.1 client showed an empty menu).
+//!   居中 and 右对齐 (2026-12-17 作者定; 0.1 had only ⌘⇧E / ⌘⇧R, no menu
+//!   row, and next/ binds no key for them, 2026-12-02) set the paragraph's
+//!   alignment; choosing the one it already has puts it back to the left.
+//!   They are not offered on a code line.
 //! - **Automatic links and repair**: [`crate::entity_links`].
 //! - **Selection bar.** 180 ms after a selection with words in it settles
 //!   (the mouse up), a horizontal bar floats 8 px above it (below when there
 //!   is no room): 正文, H1, H2, H3, 引用 | 粗体, 斜体, 下划线, 删除线 |
 //!   添加批注. The 0.1 client's 格式 flyout is laid out in the bar itself;
-//!   新建补丁 has no counterpart in the new client yet. It hides on typing,
+//!   its 新建补丁 is not carried over (patches were retired, 2026-11-25).
+//!   It hides on typing,
 //!   on a new selection (and comes back when that settles), when the editor
 //!   loses focus, and on Esc. Never on a right click: there are no custom
 //!   context menus.
@@ -151,6 +160,55 @@ impl BlockChoice {
             BlockChoice::H3 => Icon::FmtH3,
             BlockChoice::Quote => Icon::FmtQuote,
             BlockChoice::Rule => Icon::Minus,
+        }
+    }
+
+    fn matches(self, query: &str) -> bool {
+        let q = query.to_lowercase();
+        self.label().contains(&q) || self.words().iter().any(|w| w.starts_with(&q))
+    }
+}
+
+/// A paragraph alignment of the slash menu, among the formats after 引用
+/// (2026-12-17 作者定: 居中 and 右对齐, no shortcut). As in 0.1 it sets any
+/// paragraph's alignment (headings, quotes, list items and callouts too),
+/// not a code block's. Choosing the alignment a paragraph already has puts
+/// it back to the left.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AlignChoice {
+    Center,
+    Right,
+}
+
+impl AlignChoice {
+    pub const ALL: [AlignChoice; 2] = [AlignChoice::Center, AlignChoice::Right];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            AlignChoice::Center => "居中",
+            AlignChoice::Right => "右对齐",
+        }
+    }
+
+    fn words(self) -> &'static [&'static str] {
+        match self {
+            AlignChoice::Center => &["center", "centre", "align", "对齐"],
+            AlignChoice::Right => &["right", "align", "对齐"],
+        }
+    }
+
+    fn icon(self) -> Icon {
+        match self {
+            AlignChoice::Center => Icon::AlignCenter,
+            AlignChoice::Right => Icon::AlignRight,
+        }
+    }
+
+    /// The paragraph's `align` value (`loro-schema.md`).
+    pub fn value(self) -> &'static str {
+        match self {
+            AlignChoice::Center => "center",
+            AlignChoice::Right => "right",
         }
     }
 
@@ -312,6 +370,8 @@ pub enum MenuRow {
     /// 「创建条目「name」」.
     CreateEntry(String),
     Block(BlockChoice),
+    /// 居中 / 右对齐: the paragraph's alignment.
+    Align(AlignChoice),
     Action(SlashAction),
     /// A material note's own entry.
     Note(NoteChoice),
@@ -1250,10 +1310,12 @@ impl Assist {
                     .chars()
                     .take(sel.head - start)
                     .collect();
-                trigger(&before).map(|(kind, at, query)| (kind, sel.chapter, start + at, query))
+                let code = doc.line(line_ix).block.get(block::CODE_BLOCK).is_some();
+                trigger(&before)
+                    .map(|(kind, at, query)| (kind, sel.chapter, start + at, query, code))
             }
         };
-        let Some((kind, chapter, at, query)) = found else {
+        let Some((kind, chapter, at, query, code)) = found else {
             self.dismissed = None;
             self.material_picker = None;
             if self.menu.take().is_some() {
@@ -1264,7 +1326,7 @@ impl Assist {
         if self.dismissed == Some((chapter, at)) {
             return;
         }
-        let rows = self.rows(kind, chapter, &query);
+        let rows = self.rows(kind, chapter, &query, code);
         let selected = match &self.menu {
             Some(m) if m.chapter == chapter && m.at == at && m.query == query => {
                 m.selected.min(rows.len().saturating_sub(1))
@@ -1286,7 +1348,31 @@ impl Assist {
         cx.notify();
     }
 
-    fn rows(&mut self, kind: MenuKind, chapter: usize, query: &str) -> Vec<MenuRow> {
+    /// The paragraph formats of the slash menu in order: 正文, the
+    /// headings, 引用, 居中 and 右对齐 (not on a code block's line, `code`),
+    /// then 分隔线.
+    fn format_rows(query: &str, code: bool) -> impl Iterator<Item = MenuRow> + '_ {
+        let (before_rule, rule) = BlockChoice::ALL.split_at(BlockChoice::ALL.len() - 1);
+        before_rule
+            .iter()
+            .copied()
+            .filter(move |c| c.matches(query))
+            .map(MenuRow::Block)
+            .chain(
+                AlignChoice::ALL
+                    .into_iter()
+                    .filter(move |c| !code && c.matches(query))
+                    .map(MenuRow::Align),
+            )
+            .chain(
+                rule.iter()
+                    .copied()
+                    .filter(move |c| c.matches(query))
+                    .map(MenuRow::Block),
+            )
+    }
+
+    fn rows(&mut self, kind: MenuKind, chapter: usize, query: &str, code: bool) -> Vec<MenuRow> {
         match kind {
             MenuKind::Slash => {
                 let mut rows: Vec<MenuRow> = if self.profile == AssistProfile::Comment {
@@ -1316,10 +1402,7 @@ impl Assist {
                 } else if self.note_in(chapter) {
                     // A material note: the formats, the rule and all insert-group
                     // entries (including 插入素材…), then 人物链接 / 批注.
-                    BlockChoice::ALL
-                        .into_iter()
-                        .filter(|c| c.matches(query))
-                        .map(MenuRow::Block)
+                    Self::format_rows(query, code)
                         .chain(
                             NoteChoice::ALL
                                 .into_iter()
@@ -1334,10 +1417,7 @@ impl Assist {
                         )
                         .collect()
                 } else {
-                    BlockChoice::ALL
-                        .into_iter()
-                        .filter(|c| c.matches(query))
-                        .map(MenuRow::Block)
+                    Self::format_rows(query, code)
                         .chain(
                             NoteChoice::PROSE
                                 .into_iter()
@@ -1357,6 +1437,7 @@ impl Assist {
                     rows.sort_by_key(|r| {
                         let label: SharedString = match r {
                             MenuRow::Block(c) => self.block_label(*c),
+                            MenuRow::Align(c) => c.label().into(),
                             MenuRow::Note(c) => c.label().into(),
                             MenuRow::Action(a) => a.label().into(),
                             _ => SharedString::default(),
@@ -1507,6 +1588,7 @@ impl Assist {
             }
 
             MenuRow::Block(choice) => self.apply_block(chapter, at..caret, choice, window, cx),
+            MenuRow::Align(choice) => self.apply_align(chapter, at..caret, choice, window, cx),
             MenuRow::Action(action) => self.apply_action(chapter, at..caret, action, window, cx),
             MenuRow::Note(choice) => self.apply_note(chapter, at..caret, choice, window, cx),
             MenuRow::Material { id, .. } => {
@@ -2052,6 +2134,30 @@ impl Assist {
         None
     }
 
+    /// 居中 / 右对齐: the `/query` goes and the paragraph takes the
+    /// alignment, or back to the left if it already had it; one step.
+    fn apply_align(
+        &mut self,
+        chapter: usize,
+        range: Range<usize>,
+        choice: AlignChoice,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.write(chapter, HostStep::Own, window, cx, move |doc| {
+            doc.delete(range.clone(), ORIGIN_USER);
+            let ix = doc.line_of(range.start);
+            let had = doc
+                .line(ix)
+                .block
+                .get(block::ALIGN)
+                .is_some_and(|v| *v == LoroValue::from(choice.value()));
+            let value = (!had).then(|| LoroValue::from(choice.value()));
+            doc.set_block_attr(ix, block::ALIGN, value, ORIGIN_USER);
+            Some(range.start)
+        });
+    }
+
     fn apply_block(
         &mut self,
         chapter: usize,
@@ -2533,7 +2639,10 @@ impl Assist {
                 MenuRow::Note(_)
                     if ix > 0
                         && (matches!(menu.rows[ix - 1], MenuRow::Block(c) if c != BlockChoice::Rule)
-                            || matches!(menu.rows[ix - 1], MenuRow::Action(_))) =>
+                            || matches!(
+                                menu.rows[ix - 1],
+                                MenuRow::Align(_) | MenuRow::Action(_)
+                            )) =>
                 {
                     list = list.separator(&theme);
                 }
@@ -2579,6 +2688,13 @@ impl Assist {
                 ),
 
                 MenuRow::Block(choice) => (choice.icon().into(), self.block_label(*choice), None),
+                MenuRow::Align(choice) => {
+                    let label = match choice {
+                        AlignChoice::Center => strings.slash_align_center.clone(),
+                        AlignChoice::Right => strings.slash_align_right.clone(),
+                    };
+                    (choice.icon().into(), label, None)
+                }
                 MenuRow::Action(action) => {
                     let label = match action {
                         SlashAction::Mention => strings.slash_entry_link.clone(),
@@ -3309,10 +3425,12 @@ fn wrap_at(
             }
         })
         .capture_action(move |_: &gpui_prose::input::actions::Paste, window, cx| {
-            // Drifting's own copy first, then another program's formatting;
-            // else gpui-prose pastes the plain text.
+            // A web address over selected words links them; then Drifting's
+            // own copy, then another program's formatting; else gpui-prose
+            // pastes the plain text.
             let editor = paste.read(cx).editor.clone();
-            if crate::clipboard::paste(&editor, window, cx)
+            if crate::clipboard::paste_link(&editor, window, cx)
+                || crate::clipboard::paste(&editor, window, cx)
                 || crate::clipboard::paste_html(&editor, window, cx)
             {
                 cx.stop_propagation();

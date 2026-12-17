@@ -1147,14 +1147,16 @@ fn the_done_dialog_says_how_much_differs_from_0_1_and_lists_it_by_book(cx: &mut 
     // 2026-12-04 作者定：幕变成标尺钉 — one difference fewer: this library
     // had one of the two lossy notes about an act's idea (shared by several
     // acts, or already placed), and neither can happen any more, a pin binds
-    // an entry without moving it.
-    assert_eq!(total, 23, "{:#?}", done.books);
+    // an entry without moving it. 2026-12-17 作者定：表格有表头行 — two
+    // fewer: the note's table's first row is its two header cells, now its
+    // header row, no longer each noted as a plain cell.
+    assert_eq!(total, 21, "{:#?}", done.books);
 
     for (lang, line) in [
-        (dr_i18n::Locale::ZhCn, "有 23 处和旧版不完全一样"),
+        (dr_i18n::Locale::ZhCn, "有 21 处和旧版不完全一样"),
         (
             dr_i18n::Locale::En,
-            "23 places aren't quite the same as in 0.1",
+            "21 places aren't quite the same as in 0.1",
         ),
     ] {
         locale(cx, lang);
