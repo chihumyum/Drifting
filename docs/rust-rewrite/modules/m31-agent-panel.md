@@ -1,5 +1,7 @@
 # M31 帮手面板与改动显现
 
+> 2026-12-17（AG1 回复的字能选、位置链接）：Agent 的回复和作者自己发的消息都能用鼠标拖着选、双击选词，⌘C（Windows 上 Ctrl+C）复制成纯文字；回复里可以有指向正文几段的链接，点了打开那个条目并选中那几段，段不在了就只打开那个条目。见本页末「回复的字能选、能复制；位置链接（2026-12-17）」。
+
 > 2026-12-12（r1212 顶栏垂直对齐、记忆条收紧与模型连接列表压缩）：全部三处 `PanelHead` 渲染分支改为 `.size_full().flex().items_center()`，配合外壳 `sidebar.rs` 顶栏槽位垂直居中与 `rail.pad_x` 左边距对齐，消除会话标题紧贴上沿与下方 `22 px` 空白断层；`continuity_header` 上下留白收紧至 `4 px` 并以 `surface::HAIRLINE` 分隔，同时保持 `#agent-transcript` 顶部 `12 px` 节奏不变；`ConnectionView` 仅在设置页保留 `py(6)` 宽松行距，面板伴随模式改用 `rail.row_gap` 紧凑排布，并统一标题与状态字号为 `scale.caption`、`local_view::divider` 为 `0.5 px`。回归见 `tests/home_cards.rs` 与 `tests/connection.rs`。
 
 > 2026-12-11（r1211 Agent 面板设计系统对齐）：整面板迁移至 `theme.density.rail()` 与 `theme.scale.*`，清除全部 `.border_1()`、非语法圆角与原始像素字号；`WorkingMemoryView` / `ProjectMemoryView` 移出外层滚动容器消除双层留白与嵌套滚动，顶部记忆切换条固定为发丝线分隔子栏；顶部返回与历史行操作改用紧凑 `PanelIconButton`（历史行悬停显现），输入框左下配置按钮去除外层高药丸托盘与右侧 28 px 发送钮齐平；用户气泡与状态卡统一使用 `glass_box` + `glass::surface`，上下文警告改用 `Palette::warning`，预算条改用 `sand::Readout`，空态改用 `EmptyState`，折叠详情与代码/JSON 块统一使用 `Role::Code` 与 `ToolCall`/`ToolResult` 对齐排版。
@@ -290,7 +292,7 @@ workspace 测试至退出码 0。上述最终统计包含该修复与“最后�
 
 ## 代码位置
 
-- `next/crates/dr-view-agent/src/panel.rs`：面板、提问／许可／搜索卡、输入、改动导航；`src/images.rs`：输入框里的图片和小图（CM4a，见「图片（CM4a）」）；`src/panel/config.rs`：输入框下面的「模型与推理」入口和菜单（2026-12-03）。
+- `next/crates/dr-view-agent/src/panel.rs`：面板、提问／许可／搜索卡、输入、改动导航，回复和消息的选区与 ⌘C、位置链接的打开（`link_opener`）；`src/markdown.rs`：回复的 Markdown、`drifting:` 链接的解析（2026-12-17 起字都画成 `dr_ui::selectable`）；`src/images.rs`：输入框里的图片和小图（CM4a，见「图片（CM4a）」）；`src/panel/config.rs`：输入框下面的「模型与推理」入口和菜单（2026-12-03）。
 - `src/panel/old.rs`、`next/crates/dr-import-v1/src/agent_archive.rs`：「历史」的搜索框和 0.1 的旧对话（见「0.1 的旧对话」）。
 - `src/controller.rs`、`src/hub.rs`、`src/state.rs`：库级服务、外壳生命周期、持久记录投影。
 - `src/connection.rs`、`src/connection_view.rs`、`src/settings.rs`：连接测试、设置里的模型选择、设置。
@@ -466,3 +468,35 @@ DRIFTING_WINDOW_DISPLAY=secondary cargo drifting workspace scenario crates/dr-vi
 ## CW：工作台的稿纸转来的图片（2026-11-24 第二轮）
 
 工作台的稿纸收拖进、粘贴的图片，经外壳的 `Workspace::give_agent_images` 交给这个窗口「Agent」那一栏（`lib.rs` 注册 `dr_shell::pages::set_agent_images`，按 `AnyView` 找到面板），`AgentPanel::take_images` 和拖进、粘贴到输入框走同一条 `attach_paths`／`attach_bytes`：格式、大小、张数上限、三句提示都一样，不发送。输入框 ⌘V 读剪贴板的规矩搬进了 `dr_shell::pages::AgentImages::on_clipboard`（稿纸也用它），行为不变。面板刚做出来、还没跟上窗口的书时（跟上那一下会清空输入框），转来的图片先存着，跟上以后再放进去（`followed`、`handed`），`is_settled` 也等它们。测试 `tests/attachments.rs` 的 `images_handed_over_from_a_page_wait_in_the_windows_agent_composer`。
+
+## 回复的字能选、能复制；位置链接（2026-12-17）
+
+2026-12-17 作者定：照推荐，「照 0.1 让回复文字能直接选中，不加新按钮」；回复里的位置链接要能跳到段落。
+
+**做了什么（大白话）。**
+
+- Agent 的回复和作者自己发的消息（连同批注转过来的那种消息的头一行和正文）都能用鼠标拖着选：一段里选几个字，或者从一段一直拖到列表、表格里都行。双击选一个词，三击选这一段，按住 Shift 点一下把选区延到那里。
+- ⌘C（Windows 上 Ctrl+C）复制成纯文字：段落之间空一行，列表项之间、表格的行之间换一行，同一行的格子之间一个制表符。内部链接前面那个小箭头不复制，只复制链接的字。
+- 选中的样子和输入框、正文一样：强调色的淡底；焦点离开对话（比如回到输入框）时更淡，选区还在。不加按钮，面板布局不变。
+- 一次只在一条消息里选：从一条拖到另一条，选区停在起头那条消息里。
+- 在对话里字以外的地方点一下，选区清掉。在对话里按下去，焦点到对话这边（和原来一样离开输入框；原来是到整个窗口），⌘C 复制选中的字；什么都没选时 ⌘C 照旧不做什么。
+- 链接照样能点：按在链接上就是打开，不开始选；鼠标在字上是文字光标，在链接上是手。
+- 回复里可以写指向正文几段的链接：`[文字](drifting:entry/<条目>/<正文模块>#<block id>)` 是一段，`#<第一段的 block id>..<最后一段的 block id>` 是连着的几段。点它打开那个条目的那个正文模块，滚到这几段并选中，和点「复制位置链接」复制出来的链接到了正文是一个样子。段已经不在了（删了，或者 Agent 写错了），就只打开那个条目的这个正文模块，什么都不选。条目、模块本身也不在了就什么都不做（和原来的条目链接一样）。
+- 地址用 block id，不用行号：Agent 读正文（`prose.read`）和搜（`entry.search`）看到的就是 block id，批注也按它定位；段落编号会因为前面增删段而移位，block id 不会。点的时候在后台把 block id 换成那一刻的行号，再走外壳的 `Workspace::open_link`。
+- 系统提示词（`prompt.rs`）多了一句，教模型这样写条目链接和段落链接，并说指一段时用链接、不要光写「第几段」。这句没有放进 `prose.read` 的工具说明：工具说明也发给外部 MCP 客户端，那边点不了这种链接。
+
+**照推荐定的。**
+
+- 点段落链接以后「选中」那几段，没有用批注跳转那种画一下的动画（c37694a4f）：那个动画绑在批注的锚点上；段落链接走「复制位置链接」的打开路线，两种位置链接到了正文是一个样子。
+- 每条消息自成一组，不能一次拖过几条消息：跨消息拖会把中间的工具行、思考过程的标题字一起复制进去。
+- 思考过程展开后的字、工具结果展开后的代码块这一次不能选（原来它们就是另一种排法，不在这两件事里）。
+- 链接箭头占的位置用四个不换行空格（面板用到的几种字体里都有这个字），复制时跳过。
+
+**数据形状。** 一条消息的字摊平成若干「段」（piece）：一个段落、一个标题、一个列表项、一个表格格子、一个代码块各是一段，按阅读顺序从 0 编号；同一条回复里几个文字块接着编号。每段记下复制时它和前一段之间放什么（`Joint`：空行、换行、制表符）。选区是两端，每端是（段序号、段里的字节偏移）。实现是 `dr_ui::selectable`：`TextSelection` 记一个面板的选区和这一组每段上一帧画成什么样（拖动时按指针找最近的段和字），`selectable(id, 字)` 是画一段的元素（样式、链接、箭头、技能名下面的砂笔线）。回复一组叫 `assistant:<session>:<turn>:<序号>`（流式和存下来的是同一个），作者的消息一组叫 `user:<消息 id>`；每段外面的 div 的测试名是 `<组>:p<段序号>`。
+
+**测试。**
+
+- `dr-ui/tests/selectable.rs`：拖过几段复制出空行、换行、制表符，倒着拖也对，按一下不拖什么都不选；双击选词、Shift 延伸；按链接只打开不选，箭头不复制。
+- `dr-view-agent/tests/reply_text.rs`：真面板、真外壳，脚本模型回一段带段落、列表、表格和两个段落链接的回复。拖选回复和作者的问题，按 `secondary-c` 读剪贴板；双击选词；点字以外清掉选区；点指向两段的链接，外壳打开那个条目、编辑器里选中的正是这两段；点指向不存在的段的链接，只打开那个条目，什么都不选。改之前这两条都是红的（段的测试名不存在，链接带 `#` 时不认）。
+- `markdown.rs` 的 `parses_paragraph_links_by_block_id`：一段、几段、不带模块或不是条目的不认；`prompt.rs` 的系统提示词测试多断言了段落链接那一句。
+

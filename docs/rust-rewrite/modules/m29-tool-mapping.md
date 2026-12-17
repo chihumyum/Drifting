@@ -1,6 +1,6 @@
 # M29 工具面对照
 
-> 2026-11-15 内核 v5（T7）：下表保留首次迁移时与 0.1 清单的逐项对照记录。当前格式 5 注册表共 **125** 项，开放 **94** 项基础工具、排除 **31** 项（快照见 `next/crates/dr-agent-tools/tests/snapshots/catalog__directory.snap`），开着书时另加该书层级绑定的模板动作 `action:<book>/<level>/<template>/<verb>`。表中旧 `chapter.*`／`element.*`／`category.*`／`idea.*`／`storyline.*`／`act.*` 已在统一条目模型中收敛为 `entry.*`、`entry_template.*`、`module.*`、`membership.*`、`timeline.*`；格式 5 进一步退役 `material.*`、`material_folder.*` 与 `todo.*`（文本素材并入普通条目，图片与 PDF 归素材库 `asset.*`／`asset_folder.*`，待办并入无优先级的统一 `comment.*`），新增开放 `project.get`／`project.update`、`tab.put`／`tab.remove`／`tab.move`、`book.sequence`、`module.put_media`／`module.remove_media`／`module.set_arrangement`、`layout.get`／`layout.put`／`layout.clear`，并将 `prose.link`／`prose.unlink` 目标扩至 `entry` 与 `asset`。`asset.purge`、`asset_folder.purge`、`comment.delete`、`comment.project` 继续排除。
+> 2026-11-15 内核 v5（T7）：下表保留首次迁移时与 0.1 清单的逐项对照记录。格式 5 注册表 2026-12-17 共 **174** 项，开放 **117** 项基础工具、排除 **57** 项（以快照 `next/crates/dr-agent-tools/tests/snapshots/catalog__directory.snap` 为准；11-15 那一批时是 125、94、31），开着书时另加该书层级绑定的模板动作 `action:<book>/<level>/<template>/<verb>`。表中旧 `chapter.*`／`element.*`／`category.*`／`idea.*`／`storyline.*`／`act.*` 已在统一条目模型中收敛为 `entry.*`、`entry_template.*`、`module.*`、`membership.*`、`timeline.*`；格式 5 进一步退役 `material.*`、`material_folder.*` 与 `todo.*`（文本素材并入普通条目，图片与 PDF 归素材库 `asset.*`／`asset_folder.*`，待办并入无优先级的统一 `comment.*`），新增开放 `project.get`／`project.update`、`tab.put`／`tab.remove`／`tab.move`、`book.sequence`、`module.put_media`／`module.remove_media`／`module.set_arrangement`、`layout.get`／`layout.put`／`layout.clear`，并将 `prose.link`／`prose.unlink` 目标扩至 `entry` 与 `asset`。`asset.purge`、`asset_folder.purge`、`comment.delete`、`comment.project` 继续排除。
 
 这份表以旧版生成清单的 **97 个内置工具**逐项核对（其中作者域段落列出 88 个）。旧工具名称只用于迁移核对，不是新版的第二份工具目录，也不会恢复旧虚拟路径。新版可用入口由 `dr_workspace::registry` 自动生成；实际可发现的目录及作用域排除项由 `dr-agent-tools/tests/catalog.rs` 的 insta 快照验证。
 
@@ -107,7 +107,7 @@
 | `update_task_plan` | — | M30 | 长任务与工作记忆不在 M29 重新实现。 |
 | `update_task_step` | — | M30 | 长任务与工作记忆不在 M29 重新实现。 |
 | `update_timeline_marker` | `time_pin.update` | 对应注册命令 | — |
-| `view_material` | `asset.get` / `material.list` | 待内容读取接口 | 现有工具只有素材与资产元信息，不会把元信息称作已看过图片或 PDF。 |
+| `view_material` | `asset.get` / `asset.read_content` | 当前仅文字 | `asset.read_content` 给 PDF 抽出的文字（分页）和图片的元信息，可带不超过 512 KiB 的 `data:` 地址，但没有地方把它当图片交给模型看；扫描件和没有 ToUnicode 的中文 PDF 抽不出字。要 Agent 看图，作者把图拖进对话（CM4a）。（2026-12-17 核对） |
 | `write_plot_grid` | `plot_grid.cell` / `plot_grid.line_add` / `plot_grid.line_update` / `plot_grid.line_remove` / `plot_grid.clear` | 拆分命令 | 新版按单元格和行列编辑；旧版整表替换没有原子等价入口。 |
 
 新版额外可发现的能力同样来自注册表：来源变更查询与撤回、回收站恢复、模板、时间线精确定位与重排等。不把它们补写回旧版清单。全书库生命周期、无当前书籍边界的查询、编辑器/派生状态维护不向当前书籍 Agent 暴露；这不是权限档或危险操作开关。`history.restore_point` 目前也不暴露：它先写历史标签，再检查正文修订，必须等 F3 增加原子受控的标签与恢复接口；`history.undo_agent` 和 `prose.restore` 仍可用。

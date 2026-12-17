@@ -14,6 +14,9 @@ dr-agent.workspace = true
 dr-agent-providers.workspace = true
 dr-agent-tools.workspace = true
 dr-doc.workspace = true
+# A reply's link to paragraphs finds their place by block id
+# (`v3_link::resolve`, as a position link in the prose does).
+dr-editor.workspace = true
 dr-i18n.workspace = true
 # The 0.1 conversations an import archived beside the library, read only
 # (`panel/old.rs`, 「0.1 的旧对话」).
@@ -41,9 +44,11 @@ uuid.workspace = true
 # A stand-in for a service on the internet (`tests/local_models.rs`).
 dr-agent-providers = { workspace = true, features = ["test-support"] }
 dr-debug-bridge = { workspace = true, features = ["screenshot"] }
-dr-editor.workspace = true
 dr-testkit.workspace = true
 dr-view-home.workspace = true
+# The entry page with its prose editor, for a reply's link to paragraphs
+# (`tests/reply_text.rs`).
+dr-view-page.workspace = true
 gpui = { workspace = true, features = ["test-support"] }
 gpui-prose.workspace = true
 gpui_platform = { workspace = true, features = ["runtime_shaders"] }
