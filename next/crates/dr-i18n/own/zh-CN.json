@@ -966,7 +966,7 @@
     "lengthDistribution": "篇幅分布",
     "longestStreak": "最长连续",
     "meanWords": "均值",
-    "membershipDistribution": "归属分布",
+    "membershipDistribution": "出现在哪里",
     "medianWords": "中位数",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落数",

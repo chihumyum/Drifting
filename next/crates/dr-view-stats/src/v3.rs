@@ -123,9 +123,12 @@ pub struct SubtreeStats {
     pub unappeared: Vec<(String, String)>,
 }
 
+/// Where the entries living under an entry are mentioned (0.1's 「故事线分布」).
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Distribution {
+    /// Per host: how many of them the prose of the entries on it mentions.
     pub hosts: Vec<RefEntry>,
+    /// How many of them the prose of entries attached nowhere mentions.
     pub unattached: usize,
 }
 
@@ -178,11 +181,9 @@ pub struct Loaded {
     /// For an entry with entries attached to it: the entries the prose of
     /// those attached mentions most (0.1's 「本线核心要素」), most first.
     pub core: Vec<RefEntry>,
-    /// For an entry with entries living under it: the entries those are
-    /// attached to, with how many of them each, most first; and how many
-    /// are attached nowhere. (In place of 0.1's 「故事线分布」, which counted
-    /// a category's elements by the storylines of the chapters mentioning
-    /// them.)
+    /// For an entry with entries living under it: where those are
+    /// mentioned, by the host of each entry whose prose mentions them, most
+    /// first (0.1's 「故事线分布」).
     pub distribution: Option<Distribution>,
     pub material: Option<MaterialStats>,
     /// Universal Markdown structure across the project's prose documents.
@@ -621,28 +622,46 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
                 .into_iter()
                 .take(CORE_ROWS)
                 .collect();
-            // Where the entries living under it are attached.
-            let children: Vec<&m::Entry> = entries
-                .iter()
-                .filter(|e| live(e) && e.parent.as_ref() == Some(&entry.id))
-                .collect();
-            if entry.level && !children.is_empty() {
-                let mut hosts: BTreeMap<String, u32> = BTreeMap::new();
-                let mut unattached = 0;
-                for child in &children {
-                    let mut attached = false;
-                    for mem in memberships.iter().filter(|m| m.member == child.id) {
-                        if map.get(&mem.host).is_some_and(&live) {
-                            attached = true;
-                            *hosts.entry(mem.host.to_string()).or_insert(0) += 1;
+            // Where the entries living under it are mentioned (0.1's
+            // 「故事线分布」): each entry whose prose mentions one counts on
+            // its primary (0.1's primary storyline), else on every host it
+            // is attached to, else on the last row; each of them once a row.
+            if entry.level {
+                let mut hosts_of: BTreeMap<&m::EntryId, Vec<&m::EntryId>> = BTreeMap::new();
+                for mem in &memberships {
+                    if map.get(&mem.host).is_some_and(&live) {
+                        hosts_of.entry(&mem.member).or_default().push(&mem.host);
+                    }
+                }
+                let mut rows: BTreeMap<String, BTreeSet<&m::EntryId>> = BTreeMap::new();
+                let mut unattached = BTreeSet::new();
+                let children = entries
+                    .iter()
+                    .filter(|e| live(e) && e.parent.as_ref() == Some(&entry.id));
+                for child in children {
+                    let sources = inbound_map.get(child.id.as_str()).into_iter().flatten();
+                    for source in sources.filter_map(|(s, _)| live_entries.get(s)) {
+                        let hosts = hosts_of.get(&source.id).map_or(&[][..], Vec::as_slice);
+                        let on = match source.primary.as_ref().filter(|p| hosts.contains(p)) {
+                            Some(primary) => vec![primary],
+                            None => hosts.to_vec(),
+                        };
+                        if on.is_empty() {
+                            unattached.insert(&child.id);
+                        }
+                        for host in on {
+                            rows.entry(host.to_string()).or_default().insert(&child.id);
                         }
                     }
-                    unattached += usize::from(!attached);
                 }
-                if !hosts.is_empty() {
+                let counts: BTreeMap<String, u32> = rows
+                    .into_iter()
+                    .map(|(host, under)| (host, under.len() as u32))
+                    .collect();
+                if !counts.is_empty() || !unattached.is_empty() {
                     distribution = Some(Distribution {
-                        hosts: to_ref_list(&hosts),
-                        unattached,
+                        hosts: to_ref_list(&counts),
+                        unattached: unattached.len(),
                     });
                 }
             }

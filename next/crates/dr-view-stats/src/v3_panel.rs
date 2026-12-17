@@ -849,17 +849,24 @@ impl View {
                     .into_any_element(),
             );
         }
-        // An entry with entries living under it: where those are attached.
+        // An entry with entries living under it: where those are mentioned.
         if let Some(dist) = &data.distribution {
             let mut sec = ui
                 .section(Some(ui.t(v5_stats::MEMBERSHIP_DISTRIBUTION)))
-                .debug_selector(|| "stats-membership-distribution".into())
-                .children(self.ref_rows(ui, "dist", &dist.hosts));
+                .debug_selector(|| "stats-membership-distribution".into());
+            if !dist.hosts.is_empty() {
+                sec = sec.children(self.ref_rows(ui, "dist", &dist.hosts));
+            }
             if dist.unattached > 0 {
-                sec = sec.child(div().px(px(4.0)).child(ui.row(
-                    ui.t(keys::left_sidebar::groups::UNAFFILIATED),
-                    ui.fmt(keys::v3_shell::ENTRY_COUNT, &[("count", &dist.unattached)]),
-                )));
+                sec = sec.child(
+                    div()
+                        .px(px(4.0))
+                        .debug_selector(|| "stats-distribution-unattached".into())
+                        .child(ui.row(
+                            ui.t(keys::left_sidebar::groups::UNAFFILIATED),
+                            ui.n(dist.unattached as i64),
+                        )),
+                );
             }
             sections.push(sec.into_any_element());
         }
