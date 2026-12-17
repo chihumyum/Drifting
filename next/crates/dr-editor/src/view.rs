@@ -836,14 +836,14 @@ impl ChapterEditor {
             .find_map(|t| t.read(cx).focused_editor(window, cx))
     }
 
-    /// The slash menu's 表格: a 3 × 3 table at the caret,
+    /// The slash menu's 表格: a 3 × 3 table with a header row at the caret,
     /// the caret in its first cell. Returns whether one was inserted.
     pub fn insert_table(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         let Some(embeds) = self.embeds.clone() else {
             return false;
         };
         let offset = self.editor.read(cx).selection().head;
-        crate::embeds::insert_table(&embeds, offset, Vec::new(), Vec::new(), window, cx).is_some()
+        crate::embeds::insert_new_table(&embeds, offset, window, cx).is_some()
     }
 
     /// Embeds asset `material` (an image or a PDF) at the caret.
@@ -936,6 +936,21 @@ impl ChapterEditor {
     ) {
         let gap = self.drop_line(line_ix, cx);
         crate::prose_files::drop_library(self, drag, 0, gap, cx);
+    }
+
+    /// Moves a dragged file embed of this body into paragraph gap `line_ix`
+    /// (`None`: the drop line's). Returns whether it moved.
+    pub fn drop_embed_drag(
+        &mut self,
+        drag: &crate::embeds::EmbedDrag,
+        line_ix: Option<usize>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let gap = line_ix.or_else(|| self.drop_gap.take().map(|g| g.line));
+        let (Some(embeds), Some(gap)) = (self.embeds.clone(), gap) else {
+            return false;
+        };
+        drag.doc == self.doc_id && crate::embeds::move_embed_to_gap(&embeds, &drag.embed, gap, cx)
     }
 
     /// Imports external file paths into the library and embeds them at `gap` (or `caret`).
@@ -1032,11 +1047,21 @@ impl Render for ChapterEditor {
                     this.update_drop_gap(e.event.position, e.bounds, cx);
                 },
             ))
+            .on_drag_move::<crate::embeds::EmbedDrag>(cx.listener(
+                |this, e: &DragMoveEvent<crate::embeds::EmbedDrag>, _, cx| {
+                    if e.drag(cx).doc == this.doc_id {
+                        this.update_drop_gap(e.event.position, e.bounds, cx);
+                    }
+                },
+            ))
             .on_drop(cx.listener(|this, drag: &dr_ui::AssetDrag, _, cx| {
                 this.drop_asset_drag(drag, None, cx);
             }))
             .on_drop(cx.listener(|this, paths: &ExternalPaths, _, cx| {
                 this.drop_external_paths(paths.paths().to_vec(), None, cx);
+            }))
+            .on_drop(cx.listener(|this, drag: &crate::embeds::EmbedDrag, _, cx| {
+                this.drop_embed_drag(drag, None, cx);
             }))
             .capture_action(cx.listener(|this, _: &Copy, window, cx| {
                 if this.note_copy(false, window, cx) {
@@ -1061,6 +1086,11 @@ impl Render for ChapterEditor {
             .on_action(
                 cx.listener(|this, _: &crate::highlight::ToggleInlineCode, window, cx| {
                     this.toggle_inline_code(window, cx)
+                }),
+            )
+            .on_action(
+                cx.listener(|this, _: &crate::highlight::ToggleCodeBlock, window, cx| {
+                    crate::highlight::toggle_code_block(&this.editor, window, cx)
                 }),
             )
             .child(inner)

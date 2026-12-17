@@ -21,6 +21,7 @@ pub mod settings;
 pub mod skill_settings;
 pub mod state;
 pub mod tools;
+pub mod view_asset;
 pub mod working_memory;
 
 use dr_agent::{Driver, ToolExecutor};

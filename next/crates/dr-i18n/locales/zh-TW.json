@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "允許一次"
+        "once": "允許一次",
+        "project": "此作品允許",
+        "session": "此工作階段允許"
       },
       "deny": "拒絕",
       "permissionTitle": "Agent 請求執行操作",
@@ -195,10 +197,19 @@
     "creating": "正在建立…",
     "dialogLabel": "帳號",
     "errors": {
+      "browserFailed": "無法開啟瀏覽器，請重試。",
+      "mailDeliveryFailed": "目前無法寄出驗證郵件。Drifting 不需帳號也能完整使用，請先在此裝置寫作，稍後再登入啟用同步。",
+      "mailQuotaExhausted": "今天的驗證郵件額度已用完。Drifting 不需帳號也能完整使用，請先在此裝置繼續寫作，明天再登入啟用同步。",
+      "oauthAccountNotLinked": "此電子郵件已註冊但尚未驗證，請先用電子郵件登入並完成驗證。",
+      "oauthCancelled": "已在瀏覽器取消登入。",
       "oauthExpired": "登入逾時，請重新開始。",
       "oauthFailed": "登入未完成，請重試。",
+      "rateLimited": "嘗試次數太多，請稍後再試。",
       "sendCodeFailed": "無法寄送驗證碼",
+      "sendFailed": "傳送失敗",
       "signInCheck": "登入失敗，請檢查電子郵件與密碼。",
+      "signInFailed": "登入失敗",
+      "signUpFailed": "註冊失敗",
       "signUpRetry": "註冊失敗，請稍後重試。",
       "verifyFailed": "驗證失敗"
     },
@@ -243,8 +254,10 @@
     "signOut": {
       "now": "立即登出",
       "pending": "此 Mac 尚有 {{count}} 項變更未傳至雲端。現在登出會保留在此 Mac，重新登入此帳號後上傳。",
+      "stopWaiting": "不等待，直接登出",
       "title": "登出",
-      "uploadFirst": "上傳後登出"
+      "uploadFirst": "上傳後登出",
+      "uploading": "正在上傳此 Mac 的變更，剩 {{count}} 項。"
     },
     "signUp": "註冊",
     "signingIn": "正在登入…",
@@ -252,6 +265,13 @@
       "continueWith": "以 {{provider}} 繼續",
       "or": "或",
       "waiting": "等待瀏覽器授權…"
+    },
+    "sync": {
+      "detail": "正在同步此帳號的作品，請保持應用程式開啟直到完成。",
+      "failedTitle": "同步未完成",
+      "later": "稍後再說",
+      "retry": "重試",
+      "title": "正在同步資料庫"
     },
     "titles": {
       "forgot": "重設密碼",
@@ -265,6 +285,12 @@
       "sent": "已寄至 {{email}}，驗證碼有效期限 10 分鐘。",
       "submit": "驗證並登入",
       "verifying": "正在驗證…"
+    }
+  },
+  "categoryEditor": {
+    "filters": {
+      "unused": "空白",
+      "used": "已填寫"
     }
   },
   "chapterEditor": {
@@ -315,6 +341,12 @@
       "week": "本週"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "復原操作未完成，未啟用任何未經驗證的資料庫。",
+    "export": "匯出安全副本",
+    "exported": "已匯出安全副本。",
+    "restore": "還原安全副本"
+  },
   "edgeKindManager": {
     "empty": "此檢視尚無關係"
   },
@@ -345,6 +377,8 @@
     "fmt_underline": "底線",
     "mention_create_entry_prefix": "建立條目「",
     "mention_create_entry_suffix": "」",
+    "slash_align_center": "置中",
+    "slash_align_right": "靠右對齊",
     "slash_bullet_list": "項目符號清單",
     "slash_callout": "提示區塊",
     "slash_code_block": "程式碼區塊",
@@ -442,6 +476,9 @@
         "title": "新增"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted 儲存空間已滿（已用 {{used}}／{{quota}}），因此未匯入此附件。寫作內容與結構仍會持續同步；請刪除不再需要的附件或作品，以釋放空間。"
   },
   "immersiveWriting": {
     "enter": "沉浸寫作",
@@ -628,7 +665,11 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} 個構想",
-      "driftCount_other": "{{count}} 個構想"
+      "driftCount_other": "{{count}} 個構想",
+      "unaffiliated": "無歸屬"
+    },
+    "sort": {
+      "updatedAt": "更新時間"
     },
     "top": {
       "close": "關閉左側欄",
@@ -647,6 +688,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
+    "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },
@@ -698,6 +740,9 @@
       "listLabel": "此素材的註解",
       "stopDrawing": "停止註解"
     },
+    "table": {
+      "headerRow": "標題列"
+    },
     "zoomIn": "放大",
     "zoomOut": "縮小",
     "zoomReset": "符合檢視範圍"
@@ -726,6 +771,7 @@
       "text": "筆記"
     },
     "preview": {
+      "fullscreen": "全螢幕",
       "loading": "載入中…",
       "loadingPdf": "正在載入 PDF…",
       "nextPage": "下一頁",
@@ -951,14 +997,17 @@
   },
   "paperSync": {
     "failing": "雲端同步失敗",
+    "failingCode": "錯誤代碼：{{code}} · 已連續 {{count}} 次",
     "notStarted": "無法啟動同步",
     "notStartedDetail": "書稿仍儲存在這部裝置上。",
     "offline": "離線",
     "offlineDetail": "仍可在本機繼續寫作。",
+    "offlinePending": "{{count}} 項等待同步",
     "openSettings": "開啟設定",
     "quota": "Hosted 儲存空間已滿",
     "reauth": "登入已過期",
     "reauthDetail": "請重新登入同一帳號。",
+    "restored": "同步已恢復",
     "retry": "重試",
     "retrying": "同步未完成",
     "retryingDetail": "書稿已存於此裝置，正在自動重試。",
@@ -1065,7 +1114,7 @@
       "exportFailedTitle": "無法匯出",
       "importFailedTitle": "無法匯入",
       "invalid": "此檔案已損壞，無法匯入。",
-      "legacy": "這個檔案是 Drifting 0.1 匯出的。請在舊版裡匯入它，再把舊版資料庫交接給新版。",
+      "legacy": "這個檔案是 Drifting 0.1 匯出的單本書，這一版讀不了。請在 Drifting 0.1 裡用「匯出備份…」匯出整個資料庫，再在這裡用「選擇備份…」匯入。",
       "older": "這是以前格式的書檔案，這一版已經不再讀取。"
     },
     "delete": {
@@ -1233,6 +1282,7 @@
     "stats": {
       "completion": "完成度",
       "created": "已建立",
+      "dialogueRatio": "對話比例",
       "dimensions": "尺寸",
       "discardedParen": "（已棄用 {{count}}）",
       "embeddedMaterials": "嵌入素材",
@@ -1242,6 +1292,8 @@
       "materialFile": "檔案",
       "name": "名稱",
       "openComments": "未解決批註與待辦",
+      "paragraphSentence": "段落／句子",
+      "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "近期",
       "references": "引用",
       "snapshotButton": "歷史快照…",
@@ -1324,17 +1376,23 @@
         "editTitle": "編輯 MCP 伺服器",
         "empty": "此作品尚無 MCP 伺服器。",
         "enable": "啟用",
+        "grantsDesc": "每項授權都精確綁定作品、伺服器設定、工具結構與參數雜湊。",
+        "grantsTitle": "持續授權",
         "loadFailed": "無法載入 MCP 設定。",
         "name": "名稱",
+        "noGrants": "沒有持續授權。",
         "noProject": "開啟作品以設定 MCP。",
         "notChecked": "尚未連接",
         "policy": {
+          "askRead": "讀取 · 詢問",
           "askWrite": "寫入 · 詢問",
+          "autoRead": "讀取 · 自動",
           "disabled": "已停用"
         },
         "publicEnv": "公開環境變數（每行 NAME=value）",
         "publicHeaders": "公開標頭（每行 NAME=value）",
         "reconnect": "重新連線",
+        "revoke": "撤銷",
         "secretEnv": "機密環境變數（每行 NAME=value）",
         "secretHeaders": "機密標頭（每行 NAME=value）",
         "secretHint": "機密值僅寫入系統鑰匙圈。現有欄位留白即可保留原值。",
@@ -1591,6 +1649,10 @@
       "profile_title": "個人資料",
       "quota_blocked": "Hosted 儲存空間已滿，附件無法上傳，此作品暫時無法繼續同步。刪除不需要的附件或作品後即可恢復，本機內容不受影響。",
       "remove_avatar": "移除",
+      "restore": {
+        "downloading": "已下載 {{done}}／{{total}}",
+        "title": "正在從雲端還原"
+      },
       "resume": "繼續",
       "retrying": "同步未完成。書稿仍已存於本機，正在自動重試。",
       "save_profile": "儲存個人資料",
@@ -1695,7 +1757,7 @@
       "backup": {
         "errors": {
           "invalid": "此檔案不是有效的 Drifting 備份，或已損壞。目前資料庫未變更。",
-          "legacy": "這是 Drifting 0.1 的備份，這一版不能直接還原。請先在 Drifting 0.1 裡還原它，再在書架上用「匯入 · Drifting 0.1」匯入那個資料庫。",
+          "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。",
           "newer": "此備份由較新的 Drifting 版本建立，請先更新應用程式再還原。",
           "unknown": "操作未完成，目前資料庫未變更：{{detail}}"
         },
@@ -1725,14 +1787,18 @@
         "allProjects": "所有作品",
         "allProjectsUnset": "所有作品 · 未選擇位置",
         "choose": "選擇資料夾",
+        "chooseProject": "為此作品選擇位置",
         "copied": "已複製路徑",
         "copy": "複製路徑",
         "error": "更新失敗",
         "offHint": "已關閉：作品不再寫入 Markdown，外部修改也不再合併回來。現有檔案保留原處。",
         "offTitle": "要關閉 Markdown 資料夾嗎？",
         "pending": "更新中",
+        "projectCustom": "「{{project}}」· 獨立位置",
+        "projectDefault": "「{{project}}」· 跟隨所有作品",
         "ready": "已是最新",
         "refresh": "立即更新",
+        "resetProject": "跟隨所有作品",
         "reveal": "在 Finder 中顯示",
         "title": "Markdown 資料夾",
         "turnOff": "關閉 Markdown 資料夾",
@@ -1861,7 +1927,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "全部"
+      "all": "全部",
+      "unwritten": "尚未開始",
+      "written": "已撰寫"
     },
     "labels": {
       "color": "顏色"
@@ -1872,6 +1940,7 @@
       "categoryNoElements": "尚無要素",
       "noCategories": "尚無要素分類"
     },
+    "focus": "聚焦",
     "isles": {
       "detail": {
         "close": "關閉",
@@ -2107,6 +2176,8 @@
     "markFromTemplate": "用範本的記號",
     "markGlyph": "一個字",
     "markSand": "砂筆",
+    "moveTo": "移至…",
+    "moveToTitle": "移至",
     "newEntry": "新增",
     "newTemplate": "新增範本",
     "open": "開啟",
@@ -2287,6 +2358,7 @@
     "avgParagraph": "均段字數",
     "bestDay": "單日最高",
     "childrenAggregate": "下級彙總",
+    "coreEntries": "核心條目",
     "cumulativeGrowth": "累計字數趨勢",
     "dailyTargetLine": "日目標",
     "dailyTrend": "每日產出",
@@ -2303,6 +2375,7 @@
     "longestStreak": "最長連續",
     "meanWords": "均值",
     "medianWords": "中位數",
+    "membershipDistribution": "出現在哪裡",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落數",
     "projectOverview": "專案概況",

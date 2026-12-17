@@ -69,6 +69,8 @@ pub struct EditorFileStrings {
     pub slash_table: SharedString,
     pub slash_code_block: SharedString,
     pub slash_callout: SharedString,
+    pub slash_align_center: SharedString,
+    pub slash_align_right: SharedString,
     pub mention_create_entry_prefix: SharedString,
     pub mention_create_entry_suffix: SharedString,
     pub table_add_row: SharedString,
@@ -76,6 +78,7 @@ pub struct EditorFileStrings {
     pub table_delete_row: SharedString,
     pub table_delete_col: SharedString,
     pub table_delete: SharedString,
+    pub table_header_row: SharedString,
 }
 
 impl Default for EditorFileStrings {
@@ -120,6 +123,8 @@ impl Default for EditorFileStrings {
             slash_table: "表格".into(),
             slash_code_block: "代码块".into(),
             slash_callout: "提示块".into(),
+            slash_align_center: "居中".into(),
+            slash_align_right: "右对齐".into(),
             mention_create_entry_prefix: "创建条目「".into(),
             mention_create_entry_suffix: "」".into(),
             table_add_row: "加一行".into(),
@@ -127,6 +132,7 @@ impl Default for EditorFileStrings {
             table_delete_row: "删除行".into(),
             table_delete_col: "删除列".into(),
             table_delete: "删除表格".into(),
+            table_header_row: "表头行".into(),
         }
     }
 }

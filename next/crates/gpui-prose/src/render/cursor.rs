@@ -1,6 +1,8 @@
 //! The caret, drawn over the editor. It owns the blink timer and notifies only
 //! itself, so the paragraphs (a cached view) are replayed, not rebuilt: a blink
-//! repaints a 2 px quad instead of every paragraph.
+//! repaints a 2 px quad instead of every paragraph. While selected text is
+//! dragged, the place it would go is drawn here too: a caret that does not
+//! blink (`input/mouse.rs`).
 
 use std::{cell::Cell, rc::Rc, time::Duration};
 
@@ -13,6 +15,8 @@ pub struct CursorLayer {
     pub(crate) rect: Rc<Cell<Option<Bounds<Pixels>>>>,
     pub(crate) color: Hsla,
     pub(crate) blink: Option<Duration>,
+    /// Where dragged text would be dropped (window coordinates).
+    drop: Option<Bounds<Pixels>>,
     visible: bool,
     epoch: u64,
     _task: Option<Task<()>>,
@@ -34,6 +38,7 @@ impl CursorLayer {
             rect,
             color,
             blink,
+            drop: None,
             visible: false,
             epoch: 0,
             _task: None,
@@ -68,6 +73,19 @@ impl CursorLayer {
         cx.notify();
     }
 
+    /// Shows the drop caret of a text drag at `rect`, or hides it (`None`).
+    pub(crate) fn set_drop(&mut self, rect: Option<Bounds<Pixels>>, cx: &mut Context<Self>) {
+        if self.drop != rect {
+            self.drop = rect;
+            cx.notify();
+        }
+    }
+
+    /// Where the drop caret of a text drag is drawn, if anywhere.
+    pub fn drop_caret(&self) -> Option<Bounds<Pixels>> {
+        self.drop
+    }
+
     /// Changes the blink half-period (`None`: a solid caret) and restarts.
     pub fn set_blink(&mut self, blink: Option<Duration>, cx: &mut Context<Self>) {
         self.blink = blink;
@@ -85,16 +103,19 @@ impl CursorLayer {
 
 impl Render for CursorLayer {
     fn render(&mut self, _window: &mut Window, _cx: &mut Context<Self>) -> impl IntoElement {
-        let (rect, color, visible) = (self.rect.clone(), self.color, self.visible);
+        let (rect, color, visible, drop) = (self.rect.clone(), self.color, self.visible, self.drop);
         div().absolute().top_0().left_0().size_full().child(
             canvas(
                 |_, _, _| {},
                 move |bounds, _, window, _| {
-                    if let (true, Some(caret)) = (visible, rect.get()) {
-                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                        if let (true, Some(caret)) = (visible, rect.get()) {
                             window.paint_quad(fill(caret, color));
-                        });
-                    }
+                        }
+                        if let Some(drop) = drop {
+                            window.paint_quad(fill(drop, color));
+                        }
+                    });
                 },
             )
             .size_full(),

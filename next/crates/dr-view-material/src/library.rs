@@ -1546,6 +1546,11 @@ impl LibraryPanel {
     }
 
     fn report(&mut self, skipped: &[(PathBuf, String)], cx: &mut Context<Self>) {
+        // What Hosted's quota turned away was told already.
+        let skipped: Vec<&(PathBuf, String)> = skipped
+            .iter()
+            .filter(|(_, reason)| reason != import::QUOTA_REFUSED)
+            .collect();
         if skipped.is_empty() {
             return;
         }
@@ -1647,6 +1652,8 @@ impl LibraryPanel {
                                     }
                                     p.reload_snapshot(cx);
                                 }
+                                // What Hosted's quota turned away was told already.
+                                Err(e) if e == import::QUOTA_REFUSED => {}
                                 Err(e) => {
                                     log::warn!("material: paste: {e}");
                                     p.report(&[(PathBuf::from(e), String::new())], cx);

@@ -599,6 +599,7 @@ fn the_library_failure_pages_button_finishes_the_update(cx: &mut TestAppContext)
                     cause: Cause::Newer,
                     code: "schema-newer".into(),
                     folder: None,
+                    safety_copy: None,
                 }),
                 ..Services::default()
             },

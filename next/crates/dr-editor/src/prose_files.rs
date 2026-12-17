@@ -475,7 +475,9 @@ pub(crate) fn copy<V: FileView>(
     let item = match parts.as_slice() {
         [(Some(id), _)] => embeds
             .table_grid(id)
-            .map(|(cells, marks)| crate::table::clip::table_item(&cells, &marks))
+            .map(|(cells, marks)| {
+                crate::table::clip::table_item(&cells, &marks, embeds.table_header_row(id))
+            })
             .unwrap_or_else(|| Ok(ClipboardItem::new_string(embeds.embed_text(id)))),
         _ => Ok(ClipboardItem::new_string(
             parts
@@ -547,8 +549,9 @@ pub(crate) fn paste<V: FileView>(this: &mut V, window: &mut Window, cx: &mut Con
                 return true;
             }
         };
+        let header = crate::table::clip::header_from_clipboard(&item);
         let offset = clear(cx, window);
-        crate::embeds::insert_table(&embeds, offset, cells, marks, window, cx);
+        crate::embeds::insert_grid(&embeds, offset, cells, marks, header, window, cx);
         return true;
     }
     for entry in item.entries() {

@@ -92,6 +92,12 @@ pub struct Item {
 }
 
 impl Item {
+    /// When the comment last changed: `updated_at`, or its creation for one
+    /// written before comments kept the time (`SortOrder::Updated`).
+    fn modified(&self) -> Option<dr_model::Timestamp> {
+        self.comment.updated_at.or(self.comment.created_at)
+    }
+
     /// Shared visual card data; source identity remains in `target`/`place`.
     pub fn card(&self) -> dr_workspace::dto::CommentInfo {
         let c = &self.comment;
@@ -1096,6 +1102,10 @@ impl Snapshot {
                 .created_at
                 .cmp(&b.comment.created_at)
                 .then(a.comment.id.cmp(&b.comment.id)),
+            SortOrder::Updated => b
+                .modified()
+                .cmp(&a.modified())
+                .then(b.comment.id.cmp(&a.comment.id)),
         });
         let group = |done| {
             let mut groups: Vec<Group> = Vec::new();

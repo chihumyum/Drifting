@@ -36,9 +36,9 @@ use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
-    Button, CardAction, CardBody, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
+    Button, CardAction, CardBody, CardKeys, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
     PanelIconButton, REVIEW_SHEET_MIN_WIDTH, ScopeToggle, SectionHeader, Segmented, SheetPlacement,
-    SheetResizeDrag,
+    SheetResizeDrag, hover_card,
     menu::{float_shadow, slab_edge},
     overlay::{self, Layer, Place as OverlayPlace},
     resize_ratio_from_drag, scroll_x, scroll_y, sheet_placement, with_side_sheet,
@@ -333,6 +333,12 @@ pub struct ReviewView {
     /// The passages source cards show (`原文`), read when a card opens.
     originals: HashMap<String, (Instant, Option<Original>)>,
     asking: HashSet<String>,
+    /// Each card's place in the keyboard's Tab order (2026-12-17).
+    card_focus: RefCell<HashMap<String, FocusHandle>>,
+    /// The keyboard in the card Shift+F10 or the menu key opened, and whose
+    /// card it is.
+    card_keys: Entity<CardKeys>,
+    keyed_card: Option<String>,
 }
 
 const PREFS_SCOPE: &str = "review_prefs";
@@ -467,6 +473,9 @@ impl ReviewView {
             loaded: false,
             originals: HashMap::new(),
             asking: HashSet::new(),
+            card_focus: RefCell::new(HashMap::new()),
+            card_keys: CardKeys::make(cx),
+            keyed_card: None,
         }
     }
 
@@ -1145,7 +1154,10 @@ impl ReviewView {
                                     this.dismiss_sheet(cx);
                                 } else {
                                     this.exit_inline_edit(cx);
-                                    window.focus(&this.focus, cx);
+                                    // Back on the card being edited, as the
+                                    // keyboard left it (2026-12-17).
+                                    let focus = this.card_focus(&cid_ev, cx);
+                                    window.focus(&focus, cx);
                                 }
                             }
                         }
@@ -3281,6 +3293,165 @@ impl ReviewView {
             })
     }
 
+    /// Comment `id`'s place in the keyboard's Tab order.
+    fn card_focus(&self, id: &str, cx: &mut gpui::App) -> FocusHandle {
+        self.card_focus
+            .borrow_mut()
+            .entry(id.to_owned())
+            .or_insert_with(|| cx.focus_handle().tab_index(0).tab_stop(true))
+            .clone()
+    }
+
+    /// Chooses comment `id`'s card (it is lit as a chosen card is), for a
+    /// host that chose the comment itself (a rectangle on a picture).
+    pub fn choose(&mut self, id: &str, cx: &mut Context<Self>) {
+        if self.selected_id.as_deref() != Some(id) {
+            self.selected_id = Some(id.to_owned());
+            cx.notify();
+        }
+    }
+
+    /// The comment whose card is chosen.
+    pub fn chosen(&self) -> Option<&str> {
+        self.selected_id.as_deref()
+    }
+
+    /// The card the keyboard is on, if it is on one.
+    pub fn focused_card(&self, window: &Window) -> Option<String> {
+        self.card_focus
+            .borrow()
+            .iter()
+            .find(|(_, f)| f.is_focused(window))
+            .map(|(id, _)| id.clone())
+    }
+
+    /// ↑↓ chose card `id`: the keyboard goes with the choice when it is on
+    /// a card.
+    fn keyboard_follows(&self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        if self.focused_card(window).is_some() {
+            let focus = self.card_focus(id, cx);
+            window.focus(&focus, cx);
+        }
+    }
+
+    /// The card Tab moved to is the one chosen.
+    fn select_focused_card(&mut self, window: &Window, cx: &mut Context<Self>) {
+        if let Some(id) = self.focused_card(window)
+            && self.selected_id.as_deref() != Some(id.as_str())
+        {
+            self.selected_id = Some(id);
+            cx.notify();
+        }
+    }
+
+    /// Opens comment `id`'s card for the keyboard (Shift+F10 or the menu
+    /// key on the card): the keyboard goes into it, on its first row; ↑↓
+    /// walk the rows, Enter runs one, Esc or Space close it.
+    pub fn open_card_keys(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.keyed_card = Some(id.to_owned());
+        self.selected_id = Some(id.to_owned());
+        self.card_keys.update(cx, |k, cx| {
+            k.set_rows(Vec::new());
+            k.open(window, cx);
+            cx.notify();
+        });
+        cx.notify();
+    }
+
+    /// The card the keyboard opened, while it is open.
+    pub fn keyed_card(&self, cx: &gpui::App) -> Option<&str> {
+        self.keyed_card
+            .as_deref()
+            .filter(|_| self.card_keys.read(cx).is_open())
+    }
+
+    /// The row of that card the keyboard is on.
+    pub fn keyed_row(&self, cx: &gpui::App) -> Option<SharedString> {
+        self.keyed_card(cx)?;
+        self.card_keys.read(cx).at_id()
+    }
+
+    /// Esc or Space in the card: it closes, the keyboard back on its card.
+    fn card_close(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.card_keys.update(cx, |k, cx| {
+            k.close();
+            cx.notify();
+        });
+        if let Some(id) = self.keyed_card.take() {
+            let focus = self.card_focus(&id, cx);
+            window.focus(&focus, cx);
+        }
+        cx.notify();
+    }
+
+    /// Enter in the card: the row the keyboard is on runs, as a click on it
+    /// would; the card closes first. Deleting leaves the keyboard on the
+    /// list.
+    fn card_confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(id), Some(row)) = (self.keyed_card.clone(), self.keyed_row(cx)) else {
+            return;
+        };
+        self.card_close(window, cx);
+        match row.as_ref() {
+            ROW_EDIT => self.edit(&id, window, cx),
+            ROW_VIEW_ORIGINAL => self.open_snapshot_modal(&id, cx),
+            ROW_RETARGET => {
+                self.retarget_for = Some(id);
+                cx.notify();
+            }
+            ROW_UNBIND => self.retarget_comment(&id, None, cx),
+            ROW_STATUS => {
+                let done = self
+                    .items
+                    .iter()
+                    .find(|i| i.id == id)
+                    .is_some_and(|i| i.status == "resolved");
+                self.set_done(&id, !done, cx);
+            }
+            ROW_HAND_TO_AGENT => self.hand_to_agent(&id, String::new(), cx),
+            ROW_OPEN_CONVERSATION => self.open_agent_conversation(&id, window, cx),
+            ROW_DELETE => {
+                window.focus(&self.focus, cx);
+                self.delete(&id, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// A card and its source card, for the pointer or for the keyboard.
+    #[allow(clippy::too_many_arguments)]
+    fn with_source_card(
+        &self,
+        id: ElementId,
+        item_id: &str,
+        card: impl IntoElement,
+        source_card: impl Fn(&mut Window, &mut gpui::App) -> AnyElement + 'static,
+        hold_open: bool,
+        suppress: bool,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let keyed = self.keyed_card(cx) == Some(item_id);
+        let hc = HoverCard::new(id, card, source_card)
+            .beside()
+            .keep_open(hold_open);
+        let hc = if keyed {
+            hc.keys(self.card_keys.clone())
+        } else if suppress {
+            hc.force_open(false)
+        } else {
+            hc
+        };
+        div()
+            .on_action(cx.listener(|this, _: &hover_card::Confirm, window, cx| {
+                this.card_confirm(window, cx)
+            }))
+            .on_action(
+                cx.listener(|this, _: &hover_card::Close, window, cx| this.card_close(window, cx)),
+            )
+            .child(hc)
+            .into_any_element()
+    }
+
     fn wrap_card(
         &self,
         wrap_id: ElementId,
@@ -3294,11 +3465,47 @@ impl ReviewView {
         let bounds_cid = item_id.to_owned();
         let bounds_view = cx.weak_entity();
         let card_sel = format!("{}-comment-{item_id}", self.id);
+        let focus = self.card_focus(item_id, cx);
+        let (keys_focus, keys_view, keys_cid) =
+            (focus.clone(), cx.weak_entity(), item_id.to_owned());
         div()
             .id(wrap_id)
             .debug_selector(move || card_sel.clone())
             .relative()
             .w_full()
+            // 2026-12-17 作者定 (D.md 1.3): a card is a stop for Tab, and
+            // Shift+F10 or the menu key opens its card for the keyboard, as
+            // the 0.1 client's `ReviewItemCard` did.
+            .track_focus(&focus)
+            .on_key_down(move |e: &KeyDownEvent, window, cx| {
+                if !keys_focus.is_focused(window) {
+                    return;
+                }
+                let (key, m) = (e.keystroke.key.as_str(), &e.keystroke.modifiers);
+                if m.control || m.alt || m.platform || m.function {
+                    return;
+                }
+                let Some(view) = keys_view.upgrade() else {
+                    return;
+                };
+                match key {
+                    "f10" if m.shift => {}
+                    "menu" if !m.shift => {}
+                    "tab" => {
+                        cx.stop_propagation();
+                        if m.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        view.update(cx, |this, cx| this.select_focused_card(window, cx));
+                        return;
+                    }
+                    _ => return,
+                }
+                cx.stop_propagation();
+                view.update(cx, |this, cx| this.open_card_keys(&keys_cid, window, cx));
+            })
             .child(
                 canvas(
                     move |b, _, cx| {
@@ -3657,15 +3864,15 @@ impl ReviewView {
                 .agent_flyout
                 .as_ref()
                 .is_some_and(|f| f.comment_id == item.id && f.force_closed);
-        let hc = HoverCard::new(id("source"), card, source_card)
-            .beside()
-            .keep_open(hold_open);
-        let hc = if suppress_hover {
-            hc.force_open(false)
-        } else {
-            hc
-        };
-        hc.into_any_element()
+        self.with_source_card(
+            id("source"),
+            &item.id,
+            card,
+            source_card,
+            hold_open,
+            suppress_hover,
+            cx,
+        )
     }
 
     fn card(
@@ -3976,15 +4183,15 @@ impl ReviewView {
         .children(resize_handle);
 
         let card = self.wrap_card(id("wrap"), &item.id, card_box, cx);
-        let hc = HoverCard::new(id("source"), card, source_card)
-            .beside()
-            .keep_open(hold_open);
-        let hc = if force_closed {
-            hc.force_open(false)
-        } else {
-            hc
-        };
-        hc.into_any_element()
+        self.with_source_card(
+            id("source"),
+            &item.id,
+            card,
+            source_card,
+            hold_open,
+            force_closed,
+            cx,
+        )
     }
 
     pub(crate) fn rich_body(
@@ -4152,15 +4359,15 @@ impl ReviewView {
         )
         .children(pinwheel);
         let row = self.wrap_card(id("wrap"), &item.id, row_box, cx);
-        let hc = HoverCard::new(id("source"), row, source_card)
-            .beside()
-            .keep_open(hold_open);
-        let hc = if force_closed {
-            hc.force_open(false)
-        } else {
-            hc
-        };
-        hc.into_any_element()
+        self.with_source_card(
+            id("source"),
+            &item.id,
+            row,
+            source_card,
+            hold_open,
+            force_closed,
+            cx,
+        )
     }
 
     fn attach_reveal_probe(
@@ -4227,6 +4434,8 @@ impl ReviewView {
             .and_then(|st| st.snapshot.item(&item.id))
             .is_some_and(|i| !i.comment.snapshots.is_empty());
         let readonly = self.writing.contains(&item.id);
+        let keys =
+            (self.keyed_card.as_deref() == Some(item.id.as_str())).then(|| self.card_keys.clone());
         move |window: &mut Window, cx: &mut gpui::App| {
             let (view, id) = (entity.clone(), card_comment.clone());
             window.defer(cx, move |_, cx| {
@@ -4308,6 +4517,7 @@ impl ReviewView {
                 readonly,
                 review_bounds,
                 sub_state,
+                keys.clone(),
                 window,
                 cx,
             )
@@ -4745,6 +4955,7 @@ impl ReviewView {
             SortOrder::Position => self.i18n.t(keys::v3_review::SORT_POSITION).into(),
             SortOrder::Newest => self.i18n.t(keys::v3_review::SORT_NEWEST).into(),
             SortOrder::Oldest => self.i18n.t(keys::v3_review::SORT_OLDEST).into(),
+            SortOrder::Updated => self.i18n.t(keys::left_sidebar::sort::UPDATED_AT).into(),
         };
         let group_label: SharedString = match self.group_mode {
             GroupMode::ByTarget => self.i18n.t(keys::review_panel::group_by::TARGET).into(),
@@ -5001,6 +5212,7 @@ impl ReviewView {
                 SortOrder::Position => b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)),
                 SortOrder::Newest => b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)),
                 SortOrder::Oldest => a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)),
+                SortOrder::Updated => modified(b).cmp(&modified(a)).then(b.id.cmp(&a.id)),
             });
             for item in flat_items {
                 if self
@@ -5248,16 +5460,8 @@ impl Render for ReviewView {
         {
             self.reveal = None;
         }
-        let now = anim::now();
-        self.checks.retain(|_, t| !t.settled(now));
-
+        self.begin_frame(cx);
         let theme = Theme::of(window, cx);
-        let (p, s) = (theme.palette, theme.scale);
-        let entity = cx.entity();
-
-        if !cx.has_active_drag() && self.resize_anchor.as_ref().is_some_and(|a| a.dragging) {
-            self.resize_anchor = None;
-        }
         let (content, nav_ids): (AnyElement, Vec<String>) = if self.is_filled {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
             let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
@@ -5266,17 +5470,66 @@ impl Render for ReviewView {
                 nav_ids,
             )
         } else {
-            if theme.reduce_motion {
-                self.expanding.clear();
-                self.collapsing.clear();
-            } else {
-                self.expanding.retain(|_, tw| !tw.settled(now));
-                self.collapsing.retain(|_, c| !c.anim.settled(now));
-            }
-            let moving = !self.expanding.is_empty() || !self.collapsing.is_empty();
-            anim::keep_going(moving, window);
+            self.settle_motion(&theme, window);
             self.build_list_content(&theme, cx)
         };
+        self.frame(content, nav_ids, window, cx)
+    }
+}
+
+impl ReviewView {
+    /// Comment cards a host lays out itself (2026-12-17: a material page's
+    /// column of its comments), with all a card does here: editing in
+    /// place, the source card and its actions, the keyboard, the dialogs
+    /// they open. `build` draws the cards with [`ReviewView::render_card`]
+    /// and gives the ids in the order ↑↓ walk them.
+    pub fn host(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        build: impl FnOnce(&mut Self, &mut Window, &mut Context<Self>) -> (AnyElement, Vec<String>),
+    ) -> AnyElement {
+        self.begin_frame(cx);
+        let theme = Theme::of(window, cx);
+        self.settle_motion(&theme, window);
+        let (content, nav_ids) = build(self, window, cx);
+        self.frame(content, nav_ids, window, cx).into_any_element()
+    }
+
+    fn begin_frame(&mut self, cx: &mut Context<Self>) {
+        let now = anim::now();
+        self.checks.retain(|_, t| !t.settled(now));
+        if !cx.has_active_drag() && self.resize_anchor.as_ref().is_some_and(|a| a.dragging) {
+            self.resize_anchor = None;
+        }
+    }
+
+    /// Cards opening and closing in place: the settled ones stop, the
+    /// moving ones ask for the next frame.
+    fn settle_motion(&mut self, theme: &Theme, window: &mut Window) {
+        let now = anim::now();
+        if theme.reduce_motion {
+            self.expanding.clear();
+            self.collapsing.clear();
+        } else {
+            self.expanding.retain(|_, tw| !tw.settled(now));
+            self.collapsing.retain(|_, c| !c.anim.settled(now));
+        }
+        let moving = !self.expanding.is_empty() || !self.collapsing.is_empty();
+        anim::keep_going(moving, window);
+    }
+
+    /// Around the cards: the dialogs, resizing a card, and the keys.
+    fn frame(
+        &mut self,
+        content: AnyElement,
+        nav_ids: Vec<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
 
         let retarget_dialog = self.retarget_for.clone().and_then(|cid| {
             let entries = self.v3.as_ref()?.snapshot.live_entries.clone();
@@ -5552,6 +5805,16 @@ impl Render for ReviewView {
             .child(width_probe)
             .on_key_down(cx.listener(move |this, e: &KeyDownEvent, window, cx| {
                 match e.keystroke.key.as_str() {
+                    // From the list itself, Tab goes onto its cards.
+                    "tab" if this.focus.is_focused(window) => {
+                        if e.keystroke.modifiers.shift {
+                            window.focus_prev(cx);
+                        } else {
+                            window.focus_next(cx);
+                        }
+                        this.select_focused_card(window, cx);
+                        cx.stop_propagation();
+                    }
                     "escape" => {
                         if this.snapshot_modal.take().is_some()
                             || this.retarget_for.take().is_some()
@@ -5580,6 +5843,7 @@ impl Render for ReviewView {
                             None => 0,
                         };
                         let next_id = nav_ids[next].clone();
+                        this.keyboard_follows(&next_id, window, cx);
                         this.selected_id = Some(next_id.clone());
                         this.auto_scroll_id = Some(next_id);
                         cx.stop_propagation();
@@ -5595,6 +5859,7 @@ impl Render for ReviewView {
                             None => nav_ids.len() - 1,
                         };
                         let prev_id = nav_ids[prev].clone();
+                        this.keyboard_follows(&prev_id, window, cx);
                         this.selected_id = Some(prev_id.clone());
                         this.auto_scroll_id = Some(prev_id);
                         cx.stop_propagation();
@@ -5644,7 +5909,14 @@ fn sort_group_items(
         }
         SortOrder::Newest => b.created_at.cmp(&a.created_at).then(b.id.cmp(&a.id)),
         SortOrder::Oldest => a.created_at.cmp(&b.created_at).then(a.id.cmp(&b.id)),
+        SortOrder::Updated => modified(b).cmp(&modified(a)).then(b.id.cmp(&a.id)),
     });
+}
+
+/// When a comment last changed: its `updated_at`, or its creation for one
+/// written before comments kept the time (`loro-schema.md`).
+fn modified(c: &CommentInfo) -> Option<i64> {
+    c.updated_at.or(c.created_at)
 }
 
 fn card_matches_scope(card: &CommentInfo, scope: &crate::v3::Target) -> bool {
@@ -5770,6 +6042,16 @@ pub(crate) struct Source {
     pub(crate) quote: Option<SharedString>,
 }
 
+/// The rows of a comment's source card, by id: the keyboard's (Shift+F10).
+const ROW_EDIT: &str = "edit";
+const ROW_VIEW_ORIGINAL: &str = "view-original";
+const ROW_RETARGET: &str = "retarget";
+const ROW_UNBIND: &str = "unbind";
+const ROW_STATUS: &str = "status";
+const ROW_HAND_TO_AGENT: &str = "hand-to-agent";
+const ROW_OPEN_CONVERSATION: &str = "open-conversation";
+const ROW_DELETE: &str = "delete";
+
 #[derive(Clone)]
 struct Labels {
     edit: SharedString,
@@ -5809,10 +6091,44 @@ fn source_card(
     readonly: bool,
     review_bounds: Option<Bounds<Pixels>>,
     sub_state: Option<SubFlyoutState>,
+    keys: Option<Entity<CardKeys>>,
     window: &mut Window,
     cx: &mut gpui::App,
 ) -> AnyElement {
     let rid = |part: &str| ElementId::Name(format!("{id}-{part}").into());
+    // The rows the keyboard walks, in order (a card the keyboard opened).
+    let has_original = !is_marker && (has_snapshots || original.is_some());
+    let rows: Vec<&'static str> = if readonly {
+        Vec::new()
+    } else {
+        [
+            (ROW_EDIT, !is_task),
+            (ROW_VIEW_ORIGINAL, has_original),
+            (ROW_RETARGET, !is_task),
+            (ROW_UNBIND, !is_task && has_target),
+            (ROW_STATUS, true),
+            (ROW_HAND_TO_AGENT, true),
+            (ROW_OPEN_CONVERSATION, has_conversation),
+            (ROW_DELETE, !is_task),
+        ]
+        .into_iter()
+        .filter_map(|(row, shown)| shown.then_some(row))
+        .collect()
+    };
+    if let Some(keys) = &keys {
+        let stops = rows
+            .iter()
+            .map(|r| (SharedString::from(*r), true))
+            .collect();
+        keys.update(cx, |k, _| k.set_rows(stops));
+    }
+    let keyed = |action: CardAction, row: &str| match (&keys, rows.iter().position(|r| *r == row)) {
+        (Some(keys), Some(index)) => action.keys(keys, index),
+        _ => action,
+    };
+    let hand_keyed = keys
+        .as_ref()
+        .is_some_and(|k| k.read(cx).at_id().as_deref() == Some(ROW_HAND_TO_AGENT));
     let mut body = CardBody::new(rid("body"), source.title.clone());
     if let Some(mark) = source.mark {
         body = body.mark(mark, None);
@@ -5840,18 +6156,24 @@ fn source_card(
     if !is_task {
         let (v1, c1) = (view.clone(), comment.clone());
         top_actions.push(
-            CardAction::new(rid("edit"), Icon::Edit, labels.edit.clone())
-                .on_click(move |_, window, cx| v1.update(cx, |v, cx| v.open_sheet(&c1, window, cx)))
-                .into_any_element(),
+            keyed(
+                CardAction::new(rid("edit"), Icon::Edit, labels.edit.clone()),
+                ROW_EDIT,
+            )
+            .on_click(move |_, window, cx| v1.update(cx, |v, cx| v.open_sheet(&c1, window, cx)))
+            .into_any_element(),
         );
     }
-    if !is_marker && (has_snapshots || original.is_some()) {
+    if has_original {
         let (vo, co) = (view.clone(), comment.clone());
         top_actions.push(
-            CardAction::new(
-                rid("view-orig"),
-                Icon::OpenBook,
-                labels.view_original.clone(),
+            keyed(
+                CardAction::new(
+                    rid("view-orig"),
+                    Icon::OpenBook,
+                    labels.view_original.clone(),
+                ),
+                ROW_VIEW_ORIGINAL,
             )
             .on_click(move |_, _, cx| vo.update(cx, |v, cx| v.open_snapshot_modal(&co, cx)))
             .into_any_element(),
@@ -5860,23 +6182,27 @@ fn source_card(
     if !is_task {
         let (vr, cr) = (view.clone(), comment.clone());
         top_actions.push(
-            CardAction::new(rid("retarget"), Icon::KnotLinks, labels.retarget.clone())
-                .on_click(move |_, _, cx| {
-                    vr.update(cx, |v, cx| {
-                        v.retarget_for = Some(cr.clone());
-                        cx.notify();
-                    })
+            keyed(
+                CardAction::new(rid("retarget"), Icon::KnotLinks, labels.retarget.clone()),
+                ROW_RETARGET,
+            )
+            .on_click(move |_, _, cx| {
+                vr.update(cx, |v, cx| {
+                    v.retarget_for = Some(cr.clone());
+                    cx.notify();
                 })
-                .into_any_element(),
+            })
+            .into_any_element(),
         );
         if has_target {
             let (vu, cu) = (view.clone(), comment.clone());
             top_actions.push(
-                CardAction::new(rid("unbind"), Icon::Close, labels.unbind_target.clone())
-                    .on_click(move |_, _, cx| {
-                        vu.update(cx, |v, cx| v.retarget_comment(&cu, None, cx))
-                    })
-                    .into_any_element(),
+                keyed(
+                    CardAction::new(rid("unbind"), Icon::Close, labels.unbind_target.clone()),
+                    ROW_UNBIND,
+                )
+                .on_click(move |_, _, cx| vu.update(cx, |v, cx| v.retarget_comment(&cu, None, cx)))
+                .into_any_element(),
             );
         }
     }
@@ -5886,7 +6212,7 @@ fn source_card(
 
     let (v2, c2) = (view.clone(), comment.clone());
     let hop_started = sub_state.as_ref().and_then(|st| st.1);
-    let hand_active = sub_state.as_ref().is_some_and(|st| st.5);
+    let hand_active = sub_state.as_ref().is_some_and(|st| st.5) || hand_keyed;
     let note_field = sub_state.as_ref().map(|st| st.0.clone());
 
     let (v_hover, c_hover) = (view.clone(), comment.clone());
@@ -5981,10 +6307,13 @@ fn source_card(
         .into_any_element();
 
     let mut middle_rows = vec![
-        CardAction::new(
-            rid("status"),
-            if done { Icon::Rotate } else { Icon::Check },
-            labels.status.clone(),
+        keyed(
+            CardAction::new(
+                rid("status"),
+                if done { Icon::Rotate } else { Icon::Check },
+                labels.status.clone(),
+            ),
+            ROW_STATUS,
         )
         .on_click(move |_, _, cx| v2.update(cx, |v, cx| v.set_done(&c2, !done, cx)))
         .into_any_element(),
@@ -5993,10 +6322,13 @@ fn source_card(
     if has_conversation {
         let (v_open, c_open) = (view.clone(), comment.clone());
         middle_rows.push(
-            CardAction::new(
-                rid("open-conversation"),
-                Icon::ArrowOut,
-                labels.open_conversation.clone(),
+            keyed(
+                CardAction::new(
+                    rid("open-conversation"),
+                    Icon::ArrowOut,
+                    labels.open_conversation.clone(),
+                ),
+                ROW_OPEN_CONVERSATION,
             )
             .on_click(move |_, window, cx| {
                 v_open.update(cx, |v, cx| v.open_agent_conversation(&c_open, window, cx))
@@ -6016,9 +6348,12 @@ fn source_card(
                     cx.stop_propagation();
                 })
                 .child(
-                    CardAction::new(rid("delete"), Icon::Trash, labels.delete.clone())
-                        .danger()
-                        .on_click(move |_, _, cx| v4.update(cx, |v, cx| v.delete(&c4, cx))),
+                    keyed(
+                        CardAction::new(rid("delete"), Icon::Trash, labels.delete.clone()),
+                        ROW_DELETE,
+                    )
+                    .danger()
+                    .on_click(move |_, _, cx| v4.update(cx, |v, cx| v.delete(&c4, cx))),
                 )
                 .into_any_element(),
         ]);

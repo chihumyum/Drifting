@@ -7,6 +7,7 @@
 //! `docs/rust-rewrite/modules/m10-import.md`.
 //!
 //! - [`locate`]: the 0.1 libraries on this device (the 0.1 registry rules);
+//!   [`backup`]: a 0.1 whole-library backup extracted as one of them;
 //! - [`staging`]: the read-only copy the import works on, migrated up to the
 //!   last 0.1 schema with [`schema`] (the frozen 0.1 migrations);
 //! - [`tables`]: where each of the 100 old tables goes;
@@ -27,6 +28,7 @@
 
 pub mod agent_archive;
 pub mod anchors;
+pub mod backup;
 pub mod book;
 pub mod carry;
 pub mod checkpoints;

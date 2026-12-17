@@ -2209,6 +2209,8 @@ dependencies = [
  "dr-testkit",
  "dr-ui",
  "dr-view-home",
+ "dr-view-material",
+ "dr-view-page",
  "dr-workspace",
  "futures",
  "gpui",
@@ -2310,7 +2312,6 @@ dependencies = [
  "dr-platform",
  "dr-shell",
  "dr-ui",
- "dr-view-update",
  "gpui",
  "gpui_platform",
  "log",
@@ -2400,6 +2401,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "tempfile",
+ "zip",
 ]
 
 [[package]]
@@ -2746,6 +2748,7 @@ dependencies = [
  "dr-account",
  "dr-export",
  "dr-i18n",
+ "dr-import-v1",
  "dr-platform",
  "dr-shell",
  "dr-store",
@@ -2763,6 +2766,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "zip",
 ]
 
 [[package]]

@@ -41,6 +41,11 @@
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Zu viele Versuche. Versuche es später erneut."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -54,6 +59,8 @@
     "fmt_underline": "Unterstrichen",
     "mention_create_entry_prefix": "Eintrag „",
     "mention_create_entry_suffix": "“ erstellen",
+    "slash_align_center": "Zentriert",
+    "slash_align_right": "Rechtsbündig",
     "slash_bullet_list": "Aufzählung",
     "slash_callout": "Hinweisblock",
     "slash_code_block": "Codeblock",
@@ -266,6 +273,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Eine Kopie der Bibliothek von vor dem Upgrade wurde aufbewahrt.",
+    "retryUpgrade": "Upgrade wiederholen",
     "title": "Bibliothek konnte nicht geöffnet werden",
     "unchanged": "Die Bibliothek wurde nicht verändert."
   },
@@ -448,7 +456,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "Diese Datei wurde mit Drifting 0.1 exportiert. Importiere sie dort und übergib die Bibliothek dann an diese Version.",
+      "legacy": "Diese Datei ist ein einzelnes Buch aus Drifting 0.1, das diese Version nicht lesen kann. Exportiere in Drifting 0.1 mit „Sicherung exportieren…“ die ganze Bibliothek und importiere sie hier mit „Sicherung auswählen…“.",
       "older": "Diese Buchdatei hat ein früheres Format, das diese Version nicht mehr liest."
     },
     "trash": {
@@ -508,7 +516,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die diese Version nicht direkt wiederherstellen kann. Stelle sie in Drifting 0.1 wieder her und importiere die Bibliothek dann im Bücherregal mit „Importieren · Drifting 0.1“."
+          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die „Importieren · Drifting 0.1“ liest; der Import konnte gerade nicht beginnen. Die aktuelle Bibliothek wurde nicht verändert."
         }
       }
     },
@@ -779,6 +787,8 @@
     "markFromTemplate": "Zeichen der Vorlage verwenden",
     "markGlyph": "Ein Zeichen",
     "markSand": "Sandzeichen",
+    "moveTo": "Verschieben nach…",
+    "moveToTitle": "Verschieben nach",
     "newEntry": "Neu",
     "newTemplate": "Neue Vorlage",
     "open": "Öffnen",
@@ -970,6 +980,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Untereinträge",
+    "coreEntries": "Kerneinträge",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -985,6 +996,7 @@
     "lengthDistribution": "Length distribution",
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
+    "membershipDistribution": "Wo sie auftreten",
     "medianWords": "Median",
     "outboundLinks": "Verweise",
     "paragraphsCount": "Paragraphs",

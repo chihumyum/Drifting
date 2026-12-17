@@ -1,6 +1,7 @@
 use super::*;
 use dr_mcp::outbound::{
-    ConfigValue, Manager, ServerDraft, ServerInfo, Status, TransportConfig, TransportDraft,
+    ConfigValue, GrantScope, Manager, ServerDraft, ServerInfo, Status, ToolGrant, ToolLevel,
+    ToolRules, TransportConfig, TransportDraft,
 };
 use dr_ui::{
     components::{Choice, Dialog, Layer, Place, Select, float},
@@ -342,9 +343,130 @@ impl ExtensionsView {
             cx,
         );
     }
+    /// One tool's level (M32, 作者 2026-12-17).
+    fn set_level(
+        &mut self,
+        server: String,
+        tool: String,
+        level: ToolLevel,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((manager, book)) = self.context(cx) else {
+            return;
+        };
+        self.run(manager.set_level(book, server, tool, level), false, cx);
+    }
+    fn revoke(&mut self, server: String, tool: String, grant: String, cx: &mut Context<Self>) {
+        let Some((manager, book)) = self.context(cx) else {
+            return;
+        };
+        self.run(manager.revoke(book, server, tool, grant), false, cx);
+    }
+    /// The 0.1 labels of the four levels, in [`ToolLevel::ALL`]'s order.
+    fn level_label(level: ToolLevel, cx: &App) -> SharedString {
+        t(
+            cx,
+            match level {
+                ToolLevel::AutoRead => k::policy::AUTO_READ,
+                ToolLevel::AskRead => k::policy::ASK_READ,
+                ToolLevel::AskWrite => k::policy::ASK_WRITE,
+                ToolLevel::Disabled => k::policy::DISABLED,
+            },
+        )
+    }
+    /// 「持续授权」: the book's grants in force, each with 「撤销」.
+    fn grants(
+        &self,
+        rules: &[ToolRules],
+        blocked: bool,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let mut col = div()
+            .w_full()
+            .min_w_0()
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .debug_selector(|| "mcp-grants".into())
+            .child(heading(k::GRANTS_TITLE, window, cx))
+            .child(note(t(cx, k::GRANTS_DESC), window, cx));
+        let active: Vec<(&ToolRules, &ToolGrant)> = rules
+            .iter()
+            .flat_map(|r| {
+                r.grants
+                    .iter()
+                    .filter(|g| g.is_active())
+                    .map(move |g| (r, g))
+            })
+            .collect();
+        if active.is_empty() {
+            return col
+                .child(note(t(cx, k::NO_GRANTS), window, cx))
+                .into_any_element();
+        }
+        for (rules, grant) in active {
+            let scope = t(
+                cx,
+                match grant.scope {
+                    GrantScope::Conversation { .. } => keys::agent_panel::control::allow::SESSION,
+                    GrantScope::Book => keys::agent_panel::control::allow::PROJECT,
+                },
+            );
+            let line = format!("{scope} · {}", Self::level_label(grant.level, cx));
+            let entity = cx.entity();
+            let (server, tool, id) = (rules.server.clone(), rules.tool.clone(), grant.id.clone());
+            let view_scope = self.scope();
+            col = col.child(
+                div()
+                    .flex()
+                    .items_center()
+                    .justify_between()
+                    .gap(px(8.0))
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_role(Role::Code)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(1).solid())
+                                    .child(rules.tool.clone()),
+                            )
+                            .child(
+                                div()
+                                    .font_role(Role::Ui)
+                                    .type_px(s.caption, s.line_caption)
+                                    .text_color(p.ink(3).solid())
+                                    .child(line),
+                            ),
+                    )
+                    .child(
+                        Button::new(format!("mcp-revoke-{}", grant.id), t(cx, k::REVOKE))
+                            .small()
+                            .disabled(blocked)
+                            .on_click(move |_, _, cx| {
+                                entity.update(cx, |view, cx| {
+                                    if view.current(&view_scope, cx) {
+                                        view.revoke(server.clone(), tool.clone(), id.clone(), cx);
+                                    }
+                                })
+                            })
+                            .mark(format!("mcp-revoke-{}", grant.id)),
+                    ),
+            );
+        }
+        col.into_any_element()
+    }
     fn server(
         &self,
         server: &ServerInfo,
+        rules: &[ToolRules],
         blocked: bool,
         window: &Window,
         cx: &mut Context<Self>,
@@ -428,18 +550,41 @@ impl ExtensionsView {
                                     )
                                 }),
                         )
-                        .child(
-                            div()
-                                .flex_none()
-                                .px(px(6.0))
-                                .py(px(1.5))
-                                .rounded(px(radius::SM))
-                                .bg(p.wash_subtle())
-                                .font_role(Role::Index)
-                                .type_px(s.caption, s.line_caption)
-                                .text_color(p.ink(3).solid())
-                                .child(t(cx, k::policy::ASK_WRITE)),
-                        ),
+                        .child({
+                            let level = rules
+                                .iter()
+                                .find(|r| r.server == server.id && r.tool == tool.name)
+                                .map(|r| r.level)
+                                .unwrap_or_default();
+                            let selected = ToolLevel::ALL
+                                .iter()
+                                .position(|l| *l == level)
+                                .unwrap_or_default();
+                            let choices = ToolLevel::ALL
+                                .iter()
+                                .map(|l| Choice::plain(Self::level_label(*l, cx)))
+                                .collect();
+                            let entity = cx.entity();
+                            let (id, name) = (server.id.clone(), tool.name.clone());
+                            let view_scope = self.scope();
+                            // Its trigger is marked with this id too.
+                            Select::new(
+                                format!("mcp-level-{}-{}", server.id, tool.name),
+                                choices,
+                                selected,
+                            )
+                            .disabled(blocked)
+                            .on_change(move |index, _, cx| {
+                                let Some(level) = ToolLevel::ALL.get(index).copied() else {
+                                    return;
+                                };
+                                entity.update(cx, |view, cx| {
+                                    if view.current(&view_scope, cx) {
+                                        view.set_level(id.clone(), name.clone(), level, cx);
+                                    }
+                                })
+                            })
+                        }),
                 );
             }
             col = col.child(tools_list);
@@ -717,10 +862,10 @@ impl Render for ExtensionsView {
         let manager = self.service.read(cx).manager();
         let book = self.service.read(cx).book();
         let blocked = self.blocked(cx) || manager.is_none() || book.is_none();
-        let servers = manager
+        let (servers, rules) = manager
             .map(|manager| manager.snapshot())
             .filter(|snapshot| snapshot.book == book)
-            .map(|snapshot| snapshot.servers)
+            .map(|snapshot| (snapshot.servers, snapshot.rules))
             .unwrap_or_default();
         let entity = cx.entity();
         let mut col = div()
@@ -745,8 +890,11 @@ impl Render for ExtensionsView {
         } else if servers.is_empty() && self.service.read(cx).plugin_error().is_none() {
             col = col.child(note(t(cx, k::EMPTY), window, cx));
         }
-        for server in servers {
-            col = col.child(self.server(&server, blocked, window, cx));
+        for server in &servers {
+            col = col.child(self.server(server, &rules, blocked, window, cx));
+        }
+        if book.is_some() {
+            col = col.child(self.grants(&rules, blocked, window, cx));
         }
         col = col.child(self.editor(window, cx));
         if self.service.read(cx).plugin_error().is_some() {
@@ -972,6 +1120,189 @@ mod tests {
             agent.await.unwrap();
         });
         shell.update(cx, |shell, _| shell.library.as_ref().unwrap().close());
+    }
+
+    /// M32 (作者 2026-12-17): each tool's level is chosen beside it, and
+    /// 「持续授权」 lists the grants in force with 「撤销」. A synthetic
+    /// stdio peer (dr-mcp's fixture).
+    #[cfg(unix)]
+    #[gpui::test]
+    fn tool_levels_are_chosen_and_durable_grants_revoked_in_the_settings(cx: &mut TestAppContext) {
+        use dr_agent::driver::scripted::ScriptedDriver;
+        use dr_agent_providers::{HttpClient, ProviderDriver, credentials::Credentials};
+        use dr_mcp::{
+            ClientPaths, GrantPaths,
+            outbound::{GrantScope, ToolLevel},
+        };
+        use dr_testkit::seed::{self, Preset};
+        use std::time::{Duration, Instant};
+
+        cx.executor().allow_parking();
+        let dir = tempfile::tempdir().unwrap();
+        let ws =
+            dr_workspace::Workspace::open_dir(dir.path().join("library"), "mcp-levels").unwrap();
+        let seeded = seed::generate_v3(Preset::Tiny, seed::DEFAULT_SEED).unwrap();
+        let book = seeded.books[0].book_id().to_string();
+        seeded.write_to(ws.library()).unwrap();
+        let paths = GrantPaths::new(
+            dir.path().join("app/mcp"),
+            dir.path().join("Drifting"),
+            ClientPaths::from_home(dir.path().join("home"), None, None),
+        )
+        .with_socket_root(dir.path().join("sockets"));
+        let secrets = Arc::new(SecretStore::in_memory());
+        let service = cx.update(|cx| {
+            let mut settings = SettingsFile::in_memory();
+            settings.set_last_book(&book);
+            dr_shell::init(
+                ShellInfo {
+                    app_name: "Synthetic",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "test",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                Services {
+                    library: Some(ws.clone()),
+                    book: Some(book.clone()),
+                    ..Services::default()
+                },
+                settings,
+                cx,
+            );
+            crate::mcp::init_with(Ok(paths), None, secrets.clone(), cx);
+            cx.global::<crate::mcp::McpGlobal>().service.clone()
+        });
+        cx.run_until_parked();
+        cx.update(|cx| {
+            let provider =
+                ProviderDriver::new(HttpClient::new().unwrap(), Credentials::new(secrets));
+            let global = cx.global::<crate::mcp::McpGlobal>();
+            let tools = Arc::new(crate::tools::CompanionTools::shared(
+                global.tools.clone(),
+                global.slot.clone(),
+            ));
+            crate::init_with(provider, Arc::new(ScriptedDriver::new(vec![])), tools, cx);
+        });
+        let _shell = cx.add_window(dr_shell::Workspace::new).root(cx).unwrap();
+        let (view, cx) =
+            cx.add_window_view(|window, cx| ExtensionsView::new(service.clone(), window, cx));
+        cx.simulate_resize(gpui::size(gpui::px(720.0), gpui::px(1400.0)));
+        let draw = |cx: &mut gpui::VisualTestContext| {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            cx.run_until_parked();
+        };
+        let wait = |what: &str,
+                    cx: &mut gpui::VisualTestContext,
+                    done: &dyn Fn(&mut gpui::VisualTestContext) -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            loop {
+                draw(cx);
+                if done(cx) {
+                    return;
+                }
+                assert!(Instant::now() < deadline, "MCP settings: {what}");
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        };
+        wait("the service is ready", cx, &|cx| {
+            view.read_with(cx, |view, cx| view.context(cx).is_some())
+        });
+        let (manager, _) = view.read_with(cx, |view, cx| view.context(cx).unwrap());
+
+        // A synthetic stdio peer with one tool, `echo`, and one grant of
+        // 本项目允许 for one exact call of it.
+        let script = dir.path().join("peer.py");
+        std::fs::write(
+            &script,
+            include_str!("../../../dr-mcp/tests/fixtures/outbound.py"),
+        )
+        .unwrap();
+        let info = futures::executor::block_on(manager.save(
+            book.clone(),
+            ServerDraft {
+                id: Some("stdio".into()),
+                expected_revision: None,
+                name: "Synthetic stdio".into(),
+                enabled: true,
+                transport: TransportDraft::Stdio {
+                    command: "/usr/bin/python3".into(),
+                    args: vec![
+                        script.to_string_lossy().into_owned(),
+                        dir.path().join("calls").to_string_lossy().into_owned(),
+                    ],
+                    cwd: None,
+                    env: BTreeMap::new(),
+                },
+            },
+        ))
+        .unwrap();
+        assert_eq!(info.status, Status::Ready);
+        futures::executor::block_on(manager.grant(
+            book.clone(),
+            GrantScope::Book,
+            serde_json::json!({
+                "server": "stdio",
+                "tool": "echo",
+                "revision": info.tools[0].revision,
+                "arguments": {"text": "北角灯塔"},
+            }),
+        ))
+        .unwrap();
+        let grant = manager.snapshot().rules[0].grants[0].id.clone();
+        // Selectors are `&'static str`; one per test run.
+        let revoke: &'static str = format!("mcp-revoke-{grant}").leak();
+        wait("the grant is listed", cx, &|cx| {
+            cx.debug_bounds(revoke).is_some()
+        });
+        assert!(cx.debug_bounds("mcp-level-stdio-echo").is_some());
+        assert!(cx.debug_bounds("mcp-grants").is_some());
+
+        // 撤销 takes it back; the list then says there is none.
+        let bounds = cx.debug_bounds(revoke).unwrap();
+        cx.simulate_click(bounds.center(), gpui::Modifiers::none());
+        wait("the grant is revoked", cx, &|cx| {
+            cx.debug_bounds(revoke).is_none()
+        });
+        assert!(
+            manager.snapshot().rules[0]
+                .grants
+                .iter()
+                .all(|g| !g.is_active())
+        );
+
+        // The level: the last of the four, 禁用 (once the revocation has
+        // settled and the controls are live again).
+        wait("the controls are live again", cx, &|cx| {
+            view.read_with(cx, |view, cx| view.context(cx).is_some())
+        });
+        cx.update(|window, _| window.activate_window());
+        // The list has no selectors of its own: open it with a click, then
+        // the keyboard picks the last choice.
+        let trigger = cx.debug_bounds("mcp-level-stdio-echo").unwrap();
+        cx.simulate_click(trigger.center(), gpui::Modifiers::none());
+        draw(cx);
+        cx.simulate_keystrokes("end enter");
+        wait("the level is stored", cx, &|_| {
+            manager.snapshot().rules[0].level == ToolLevel::Disabled
+        });
+
+        let (plugins, agent) = cx.update(|_, cx| {
+            let hub = cx.global::<crate::AgentViews>().hub.clone();
+            (
+                service.update(cx, |service, cx| service.prepare_close(cx)),
+                hub.update(cx, |hub, cx| hub.prepare_close(cx)),
+            )
+        });
+        futures::executor::block_on(async {
+            plugins.await.unwrap();
+            agent.await.unwrap();
+        });
+        ws.close();
     }
 
     #[gpui::test]

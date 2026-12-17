@@ -1712,3 +1712,90 @@ fn manual_threshold_input_accepts_arbitrary_positive_integer(cx: &mut TestAppCon
     wait(vcx, |cx| ov.read_with(cx, |v, _| v.line_threshold() == 4));
     assert_eq!(ov.read_with(vcx, |v, _| v.line_threshold()), 4);
 }
+
+/// 「聚焦」 (2026-12-17, 0.1's focus): on, only the lines between cards in
+/// sight are drawn; a line to a card out of sight is not, and comes back
+/// when it is in sight again or 「聚焦」 is off. The switch sits in the
+/// canvas's header, and is kept with the canvas's memory.
+#[gpui::test]
+fn focus_draws_only_the_lines_between_cards_in_sight(cx: &mut TestAppContext) {
+    use gpui::{px, size};
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    let book_id = books[0].clone();
+    init_test_shell(lib.clone(), book_id.clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    vcx.simulate_resize(size(px(1100.0), px(760.0)));
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
+    });
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+            && cx.debug_bounds("se-focus-control").is_some()
+    });
+    // Two cards on different islands, a relation between them.
+    let (a, c) = ov.read_with(vcx, |v, _| {
+        let models = v.island_models();
+        let first = |m: &dr_view_element_overview::IslandModel| {
+            m.groups
+                .iter()
+                .flat_map(|g| &g.items)
+                .next()
+                .map(|i| i.id.clone())
+        };
+        let a = models.iter().find_map(first).expect("a card");
+        let c = models
+            .iter()
+            .rev()
+            .find_map(|m| first(m).filter(|id| *id != a))
+            .expect("a card on another island");
+        (a, c)
+    });
+    lib.call(
+        &dr_workspace::Actor::User,
+        "relation_row.create_pair",
+        json!({
+            "book": book_id, "left": a, "right": c,
+            "new_type": {"name": "远方", "direction": "symmetric"},
+        }),
+    )
+    .unwrap();
+    let ink = dr_ui::tokens::Palette::LIGHT.ink(2);
+    let joined = |lines: &[(String, String)]| {
+        lines
+            .iter()
+            .any(|(x, y)| (*x == a && *y == c) || (*x == c && *y == a))
+    };
+    wait(vcx, |cx| {
+        joined(&ov.read_with(cx, |v, _| v.drawn_lines(ink)))
+    });
+
+    // On, with both in sight: drawn.
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_focus_lines(true, cx)));
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.reset_view(cx)));
+    wait(vcx, |cx| {
+        ov.read_with(cx, |v, _| {
+            v.in_sight()
+                .is_some_and(|s| s.contains(&a) && s.contains(&c))
+        })
+    });
+    assert!(joined(&ov.read_with(vcx, |v, _| v.drawn_lines(ink))));
+
+    // Close in on one of them: the other out of sight, the line not drawn.
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_zoom(2.0, cx)));
+    let a_w = a.clone();
+    vcx.update(|window, cx| ov.update(cx, |v, cx| v.fly_to_element(&a_w, window, cx)));
+    wait(vcx, |cx| {
+        ov.read_with(cx, |v, _| {
+            v.in_sight()
+                .is_some_and(|s| s.contains(&a) && !s.contains(&c))
+        })
+    });
+    assert!(!joined(&ov.read_with(vcx, |v, _| v.drawn_lines(ink))));
+
+    // Off: every line again.
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.set_focus_lines(false, cx)));
+    assert_eq!(ov.read_with(vcx, |v, _| v.in_sight()), None);
+    assert!(joined(&ov.read_with(vcx, |v, _| v.drawn_lines(ink))));
+}

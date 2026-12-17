@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "Einmal erlauben"
+        "once": "Einmal erlauben",
+        "project": "Für dieses Projekt erlauben",
+        "session": "Für diese Sitzung erlauben"
       },
       "deny": "Ablehnen",
       "permissionTitle": "Agent bittet um eine Aktion",
@@ -195,10 +197,19 @@
     "creating": "Wird erstellt…",
     "dialogLabel": "Konto",
     "errors": {
+      "browserFailed": "Browser konnte nicht geöffnet werden. Bitte erneut versuchen.",
+      "mailDeliveryFailed": "Bestätigungs-E-Mails können gerade nicht gesendet werden. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich später zur Synchronisierung an.",
+      "mailQuotaExhausted": "Das heutige Kontingent für Bestätigungs-E-Mails ist aufgebraucht. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich morgen zur Synchronisierung an.",
+      "oauthAccountNotLinked": "Diese E-Mail ist registriert, aber unbestätigt. Melde dich zuerst per E-Mail an und bestätige sie.",
+      "oauthCancelled": "Anmeldung im Browser abgebrochen.",
       "oauthExpired": "Zeitlimit der Anmeldung überschritten. Bitte neu starten.",
       "oauthFailed": "Anmeldung nicht abgeschlossen. Bitte erneut versuchen.",
+      "rateLimited": "Zu viele Versuche. Versuche es später erneut.",
       "sendCodeFailed": "Bestätigungscode konnte nicht gesendet werden",
+      "sendFailed": "Senden fehlgeschlagen",
       "signInCheck": "Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.",
+      "signInFailed": "Anmeldung fehlgeschlagen",
+      "signUpFailed": "Registrierung fehlgeschlagen",
       "signUpRetry": "Registrierung fehlgeschlagen. Versuche es später erneut.",
       "verifyFailed": "Bestätigung fehlgeschlagen"
     },
@@ -243,8 +254,10 @@
     "signOut": {
       "now": "Jetzt abmelden",
       "pending": "{{count}} Änderungen dieses Macs fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
+      "stopWaiting": "Ohne Warten abmelden",
       "title": "Abmelden",
-      "uploadFirst": "Hochladen, dann abmelden"
+      "uploadFirst": "Hochladen, dann abmelden",
+      "uploading": "Änderungen dieses Macs werden hochgeladen: {{count}} übrig."
     },
     "signUp": "Registrieren",
     "signingIn": "Anmeldung läuft…",
@@ -252,6 +265,13 @@
       "continueWith": "Mit {{provider}} fortfahren",
       "or": "oder",
       "waiting": "Wartet auf Browserautorisierung…"
+    },
+    "sync": {
+      "detail": "Projekte dieses Kontos werden synchronisiert. Lass die App bis zum Abschluss geöffnet.",
+      "failedTitle": "Synchronisierung nicht abgeschlossen",
+      "later": "Jetzt nicht",
+      "retry": "Erneut versuchen",
+      "title": "Bibliothek wird synchronisiert"
     },
     "titles": {
       "forgot": "Passwort zurücksetzen",
@@ -265,6 +285,12 @@
       "sent": "An {{email}} gesendet. Der Code gilt 10 Minuten.",
       "submit": "Bestätigen und anmelden",
       "verifying": "Wird geprüft…"
+    }
+  },
+  "categoryEditor": {
+    "filters": {
+      "unused": "Leer",
+      "used": "Ausgefüllt"
     }
   },
   "chapterEditor": {
@@ -315,6 +341,12 @@
       "week": "Diese Woche"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "Die Wiederherstellung konnte nicht abgeschlossen werden. Keine ungeprüfte Datenbank wurde aktiviert.",
+    "export": "Sicherheitskopie exportieren",
+    "exported": "Sicherheitskopie exportiert.",
+    "restore": "Sicherheitskopie wiederherstellen"
+  },
   "edgeKindManager": {
     "empty": "In dieser Ansicht gibt es noch keine Beziehungen"
   },
@@ -345,6 +377,8 @@
     "fmt_underline": "Unterstrichen",
     "mention_create_entry_prefix": "Eintrag „",
     "mention_create_entry_suffix": "“ erstellen",
+    "slash_align_center": "Zentriert",
+    "slash_align_right": "Rechtsbündig",
     "slash_bullet_list": "Aufzählung",
     "slash_callout": "Hinweisblock",
     "slash_code_block": "Codeblock",
@@ -442,6 +476,9 @@
         "title": "Neu"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Der Hosted-Speicher ist voll ({{used}} von {{quota}} belegt); dieser Anhang wurde nicht importiert. Text und Struktur werden weiter synchronisiert. Nicht mehr benötigte Anhänge oder Projekte löschen, um Speicher freizugeben."
   },
   "immersiveWriting": {
     "enter": "Immersives Schreiben",
@@ -636,7 +673,11 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} Idee",
-      "driftCount_other": "{{count}} Ideen"
+      "driftCount_other": "{{count}} Ideen",
+      "unaffiliated": "Ohne Zuordnung"
+    },
+    "sort": {
+      "updatedAt": "Änderungszeit"
     },
     "top": {
       "close": "Linke Seitenleiste schließen",
@@ -655,6 +696,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Eine Kopie der Bibliothek von vor dem Upgrade wurde aufbewahrt.",
+    "retryUpgrade": "Upgrade wiederholen",
     "title": "Bibliothek konnte nicht geöffnet werden",
     "unchanged": "Die Bibliothek wurde nicht verändert."
   },
@@ -706,6 +748,9 @@
       "listLabel": "Kommentare zu diesem Material",
       "stopDrawing": "Kommentieren beenden"
     },
+    "table": {
+      "headerRow": "Kopfzeile"
+    },
     "zoomIn": "Vergrößern",
     "zoomOut": "Verkleinern",
     "zoomReset": "An Ansicht anpassen"
@@ -734,6 +779,7 @@
       "text": "Notiz"
     },
     "preview": {
+      "fullscreen": "Vollbild",
       "loading": "Wird geladen…",
       "loadingPdf": "PDF wird geladen…",
       "nextPage": "Nächste",
@@ -959,14 +1005,17 @@
   },
   "paperSync": {
     "failing": "Cloudsynchronisierung fehlgeschlagen",
+    "failingCode": "Fehlercode: {{code}} · {{count}} Mal in Folge",
     "notStarted": "Synchronisierung konnte nicht starten",
     "notStartedDetail": "Deine Texte bleiben auf diesem Gerät gespeichert.",
     "offline": "Offline",
     "offlineDetail": "Du kannst lokal weiterschreiben.",
+    "offlinePending": "{{count}} Einträge warten auf Synchronisierung",
     "openSettings": "Einstellungen öffnen",
     "quota": "Hosted-Speicher voll",
     "reauth": "Sitzung abgelaufen",
     "reauthDetail": "Melde dich wieder mit demselben Konto an.",
+    "restored": "Synchronisierung fortgesetzt",
     "retry": "Erneut versuchen",
     "retrying": "Synchronisierung nicht abgeschlossen",
     "retryingDetail": "Deine Texte sind auf diesem Gerät gespeichert. Automatischer Neuversuch.",
@@ -1073,7 +1122,7 @@
       "exportFailedTitle": "Export nicht möglich",
       "importFailedTitle": "Import nicht möglich",
       "invalid": "Diese Datei ist beschädigt und kann nicht importiert werden.",
-      "legacy": "Diese Datei wurde mit Drifting 0.1 exportiert. Importiere sie dort und übergib die Bibliothek dann an diese Version.",
+      "legacy": "Diese Datei ist ein einzelnes Buch aus Drifting 0.1, das diese Version nicht lesen kann. Exportiere in Drifting 0.1 mit „Sicherung exportieren…“ die ganze Bibliothek und importiere sie hier mit „Sicherung auswählen…“.",
       "older": "Diese Buchdatei hat ein früheres Format, das diese Version nicht mehr liest."
     },
     "delete": {
@@ -1241,6 +1290,7 @@
     "stats": {
       "completion": "Fertigstellung",
       "created": "Erstellt",
+      "dialogueRatio": "Dialoganteil",
       "dimensions": "Abmessungen",
       "discardedParen": " (verworfen {{count}})",
       "embeddedMaterials": "Eingebettete Materialien",
@@ -1250,6 +1300,8 @@
       "materialFile": "Datei",
       "name": "Name",
       "openComments": "Offene Kommentare und Aufgaben",
+      "paragraphSentence": "Absätze / Sätze",
+      "paragraphSentenceValue": "{{paragraphs}} Absätze · {{sentences}} Sätze",
       "recent": "Zuletzt",
       "references": "Referenzen",
       "snapshotButton": "Verlaufsschnappschüsse…",
@@ -1332,17 +1384,23 @@
         "editTitle": "MCP-Server bearbeiten",
         "empty": "Dieses Projekt hat keine MCP-Server.",
         "enable": "Aktivieren",
+        "grantsDesc": "Jede Freigabe ist exakt an Projekt, Serverkonfiguration, Werkzeugschema und Argument-Hash gebunden.",
+        "grantsTitle": "Dauerhafte Freigaben",
         "loadFailed": "Die MCP-Konfiguration konnte nicht geladen werden.",
         "name": "Name",
+        "noGrants": "Keine dauerhaften Freigaben.",
         "noProject": "Öffne ein Projekt, um MCP einzurichten.",
         "notChecked": "Noch nicht verbunden",
         "policy": {
+          "askRead": "Lesen · nachfragen",
           "askWrite": "Schreiben · nachfragen",
+          "autoRead": "Lesen · automatisch",
           "disabled": "Deaktiviert"
         },
         "publicEnv": "Öffentliche Umgebung (NAME=value pro Zeile)",
         "publicHeaders": "Öffentliche Header (NAME=value pro Zeile)",
         "reconnect": "Erneut verbinden",
+        "revoke": "Widerrufen",
         "secretEnv": "Geheime Umgebung (NAME=value pro Zeile)",
         "secretHeaders": "Geheime Header (NAME=value pro Zeile)",
         "secretHint": "Geheime Werte werden nur im Systemschlüsselbund gespeichert. Vorhandene Werte leer lassen, um sie zu behalten.",
@@ -1599,6 +1657,10 @@
       "profile_title": "Profil",
       "quota_blocked": "Hosted ist voll; ein Anhang konnte nicht hochgeladen werden und das Projekt kann vorerst nicht weiter synchronisieren. Lösche unnötige Anhänge oder Projekte zur Fortsetzung. Lokale Inhalte bleiben unberührt.",
       "remove_avatar": "Entfernen",
+      "restore": {
+        "downloading": "{{done}} von {{total}} heruntergeladen",
+        "title": "Wiederherstellung aus der Cloud"
+      },
       "resume": "Fortsetzen",
       "retrying": "Synchronisierung nicht abgeschlossen. Deine Texte sind lokal gespeichert; automatischer Neuversuch.",
       "save_profile": "Profil speichern",
@@ -1703,7 +1765,7 @@
       "backup": {
         "errors": {
           "invalid": "Diese Datei ist keine gültige Drifting-Sicherung oder ist beschädigt. Die aktuelle Bibliothek wurde nicht verändert.",
-          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die diese Version nicht direkt wiederherstellen kann. Stelle sie in Drifting 0.1 wieder her und importiere die Bibliothek dann im Bücherregal mit „Importieren · Drifting 0.1“.",
+          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die „Importieren · Drifting 0.1“ liest; der Import konnte gerade nicht beginnen. Die aktuelle Bibliothek wurde nicht verändert.",
           "newer": "Diese Sicherung stammt aus einer neueren Drifting-Version. Aktualisiere die App vor der Wiederherstellung.",
           "unknown": "Die Aktion wurde nicht abgeschlossen; die aktuelle Bibliothek ist unverändert: {{detail}}"
         },
@@ -1733,14 +1795,18 @@
         "allProjects": "Alle Projekte",
         "allProjectsUnset": "Alle Projekte · Kein Speicherort gewählt",
         "choose": "Ordner auswählen",
+        "chooseProject": "Für dieses Projekt auswählen",
         "copied": "Pfad kopiert",
         "copy": "Pfad kopieren",
         "error": "Aktualisierung fehlgeschlagen",
         "offHint": "Deaktiviert: kein Markdown-Export und keine Übernahme externer Änderungen. Vorhandene Dateien bleiben erhalten.",
         "offTitle": "Markdown-Ordner deaktivieren?",
         "pending": "Wird aktualisiert",
+        "projectCustom": "„{{project}}“ · Eigener Speicherort",
+        "projectDefault": "„{{project}}“ · Gemeinsamer Speicherort",
         "ready": "Aktuell",
         "refresh": "Jetzt aktualisieren",
+        "resetProject": "Gemeinsamen Speicherort verwenden",
         "reveal": "Im Finder anzeigen",
         "title": "Markdown-Ordner",
         "turnOff": "Markdown-Ordner deaktivieren",
@@ -1869,7 +1935,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "Alle"
+      "all": "Alle",
+      "unwritten": "Nicht begonnen",
+      "written": "Geschrieben"
     },
     "labels": {
       "color": "Farbe"
@@ -1880,6 +1948,7 @@
       "categoryNoElements": "Noch keine Elemente",
       "noCategories": "Noch keine Elementkategorien"
     },
+    "focus": "Fokus",
     "isles": {
       "detail": {
         "close": "Schließen",
@@ -2115,6 +2184,8 @@
     "markFromTemplate": "Zeichen der Vorlage verwenden",
     "markGlyph": "Ein Zeichen",
     "markSand": "Sandzeichen",
+    "moveTo": "Verschieben nach…",
+    "moveToTitle": "Verschieben nach",
     "newEntry": "Neu",
     "newTemplate": "Neue Vorlage",
     "open": "Öffnen",
@@ -2306,6 +2377,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Untereinträge",
+    "coreEntries": "Kerneinträge",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -2322,6 +2394,7 @@
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
     "medianWords": "Median",
+    "membershipDistribution": "Wo sie auftreten",
     "outboundLinks": "Verweise",
     "paragraphsCount": "Paragraphs",
     "projectOverview": "Projektübersicht",

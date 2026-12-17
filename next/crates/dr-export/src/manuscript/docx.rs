@@ -310,7 +310,7 @@ impl Body<'_> {
                     self.blocks(blocks, Some("Callout"), &mut inner);
                     *first = true;
                 }
-                Block::Table { rows } => {
+                Block::Table { rows, header } => {
                     if std::mem::take(&mut self.pending_break) {
                         self.out
                             .push_str("<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>\n");
@@ -326,13 +326,30 @@ impl Body<'_> {
                     }
                     self.out.push_str("</w:tblGrid>");
                     let cell_jc = if self.cjk { "left" } else { "start" };
-                    for row in rows {
-                        self.out.push_str("<w:tr>");
+                    for (ix, row) in rows.iter().enumerate() {
+                        // The header row: repeated atop each page, its words bold.
+                        let head = *header && ix == 0;
+                        self.out.push_str(if head {
+                            "<w:tr><w:trPr><w:tblHeader/></w:trPr>"
+                        } else {
+                            "<w:tr>"
+                        });
                         for cell in row {
                             self.out.push_str(&format!(
                                 "<w:tc><w:tcPr><w:tcW w:w=\"{col_w}\" w:type=\"dxa\"/></w:tcPr><w:p><w:pPr><w:ind w:firstLineChars=\"0\" w:firstLine=\"0\"/><w:jc w:val=\"{cell_jc}\"/></w:pPr>"
                             ));
-                            runs_xml(cell, &mut self.rels, &mut self.out);
+                            if head {
+                                let bold: Vec<Run> = cell
+                                    .iter()
+                                    .map(|r| Run {
+                                        bold: true,
+                                        ..r.clone()
+                                    })
+                                    .collect();
+                                runs_xml(&bold, &mut self.rels, &mut self.out);
+                            } else {
+                                runs_xml(cell, &mut self.rels, &mut self.out);
+                            }
                             self.out.push_str("</w:p></w:tc>");
                         }
                         self.out.push_str("</w:tr>");

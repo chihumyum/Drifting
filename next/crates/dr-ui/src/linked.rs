@@ -406,7 +406,7 @@ fn runs(text: &str, links: &[Link], base: &TextRun, link: gpui::Hsla) -> Vec<Tex
 
 /// Where a link's stroke sits under a row: 7 px high, its middle 4 px
 /// below the baseline (gpui-prose's entity underline).
-fn stroke_under(
+pub(crate) fn stroke_under(
     para: &Paragraph,
     x0: Pixels,
     x1: Pixels,

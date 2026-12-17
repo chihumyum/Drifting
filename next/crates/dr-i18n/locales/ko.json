@@ -69,7 +69,9 @@
     },
     "control": {
       "allow": {
-        "once": "한 번 허용"
+        "once": "한 번 허용",
+        "project": "이 작품에서 허용",
+        "session": "이 세션에서 허용"
       },
       "deny": "거부",
       "permissionTitle": "Agent가 작업을 요청합니다",
@@ -195,10 +197,19 @@
     "creating": "만드는 중…",
     "dialogLabel": "계정",
     "errors": {
+      "browserFailed": "브라우저를 열 수 없습니다. 다시 시도하세요.",
+      "mailDeliveryFailed": "지금은 인증 메일을 보낼 수 없습니다. 계정 없이도 Drifting을 사용할 수 있으니 이 기기에서 쓰고 나중에 로그인해 동기화를 켜세요.",
+      "mailQuotaExhausted": "오늘 인증 메일을 모두 보냈습니다. 계정 없이도 Drifting의 집필 기능을 사용할 수 있으니 이 기기에서 계속 쓰고 내일 로그인해 동기화를 켜세요.",
+      "oauthAccountNotLinked": "이 이메일은 가입되었지만 인증되지 않았습니다. 먼저 이메일로 로그인해 인증하세요.",
+      "oauthCancelled": "브라우저에서 로그인을 취소했습니다.",
       "oauthExpired": "로그인 시간이 초과되었습니다. 다시 시작하세요.",
       "oauthFailed": "로그인이 끝나지 않았습니다. 다시 시도하세요.",
+      "rateLimited": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.",
       "sendCodeFailed": "인증 코드를 보낼 수 없습니다",
+      "sendFailed": "전송 실패",
       "signInCheck": "로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요.",
+      "signInFailed": "로그인 실패",
+      "signUpFailed": "가입 실패",
       "signUpRetry": "가입에 실패했습니다. 나중에 다시 시도하세요.",
       "verifyFailed": "인증 실패"
     },
@@ -243,8 +254,10 @@
     "signOut": {
       "now": "지금 로그아웃",
       "pending": "이 Mac에 클라우드에 없는 변경이 {{count}}개 있습니다. 지금 로그아웃하면 이 Mac에 남고 같은 계정에 다시 로그인하면 업로드됩니다.",
+      "stopWaiting": "기다리지 않고 로그아웃",
       "title": "로그아웃",
-      "uploadFirst": "업로드 후 로그아웃"
+      "uploadFirst": "업로드 후 로그아웃",
+      "uploading": "이 Mac의 변경 업로드 중: {{count}}개 남음."
     },
     "signUp": "가입",
     "signingIn": "로그인 중…",
@@ -252,6 +265,13 @@
       "continueWith": "{{provider}}(으)로 계속",
       "or": "또는",
       "waiting": "브라우저 승인 대기 중…"
+    },
+    "sync": {
+      "detail": "이 계정의 작품을 동기화합니다. 끝날 때까지 앱을 열어 두세요.",
+      "failedTitle": "동기화가 끝나지 않았습니다",
+      "later": "나중에",
+      "retry": "다시 시도",
+      "title": "라이브러리 동기화 중"
     },
     "titles": {
       "forgot": "비밀번호 재설정",
@@ -265,6 +285,12 @@
       "sent": "{{email}}로 보냈습니다. 코드는 10분간 유효합니다.",
       "submit": "인증 후 로그인",
       "verifying": "검증 중…"
+    }
+  },
+  "categoryEditor": {
+    "filters": {
+      "unused": "비어 있음",
+      "used": "작성됨"
     }
   },
   "chapterEditor": {
@@ -315,6 +341,12 @@
       "week": "이번 주"
     }
   },
+  "databaseRecovery": {
+    "actionFailed": "복구를 완료하지 못했습니다. 검증되지 않은 데이터베이스는 활성화되지 않았습니다.",
+    "export": "안전 복사본 내보내기",
+    "exported": "안전 복사본을 내보냈습니다.",
+    "restore": "안전 복사본 복원"
+  },
   "edgeKindManager": {
     "empty": "이 보기에는 아직 관계가 없습니다"
   },
@@ -345,6 +377,8 @@
     "fmt_underline": "밑줄",
     "mention_create_entry_prefix": "항목 「",
     "mention_create_entry_suffix": "」 만들기",
+    "slash_align_center": "가운데 정렬",
+    "slash_align_right": "오른쪽 정렬",
     "slash_bullet_list": "글머리 기호 목록",
     "slash_callout": "콜아웃",
     "slash_code_block": "코드 블록",
@@ -442,6 +476,9 @@
         "title": "새로 만들기"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted 저장 공간이 가득 차서({{quota}} 중 {{used}} 사용) 이 첨부 파일을 가져오지 않았습니다. 글과 구조는 계속 동기화됩니다. 더 이상 필요 없는 첨부 파일이나 작품을 삭제하여 공간을 확보하세요."
   },
   "immersiveWriting": {
     "enter": "몰입 쓰기",
@@ -628,7 +665,11 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "아이디어 {{count}}개",
-      "driftCount_other": "아이디어 {{count}}개"
+      "driftCount_other": "아이디어 {{count}}개",
+      "unaffiliated": "소속 없음"
+    },
+    "sort": {
+      "updatedAt": "수정일"
     },
     "top": {
       "close": "왼쪽 사이드바 닫기",
@@ -647,6 +688,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "업그레이드 전의 라이브러리를 따로 보관해 두었습니다.",
+    "retryUpgrade": "업그레이드 다시 시도",
     "title": "라이브러리를 열지 못했습니다",
     "unchanged": "라이브러리는 변경되지 않았습니다."
   },
@@ -698,6 +740,9 @@
       "listLabel": "이 자료의 댓글",
       "stopDrawing": "댓글 달기 종료"
     },
+    "table": {
+      "headerRow": "머리글 행"
+    },
     "zoomIn": "확대",
     "zoomOut": "축소",
     "zoomReset": "화면에 맞추기"
@@ -726,6 +771,7 @@
       "text": "메모"
     },
     "preview": {
+      "fullscreen": "전체 화면",
       "loading": "불러오는 중…",
       "loadingPdf": "PDF 불러오는 중…",
       "nextPage": "다음",
@@ -951,14 +997,17 @@
   },
   "paperSync": {
     "failing": "클라우드 동기화 실패",
+    "failingCode": "오류 코드: {{code}} · {{count}}회 연속",
     "notStarted": "동기화를 시작할 수 없습니다",
     "notStartedDetail": "원고는 이 기기에 저장되어 있습니다.",
     "offline": "오프라인",
     "offlineDetail": "로컬에서 계속 집필할 수 있습니다.",
+    "offlinePending": "{{count}}개 동기화 대기",
     "openSettings": "설정 열기",
     "quota": "Hosted 저장 공간 가득 참",
     "reauth": "세션 만료",
     "reauthDetail": "같은 계정으로 다시 로그인하세요.",
+    "restored": "동기화 재개됨",
     "retry": "다시 시도",
     "retrying": "동기화가 끝나지 않았습니다",
     "retryingDetail": "원고는 이 기기에 저장되어 있습니다. 자동으로 다시 시도합니다.",
@@ -1065,7 +1114,7 @@
       "exportFailedTitle": "내보낼 수 없음",
       "importFailedTitle": "가져올 수 없음",
       "invalid": "파일이 손상되어 가져올 수 없습니다.",
-      "legacy": "이 파일은 Drifting 0.1에서 내보냈습니다. 이전 버전에서 가져온 뒤 그 라이브러리를 새 버전으로 넘겨 주세요.",
+      "legacy": "이 파일은 Drifting 0.1에서 내보낸 책 한 권이라 이 버전에서는 읽을 수 없습니다. Drifting 0.1의 “백업 내보내기…”로 라이브러리 전체를 내보낸 뒤 여기서 “백업 선택…”으로 가져오세요.",
       "older": "이전 형식의 책 파일이므로 이 버전에서는 더 이상 읽지 않습니다."
     },
     "delete": {
@@ -1233,6 +1282,7 @@
     "stats": {
       "completion": "완성도",
       "created": "생성됨",
+      "dialogueRatio": "대화 비율",
       "dimensions": "규격",
       "discardedParen": " (폐기 {{count}})",
       "embeddedMaterials": "삽입된 자료",
@@ -1242,6 +1292,8 @@
       "materialFile": "파일",
       "name": "이름",
       "openComments": "미해결 댓글 및 할 일",
+      "paragraphSentence": "문단 / 문장",
+      "paragraphSentenceValue": "{{paragraphs}}문단 · {{sentences}}문장",
       "recent": "최근",
       "references": "참조",
       "snapshotButton": "기록 스냅샷…",
@@ -1324,17 +1376,23 @@
         "editTitle": "MCP 서버 편집",
         "empty": "이 작품에는 MCP 서버가 없습니다.",
         "enable": "사용",
+        "grantsDesc": "각 권한은 작품·서버 설정·도구 스키마·인수 해시에 정확히 연결됩니다.",
+        "grantsTitle": "지속 권한",
         "loadFailed": "MCP 설정을 불러올 수 없습니다.",
         "name": "이름",
+        "noGrants": "지속 권한이 없습니다.",
         "noProject": "작품을 열어 MCP를 설정하세요.",
         "notChecked": "아직 연결하지 않음",
         "policy": {
+          "askRead": "읽기 · 확인",
           "askWrite": "쓰기 · 확인",
+          "autoRead": "읽기 · 자동",
           "disabled": "사용 안 함"
         },
         "publicEnv": "공개 환경 변수(한 줄에 NAME=value)",
         "publicHeaders": "공개 헤더(한 줄에 NAME=value)",
         "reconnect": "다시 연결",
+        "revoke": "취소",
         "secretEnv": "비밀 환경 변수(한 줄에 NAME=value)",
         "secretHeaders": "비밀 헤더(한 줄에 NAME=value)",
         "secretHint": "비밀 값은 시스템 키체인에만 저장됩니다. 기존 값을 유지하려면 비워 두세요.",
@@ -1591,6 +1649,10 @@
       "profile_title": "프로필",
       "quota_blocked": "Hosted 저장 공간이 가득 차 첨부를 업로드할 수 없어 작품 동기화가 멈췄습니다. 필요 없는 첨부나 작품을 삭제하면 재개됩니다. 로컬 내용은 영향을 받지 않습니다.",
       "remove_avatar": "제거",
+      "restore": {
+        "downloading": "{{total}}개 중 {{done}}개 다운로드",
+        "title": "클라우드에서 복원 중"
+      },
       "resume": "다시 시작",
       "retrying": "동기화가 끝나지 않았습니다. 원고는 로컬에 저장되어 있으며 자동 재시도 중입니다.",
       "save_profile": "프로필 저장",
@@ -1695,7 +1757,7 @@
       "backup": {
         "errors": {
           "invalid": "유효한 Drifting 백업이 아니거나 파일이 손상되었습니다. 현재 라이브러리는 변경되지 않았습니다.",
-          "legacy": "Drifting 0.1의 백업이라 이 버전에서는 바로 복원할 수 없습니다. Drifting 0.1에서 복원한 뒤 책장의 “가져오기 · Drifting 0.1”로 그 라이브러리를 가져오세요.",
+          "legacy": "Drifting 0.1의 백업이라 “가져오기 · Drifting 0.1”로 가져옵니다. 지금은 가져오기를 시작하지 못했습니다. 현재 라이브러리는 변경되지 않았습니다.",
           "newer": "이 백업은 더 최신 버전의 Drifting에서 만들었습니다. 앱을 업데이트한 뒤 복원하세요.",
           "unknown": "작업을 완료하지 못했으며 현재 라이브러리는 변경되지 않았습니다: {{detail}}"
         },
@@ -1725,14 +1787,18 @@
         "allProjects": "모든 작품",
         "allProjectsUnset": "모든 작품 · 위치를 선택하지 않음",
         "choose": "폴더 선택",
+        "chooseProject": "이 작품의 위치 선택",
         "copied": "경로를 복사했습니다",
         "copy": "경로 복사",
         "error": "업데이트 실패",
         "offHint": "꺼짐: Markdown을 기록하지 않고 외부 수정도 병합하지 않습니다. 기존 파일은 그대로 남습니다.",
         "offTitle": "Markdown 폴더를 끌까요?",
         "pending": "업데이트 중",
+        "projectCustom": "“{{project}}” · 개별 위치",
+        "projectDefault": "“{{project}}” · 전체 작품 설정 따르기",
         "ready": "최신 상태",
         "refresh": "지금 업데이트",
+        "resetProject": "전체 작품 설정 따르기",
         "reveal": "Finder에서 보기",
         "title": "Markdown 폴더",
         "turnOff": "Markdown 폴더 끄기",
@@ -1861,7 +1927,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "전체"
+      "all": "전체",
+      "unwritten": "시작 전",
+      "written": "작성됨"
     },
     "labels": {
       "color": "색상"
@@ -1872,6 +1940,7 @@
       "categoryNoElements": "아직 요소가 없습니다",
       "noCategories": "아직 요소 분류가 없습니다"
     },
+    "focus": "집중",
     "isles": {
       "detail": {
         "close": "닫기",
@@ -2107,6 +2176,8 @@
     "markFromTemplate": "템플릿 표식 사용",
     "markGlyph": "한 글자",
     "markSand": "모래 표식",
+    "moveTo": "이동…",
+    "moveToTitle": "이동",
     "newEntry": "새로 만들기",
     "newTemplate": "새 템플릿",
     "open": "열기",
@@ -2287,6 +2358,7 @@
     "avgParagraph": "평균 문단",
     "bestDay": "최고 기록",
     "childrenAggregate": "하위 요약",
+    "coreEntries": "핵심 항목",
     "cumulativeGrowth": "누적 분량 추이",
     "dailyTargetLine": "일일 목표",
     "dailyTrend": "일일 분량",
@@ -2303,6 +2375,7 @@
     "longestStreak": "최장 연속",
     "meanWords": "평균",
     "medianWords": "중앙값",
+    "membershipDistribution": "등장하는 곳",
     "outboundLinks": "참조 항목",
     "paragraphsCount": "문단 수",
     "projectOverview": "프로젝트 개요",

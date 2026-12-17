@@ -200,7 +200,7 @@ fn lines(blocks: &[Block], quote: bool, callout: Option<&str>, out: &mut Vec<Lin
                 }
             }
             Block::Callout { kind, blocks } => lines(blocks, quote, Some(kind), out),
-            Block::Table { rows } => {
+            Block::Table { rows, .. } => {
                 for row in rows {
                     for cell in row {
                         if cell.iter().any(|r| !r.text.trim().is_empty()) {

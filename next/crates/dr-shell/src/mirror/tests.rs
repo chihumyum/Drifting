@@ -425,3 +425,127 @@ fn first_projection_uses_localized_contents_name_and_keeps_it(cx: &mut TestAppCo
     });
     close(cx);
 }
+
+fn settled(cx: &mut TestAppContext, done: impl Fn(&App) -> bool) {
+    let until = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.run_until_parked();
+        if cx.update(|cx| {
+            done(cx)
+                && cx.global::<State>().pending.is_none()
+                && cx.global::<State>().running.is_some()
+        }) {
+            return;
+        }
+        assert!(
+            Instant::now() < until,
+            "the Markdown folder did not restart"
+        );
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// 2026-12-17 (0.1's 「为本项目单独选择」 / 「跟随所有项目」): a project
+/// given a folder of its own is written there from then on; the last pass
+/// ran where it was, and that copy stays. Following all projects again
+/// writes it in the folder for all projects, and nothing is left on the
+/// device about its own folder.
+#[gpui::test]
+fn a_project_gets_a_folder_of_its_own_and_follows_all_projects_again(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    let own = tempfile::tempdir().unwrap();
+    let own_path = own.path().canonicalize().unwrap();
+    let identity = format!("{}/mod-prose", f.entry);
+    let before = fs::read_to_string(&f.file).unwrap();
+    cx.update(|cx| set_project_folder(f.book.clone(), Some(own_path.clone()), cx));
+    let book = f.book.clone();
+    let chosen = own_path.clone();
+    settled(cx, move |cx| {
+        project_folder(&book, cx).as_ref() == Some(&chosen)
+    });
+    cx.update(|cx| {
+        let report = cx.global::<State>().running.as_ref().unwrap().sync_now();
+        assert!(report.unwrap().issues.is_empty());
+    });
+    let moved = find_file(&own_path, &identity).expect("written in its own folder");
+    assert_eq!(fs::read_to_string(&moved).unwrap(), before);
+    assert_eq!(
+        fs::read_to_string(&f.file).unwrap(),
+        before,
+        "the copy stays"
+    );
+
+    cx.update(|cx| set_project_folder(f.book.clone(), None, cx));
+    let book = f.book.clone();
+    settled(cx, move |cx| project_folder(&book, cx).is_none());
+    cx.update(|cx| {
+        assert!(Settings::device_memory(cx, PROJECT_FOLDERS_KEY).is_none());
+        let report = cx.global::<State>().running.as_ref().unwrap().sync_now();
+        assert!(report.unwrap().issues.is_empty());
+    });
+    let back = find_file(&f.root, &identity).expect("written for all projects again");
+    assert_eq!(back.canonicalize().unwrap(), f.file.canonicalize().unwrap());
+    assert!(moved.is_file(), "its own folder's copy stays too");
+    close(cx);
+}
+
+struct SettingRow;
+
+impl Render for SettingRow {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().child(setting(window, cx))
+    }
+}
+
+/// The Settings row for the open project: 「「书名」 · 跟随所有项目」 with
+/// 「为本项目单独选择」 and a 「跟随所有项目」 that does nothing to follow;
+/// with a folder of its own, that folder under it and 「跟随所有项目」 goes
+/// back.
+#[gpui::test]
+fn the_open_project_has_its_own_location_row(cx: &mut TestAppContext) {
+    let f = setup(cx);
+    cx.update(|cx| cx.global_mut::<Services>().book = Some(f.book.clone()));
+    let (workspace, wcx) = cx.add_window_view(crate::Workspace::new);
+    let until = Instant::now() + Duration::from_secs(10);
+    while workspace.read_with(wcx, |ws, _| ws.book_id != f.book) {
+        wcx.run_until_parked();
+        assert!(Instant::now() < until, "the book did not open");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    let (_row, rcx) = cx.add_window_view(|_, _| SettingRow);
+    let draw = |rcx: &mut gpui::VisualTestContext| {
+        rcx.run_until_parked();
+        rcx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    };
+    draw(rcx);
+    assert!(
+        rcx.debug_bounds("settings-row-local.markdown_project_location")
+            .is_some()
+    );
+    assert!(
+        rcx.debug_bounds("settings-row-local.markdown_project_location-description")
+            .is_none(),
+        "following all projects: no folder of its own to show"
+    );
+    let own = tempfile::tempdir().unwrap();
+    let own_path = own.path().canonicalize().unwrap();
+    rcx.update(|_, cx| set_project_folder(f.book.clone(), Some(own_path.clone()), cx));
+    let book = f.book.clone();
+    settled(cx, move |cx| project_folder(&book, cx).is_some());
+    let (_row, rcx) = cx.add_window_view(|_, _| SettingRow);
+    draw(rcx);
+    assert!(
+        rcx.debug_bounds("settings-row-local.markdown_project_location-description")
+            .is_some()
+    );
+    let reset = rcx
+        .debug_bounds("markdown-project-reset")
+        .expect("「跟随所有项目」");
+    rcx.simulate_click(reset.center(), gpui::Modifiers::default());
+    let book = f.book.clone();
+    settled(cx, move |cx| project_folder(&book, cx).is_none());
+    close(cx);
+}

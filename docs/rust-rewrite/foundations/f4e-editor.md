@@ -6,6 +6,35 @@
 - **`gpui-prose` 的改动**：只加了挂钩，见「对 `gpui-prose` 的改动」。
 - **截图**：在 [f4e/](f4e/)，由 `cargo run -p dr-editor --example page-capture -- docs/rust-rewrite/foundations/f4e` 不开窗口画出来。
 
+## 2026-12-17：补回 0.1 编辑器有、新版缺的五样（r1217 ED）
+
+**大白话**：作者 12-17 定，下面五样照 0.1 的样子补回来。
+
+1. **选中字再粘网址，就变成链接**（0.1 Tiptap 的 `linkOnPaste`）。
+   - 选中几个字，剪贴板里整段是一个网址（和打字时自动变链接的那条规则同一个判断：`http://` 或 `https://` 开头、主机名里有点或是 `localhost`；去掉首尾空白后中间不能有空白，末尾带标点的也不算），⌘V 不替换文字，只给选中的字加上这个链接（`ProseEditor::set_link`），一步撤销；整书视图里跨章的选区每章一步、一起撤回。
+   - 没选中字、正在组字、剪贴板不是一个网址，都照原来粘贴。表格格子里一样。
+   - 代码：`dr-editor/src/rules.rs` 的 `pasted_url`，`clipboard.rs` 的 `paste_link`；测试 `tests/assist.rs` 的 `a_pasted_web_address_links_the_selected_words`。
+2. **斜杠菜单「居中」「右对齐」**。
+   - 排在「引用」后面、「分隔线」前面，带对齐图标（`align-center`、`align-right`，砂笔图标表里新画的两个）。没有快捷键（2026-12-02 定的不补对齐键不变）。
+   - 选中的那几段（标题、正文都行）设成居中或右对齐；已经是这个对齐的再选一次，回到左对齐（`block::ALIGN` 删键）。一步撤销。代码行上不出这两行。
+   - 导出本来就认对齐（DOCX、EPUB、PDF）；Markdown 不带对齐，和 0.1 一样。
+   - 代码：`assist.rs` 的 `AlignChoice`、`apply_align`；测试 `the_slash_menu_centres_and_right_aligns`。
+3. **表格表头行**：见下面「第五批」一节「表格」的存法和插入（2026-12-17 改），和 `loro-schema.md`「表格和文件嵌入」。
+   - 画法：第一行的字半粗（`gpui-prose` `BlockStyle.body_weight`），没有底色，不靠颜色区分。
+   - 斜杠菜单插的表格带表头行；表格 `⋯` 菜单的「表头行」切换，开着时打勾，一步撤销。
+   - 复制粘贴：在 Drifting 里复制整张带表头行的表格，或者从表头行开始复制几格，粘成新表格时也带表头行（剪贴板元数据 `drifting_table_header`）；从别的程序粘进来的表格、制表符分隔的文字不带。粘进已有表格的格子里不改那张表的开关。
+   - 导出：DOCX 第一行是重复表头（`w:tblHeader`）、字加粗；EPUB 是 `<thead>` 里的 `<th>`；PDF 第一行加粗。Markdown（导出和 Markdown 文件夹）字节不变：表格第一行本来就写成 GFM 的表头行，读回来不认表头开关。
+   - 0.1 导入：第一行全是表头格的表格导成带表头行，不再记 `table-header-cell`（[m10-import.md](../modules/m10-import.md)）。
+   - 测试：`dr-doc` 的 `a_tables_header_row_is_an_optional_switch`，`dr-editor/tests/note.rs` 的 `the_header_row_switch`，`dr-export` 的 `a_header_rows_words_are_bold` 和 `tests/export.rs` 的 EPUB／DOCX 片段，`dr-import-v1` 的 `a_first_row_of_header_cells_is_the_header_row`。
+4. **快捷键**。高亮 ⌘⇧H、行内代码 ⌘⇧E 早就有（`highlight::key_bindings()`）；新加代码块 ⌘⌥C（Windows Ctrl+Alt+C），和 0.1 Tiptap 的默认键一样。
+   - 选中的那几段变成代码块；每段都已经是代码块时变回正文（只动 `code_block` 一个属性，和斜杠菜单「代码块」一样）。一步撤销。只在正文里，表格格子里不放代码块。
+   - 新版所有按键里没有别的 ⌘⌥C／Ctrl+Alt+C。要知道的：有些 Windows 键盘布局里 Ctrl+Alt 等于 AltGr，AltGr+C 在那些布局下是打一个字（比如波兰语的 ć），那时这个键会先被当成快捷键。
+   - 代码：`gpui-prose` 的 `ProseEditor::toggle_block_attr`（通用：选区碰到的段落，全都有就去掉，否则加上，跨章也是一组），`highlight.rs` 的 `toggle_code_block`；测试 `command_option_c_makes_a_code_block`。
+5. **拖动**。
+   - 选中的字按住拖到别处：规则在 [f4c-input.md「拖动选中的字」](f4c-input.md#拖动选中的字2026-12-17)。
+   - 正文里嵌的图片和 PDF 卡片能按住拖到两段之间（0.1 笔记里图片能拖）：拖着时和从素材库拖进来一样画落点线，松开就挪过去，一步撤销；同一个嵌入挪过去，大小、对齐、图注和挂在上面的批注都跟着。放回原来的位置（它前面或后面那道缝）什么也不做。表格不拖（0.1 也不能拖）；不能拖进另一章（整书视图里落点线只在它自己那章出现）。
+   - 代码：`embeds.rs` 的 `EmbedDrag`、`move_embed_to_gap`，`material.rs` 的图片和 PDF 卡片 `on_drag`，`view.rs`、`book.rs` 的落点；测试 `tests/note.rs` 的 `a_file_embed_drags_between_paragraphs`。
+
 ## 2026-12-09：正文链接手形光标、内嵌表格对齐情节规划器与斜杠菜单即时切换（r1209）
 
 - **实体链接悬停手形光标**：`ProseEditor` 新增 `set_pointer_cursor(bool)`；正文悬停到可点击实体链接（`DecorationEvent::Pointed` `Touch::HOVER`）时立即切换光标为 `CursorStyle::PointingHand`，离开后恢复 `IBeam`。
@@ -90,7 +119,7 @@
 按 [kernel-v5.md 第 6 节](../kernel-v5.md#6-正文只有一种格式档)，正文的「稿纸／笔记」双档退役，`ChapterEditor` 和全书模式 `BookEditor` 对所有正文文档（`body:<entry>/<module>`、`template:<book>/<tpl>/<mod>` 等）统一开放全部格式：
 
 - **块与嵌入**：H1/H2/H3、引文、分隔线、圆点列表、编号列表、任务列表（支持挂待办与 ⌘↩ 勾选）、代码块、提示框、表格（含单元格富文本、人物链接、整格选区与制表符／网格粘贴）。
-- **行内标记**：粗体、斜体、下划线、删除线、高亮（⌘⇧H、选区浮条、斜杠菜单）、行内代码（⌘E、选区浮条、`gpui-prose` `RunStyle.code` 以等宽字族加浅底洗色绘制，不用竖条）、网址链接与人物链接。
+- **行内标记**：粗体、斜体、下划线、删除线、高亮（⌘⇧H、选区浮条、斜杠菜单）、行内代码（⌘⇧E、选区浮条、`gpui-prose` `RunStyle.code` 以等宽字族加浅底洗色绘制，不用竖条）、网址链接与人物链接。
 - **层级 `format_shortcuts` 只管打字顺手度**：从条目当前的 `entry.parent` 经 `dr_model::v3::resolve_level_settings` 取父层级的 `format_shortcuts`（顶层条目落默认 `Full`）：`Full` 与 `Notes` 打开段首列表／任务／代码块（`- `、`1. `、`[ ] `、` ``` `）及行内高亮／代码（`==`、`` ` ``）打字转换，`Plain`（如默认书稿层级）把这些输入保留为字面文字。任何档位都不限制文档能存、能画或经斜杠菜单／浮条／快捷键／粘贴施加的格式。
 - **边界**：当时留给 T5 的正文嵌文件已在上方 T5 一节落地。回归见 `dr-editor/tests/note.rs`。
 
@@ -241,8 +270,8 @@ editor.update(cx, |editor, cx| {
 **大白话：**笔记里的表格、图片、PDF 在正文里各占一段：那一段只有一个占位字符，真正的内容存在笔记文档的 `embeds` 里（F1 的 `loro-schema.md` 早就定好了，结构不用升版）。编辑器把这一段让给宿主来画。表格的每个格子是一个小编辑器，打字、输入法、粗体、高亮都和正文一样。格子里写的字和正文共用一条撤销历史：⌘Z 永远撤作者刚做的那件事，不管它在格子里还是正文里。
 
 1. **表格**
-   - **存法**：照 F1 的结构。正文里一段 U+FFFC，打 `embed = <id>` 标记；`embeds[<id>]` 里 `kind = "table"`，行、列各是一个映射（id → `{pos}`，位置键），格子是 LoroText，只有行内标记，换行写成 U+2028。新的行、列 id 是 uuidv7。没有表头行：结构里没有（旧版的表头格导入时就是普通格），所以浮条上没有「表头行」。
-   - **插入**：斜杠菜单「表格」，3 × 3，光标进第一格（旧版也是这样，只是旧版有表头行）。表格放在光标所在段的前面（那段是空的）或后面（那段有字，在它后面新开一个空段），所以表格后面总有一段可以接着写。
+   - **存法**：照 F1 的结构。正文里一段 U+FFFC，打 `embed = <id>` 标记；`embeds[<id>]` 里 `kind = "table"`，行、列各是一个映射（id → `{pos}`，位置键），格子是 LoroText，只有行内标记，换行写成 U+2028。新的行、列 id 是 uuidv7。表头行（2026-12-17 作者定）：一张表一个开关，存成可选的 `header_row = true`（`loro-schema.md`「表格和文件嵌入」），缺键就是没有；开着时第一行是表头行，那一行的字是半粗（旧版 `th` 是 600，没有底色），不靠颜色区分。开关在表格 `⋯` 菜单里的「表头行」，开着的打勾，切一次是一步撤销。
+   - **插入**：斜杠菜单「表格」，3 × 3，带表头行，光标进第一格（旧版 `withHeaderRow: true`，2026-12-17 起一样）。从别的程序粘进来的表格、制表符分隔的文字不带表头行；Drifting 里从表头行开始复制的带着。表格放在光标所在段的前面（那段是空的）或后面（那段有字，在它后面新开一个空段），所以表格后面总有一段可以接着写。
    - **排版**：
      - 列等宽，占满正文栏宽（旧版 `table-layout: fixed`），格子顶对齐。
      - 格子留白 6 / 9 px，字号 14.5、行高 1.6。
@@ -586,6 +615,11 @@ editor.update(cx, |editor, cx| {
     - 打字机滚动在 `flow` 里不按高度变化重排（正文高度随字数变，不是视口变）。
   - **`render/items.rs`**：对象段的分支。
   - **`prose-linebreak`**：U+2028 必断。
+- **2026-12-17（r1217 ED）：**
+  - `ProseEditor::toggle_block_attr`（`input/span.rs`）：选区碰到的段落（不含嵌入和分隔线），全都有这个段落属性就去掉，否则加上；一步撤销，跨章是一组。⌘⌥C 代码块用它。
+  - `BlockStyle.body_weight`（`style.rs`）：正文的字重，默认常规；表格表头行的格子设成半粗。
+  - `ProseDoc::fragment`（`text/fragment.rs`）：一段范围连格式取成剪贴板的 `Fragment`，拖动选中的字时用它再走 `PastePlan`。
+  - 拖动选中的字（`input/mouse.rs`、`render/cursor.rs`、`editor.rs` 的 `on_mouse_up_out`）：见 [f4c-input.md](f4c-input.md#拖动选中的字2026-12-17)。
 
 ## 和旧版不一样的地方（有意的）
 

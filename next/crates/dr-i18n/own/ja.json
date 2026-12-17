@@ -41,6 +41,11 @@
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "試行回数が多すぎます。後ほど再試行してください。"
+    }
+  },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
   },
@@ -54,6 +59,8 @@
     "fmt_underline": "下線",
     "mention_create_entry_prefix": "項目「",
     "mention_create_entry_suffix": "」を作成",
+    "slash_align_center": "中央揃え",
+    "slash_align_right": "右揃え",
     "slash_bullet_list": "箇条書き",
     "slash_callout": "コールアウト",
     "slash_code_block": "コードブロック",
@@ -258,6 +265,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "アップグレード前のライブラリは別に保存してあります。",
+    "retryUpgrade": "アップグレードを再試行",
     "title": "ライブラリを開けませんでした",
     "unchanged": "ライブラリは変更されていません。"
   },
@@ -440,7 +448,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "このファイルは Drifting 0.1 で書き出されました。旧版で読み込んでから、そのライブラリを新しいバージョンに引き継いでください。",
+      "legacy": "このファイルは Drifting 0.1 で書き出された1冊の本で、このバージョンでは読めません。Drifting 0.1 の「バックアップを出力…」でライブラリ全体を書き出し、ここで「バックアップを選択…」から読み込んでください。",
       "older": "以前の形式のブックファイルです。このバージョンでは読み込めません。"
     },
     "trash": {
@@ -500,7 +508,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "これは Drifting 0.1 のバックアップで、このバージョンでは直接復元できません。Drifting 0.1 で復元してから、本棚の「読み込む · Drifting 0.1」でそのライブラリを読み込んでください。"
+          "legacy": "これは Drifting 0.1 のバックアップで、「読み込む · Drifting 0.1」で読み込みます。いまは読み込みを始められませんでした。現在のライブラリは変更されていません。"
         }
       }
     },
@@ -771,6 +779,8 @@
     "markFromTemplate": "テンプレートの印を使う",
     "markGlyph": "一文字",
     "markSand": "砂の印",
+    "moveTo": "移動先…",
+    "moveToTitle": "移動先",
     "newEntry": "新規作成",
     "newTemplate": "新規テンプレート",
     "open": "開く",
@@ -951,6 +961,7 @@
     "avgParagraph": "平均段落長",
     "bestDay": "1日最高",
     "childrenAggregate": "配下の集計",
+    "coreEntries": "主な項目",
     "cumulativeGrowth": "累計文字数推移",
     "dailyTargetLine": "日次目標",
     "dailyTrend": "日次出力",
@@ -966,6 +977,7 @@
     "lengthDistribution": "文字数分布",
     "longestStreak": "最長連続",
     "meanWords": "平均",
+    "membershipDistribution": "登場する場所",
     "medianWords": "中央値",
     "outboundLinks": "参照先",
     "paragraphsCount": "段落数",

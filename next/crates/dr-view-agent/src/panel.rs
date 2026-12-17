@@ -26,6 +26,7 @@ use dr_ui::{
     input::{FieldEvent, TextArea, TextField},
     linked::{Draft, LinkedArea, Trigger},
     sand,
+    selectable::{Joint, TextSelection, selectable},
     style::DrStyled as _,
     text,
     tokens::{radius, surface},
@@ -51,6 +52,7 @@ use crate::{
     data,
     hub::AgentHub,
     images,
+    markdown::{DeepLink, OpenLinkFn, Pieces},
     onboarding::{self, StarterSource},
     state::{
         ChatMessage, ChatSnapshot, ConversationSummary, MessageContent, RunSnapshot, TranscriptItem,
@@ -167,6 +169,9 @@ pub struct AgentPanel {
     fill_width: Option<f32>,
     /// The composer's 「模型与推理」 menu.
     config: config::Config,
+    /// What the pointer selected in the transcript's words (2026-12-17):
+    /// ⌘C copies it.
+    selection: TextSelection,
 }
 
 impl AgentPanel {
@@ -238,6 +243,7 @@ impl AgentPanel {
             followed: false,
             handed: Vec::new(),
             show_context_modal: false,
+            selection: TextSelection::new(cx.focus_handle()),
             renaming: None,
             visible_limit: 40,
             fill_width: None,
@@ -411,6 +417,7 @@ impl AgentPanel {
     }
 
     fn invalidate(&mut self) {
+        self.selection.clear();
         self.generation += 1;
         self.navigation.clear();
         self.busy = false;
@@ -825,6 +832,10 @@ impl AgentPanel {
     pub fn composer_links(&self) -> Entity<LinkedArea> {
         self.linked.clone()
     }
+    /// The words the pointer selected in the transcript, if any.
+    pub fn selected_words(&self) -> Option<String> {
+        self.selection.selected_text()
+    }
     pub fn is_settled(&self) -> bool {
         !self.busy
             && !self.loading
@@ -1216,6 +1227,52 @@ impl AgentPanel {
         }
     }
 
+    /// 本会话允许 / 本项目允许 on an external tool's question (M32, 作者
+    /// 2026-12-17): the grant is stored first, then this call is allowed.
+    fn permit_durably(
+        &mut self,
+        request: RequestId,
+        call: dr_agent::ToolCall,
+        whole_book: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let (Some(book), Some(conversation)) = (self.book.clone(), self.selected.clone()) else {
+            return;
+        };
+        let Some(manager) = cx
+            .try_global::<crate::mcp::McpGlobal>()
+            .and_then(|global| global.service.read(cx).manager())
+        else {
+            self.error = Some("MCP plugins are unavailable".into());
+            cx.notify();
+            return;
+        };
+        let Some(control) = self
+            .controller
+            .as_ref()
+            .and_then(|c| c.control(&request.session))
+        else {
+            return;
+        };
+        let scope = if whole_book {
+            dr_mcp::outbound::GrantScope::Book
+        } else {
+            dr_mcp::outbound::GrantScope::Conversation {
+                id: conversation.to_string(),
+            }
+        };
+        let granted = manager.grant(book.to_string(), scope, call.arguments);
+        self.control(
+            async move {
+                granted.await.map_err(dr_agent::Error::Tool)?;
+                control.permit(request, true).await
+            }
+            .boxed(),
+            None,
+            cx,
+        );
+    }
+
     fn change(
         &mut self,
         change: &data::ChangeTarget,
@@ -1531,6 +1588,90 @@ impl AgentPanel {
             })
     }
 
+    /// What a press on a link in a reply opens (2026-12-17): the page;
+    /// for paragraphs of a prose module, the module with those paragraphs
+    /// in view and selected, as a copied position link opens them; when
+    /// they are gone (deleted, or the link was wrong), the module.
+    fn link_opener(&self) -> OpenLinkFn {
+        let ws = self.ws.clone();
+        Rc::new(move |link: DeepLink, window: &mut Window, cx: &mut App| {
+            let open_page = {
+                let ws = ws.clone();
+                let target = link.target.clone();
+                move |cx: &mut App| {
+                    ws.update(cx, |ws, cx| {
+                        if ws.book.exists(&target) {
+                            ws.open(target, Open::KEEP, cx);
+                        }
+                    })
+                    .ok();
+                }
+            };
+            let (
+                Some((first, last)),
+                dr_shell::nav::Target::Entry {
+                    id,
+                    module: Some(module),
+                },
+            ) = (link.blocks, &link.target)
+            else {
+                open_page(cx);
+                return;
+            };
+            let Some(shell) = ws.upgrade() else {
+                return;
+            };
+            let (library, book) = {
+                let shell = shell.read(cx);
+                (shell.library.clone(), shell.book_id.clone())
+            };
+            let Some(library) = library else {
+                return;
+            };
+            let entity = dr_model::v3::EntityLinkV3 {
+                target: id.to_string(),
+                kind: dr_model::kind::EntityKind::Entry,
+                module: Some(module.clone()),
+                block: Some(first),
+                end_block: Some(last),
+                manual: true,
+            };
+            let shell_id = shell.entity_id();
+            let scope = std::ptr::from_ref(library.library()) as usize;
+            let read_book = book.clone();
+            let resolved = cx.background_executor().spawn(async move {
+                dr_editor::v3_link::resolve(&library, &read_book, &entity)
+                    .map(|address| address.format("drifting"))
+            });
+            let window = window.window_handle();
+            cx.spawn(async move |cx| {
+                let href = resolved.await;
+                cx.update(|cx| {
+                    dr_shell::workspace::with_workspace_in(window, cx, move |ws, window, cx| {
+                        // Still the book the link was pressed in.
+                        if dr_shell::release::is_releasing(cx)
+                            || cx.entity_id() != shell_id
+                            || ws.book_id != book
+                            || ws.library.as_ref().is_none_or(|lib| {
+                                std::ptr::from_ref(lib.library()) as usize != scope
+                            })
+                        {
+                            return;
+                        }
+                        let opened = href.is_ok_and(|href| ws.open_link(&href, window, cx));
+                        if !opened {
+                            let target = link.target.clone();
+                            if ws.book.exists(&target) {
+                                ws.open(target, Open::KEEP, cx);
+                            }
+                        }
+                    })
+                });
+            })
+            .detach();
+        })
+    }
+
     fn assistant(
         &self,
         id: &str,
@@ -1541,15 +1682,10 @@ impl AgentPanel {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
-        let ws = self.ws.clone();
-        let opener: crate::markdown::OpenTargetFn = std::rc::Rc::new(move |target, _, cx| {
-            ws.update(cx, |ws, cx| {
-                if ws.book.exists(&target) {
-                    ws.open(target, Open::KEEP, cx);
-                }
-            })
-            .ok();
-        });
+        let opener = self.link_opener();
+        // The reply's words are one selection group, its text blocks
+        // numbered on (a live reply and the stored one share the id).
+        let mut pieces = Pieces::new(&self.selection, id.to_owned());
         let mut column = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         for block in &message.blocks {
             match block {
@@ -1558,6 +1694,7 @@ impl AgentPanel {
                         &format!("{id}:text:{index}"),
                         text,
                         Some(opener.clone()),
+                        Some(&mut pieces),
                         window,
                         cx,
                     ))
@@ -1710,7 +1847,9 @@ impl AgentPanel {
                         ),
                     );
                 }
-                let words = (!text.is_empty()).then(|| self.user_words(message, window, cx));
+                let mut pieces = Pieces::new(&self.selection, format!("user:{}", message.id));
+                let words =
+                    (!text.is_empty()).then(|| self.user_words(message, &mut pieces, window, cx));
                 let inner = div()
                     .flex()
                     .flex_col()
@@ -1726,9 +1865,13 @@ impl AgentPanel {
                 ));
             }
             MessageContent::User { text, .. } => {
+                let mut pieces = Pieces::new(&self.selection, format!("user:{}", message.id));
                 let inner = if let Some((header, body)) =
                     dr_shell::review_agent::parse_comment_user_message(text)
                 {
+                    let words = |part: &str| {
+                        SharedString::from(format!("agent-message-{part}-{}", message.id))
+                    };
                     div()
                         .flex()
                         .flex_col()
@@ -1739,14 +1882,20 @@ impl AgentPanel {
                                 .font_role(Role::Index)
                                 .type_px(s.caption, s.line_caption)
                                 .text_color(p.ink(4).solid())
-                                .child(header.to_owned()),
+                                .child(pieces.place(
+                                    selectable(words("header"), header.to_owned()),
+                                    Joint::Block,
+                                )),
                         )
                         .when(!body.is_empty(), |el| {
-                            el.child(text::wrapped(body.to_owned()))
+                            el.child(
+                                pieces
+                                    .place(selectable(words("body"), body.to_owned()), Joint::Line),
+                            )
                         })
                         .into_any_element()
                 } else {
-                    self.user_words(message, window, cx)
+                    self.user_words(message, &mut pieces, window, cx)
                 };
                 row = row.child(self.user_bubble(
                     SharedString::from(format!("agent-message-bubble-{}", message.id)),
@@ -2049,6 +2198,12 @@ impl AgentPanel {
         {
             let request = permission.request.clone();
             let deny = request.clone();
+            // An external tool's question can be answered for good (0.1's
+            // scopes: 本会话允许, 本项目允许; 仅这一次 last, the primary).
+            let durable = permission.policy == dr_agent::ToolPolicy::ExternalPlugin
+                && permission.call.name == "mcp_call";
+            let (session_request, project_request) = (request.clone(), request.clone());
+            let (session_call, project_call) = (permission.call.clone(), permission.call.clone());
             let (tool_label, tool_preview) = tool_call_summary(&permission.call);
             let inner = div()
                 .flex()
@@ -2090,6 +2245,48 @@ impl AgentPanel {
                                     panel.permit(deny.clone(), false, cx)
                                 })),
                         )
+                        .when(durable, |row| {
+                            row.child(
+                                div().debug_selector(|| "agent-allow-session".into()).child(
+                                    Button::new(
+                                        "agent-allow-session",
+                                        t(cx, k::control::allow::SESSION),
+                                    )
+                                    .small()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.permit_durably(
+                                                session_request.clone(),
+                                                session_call.clone(),
+                                                false,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                ),
+                            )
+                            .child(
+                                div().debug_selector(|| "agent-allow-project".into()).child(
+                                    Button::new(
+                                        "agent-allow-project",
+                                        t(cx, k::control::allow::PROJECT),
+                                    )
+                                    .small()
+                                    .disabled(self.busy)
+                                    .on_click(cx.listener(
+                                        move |panel, _, _, cx| {
+                                            panel.permit_durably(
+                                                project_request.clone(),
+                                                project_call.clone(),
+                                                true,
+                                                cx,
+                                            )
+                                        },
+                                    )),
+                                ),
+                            )
+                        })
                         .child(
                             Button::new("agent-allow", t(cx, k::control::allow::ONCE))
                                 .small()
@@ -3354,6 +3551,24 @@ impl Render for AgentPanel {
                 .relative()
                 .flex_1()
                 .min_h_0()
+                // The words' selection: a press in the transcript takes this
+                // focus (as the workspace took it before), ⌘C copies the
+                // selection there; a press outside the words clears it.
+                .track_focus(self.selection.focus_handle())
+                .on_action(cx.listener(|panel, _: &dr_shell::actions::Copy, _, cx| {
+                    if !panel.selection.copy(cx) {
+                        cx.propagate();
+                    }
+                }))
+                .on_mouse_down(
+                    gpui::MouseButton::Left,
+                    cx.listener(|panel, _, _, cx| {
+                        if panel.selection.selected_text().is_some() {
+                            panel.selection.clear();
+                            cx.notify();
+                        }
+                    }),
+                )
                 .child(transcript_body)
                 .when(scrolled_up, |el| {
                     el.child(

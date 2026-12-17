@@ -111,6 +111,8 @@ actions!(
         CloseWindow,
         /// Brings every window of the app to the front.
         BringAllToFront,
+        /// Enters or leaves full screen (macOS: View › Enter Full Screen, ⌃⌘F).
+        ToggleFullScreen,
     ]
 );
 

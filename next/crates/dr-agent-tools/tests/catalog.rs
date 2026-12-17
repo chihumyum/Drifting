@@ -455,6 +455,7 @@ fn v3_catalog_exposes_generic_commands_and_excludes_v2_2_fixed_domains() {
         "prose.restore",
         "comment.anchors",
         "comment.create",
+        "comment.delete",
         "comment.list",
         "comment.reanchor",
         "comment.update",
@@ -533,7 +534,6 @@ fn v3_catalog_exposes_generic_commands_and_excludes_v2_2_fixed_domains() {
         "asset.purge",
         "asset_folder.purge",
         "entry.purge",
-        "comment.delete",
         "comment.project",
     ] {
         assert!(
@@ -1042,7 +1042,8 @@ fn v5_catalog_exposes_media_project_tabs_assets_layout_and_binds_home_by_accept(
     assert!(catalog.descriptor("asset.purge").is_none());
     assert!(catalog.descriptor("asset_folder.purge").is_none());
     assert!(catalog.descriptor("entry.purge").is_none());
-    assert!(catalog.descriptor("comment.delete").is_none());
+    // 2026-12-17 作者定：Agent 能删批注.
+    assert!(catalog.descriptor("comment.delete").is_some());
     assert!(catalog.descriptor("comment.project").is_none());
 
     let comment_update = catalog.descriptor("comment.update").unwrap();

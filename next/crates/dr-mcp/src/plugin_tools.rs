@@ -1,5 +1,7 @@
 //! Exactly two stable model-facing names. A remote call has no public API
-//! that can bypass M27's per-call ExternalPlugin approval.
+//! that can bypass M27's ExternalPlugin approval: the author's answer to
+//! this call, or a standing one of theirs (the tool's level, a durable
+//! grant; [`crate::outbound::Manager::approval`]).
 use std::sync::{Arc, Mutex};
 
 use dr_agent::{
@@ -68,6 +70,22 @@ impl ToolExecutor for PluginTools {
                 Some(descriptor)
             }
             _ => None,
+        }
+    }
+    /// M32's tool levels and durable grants (作者 2026-12-17).
+    fn approval(
+        &self,
+        _workspace: &dr_workspace::Workspace,
+        book: &dr_model::id::BookId,
+        conversation: &dr_model::id::ConversationId,
+        call: &ToolCall,
+        _descriptor: &ToolDescriptor,
+    ) -> dr_agent::tools::Approval {
+        match self.slot.current() {
+            Some(manager) if call.name == "mcp_call" => {
+                manager.approval(book.as_str(), conversation.as_str(), &call.arguments)
+            }
+            _ => dr_agent::tools::Approval::Ask,
         }
     }
     fn execute(

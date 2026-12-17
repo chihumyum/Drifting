@@ -6,6 +6,8 @@
 crate::assets::masks! {
     /// A brush icon. Tinted by the text colour it is drawn in.
     Icon, "icons", "icon",
+    AlignCenter => "align-center",
+    AlignRight => "align-right",
     AlphaDown => "alpha-down",
     ArrowBack => "arrow-back",
     ArrowDown => "arrow-down",

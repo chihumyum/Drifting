@@ -354,5 +354,55 @@ impl<'f> PastePlan<'f> {
     }
 }
 
+impl ProseDoc {
+    /// The text in `range` as a fragment to paste elsewhere (a dragged
+    /// selection, `input/mouse.rs`): each paragraph's text and marks, and its
+    /// look ([`PASTED_KEYS`]) unless the range lies inside one paragraph.
+    /// Embeds are not text: pasted, the fragment leaves their placeholders
+    /// out ([`FragmentParagraph::text`]).
+    pub fn fragment(&self, range: Range<usize>) -> Fragment {
+        let (first, _) = self.locate(range.start);
+        let (last, _) = self.locate(range.end);
+        let inside_one = first == last
+            && (range.start > self.line_start(first)
+                || range.end < self.line_start(first) + self.line(first).chars);
+        let mut paragraphs = Vec::with_capacity(last + 1 - first);
+        for ix in first..=last {
+            let line = self.line(ix);
+            let start = self.line_start(ix);
+            // This paragraph's part of the range, in its characters.
+            let a = range.start.max(start) - start;
+            let b = range
+                .end
+                .min(start + line.chars)
+                .max(range.start.max(start))
+                - start;
+            let (byte_a, byte_b) = (line.byte_of_char(a), line.byte_of_char(b));
+            let text = line.text[byte_a..byte_b].to_owned();
+            let mut marks = Vec::new();
+            for span in line.spans.iter() {
+                let (from, to) = (span.range.start.max(byte_a), span.range.end.min(byte_b));
+                if from >= to {
+                    continue;
+                }
+                let chars = |byte: usize| line.text[byte_a..byte].chars().count();
+                for (key, value) in span.marks.iter() {
+                    marks.push((chars(from)..chars(to), key.to_owned(), value.clone()));
+                }
+            }
+            let mut attrs = BlockAttrs::default();
+            if !inside_one {
+                for key in PASTED_KEYS {
+                    if let Some(value) = line.block.get(key) {
+                        attrs.set(key, Some(value.clone()));
+                    }
+                }
+            }
+            paragraphs.push(FragmentParagraph { text, marks, attrs });
+        }
+        Fragment { paragraphs }
+    }
+}
+
 #[cfg(test)]
 mod tests;

@@ -281,7 +281,7 @@ fn plain(block: &Block) -> String {
         Block::Callout { blocks, .. } | Block::Quote { blocks } => {
             blocks.iter().map(plain).collect()
         }
-        Block::Table { rows } => rows
+        Block::Table { rows, .. } => rows
             .iter()
             .flat_map(|row| row.iter())
             .map(|cell| {

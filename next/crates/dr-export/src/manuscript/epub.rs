@@ -183,16 +183,26 @@ fn blocks_html(
                 out.push_str("</aside>\n");
                 *first = true;
             }
-            Block::Table { rows } => {
-                out.push_str("<table class=\"prose-table\">\n<tbody>\n");
-                for row in rows {
+            Block::Table { rows, header } => {
+                out.push_str("<table class=\"prose-table\">\n");
+                let (head, body) = rows.split_at(usize::from(*header).min(rows.len()));
+                let row_html = |row: &Vec<Vec<Run>>, cell_tag: &str, out: &mut String| {
                     out.push_str("<tr>");
                     for cell in row {
-                        out.push_str("<td>");
+                        out.push_str(&format!("<{cell_tag}>"));
                         runs_html(cell, out);
-                        out.push_str("</td>");
+                        out.push_str(&format!("</{cell_tag}>"));
                     }
                     out.push_str("</tr>\n");
+                };
+                for row in head {
+                    out.push_str("<thead>\n");
+                    row_html(row, "th", out);
+                    out.push_str("</thead>\n");
+                }
+                out.push_str("<tbody>\n");
+                for row in body {
+                    row_html(row, "td", out);
                 }
                 out.push_str("</tbody>\n</table>\n");
                 *first = true;
@@ -263,7 +273,8 @@ fn stylesheet(book: &Book<'_>) -> String {
          aside.callout { margin: 0.8em 0; padding: 0.65em 1em; background-color: rgba(128, 128, 128, 0.08); border-radius: 0.35em; }\n\
          aside.callout p { text-indent: 0; }\n\
          table.prose-table { width: 100%; margin: 0.8em 0; border-collapse: collapse; text-indent: 0; }\n\
-         table.prose-table td { border: 1px solid rgba(128, 128, 128, 0.3); padding: 0.35em 0.55em; vertical-align: top; text-align: left; text-indent: 0; }\n\
+         table.prose-table td, table.prose-table th { border: 1px solid rgba(128, 128, 128, 0.3); padding: 0.35em 0.55em; vertical-align: top; text-align: left; text-indent: 0; }\n\
+         table.prose-table th { font-weight: 600; }\n\
          figure.prose-image { margin: 1em 0; text-align: center; text-indent: 0; break-inside: avoid; page-break-inside: avoid; }\n\
          figure.prose-image img { max-width: 100%; height: auto; }\n\
          figure.prose-image figcaption { margin-top: 0.4em; font-size: 0.9em; text-align: center; text-indent: 0; }\n\

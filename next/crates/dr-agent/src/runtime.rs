@@ -1197,7 +1197,25 @@ impl Worker {
                 )?;
                 continue;
             }
+            // An external plugin's call may have a standing answer (M32: the
+            // tool's level, a durable grant); a paid image always asks.
+            let approval = if descriptor.policy == ToolPolicy::ExternalPlugin {
+                self.inner.tools.approval(
+                    &self.inner.ws,
+                    &self.book,
+                    &self.conversation,
+                    &call,
+                    &descriptor,
+                )
+            } else {
+                crate::tools::Approval::Ask
+            };
+            if let crate::tools::Approval::Deny(reason) = &approval {
+                self.tool_result(&call, ToolStatus::Denied, json!({"error":reason}))?;
+                continue;
+            }
             if descriptor.policy != ToolPolicy::Local
+                && approval != crate::tools::Approval::Allow
                 && !self.permission(&call, descriptor.policy).await?
             {
                 self.tool_result(
@@ -1291,6 +1309,7 @@ impl Worker {
                 cancellation: self.cancel.clone(),
                 workspace: self.inner.ws.clone(),
                 access: descriptor.access,
+                sees_images: self.config.sees_images(),
                 descriptor,
                 _execution: self.inner.executions.enter(),
             };
@@ -1309,6 +1328,7 @@ impl Worker {
             );
         }
         let mut questions = Vec::new();
+        let mut looks = Vec::new();
         let mut control_error = None;
         while !active.is_empty() {
             futures::select_biased! {
@@ -1336,6 +1356,7 @@ impl Worker {
                             self.set_state(State::Stopping)?;
                         }
                         Ok(ToolOutput::Question(question)) => questions.push((call, question)),
+                        Ok(ToolOutput::Look(look)) => looks.push((call, look)),
                         Err(error) => self.tool_result(&call, ToolStatus::Error, json!({"error":error.to_string()}))?,
                     }
                 }
@@ -1348,8 +1369,22 @@ impl Worker {
         if let Some(error) = control_error {
             return Err(error);
         }
-        // A user wait must not hold the scheduler and block other runs.
+        // A user wait must not hold the scheduler and block other runs; nor
+        // must a look, which waits on the model.
         drop(_guard);
+        for (call, look) in looks {
+            match self.look(&call, look).await? {
+                crate::look::Looked::Answered(value) => {
+                    self.tool_result(&call, ToolStatus::Success, value)?
+                }
+                crate::look::Looked::Failed(value) => {
+                    self.tool_result(&call, ToolStatus::Error, value)?
+                }
+                crate::look::Looked::Cancelled => {
+                    self.tool_result(&call, ToolStatus::Cancelled, Value::Null)?
+                }
+            }
+        }
         for (call, question) in questions {
             if self.halted() {
                 self.tool_result(&call, ToolStatus::Cancelled, Value::Null)?;
@@ -1369,6 +1404,86 @@ impl Worker {
             }
         }
         Ok(())
+    }
+
+    /// The run's model looks at a tool's pictures ([`crate::look`]): one
+    /// separate request; steering and stops are taken meanwhile, an abort
+    /// ends it.
+    async fn look(
+        &mut self,
+        call: &ToolCall,
+        look: crate::look::Look,
+    ) -> Result<crate::look::Looked> {
+        use crate::look::Looked;
+        if self.halted() {
+            return Ok(Looked::Cancelled);
+        }
+        if !self.config.sees_images() {
+            return Ok(Looked::Failed(crate::look::cannot_see(&self.config)));
+        }
+        let request = match crate::look::request(
+            &self.config,
+            &self.journal.session,
+            self.journal.turn,
+            &call.id,
+            &look,
+        ) {
+            Ok(request) => request,
+            Err(error) => return Ok(Looked::Failed(json!({"error":error.to_string()}))),
+        };
+        self.set_state(State::RunningTools)?;
+        let mut stream = self
+            .inner
+            .driver
+            .stream(request, self.cancel.clone())
+            .fuse();
+        let mut answer = String::new();
+        let mut finished = false;
+        loop {
+            futures::select_biased! {
+                command = next_command(&mut self.commands).fuse() => {
+                    if let Some(command) = command {
+                        self.command(command, None)?;
+                    }
+                    if self.aborting {
+                        return Ok(Looked::Cancelled);
+                    }
+                },
+                event = stream.next() => match event {
+                    None => break,
+                    Some(Ok(DriverEvent::TextDelta { text, .. })) => {
+                        if answer.len().saturating_add(text.len()) > crate::look::MAX_ANSWER_BYTES {
+                            return Ok(Looked::Failed(json!({"error":"the model's answer about the pictures is too long"})));
+                        }
+                        answer.push_str(&text);
+                    }
+                    Some(Ok(DriverEvent::Finish(FinishReason::Complete))) => finished = true,
+                    Some(Ok(
+                        DriverEvent::ToolCall(_)
+                        | DriverEvent::ProviderTool { .. }
+                        | DriverEvent::Finish(_),
+                    )) => {
+                        return Ok(Looked::Failed(json!({"error":"the model did not answer about the pictures"})));
+                    }
+                    Some(Ok(_)) => {}
+                    Some(Err(error)) => {
+                        if self.aborting || self.cancel.is_cancelled() {
+                            return Ok(Looked::Cancelled);
+                        }
+                        return Ok(Looked::Failed(json!({"error":error.to_string()})));
+                    }
+                },
+            }
+        }
+        if self.aborting || self.cancel.is_cancelled() {
+            return Ok(Looked::Cancelled);
+        }
+        if !finished {
+            return Ok(Looked::Failed(
+                json!({"error":"the model's answer about the pictures was cut off"}),
+            ));
+        }
+        Ok(crate::look::answered(look, &answer))
     }
 
     fn request(&self, call: &ToolCall) -> RequestId {

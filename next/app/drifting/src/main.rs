@@ -202,6 +202,13 @@ fn main() {
                 .filter(|b| !b.trim().is_empty()),
         };
         dr_shell::init(info, services, settings, cx);
+        // The failure page's 「重试升级」「恢复安全副本」「导出安全副本」.
+        if let Some(dirs) = dirs.as_ref() {
+            dr_shell::library_failure::set_recovery(
+                cx,
+                library::recovery(dirs.own.clone(), env!("CARGO_PKG_VERSION")),
+            );
+        }
         let locale = dr_shell::Settings::locale(cx);
         match dr_platform::tray::TrayController::install(
             platform,
@@ -326,6 +333,11 @@ fn main() {
                 cx.background_executor()
                     .spawn(async move { rx.await.unwrap_or_else(|_| Err("cancelled".into())) })
             }),
+        );
+        // A 0.1 backup chosen there goes to M10's import (2026-12-17).
+        dr_view_transfer::backup::set_import_legacy(
+            cx,
+            std::rc::Rc::new(dr_view_import::import_folder),
         );
         // M36: final outbound sync drain after all editors/checkpoints settle,
         // before the library closes or the app quits.

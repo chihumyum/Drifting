@@ -717,3 +717,39 @@ fn every_choice_of_both_switches_survives_round_trips_and_device_restore(
         );
     }
 }
+
+/// 2026-12-17: 0.1's outline rail switch left hidden (`outlineRailMode`,
+/// taken over at import as a device value) opens a book this device has no
+/// layout for with its outline hidden; the book's own layout decides after
+/// that.
+#[gpui::test]
+fn a_book_without_a_layout_opens_with_the_outline_the_01_switch_hid(
+    cx: &mut TestAppContext,
+    again: &mut TestAppContext,
+) {
+    let (_dir, lib, book) = seed();
+    let settings = tempfile::tempdir().unwrap();
+    let mut file = SettingsFile::open(settings.path());
+    file.set_device_memory(
+        dr_shell::settings::v1::OUTLINE_HIDDEN,
+        Some(serde_json::Value::Bool(true)),
+    );
+    let (view, cx) = open_with_settings(cx, &lib, &book, file);
+    wait(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
+    assert!(view.read_with(cx, |ws, _| ws.outline_hidden));
+    // Shown again in this book and its layout kept (opening the left column
+    // marks the layout changed): the book's layout wins from now on.
+    view.update_in(cx, |ws, window, cx| {
+        ws.outline_hidden = false;
+        ws.toggle_left(window, cx);
+    });
+    pump(cx);
+    view.update(cx, |ws, cx| ws.store_layout(cx));
+    cx.update(|_, cx| dr_shell::Settings::flush(cx));
+    let (restored, again) =
+        open_with_settings(again, &lib, &book, SettingsFile::open(settings.path()));
+    wait(&restored, again, "the book again", |ws, _| {
+        ws.book.v3().is_some()
+    });
+    assert!(!restored.read_with(again, |ws, _| ws.outline_hidden));
+}

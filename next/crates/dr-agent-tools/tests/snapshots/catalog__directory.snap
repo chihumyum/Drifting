@@ -21,6 +21,7 @@ book.update [write] Update selected book metadata fields without replacing other
 book.writing_days [read] A book's writing days: words written per day (all devices), today, the last seven days, active days and the streak.
 comment.anchors [read] The stored anchors of the comments on one entity's prose, for an editor laying them out (comments without an anchor are not listed).
 comment.create [write] Add a comment on an entry, any module of an entry, a sub-part inside that module, a passage of prose, or floating. Targets an entry, any module of an entry, a module sub-part (field, kv_row, plot_cell, patch, media, embed), a prose block or passage, an asset-library file (with optional region), or floating. Read the target or module first; read exact source prose before anchoring (a block needs that paragraph; ranges, anchor bytes, and embeds need the full document).
+comment.delete [write] Delete a comment. A checklist item's comment is not deleted here: it goes when its line is deleted in the prose.
 comment.list [read] List comments (a target or module sub-part in the trash or gone shows as unlocated).
 comment.reanchor [write] Put a comment's anchor back where the editor's undo brought its text back (the author's change, synced; it follows the editor's undo, so it is not an entry of the object-level undo). Read the comment and its complete source prose before setting an anchor; both versions are guarded. Clearing needs the comment read.
 comment.update [write] Change a comment: its text, status (resolve / reopen; a checklist item's comment ticks or clears the item in the prose) or linked Agent conversation. A checklist item's comment takes no other text: its words are the line's, so change the line in the prose. Comments have no priority. Resolving or reopening a checklist comment (origin = "task") ticks or clears the item in its source prose; read both the comment and that prose document first.
@@ -153,6 +154,7 @@ book.update book c9b8c91de4f1331368b187db91a606e226dbf69490048290efecfd7a54f5448
 book.writing_days shared 1666501ae181dc1e83a34e6f26a03fc9a21240aa81f61d2827cb860bc719b4fd
 comment.anchors shared 4d752a111e8d3be9cb0410c15a60d9e5a77f243816761fb8131e70074df16492
 comment.create book a9dabb061c274bf91e90cf9ab281aa1e523ad01631bf1160838eeffdfdbc810d
+comment.delete book 22b90ae2fcd69efa3c5fc2fba6c291243fe73a767e1295bac8e39ead6fab4910
 comment.list shared c90688172e415c2bfa0e3d60cb7f31b82482f1cdc49f0cde6a820d41ee141e7d
 comment.reanchor book 36dca406adcb7a59134614d8da3b51f525078313f8df175f640a59a5222d038c
 comment.update book c2cfca7ba115f34a988a0048cdd962de8367dc7c65fd14ad1e189b464c1c46f6
@@ -263,7 +265,6 @@ book.purge_expired: library-wide lifecycle operation
 book.restore: book lifecycle belongs to the library
 book.shelf: no current-book input boundary
 book.trash: book lifecycle belongs to the library
-comment.delete: comment deletion is reserved for the author
 comment.project: storage, editor, or derived-state maintenance
 comment.restore_body: scoped comment text undo is internal until K6 provides a guarded facade
 custom_module.adopt: a module of mine reaches the Agent through list, get, create, update, rename and save_as; importing, exporting, removing, keeping someone else's module, its uses, copy upkeep and the community are the author's

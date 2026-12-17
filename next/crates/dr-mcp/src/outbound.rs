@@ -2,6 +2,7 @@
 mod catalog;
 mod destination;
 mod http;
+mod policy;
 mod stdio;
 mod storage;
 #[cfg(test)]
@@ -9,7 +10,11 @@ mod tests;
 mod tracked;
 mod types;
 
+pub use policy::{GrantScope, RevokeReason, Revoked, ToolGrant, ToolLevel, ToolRules};
 pub use types::*;
+
+/// A disabled tool's call, refused (the 0.1 client's words).
+pub const DISABLED: &str = "This external tool is disabled by local policy.";
 
 use std::{
     collections::BTreeMap,
@@ -64,6 +69,8 @@ struct State {
     resources: Option<Resources>,
     selected: Option<String>,
     servers: BTreeMap<(String, String), Slot>,
+    /// Tools' levels and grants, by book, server and tool.
+    rules: BTreeMap<(String, String, String), ToolRules>,
     workers: usize,
     closing: bool,
     closed: bool,
@@ -146,6 +153,7 @@ impl Manager {
                 resources: Some(Resources { library, secrets }),
                 selected: None,
                 servers: BTreeMap::new(),
+                rules: BTreeMap::new(),
                 workers: 0,
                 closing: false,
                 closed: false,
@@ -182,9 +190,16 @@ impl Manager {
                 info
             })
             .collect();
+        let rules = state
+            .rules
+            .iter()
+            .filter(|((book, _, _), _)| Some(book) == state.selected.as_ref())
+            .map(|(_, rules)| rules.clone())
+            .collect();
         Snapshot {
             book: state.selected.clone(),
             servers,
+            rules,
             closed: state.closing,
         }
     }
@@ -263,10 +278,23 @@ impl Manager {
     async fn load(&self, resources: &Resources, book: &str) -> crate::Result<Vec<ServerInfo>> {
         let guard = self.0.configuration.lock().await;
         let (library, owner) = (resources.library.clone(), book.to_owned());
-        let records = Self::blocking(move || storage::list(&library, &owner)).await?;
+        let (records, rules) = Self::blocking(move || {
+            Ok((
+                storage::list(&library, &owner)?,
+                policy::list(&library, &owner)?,
+            ))
+        })
+        .await?;
         let mut previous = Vec::new();
         {
             let mut state = self.0.state.lock().expect("MCP manager");
+            state.rules.retain(|(b, _, _), _| b != book);
+            for rules in rules {
+                state.rules.insert(
+                    (book.to_owned(), rules.server.clone(), rules.tool.clone()),
+                    rules,
+                );
+            }
             let ids: std::collections::HashSet<_> =
                 records.iter().map(|r| r.info.id.clone()).collect();
             let removed: Vec<_> = state
@@ -374,9 +402,26 @@ impl Manager {
             };
             let owner = book.clone();
             let io = resources.clone();
-            let record =
-                Self::blocking(move || storage::save(&io.library, &io.secrets, &owner, draft))
-                    .await?;
+            let (record, revoked) = Self::blocking(move || {
+                let record = storage::save(&io.library, &io.secrets, &owner, draft)?;
+                // A configuration saved again (an edit, turned on or off)
+                // takes back the server's grants: each is bound to the
+                // revision it was given under, which no longer exists.
+                let revoked = policy::revoke_server(
+                    &io.library,
+                    &owner,
+                    &record.info.id,
+                    RevokeReason::ConfigurationChanged,
+                    dr_store::now_ms(),
+                )
+                .unwrap_or_else(|error| {
+                    log::warn!("MCP grants were not marked revoked: {error}");
+                    Vec::new()
+                });
+                Ok((record, revoked))
+            })
+            .await?;
+            manager.keep_rules(&book, revoked);
             let id = record.info.id.clone();
             let revision = record.info.revision.clone();
             let enabled = record.info.enabled;
@@ -427,15 +472,26 @@ impl Manager {
             };
             let (owner, server) = (book.clone(), id.clone());
             let io = resources.clone();
-            Self::blocking(move || {
+            let revoked = Self::blocking(move || {
                 if let Some(old) =
                     storage::remove(&io.library, &owner, &server, &expected_revision)?
                 {
                     storage::delete_secrets(&io.secrets, &storage::refs(&old));
                 }
-                Ok(())
+                Ok(policy::revoke_server(
+                    &io.library,
+                    &owner,
+                    &server,
+                    RevokeReason::ServerRemoved,
+                    dr_store::now_ms(),
+                )
+                .unwrap_or_else(|error| {
+                    log::warn!("MCP grants were not marked revoked: {error}");
+                    Vec::new()
+                }))
             })
             .await?;
+            manager.keep_rules(&book, revoked);
             let old = manager
                 .0
                 .state
@@ -451,6 +507,212 @@ impl Manager {
             }
             Ok(())
         })
+    }
+
+    /// Rules as stored, into the published state.
+    fn keep_rules(&self, book: &str, changed: Vec<ToolRules>) {
+        let mut state = self.0.state.lock().expect("MCP manager");
+        for rules in changed {
+            state.rules.insert(
+                (book.to_owned(), rules.server.clone(), rules.tool.clone()),
+                rules,
+            );
+        }
+    }
+
+    fn level(state: &State, book: &str, server: &str, tool: &str) -> ToolLevel {
+        state
+            .rules
+            .get(&(book.to_owned(), server.to_owned(), tool.to_owned()))
+            .map(|r| r.level)
+            .unwrap_or_default()
+    }
+
+    /// Changes one tool's stored level and grants, in line with the
+    /// configuration's other writers (so the published rules are the last
+    /// stored ones).
+    fn change_rules(
+        &self,
+        book: String,
+        server: String,
+        tool: String,
+        change: impl FnOnce(&mut ToolRules) -> crate::Result<()> + Send + 'static,
+    ) -> BoxFuture<'static, crate::Result<()>> {
+        self.run(move |manager, resources| async move {
+            let guard = manager.0.configuration.lock().await;
+            let owner = book.clone();
+            let rules = Self::blocking(move || {
+                policy::update(&resources.library, &owner, &server, &tool, change)
+            })
+            .await?;
+            manager.keep_rules(&book, vec![rules]);
+            drop(guard);
+            manager.publish();
+            Ok(())
+        })
+    }
+
+    /// One tool's level (M32, 作者 2026-12-17). A change takes back the
+    /// tool's grants: they were given under the old level.
+    pub fn set_level(
+        &self,
+        book: String,
+        server: String,
+        tool: String,
+        level: ToolLevel,
+    ) -> BoxFuture<'static, crate::Result<()>> {
+        self.change_rules(book, server, tool, move |rules| {
+            if rules.level != level {
+                rules.level = level;
+                policy::revoke_all(rules, RevokeReason::LevelChanged, dr_store::now_ms());
+            }
+            Ok(())
+        })
+    }
+
+    /// What `mcp_call`'s `call` (its `server`, `tool`, `revision` and
+    /// `arguments`) is bound to now, with the tool's level; `None` when it
+    /// names no tool of `book` that can be called.
+    fn binding(
+        &self,
+        book: &str,
+        call: &Value,
+    ) -> Option<(String, String, ToolLevel, policy::Binding)> {
+        let (server, tool, revision) = (
+            call.get("server")?.as_str()?,
+            call.get("tool")?.as_str()?,
+            call.get("revision")?.as_str()?,
+        );
+        let (owner, remote) = self.descriptor(server, tool, revision)?;
+        if owner != book {
+            return None;
+        }
+        let state = self.0.state.lock().expect("MCP manager");
+        let slot = state.servers.get(&(book.to_owned(), server.to_owned()))?;
+        Some((
+            server.to_owned(),
+            tool.to_owned(),
+            Self::level(&state, book, server, tool),
+            policy::Binding {
+                config: slot.record.info.revision.clone(),
+                definition: policy::definition(&remote),
+                arguments: policy::arguments(call.get("arguments").unwrap_or(&Value::Null)),
+            },
+        ))
+    }
+
+    /// The author's 本会话允许 / 本项目允许 for the `mcp_call` they are
+    /// asked about (`call`: its arguments), given before they answer it.
+    pub fn grant(
+        &self,
+        book: String,
+        scope: GrantScope,
+        call: Value,
+    ) -> BoxFuture<'static, crate::Result<()>> {
+        let Some((server, tool, level, binding)) = self.binding(&book, &call) else {
+            return async { Err("the external tool is no longer available".into()) }.boxed();
+        };
+        if !level.asks() {
+            return async { Err("this external tool does not ask".into()) }.boxed();
+        }
+        self.change_rules(book, server, tool, move |rules| {
+            if rules.level != level {
+                return Err("the external tool's level changed".into());
+            }
+            let conversation = match &scope {
+                GrantScope::Conversation { id } => id.clone(),
+                GrantScope::Book => String::new(),
+            };
+            let same =
+                policy::matching(rules, &conversation, &binding).is_some_and(|g| g.scope == scope);
+            if !same {
+                rules.grants.push(ToolGrant {
+                    id: uuid::Uuid::new_v4().to_string(),
+                    scope,
+                    level,
+                    config: binding.config,
+                    definition: binding.definition,
+                    arguments: binding.arguments,
+                    created_ms: dr_store::now_ms(),
+                    last_used_ms: None,
+                    revoked: None,
+                });
+            }
+            Ok(())
+        })
+    }
+
+    /// The author takes a grant back (「撤销」); it stays stored, revoked.
+    pub fn revoke(
+        &self,
+        book: String,
+        server: String,
+        tool: String,
+        grant: String,
+    ) -> BoxFuture<'static, crate::Result<()>> {
+        self.change_rules(book, server, tool, move |rules| {
+            let found = rules
+                .grants
+                .iter_mut()
+                .find(|g| g.id == grant && g.is_active())
+                .ok_or("the grant is no longer active")?;
+            found.revoked = Some(Revoked {
+                at_ms: dr_store::now_ms(),
+                reason: RevokeReason::Author,
+            });
+            Ok(())
+        })
+    }
+
+    /// The standing answer for `mcp_call`'s `call` (its arguments) in
+    /// `conversation`: its tool's level, then a grant that matches it
+    /// exactly. A grant that answers is marked used.
+    pub fn approval(
+        &self,
+        book: &str,
+        conversation: &str,
+        call: &Value,
+    ) -> dr_agent::tools::Approval {
+        use dr_agent::tools::Approval;
+        let level = match (call["server"].as_str(), call["tool"].as_str()) {
+            (Some(server), Some(tool)) => Self::level(
+                &self.0.state.lock().expect("MCP manager"),
+                book,
+                server,
+                tool,
+            ),
+            _ => return Approval::Ask,
+        };
+        match level {
+            ToolLevel::Disabled => return Approval::Deny(DISABLED.into()),
+            ToolLevel::AutoRead => return Approval::Allow,
+            ToolLevel::AskRead | ToolLevel::AskWrite => {}
+        }
+        let Some((server, tool, level, binding)) = self.binding(book, call) else {
+            return Approval::Ask;
+        };
+        let grant = {
+            let state = self.0.state.lock().expect("MCP manager");
+            state
+                .rules
+                .get(&(book.to_owned(), server.clone(), tool.clone()))
+                .filter(|rules| rules.level == level)
+                .and_then(|rules| policy::matching(rules, conversation, &binding))
+                .map(|g| g.id.clone())
+        };
+        let Some(grant) = grant else {
+            return Approval::Ask;
+        };
+        // Marking it used is bookkeeping: the call does not wait for it.
+        drop(
+            self.change_rules(book.to_owned(), server, tool, move |rules| {
+                if let Some(found) = rules.grants.iter_mut().find(|g| g.id == grant) {
+                    found.last_used_ms = Some(dr_store::now_ms());
+                }
+                Ok(())
+            }),
+        );
+        Approval::Allow
     }
 
     pub fn reconnect(
@@ -726,6 +988,9 @@ impl Manager {
                 continue;
             }
             for tool in &slot.record.info.tools {
+                if Self::level(&state, book, id, &tool.name) == ToolLevel::Disabled {
+                    continue;
+                }
                 if !query.is_empty()
                     && !tool.name.to_lowercase().contains(&query)
                     && !tool.description.to_lowercase().contains(&query)
@@ -782,6 +1047,15 @@ impl Manager {
             .as_object()
             .ok_or("MCP arguments must be an object")?
             .clone();
+        if Self::level(
+            &self.0.state.lock().expect("MCP manager"),
+            book,
+            server,
+            tool,
+        ) == ToolLevel::Disabled
+        {
+            return Err(DISABLED.into());
+        }
         let slot = self.slot(book, server)?;
         let mut connection = slot.connection.lock().await;
         let (library, owner, id) = (

@@ -180,6 +180,61 @@ fn the_window_opens_on_the_shelf_with_every_book(cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
+/// 2026-12-17 作者定 (0.1's restore banner): while the account's books
+/// come down to this device, the shelf says how far, above the books; gone
+/// once they are in.
+#[gpui::test]
+fn the_shelf_shows_the_books_coming_down(cx: &mut TestAppContext) {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    use dr_shell::sync::{RestoreProgress, SyncControl, SyncUiStatus};
+
+    let (_dir, library) = library();
+    let (_view, cx) = setup(cx, library);
+    let status = Rc::new(RefCell::new(SyncUiStatus {
+        hosted_enabled: true,
+        connected: true,
+        syncing: true,
+        restore: Some(RestoreProgress {
+            done_bytes: 3 << 20,
+            total_bytes: 12 << 20,
+        }),
+        ..Default::default()
+    }));
+    cx.update(|window, cx| {
+        let status = Rc::clone(&status);
+        dr_shell::sync::set_control_hook(
+            cx,
+            SyncControl {
+                status: Rc::new(move |_| status.borrow().clone()),
+                sync_now: Rc::new(|_| {}),
+                set_paused: Rc::new(|_, _| {}),
+                fetch_usage: Rc::new(|_| None),
+            },
+        );
+        window.refresh();
+    });
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("shelf-restore").is_some());
+    let (line, expected) = cx.update(|_, cx| {
+        (
+            status.borrow().restore.unwrap().line(cx),
+            dr_shell::strings::tf(
+                cx,
+                dr_i18n::keys::settings::hosted::restore::DOWNLOADING,
+                &[("done", &"3.0 MB"), ("total", &"12 MB")],
+            ),
+        )
+    });
+    assert_eq!(line, expected);
+
+    status.borrow_mut().restore = None;
+    cx.update(|window, _| window.refresh());
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("shelf-restore").is_none());
+}
+
 /// The window opens on the book that was open when it last closed.
 #[gpui::test]
 fn the_window_opens_on_the_last_book(cx: &mut TestAppContext) {

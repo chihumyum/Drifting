@@ -22,11 +22,10 @@
 use std::time::SystemTime;
 
 use dr_i18n::keys::feedback as fb;
-use dr_platform::diagnostics::{self, SummaryInput};
 use dr_platform::feedback::{self, Delivery, Draft, FollowUp, Problem, SendError};
 use dr_shell::dialogs::{Close, FollowUpNotice};
 use dr_shell::notifications::Notifications;
-use dr_shell::{ShellInfo, Strings, t};
+use dr_shell::{Strings, t};
 use dr_ui::{
     Theme,
     components::{Button, Dialog, Switch, scroll_y},
@@ -85,15 +84,10 @@ impl FeedbackDialog {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> FeedbackDialog {
-        let version = cx
-            .try_global::<ShellInfo>()
-            .map_or(env!("CARGO_PKG_VERSION"), |info| info.version);
-        let mut input = SummaryInput::current(version);
-        // The sync runtime's state, from whoever owns it (the app), and
-        // M42's, as 0.1 reported its sync engine's and its updater's.
-        input.sync = dr_shell::sync::diagnostics(cx);
-        input.update = dr_view_update::snapshot(cx);
-        let summary = diagnostics::summary(&input);
+        // The one summary Settings › Privacy copies too: the sync
+        // runtime's state and M42's, as 0.1 reported its sync engine's and
+        // its updater's.
+        let summary = dr_shell::settings::panel::diagnostics_summary(cx);
         let placeholder = t(
             cx,
             if follow_up.is_some() {

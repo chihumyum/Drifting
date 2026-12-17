@@ -12,6 +12,7 @@ pub mod guidance;
 pub mod images;
 mod journal;
 pub mod long_task;
+pub mod look;
 pub mod memory;
 pub mod proactive;
 pub mod protocol;

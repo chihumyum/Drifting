@@ -43,6 +43,11 @@
     "trashEmpty": "Aucun projet supprimé récemment.",
     "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Trop de tentatives. Réessayez plus tard."
+    }
+  },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
   },
@@ -56,6 +61,8 @@
     "fmt_underline": "Souligné",
     "mention_create_entry_prefix": "Créer l’entrée « ",
     "mention_create_entry_suffix": " »",
+    "slash_align_center": "Centrer",
+    "slash_align_right": "Aligner à droite",
     "slash_bullet_list": "Liste à puces",
     "slash_callout": "Encadré",
     "slash_code_block": "Bloc de code",
@@ -268,6 +275,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Une copie de la bibliothèque d’avant la mise à niveau a été conservée.",
+    "retryUpgrade": "Réessayer la mise à niveau",
     "title": "Impossible d’ouvrir la bibliothèque",
     "unchanged": "La bibliothèque n’a pas été modifiée."
   },
@@ -451,7 +459,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "Ce fichier a été exporté par Drifting 0.1. Importez-le là, puis transférez cette bibliothèque vers cette version.",
+      "legacy": "Ce fichier est un livre seul exporté par Drifting 0.1, que cette version ne peut pas lire. Exportez toute la bibliothèque avec « Exporter la sauvegarde… » dans Drifting 0.1, puis importez-la ici avec « Choisir une sauvegarde… ».",
       "older": "Ce fichier de livre utilise un format antérieur que cette version ne lit plus."
     },
     "trash": {
@@ -511,7 +519,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "C’est une sauvegarde de Drifting 0.1, que cette version ne peut pas restaurer directement. Restaurez-la dans Drifting 0.1, puis importez cette bibliothèque avec « Importer · Drifting 0.1 » dans la bibliothèque."
+          "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée."
         }
       }
     },
@@ -782,6 +790,8 @@
     "markFromTemplate": "Utiliser le signe du modèle",
     "markGlyph": "Un caractère",
     "markSand": "Signes de sable",
+    "moveTo": "Déplacer vers…",
+    "moveToTitle": "Déplacer vers",
     "newEntry": "Nouveau",
     "newTemplate": "Nouveau modèle",
     "open": "Ouvrir",
@@ -973,6 +983,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Résumé des enfants",
+    "coreEntries": "Entrées centrales",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -988,6 +999,7 @@
     "lengthDistribution": "Length distribution",
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
+    "membershipDistribution": "Où ils apparaissent",
     "medianWords": "Median",
     "outboundLinks": "Références",
     "paragraphsCount": "Paragraphs",

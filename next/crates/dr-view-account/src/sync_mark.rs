@@ -1,8 +1,10 @@
 //! Lower-left paper sync status mark, hover card and notification-bell bridge
 //! (`docs/hosted-sync/sync-status.md`, M36).
 //!
-//! Ready to mount into F6's `dr_shell::workspace::corner` once the lower-left
-//! paper corner slot is connected.
+//! The corner on the paper is `dr_shell::sync::paper_corner`, drawn from the
+//! `MarkSpec` the app's sync supervisor builds with the copy here
+//! ([`sync_status_copy`], [`sync_status_reading`], [`sync_action_label`]);
+//! [`render_paper_sync_mark`] and [`paper_sync_mark_for`] are not mounted.
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -10,7 +12,8 @@ use std::rc::Rc;
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_shell::notifications::{NoticeAction, Notifications, Source};
 use dr_shell::settings::{self, registry::Section};
-use dr_shell::strings::Strings;
+use dr_shell::strings::{Strings, tf};
+use dr_shell::t;
 use dr_sync::{
     PaperSyncMarkPresentation, SyncCornerState, SyncHealthSnapshot, SyncProblem, SyncStatusAction,
     SyncStatusVisual, evaluate_paper_sync_mark, sync_problems_of,
@@ -97,6 +100,42 @@ pub fn sync_action_label(action: SyncStatusAction, locale: Locale) -> SharedStri
     }
 }
 
+/// The hover card's reading line under the copy (2026-12-17 作者定, as
+/// 0.1's card): offline, 「N 项待同步」 while anything waits to go up;
+/// failing, 「错误代码：… · 连续 N 次」 (the failure's stable code, the
+/// longer run of the library's and the open book's failed cycles). `None`
+/// for every other state.
+pub fn sync_status_reading(
+    state: SyncCornerState,
+    health: &SyncHealthSnapshot,
+    book_id: Option<&str>,
+    pending: usize,
+    cx: &App,
+) -> Option<SharedString> {
+    use keys::paper_sync as ps;
+    match state {
+        SyncCornerState::Offline => {
+            (pending > 0).then(|| tf(cx, ps::OFFLINE_PENDING, &[("count", &pending)]))
+        }
+        SyncCornerState::Problem(SyncProblem::Failing) => {
+            let book = book_id
+                .and_then(|id| health.books.get(id))
+                .map_or(0, |b| b.consecutive_failed_cycles);
+            let count = health.library_failed_cycles.max(book);
+            let code = health
+                .last_error_code
+                .as_deref()
+                .unwrap_or("SYNC_CYCLE_FAILED");
+            Some(tf(
+                cx,
+                ps::FAILING_CODE,
+                &[("code", &code), ("count", &count)],
+            ))
+        }
+        _ => None,
+    }
+}
+
 /// Global tracking pinned notification-bell notice IDs for active [`SyncProblem`]s.
 #[derive(Default)]
 pub struct PinnedSyncNotices {
@@ -109,7 +148,9 @@ impl Global for PinnedSyncNotices {}
 /// (`Source::Sync`).
 ///
 /// - Severe problems (`NotStarted`, `Reauth`, `Quota`, `Failing`) post one notice
-///   per problem and stay pinned until resolved.
+///   per problem and stay pinned until resolved; then an ordinary
+///   「同步已恢复」 takes its place (2026-12-17 作者定, as 0.1), unless Hosted
+///   is off by then.
 /// - Ordinary transfers (`Syncing`, `Retrying`, `Offline`) never post to the
 ///   notification center.
 pub fn reconcile_sync_problem_notifications(
@@ -126,14 +167,20 @@ pub fn reconcile_sync_problem_notifications(
 
     let existing: BTreeMap<SyncProblem, u64> = cx.global::<PinnedSyncNotices>().by_problem.clone();
 
-    // Remove notices for problems that have been resolved.
+    // A resolved problem's row gives way to 「同步已恢复」, once however many
+    // resolved together.
+    let mut restored = false;
     for (problem, notice_id) in &existing {
         if !active.contains(problem) {
             Notifications::remove(*notice_id, cx);
             cx.global_mut::<PinnedSyncNotices>()
                 .by_problem
                 .remove(problem);
+            restored = true;
         }
+    }
+    if restored && snapshot.hosted_enabled {
+        Notifications::post(Source::Sync, t(cx, keys::paper_sync::RESTORED), cx);
     }
 
     let active_book_name = dr_shell::workspace::active_workspace(cx)
@@ -188,6 +235,7 @@ pub fn reconcile_sync_problem_notifications(
             Some(act) => Notifications::post_with(Source::Sync, text, act, cx),
             None => Notifications::post(Source::Sync, text, cx),
         };
+        Notifications::set_pinned(id, true, cx);
         cx.global_mut::<PinnedSyncNotices>()
             .by_problem
             .insert(problem, id);

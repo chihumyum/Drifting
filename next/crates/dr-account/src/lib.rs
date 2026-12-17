@@ -237,6 +237,83 @@ mod tests {
         assert_eq!(replay_err.code, AccountErrorCode::OAuthStateMismatch);
     }
 
+    /// What the service says when a request fails reaches the dialog as a
+    /// code it can name (2026-12-17): mail it cannot send, requests it turns
+    /// away, a browser sign-in turned down; and its own words otherwise.
+    #[test]
+    fn mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes() {
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = AccountService::new(
+            server.config(),
+            tmp.path(),
+            "cc.drifting.next.dev",
+            Arc::new(SecretStore::in_memory()),
+        )
+        .expect("new service");
+        let send = "/api/auth/email-otp/send-verification-otp";
+
+        server.fail_route(
+            send,
+            Some((503, "MAIL_QUOTA_EXHAUSTED", "Daily mail quota reached")),
+        );
+        let err = svc
+            .send_verification_otp("quota@example.test", OtpPurpose::SignIn)
+            .expect_err("no mail today");
+        assert_eq!(err.code, AccountErrorCode::MailQuotaExhausted);
+
+        server.fail_route(
+            send,
+            Some((502, "MAIL_DELIVERY_FAILED", "Mail provider rejected")),
+        );
+        let err = svc
+            .send_verification_otp("quota@example.test", OtpPurpose::SignIn)
+            .expect_err("mail cannot go out");
+        assert_eq!(err.code, AccountErrorCode::MailDeliveryFailed);
+
+        server.fail_route(send, Some((429, "", "Too many requests")));
+        let err = svc
+            .send_verification_otp("quota@example.test", OtpPurpose::SignIn)
+            .expect_err("turned away");
+        assert_eq!(err.code, AccountErrorCode::RateLimited);
+        assert_eq!(err.server_message.as_deref(), Some("Too many requests"));
+
+        server.fail_route(send, Some((400, "SOMETHING_NEW", "这个邮箱暂时不能注册")));
+        let err = svc
+            .send_verification_otp("quota@example.test", OtpPurpose::SignIn)
+            .expect_err("a reason the client has no sentence for");
+        assert_eq!(err.code, AccountErrorCode::Unknown);
+        assert_eq!(err.server_message.as_deref(), Some("这个邮箱暂时不能注册"));
+
+        server.fail_route(send, None);
+        server.set_offline(true);
+        let err = svc
+            .send_verification_otp("quota@example.test", OtpPurpose::SignIn)
+            .expect_err("offline");
+        assert_eq!(err.code, AccountErrorCode::Network);
+        assert_eq!(err.server_message, None);
+        server.set_offline(false);
+
+        // The browser hands back an error in place of a code.
+        svc.start_google_oauth().expect("start google oauth");
+        for (error, code) in [
+            ("access_denied", AccountErrorCode::OAuthCancelled),
+            (
+                "account_not_linked",
+                AccountErrorCode::OAuthAccountNotLinked,
+            ),
+            ("expired", AccountErrorCode::OAuthStateExpired),
+            ("server_error", AccountErrorCode::InvalidOAuthCallback),
+        ] {
+            let err = svc
+                .complete_oauth_callback_url(&format!(
+                    "drifting://auth/callback?error={error}&state=whatever"
+                ))
+                .expect_err("the browser refused");
+            assert_eq!(err.code, code, "{error}");
+        }
+    }
+
     #[test]
     fn account_library_isolation_preserves_local_and_each_account_separately() {
         let server = FakeAuthServer::start();

@@ -175,6 +175,10 @@ pub enum Block {
     },
     Table {
         rows: Vec<Vec<Vec<Run>>>,
+        /// The first row is the header row (`th`, a repeating header row,
+        /// bold; 2026-12-17).
+        #[serde(default, skip_serializing_if = "is_false")]
+        header: bool,
     },
     Quote {
         blocks: Vec<Block>,
@@ -364,7 +368,7 @@ fn validate_blocks(
             }
             Block::CodeBlock { .. } => {}
             Block::Callout { blocks, .. } => validate_blocks(blocks, depth + 1, images)?,
-            Block::Table { rows } => {
+            Block::Table { rows, .. } => {
                 if rows.is_empty()
                     || rows[0].is_empty()
                     || rows.iter().any(|row| row.len() != rows[0].len())

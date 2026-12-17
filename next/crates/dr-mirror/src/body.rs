@@ -494,7 +494,7 @@ pub fn parse_with(body: &str, links: &FileLinks<'_>) -> ReadBody {
             }
             let text = lines[start..i].join("\n");
             let parsed = markdown_blocks(&text);
-            let para = if let [Block::Table { rows }] = parsed.as_slice()
+            let para = if let [Block::Table { rows, .. }] = parsed.as_slice()
                 && !rows.is_empty()
                 && !rows[0].is_empty()
                 && rows.iter().all(|row| row.len() == rows[0].len())

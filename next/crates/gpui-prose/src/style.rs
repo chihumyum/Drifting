@@ -19,6 +19,9 @@ pub struct ProseStyle {
     pub heading_sizes: [Pixels; 3],
     pub heading_line_height: f32,
     pub heading_weight: FontWeight,
+    /// The weight of body text: normal, or heavier for text that stands as
+    /// a heading of its own (a table's header row).
+    pub body_weight: FontWeight,
     pub bold_weight: FontWeight,
     pub paragraph_spacing: f32,
     pub heading_space_above: f32,
@@ -56,6 +59,7 @@ impl Default for ProseStyle {
             heading_sizes: [px(28.), px(22.), px(18.)],
             heading_line_height: 1.4,
             heading_weight: FontWeight(500.),
+            body_weight: FontWeight::NORMAL,
             bold_weight: FontWeight::SEMIBOLD,
             paragraph_spacing: 1.1,
             heading_space_above: 0.8,
@@ -108,9 +112,11 @@ impl ProseStyle {
     /// The font of unmarked text in a paragraph of `kind`.
     pub fn base_font(&self, kind: BlockKind) -> Font {
         let mut base = font(self.font_family.clone());
-        if kind != BlockKind::Body {
-            base.weight = self.heading_weight;
-        }
+        base.weight = if kind == BlockKind::Body {
+            self.body_weight
+        } else {
+            self.heading_weight
+        };
         base
     }
 
@@ -118,7 +124,8 @@ impl ProseStyle {
     pub fn font_for(&self, kind: BlockKind, bold: bool, italic: bool) -> Font {
         let mut f = self.base_font(kind);
         if bold {
-            f.weight = if kind == BlockKind::Body {
+            // Bold on body text that is already as heavy stays a step above.
+            f.weight = if kind == BlockKind::Body && self.body_weight < self.bold_weight {
                 self.bold_weight
             } else {
                 FontWeight::BOLD

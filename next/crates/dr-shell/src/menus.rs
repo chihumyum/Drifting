@@ -10,8 +10,15 @@
 //! `Window` the macOS Window menu, so a translated title loses the window
 //! list (p0-a-skeleton.md, pitfall 6). See f6-shell.md, 「待协调」.
 //!
+//! On macOS there is a View menu with Enter Full Screen (⌃⌘F), as the 0.1
+//! client's default Tauri menu had (2026-12-17). Its title and item stay in
+//! English like `Window`. [`install`] hands the item to AppKit
+//! (`toggleFullScreen:`), so AppKit adds no second one of its own and
+//! retitles it Exit Full Screen in full screen; the key still reaches
+//! [`ToggleFullScreen`] through the keymap first.
+//!
 //! Windows has no menu bar: GPUI keeps the menus as data and the key bindings
-//! still work.
+//! still work. It has no View menu.
 
 use dr_i18n::{Key, keys};
 use gpui::{App, Menu, MenuItem, OsAction, SystemMenuType};
@@ -19,11 +26,15 @@ use gpui::{App, Menu, MenuItem, OsAction, SystemMenuType};
 use crate::ShellInfo;
 use crate::actions::{
     About, BringAllToFront, CloseWindow, Copy, Cut, Hide, HideOthers, Minimize, OpenSettings,
-    Paste, Quit, Redo, SelectAll, ShowAll, Undo, Zoom,
+    Paste, Quit, Redo, SelectAll, ShowAll, ToggleFullScreen, Undo, Zoom,
 };
 
 /// See the module comment.
 pub const WINDOW_MENU: &str = "Window";
+/// The macOS View menu (module comment), untranslated like [`WINDOW_MENU`].
+pub const VIEW_MENU: &str = "View";
+/// Its one item.
+pub const ENTER_FULL_SCREEN: &str = "Enter Full Screen";
 
 fn label(cx: &App, key: Key, fallback: &str) -> String {
     if cx.has_global::<crate::Strings>() {
@@ -42,11 +53,16 @@ fn label_with_app(cx: &App, key: Key, fallback: String, app: &str) -> String {
 }
 
 pub fn app_menus(cx: &App) -> Vec<Menu> {
+    app_menus_for(cx.platform_info().os, cx)
+}
+
+/// The menus for `os`: macOS has the View menu, Windows does not.
+pub fn app_menus_for(os: gpui::OperatingSystem, cx: &App) -> Vec<Menu> {
     use keys::shell_ui as k;
     let name = cx
         .try_global::<ShellInfo>()
         .map_or("Drifting", |info| info.app_name);
-    vec![
+    let mut menus = vec![
         Menu::new(name).items([
             MenuItem::action(
                 label_with_app(cx, k::MENU_ABOUT, format!("About {name}"), name),
@@ -85,19 +101,84 @@ pub fn app_menus(cx: &App) -> Vec<Menu> {
                 OsAction::SelectAll,
             ),
         ]),
-        // Keep `WINDOW_MENU` untranslated so macOS preserves the native Window list.
-        Menu::new(WINDOW_MENU).items([
-            MenuItem::action(label(cx, k::MENU_MINIMIZE, "Minimize"), Minimize),
-            MenuItem::action(label(cx, k::MENU_ZOOM, "Zoom"), Zoom),
-            MenuItem::separator(),
-            MenuItem::action(label(cx, k::MENU_CLOSE_WINDOW, "Close Window"), CloseWindow),
-            MenuItem::separator(),
-            MenuItem::action(
-                label(cx, k::MENU_BRING_ALL_TO_FRONT, "Bring All to Front"),
-                BringAllToFront,
-            ),
-        ]),
-    ]
+    ];
+    if os == gpui::OperatingSystem::Mac {
+        menus.push(
+            Menu::new(VIEW_MENU).items([MenuItem::action(ENTER_FULL_SCREEN, ToggleFullScreen)]),
+        );
+    }
+    // Keep `WINDOW_MENU` untranslated so macOS preserves the native Window list.
+    menus.push(Menu::new(WINDOW_MENU).items([
+        MenuItem::action(label(cx, k::MENU_MINIMIZE, "Minimize"), Minimize),
+        MenuItem::action(label(cx, k::MENU_ZOOM, "Zoom"), Zoom),
+        MenuItem::separator(),
+        MenuItem::action(label(cx, k::MENU_CLOSE_WINDOW, "Close Window"), CloseWindow),
+        MenuItem::separator(),
+        MenuItem::action(
+            label(cx, k::MENU_BRING_ALL_TO_FRONT, "Bring All to Front"),
+            BringAllToFront,
+        ),
+    ]));
+    menus
+}
+
+/// Sets the menu bar ([`app_menus`]) and, on macOS, hands the View menu's
+/// item to AppKit (module comment).
+pub fn install(cx: &mut App) {
+    let menus = app_menus(cx);
+    #[cfg(target_os = "macos")]
+    let view = menus
+        .iter()
+        .position(|menu| menu.name.as_ref() == VIEW_MENU);
+    cx.set_menus(menus);
+    #[cfg(target_os = "macos")]
+    if let Some(view) = view {
+        full_screen_to_appkit(view);
+    }
+}
+
+/// The View menu's first item sends AppKit's `toggleFullScreen:` to the
+/// first responder (the key window), as an Xcode template's item does.
+/// GPUI adds the menus to the main menu in order, so the View menu is the
+/// main menu's item at `view`. Nothing to do without a main menu (tests).
+#[cfg(target_os = "macos")]
+fn full_screen_to_appkit(view: usize) {
+    use objc2::runtime::AnyObject;
+    use objc2::{MainThreadMarker, msg_send, sel};
+    use objc2_app_kit::NSApplication;
+
+    let Some(main_thread) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(main_thread);
+    let Ok(view) = isize::try_from(view) else {
+        return;
+    };
+    // SAFETY: on the main thread, AppKit's own menu messages on objects
+    // checked for nil, with argument types AppKit declares (`NSInteger`,
+    // `SEL`, `id`).
+    unsafe {
+        let main: *mut AnyObject = msg_send![&*app, mainMenu];
+        if main.is_null() {
+            return;
+        }
+        let count: isize = msg_send![main, numberOfItems];
+        if view >= count {
+            return;
+        }
+        let top: *mut AnyObject = msg_send![main, itemAtIndex: view];
+        let submenu: *mut AnyObject = msg_send![top, submenu];
+        if submenu.is_null() {
+            return;
+        }
+        let items: isize = msg_send![submenu, numberOfItems];
+        if items == 0 {
+            return;
+        }
+        let item: *mut AnyObject = msg_send![submenu, itemAtIndex: 0isize];
+        let _: () = msg_send![item, setAction: sel!(toggleFullScreen:)];
+        let _: () = msg_send![item, setTarget: std::ptr::null_mut::<AnyObject>()];
+    }
 }
 
 /// The app-wide actions that need no window.
@@ -110,6 +191,9 @@ pub fn init(cx: &mut App) {
     cx.on_action(|_: &Minimize, cx| with_active_window(cx, |window| window.minimize_window()));
     cx.on_action(|_: &Zoom, cx| with_active_window(cx, |window| window.zoom_window()));
     cx.on_action(|_: &CloseWindow, cx| with_active_window(cx, |window| window.remove_window()));
+    cx.on_action(|_: &ToggleFullScreen, cx| {
+        with_active_window(cx, |window| window.toggle_fullscreen())
+    });
 }
 
 /// Runs `f` once the current dispatch is over. GPUI checks a window out
@@ -177,5 +261,64 @@ mod tests {
             assert!(os_action == Some(want_os), "{name} is the system item");
         }
         assert!(!actions(menu(&menus, WINDOW_MENU)).is_empty());
+    }
+
+    /// 2026-12-17: macOS has View › Enter Full Screen (⌃⌘F), as the 0.1
+    /// client's default menu did; Windows has no View menu.
+    #[gpui::test]
+    fn the_view_menu_enters_full_screen_on_macos_only(cx: &mut gpui::TestAppContext) {
+        let (mac, windows) = cx.update(|cx| {
+            (
+                app_menus_for(gpui::OperatingSystem::Mac, cx),
+                app_menus_for(gpui::OperatingSystem::Windows, cx),
+            )
+        });
+        let names: Vec<&str> = mac.iter().map(|m| m.name.as_ref()).collect();
+        let view = names
+            .iter()
+            .position(|n| *n == VIEW_MENU)
+            .expect("a View menu");
+        let window = names.iter().position(|n| *n == WINDOW_MENU).unwrap();
+        assert!(view < window, "View comes before Window: {names:?}");
+        let items = actions(menu(&mac, VIEW_MENU));
+        assert_eq!(items.len(), 1);
+        let (name, action, os_action) = items[0];
+        assert_eq!(name, ENTER_FULL_SCREEN);
+        assert!(action.partial_eq(&ToggleFullScreen));
+        assert!(os_action.is_none());
+        assert!(windows.iter().all(|m| m.name.as_ref() != VIEW_MENU));
+    }
+
+    #[gpui::test]
+    fn ctrl_cmd_f_toggles_full_screen_on_macos(cx: &mut gpui::TestAppContext) {
+        let (mac, windows) = cx.update(|_| {
+            (
+                crate::keymap::bindings(gpui::OperatingSystem::Mac, &serde_json::Map::new()),
+                crate::keymap::bindings(gpui::OperatingSystem::Windows, &serde_json::Map::new()),
+            )
+        });
+        let full_screen = |b: &(&str, String, Option<&str>)| b.0 == "window::ToggleFullScreen";
+        let bound: Vec<_> = mac.iter().filter(|b| full_screen(b)).collect();
+        assert_eq!(bound.len(), 1);
+        assert_eq!(bound[0].1, "ctrl-cmd-f");
+        assert_eq!(bound[0].2, None);
+        assert!(!windows.iter().any(full_screen));
+
+        if cx.update(|cx| cx.platform_info().os) != gpui::OperatingSystem::Mac {
+            return;
+        }
+        cx.update(|cx| {
+            init(cx);
+            crate::keymap::apply(&serde_json::Map::new(), cx);
+        });
+        let window = cx.add_empty_window();
+        window.update(|window, _| window.activate_window());
+        assert!(!window.update(|window, _| window.is_fullscreen()));
+        window.simulate_keystrokes("ctrl-cmd-f");
+        window.run_until_parked();
+        assert!(window.update(|window, _| window.is_fullscreen()));
+        window.simulate_keystrokes("ctrl-cmd-f");
+        window.run_until_parked();
+        assert!(!window.update(|window, _| window.is_fullscreen()));
     }
 }

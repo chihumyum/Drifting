@@ -20,6 +20,8 @@ pub struct OverviewMemory {
     pub pan: Option<[f32; 2]>,
     pub zoom: Option<f32>,
     pub lines_on: Option<bool>,
+    /// 「聚焦」: only the lines between cards in sight.
+    pub focus: Option<bool>,
     pub line_threshold: Option<u32>,
     pub hidden_relation_types: Vec<String>,
     pub pinned_islands: BTreeMap<String, [i32; 2]>,
@@ -35,6 +37,8 @@ struct StoredOverviewMemory {
     zoom: Option<f32>,
     #[serde(default)]
     lines_on: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    focus: Option<bool>,
     #[serde(default)]
     line_threshold: Option<u32>,
     #[serde(default)]
@@ -61,6 +65,7 @@ pub fn parse_overview_memory(raw: Option<&Value>) -> OverviewMemory {
         pan: parsed.pan.filter(|p| p[0].is_finite() && p[1].is_finite()),
         zoom: parsed.zoom.filter(|z| z.is_finite() && *z > 0.0),
         lines_on: parsed.lines_on,
+        focus: parsed.focus,
         line_threshold: parsed.line_threshold.filter(|t| *t >= 1),
         hidden_relation_types: parsed.hidden_relation_types,
         pinned_islands: parsed.pinned_islands,
@@ -73,6 +78,7 @@ pub fn serialize_overview_memory(record: &OverviewMemory) -> Value {
         pan: record.pan,
         zoom: record.zoom,
         lines_on: record.lines_on,
+        focus: record.focus,
         line_threshold: record.line_threshold,
         hidden_relation_types: record.hidden_relation_types.clone(),
         pinned_islands: record.pinned_islands.clone(),
@@ -91,6 +97,7 @@ mod tests {
             pan: Some([12.5, -3.0]),
             zoom: Some(0.8),
             lines_on: Some(false),
+            focus: Some(true),
             line_threshold: Some(3),
             hidden_relation_types: vec!["rt".into()],
             pinned_islands: BTreeMap::from([("isl".into(), [2, -1])]),

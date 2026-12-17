@@ -39,6 +39,11 @@
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "尝试次数太多，请稍后再试。"
+    }
+  },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
   },
@@ -52,6 +57,8 @@
     "fmt_underline": "下划线",
     "mention_create_entry_prefix": "创建条目「",
     "mention_create_entry_suffix": "」",
+    "slash_align_center": "居中",
+    "slash_align_right": "右对齐",
     "slash_bullet_list": "无序列表",
     "slash_callout": "提示块",
     "slash_code_block": "代码块",
@@ -256,6 +263,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升级前的资料库另外存了一份。",
+    "retryUpgrade": "重试升级",
     "title": "没能打开资料库",
     "unchanged": "资料库没有改动。"
   },
@@ -437,7 +445,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "这个文件是 Drifting 0.1 导出的。请在旧版里导入它，再把旧版资料库交接给新版。",
+      "legacy": "这个文件是 Drifting 0.1 导出的单本书，这一版读不了。请在 Drifting 0.1 里用「导出备份…」导出整个资料库，再在这里用「选择备份…」导入。",
       "older": "这是以前格式的书文件，这一版已经不再读取。"
     },
     "trash": {
@@ -497,7 +505,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "这是 Drifting 0.1 的备份，这一版不能直接恢复。请先在 Drifting 0.1 里恢复它，再在书架上用「导入 · Drifting 0.1」导入那个资料库。"
+          "legacy": "这是 Drifting 0.1 的备份，要用「导入 · Drifting 0.1」导入，现在没能开始导入。当前资料库没有改动。"
         }
       }
     },
@@ -768,6 +776,8 @@
     "markFromTemplate": "用模板的记号",
     "markGlyph": "一个字",
     "markSand": "砂笔",
+    "moveTo": "移动到…",
+    "moveToTitle": "移动到",
     "newEntry": "新建",
     "newTemplate": "新建模板",
     "open": "打开",
@@ -948,6 +958,7 @@
     "avgParagraph": "均段字数",
     "bestDay": "单日最高",
     "childrenAggregate": "下级聚合",
+    "coreEntries": "核心条目",
     "cumulativeGrowth": "累计字数趋势",
     "dailyTargetLine": "日目标",
     "dailyTrend": "每日产出",
@@ -963,6 +974,7 @@
     "lengthDistribution": "篇幅分布",
     "longestStreak": "最长连续",
     "meanWords": "均值",
+    "membershipDistribution": "出现在哪里",
     "medianWords": "中位数",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落数",

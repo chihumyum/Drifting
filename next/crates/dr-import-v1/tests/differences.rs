@@ -270,7 +270,6 @@ fn a_library_with_differences_says_the_same_in_summary_md_and_the_receipt() {
         (Block::Defaults, "idea-has-legacy-book-order"),
         (Block::Defaults, "writing-day-duplicate"),
         (Block::Lossy, "table-cell-span"),
-        (Block::Lossy, "table-header-cell"),
         (Block::Lossy, "relation-self-end-dropped"),
         (Block::Lossy, "relation-missing-entry-dropped"),
         (Block::Lossy, "entity-link-to-asset-kept-as-text"),
@@ -279,6 +278,12 @@ fn a_library_with_differences_says_the_same_in_summary_md_and_the_receipt() {
     ] {
         assert!(has(&first, block, code), "{block:?} {code}: {first:#?}");
     }
+    // The note's first row is all header cells: it is the table's header
+    // row now (2026-12-17 作者定), not a loss.
+    assert!(
+        !has(&first, Block::Lossy, "table-header-cell"),
+        "{first:#?}"
+    );
     assert!(has(&second, Block::Assets, "") && has(&second, Block::Materials, ""));
     let assets = first.iter().find(|d| d.block == Block::Assets).unwrap();
     assert_eq!(assets.count, 1);

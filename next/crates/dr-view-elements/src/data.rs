@@ -300,6 +300,52 @@ pub mod v3 {
             .map(|e| e.id.clone())
             .collect()
     }
+    /// Where `entry` can be moved to live (「移动到…」, 2026-12-17): the
+    /// outermost (`None`, the root Tab 「全部」), then every entry whose
+    /// 「层级」 is on that it may live under (`check_entry_move`,
+    /// `check_parent_is_level`: not itself, nothing living under it), in the
+    /// left column's order. Where it lives now is among them.
+    pub fn move_targets(book: &Book, entry: &str) -> Vec<Option<String>> {
+        let Some(v) = book.v3() else { return vec![] };
+        let Some(graph) = Graph::of(book) else {
+            return vec![];
+        };
+        let Ok(id) = entry.parse::<model::EntryId>() else {
+            return vec![];
+        };
+        if !graph.entries.contains_key(&id) {
+            return vec![];
+        }
+        let fits = |parent: Option<&model::EntryId>| {
+            model::check_entry_move(&graph.entries, &id, parent).is_ok()
+                && model::check_parent_is_level(parent, &graph.entries).is_ok()
+        };
+        let mut out = Vec::new();
+        if fits(None) {
+            out.push(None);
+        }
+        let mut stack: Vec<&str> = v.roots.iter().rev().map(String::as_str).collect();
+        while let Some(at) = stack.pop() {
+            let Some(level) = v.levels.get(at).filter(|_| at != entry) else {
+                continue;
+            };
+            if at.parse().ok().is_some_and(|parent| fits(Some(&parent))) {
+                out.push(Some(at.to_owned()));
+            }
+            stack.extend(level.children.iter().rev().map(String::as_str));
+        }
+        out
+    }
+    /// Where `entry` lives: the nearest entry above it whose 「层级」 is on,
+    /// `Some(None)` for the outermost; `None` when it is not in the book.
+    pub fn residence(book: &Book, entry: &str) -> Option<Option<String>> {
+        let graph = Graph::of(book)?;
+        let id: model::EntryId = entry.parse().ok()?;
+        Some(
+            model::effective_parent_id(graph.entries.get(&id)?, &graph.entries)
+                .map(|p| p.to_string()),
+        )
+    }
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub enum SortOrder {
         #[default]

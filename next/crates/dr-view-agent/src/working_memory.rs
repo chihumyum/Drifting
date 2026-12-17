@@ -414,6 +414,7 @@ impl Render for WorkingMemoryView {
                                     "working-memory-md",
                                     &snapshot.content_md,
                                     None,
+                                    None,
                                     window,
                                     cx,
                                 )

@@ -6,8 +6,10 @@
 //! entry's page 「写批注」 first); on an entry's page what its hover card
 //! does ([`crate::v3::card::rows`], 2026-12-06), less 「打开」; 历史快照… on a
 //! material's prose; last, what deletes (an entry's 「放进最近删除」, the
-//! modules' dangerous rows). Share and export went to the avatar menu, a
-//! chapter's writing status to its 「章节信息」, its storylines to 「归属到」.
+//! modules' dangerous rows). The card's status values come as a section
+//! under the status field's name (2026-12-17, the author: 「写作状态放三点
+//! 按钮和悬停卡里可改」). Share and export went to the avatar menu, a
+//! chapter's storylines to 「归属到」.
 
 use std::rc::Rc;
 
@@ -87,6 +89,7 @@ pub fn page_actions(
                 .map(|i| i.id.clone()),
         );
         let mut items = Vec::new();
+        let mut choice: Option<PageMenuSection> = None;
         for card_row in crate::v3::card::rows(target, host, &Default::default(), cx) {
             if card_row.id.as_ref() == crate::v3::card::OPEN || listed.contains(&card_row.id) {
                 continue;
@@ -104,6 +107,14 @@ pub fn page_actions(
             };
             if item.danger {
                 entry_danger.push(item);
+            } else if let Some(name) = card_row.choice {
+                choice
+                    .get_or_insert_with(|| PageMenuSection {
+                        title: Some(name),
+                        items: Vec::new(),
+                    })
+                    .items
+                    .push(item);
             } else {
                 items.push(item);
             }
@@ -111,6 +122,7 @@ pub fn page_actions(
         if !items.is_empty() {
             sections.push(PageMenuSection { title: None, items });
         }
+        sections.extend(choice);
     }
     dangerous.splice(0..0, entry_danger);
     if matches!(target, Target::Material(_))

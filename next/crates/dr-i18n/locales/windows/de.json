@@ -6,7 +6,8 @@
   },
   "auth": {
     "signOut": {
-      "pending": "{{count}} Änderungen dieses PCs fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen."
+      "pending": "{{count}} Änderungen dieses PCs fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
+      "uploading": "Änderungen dieses PCs werden hochgeladen: {{count}} übrig."
     }
   },
   "settings": {

@@ -189,19 +189,21 @@ impl<'a> Pass<'a> {
         }
     }
 
-    fn root(&self) -> Result<PathBuf> {
-        Ok(self.options.root.canonicalize()?)
+    /// The folder `book`'s project folder goes in: its own when the author
+    /// chose one for it, else the one for all projects.
+    fn root_of(&self, book: &BookId) -> &Path {
+        self.options.root_of(book)
     }
 
-    /// The chosen folder, or `None` when it cannot be reached.
-    fn reachable(&self) -> Option<PathBuf> {
-        let root = self.root().ok()?;
+    /// `configured`, or `None` when it cannot be reached.
+    fn reachable(configured: &Path) -> Option<PathBuf> {
+        let root = configured.canonicalize().ok()?;
         fs::read_dir(&root).ok()?;
         Some(root)
     }
 
     pub fn folder(&self, book: &BookId) -> Result<Option<PathBuf>> {
-        let root = self.root()?;
+        let root = self.root_of(book).canonicalize()?;
         Ledger::new(self.ws.library(), book, &root)
             .project()?
             .map(|row| Ok(disk::checked(&root, &row.folder, false)?))
@@ -218,22 +220,22 @@ impl<'a> Pass<'a> {
         books: Option<&BTreeSet<BookId>>,
         writeback: impl Fn(&BookId) -> bool,
     ) -> Result<Report> {
-        let Some(root) = self.reachable() else {
+        let own = &self.options.book_roots;
+        let shared = Self::reachable(&self.options.root);
+        if shared.is_none() && own.is_empty() {
             return Ok(Report::unreachable(&self.options.root));
-        };
+        }
         let mut report = Report::default();
-        let targets: Vec<_> = if let Some(books) = books {
+        if shared.is_none() {
+            // The projects in the folder for all of them wait for it; those
+            // with a folder of their own go on.
+            report.join(Report::unreachable(&self.options.root));
+        }
+        let mut reached: BTreeMap<&Path, Option<PathBuf>> = BTreeMap::new();
+        let targets: Vec<(BookId, Option<String>)> = if let Some(books) = books {
             // A notification for one project must not decode every other
             // book just to discover that its ID is outside this pass.
-            books
-                .iter()
-                .map(|book| {
-                    let title = Ledger::new(self.ws.library(), book, &root)
-                        .project()?
-                        .map_or_else(|| book.to_string(), |row| row.title);
-                    Ok((book.clone(), title))
-                })
-                .collect::<Result<_>>()?
+            books.iter().map(|book| (book.clone(), None)).collect()
         } else {
             self.ws
                 .run::<BookList>(&Actor::Mirror, ListBooksIn { trashed: false })?
@@ -242,11 +244,43 @@ impl<'a> Pass<'a> {
                 .map(|info| {
                     let book =
                         BookId::parse(&info.id).map_err(|e| SyncError::Invalid(e.to_string()))?;
-                    Ok((book, info.name))
+                    Ok((book, Some(info.name)))
                 })
                 .collect::<Result<_>>()?
         };
-        for (book, title) in targets {
+        let mut located = Vec::with_capacity(targets.len());
+        for (book, name) in targets {
+            let configured = self.root_of(&book);
+            let root = match own.get(&book) {
+                Some(path) => reached
+                    .entry(path.as_path())
+                    .or_insert_with(|| Self::reachable(path))
+                    .clone(),
+                None => shared.clone(),
+            };
+            let Some(root) = root else {
+                if own.contains_key(&book) {
+                    // This project's own folder cannot be reached.
+                    report.issues.push(Issue {
+                        book: book.to_string(),
+                        doc: None,
+                        title: name.unwrap_or_else(|| configured.display().to_string()),
+                        path: configured.to_path_buf(),
+                        problem: Problem::Disk,
+                        kept: None,
+                    });
+                }
+                continue;
+            };
+            let title = match name {
+                Some(name) => name,
+                None => Ledger::new(self.ws.library(), &book, &root)
+                    .project()?
+                    .map_or_else(|| book.to_string(), |row| row.title),
+            };
+            located.push((book, title, root));
+        }
+        for (book, title, root) in located {
             match self.reconcile_book(&root, &book, writeback(&book)) {
                 Ok(one) => report.join(one),
                 Err(err) => {
@@ -255,7 +289,7 @@ impl<'a> Pass<'a> {
                         book: book.to_string(),
                         doc: None,
                         title,
-                        path: self.options.root.clone(),
+                        path: self.root_of(&book).to_path_buf(),
                         problem: if matches!(&err, SyncError::Io(io) if unsafe_io(io)) {
                             Problem::UnsafePath
                         } else {
@@ -270,9 +304,9 @@ impl<'a> Pass<'a> {
     }
 
     pub fn book(&self, book: &BookId) -> Result<Report> {
-        match self.reachable() {
+        match Self::reachable(self.root_of(book)) {
             Some(root) => self.reconcile_book(&root, book, true),
-            None => Ok(Report::unreachable(&self.options.root)),
+            None => Ok(Report::unreachable(self.root_of(book))),
         }
     }
 

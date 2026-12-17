@@ -41,6 +41,11 @@
     "trashEmpty": "No recently deleted projects.",
     "trashSub": "Projects stay here for 30 days and are then permanently deleted."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Too many attempts. Try again later."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -54,6 +59,8 @@
     "fmt_underline": "Underline",
     "mention_create_entry_prefix": "Create entry “",
     "mention_create_entry_suffix": "”",
+    "slash_align_center": "Center",
+    "slash_align_right": "Align right",
     "slash_bullet_list": "Bulleted list",
     "slash_callout": "Callout",
     "slash_code_block": "Code block",
@@ -266,6 +273,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "A copy of the library from before the upgrade was kept.",
+    "retryUpgrade": "Retry upgrade",
     "title": "Couldn't open the library",
     "unchanged": "The library was not changed."
   },
@@ -448,7 +456,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "This file was exported by Drifting 0.1. Import it there, then hand that library over to this version.",
+      "legacy": "This is a single book exported by Drifting 0.1, which this version cannot read. Export the whole library with “Export backup…” in Drifting 0.1, then import it here with “Choose backup…”.",
       "older": "This book file is in an earlier format that this version no longer reads."
     },
     "trash": {
@@ -508,7 +516,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "This is a Drifting 0.1 backup, which this version cannot restore directly. Restore it in Drifting 0.1, then import that library with “Import · Drifting 0.1” on the bookshelf."
+          "legacy": "This is a Drifting 0.1 backup, which “Import · Drifting 0.1” reads, and the import could not start now. The current library was not changed."
         }
       }
     },
@@ -779,6 +787,8 @@
     "markFromTemplate": "Use the template’s mark",
     "markGlyph": "One character",
     "markSand": "Sand marks",
+    "moveTo": "Move to…",
+    "moveToTitle": "Move to",
     "newEntry": "New",
     "newTemplate": "New template",
     "open": "Open",
@@ -970,6 +980,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Subtree summary",
+    "coreEntries": "Core entries",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -985,6 +996,7 @@
     "lengthDistribution": "Length distribution",
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
+    "membershipDistribution": "Where they appear",
     "medianWords": "Median",
     "outboundLinks": "References",
     "paragraphsCount": "Paragraphs",

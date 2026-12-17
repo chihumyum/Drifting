@@ -698,8 +698,13 @@ impl View {
         sections
     }
 
-    fn render_rail_entry_structure(&self, ui: &Ui<'_>, summary: StructureSummary) -> AnyElement {
-        use keys::{k4_pages, v5_stats};
+    fn render_rail_entry_structure(
+        &self,
+        ui: &Ui<'_>,
+        summary: StructureSummary,
+        shape: Option<dr_text::ProseShape>,
+    ) -> AnyElement {
+        use keys::{k4_pages, right_sidebar::stats, v5_stats};
         let rt = analytics::estimate_reading_time(summary.words, summary.chars);
         let h_summary = format!(
             "{} {} · {} {} · {} {}",
@@ -710,11 +715,36 @@ impl View {
             ui.t(k4_pages::H3),
             summary.headings.h3,
         );
-        ui.section(Some(ui.t(v5_stats::STRUCTURE_DENSITY)))
-            .child(ui.row(
+        // Sentences and the share of dialogue are `prose.shape`'s (one
+        // reading of the prose, `dr_text::prose_shape`), as 0.1's rows.
+        let paragraphs = match shape {
+            Some(shape) => ui
+                .row(
+                    ui.t(stats::PARAGRAPH_SENTENCE),
+                    ui.fmt(
+                        stats::PARAGRAPH_SENTENCE_VALUE,
+                        &[
+                            ("paragraphs", &summary.paragraphs),
+                            ("sentences", &shape.sentences),
+                        ],
+                    ),
+                )
+                .debug_selector(|| "stats-paragraph-sentence".into()),
+            None => ui.row(
                 ui.t(v5_stats::PARAGRAPHS_COUNT),
                 ui.n(summary.paragraphs as i64),
-            ))
+            ),
+        };
+        let dialogue = shape.map(|shape| {
+            ui.row(
+                ui.t(stats::DIALOGUE_RATIO),
+                format!("{}%", (shape.dialogue * 100.0).round() as i64),
+            )
+            .debug_selector(|| "stats-dialogue-ratio".into())
+        });
+        ui.section(Some(ui.t(v5_stats::STRUCTURE_DENSITY)))
+            .child(paragraphs)
+            .children(dialogue)
             .child(ui.row(
                 ui.t(v5_stats::AVG_PARAGRAPH),
                 if summary.paragraphs > 0 {
@@ -806,6 +836,37 @@ impl View {
                             ),
                     );
                 }
+            }
+            sections.push(sec.into_any_element());
+        }
+
+        // An entry with entries attached: what their prose mentions most.
+        if !data.core.is_empty() {
+            sections.push(
+                div()
+                    .debug_selector(|| "stats-core-entries".into())
+                    .child(self.ref_list(ui, "core", ui.t(v5_stats::CORE_ENTRIES), &data.core))
+                    .into_any_element(),
+            );
+        }
+        // An entry with entries living under it: where those are mentioned.
+        if let Some(dist) = &data.distribution {
+            let mut sec = ui
+                .section(Some(ui.t(v5_stats::MEMBERSHIP_DISTRIBUTION)))
+                .debug_selector(|| "stats-membership-distribution".into());
+            if !dist.hosts.is_empty() {
+                sec = sec.children(self.ref_rows(ui, "dist", &dist.hosts));
+            }
+            if dist.unattached > 0 {
+                sec = sec.child(
+                    div()
+                        .px(px(4.0))
+                        .debug_selector(|| "stats-distribution-unattached".into())
+                        .child(ui.row(
+                            ui.t(keys::left_sidebar::groups::UNAFFILIATED),
+                            ui.n(dist.unattached as i64),
+                        )),
+                );
             }
             sections.push(sec.into_any_element());
         }
@@ -1667,7 +1728,7 @@ impl Render for View {
                 );
             if matches!(data.scope, Scope::Entry { .. }) {
                 if let Some(es) = data.entry_structure {
-                    body = body.child(self.render_rail_entry_structure(&ui, es));
+                    body = body.child(self.render_rail_entry_structure(&ui, es, data.shape));
                 }
                 body = body.children(self.render_entry_extras(&ui, data));
             } else {
@@ -1775,7 +1836,7 @@ impl Render for View {
         if let Some(data) = data.as_ref() {
             if matches!(data.scope, Scope::Entry { .. }) {
                 let entry_struct = self.live_entry_structure(data, &live);
-                sections.push(self.render_rail_entry_structure(&ui, entry_struct));
+                sections.push(self.render_rail_entry_structure(&ui, entry_struct, data.shape));
             }
 
             let mut modules = ui.section(None);

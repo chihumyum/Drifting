@@ -602,6 +602,29 @@ pub(crate) fn copy(
     }
     true
 }
+/// Pasting a web address over selected words links them to it and keeps
+/// the words (0.1's `linkOnPaste`; 2026-12-17 作者定): the clipboard's text,
+/// taken whole, is one address by the typed-address rule
+/// ([`crate::rules::pasted_url`]). One undo step, across chapters too
+/// ([`ProseEditor::set_link`]). Anything else is left to the other pastes.
+pub(crate) fn paste_link(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut App) -> bool {
+    let e = editor.read(cx);
+    if !e.focus_handle(cx).is_focused(window)
+        || e.composition().is_some()
+        || e.selection().is_empty()
+    {
+        return false;
+    }
+    let Some(text) = cx.read_from_clipboard().and_then(|item| item.text()) else {
+        return false;
+    };
+    let Some(url) = crate::rules::pasted_url(&text).map(str::to_owned) else {
+        return false;
+    };
+    editor.update(cx, |e, cx| e.set_link(Some(&url), window, cx));
+    true
+}
+
 pub(crate) fn paste(editor: &Entity<ProseEditor>, window: &mut Window, cx: &mut App) -> bool {
     if !editor.read(cx).focus_handle(cx).is_focused(window) {
         return false;
@@ -942,7 +965,7 @@ pub(crate) fn wrap(
             }
         })
         .capture_action(move |_: &Paste, w, cx| {
-            if paste(&p, w, cx) {
+            if paste_link(&p, w, cx) || paste(&p, w, cx) {
                 cx.stop_propagation();
             }
         })

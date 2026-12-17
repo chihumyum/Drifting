@@ -11,6 +11,12 @@
 //! Inserting embeds ([`insert_table`], [`insert_material`]): one commit
 //! that puts the embed paragraph before an empty paragraph (the caret's own
 //! when it is empty, else a new one after it), so text can always follow.
+//!
+//! Moving a file embed (2026-12-17 作者定, as the 0.1 note's draggable
+//! images and PDFs): its picture or card dragged ([`EmbedDrag`]) and let go
+//! between paragraphs of the same body ([`move_embed_to_gap`]), one commit
+//! and one undo step; its look, caption and comments stay with it. Tables
+//! are not dragged (as in 0.1), nor is a file into another chapter.
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
@@ -65,6 +71,113 @@ pub enum NoteEvent {
 
 /// How embeds report to the note's view.
 pub(crate) type Notify = Rc<dyn Fn(NoteEvent, &mut App)>;
+
+/// A file embed being dragged to another place in its body.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct EmbedDrag {
+    /// The prose document it is in.
+    pub doc: String,
+    pub embed: EmbedId,
+    /// The file's name, on the drag's label.
+    pub label: gpui::SharedString,
+}
+
+impl gpui::Render for EmbedDrag {
+    fn render(&mut self, window: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+        use dr_ui::fonts::Role;
+        use dr_ui::style::DrStyled as _;
+        use dr_ui::tokens::{radius, surface};
+        use gpui::{ParentElement as _, Styled as _, px};
+        let theme = dr_ui::theme::Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        gpui::div()
+            .px(px(10.0))
+            .py(px(4.0))
+            .rounded(px(radius::SM))
+            .bg(p.page.solid())
+            .border(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .font_role(Role::Ui)
+            .type_px(s.secondary, s.line_body)
+            .text_color(p.ink(1).solid())
+            .child(self.label.clone())
+    }
+}
+
+/// Moves file embed `id` of `embeds`' body into paragraph gap `line_ix`
+/// (`0..=visible_lines`, as [`insert_material_before_line`]), one commit and
+/// one undo step. Returns whether it moved: not into the gap it is in, and
+/// never a table.
+pub fn move_embed_to_gap(embeds: &NoteEmbeds, id: &EmbedId, line_ix: usize, cx: &mut App) -> bool {
+    let host = &embeds.host;
+    let embed = id.clone();
+    let written = host.session.edit(move |txn| {
+        let view = txn.view();
+        let paras: Vec<_> = view.paragraphs().collect();
+        let Some(from) = paras.iter().position(|p| p.embed() == Some(&embed)) else {
+            return Ok(false);
+        };
+        let Some(EmbedView::Asset {
+            asset: Some(asset), ..
+        }) = view.embed(&embed)
+        else {
+            return Ok(false);
+        };
+        // After the last paragraph, when that one is empty, is before it.
+        let target = if line_ix == paras.len() && paras.last().is_some_and(|p| p.is_empty()) {
+            line_ix - 1
+        } else {
+            line_ix
+        };
+        if target == from || target == from + 1 || line_ix > paras.len() {
+            return Ok(false);
+        }
+        // Where it goes, as the text is now (`insert_material_before_line`).
+        let (split, at) = if line_ix < paras.len() {
+            (None, paras[line_ix].range.start)
+        } else {
+            let last = &paras[paras.len() - 1];
+            if last.is_empty() {
+                (None, last.range.start)
+            } else {
+                (Some(last.range.end), last.range.end + 1)
+            }
+        };
+        // Its paragraph goes: the placeholder and its line break, or, as the
+        // last paragraph, the line break before it.
+        let start = paras[from].range.start;
+        let gone = if from + 1 == paras.len() && from > 0 {
+            start - 1..start + 1
+        } else {
+            start..start + 2
+        };
+        let shift = |x: usize| if x >= gone.end { x - gone.len() } else { x };
+        txn.delete(gone.clone())?;
+        if let Some(split) = split {
+            txn.split(shift(split))?;
+        }
+        txn.insert_embed(shift(at), &embed, &EmbedKind::Asset(asset))?;
+        Ok(true)
+    });
+    match written {
+        Ok(true) => {}
+        Ok(false) => return false,
+        Err(e) => {
+            log::error!("dr-editor: moving a file embed failed: {e}");
+            return false;
+        }
+    }
+    let Some(body) = host.body.upgrade() else {
+        return true;
+    };
+    let chapter = host.chapter;
+    body.update(cx, |e, cx| {
+        e.refresh_chapter(chapter, cx);
+        e.record_host_items(chapter, 1, true);
+    });
+    host.edited(cx);
+    true
+}
 
 pub(crate) type BookAssetCache = Rc<RefCell<Option<HashMap<String, BookAssetRecord>>>>;
 
@@ -224,6 +337,11 @@ pub struct NoteEmbeds {
 }
 
 impl NoteEmbeds {
+    /// The prose document these embeds are in.
+    pub fn doc_id(&self) -> &str {
+        &self.host.doc_id
+    }
+
     pub(crate) fn new(host: Rc<NoteHost>) -> NoteEmbeds {
         NoteEmbeds {
             host,
@@ -304,6 +422,15 @@ impl NoteEmbeds {
             .handle
             .read(move |doc| crate::table::read_grid(doc, &embed))
             .ok()
+    }
+
+    /// Whether table `id` has a header row.
+    pub fn table_header_row(&self, id: &str) -> bool {
+        let embed = id.to_owned();
+        self.host
+            .handle
+            .read(move |doc| crate::table::read_header_row(doc, &embed))
+            .unwrap_or(false)
     }
 
     /// Embed `id` as plain text: a table's rows (tab-separated), a
@@ -505,6 +632,33 @@ pub fn insert_table(
     window: &mut Window,
     cx: &mut App,
 ) -> Option<EmbedId> {
+    insert_grid(embeds, offset, cells, marks, false, window, cx)
+}
+
+/// The slash menu's 表格: an empty 3 × 3 table whose first row is its
+/// header row (as 0.1's `withHeaderRow`; 2026-12-17 作者定), the caret in
+/// its first cell.
+pub fn insert_new_table(
+    embeds: &NoteEmbeds,
+    offset: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<EmbedId> {
+    insert_grid(embeds, offset, Vec::new(), Vec::new(), true, window, cx)
+}
+
+/// A table of `cells` (an empty 3 × 3 when there are none) with their
+/// `marks`, its first row a header row when `header`, the caret in its
+/// first cell.
+pub(crate) fn insert_grid(
+    embeds: &NoteEmbeds,
+    offset: usize,
+    cells: Vec<Vec<String>>,
+    marks: crate::table::clip::GridMarks,
+    header: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Option<EmbedId> {
     let cells = if cells.is_empty() {
         vec![vec![String::new(); 3]; 3]
     } else {
@@ -514,7 +668,13 @@ pub fn insert_table(
         &embeds.host,
         offset,
         EmbedKind::Table,
-        move |w| crate::table::write_grid(w, &cells, &marks),
+        move |w| {
+            crate::table::write_grid(w, &cells, &marks)?;
+            if header {
+                w.set_header_row(true)?;
+            }
+            Ok(())
+        },
         cx,
     )?;
     if let Some(table) = embeds.table(id.as_str(), cx) {

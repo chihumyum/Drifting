@@ -43,6 +43,11 @@
     "trashEmpty": "Nenhum projeto excluído recentemente.",
     "trashSub": "Os projetos ficam aqui por 30 dias e depois são excluídos permanentemente."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Muitas tentativas. Tente mais tarde."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },
@@ -56,6 +61,8 @@
     "fmt_underline": "Sublinhado",
     "mention_create_entry_prefix": "Criar entrada “",
     "mention_create_entry_suffix": "”",
+    "slash_align_center": "Centralizar",
+    "slash_align_right": "Alinhar à direita",
     "slash_bullet_list": "Lista com marcadores",
     "slash_callout": "Destaque",
     "slash_code_block": "Bloco de código",
@@ -268,6 +275,7 @@
     },
     "feedbackMessage": "{{title}} ({{code}})",
     "keptBeforeUpgrade": "Uma cópia da biblioteca de antes da atualização foi guardada.",
+    "retryUpgrade": "Tentar atualizar novamente",
     "title": "Não foi possível abrir a biblioteca",
     "unchanged": "A biblioteca não foi alterada."
   },
@@ -451,7 +459,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "Este arquivo foi exportado pelo Drifting 0.1. Importe-o lá e depois transfira essa biblioteca para esta versão.",
+      "legacy": "Este arquivo é um único livro exportado pelo Drifting 0.1, que esta versão não consegue ler. Exporte a biblioteca inteira com “Exportar backup…” no Drifting 0.1 e depois importe-a aqui com “Escolher backup…”.",
       "older": "Este arquivo de livro está em um formato anterior que esta versão não lê mais."
     },
     "trash": {
@@ -511,7 +519,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "Este é um backup do Drifting 0.1, que esta versão não consegue restaurar diretamente. Restaure-o no Drifting 0.1 e depois importe essa biblioteca com “Importar · Drifting 0.1” na estante."
+          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada."
         }
       }
     },
@@ -782,6 +790,8 @@
     "markFromTemplate": "Usar a marca do modelo",
     "markGlyph": "Um caractere",
     "markSand": "Marcas de areia",
+    "moveTo": "Mover para…",
+    "moveToTitle": "Mover para",
     "newEntry": "Novo",
     "newTemplate": "Novo modelo",
     "open": "Abrir",
@@ -973,6 +983,7 @@
     "avgParagraph": "Avg paragraph",
     "bestDay": "Best day",
     "childrenAggregate": "Resumo dos itens",
+    "coreEntries": "Entradas centrais",
     "cumulativeGrowth": "Cumulative growth",
     "dailyTargetLine": "Daily target",
     "dailyTrend": "Daily output",
@@ -988,6 +999,7 @@
     "lengthDistribution": "Length distribution",
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
+    "membershipDistribution": "Onde aparecem",
     "medianWords": "Median",
     "outboundLinks": "Referências",
     "paragraphsCount": "Paragraphs",

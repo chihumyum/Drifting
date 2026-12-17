@@ -41,6 +41,11 @@
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "嘗試次數太多，請稍後再試。"
+    }
+  },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
   },
@@ -54,6 +59,8 @@
     "fmt_underline": "底線",
     "mention_create_entry_prefix": "建立條目「",
     "mention_create_entry_suffix": "」",
+    "slash_align_center": "置中",
+    "slash_align_right": "靠右對齊",
     "slash_bullet_list": "項目符號清單",
     "slash_callout": "提示區塊",
     "slash_code_block": "程式碼區塊",
@@ -258,6 +265,7 @@
     },
     "feedbackMessage": "{{title}}（{{code}}）",
     "keptBeforeUpgrade": "升級前的資料庫另外存了一份。",
+    "retryUpgrade": "重試升級",
     "title": "沒能開啟資料庫",
     "unchanged": "資料庫沒有變更。"
   },
@@ -440,7 +448,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "這個檔案是 Drifting 0.1 匯出的。請在舊版裡匯入它，再把舊版資料庫交接給新版。",
+      "legacy": "這個檔案是 Drifting 0.1 匯出的單本書，這一版讀不了。請在 Drifting 0.1 裡用「匯出備份…」匯出整個資料庫，再在這裡用「選擇備份…」匯入。",
       "older": "這是以前格式的書檔案，這一版已經不再讀取。"
     },
     "trash": {
@@ -500,7 +508,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "這是 Drifting 0.1 的備份，這一版不能直接還原。請先在 Drifting 0.1 裡還原它，再在書架上用「匯入 · Drifting 0.1」匯入那個資料庫。"
+          "legacy": "這是 Drifting 0.1 的備份，要用「匯入 · Drifting 0.1」匯入，現在沒能開始匯入。目前資料庫未變更。"
         }
       }
     },
@@ -771,6 +779,8 @@
     "markFromTemplate": "用範本的記號",
     "markGlyph": "一個字",
     "markSand": "砂筆",
+    "moveTo": "移至…",
+    "moveToTitle": "移至",
     "newEntry": "新增",
     "newTemplate": "新增範本",
     "open": "開啟",
@@ -951,6 +961,7 @@
     "avgParagraph": "均段字數",
     "bestDay": "單日最高",
     "childrenAggregate": "下級彙總",
+    "coreEntries": "核心條目",
     "cumulativeGrowth": "累計字數趨勢",
     "dailyTargetLine": "日目標",
     "dailyTrend": "每日產出",
@@ -966,6 +977,7 @@
     "lengthDistribution": "篇幅分布",
     "longestStreak": "最長連續",
     "meanWords": "均值",
+    "membershipDistribution": "出現在哪裡",
     "medianWords": "中位數",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落數",

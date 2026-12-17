@@ -165,13 +165,21 @@ F6 也在改 dr-shell，逐条列出，合并时好对：
 
 还没做的验收：对话框在真窗口里的观感（字体、间距、玻璃）没截图，待作者看；对着真托管服务发一条要作者同意后再试。
 
+## 设置里复制的摘要（2026-12-17）
+
+2026-12-17 作者定：「设置 → 隐私」的「复制摘要」带上同步和更新状态，和反馈对话框附的是同一份（0.1 两处也是同一份，说明文案 `privacy.diagnosticsDesc` 本来就这么写）。
+
+- 只有一个函数：`dr_shell::settings::panel::diagnostics_summary`。版本和平台照旧；同步那段取 `dr_shell::sync::diagnostics`（App 的同步监督登记的）；更新那段取 `set_update_diagnostics_hook` 登记的（`dr_view_update::init` 登记 `dr_view_update::snapshot`，没人登记就是「空闲」）。反馈对话框打开时调的也是它，所以 `dr-view-feedback` 不再依赖 `dr-view-update`。
+- 和以前不一样：设置原来复制的是自己拼的一份 JSON（版本、平台、语言、书数、崩溃上报开关、`app.engine`），现在是 `drifting.sanitized-diagnostics` 第 2 版那一份，语言、书数、崩溃上报开关不在里面了（反馈附的那份本来就没有）。
+- 测试：`dr-view-feedback/tests/dialog.rs` 的 `settings_copies_the_summary_the_dialog_attaches`（登记了同步和更新的状态，设置复制的带着它们，和对话框附的除了生成时间一字不差）；`dr-view-page/tests/shell_workspace.rs` 的 `settings_reset_the_editor_style_and_copy_a_plain_summary` 没改，照样过（格式、版本、平台、隐私承诺、没有路径）。
+
 ## 待协调
 
 1. ~~F5（dr-ui）：多行输入框~~：**已做**（F5 的 `TextArea`），第三轮换上了，见「新版自己的地方」。框现在是 F5 的 `TextArea::framed`（2026-11-08 由 M01 那一路和书架、Project Home 一起换过去，`dr-view-feedback` 不再依赖 `dr-view-shelf`）。
 2. ~~F5（dr-ui）：对话框外壳分开「✕」和「点雾」~~：**已做**（F5 的 `Dialog::on_mist`），第三轮接上了。
 3. ~~M01（书架账户菜单）和设置的「关于」：加「提交反馈」一项~~：**已做**（第十一批），两处都派发 `SendFeedback`。
 4. ~~M36（账户）：登录后 `dr_view_feedback::Service::set_session(Some(令牌), cx)`，退出时传 `None`；回信邮箱默认填账户邮箱~~：**已做**。会话是 M36 接的；默认填账户邮箱 2026-11-23 补上（`set_account_email`），见「回信邮箱必填」。
-5. ~~同步模块、M42（更新服务）：往摘要里填真实值~~：**已做**，更新那段第四轮、同步那段 2026-11-21（见「摘要里的同步」）。还剩：设置 → 隐私的「复制摘要」到时也用 `diagnostics::summary`，同步那段用 `dr_shell::sync::diagnostics`。
+5. ~~同步模块、M42（更新服务）：往摘要里填真实值~~：**已做**，更新那段第四轮、同步那段 2026-11-21（见「摘要里的同步」）；设置 → 隐私的「复制摘要」2026-12-17 也换成同一份（见「设置里复制的摘要」）。
 6. **M42（发布）：正式构建设 `DRIFTING_API_BASE_URL`**（和 `DRIFTING_SENTRY_DSN` 一样只在发布工作流里给）。不设，正式版的反馈也只走邮件。
 7. **F6：** 外壳的改动见上一节（第三轮没再改外壳）；单行输入框 `set_text` 给带换行的字会 panic（GPUI 的 `shape_line`），调用方别传换行——反馈的写话框已换成多行框，不再涉及，记一笔给 F5/F6。
 8. **要不要给摘要加新键**（等作者定）：新版运行时还知道上次同步成功是什么时候、游标、跑完了几轮、退避了几次，这些对判断「同步停了多久」有用，但摘要里没有对应的键；加键要服务端和运营台也认，这次没加。

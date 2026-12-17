@@ -891,12 +891,15 @@ impl Workspace {
                 l.outline_hidden,
                 l.book_positions.clone(),
             ),
+            // A book this device has no layout for: the outline as the
+            // 0.1 switch left it, when an import took that over.
             None => (
                 Navigator::default(),
                 None,
                 None,
                 false,
-                false,
+                Settings::device_memory(cx, crate::settings::v1::OUTLINE_HIDDEN)
+                    == Some(serde_json::Value::Bool(true)),
                 BTreeMap::new(),
             ),
         };

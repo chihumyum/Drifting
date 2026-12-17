@@ -257,6 +257,9 @@ impl Updates {
 /// installed (or could not), adds the Settings row and the quit hook, and
 /// schedules the checks.
 pub fn init(service: Service, cx: &mut App) {
+    // The diagnostic summary's updater part, for Settings › Privacy and
+    // the feedback dialog alike.
+    dr_shell::settings::panel::set_update_diagnostics_hook(cx, snapshot);
     let mut installed_notes = None;
     if let Some(downloads) = &service.downloads {
         downloads.clean(&service.current);

@@ -202,10 +202,11 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 
 - 正文里放一个 U+FFFC，单独成段；字符上打 `embed = <嵌入 id>`。
 - 内容放在 `embeds[<嵌入 id>]`（mergeable 映射）：
-  - 表格：`kind = "table"`；`cols` 是映射（列 id → `{pos}`），`rows` 是映射（行 id → `{pos, cells}`），`pos` 是分数索引位置键（v2，v1 是数字 `order`），`cells` 是映射（列 id → LoroText，单元格内只有行内标记，换行用 U+2028）。两台设备同时建同一个单元格会合成同一段文本。
+  - 表格：`kind = "table"`；`cols` 是映射（列 id → `{pos}`），`rows` 是映射（行 id → `{pos, cells}`），`pos` 是分数索引位置键（v2，v1 是数字 `order`），`cells` 是映射（列 id → LoroText，单元格内只有行内标记，换行用 U+2028）。两台设备同时建同一个单元格会合成同一段文本。表头行（2026-12-17 作者定）是一个可选布尔键 `header_row`：`true` 表示按 `pos` 排第一的那一行是表头行；只在开着时写，关掉就删键；缺键（之前写下的所有表格）读作没有表头行，所以不改创世版本、不改格式号，不认识这个键的版本照样保留它。读成 `EmbedView::Table { header_row }`，写用 `TableWriter::set_header_row`；复制嵌入时跟着抄。表头行跟着「第一行」走，不认哪一个行 id：删掉第一行，下一行就是表头行。
   - 文件嵌入（格式 5 起）：`kind = "asset"`，`asset = <资源 id>`（指向本书 `assets` 素材库清单中的文件；v2.2–格式 4 的 `kind = "material"` 已退役）。若该资源在素材库中被移入最近删除或尚未同步到本地，读取时保留占位并由 `missing_embeds` 标出，恢复后立即回到原位。嵌的图片另有三个可选字符串键（2026-11-15）：`size`（`small`／`medium`／`full`，缺键读作 `medium`）、`align`（`left`／`center`／`right`，缺键读作 `center`）、`caption`（图注，空即删键）；读成 `dr_doc::prose::FileEmbedLook`（`EmbedView::Asset { look }`），写用 `ProseTxn::set_file_embed_look`（工作区 `ProseSession::set_file_embed_look` 只对活着的图片放行）。嵌的 PDF 是一张卡片，没有这三项。
 - 删掉占位字符时不删条目，这样撤销能把嵌入带回来；没有占位指向的条目在读取时忽略，后台清理时再删。
 - 复制一个嵌入要深拷贝成新的嵌入 id。
+- 把文件嵌入拖到同一篇正文的别处（2026-12-17）是一次提交：删掉原来那一段的占位和换行，在新位置用同一个嵌入 id 插回（`ProseTxn::insert_embed` 对已有条目只补 `kind`、`asset`），条目里的大小、对齐、图注不动，挂在这个嵌入上的批注也跟着。表格不拖。
 
 ## 书目文档（格式 5）：通用项目内核
 

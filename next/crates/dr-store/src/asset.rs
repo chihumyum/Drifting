@@ -510,6 +510,8 @@ pub struct AssetImport<'a> {
     asset_id: String,
     dir: PathBuf,
     records: Vec<AssetRecord>,
+    /// Whether [`AssetImport::commit`] asks the library's [`AssetGate`].
+    gated: bool,
 }
 
 impl AssetImport<'_> {
@@ -595,12 +597,31 @@ impl AssetImport<'_> {
         ))
     }
 
-    /// Store the rows of every variant written, then clear the marker.
+    /// Store the rows of every variant written, then clear the marker. The
+    /// library's [`AssetGate`] is asked first, with every variant's bytes
+    /// (unless the import came down from sync); turned away, the asset's
+    /// directory goes and nothing is stored.
     pub fn commit(self) -> Result<Vec<AssetRecord>> {
         if !self.records.iter().any(|r| r.variant == Variant::Source) {
             return Err(StoreError::Asset(
                 "an import needs its source variant".into(),
             ));
+        }
+        if self.gated {
+            let gate = self
+                .lib
+                .inner
+                .asset_gate
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            if let Some(gate) = gate {
+                let bytes = self.records.iter().map(|r| r.size).sum();
+                if let Err(refused) = gate(self.lib, &self.book_id, bytes) {
+                    let _ = durable_delete(&self.lib.paths().assets, &self.dir);
+                    return Err(refused);
+                }
+            }
         }
         {
             let conn = self.lib.writer();
@@ -688,10 +709,45 @@ fn insert_row(conn: &rusqlite::Connection, r: &AssetRecord, replace: bool) -> Re
     Ok(())
 }
 
+/// What a library asks before a new asset's bytes are kept: told the
+/// library, the asset's book and how many bytes it adds, it answers `Err` (as
+/// [`StoreError::QuotaExceeded`]) to turn it away. The sync runtime sets one
+/// while the library syncs with Hosted (2026-12-17 作者定, 0.1's
+/// `assertHostedQuotaAllows`): every way the author adds an asset (the
+/// material library, prose, an imported book) passes
+/// [`AssetImport::commit`]. Bytes that are not the author adding one are not
+/// asked ([`Library::begin_asset_import_unchecked`],
+/// [`Library::import_asset_unchecked`]): what sync brings down, a 0.1
+/// library's import, the bundled samples.
+pub type AssetGate = std::sync::Arc<dyn Fn(&Library, &str, u64) -> Result<()> + Send + Sync>;
+
 impl Library {
+    /// Sets (or, with `None`, removes) the [`AssetGate`].
+    pub fn set_asset_gate(&self, gate: Option<AssetGate>) {
+        *self
+            .inner
+            .asset_gate
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = gate;
+    }
+
     /// Start importing an asset: create its directory and the import marker.
     /// The asset must be new (sources are immutable).
     pub fn begin_asset_import(&self, book_id: &str, asset_id: &str) -> Result<AssetImport<'_>> {
+        self.begin_import(book_id, asset_id, true)
+    }
+
+    /// [`Self::begin_asset_import`] whose commit does not ask the
+    /// [`AssetGate`].
+    pub fn begin_asset_import_unchecked(
+        &self,
+        book_id: &str,
+        asset_id: &str,
+    ) -> Result<AssetImport<'_>> {
+        self.begin_import(book_id, asset_id, false)
+    }
+
+    fn begin_import(&self, book_id: &str, asset_id: &str, gated: bool) -> Result<AssetImport<'_>> {
         let root = &self.paths().assets;
         let book = sanitized_segment(book_id)?;
         let asset = sanitized_segment(asset_id)?;
@@ -710,13 +766,23 @@ impl Library {
             asset_id: asset_id.into(),
             dir,
             records: Vec::new(),
+            gated,
         })
     }
 
     /// Import a source file in one go (begin, copy, commit). A failed import
     /// leaves nothing behind.
     pub fn import_asset(&self, import: &SourceImport<'_>) -> Result<AssetRecord> {
-        let mut pending = self.begin_asset_import(import.book_id, import.asset_id)?;
+        self.import_source(import, true)
+    }
+
+    /// [`Self::import_asset`] without asking the [`AssetGate`].
+    pub fn import_asset_unchecked(&self, import: &SourceImport<'_>) -> Result<AssetRecord> {
+        self.import_source(import, false)
+    }
+
+    fn import_source(&self, import: &SourceImport<'_>, gated: bool) -> Result<AssetRecord> {
+        let mut pending = self.begin_import(import.book_id, import.asset_id, gated)?;
         let copied = pending.copy_variant(
             Variant::Source,
             import.source,

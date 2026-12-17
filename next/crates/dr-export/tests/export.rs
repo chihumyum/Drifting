@@ -343,6 +343,7 @@ fn chapter_prose_becomes_manuscript_blocks() {
         // The table's cells travel as a structured grid; the material is gone.
         Block::Table {
             rows: vec![vec![vec![run("潮高")], vec![run("三米\n四米")]]],
+            header: false,
         },
         para("表格之后"),
     ];
@@ -513,7 +514,7 @@ fn the_lite_seed_exports_in_every_format() {
                     .sum(),
                 Block::CodeBlock { text, .. } => text.chars().count(),
                 Block::Callout { blocks, .. } | Block::Quote { blocks } => chars(blocks),
-                Block::Table { rows } => rows
+                Block::Table { rows, .. } => rows
                     .iter()
                     .flat_map(|row| row.iter())
                     .flat_map(|cell| cell.iter())
@@ -1329,6 +1330,8 @@ fn chapter_with_every_format_exports_to_epub_docx_and_pdf_without_dropping_text(
                 w.add_col("c2", &c2)?;
                 w.add_row("r1", &r1)?;
                 w.add_row("r2", &r2)?;
+                // Its first row is the header row (2026-12-17).
+                w.set_header_row(true)?;
             }
             let bold_marks = InlineMarks {
                 bold: true,
@@ -1471,7 +1474,7 @@ fn chapter_with_every_format_exports_to_epub_docx_and_pdf_without_dropping_text(
     )));
     assert!(blocks.iter().any(|b| matches!(
         b,
-        Block::Table { rows } if rows.len() == 2 && rows[0].len() == 2
+        Block::Table { rows, header: true } if rows.len() == 2 && rows[0].len() == 2
     )));
 
     let must_contain = [
@@ -1545,6 +1548,8 @@ fn chapter_with_every_format_exports_to_epub_docx_and_pdf_without_dropping_text(
         "<pre class=\"code-block\" data-lang=\"rust\"><code>",
         "<aside class=\"callout\">",
         "<table class=\"prose-table\">",
+        // The header row: `th` in a `thead`, the rest `td`.
+        "<thead>\n<tr><th><strong>表头泊位</strong></th><th><strong>表头状态</strong></th></tr>\n</thead>\n<tbody>\n<tr><td>北栈桥",
         "<code>A3</code>",
         "<mark>高亮泊位备注</mark>",
     ] {
@@ -1578,6 +1583,8 @@ fn chapter_with_every_format_exports_to_epub_docx_and_pdf_without_dropping_text(
                     "<w:highlight w:val=\"yellow\"/>",
                     "w:ascii=\"Courier New\"",
                     "<w:tbl>",
+                    // The header row repeats atop each page.
+                    "<w:tr><w:trPr><w:tblHeader/></w:trPr>",
                     "• ",
                     "1. ",
                     "2. ",

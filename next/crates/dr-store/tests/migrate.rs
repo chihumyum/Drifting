@@ -459,3 +459,40 @@ fn a_baseline_library_gets_the_later_published_migrations() {
         .unwrap();
     assert_eq!(runs, 0, "the import receipt tables exist");
 }
+
+/// 2026-12-17 (the start-up failure page's 「导出安全副本」 and
+/// 「恢复安全副本」): the snapshot a failed upgrade's receipt names is found
+/// and checked for exporting; the library as it is is set aside byte for
+/// byte before the restore puts the snapshot in its place; an open library
+/// is not set aside.
+#[test]
+fn a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let content = seeded(dir.path());
+    let Err(StoreError::Migration(failure)) =
+        Library::open_with_migrations(dir.path(), options(), &broken())
+    else {
+        panic!("the broken migration stops the open");
+    };
+    let id = failure.recovery_id.clone().expect("a receipt");
+    let snapshot = Library::recovery_snapshot(dir.path(), &id).unwrap();
+    assert_eq!(
+        sha256_file(&snapshot),
+        sha256_file(&failure.safety_snapshot)
+    );
+    let before = sha256_file(&dir.path().join("library.sqlite"));
+
+    let aside = Library::set_aside(dir.path()).unwrap();
+    assert!(aside.starts_with(dir.path().join("safety-snapshots").join("set-aside")));
+    assert_eq!(sha256_file(&aside.join("library.sqlite")), before);
+
+    let lib = Library::restore_from_receipt(dir.path(), &id, options()).unwrap();
+    assert_eq!(text(&lib.load_copy("node:a").unwrap()), content);
+    assert!(matches!(
+        Library::recovery_snapshot(dir.path(), &id),
+        Err(StoreError::NotFound(_))
+    ));
+    assert!(Library::set_aside(dir.path()).is_err(), "it is open");
+    lib.close().unwrap();
+    assert_eq!(sha256_file(&aside.join("library.sqlite")), before);
+}

@@ -774,15 +774,14 @@ fn table_para(
 ) -> Para {
     // (row ordinal, cell ordinal) → paragraphs' text.
     let mut cells: BTreeMap<(usize, usize), Vec<String>> = BTreeMap::new();
+    let mut headers: BTreeMap<(usize, usize), bool> = BTreeMap::new();
     for line in lines {
         let path = &line.path[depth + 1..];
         let row = path.first().map_or(0, |c| c.ordinal);
         let cell = path.get(1);
         let col = cell.map_or(0, |c| c.ordinal);
         if let Some(c) = cell {
-            if c.kind == "tableHeader" {
-                notes.add("table-header-cell");
-            }
+            *headers.entry((row, col)).or_default() |= c.kind == "tableHeader";
             let span = |k: &str| int(c.attrs.get(k)).is_some_and(|v| v != 1);
             if span("colspan") || span("rowspan") || c.attrs.contains_key("colwidth") {
                 notes.add("table-cell-span");
@@ -796,6 +795,7 @@ fn table_para(
             .or_default()
             .push(line.text.replace(INLINE_OBJECT, ""));
     }
+    let header_row = header_row_of(&headers, notes);
     let rows_n = cells.keys().map(|k| k.0 + 1).max().unwrap_or(0);
     let cols_n = cells.keys().map(|k| k.1 + 1).max().unwrap_or(0);
     let rows = line_ids('r', rows_n);
@@ -819,8 +819,23 @@ fn table_para(
             cols,
             rows,
             cells: out,
+            header_row,
         },
     )
+}
+
+/// 0.1's header cells (`tableHeader`, `(row, cell) → is a header`): a first
+/// row of header cells alone is the table's header row (2026-12-17 作者定);
+/// any other header cell is imported as an ordinary cell and noted.
+fn header_row_of(headers: &BTreeMap<(usize, usize), bool>, notes: &mut Notes) -> bool {
+    let mut first = headers.iter().filter(|((row, _), _)| *row == 0).peekable();
+    let header_row = first.peek().is_some() && first.all(|(_, header)| *header);
+    for ((row, _), header) in headers {
+        if *header && !(header_row && *row == 0) {
+            notes.add("table-header-cell");
+        }
+    }
+    header_row
 }
 
 #[derive(Default)]
@@ -1107,6 +1122,7 @@ fn table_para_v3(
 ) -> Para {
     type CellChars = Vec<(char, InlineMarks, Vec<EntityLinkV3>)>;
     let mut cells: BTreeMap<(usize, usize), Vec<CellChars>> = BTreeMap::new();
+    let mut headers: BTreeMap<(usize, usize), bool> = BTreeMap::new();
     for line in lines {
         let path = &line.path[depth + 1..];
         let row = path.first().map_or(0, |c| c.ordinal);
@@ -1121,15 +1137,13 @@ fn table_para_v3(
             None => 0,
         };
         if let Some(c) = cell {
-            if c.kind == "tableHeader" {
-                notes.add("table-header-cell");
-            }
+            *headers.entry((row, col)).or_default() |= c.kind == "tableHeader";
             let span = |k: &str| int(c.attrs.get(k)).is_some_and(|v| v != 1);
             if span("colspan") || span("rowspan") || c.attrs.contains_key("colwidth") {
                 notes.add("table-cell-span");
             }
-        } else if line.kind == "tableHeader" {
-            notes.add("table-header-cell");
+        } else {
+            *headers.entry((row, col)).or_default() |= line.kind == "tableHeader";
         }
         let (mut chars, _) = runs_of_v3(
             line,
@@ -1146,6 +1160,7 @@ fn table_para_v3(
         }
         cells.entry((row, col)).or_default().push(chars);
     }
+    let header_row = header_row_of(&headers, notes);
     let rows_n = cells.keys().map(|k| k.0 + 1).max().unwrap_or(0);
     let cols_n = cells.keys().map(|k| k.1 + 1).max().unwrap_or(0);
     let rows = line_ids('r', rows_n);
@@ -1188,6 +1203,7 @@ fn table_para_v3(
             cols,
             rows,
             cells: out_text,
+            header_row,
         },
     );
     para.table_cells = out_rich;
@@ -1390,6 +1406,74 @@ mod tests {
         let prose = parse(json).unwrap();
         let blocks = doc_blocks(&prose);
         plan(&prose, &blocks, &ctx(profile))
+    }
+
+    /// 2026-12-17 作者定: a first row of 0.1 header cells is the table's
+    /// header row and is no longer recorded as lost; a header cell anywhere
+    /// else still is. The way back writes the header row's cells as
+    /// `tableHeader` again.
+    #[test]
+    fn a_first_row_of_header_cells_is_the_header_row() {
+        let header = |text: &str| {
+            format!(
+                r#"{{"type":"tableHeader","content":[{{"type":"paragraph","content":[{{"type":"text","text":"{text}"}}]}}]}}"#
+            )
+        };
+        let cell = |text: &str| {
+            format!(
+                r#"{{"type":"tableCell","content":[{{"type":"paragraph","content":[{{"type":"text","text":"{text}"}}]}}]}}"#
+            )
+        };
+        let table = |rows: &[Vec<String>]| {
+            let rows: Vec<String> = rows
+                .iter()
+                .map(|r| format!(r#"{{"type":"tableRow","content":[{}]}}"#, r.join(",")))
+                .collect();
+            format!(
+                r#"{{"type":"doc","content":[{{"type":"table","attrs":{{"id":"tb"}},"content":[{}]}},{{"type":"paragraph","content":[]}}]}}"#,
+                rows.join(",")
+            )
+        };
+        let full = table(&[
+            vec![header("人物"), header("称呼")],
+            vec![cell("赵太爷"), cell("老爷")],
+        ]);
+        let side = table(&[
+            vec![header("人物"), header("称呼")],
+            vec![header("赵太爷"), cell("老爷")],
+        ]);
+        let partial = table(&[
+            vec![header("人物"), cell("称呼")],
+            vec![cell("赵太爷"), cell("老爷")],
+        ]);
+        for (json, want, lost) in [
+            (&full, true, None),
+            (&side, true, Some(1)),
+            (&partial, false, Some(1)),
+        ] {
+            let prose = parse(json).unwrap();
+            let blocks = doc_blocks(&prose);
+            for p in [
+                plan(&prose, &blocks, &ctx(ProseProfile::Prose)),
+                plan_v3(&prose, &blocks, &ctx(ProseProfile::Prose)),
+            ] {
+                let Some(EmbedView::Table { header_row, .. }) = &p.paras[0].embed else {
+                    panic!("table")
+                };
+                assert_eq!(*header_row, want, "{json}");
+                assert_eq!(p.notes.0.get("table-header-cell").copied(), lost, "{json}");
+            }
+            let paras = plan_v3(&prose, &blocks, &ctx(ProseProfile::Prose)).paras;
+            assert!(
+                super::super::round_trips_v3(&paras, ProseProfile::Prose),
+                "{json}"
+            );
+            let paras = plan(&prose, &blocks, &ctx(ProseProfile::Prose)).paras;
+            assert!(
+                super::super::round_trips(&paras, ProseProfile::Prose),
+                "{json}"
+            );
+        }
     }
 
     #[test]
