@@ -664,6 +664,9 @@
       "driftCount_other": "{{count}} 条构想",
       "unaffiliated": "未归属"
     },
+    "sort": {
+      "updatedAt": "按更新时间"
+    },
     "top": {
       "close": "收起左侧栏",
       "open": "展开左侧栏"
@@ -761,6 +764,7 @@
       "text": "笔记"
     },
     "preview": {
+      "fullscreen": "全屏",
       "loading": "加载中…",
       "loadingPdf": "加载 PDF…",
       "nextPage": "下一页",

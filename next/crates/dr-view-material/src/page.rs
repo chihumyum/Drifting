@@ -20,7 +20,6 @@
 //!   pointing at one lights its rectangle and the other way round;
 //!   choosing one turns to its page.
 
-use std::collections::HashMap;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -34,9 +33,10 @@ use dr_i18n::keys;
 use dr_shell::book::Book;
 use dr_shell::nav::{Open, Target as NavTarget};
 use dr_shell::pages::{PageViewHost, UsageFlash};
-use dr_shell::strings::{Strings, tf};
+use dr_shell::strings::Strings;
 use dr_shell::{Workspace, t};
 use dr_ui::Theme;
+use dr_ui::components::overlay::{Layer, Place as OverlayPlace, float};
 use dr_ui::components::{IconButton, scroll_y};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone};
@@ -45,9 +45,9 @@ use dr_ui::sand::{self, Icon, KindMark, SandFrame, SandMask};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::color::Rgb;
 use dr_ui::tokens::{Story, TypeScale, glass as g, radius, surface};
-use dr_view_review::{CommentComposer, ComposerEvent};
+use dr_view_review::v3::Target as ReviewTarget;
+use dr_view_review::{CommentComposer, ComposerEvent, ReviewView};
 use dr_workspace::commands::asset::{AssetRename, AssetRenameIn};
-use dr_workspace::commands::comment::{CommentUpdate, CommentUpdateIn};
 use dr_workspace::commands::v3::module::{In as ModuleIn, MediaPut, MediaPutIn};
 use dr_workspace::commands::v3::types;
 use dr_workspace::dto::Target;
@@ -68,6 +68,12 @@ use crate::viewport::{self, Frame, STEP, Viewport, WHEEL_ZOOM};
 
 /// The column of comments.
 pub const COLUMN_WIDTH: f32 = 300.0;
+
+/// How far a press on the lightbox may move and still be a click.
+const CLICK_SLOP: f32 = 4.0;
+
+/// The desk under the lightbox (the 0.1 client's `--paper-deep` at 96%).
+const LIGHTBOX_DESK: f32 = 0.96;
 
 /// Which picture a material holds.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +122,10 @@ pub struct MediaPage {
     id: String,
     kind: MediaKind,
     in_sheet: bool,
+    /// The page over the whole window ([`MediaPage::open_lightbox`]).
+    lightbox: bool,
+    /// Where a press on the lightbox's stage began: let go there, it closes.
+    press: Option<Point<Pixels>>,
     lib: Library,
     book_id: String,
     book: Rc<Book>,
@@ -132,7 +142,10 @@ pub struct MediaPage {
     /// The comment whose rectangle or card the pointer is on.
     pointed: Option<String>,
     comments: Vec<Listed>,
-    rich_bodies: HashMap<String, dr_model::v3::RichText>,
+    /// The Review view that draws the column's cards and does what they do
+    /// (2026-12-17), under its own id.
+    review: Option<Entity<ReviewView>>,
+    review_id: String,
     composer: Option<(Entity<CommentComposer>, Point<Pixels>, Subscription)>,
     /// The rectangle being written about, drawn while the composer is up
     /// (its page: `None` on an image).
@@ -194,6 +207,26 @@ impl MediaPage {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> MediaPage {
+        let mut page = MediaPage::bare(id, kind, host, window, cx);
+        page.subscribe(window, cx);
+        page.sync_fields(window, cx);
+        page.consume_frame_intent(cx);
+        page.load(cx);
+        page.reload_comments(cx);
+        page.ensure_review(cx);
+        let review_id = page.review_id.clone();
+        page._subs
+            .push(cx.on_release(move |_, cx| dr_view_review::forget(&review_id, cx)));
+        page
+    }
+
+    fn bare(
+        id: String,
+        kind: MediaKind,
+        host: PageViewHost,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> MediaPage {
         let untitled = t(cx, keys::top_timeline::untitled::LIBRARY_ITEM);
         let title = cx.new(|cx| {
             TextArea::new(
@@ -213,10 +246,12 @@ impl MediaPage {
             )
             .placeholder(hint)
         });
-        let mut page = MediaPage {
+        MediaPage {
             id,
             kind,
             in_sheet: false,
+            lightbox: false,
+            press: None,
             lib: host.library,
             book_id: host.book_id,
             book: host.book,
@@ -231,7 +266,8 @@ impl MediaPage {
             selected: None,
             pointed: None,
             comments: Vec::new(),
-            rich_bodies: HashMap::new(),
+            review: None,
+            review_id: format!("material-{}", cx.entity_id()),
             composer: None,
             pending: None,
             title,
@@ -252,13 +288,125 @@ impl MediaPage {
             reloading: None,
             _library: None,
             _subs: Vec::new(),
+        }
+    }
+
+    /// 2026-12-17 作者定 (D.md 1.2): the picture over the whole window, the
+    /// 0.1 client's `LibraryItemPreview`. The same page drawn alone on the
+    /// desk: zoomed, panned and turned as here, on the page shown here; no
+    /// toolbar, rectangles or column. Esc, its close button or a click that
+    /// does not drag closes it.
+    pub fn open_lightbox(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let host = PageViewHost {
+            workspace: self.workspace.clone(),
+            library: self.lib.clone(),
+            book_id: self.book_id.clone(),
+            book: self.book.clone(),
         };
-        page.subscribe(window, cx);
-        page.sync_fields(window, cx);
-        page.consume_frame_intent(cx);
-        page.load(cx);
-        page.reload_comments(cx);
-        page
+        let (id, kind) = (self.id.clone(), self.kind);
+        let media = match &self.media {
+            Media::Loading => None,
+            Media::Image(picture) => Some(Media::Image(picture.clone())),
+            Media::Pdf { doc, page, shown } => Some(Media::Pdf {
+                doc: doc.clone(),
+                page: *page,
+                shown: shown.clone(),
+            }),
+            Media::Trouble(trouble) => Some(Media::Trouble(trouble.clone())),
+        };
+        let lightbox = cx.new(|cx| {
+            let mut page = MediaPage::bare(id, kind, host, window, cx);
+            page.lightbox = true;
+            match media {
+                Some(media) => page.media = media,
+                None => page.load(cx),
+            }
+            window.focus(&page.focus, cx);
+            page
+        });
+        dr_shell::dialogs::show_in(window.window_handle(), cx, lightbox.into());
+    }
+
+    /// Whether this is the page over the whole window.
+    pub fn is_lightbox(&self) -> bool {
+        self.lightbox
+    }
+
+    fn close_lightbox(&mut self, cx: &mut Context<Self>) {
+        if self.lightbox {
+            let id = cx.entity_id();
+            dr_shell::dialogs::hide(cx, id);
+        }
+    }
+
+    /// The Review view drawing the column's cards: the Review tab's card,
+    /// its source card and actions, editing in place (2026-12-17 作者定).
+    fn ensure_review(&mut self, cx: &mut Context<Self>) {
+        let strings = Strings::get(cx);
+        let (locale, platform) = (strings.locale(), strings.platform());
+        let page = cx.weak_entity();
+        let open: dr_view_review::v3_panel::Open = Rc::new(move |target, window, cx| {
+            let Some(page) = page.upgrade() else {
+                return;
+            };
+            let (here, ws) = {
+                let p = page.read(cx);
+                (p.is_here(&target), p.workspace.clone())
+            };
+            if here {
+                if let Some(jump) = dr_view_review::ReviewFocus::get(cx).jump {
+                    page.update(cx, |p, cx| p.select(&jump.comment, cx));
+                }
+            } else if let (Some(target), Some(ws)) = (nav_target(&target), ws.upgrade()) {
+                ws.update(cx, |ws, cx| ws.open_review_target(target, window, cx));
+            }
+        });
+        let book = self.book.clone();
+        let marks: dr_view_review::v3_panel::Marks =
+            Rc::new(move |target| nav_target(target).map(|t| book.mark(&t).0));
+        let Some(review) = dr_view_review::v3_panel::ensure(
+            &self.review_id,
+            &self.book_id,
+            Some(ReviewTarget::Material(self.id.clone())),
+            locale,
+            platform,
+            open,
+            marks,
+            cx,
+        ) else {
+            return;
+        };
+        if self.review.is_none() {
+            self._subs.push(cx.observe(&review, |_, _, cx| cx.notify()));
+            let ws = self.workspace.clone();
+            let open_agent: dr_view_review::v3_panel::OpenAgent =
+                Rc::new(move |request, window, cx| {
+                    ws.update(cx, |ws, cx| {
+                        let pane = ws.right.panes.focused;
+                        ws.open_companion_for_comment(pane, request, window, cx);
+                    })
+                    .ok();
+                });
+            dr_view_review::v3_panel::set_open_agent(&self.review_id, Some(open_agent), cx);
+            self.review = Some(review);
+        }
+    }
+
+    /// Whether a card's link or jump leads to this material (the comment
+    /// is chosen here then; anything else opens as the Review tab opens it).
+    fn is_here(&self, target: &ReviewTarget) -> bool {
+        let asset = self.info().and_then(|m| m.asset.clone());
+        matches!(target, ReviewTarget::Material(id) if *id == self.id || Some(id) == asset.as_ref())
+    }
+
+    /// The Review view drawing the column's cards (`None` before the shell
+    /// has a Review hub), and its id.
+    pub fn review(&self) -> Option<&Entity<ReviewView>> {
+        self.review.as_ref()
+    }
+
+    pub fn review_id(&self) -> &str {
+        &self.review_id
     }
 
     fn consume_frame_intent(&mut self, cx: &mut Context<Self>) {
@@ -665,10 +813,6 @@ impl MediaPage {
         &self.comments
     }
 
-    pub fn rich_body(&self, id: &str) -> Option<&dr_model::v3::RichText> {
-        self.rich_bodies.get(id)
-    }
-
     pub fn composer(&self) -> Option<&Entity<CommentComposer>> {
         self.composer.as_ref().map(|c| &c.0)
     }
@@ -900,6 +1044,17 @@ impl MediaPage {
 
     fn stage_down(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.focus, cx);
+        if self.lightbox {
+            self.press = Some(e.position);
+            if self.viewport.zoomed() {
+                self.gesture = Some(Gesture::Pan {
+                    from: e.position,
+                    pan: (self.viewport.pan_x, self.viewport.pan_y),
+                });
+                cx.notify();
+            }
+            return;
+        }
         let Some(frame) = self.frame() else {
             return;
         };
@@ -952,6 +1107,14 @@ impl MediaPage {
     }
 
     fn gesture_end(&mut self, at: Point<Pixels>, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(from) = self.press.take() {
+            let moved = f32::from((at.x - from.x).abs()).max(f32::from((at.y - from.y).abs()));
+            if moved < CLICK_SLOP {
+                self.gesture = None;
+                self.close_lightbox(cx);
+                return;
+            }
+        }
         let Some(gesture) = self.gesture.take() else {
             return;
         };
@@ -1121,6 +1284,12 @@ impl MediaPage {
             self.turn_to(page, cx);
         }
         self.selected = Some(id.to_owned());
+        // Its card is lit as chosen too; deferred, since a card's own link
+        // can lead here while the Review view is being updated.
+        if let Some(review) = self.review.clone() {
+            let id = id.to_owned();
+            cx.defer(move |cx| review.update(cx, |v, cx| v.choose(&id, cx)));
+        }
         cx.notify();
     }
 
@@ -1205,52 +1374,24 @@ impl MediaPage {
             dr_view_review::v3::load(&lib, &book)
                 .map(|snapshot| {
                     let cards: Vec<_> = snapshot.items.iter().map(|i| i.card()).collect();
-                    let listed = if let Some((e, m)) = &place {
+                    if let Some((e, m)) = &place {
                         regions::listed(&cards, &id, Some((e.as_str(), m.as_str())))
                     } else {
                         let embed_assets = matching_embed_assets(&lib, &cards, &id);
                         regions::listed_for_asset_library(&cards, &id, &embed_assets)
-                    };
-                    let rich_bodies: HashMap<String, dr_model::v3::RichText> = listed
-                        .iter()
-                        .filter_map(|l| {
-                            snapshot
-                                .rich_body(&l.item.id)
-                                .cloned()
-                                .map(|rich| (l.item.id.clone(), rich))
-                        })
-                        .collect();
-                    (listed, rich_bodies)
+                    }
                 })
                 .unwrap_or_default()
         });
         self.reloading = Some(cx.spawn(async move |this, cx| {
-            let (comments, rich_bodies) = task.await;
+            let comments = task.await;
             this.update(cx, |page, cx| {
                 page.comments = comments;
-                page.rich_bodies = rich_bodies;
                 page.reloading = None;
                 cx.notify();
             })
             .ok();
         }));
-    }
-
-    fn set_done(&mut self, id: &str, done: bool, cx: &mut Context<Self>) {
-        let input = CommentUpdateIn {
-            book: self.book_id.clone(),
-            id: id.to_owned(),
-            status: Some(if done { "resolved" } else { "open" }.into()),
-            ..Default::default()
-        };
-        let lib = self.lib.clone();
-        cx.background_executor()
-            .spawn(async move {
-                if let Err(e) = lib.run::<CommentUpdate>(&Actor::User, input) {
-                    log::warn!("material: comment.update: {e}");
-                }
-            })
-            .detach();
     }
 
     // Drawing the page.
@@ -1392,7 +1533,13 @@ impl MediaPage {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let this = cx.entity();
-        let (draw, out, reset, zin) = (this.clone(), this.clone(), this.clone(), this.clone());
+        let (draw, out, reset, zin, full) = (
+            this.clone(),
+            this.clone(),
+            this.clone(),
+            this.clone(),
+            this.clone(),
+        );
         let drawing = self.drawing;
         let label = if drawing {
             keys::material_editor::regions::STOP_DRAWING
@@ -1454,6 +1601,16 @@ impl MediaPage {
                 .in_tray()
                 .label(t(cx, keys::material_editor::ZOOM_IN))
                 .on_click(move |_, _, cx| zin.update(cx, |p, cx| p.zoom_by(STEP, None, cx))),
+        )
+        // 2026-12-17 作者定: its own sign (the window's), since the four
+        // corners are 框一块写批注's.
+        .child(
+            IconButton::new("material-fullscreen", Icon::WindowMax)
+                .in_tray()
+                .label(t(cx, keys::memo_material::preview::FULLSCREEN))
+                .on_click(move |_, window, cx| {
+                    full.update(cx, |p, cx| p.open_lightbox(window, cx))
+                }),
         );
         div()
             .absolute()
@@ -1652,6 +1809,7 @@ impl MediaPage {
             .child(probe);
 
         if let Some(frame) = self.frame() {
+            let lightbox = self.lightbox;
             let (edge, fall) = p.page_shadow;
             let shadow = vec![
                 BoxShadow {
@@ -1676,13 +1834,15 @@ impl MediaPage {
                 .w(px(frame.w))
                 .h(px(frame.h))
                 .rounded(px(radius::SM))
-                .shadow(shadow)
+                .when(!lightbox, |d| d.shadow(shadow))
                 .when(self.kind == MediaKind::Pdf, |d| d.bg(gpui::white()));
             if let Some(picture) = self.bitmap() {
                 sheet = sheet.child(img(picture.image).size_full().rounded(px(radius::SM)));
             }
             stage = stage.child(sheet);
-            stage = stage.children(self.marks(frame, window, cx));
+            if !lightbox {
+                stage = stage.children(self.marks(frame, window, cx));
+            }
             // The rectangle being dragged out, or being written about.
             let draft = match (self.gesture, &self.pending) {
                 (Some(Gesture::Draw { from, to }), _) => Some(UnitRect::between(from, to)),
@@ -1720,8 +1880,56 @@ impl MediaPage {
             );
         }
         stage
-            .child(self.toolbar(window, cx))
+            .when(!self.lightbox, |d| d.child(self.toolbar(window, cx)))
             .children(self.pager(window, cx))
+    }
+
+    /// The lightbox: the stage over the whole window on the desk, its close
+    /// button at the corner.
+    fn render_lightbox(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let viewport = window.viewport_size();
+        let this = cx.entity();
+        let close = div()
+            .absolute()
+            .top(px(16.0))
+            .right(px(16.0))
+            .occlude()
+            .child(
+                IconButton::new("material-lightbox-close", Icon::Close)
+                    .floating()
+                    .label(t(cx, keys::common::CLOSE))
+                    .on_click(move |_, _, cx| this.update(cx, |p, cx| p.close_lightbox(cx))),
+            );
+        div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .size_0()
+            .track_focus(&self.focus)
+            .key_context("MaterialLightbox")
+            .on_action(cx.listener(|p, _: &dr_shell::actions::Dismiss, _, cx| p.close_lightbox(cx)))
+            .on_key_down(cx.listener(Self::key_down))
+            .child(float(
+                OverlayPlace::Center,
+                Layer::Dialog,
+                glass::surface(
+                    Ground::flat(p.desk),
+                    div()
+                        .id("material-lightbox")
+                        .debug_selector(|| "material-lightbox".into())
+                        .w(viewport.width)
+                        .h(viewport.height)
+                        .bg(p.desk.alpha(LIGHTBOX_DESK))
+                        .occlude()
+                        .relative()
+                        .flex()
+                        .child(self.stage(window, cx))
+                        .child(close),
+                ),
+            ))
+            .into_any_element()
     }
 
     /// The rectangles of the comments on the picture shown, each a dry
@@ -1772,68 +1980,83 @@ impl MediaPage {
             .collect()
     }
 
-    fn column(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn column(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let mut list = scroll_y("material-comments")
+        let list = scroll_y("material-comments")
             .role(gpui::Role::List)
             .aria_label(t(cx, keys::material_editor::regions::LIST_LABEL))
-            .w(px(COLUMN_WIDTH))
-            .flex_none()
-            .h_full()
+            .size_full()
             .p(px(10.0))
             .flex()
             .flex_col()
-            .gap(px(8.0))
+            .gap(px(8.0));
+        let column = div()
+            .w(px(COLUMN_WIDTH))
+            .flex_none()
+            .h_full()
             .border_l(px(surface::HAIRLINE))
             .border_color(p.local_hairline());
-        if self.comments.is_empty() {
-            list = list.child(
-                div()
-                    .px(px(4.0))
-                    .py(px(12.0))
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(4).solid())
-                    .child(t(cx, keys::material_editor::regions::EMPTY)),
-            );
-            return list;
-        }
-        let is_asset_library = self.info().and_then(|m| m.entry.as_ref()).is_none();
-        if !is_asset_library {
+        let review = self.review.clone().filter(|_| !self.comments.is_empty());
+        let Some(review) = review else {
+            return column
+                .child(
+                    list.child(
+                        div()
+                            .px(px(4.0))
+                            .py(px(12.0))
+                            .font_role(Role::Ui)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(4).solid())
+                            .child(t(cx, keys::material_editor::regions::EMPTY)),
+                    ),
+                )
+                .into_any_element();
+        };
+        // In an entry's media module, the comments in reading order; a file
+        // only in the asset library groups them: those on the file, then
+        // each entry's.
+        let mut sections: Vec<(Option<AnyElement>, Vec<&Listed>)> = Vec::new();
+        if self.info().and_then(|m| m.entry.as_ref()).is_some() {
+            sections.push((None, self.comments.iter().collect()));
+        } else {
+            let mut direct = Vec::new();
+            let mut entries: Vec<(String, Vec<&Listed>)> = Vec::new();
             for l in &self.comments {
-                list = list.child(self.card(l, window, cx));
-            }
-            return list;
-        }
-        let mut direct_items = Vec::new();
-        let mut entry_groups: Vec<(String, Vec<&Listed>)> = Vec::new();
-        for l in &self.comments {
-            match l.asset_place() {
-                regions::AssetPlace::Direct => direct_items.push(l),
-                regions::AssetPlace::Media { entry, .. }
-                | regions::AssetPlace::Embed { entry, .. } => {
-                    if let Some((_, bucket)) = entry_groups.iter_mut().find(|(e, _)| e == &entry) {
-                        bucket.push(l);
-                    } else {
-                        entry_groups.push((entry, vec![l]));
+                match l.asset_place() {
+                    regions::AssetPlace::Direct => direct.push(l),
+                    regions::AssetPlace::Media { entry, .. }
+                    | regions::AssetPlace::Embed { entry, .. } => {
+                        match entries.iter_mut().find(|(e, _)| *e == entry) {
+                            Some((_, bucket)) => bucket.push(l),
+                            None => entries.push((entry, vec![l])),
+                        }
                     }
                 }
             }
-        }
-        if !direct_items.is_empty() {
-            list = list.child(self.file_header(window, cx));
-            for l in direct_items {
-                list = list.child(self.card(l, window, cx));
+            if !direct.is_empty() {
+                sections.push((Some(self.file_header(window, cx)), direct));
+            }
+            for (entry, bucket) in entries {
+                sections.push((Some(self.entry_header(&entry, window, cx)), bucket));
             }
         }
-        for (entry, bucket) in entry_groups {
-            list = list.child(self.entry_header(&entry, window, cx));
-            for l in bucket {
-                list = list.child(self.card(l, window, cx));
-            }
-        }
-        list
+        let this = cx.entity();
+        let cards = review.update(cx, |v, cx| {
+            v.host(window, cx, |v, window, cx| {
+                let mut list = list;
+                let mut order = Vec::new();
+                for (header, bucket) in sections {
+                    list = list.children(header);
+                    for l in bucket {
+                        order.push(l.item.id.clone());
+                        list = list.child(self.card(v, l, &this, window, cx));
+                    }
+                }
+                (list.into_any_element(), order)
+            })
+        });
+        column.child(cards).into_any_element()
     }
 
     fn file_title(&self, cx: &App) -> String {
@@ -1916,49 +2139,6 @@ impl MediaPage {
             .into_any_element()
     }
 
-    /// Formats the sub-place label shown on comment card `l` (`整个文件`, `第 2 页`,
-    /// or `模块 · 文件名`).
-    pub fn comment_where(&self, l: &Listed, cx: &App) -> SharedString {
-        let region_label = match l.page() {
-            Some(page) => {
-                Some(tf(cx, keys::v3_review::REGION_PLACE_PAGED, &[("page", &page)]).to_string())
-            }
-            None if l.region().is_some() => Some(t(cx, keys::v3_review::REGION_PLACE).to_string()),
-            None => None,
-        };
-        match l.asset_place() {
-            regions::AssetPlace::Direct => match region_label {
-                Some(r) => r.into(),
-                None => t(cx, keys::v3_review::WHOLE_FILE),
-            },
-            regions::AssetPlace::Media { entry, module }
-            | regions::AssetPlace::Embed { entry, module, .. } => {
-                let mod_name = self
-                    .book
-                    .v3()
-                    .and_then(|b| b.template_of(&entry))
-                    .and_then(|tpl| tpl.modules.iter().find(|m| m.id == module))
-                    .map(|m| m.name.trim().to_owned())
-                    .filter(|s| !s.is_empty());
-                let file_name = self
-                    .info()
-                    .map(|m| m.title.trim().to_owned())
-                    .filter(|s| !s.is_empty());
-                let mut parts = Vec::new();
-                if let Some(m) = mod_name {
-                    parts.push(m);
-                }
-                if let Some(f) = file_name {
-                    parts.push(f);
-                }
-                if let Some(r) = region_label {
-                    parts.push(r);
-                }
-                parts.join(" · ").into()
-            }
-        }
-    }
-
     /// Navigation target when jumping from comment `l`'s `→` arrow (`None` for
     /// comments directly on this standalone file).
     pub fn jump_target(&self, l: &Listed) -> Option<dr_shell::nav::Target> {
@@ -1990,91 +2170,33 @@ impl MediaPage {
         Some(target)
     }
 
-    fn card(&self, l: &Listed, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+    /// Comment `l` in the column: its seal and the arrow to where the
+    /// material is used above the Review tab's card, which does the rest
+    /// (2026-12-17 作者定: the 0.1 client's column, a meta row over
+    /// `ReviewItemCard`).
+    fn card(
+        &self,
+        review: &ReviewView,
+        l: &Listed,
+        page: &Entity<Self>,
+        window: &mut Window,
+        cx: &mut Context<ReviewView>,
+    ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let id = l.item.id.clone();
         let eid = |part: &str| ElementId::Name(format!("material-card-{part}-{id}").into());
-        let todo = l.todo();
-        let done = l.resolved();
-        let color = kind_color(&theme, todo);
-        let lit = self.selected.as_deref() == Some(id.as_str())
-            || self.pointed.as_deref() == Some(id.as_str());
-        let place = self.comment_where(l, cx);
-        let origin_word: Option<SharedString> = match l.item.origin.as_str() {
-            "marker" => Some(t(cx, keys::v3_review::ORIGIN_MARKER)),
-            "task" => Some(t(cx, keys::v3_review::ORIGIN_TASK)),
-            "agent" => Some(t(cx, keys::v3_review::ORIGIN_AGENT)),
-            "reader" => match l
-                .item
-                .author_name
-                .as_deref()
-                .map(str::trim)
-                .filter(|n| !n.is_empty())
-            {
-                Some(name) => {
-                    Some(format!("{} · {name}", t(cx, keys::v3_review::ORIGIN_READER)).into())
-                }
-                None => Some(t(cx, keys::v3_review::ORIGIN_READER)),
-            },
-            _ => None,
-        };
-        let this = cx.entity();
-        let (toggle, choose, hover, jump_this) = (this.clone(), this.clone(), this.clone(), this);
-        let (c1, c2, c3, c_jump) = (id.clone(), id.clone(), id.clone(), id.clone());
-        let status = if done {
-            keys::comment_rail::actions::REOPEN
-        } else {
-            keys::comment_rail::actions::RESOLVE
-        };
-        let empty_label = t(cx, keys::comment_rail::card::EMPTY_COMMENT);
-        let (doc, is_empty, aria_body) = match self
-            .rich_bodies
-            .get(&id)
-            .filter(|rich| !rich.is_plain_empty())
-        {
-            Some(rich) => (
-                dr_view_review::to_ui_rich_doc(rich),
-                false,
-                SharedString::from(rich.plain_text()),
-            ),
-            None if !l.item.body.text.trim().is_empty() => (
-                dr_view_review::to_ui_rich_doc(&dr_model::v3::RichText::from_linked(&l.item.body)),
-                false,
-                SharedString::from(l.item.body.text.clone()),
-            ),
-            None => (
-                dr_ui::rich_text::RichDoc::plain(empty_label.clone()),
-                true,
-                empty_label,
-            ),
-        };
-        let body_color = if done || is_empty { p.ink(3) } else { p.ink(1) }.solid();
-        let ws = self.workspace.clone();
-        let body_sel = format!("material-card-body-{id}");
-        let body_el = div()
-            .id(eid("body-wrap"))
-            .w_full()
-            .min_w_0()
-            .debug_selector(move || body_sel.clone())
-            .role(gpui::Role::Label)
-            .aria_label(aria_body)
-            .when(done && todo, |d| d.line_through())
-            .child(
-                dr_view_review::comment_rich_text(eid("body"), doc, &theme, cx)
-                    .text_color(body_color)
-                    .on_open_entity(move |entry_id, _, cx| {
-                        if let Ok(id) = entry_id.parse()
-                            && let Some(ws) = ws.upgrade()
-                        {
-                            ws.update(cx, |ws, cx| {
-                                ws.open(NavTarget::Entry { id, module: None }, Open::KEEP, cx);
-                            });
-                        }
-                    }),
-            );
-        let jump_btn = self.jump_target(l).map(|_| {
-            let label = t(cx, keys::v3_review::JUMP_TO_PLACE);
+        let seal = l.region().is_some().then(|| {
+            seal(
+                l.number,
+                kind_color(&theme, l.todo()),
+                l.resolved(),
+                p.page,
+                s,
+            )
+        });
+        let jump = self.jump_target(l).map(|_| {
+            let (page, id) = (page.clone(), id.clone());
             div()
                 .id(eid("jump"))
                 .size(px(20.0))
@@ -2085,11 +2207,11 @@ impl MediaPage {
                 .rounded(px(3.0))
                 .cursor_pointer()
                 .role(gpui::Role::Button)
-                .aria_label(label)
+                .aria_label(t(cx, keys::v3_review::JUMP_TO_PLACE))
                 .hover(|st| st.bg(p.wash_hover()))
                 .on_click(move |_, _, cx| {
                     cx.stop_propagation();
-                    let _ = jump_this.update(cx, |pg, cx| pg.jump_comment(&c_jump, cx));
+                    page.update(cx, |pg, cx| pg.jump_comment(&id, cx));
                 })
                 .child(dr_ui::sand::icon(
                     Icon::ArrowForward,
@@ -2097,108 +2219,47 @@ impl MediaPage {
                     p.ink(3).solid(),
                 ))
         });
-        let ring_group: SharedString = format!("media-ring-{}", id).into();
-        let status_label = t(cx, status);
-        let ring = glass::glass_box(
-            eid("status"),
-            GlassKind::Surface,
-            Mode::default(),
-            done,
-            Spec::new(Tone::Clear, 10.0),
-            window,
-            cx,
-        )
-        .group(ring_group.clone())
-        .size(px(20.0))
-        .flex_none()
-        .flex()
-        .items_center()
-        .justify_center()
-        .rounded_full()
-        .cursor_pointer()
-        .role(gpui::Role::Button)
-        .aria_label(status_label)
-        .on_click(move |_, _, cx| {
-            cx.stop_propagation();
-            toggle.update(cx, |p, cx| p.set_done(&c1, !done, cx));
-        })
-        .child(
+        let meta = (seal.is_some() || jump.is_some()).then(|| {
             div()
+                .px(px(2.0))
                 .flex()
+                .flex_row()
                 .items_center()
-                .justify_center()
-                .when(!done, |d| {
-                    d.opacity(0.0).group_hover(ring_group, |st| st.opacity(1.0))
-                })
-                .child(dr_ui::sand::icon(
-                    Icon::Check,
-                    11.0,
-                    if done { p.ink(1) } else { p.ink(3) }.solid(),
-                )),
-        );
-        let head = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(6.0))
-            .children(
-                l.region()
-                    .is_some()
-                    .then(|| seal(l.number, color, done, p.page, s)),
-            )
-            .children(origin_word.map(|w| {
-                div()
-                    .font_role(Role::Index)
-                    .type_px(s.caption, s.line_caption)
-                    .text_color(p.ink(3).solid())
-                    .child(w)
-            }))
-            .child(div().flex_1())
-            .children(jump_btn)
-            .child(ring);
-        let where_row = (!place.is_empty()).then(|| {
-            div()
-                .font_role(Role::Index)
-                .type_px(s.caption, s.line_caption)
-                .text_color(p.ink(3).solid())
-                .child(place)
+                .gap(px(6.0))
+                .children(seal)
+                .child(div().flex_1())
+                .children(jump)
         });
+        let (hover, choose) = (page.clone(), page.clone());
+        let (c_hover, c_choose) = (id.clone(), id.clone());
         div()
             .id(eid("wrap"))
             .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(4.0))
             .on_hover(move |hovered: &bool, _, cx| {
-                let id = hovered.then(|| c3.clone());
+                let id = hovered.then(|| c_hover.clone());
                 hover.update(cx, |p, cx| p.point(id, cx));
             })
             .on_click(move |_: &ClickEvent, _, cx| {
-                choose.update(cx, |p, cx| p.select(&c2, cx));
+                choose.update(cx, |p, cx| p.select(&c_choose, cx));
             })
-            .child(
-                glass::glass_box(
-                    eid("card"),
-                    GlassKind::Surface,
-                    Mode::default(),
-                    lit,
-                    Spec::new(Tone::Clear, radius::MD),
-                    window,
-                    cx,
-                )
-                .w_full()
-                .p(px(10.0))
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_col()
-                        .gap(px(4.0))
-                        .when(done, |d| d.opacity(0.55))
-                        .child(head)
-                        .children(where_row)
-                        .child(body_el),
-                ),
-            )
+            .children(meta)
+            .child(review.render_card(&l.item, l.resolved(), window, cx))
             .into_any_element()
     }
+}
+
+/// A Review target as the shell's.
+fn nav_target(target: &ReviewTarget) -> Option<NavTarget> {
+    Some(match target {
+        ReviewTarget::Entry { id, module } => NavTarget::Entry {
+            id: id.parse().ok()?,
+            module: module.as_deref().map(str::parse).transpose().ok()?,
+        },
+        ReviewTarget::Material(id) => NavTarget::Material(id.parse().ok()?),
+    })
 }
 
 /// A comment's number on a sand seal (`.material-seal`): the paper's colour
@@ -2291,8 +2352,13 @@ fn matching_embed_assets(
 
 impl Render for MediaPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.lightbox {
+            self.keep_rendered(window, cx);
+            return self.render_lightbox(window, cx);
+        }
         self.consume_frame_intent(cx);
         self.keep_rendered(window, cx);
+        self.ensure_review(cx);
         let column = !self.comments.is_empty() || self.drawing;
         let composer = self.composer.as_ref().map(|(view, at, _)| {
             deferred(
@@ -2320,5 +2386,6 @@ impl Render for MediaPage {
                     .when(column, |d| d.child(self.column(window, cx))),
             )
             .children(composer)
+            .into_any_element()
     }
 }

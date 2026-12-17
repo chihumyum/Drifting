@@ -5220,3 +5220,180 @@ fn clicking_expanded_card_body_places_caret_at_clicked_position_while_collapsed_
 
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
+
+/// Waits until the clock has moved on to the next second: comments keep
+/// their times in seconds.
+fn next_second() {
+    let start = dr_model::Timestamp::now();
+    while dr_model::Timestamp::now() == start {
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// 2026-12-17 (D.md 1.4): 「按更新时间」 lists the comment changed last
+/// first, an edit counting, as the 0.1 client's second sort did; 「最新优先」
+/// still goes by when each was written. In a flat list too.
+#[gpui::test]
+fn the_updated_sort_puts_the_comment_changed_last_first(cx: &mut TestAppContext) {
+    use dr_view_review::{GroupMode, SortOrder};
+
+    let e = env();
+    let early = comment(&e, None, "note", "先写的");
+    next_second();
+    let late = comment(&e, None, "note", "后写的");
+    next_second();
+    out(
+        &e.ws,
+        "comment.update",
+        json!({"book": e.book, "id": early, "body": "先写的，后来改过"}),
+    );
+
+    let (view, _, cx) = open_tab(cx, &e, None);
+    assert!(wait_for(cx, |cx| ids(&view, cx).concat()
+        == ["后写的", "先写的，后来改过"]
+        || ids(&view, cx).concat() == ["先写的，后来改过", "后写的"]));
+    view.update(cx, |v, cx| v.set_sort_order(SortOrder::Newest, cx));
+    assert_eq!(ids(&view, cx).concat(), ["后写的", "先写的，后来改过"]);
+    view.update(cx, |v, cx| v.set_sort_order(SortOrder::Updated, cx));
+    assert_eq!(ids(&view, cx).concat(), ["先写的，后来改过", "后写的"]);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sort_order()),
+        SortOrder::Updated
+    );
+
+    view.update(cx, |v, cx| v.set_group_mode(GroupMode::Flat, cx));
+    redraw(cx);
+    let top = |cx: &mut VisualTestContext, id: &str| {
+        let sel: &'static str = Box::leak(format!("review-test-comment-{id}").into_boxed_str());
+        cx.debug_bounds(sel).expect("card drawn").top()
+    };
+    assert!(
+        top(cx, &early) < top(cx, &late),
+        "the flat list puts the comment changed last first"
+    );
+    view.update(cx, |v, cx| v.set_sort_order(SortOrder::Newest, cx));
+    redraw(cx);
+    assert!(top(cx, &late) < top(cx, &early));
+}
+
+/// 2026-12-17 (D.md 1.3): a card is a stop for Tab; Shift+F10 or the menu
+/// key opens its source card with the keyboard in it, on its first row;
+/// ↑↓ walk the rows and Enter runs one: edit, resolve and delete all work
+/// without the pointer. Esc closes the card and the keyboard is back on
+/// the comment's card.
+#[gpui::test]
+fn shift_f10_opens_a_cards_actions_for_the_keyboard(cx: &mut TestAppContext) {
+    use gpui::{Focusable as _, px, size};
+
+    bind_comment_editor_keys(cx);
+    cx.update(|cx| cx.bind_keys(dr_ui::components::hover_card::key_bindings()));
+    let e = env();
+    let one = chapter(&e, "一", "雨夜，钟楼停了。");
+    comment(&e, Some(&one), "note", "第一条");
+    comment(&e, Some(&one), "note", "第二条");
+    let (view, _, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(800.0), px(800.0)));
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        ids(&view, cx).concat().len() == 2
+    }));
+    let order: Vec<String> = view.read_with(cx, |v, _| {
+        v.listing()
+            .open
+            .iter()
+            .flat_map(|g| g.items.iter().map(|i| i.id.clone()))
+            .collect()
+    });
+    let focused =
+        |cx: &mut VisualTestContext| cx.update(|window, cx| view.read(cx).focused_card(window));
+    let keyed = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |v, cx| {
+            v.keyed_card(cx)
+                .map(|c| (c.to_owned(), v.keyed_row(cx).map(|r| r.to_string())))
+        })
+    };
+    let press = |cx: &mut VisualTestContext, keys: &str| {
+        cx.simulate_keystrokes(keys);
+        redraw(cx);
+    };
+
+    // Tab: from the list onto its first card, on to the next and back.
+    cx.update(|window, cx| window.focus(&view.read(cx).focus_handle(cx), cx));
+    press(cx, "tab");
+    assert_eq!(focused(cx).as_ref(), Some(&order[0]));
+    press(cx, "tab");
+    assert_eq!(focused(cx).as_ref(), Some(&order[1]));
+    press(cx, "shift-tab");
+    assert_eq!(focused(cx).as_ref(), Some(&order[0]));
+
+    // Shift+F10: the source card, the keyboard in it on 编辑.
+    press(cx, "shift-f10");
+    assert_eq!(keyed(cx), Some((order[0].clone(), Some("edit".into()))));
+    assert!(cx.debug_bounds("review-hover-card").is_some());
+    let edit_row: &'static str =
+        Box::leak(format!("review-test-src-{}-edit-keyboard", order[0]).into_boxed_str());
+    assert!(
+        cx.debug_bounds(edit_row).is_some(),
+        "编辑 lit for the keyboard"
+    );
+    assert_eq!(focused(cx), None, "the keyboard is in the source card");
+    // Esc: it closes, the keyboard back on the card.
+    press(cx, "escape");
+    assert_eq!(keyed(cx), None);
+    assert!(cx.debug_bounds("review-hover-card").is_none());
+    assert_eq!(focused(cx).as_ref(), Some(&order[0]));
+
+    // The menu key opens it too; ↓ to 解决, Enter resolves.
+    press(cx, "menu");
+    assert_eq!(keyed(cx).map(|k| k.0), Some(order[0].clone()));
+    for _ in 0..8 {
+        if keyed(cx).and_then(|k| k.1).as_deref() == Some("status") {
+            break;
+        }
+        press(cx, "down");
+    }
+    assert_eq!(keyed(cx).and_then(|k| k.1).as_deref(), Some("status"));
+    press(cx, "enter");
+    assert!(wait_for(cx, |_| listed(&e).iter().any(|c| c["id"]
+        == order[0].as_str()
+        && c["status"] == "resolved")));
+
+    // Enter on 编辑: the comment is edited where it is; Esc in the editor
+    // puts the keyboard back on its card.
+    cx.update(|window, cx| window.focus(&view.read(cx).focus_handle(cx), cx));
+    redraw(cx);
+    let other = order[1].clone();
+    for _ in 0..4 {
+        if focused(cx).as_ref() == Some(&other) {
+            break;
+        }
+        press(cx, "tab");
+    }
+    assert_eq!(focused(cx).as_ref(), Some(&other));
+    press(cx, "shift-f10");
+    assert_eq!(keyed(cx), Some((other.clone(), Some("edit".into()))));
+    press(cx, "enter");
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("编辑 from the keyboard edits it in place");
+    assert!(cx.update(|window, cx| editor.read(cx).is_focused(window, cx)));
+    editor.update(cx, |a, cx| a.set_text("第二条，改过", cx));
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    assert!(wait_for(cx, |_| listed(&e).iter().any(|c| c["id"]
+        == other.as_str()
+        && c["body"]["text"] == "第二条，改过")));
+    press(cx, "escape");
+    assert_eq!(focused(cx).as_ref(), Some(&other));
+
+    // 删除, the last row.
+    press(cx, "shift-f10");
+    for _ in 0..8 {
+        press(cx, "down");
+    }
+    assert_eq!(keyed(cx).and_then(|k| k.1).as_deref(), Some("delete"));
+    press(cx, "enter");
+    assert!(wait_for(cx, |_| !listed(&e)
+        .iter()
+        .any(|c| c["id"] == other.as_str())));
+}

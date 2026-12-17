@@ -260,6 +260,42 @@ fn ensure_view(id: &str, cx: &mut App) -> Option<Entity<ReviewView>> {
     Some(view)
 }
 
+/// Lets go of the Review view `id` that drew a closing page's cards (a
+/// material page's column): an edit under way is saved first, and the
+/// view stays until its writes have landed.
+pub fn forget(id: &str, cx: &mut App) {
+    let key = SharedString::from(id.to_owned());
+    let Some(view) = cx
+        .try_global::<Hub>()
+        .and_then(|h| h.views.get(&key).cloned())
+    else {
+        return;
+    };
+    view.update(cx, |v, cx| v.flush_sheet_edit(false, cx));
+    let drain = view
+        .read(cx)
+        .has_in_flight_writes()
+        .then(|| view.read(cx).drain_writes_checked());
+    let drop_view = move |cx: &mut App| {
+        if let Some(hub) = cx.try_global::<Hub>()
+            && hub.views.get(&key).is_some_and(|v| v == &view)
+        {
+            cx.global_mut::<Hub>().views.remove(&key);
+        }
+    };
+    match drain {
+        None => drop_view(cx),
+        Some(drain) => cx
+            .spawn(async move |cx| {
+                if let Err(e) = drain.await {
+                    log::warn!("review: a closing page's comment did not save: {e}");
+                }
+                cx.update(drop_view);
+            })
+            .detach(),
+    }
+}
+
 /// The Review tab shown as `id`, once [`panel`] has drawn it.
 pub fn view(id: &str, cx: &App) -> Option<Entity<ReviewView>> {
     cx.try_global::<Hub>()

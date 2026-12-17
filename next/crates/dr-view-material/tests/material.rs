@@ -152,6 +152,9 @@ fn open(cx: &mut TestAppContext, e: &Env, id: &str) -> (Entity<MediaPage>, Visua
             dr_shell::init(info(), Services::default(), file, cx);
         }
     });
+    // The column's cards are the Review tab's, writing to this library.
+    let lib = e.ws.clone();
+    cx.update(|cx| dr_view_review::init(Some(lib), cx));
     let book = Rc::new(Book::load(&e.ws, &e.book).unwrap());
     let kind = book
         .material_info(id)
@@ -568,6 +571,13 @@ fn the_column_reads_in_page_order_and_a_choice_turns_to_its_page(cx: &mut TestAp
     draw(cx);
     assert_eq!(
         page.read_with(cx, |p, _| p.selected().map(str::to_owned)),
+        Some(early.clone())
+    );
+    // Its card in the column is chosen with it (2026-12-17: the column's
+    // cards are the Review tab's).
+    let review = page.read_with(cx, |p, _| p.review().cloned()).unwrap();
+    assert_eq!(
+        review.read_with(cx, |v, _| v.chosen().map(str::to_owned)),
         Some(early)
     );
 }
@@ -760,16 +770,21 @@ fn rich_region_comment_renders_full_blocks_and_opens_linked_entry(cx: &mut TestA
         page.read_with(cx, |p, _| p.ready() && p.comments().len() == 2)
     });
 
+    // The column's cards are the Review tab's (2026-12-17).
+    let review = page.read_with(cx, |p, _| p.review_id().to_owned());
     let rich_sel: &'static str =
-        Box::leak(format!("material-card-body-{rich_id}").into_boxed_str());
+        Box::leak(format!("{review}-card-body-{rich_id}").into_boxed_str());
     let plain_sel: &'static str =
-        Box::leak(format!("material-card-body-{plain_id}").into_boxed_str());
+        Box::leak(format!("{review}-card-body-{plain_id}").into_boxed_str());
     wait_for(cx, |cx| {
         cx.debug_bounds(rich_sel).is_some() && cx.debug_bounds(plain_sel).is_some()
     });
 
     let loaded_rich = page
-        .read_with(cx, |p, _| p.rich_body(&rich_id).cloned())
+        .read_with(cx, |p, cx| {
+            let snapshot = p.review()?.read(cx).v3_snapshot()?;
+            snapshot.rich_body(&rich_id).cloned()
+        })
         .expect("rich_body loaded");
     assert_eq!(loaded_rich.blocks.len(), 3);
     assert!(loaded_rich.blocks[1].style.quote);
@@ -814,8 +829,9 @@ fn rich_region_comment_renders_full_blocks_and_opens_linked_entry(cx: &mut TestA
         Some(plain_id.clone())
     );
 
+    // The link that opens the body, inside the card's paper.
     cx.simulate_click(
-        point(rich_bounds.left() + px(12.0), rich_bounds.top() + px(10.0)),
+        point(rich_bounds.left() + px(16.0), rich_bounds.top() + px(14.0)),
         Modifiers::none(),
     );
     draw(cx);
@@ -831,4 +847,276 @@ fn rich_region_comment_renders_full_blocks_and_opens_linked_entry(cx: &mut TestA
         Some(plain_id),
         "entity link click must stop propagation instead of selecting the material card"
     );
+}
+
+/// The whole shell on the library, material `id` open in a 1200 × 800
+/// window.
+fn shell<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    id: &str,
+) -> (
+    Entity<dr_shell::Workspace>,
+    Entity<MediaPage>,
+    &'a mut VisualTestContext,
+) {
+    use dr_shell::nav::{Open, Target as NavTarget};
+
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        let mut file = SettingsFile::in_memory();
+        file.set(
+            dr_shell::settings::registry::UI_LOCALE,
+            "zh-CN".into(),
+            None,
+        )
+        .ok();
+        dr_shell::init(
+            info(),
+            Services {
+                library: Some(e.ws.clone()),
+                ..Default::default()
+            },
+            file,
+            cx,
+        );
+        dr_view_material::init(cx);
+    });
+    let (ws, cx) = cx.add_window_view(dr_shell::Workspace::new);
+    cx.update(|w, _| w.activate_window());
+    cx.simulate_resize(size(px(1200.), px(800.)));
+    wait_for(cx, |cx| ws.read_with(cx, |w, _| !w.book.is_empty()));
+    let target = NavTarget::Material(id.parse().unwrap());
+    ws.update(cx, |w, cx| w.open(target.clone(), Open::KEEP, cx));
+    wait_for(cx, |cx| {
+        ws.read_with(cx, |w, _| w.module_page(&target).is_some())
+    });
+    let page = ws
+        .read_with(cx, |w, _| w.module_page(&target).unwrap().clone())
+        .downcast::<MediaPage>()
+        .unwrap();
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.ready()));
+    (ws, page, cx)
+}
+
+fn lightbox_of(
+    ws: &Entity<dr_shell::Workspace>,
+    cx: &mut VisualTestContext,
+) -> Option<Entity<MediaPage>> {
+    let dialog = ws.read_with(cx, |w, _| w.dialog.clone())?;
+    dialog.downcast::<MediaPage>().ok()
+}
+
+/// 2026-12-17 (D.md 1.2): 全屏 in the toolbar lays the picture over the
+/// whole window on the desk, at the page shown, and it turns and zooms as
+/// the page does; Esc closes it, and so does a click that does not drag.
+#[gpui::test]
+fn fullscreen_lays_the_picture_over_the_window_and_esc_closes_it(cx: &mut TestAppContext) {
+    let e = env();
+    let id = material(
+        &e,
+        "pdf",
+        "潮汐笔记",
+        dr_testkit::media::sample_pdf(),
+        (0, 0),
+    );
+    let (ws, page, cx) = shell(cx, &e, &id);
+    page.update(cx, |p, cx| p.turn_to(2, cx));
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.ready()));
+
+    let toolbar = cx
+        .debug_bounds("material-draw")
+        .expect("the page's toolbar");
+    let button = cx
+        .debug_bounds("material-fullscreen")
+        .expect("全屏 in the toolbar");
+    cx.simulate_click(button.center(), Modifiers::none());
+    draw(cx);
+    let lightbox = lightbox_of(&ws, cx).expect("the lightbox is the window's dialog");
+    assert!(lightbox.read_with(cx, |l, _| l.is_lightbox()));
+    wait_for(cx, |cx| lightbox.read_with(cx, |l, _| l.ready()));
+    let layer = cx
+        .debug_bounds("material-lightbox")
+        .expect("the layer is drawn");
+    assert_eq!(layer.origin, point(px(0.), px(0.)));
+    assert_eq!(layer.size, size(px(1200.), px(800.)), "the whole window");
+    assert!(
+        cx.debug_bounds("material-lightbox-close").is_some(),
+        "its close button"
+    );
+    assert_eq!(
+        cx.debug_bounds("material-draw"),
+        Some(toolbar),
+        "no toolbar in the lightbox: the one drawn is the page's, under it"
+    );
+    assert_eq!(
+        lightbox.read_with(cx, |l, _| l.page()),
+        Some(2),
+        "at the page shown"
+    );
+    let (on_page, over_window) = (
+        page.read_with(cx, |p, _| p.frame().unwrap().h),
+        lightbox.read_with(cx, |l, _| l.frame().unwrap().h),
+    );
+    assert!(
+        over_window > on_page,
+        "larger over the window ({over_window}) than on the page ({on_page})"
+    );
+    // The page's own keys: → turns, ⌘= zooms.
+    cx.simulate_keystrokes("right");
+    assert_eq!(lightbox.read_with(cx, |l, _| l.page()), Some(3));
+    cx.simulate_keystrokes("cmd-=");
+    assert!(lightbox.read_with(cx, |l, _| l.viewport().zoomed()));
+    assert_eq!(
+        page.read_with(cx, |p, _| p.page()),
+        Some(2),
+        "the page under it stays where it was"
+    );
+
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert!(lightbox_of(&ws, cx).is_none(), "Esc closes it");
+    assert!(cx.debug_bounds("material-lightbox").is_none());
+
+    // A click on the picture that does not drag closes it too.
+    let button = cx.debug_bounds("material-fullscreen").unwrap();
+    cx.simulate_click(button.center(), Modifiers::none());
+    draw(cx);
+    let lightbox = lightbox_of(&ws, cx).expect("open again");
+    wait_for(cx, |cx| lightbox.read_with(cx, |l, _| l.ready()));
+    let (origin, frame) =
+        lightbox.read_with(cx, |l, _| (l.stage_origin().unwrap(), l.frame().unwrap()));
+    let middle = point(
+        px(origin.0 + frame.x + frame.w / 2.0),
+        px(origin.1 + frame.y + frame.h / 2.0),
+    );
+    cx.simulate_click(middle, Modifiers::none());
+    draw(cx);
+    assert!(lightbox_of(&ws, cx).is_none(), "a click closes it");
+}
+
+/// 2026-12-17 (D.md 1.1): the column's cards are the Review tab's. A card's
+/// source card resolves and deletes, a double click edits the comment where
+/// it is; each writes to the library.
+#[gpui::test]
+fn a_card_in_the_column_resolves_deletes_and_edits_like_a_review_card(cx: &mut TestAppContext) {
+    let e = env();
+    let id = material(
+        &e,
+        "image",
+        "海岸图",
+        dr_testkit::media::png(640, 400),
+        (640, 400),
+    );
+    let reef = region_comment(&e, &id, None, 0.1, "礁石");
+    let coast = region_comment(&e, &id, None, 0.6, "海岸");
+    let (page, mut cx) = open(cx, &e, &id);
+    let cx = &mut cx;
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.comments().len() == 2));
+    let review = page.read_with(cx, |p, _| p.review_id().to_owned());
+    let sel = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    let comment = |id: &str| {
+        out(&e.ws, "comment.list", json!({"book": e.book}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|c| c["id"] == id)
+            .cloned()
+    };
+    let source_card = |cx: &mut VisualTestContext, of: &str| {
+        // Off the column first: the card that was open closes.
+        cx.simulate_mouse_move(point(px(40.), px(700.)), None, Modifiers::none());
+        wait_for(cx, |cx| cx.debug_bounds("review-hover-card").is_none());
+        let card = sel(format!("{review}-card-head-{of}"));
+        wait_for(cx, |cx| cx.debug_bounds(card).is_some());
+        let at = cx.debug_bounds(card).unwrap().center();
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        wait_for(cx, |cx| cx.debug_bounds("review-hover-card").is_some());
+    };
+
+    let view = page.read_with(cx, |p, _| p.review().cloned()).unwrap();
+
+    // 解决, from the keyboard: Tab onto the first card, ⇧F10 opens its
+    // source card, ↓ to 解决, Enter.
+    cx.update(|_, cx| cx.bind_keys(dr_ui::components::hover_card::key_bindings()));
+    cx.update(|window, cx| window.focus(&gpui::Focusable::focus_handle(view.read(cx), cx), cx));
+    draw(cx);
+    cx.simulate_keystrokes("tab");
+    draw(cx);
+    assert_eq!(
+        cx.update(|window, cx| view.read(cx).focused_card(window)),
+        Some(reef.clone()),
+        "Tab goes onto the first card in the column"
+    );
+    cx.simulate_keystrokes("shift-f10");
+    draw(cx);
+    assert!(
+        cx.debug_bounds("review-hover-card").is_some(),
+        "its source card"
+    );
+    for _ in 0..8 {
+        if view.read_with(cx, |v, cx| v.keyed_row(cx)).as_deref() == Some("status") {
+            break;
+        }
+        cx.simulate_keystrokes("down");
+        draw(cx);
+    }
+    assert_eq!(
+        view.read_with(cx, |v, cx| v.keyed_row(cx)).as_deref(),
+        Some("status")
+    );
+    cx.simulate_keystrokes("enter");
+    wait_for(cx, |_| {
+        comment(&reef).is_some_and(|c| c["status"] == "resolved")
+    });
+
+    // 删除, on the source card under the pointer.
+    source_card(cx, &coast);
+    let delete = cx
+        .debug_bounds("review-hover-delete")
+        .expect("删除 on the source card");
+    cx.simulate_mouse_move(delete.center(), None, Modifiers::none());
+    cx.simulate_click(delete.center(), Modifiers::none());
+    wait_for(cx, |_| comment(&coast).is_none());
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.comments().len() == 1));
+
+    // A double click edits it in place.
+    let body = sel(format!("{review}-card-body-{reef}"));
+    wait_for(cx, |cx| cx.debug_bounds(body).is_some());
+    let at = cx.debug_bounds(body).unwrap().center();
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 1,
+    });
+    cx.simulate_event(MouseDownEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(MouseUpEvent {
+        position: at,
+        button: MouseButton::Left,
+        modifiers: Modifiers::none(),
+        click_count: 2,
+    });
+    draw(cx);
+    let editor = view
+        .read_with(cx, |v, _| v.sheet_editor())
+        .expect("the comment is edited where it is");
+    editor.update(cx, |a, cx| a.set_text("礁石在退潮时露出", cx));
+    cx.executor().advance_clock(dr_view_review::AUTOSAVE_AFTER);
+    wait_for(cx, |_| {
+        comment(&reef).is_some_and(|c| c["body"]["text"] == "礁石在退潮时露出")
+    });
 }

@@ -674,6 +674,9 @@
       "driftCount_other": "{{count}} Ideen",
       "unaffiliated": "Ohne Zuordnung"
     },
+    "sort": {
+      "updatedAt": "Änderungszeit"
+    },
     "top": {
       "close": "Linke Seitenleiste schließen",
       "open": "Linke Seitenleiste öffnen"
@@ -771,6 +774,7 @@
       "text": "Notiz"
     },
     "preview": {
+      "fullscreen": "Vollbild",
       "loading": "Wird geladen…",
       "loadingPdf": "PDF wird geladen…",
       "nextPage": "Nächste",

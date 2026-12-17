@@ -99,7 +99,7 @@
 1. ~~浮条上的「添加批注」~~：第二个里程碑接上了（`CommentRequested` → `on_comment_requested`）。撰写框拿走焦点，浮条随之收起。
 2. **M23（审阅与素材 ⌘⌥5）：** 列表、分组、卡片在 `dr_view_review::{model, panel}` 里，M23 的两列可以复用 `model::arrange` 和卡片。
 3. ~~F5：多行输入框~~：第二个里程碑换上了 F5 的 `TextArea`。
-4. **还没做的：** 「交给帮手」（TODO 交给 Agent）等帮手搬过来再做。旧侧栏未找到优先级编辑入口，不把它当既有功能缺口。~~原文~~、~~卡旁边~~ 第三个里程碑做了。
+4. ~~**还没做的：** 「交给帮手」（TODO 交给 Agent）等帮手搬过来再做。~~ 内核 v5 T6 做了：悬停卡「交给 Agent ›」（`dr-view-review/src/agent_bridge.rs`，见下面 T6 一节）；2026-12-17 起也能用键盘（⇧F10）。旧侧栏未找到优先级编辑入口，不把它当既有功能缺口；优先级已随 T6 去掉。~~原文~~、~~卡旁边~~ 第三个里程碑做了。
 5. **原文的「已删除/改动」只比对选中的字。** 只存了段落快照、没存选中文字的批注（块级的 TODO）不比对，只显示快照；要比对得按块 ID 找回现在那几段（dr-doc 的段落视图能做，等需要时加）。
 
 ## 第二个里程碑
@@ -284,3 +284,21 @@ kernel-v5 第 15 节第 52 条，作者「全照建议」，`handoff/v5-followup
 
 - **隐藏批注与已解决批注的瞬态跳转动画**（`dr-editor/src/decor/mod.rs`）：无论编辑器底栏「展示批注」（`editor.comment_marks_visible`）开或关，也无论目标批注为未解决或已解决状态，点击批注卡「查看原文」触发 `ReviewFocus::jump` 后，`Layers` 都会定位到锚点并播放 `Emphasis::Drawn` 砂笔描红动画（包括首次新开条目页异步加载锚点完成后自动补跳）。当「展示批注」处于关闭或目标为已解决批注时，仅临时呈现该条批注，待动画（`380 ms + 120 ms × (行数 - 1)`）与短暂停留结束后自动淡出隐藏，且切换开关或隐藏期间保留全部未绘制批注锚点不丢失。回归：`dr-editor/tests/decor.rs::{jumping_to_a_comment_while_marks_hidden_plays_animation_then_hides, jumping_to_a_resolved_comment_plays_transient_animation_then_hides}`。
 - **通读视图内原位跳转**（`dr-editor/src/book.rs`、`dr-shell/src/workspace/{review.rs, sidebar.rs}`）：`BookEditor` 新增 `doc_for_entry` 与 `has_comment_anchor`，`Workspace::open_review_target` 在当前标签已是通读视图（`Target::Book` / `BookView` / `BookLane`）且包含该批注对应的正文模块或条目时，不再新开单条目标签页，而是留在通读视图内（若审阅铺满则先退出铺满）直接滚至对应锚点或章节并播放批注动画；目标不在通读视图内（如非成书模块、其他条目或素材）时照常打开目标页。回归：`dr-view-page/tests/mounted.rs::review_view_original_jumps_in_place_inside_read_through_view_and_animates_even_when_hidden`。
+
+## 2026-12-17：卡片的动作能用键盘打开、「按更新时间」排序、别处画审阅卡（r1217 MT）
+
+依据 0.1 对照审计（D.md 1.3、1.4、1.1）。
+
+- **卡片能用键盘打开动作。** 2026-12-17 作者定：照 0.1 的 `ReviewItemCard`（卡是 Tab 停靠点，⇧F10 或菜单键打开来源悬停卡）。
+  - 每张卡（批注卡、展开卡、清单行）是 Tab 停靠点（`wrap_card` 上卡自己的焦点句柄，`tab_stop`）。从列表本身按 Tab 进到第一张卡；卡上 Tab、⇧Tab 在卡间走，走到的卡就是选中的卡；键盘在卡上时 ↑↓ 选卡，键盘跟着走。
+  - 卡上按 ⇧F10 或菜单键，打开它的悬停卡给键盘（dr-ui 的 `CardKeys`，和 KB 左栏同一套）：键盘进卡，停在第一行。↑↓ 走行，只停在这张卡出现的行（编辑、查看原文、改挂、解除挂载、解决/重开、交给 Agent、打开对话、删除）；Enter 执行那一行，和点它一样（「交给 Agent」不带附言直接交）；Esc 或空格关上，键盘回到那张卡。
+  - 行内编辑按 Esc 退出后，键盘回到那张卡（原来回到整个列表）。
+  - 回归 `tests/review.rs::shift_f10_opens_a_cards_actions_for_the_keyboard`（Tab、⇧Tab、⇧F10 后的焦点和亮起的行、Esc 回卡、菜单键、键盘解决、键盘编辑并存盘、键盘删除）。
+- **「按更新时间」排序。** 2026-12-17 作者定：照 0.1 的第二种排序。
+  - 批注本来就记修改时间，不改数据：`comments.<id>.updated_at`（秒），新建时写，改正文、状态、挂处、元数据时都更新（`dr-workspace/src/commands/v3/comment.rs`），`CommentInfo.updated_at` 早已对外。
+  - 排序下拉在「最早优先」后面加第四项「按更新时间」（`SortOrder::Updated`，偏好值 `updated`，文案沿用 0.1 的 `leftSidebar.sort.updatedAt`）：最近改过的在前；没有 `updated_at` 的旧批注按创建时间算；同一秒按 id。分组内、平铺和 `v3::Snapshot::listing_sorted` 三处同一规则。
+  - 回归 `tests/review.rs::the_updated_sort_puts_the_comment_changed_last_first`（先写后改的排到后写没改的前面，「最新优先」照旧按创建；平铺列表里卡的上下次序也对）。
+- **别处画审阅卡。** 素材页右边的批注列换成审阅卡（[M19](m19-materials.md) 同日一节）。接口：
+  - 宿主用 `v3_panel::ensure` 取一个自己 id 的审阅视图，在 `ReviewView::host` 里用 `render_card` 画卡，并给出 ↑↓ 走卡的次序；宿主自己选中一条时用 `ReviewView::choose` 让卡亮成选中。`host` 带上展开收起的动画、卡片拖高、改挂和原文两个对话框、按键，和审阅栏 `render` 用的是同一个外框（`frame`）。
+  - 宿主关掉时调 `dr_view_review::forget(id)`：正在编辑的字先存，在途的写入落盘以后才从中枢移走这个视图。
+

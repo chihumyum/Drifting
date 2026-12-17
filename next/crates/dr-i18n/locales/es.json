@@ -677,6 +677,9 @@
       "driftCount_other": "{{count}} ideas",
       "unaffiliated": "Sin vincular"
     },
+    "sort": {
+      "updatedAt": "Fecha de actualización"
+    },
     "top": {
       "close": "Cerrar barra izquierda",
       "open": "Abrir barra izquierda"
@@ -774,6 +777,7 @@
       "text": "Nota"
     },
     "preview": {
+      "fullscreen": "Pantalla completa",
       "loading": "Cargando…",
       "loadingPdf": "Cargando PDF…",
       "nextPage": "Siguiente",
