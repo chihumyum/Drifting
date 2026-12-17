@@ -863,7 +863,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
             window,
             cx,
         );
-        assert_eq!(invoked.get(), 4);
+        assert_eq!(invoked.get(), 5);
     });
     // Its level in Recently Deleted: the Tab stays selected and says why
     // (kernel v5 §5), it is not dropped for the first one.
