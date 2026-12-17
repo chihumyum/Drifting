@@ -2,8 +2,8 @@
 //! sentences and share of dialogue (`prose.shape`'s reading, 0.1's
 //! 「段落 / 句」「对白比」); for an entry with entries attached, what their
 //! prose mentions most (0.1's 「本线核心要素」); for an entry with entries
-//! living under it, which entries those are attached to (0.1's
-//! 「故事线分布」).
+//! living under it, which entries those are attached to (in place of
+//! 0.1's 「故事线分布」, which counted by mentions; m20-stats.md).
 use std::{
     collections::BTreeMap,
     time::{Duration, Instant},

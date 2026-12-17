@@ -179,8 +179,10 @@ pub struct Loaded {
     /// those attached mentions most (0.1's 「本线核心要素」), most first.
     pub core: Vec<RefEntry>,
     /// For an entry with entries living under it: the entries those are
-    /// attached to, with how many of them each (0.1's 「故事线分布」), most
-    /// first; and how many are attached nowhere.
+    /// attached to, with how many of them each, most first; and how many
+    /// are attached nowhere. (In place of 0.1's 「故事线分布」, which counted
+    /// a category's elements by the storylines of the chapters mentioning
+    /// them.)
     pub distribution: Option<Distribution>,
     pub material: Option<MaterialStats>,
     /// Universal Markdown structure across the project's prose documents.
@@ -606,7 +608,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
             // storyline's chapters' mentions the same way).
             let mut mentioned: BTreeMap<String, u32> = BTreeMap::new();
             for mem in memberships.iter().filter(|m| m.host == entry.id) {
-                if !map.get(&mem.member).is_some_and(|e| live(e)) {
+                if !map.get(&mem.member).is_some_and(&live) {
                     continue;
                 }
                 for (target, count) in outbound_map.get(mem.member.as_str()).into_iter().flatten() {
@@ -630,7 +632,7 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
                 for child in &children {
                     let mut attached = false;
                     for mem in memberships.iter().filter(|m| m.member == child.id) {
-                        if map.get(&mem.host).is_some_and(|h| live(h)) {
+                        if map.get(&mem.host).is_some_and(&live) {
                             attached = true;
                             *hosts.entry(mem.host.to_string()).or_insert(0) += 1;
                         }
