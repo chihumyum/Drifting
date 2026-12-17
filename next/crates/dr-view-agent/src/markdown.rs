@@ -19,7 +19,7 @@ use dr_ui::{
     Theme,
     fonts::{Role, weight},
     sand::Icon,
-    selectable::{Joint, SelectableText, TextSelection, selectable},
+    selectable::{Joint, OnLink, SelectableText, TextSelection, selectable},
     style::DrStyled as _,
     tokens::radius,
 };
@@ -493,7 +493,7 @@ fn inline_text(
     let mut words = String::new();
     let mut highlights = Vec::new();
     let mut icons = Vec::new();
-    let mut links: Vec<(Range<usize>, Rc<dyn Fn(&mut Window, &mut App)>)> = Vec::new();
+    let mut links: Vec<(Range<usize>, OnLink)> = Vec::new();
     for seg in parse_inline(text) {
         match seg {
             InlineSegment::Styled {
@@ -530,15 +530,14 @@ fn inline_text(
                         ..Default::default()
                     },
                 ));
-                let open: Option<Rc<dyn Fn(&mut Window, &mut App)>> = match deep {
+                let open: Option<OnLink> = match deep {
                     Some(link) => on_open.clone().map(|open| {
                         Rc::new(move |window: &mut Window, cx: &mut App| {
                             open(link.clone(), window, cx)
-                        }) as Rc<dyn Fn(&mut Window, &mut App)>
+                        }) as OnLink
                     }),
                     None => crate::data::web_url(&url).map(|web| {
-                        Rc::new(move |_: &mut Window, cx: &mut App| cx.open_url(&web))
-                            as Rc<dyn Fn(&mut Window, &mut App)>
+                        Rc::new(move |_: &mut Window, cx: &mut App| cx.open_url(&web)) as OnLink
                     }),
                 };
                 if let Some(open) = open {

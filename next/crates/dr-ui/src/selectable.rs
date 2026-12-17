@@ -515,7 +515,14 @@ struct Pointer {
 
 /// The paragraphs the layout shaped, at the width it wrapped them to.
 #[derive(Clone, Default)]
-pub struct Measured(Rc<RefCell<Option<(Option<Pixels>, Pixels, Vec<Paragraph>)>>>);
+pub struct Measured(Rc<RefCell<Option<Shaped>>>);
+
+/// One shaping: the wrap width and font size it used, and its paragraphs.
+struct Shaped {
+    wrap: Option<Pixels>,
+    font_size: Pixels,
+    paragraphs: Vec<Paragraph>,
+}
 
 /// What [`SelectableText`] paints.
 pub struct Drawn {
@@ -576,7 +583,11 @@ impl gpui::Element for SelectableText {
                     .map(|p| p.line.width())
                     .fold(px(0.), |a, b| a.max(b))
             });
-            *last.0.borrow_mut() = Some((wrap, font_size, paragraphs));
+            *last.0.borrow_mut() = Some(Shaped {
+                wrap,
+                font_size,
+                paragraphs,
+            });
             size(width, line_height * rows.max(1) as f32)
         });
         (id, measured)
@@ -597,7 +608,9 @@ impl gpui::Element for SelectableText {
         let wrap = Some(bounds.size.width);
         // What the layout shaped at this width, else shaped again.
         let paragraphs = match measured.0.borrow_mut().take() {
-            Some((w, size, paragraphs)) if w == wrap && size == font_size => paragraphs,
+            Some(shaped) if shaped.wrap == wrap && shaped.font_size == font_size => {
+                shaped.paragraphs
+            }
             _ => shape(
                 &self.text,
                 &self.runs(&style),
