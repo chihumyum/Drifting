@@ -1464,4 +1464,9 @@ fn a_01_backup_extracted_as_a_library_is_imported_like_a_chosen_folder(cx: &mut 
     assert_ne!(current.library().paths().root, original);
     assert!(dr_shell::book::Book::load(&current, common::BOOK).is_ok());
     assert_eq!(std::fs::read(&package).unwrap(), before, "only read");
+    cx.run_until_parked();
+    assert!(
+        !folder.exists(),
+        "the extracted copy goes once the import is taken up"
+    );
 }

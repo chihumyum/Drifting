@@ -106,7 +106,8 @@ pub fn init(cx: &mut App) {
 
 /// Imports the 0.1 library `folder` stands for in the front window, as the
 /// folder panel's choice would ([`LegacyImport::start`]): M41's restore
-/// hands over a 0.1 backup it extracted (2026-12-17). `false`, and nothing
+/// hands over a 0.1 backup it extracted (2026-12-17), removed once the import
+/// is taken up and kept when it stops short. `false`, and nothing
 /// happens, while an import is open or running, or with no window.
 pub fn import_folder(folder: std::path::PathBuf, cx: &mut App) -> bool {
     let Some(entity) = importer(cx) else {
@@ -123,7 +124,7 @@ pub fn import_folder(folder: std::path::PathBuf, cx: &mut App) -> bool {
         return false;
     }
     dr_shell::workspace::with_workspace(cx, move |_, window, cx| {
-        entity.update(cx, |import, cx| import.start(folder, window, cx));
+        entity.update(cx, |import, cx| import.start_extracted(folder, window, cx));
     });
     true
 }

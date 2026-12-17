@@ -208,6 +208,11 @@ pub struct LegacyImport {
     /// The done dialog's list of what differs from 0.1 is open (its line
     /// was pressed). Closed again for each import and each dialog.
     differences_open: bool,
+    /// The 0.1 backup's copy M41's restore extracted for this import
+    /// ([`Self::start_extracted`]): removed once the import is taken up,
+    /// kept when it stops short so it can carry on (2026-12-17 作者定). A
+    /// folder the author chose is never one.
+    extracted: Option<PathBuf>,
 }
 
 impl LegacyImport {
@@ -228,6 +233,7 @@ impl LegacyImport {
             offering: None,
             offer_waits: None,
             differences_open: false,
+            extracted: None,
         }
     }
 
@@ -452,6 +458,27 @@ impl LegacyImport {
     /// Imports the 0.1 library `folder` stands for: what the folder panel
     /// gave (tests and captures call it directly).
     pub fn start(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.start_from(folder, None, window, cx);
+    }
+
+    /// [`Self::start`] on the copy of a 0.1 backup extracted for this import
+    /// alone: the copy goes once the import is taken up.
+    pub fn start_extracted(
+        &mut self,
+        folder: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_from(folder.clone(), Some(folder), window, cx);
+    }
+
+    fn start_from(
+        &mut self,
+        folder: PathBuf,
+        extracted: Option<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.is_running()
             || self.draining
             || matches!(self.state, State::Switching(_))
@@ -459,6 +486,7 @@ impl LegacyImport {
         {
             return;
         }
+        self.extracted = extracted;
         let name = folder_name(&folder);
         match locate::resolve(&folder) {
             Ok(picked) => self.configure(name, picked, window, cx),
@@ -1069,6 +1097,11 @@ impl LegacyImport {
                             crate::carry::adopt_settings(&root, cx);
                         }
                         this.update(cx, |import, cx| {
+                            if result.is_ok()
+                                && let Some(copy) = import.extracted.take()
+                            {
+                                remove_extracted(copy, cx);
+                            }
                             import.state = match result {
                                 Ok(()) => State::Done(done),
                                 Err(message) => State::Failed(Failed {
@@ -1364,4 +1397,18 @@ fn summary(
         identity_adopted: receipt.installation_id_adopted,
         total_ms,
     }
+}
+
+/// Removes the extracted copy of a 0.1 backup off the main thread; a copy
+/// that will not go is left for the next 「选择备份…」, which clears it.
+fn remove_extracted(copy: PathBuf, cx: &App) {
+    cx.background_executor()
+        .spawn(async move {
+            match std::fs::remove_dir_all(&copy) {
+                Ok(()) => log::info!("removed the extracted 0.1 backup after its import"),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+                Err(e) => log::warn!("could not remove the extracted 0.1 backup: {e}"),
+            }
+        })
+        .detach();
 }
