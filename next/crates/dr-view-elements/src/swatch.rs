@@ -1,12 +1,13 @@
-//! A category's or a storyline's colour, picked on its page (dr-ui's
-//! [`ColorSwatch`], which opens the system's colour picker as the 0.1
-//! client's `<input type="color">` did).
+//! A colour from dr-ui's [`ColorSwatch`] (the system's colour picker), held
+//! until the picker settles.
 //!
 //! The picker hands over a colour every time it changes while the author
-//! drags across it. The page shows each one at once (its marks and the
-//! swatch); the colour is written through F3 once the picker has been still
-//! for [`SETTLE`], so one pick is one undo step (the 0.1 client wrote each
-//! change; m11-elements.md, 「和旧版不一样的地方」).
+//! drags across it. With [`Picked`] a page shows each one at once and writes
+//! it once the picker has been still for [`SETTLE`], so one pick is one undo
+//! step (the 0.1 client wrote each change).
+//!
+//! Nothing uses it now (checked 2026-12-17): the only page that picks a
+//! colour is a lane's (`storyline.rs`), and it writes each pick as it comes.
 
 use std::time::Duration;
 

@@ -749,6 +749,9 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         let rows = v3::card::rows(&target, &host, &CardRows::default(), cx);
         // 2026-12-09: custom template authoring is gated off by default in v1,
         // so `entry-edit-template` is hidden while `entry-change-template` stays.
+        // 2026-12-17 (作者): 「搬条目加移动到」 after 「归属到」, and the
+        // chapter's 写作状态 values (「写作状态放三点按钮和悬停卡里可改」)
+        // after the actions, before what deletes.
         assert_eq!(
             rows.iter().map(|r| r.id.as_ref()).collect::<Vec<_>>(),
             vec![
@@ -756,10 +759,15 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
                 "entry-new",
                 "entry-change-template",
                 "entry-belong-to",
+                "entry-move-to",
+                "entry-status-draft",
+                "entry-status-finished",
+                "entry-status-discarded",
                 "entry-trash"
             ]
         );
-        assert_eq!(rows.iter().filter(|r| r.run.is_none()).count(), 3);
+        // The four a module registers; the status rows write the field.
+        assert_eq!(rows.iter().filter(|r| r.run.is_none()).count(), 4);
         v3::set_custom_templates_enabled(true, cx);
         let rows_with_tpl = v3::card::rows(&target, &host, &CardRows::default(), cx);
         assert_eq!(
@@ -773,6 +781,10 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
                 "entry-edit-template",
                 "entry-change-template",
                 "entry-belong-to",
+                "entry-move-to",
+                "entry-status-draft",
+                "entry-status-finished",
+                "entry-status-discarded",
                 "entry-trash"
             ]
         );
@@ -781,6 +793,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
             EntryAction::New,
             EntryAction::ChangeTemplate,
             EntryAction::BelongTo,
+            EntryAction::MoveTo,
         ] {
             let invoked = invoked.clone();
             v3::add_entry_action(cx, action, move |_, _, _| {
@@ -807,7 +820,12 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
         assert_eq!(rows[0].id, "g3-extra");
         let danger_at = rows.iter().position(|r| r.danger).unwrap();
         assert!(rows[danger_at..].iter().all(|r| r.danger));
-        for id in ["entry-new", "entry-change-template", "entry-belong-to"] {
+        for id in [
+            "entry-new",
+            "entry-change-template",
+            "entry-belong-to",
+            "entry-move-to",
+        ] {
             rows.iter()
                 .find(|r| r.id == id)
                 .unwrap()
@@ -815,7 +833,7 @@ fn sidebar_delegates_displays_and_cards_keep_common_actions_and_extensions(
                 .as_ref()
                 .unwrap()(window, cx);
         }
-        assert_eq!(invoked.get(), 3);
+        assert_eq!(invoked.get(), 4);
         v3::set_custom_templates_enabled(true, cx);
         let rows = v3::card::rows(&target, &host, &CardRows::default(), cx);
         rows.iter()

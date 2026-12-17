@@ -101,7 +101,7 @@ cargo run -p dr-view-elements --features capture --example elements-capture -- .
 - **提醒用对话框，不用系统的 alert。** 标题写「Drifting」（系统 alert 的标题就是程序名），正文是旧版那句话，一个「关闭」按钮。浮在页面上、带雾，Esc 或点雾也关。
 - **四位编号取 id 的后四位。** 旧版取前四位；新版的 id 是 UUID v7，前几位是时间，一本书里的要素都一样（截图里第一版全是「E.019A」），后四位是随机的，才分得开。
 - **类目改成重名会加「 2」。** F3 的 `category.update` 这样做；旧版允许两个类目同名。
-- **选颜色时停下才存。** 旧版的 `<input type="color">` 拖着选时每变一次就存一次；新版每次变化马上显示，停下 0.3 秒才存（`dr_view_elements::swatch::SETTLE`），一次选色是一步撤销，不是几十步。类目页和故事线页都是这样。
+- **选颜色时停下才存。** 旧版的 `<input type="color">` 拖着选时每变一次就存一次；新版每次变化马上显示，停下 0.3 秒才存（`dr_view_elements::swatch::SETTLE`），一次选色是一步撤销，不是几十步。类目页和故事线页都是这样。（这是当时的样子。2026-12-17 对过代码：格式 5 里只有泳道条目的页（`storyline.rs`）还能选颜色，它每变一次就存一次；`swatch.rs` 的 `Picked` 现在没有页在用。）
 - **字段是一行一行存的。** 旧版离开任何一个框就把整张字段表写回去；新版只写这一行（F3 的 `put_fields` / `remove_fields` 按字段 id 改），效果一样，另一台设备同时改了别的字段也不会被盖掉。新开的一行存进去以后，等 F3 的新快照回来认领它的 id，在这之前不会再存第二次（不会多出一个重复的字段）。
 - **离开名字框以后光标去了工作区**（旧版是让输入框失焦，焦点落到页面上）。
 - **四句旧版没翻译的话换成了意思一样的旧版字符串**：旧版中文里「更改类目」对话框的标题（`elementEditor.category.change`）、新建类目对话框的标题、占位字和按钮还是英文（Change Category、New Category、Category name…、Create）。这里用 ⋯ 菜单的「更改类目」、左栏的「新类目」、「未命名类目」和「创建」（`storyGraph.edge.create`）。
@@ -169,9 +169,10 @@ cargo run -p dr-view-elements --features capture --example elements-capture -- .
 
 ## 还没做的
 
-- 关联（节、卡片、关联选择器）、设定图、补丁。
-- 类目的要素模版、字段模版。
-- 面板的悬停卡（旧版 220 ms 后出，带更改类目、分组、删除）、帮手改动的 A / M 记号、名称列表里吸顶的类目头。
+这一节是第二个里程碑时写的，下面几样后来在别处做了（2026-12-17 对过代码）：补丁是 `dr-view-elements/src/patches.rs`；类目的两种模版在格式 5 里成了条目模板（`dr-view-templates`）；关联在格式 5 里成了关系（`dr-view-relations`，[kernel-v5.md](../kernel-v5.md) 第 19 节）；左栏的悬停卡和 A / M 记号见下文「K4 G2」以后各节。剩下没做的：
+
+- 设定图。
+- 名称列表里吸顶的类目头。
 - 帮手改概述、改字段时的演示（阶段 5）。
 - 目录栏里「概述 / 传 / 字段 / 关联 / 补丁」几项。
 
@@ -611,3 +612,13 @@ G3 待公共载荷进 main 后消费接收端；性能／heavy／截图目检和
 
 - `dr-shell/src/v3/mod.rs` 的 `Rendered` 新增 `CollapseAllState { has_foldable, any_expanded }`、`on_collapse_all_state` 与 `on_observe`；`dr-view-elements/src/panel.rs` 的 `LevelDisplay::collapse_all_state` 与 `collapse_or_expand_all` 共用可折叠层级枚举。
 - `dr-shell/src/v3/sidebar.rs` 的左栏工具条切换按钮（`v3-collapse-all`）与右栏审阅/素材库统一：任一层级展开时高亮强调色（`.accent()`）且提示「全部收起」（`v5_files::COLLAPSE_ALL`），全部收起时回落中性墨色且提示「全部展开」（`v5_files::EXPAND_ALL`），当前 Tab 无可折叠层级时禁用；`Sidebar` 通过状态差分观察器监听树视图通知，单独折叠/展开任一层级即时刷新按钮状态且不触发悬停重绘；移除不再使用的 `leftSidebar.actions.collapseAll` 拷贝键。回归：`dr-view-elements/tests/left_layouts.rs::left_sidebar_toggle_all_tracks_expanded_state_and_reacts_to_single_fold`。
+
+## r1217 SH：写作状态、「移动到…」、列表筛选（2026-12-17）
+
+0.1 有、`next/` 条目操作里缺的三样，照作者 2026-12-17 定的补回来。
+
+- **写作状态在悬停卡和「⋯」里改**（作者：「写作状态放三点按钮和悬停卡里可改」）。条目模板里有一个字段被标为写作状态（字段模块的 `status_field`），而且这个字段声明了选项，悬停卡就在动作行下面、删除上面多一节：节名是这个字段的名字（写书模板是「写作状态」），一个选项一行（草稿、已完成、已弃用，是 0.1 的叫法和砂笔图标；作者自己加的选项照写），选中的那一个带静止环，单选。条目页「⋯」里同样一节、同样的节名。点一下写进这个字段（`module.set_field`），⌘Z 一步回去。模板没有这样的字段就没有这一节。凡是条目悬停卡出现的地方（左栏、底栏卡片、看板、群岛）都是同一张卡（`dr-shell/src/v3/card.rs` 的 `status_rows`），所以一处做了处处都有。读字段的是 `BookV3::entry_status_field`。
+- **「移动到…」**（作者：「搬条目加移动到」）。悬停卡和「⋯」里「归属到…」下面一行，打开和「归属到」同一个样子的选择框（`dialogs.rs` 的 `EntryMode::Move`），点一行或 ↑↓ 回车就搬过去（`entry.move`），⌘Z 一步回去（外壳本来就给 `entry.move` 出「移动 · 名字」的撤销提示）。候选（`data::v3::move_targets`）：最上面一行「全部」，就是这个 Tab 的最外层，条目放得进去才有；下面照左栏的先后列出层级开着、`check_entry_move` 准它住进去的条目（它自己和住在它下面的不列，模板定的「只能住在哪里」照旧挡着），每行后面淡淡地写出这一行的上级路径；它现在住的那一处带勾、不能点，↑↓ 跳过它。只剩现在住的那一处时这一行不出。
+- **层级页列表的筛选**。层级页的列表和网格，排序那一行右边多一组分段按钮。出哪一组看列出来的条目带什么模块：有一个条目带「计入字数和导出」的正文（成书正文），就是 0.1 故事线页的「全部 / 已写 / 未起」，已写＝成书正文有字；没有成书正文、但有正文、字段或键值表，就是 0.1 类目页的「全部 / 已填写 / 未填写」，已填写＝有一个字段或键值表的一行有值、或正文有字；都没有就不出这一组。筛的时候留下合条件的条目和它们上面的层级行，网格里的小格也照筛。筛选不记住，换页回到「全部」。左栏和「挂在这里的条目」那一面不出筛选（`LevelDisplay::filters`）。
+- **测试**：`tests/sh_entry_ops.rs` 三条：`the_status_is_chosen_on_the_card_and_the_more_menu`（卡上三行、节名、静止环、⋯ 里同一节、点了写进字段、撤销回去）、`move_to_picks_where_an_entry_lives_with_the_keyboard`（候选、不列自己和下面的、选择框画出来、↓ 回车搬到第二幕、撤销回第一幕）、`a_level_list_narrows_to_written_or_filled_entries`（书稿出「已写 / 未起」、要素层级出「已填写 / 未填写」、筛出来的行）。
+

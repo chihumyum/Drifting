@@ -54,13 +54,6 @@ use crate::strings::t;
 /// How far the corner stands from the column's right and bottom edges.
 pub const CORNER_INSET: f32 = 16.0;
 
-/// A chapter's writing statuses, in the menu's order, with their brushes.
-pub const STATUSES: [(&str, Icon); 3] = [
-    ("draft", Icon::BrushLifted),
-    ("finished", Icon::BrushLaid),
-    ("discarded", Icon::BrushBroken),
-];
-
 /// How many open comments are anchored to `target` (for the corner badge).
 fn count_open_comments(book: &crate::book::Book, target: Option<&Target>) -> usize {
     let Some(v3) = book.v3() else {
@@ -518,16 +511,5 @@ impl Workspace {
                 }
             })
             .detach();
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_statuses_are_f3s() {
-        let names: Vec<&str> = STATUSES.iter().map(|(s, _)| *s).collect();
-        assert_eq!(names, ["draft", "finished", "discarded"]);
     }
 }

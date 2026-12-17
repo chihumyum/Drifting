@@ -416,6 +416,154 @@ pub mod v3 {
         out
     }
 
+    /// What a level's list can be narrowed to (2026-12-17, 0.1's
+    /// 「全部 / 已写 / 未起」 and 「已填写 / 未填写」), read off the modules of
+    /// the entries it lists: when one of them has prose that is part of the
+    /// book, whether that prose has words; otherwise, when one of them has
+    /// anything to fill in (a field, a key–value row, prose), whether
+    /// anything is filled in. A list whose entries have neither offers none.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum ListFilter {
+        /// 「已写 / 未起」.
+        Writing,
+        /// 「已填写 / 未填写」.
+        Filling,
+    }
+
+    /// The filter `ids`' list offers ([`ListFilter`]).
+    pub fn list_filter<'a>(
+        v: &dr_shell::book::v3::BookV3,
+        ids: impl IntoIterator<Item = &'a str>,
+    ) -> Option<ListFilter> {
+        let mut filling = false;
+        for id in ids {
+            let Some(tpl) = v.template_of(id) else {
+                continue;
+            };
+            for m in &tpl.modules {
+                match m.kind.as_str() {
+                    "prose" if m.config.in_book => return Some(ListFilter::Writing),
+                    "prose" | "fields" | "kv" => filling = true,
+                    _ => {}
+                }
+            }
+        }
+        filling.then_some(ListFilter::Filling)
+    }
+
+    /// Whether `id` is written / filled in, by `filter`; `None` when it has
+    /// nothing the filter reads (it shows only above an entry that does).
+    pub fn filter_done(
+        v: &dr_shell::book::v3::BookV3,
+        id: &str,
+        filter: ListFilter,
+    ) -> Option<bool> {
+        use dr_workspace::commands::v3::types::FieldValue;
+        let entry = v.entry(id)?;
+        let tpl = v.template_of(id)?;
+        let words = v.entry_words(id) > 0;
+        match filter {
+            ListFilter::Writing => tpl
+                .modules
+                .iter()
+                .any(|m| m.kind == "prose" && m.config.in_book)
+                .then_some(words),
+            ListFilter::Filling => {
+                let mut reads = false;
+                let mut filled = false;
+                for m in &tpl.modules {
+                    match m.kind.as_str() {
+                        "prose" => {
+                            reads = true;
+                            filled |= words;
+                        }
+                        "fields" => {
+                            reads = true;
+                            filled |= entry.fields.get(&m.id).is_some_and(|f| {
+                                f.values().any(|value| match value {
+                                    FieldValue::Text(t) => !t.trim().is_empty(),
+                                    FieldValue::List(xs) => !xs.is_empty(),
+                                    FieldValue::Number(_) | FieldValue::Bool(true) => true,
+                                    FieldValue::Bool(false) | FieldValue::Null => false,
+                                })
+                            });
+                        }
+                        "kv" => {
+                            reads = true;
+                            filled |= entry.kv.get(&m.id).is_some_and(|rows| {
+                                rows.iter().any(|r| !r.value.trim().is_empty())
+                            });
+                        }
+                        _ => {}
+                    }
+                }
+                reads.then_some(filled)
+            }
+        }
+    }
+
+    /// `rows` narrowed to the entries `filter` finds `done` (or not), each
+    /// with the rows above it it lives or hangs under.
+    pub fn filter_rows(
+        v: &dr_shell::book::v3::BookV3,
+        rows: Vec<Row>,
+        filter: ListFilter,
+        done: bool,
+    ) -> Vec<Row> {
+        let keep = |id: &str| filter_done(v, id, filter) == Some(done);
+        let mut rows = rows;
+        let mut kept = vec![false; rows.len()];
+        // The rows above the one at hand: (index, depth).
+        let mut above: Vec<(usize, usize)> = Vec::new();
+        for (i, row) in rows.iter_mut().enumerate() {
+            let depth = match row {
+                Row::Entry { depth, .. } | Row::Member { depth, .. } | Row::Tiles { depth, .. } => {
+                    *depth
+                }
+                _ => {
+                    kept[i] = true;
+                    continue;
+                }
+            };
+            while above.last().is_some_and(|&(_, d)| d >= depth) {
+                above.pop();
+            }
+            let hit = match row {
+                Row::Tiles { ids, .. } => {
+                    ids.retain(|id| keep(id));
+                    !ids.is_empty()
+                }
+                Row::Entry { id, .. } | Row::Member { id, .. } => keep(id),
+                _ => false,
+            };
+            if hit {
+                kept[i] = true;
+                for &(j, _) in &above {
+                    kept[j] = true;
+                }
+            }
+            above.push((i, depth));
+        }
+        rows.into_iter()
+            .zip(kept)
+            .filter_map(|(row, kept)| kept.then_some(row))
+            .collect()
+    }
+
+    /// The entries `rows` list.
+    fn listed(rows: &[Row]) -> impl Iterator<Item = &str> {
+        rows.iter()
+            .flat_map(|row| -> Box<dyn Iterator<Item = &str>> {
+                match row {
+                    Row::Entry { id, .. } | Row::Member { id, .. } => {
+                        Box::new(std::iter::once(id.as_str()))
+                    }
+                    Row::Tiles { ids, .. } => Box::new(ids.iter().map(String::as_str)),
+                    _ => Box::new(std::iter::empty()),
+                }
+            })
+    }
+
     mod board;
     pub use board::{
         BoardCard, BoardSection, BoardSpot, CARD_GAP, CARD_LEAST, SECTION_INDENT, board_columns,
@@ -608,6 +756,12 @@ pub mod v3 {
         pub host: LevelHost,
         pub display: Display,
         pub sort: SortOrder,
+        /// The list narrowed to the written / filled-in entries
+        /// (`Some(true)`), the others (`Some(false)`), or not (`None`);
+        /// for the page, not kept (2026-12-17).
+        pub filter: Option<bool>,
+        /// What the list can be narrowed to, read when it was last built.
+        pub filter_kind: Option<ListFilter>,
         pub folded: BTreeSet<String>,
         pub rows: Rc<Vec<Row>>,
         updated: UpdatedMap,
@@ -920,6 +1074,8 @@ pub mod v3 {
                 host,
                 display,
                 sort,
+                filter: None,
+                filter_kind: None,
                 folded,
                 rows: Rc::default(),
                 updated,
@@ -1151,6 +1307,22 @@ pub mod v3 {
             }
             cx.notify();
         }
+        /// Whether the list shows the sort row, and the filter beside it.
+        fn filters(&self) -> bool {
+            matches!(self.display, Display::List | Display::Grid)
+                && !matches!(
+                    self.host.surface,
+                    DisplaySurface::Members | DisplaySurface::Sidebar | DisplaySurface::BookTab
+                )
+        }
+        /// Narrows the list ([`Self::filter`]).
+        pub fn set_filter(&mut self, filter: Option<bool>, cx: &mut Context<Self>) {
+            if self.filter != filter {
+                self.filter = filter;
+                self.rebuild();
+            }
+            cx.notify();
+        }
         /// How many tiles a grid line holds.
         fn tiles_per_row(&self, depth: usize) -> usize {
             self.tile_space.map_or(1, |(width, body)| {
@@ -1197,7 +1369,7 @@ pub mod v3 {
         fn rebuild(&mut self) {
             self.rebuilds += 1;
             let reveal = self.take_reveal();
-            self.raw_rows = Rc::new(rows_sorted(
+            let mut rows = rows_sorted(
                 &self.host.page.book,
                 &self.host.level,
                 self.display,
@@ -1206,7 +1378,17 @@ pub mod v3 {
                 &self.updated,
                 &self.folded,
                 usize::MAX,
-            ));
+            );
+            self.filter_kind = None;
+            if let Some(v) = self.host.page.book.v3()
+                && self.filters()
+            {
+                self.filter_kind = list_filter(v, listed(&rows));
+                if let (Some(kind), Some(done)) = (self.filter_kind, self.filter) {
+                    rows = filter_rows(v, rows, kind, done);
+                }
+            }
+            self.raw_rows = Rc::new(rows);
             self.lay_out(reveal);
         }
         /// Puts the tiles of the rows last read from the book in lines for
@@ -3530,19 +3712,58 @@ pub mod v3 {
                     )));
                 }
             }
-            if matches!(self.display, Display::List | Display::Grid)
-                && !matches!(
-                    self.host.surface,
-                    DisplaySurface::Members | DisplaySurface::Sidebar | DisplaySurface::BookTab
-                )
-            {
+            if self.filters() {
                 let weak = cx.entity().downgrade();
                 let sort_sel = format!("g2-sort-scroll-{}", self.host.level);
+                // Beside the sort, the filter the listed entries offer.
+                let filter = self.filter_kind.map(|kind| {
+                    let (done, not) = match kind {
+                        ListFilter::Writing => (
+                            keys::storyline_editor::filters::WRITTEN,
+                            keys::storyline_editor::filters::UNWRITTEN,
+                        ),
+                        ListFilter::Filling => (
+                            keys::category_editor::filters::USED,
+                            keys::category_editor::filters::UNUSED,
+                        ),
+                    };
+                    let weak = cx.entity().downgrade();
+                    let level = self.host.level.clone();
+                    div()
+                        .debug_selector(move || format!("g2-filter-{level}"))
+                        .flex_shrink_0()
+                        .child(
+                            Segmented::new(
+                                SharedString::from(format!("g2-filter-{}", self.host.level)),
+                                [
+                                    t(cx, keys::storyline_editor::filters::ALL),
+                                    t(cx, done),
+                                    t(cx, not),
+                                ],
+                                match self.filter {
+                                    None => 0,
+                                    Some(true) => 1,
+                                    Some(false) => 2,
+                                },
+                            )
+                            .on_change(move |index, _, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.set_filter(
+                                        [None, Some(true), Some(false)][index.min(2)],
+                                        cx,
+                                    );
+                                });
+                            }),
+                        )
+                });
                 root = root.child(
                     scroll_x(SharedString::from(sort_sel.clone()))
                         .debug_selector(move || sort_sel.clone())
                         .restrict_scroll_to_axis()
                         .flex_shrink_0()
+                        .flex()
+                        .flex_row()
+                        .gap(px(dr_ui::tokens::space::S2))
                         .child(
                             Segmented::new(
                                 SharedString::from(format!("g2-sort-{}", self.host.level)),
@@ -3559,7 +3780,8 @@ pub mod v3 {
                                     this.set_sort(SortOrder::from_index(index), cx);
                                 });
                             }),
-                        ),
+                        )
+                        .children(filter),
                 );
             }
             let body = if self.display == Display::Board {

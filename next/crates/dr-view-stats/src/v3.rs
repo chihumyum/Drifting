@@ -103,6 +103,9 @@ pub struct RefEntry {
     pub count: u32,
 }
 
+/// How many of the most-mentioned entries [`Loaded::core`] keeps (0.1's eight).
+pub const CORE_ROWS: usize = 8;
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct EntryCoords {
     pub template_name: Option<String>,
@@ -118,6 +121,12 @@ pub struct SubtreeStats {
     pub total_words: u64,
     pub appeared_count: usize,
     pub unappeared: Vec<(String, String)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Distribution {
+    pub hosts: Vec<RefEntry>,
+    pub unattached: usize,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -166,6 +175,13 @@ pub struct Loaded {
     pub project_top_links: Vec<RefEntry>,
     pub coordinates: Option<EntryCoords>,
     pub subtree: Option<SubtreeStats>,
+    /// For an entry with entries attached to it: the entries the prose of
+    /// those attached mentions most (0.1's 「本线核心要素」), most first.
+    pub core: Vec<RefEntry>,
+    /// For an entry with entries living under it: the entries those are
+    /// attached to, with how many of them each (0.1's 「故事线分布」), most
+    /// first; and how many are attached nowhere.
+    pub distribution: Option<Distribution>,
     pub material: Option<MaterialStats>,
     /// Universal Markdown structure across the project's prose documents.
     pub project_structure: StructureSummary,
@@ -501,6 +517,8 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
 
     let mut coordinates = None;
     let mut subtree = None;
+    let mut core = Vec::new();
+    let mut distribution = None;
     let mut material_stats = None;
     let mut outbound_links = Vec::new();
     let mut inbound_links = Vec::new();
@@ -583,6 +601,48 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
                     appeared_count,
                     unappeared,
                 });
+            }
+            // What the entries attached to it mention, summed (0.1 counted a
+            // storyline's chapters' mentions the same way).
+            let mut mentioned: BTreeMap<String, u32> = BTreeMap::new();
+            for mem in memberships.iter().filter(|m| m.host == entry.id) {
+                if !map.get(&mem.member).is_some_and(|e| live(e)) {
+                    continue;
+                }
+                for (target, count) in outbound_map.get(mem.member.as_str()).into_iter().flatten() {
+                    if target != id {
+                        *mentioned.entry(target.clone()).or_insert(0) += count;
+                    }
+                }
+            }
+            core = to_ref_list(&mentioned)
+                .into_iter()
+                .take(CORE_ROWS)
+                .collect();
+            // Where the entries living under it are attached.
+            let children: Vec<&m::Entry> = entries
+                .iter()
+                .filter(|e| live(e) && e.parent.as_ref() == Some(&entry.id))
+                .collect();
+            if entry.level && !children.is_empty() {
+                let mut hosts: BTreeMap<String, u32> = BTreeMap::new();
+                let mut unattached = 0;
+                for child in &children {
+                    let mut attached = false;
+                    for mem in memberships.iter().filter(|m| m.member == child.id) {
+                        if map.get(&mem.host).is_some_and(|h| live(h)) {
+                            attached = true;
+                            *hosts.entry(mem.host.to_string()).or_insert(0) += 1;
+                        }
+                    }
+                    unattached += usize::from(!attached);
+                }
+                if !hosts.is_empty() {
+                    distribution = Some(Distribution {
+                        hosts: to_ref_list(&hosts),
+                        unattached,
+                    });
+                }
             }
             (entry.title.clone(), docs)
         }
@@ -816,6 +876,8 @@ pub fn load_at(ws: &Workspace, book: &str, scope: Scope, today: &Day) -> Result<
         project_top_links,
         coordinates,
         subtree,
+        core,
+        distribution,
         material: material_stats,
         project_structure,
         entry_structure,

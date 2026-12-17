@@ -265,6 +265,12 @@
       "verifying": "验证中…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "未填写",
+      "used": "已填写"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "梗概…",
     "untitledChapter": "无标题章节"
@@ -626,7 +632,8 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} 条构想",
-      "driftCount_other": "{{count}} 条构想"
+      "driftCount_other": "{{count}} 条构想",
+      "unaffiliated": "未归属"
     },
     "top": {
       "close": "收起左侧栏",
@@ -1226,6 +1233,7 @@
     "stats": {
       "completion": "完成度",
       "created": "创建",
+      "dialogueRatio": "对白比",
       "dimensions": "尺寸",
       "discardedParen": "（弃用 {{count}}）",
       "embeddedMaterials": "嵌入的素材",
@@ -1235,6 +1243,8 @@
       "materialFile": "文件",
       "name": "名称",
       "openComments": "未解决的批注与 TODO",
+      "paragraphSentence": "段落 / 句",
+      "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "最近",
       "references": "引用",
       "snapshotButton": "历史快照…",
@@ -1854,7 +1864,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "全部"
+      "all": "全部",
+      "unwritten": "未起",
+      "written": "已写"
     },
     "labels": {
       "color": "色标"
@@ -1865,6 +1877,7 @@
       "categoryNoElements": "还没有要素",
       "noCategories": "还没有要素类目"
     },
+    "focus": "聚焦",
     "isles": {
       "detail": {
         "close": "关闭",
@@ -2100,6 +2113,8 @@
     "markFromTemplate": "用模板的记号",
     "markGlyph": "一个字",
     "markSand": "砂笔",
+    "moveTo": "移动到…",
+    "moveToTitle": "移动到",
     "newEntry": "新建",
     "newTemplate": "新建模板",
     "open": "打开",
@@ -2280,6 +2295,7 @@
     "avgParagraph": "均段字数",
     "bestDay": "单日最高",
     "childrenAggregate": "下级聚合",
+    "coreEntries": "核心条目",
     "cumulativeGrowth": "累计字数趋势",
     "dailyTargetLine": "日目标",
     "dailyTrend": "每日产出",
@@ -2296,6 +2312,7 @@
     "longestStreak": "最长连续",
     "meanWords": "均值",
     "medianWords": "中位数",
+    "membershipDistribution": "归属分布",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落数",
     "projectOverview": "项目概况",

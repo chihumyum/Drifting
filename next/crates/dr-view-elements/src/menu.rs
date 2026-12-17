@@ -18,6 +18,7 @@ pub mod v3 {
     use std::rc::Rc;
 
     pub fn register(cx: &mut App) {
+        dr_shell::keymap::add_bindings(cx, crate::dialogs::v3::key_bindings);
         for (action, context_for) in [
             (
                 EntryAction::New,
@@ -53,6 +54,7 @@ pub mod v3 {
         for (action, mode) in [
             (EntryAction::ChangeTemplate, EntryMode::Template),
             (EntryAction::BelongTo, EntryMode::Membership),
+            (EntryAction::MoveTo, EntryMode::Move),
         ] {
             dr_shell::v3::add_entry_action(cx, action, move |target, host, _| {
                 let Target::Entry { id, .. } = target else {
@@ -68,6 +70,10 @@ pub mod v3 {
                     }
                     EntryMode::Membership => {
                         !crate::data::v3::membership_hosts(&host.book, id.as_str()).is_empty()
+                    }
+                    // Somewhere else to live than where it lives now.
+                    EntryMode::Move => {
+                        crate::data::v3::move_targets(&host.book, id.as_str()).len() > 1
                     }
                 };
                 if !enabled {

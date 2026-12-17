@@ -335,6 +335,31 @@ pub mod v3 {
     pub enum EntryMode {
         Template,
         Membership,
+        /// 「移动到…」: where the entry lives (2026-12-17).
+        Move,
+    }
+    /// The picker's key context.
+    pub const ENTRY_PICKER_KEYS: &str = "G2EntryPicker";
+    gpui::actions!(
+        entry_picker,
+        [
+            /// The place above the one the keyboard is on.
+            SelectPrevious,
+            /// The place below.
+            SelectNext,
+            /// Moves the entry to the place the keyboard is on.
+            Confirm,
+        ]
+    );
+    /// ↑↓ walk 「移动到…」's places, Enter moves there; the shell binds them
+    /// (`keymap::add_bindings`).
+    pub fn key_bindings() -> Vec<KeyBinding> {
+        let c = Some(ENTRY_PICKER_KEYS);
+        vec![
+            KeyBinding::new("up", SelectPrevious, c),
+            KeyBinding::new("down", SelectNext, c),
+            KeyBinding::new("enter", Confirm, c),
+        ]
     }
     pub struct EntryPicker {
         host: PageViewHost,
@@ -343,6 +368,9 @@ pub mod v3 {
         focus: FocusHandle,
         busy: bool,
         error: bool,
+        /// The place 「移动到…」's keyboard is on (an index of
+        /// [`crate::data::v3::move_targets`]).
+        at: Option<usize>,
         _workspace: Option<Subscription>,
     }
     pub fn open_entry(
@@ -380,6 +408,7 @@ pub mod v3 {
                 focus: cx.focus_handle(),
                 busy: false,
                 error: false,
+                at: None,
                 _workspace: None,
             }
         }
@@ -397,6 +426,67 @@ pub mod v3 {
         fn close(&self, cx: &mut Context<Self>) {
             let id = cx.entity_id();
             dr_shell::dialogs::hide(cx, id);
+        }
+        /// The places 「移动到…」 offers, each with whether the entry lives
+        /// there now.
+        fn places(&self) -> Vec<(Option<String>, bool)> {
+            let book = &self.host.book;
+            let here = crate::data::v3::residence(book, &self.origin);
+            crate::data::v3::move_targets(book, &self.origin)
+                .into_iter()
+                .map(|place| {
+                    let current = here.as_ref() == Some(&place);
+                    (place, current)
+                })
+                .collect()
+        }
+        /// The keyboard onto the next place it can move to, `step` rows on.
+        fn step(&mut self, step: isize, cx: &mut Context<Self>) {
+            if !matches!(self.mode, EntryMode::Move) {
+                return;
+            }
+            let places = self.places();
+            let open: Vec<usize> = (0..places.len()).filter(|&i| !places[i].1).collect();
+            if open.is_empty() {
+                return;
+            }
+            let at = match self.at.and_then(|at| open.iter().position(|&i| i == at)) {
+                Some(k) => (k as isize + step).rem_euclid(open.len() as isize) as usize,
+                None if step < 0 => open.len() - 1,
+                None => 0,
+            };
+            self.at = Some(open[at]);
+            cx.notify();
+        }
+        fn confirm(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+            let Some(at) = self.at else { return };
+            let Some((place, false)) = self.places().into_iter().nth(at) else {
+                return;
+            };
+            let book = self.host.book.clone();
+            self.move_to(place, book, window, cx);
+        }
+        fn move_to(
+            &mut self,
+            parent: Option<String>,
+            book: std::rc::Rc<dr_shell::book::Book>,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            if self.busy {
+                return;
+            }
+            let Some(host) = self.host(book, cx) else {
+                self.close(cx);
+                return;
+            };
+            if !crate::data::v3::move_targets(&host.book, &self.origin).contains(&parent)
+                || crate::data::v3::residence(&host.book, &self.origin) == Some(parent.clone())
+            {
+                return;
+            }
+            let input = json!({"book":host.book_id,"id":self.origin,"parent":parent});
+            self.submit(host, "entry.move", input, true, window, cx);
         }
         fn host(&self, book: std::rc::Rc<dr_shell::book::Book>, cx: &App) -> Option<PageViewHost> {
             let current = crate::data::v3::fresh(&self.host, cx)?;
@@ -496,7 +586,9 @@ pub mod v3 {
             self.busy = true;
             self.error = false;
             cx.notify();
-            // Changing the template offers 「撤销」 once it is done.
+            // Changing the template offers 「撤销」 once it is done (a move
+            // is offered by the workspace's notice for every move,
+            // `undo::is_offered_move`).
             let offer = (name == "entry.update").then(|| host.clone());
             let origin = self.origin.clone();
             let lib = host.library;
@@ -547,6 +639,7 @@ pub mod v3 {
                 match self.mode {
                     EntryMode::Template => keys::v3_shell::CHANGE_TEMPLATE,
                     EntryMode::Membership => keys::v3_shell::BELONG_TO,
+                    EntryMode::Move => keys::v3_shell::MOVE_TO_TITLE,
                 },
             );
             let mut body = div()
@@ -560,7 +653,69 @@ pub mod v3 {
                 .max_h(px(320.0))
                 .flex()
                 .flex_col();
-            if matches!(self.mode, EntryMode::Membership) {
+            if matches!(self.mode, EntryMode::Move) {
+                // Each place under the titles of the places it is in.
+                let mut above: std::collections::HashMap<&str, &str> = Default::default();
+                for (level, l) in &v.levels {
+                    for child in &l.children {
+                        above.insert(child.as_str(), level.as_str());
+                    }
+                }
+                let path = |id: &str| -> String {
+                    let mut titles = Vec::new();
+                    let mut at = above.get(id).copied();
+                    while let Some(level) = at {
+                        titles.push(v.entry(level).map_or("", |e| e.title.as_str()));
+                        at = above.get(level).copied();
+                    }
+                    titles.reverse();
+                    titles.join(" / ")
+                };
+                for (index, (place, current)) in self.places().into_iter().enumerate() {
+                    let (icon, label, trailing) = match place.as_deref() {
+                        None => (
+                            dr_ui::components::menu::RowIcon::Brush(Icon::Folder),
+                            t(cx, keys::v3_shell::OUTERMOST),
+                            String::new(),
+                        ),
+                        Some(id) => {
+                            let Some(target) = dr_shell::v3::entry_target(id) else {
+                                continue;
+                            };
+                            let (mark, color) = book.mark(&target);
+                            let title = book.title(&target).unwrap_or_default().to_owned();
+                            (
+                                dr_ui::components::menu::RowIcon::Mark(mark, color),
+                                title.into(),
+                                path(id),
+                            )
+                        }
+                    };
+                    let go = weak.clone();
+                    let chosen = place.clone();
+                    let selected_book = book.clone();
+                    let mut item = MenuItem::new(
+                        SharedString::from(format!(
+                            "g2-move-{}",
+                            place.as_deref().unwrap_or("outermost")
+                        )),
+                        icon,
+                        label,
+                    )
+                    .checked(current)
+                    .current(self.at == Some(index))
+                    .disabled(self.busy || current)
+                    .on_click(move |_, window, cx| {
+                        let _ = go.update(cx, |this, cx| {
+                            this.move_to(chosen.clone(), selected_book.clone(), window, cx);
+                        });
+                    });
+                    if !trailing.is_empty() {
+                        item = item.trailing(trailing);
+                    }
+                    list = list.child(item);
+                }
+            } else if matches!(self.mode, EntryMode::Membership) {
                 for id in crate::data::v3::membership_hosts(&book, &self.origin) {
                     let Some(host) = v.entry(&id) else { continue };
                     let Some(target) = dr_shell::v3::entry_target(&id) else {
@@ -697,12 +852,15 @@ pub mod v3 {
             div()
                 .id("g2-entry-picker")
                 .track_focus(&self.focus)
-                .key_context("G2EntryPicker")
+                .key_context(ENTRY_PICKER_KEYS)
                 .on_action(cx.listener(|this, _: &Dismiss, _, cx| {
                     if !this.busy {
                         this.close(cx);
                     }
                 }))
+                .on_action(cx.listener(|this, _: &SelectPrevious, _, cx| this.step(-1, cx)))
+                .on_action(cx.listener(|this, _: &SelectNext, _, cx| this.step(1, cx)))
+                .on_action(cx.listener(|this, _: &Confirm, window, cx| this.confirm(window, cx)))
                 .child(dialog)
                 .into_any_element()
         }

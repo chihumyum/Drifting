@@ -29,7 +29,7 @@ use dr_shell::v3::{
 };
 use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
-use dr_ui::components::{Button, CardBody, HoverCard, paper};
+use dr_ui::components::{Button, CardBody, HoverCard, Switch, paper};
 use dr_ui::fonts::Role;
 use dr_ui::glass;
 use dr_ui::input::field::{FieldEvent, TextField};
@@ -311,6 +311,32 @@ impl Render for OverviewHeadEnd {
                     .child(self.threshold_field.clone()),
             );
 
+        let focus_label = t(cx, k_se::FOCUS);
+        let weak_focus = self.overview.clone();
+        let focus_control = div()
+            .id("se-focus-control")
+            .debug_selector(|| "se-focus-control".into())
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(4.0))
+            .child(
+                div()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
+                    .whitespace_nowrap()
+                    .child(focus_label.clone()),
+            )
+            .child(
+                Switch::new("se-focus-switch", ov.read(cx).focus_lines)
+                    .label(focus_label)
+                    .on_change(move |on, _, cx| {
+                        if let Some(ov) = weak_focus.upgrade() {
+                            ov.update(cx, |this, cx| this.set_focus_lines(on, cx));
+                        }
+                    }),
+            );
+
         let weak_reset = self.overview.clone();
         let reset_btn = Button::new("se-reset-btn", t(cx, k_se::RESET))
             .text()
@@ -337,6 +363,7 @@ impl Render for OverviewHeadEnd {
                     .child(self.search_field.clone()),
             )
             .child(thresh_control)
+            .child(focus_control)
             .child(reset_btn)
             .into_any_element()
     }
@@ -425,6 +452,9 @@ pub struct ElementOverview {
     cooccurrences_stale: bool,
     index_watch: Option<index_watch::IndexWatch>,
     pub(crate) lines_on: bool,
+    /// 「聚焦」 (2026-12-17, 0.1's): only the lines between cards in sight
+    /// are drawn.
+    pub(crate) focus_lines: bool,
     pub(crate) line_threshold: u32,
     pub(crate) find_query: String,
     pub(crate) cached_present_ids: HashSet<String>,
@@ -521,6 +551,7 @@ impl ElementOverview {
             cooccurrences_stale: false,
             index_watch: None,
             lines_on: true,
+            focus_lines: false,
             line_threshold: 2,
             find_query: String::new(),
             cached_present_ids: HashSet::new(),
@@ -668,6 +699,9 @@ impl ElementOverview {
             let parsed = parse_overview_memory(raw_mem.as_ref());
             if let Some(on) = parsed.lines_on {
                 self.lines_on = on;
+            }
+            if let Some(on) = parsed.focus {
+                self.focus_lines = on;
             }
             if let Some(thresh) = parsed.line_threshold {
                 self.line_threshold = thresh;
@@ -927,6 +961,7 @@ impl ElementOverview {
             ]),
             zoom: Some((self.zoom * 1000.0).round() / 1000.0),
             lines_on: Some(self.lines_on),
+            focus: Some(self.focus_lines),
             line_threshold: Some(self.line_threshold),
             hidden_relation_types,
             pinned_islands,
@@ -1262,6 +1297,66 @@ impl ElementOverview {
         self.lines_on = !self.lines_on;
         self.persist_overview_memory(cx);
         cx.notify();
+    }
+
+    pub fn focus_lines(&self) -> bool {
+        self.focus_lines
+    }
+
+    pub fn set_focus_lines(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.focus_lines != on {
+            self.focus_lines = on;
+            self.persist_overview_memory(cx);
+        }
+        cx.notify();
+    }
+
+    /// While 「聚焦」 is on, the entries whose cards are in sight (any part
+    /// of the card, as 0.1 did); `None` when it is off or before the canvas
+    /// was first laid out.
+    pub fn in_sight(&self) -> Option<HashSet<String>> {
+        if !self.focus_lines {
+            return None;
+        }
+        let bounds = self.viewport_bounds?;
+        let (vw, vh) = (f32::from(bounds.size.width), f32::from(bounds.size.height));
+        let (hw, hh) = (CELL_W * self.zoom / 2.0, CELL_H * self.zoom / 2.0);
+        Some(
+            self.element_centers
+                .iter()
+                .filter(|(_, c)| {
+                    let (x, y) = (c.x * self.zoom + self.pan.x, c.y * self.zoom + self.pan.y);
+                    x + hw >= 0.0 && x - hw <= vw && y + hh >= 0.0 && y - hh <= vh
+                })
+                .map(|(id, _)| id.clone())
+                .collect(),
+        )
+    }
+
+    /// The pairs of entries a line is drawn between now: the paragraph
+    /// lines', then the relations' (`ink` as [`Self::relation_curves`]).
+    pub fn drawn_lines(&self, ink: Rgb) -> Vec<(String, String)> {
+        let sight = self.in_sight();
+        let seen = |a: &str, b: &str| {
+            sight
+                .as_ref()
+                .is_none_or(|s| s.contains(a) && s.contains(b))
+        };
+        let sand = self.active_sand_pairs_rc();
+        let curves = self.relation_curves(ink);
+        sand.iter()
+            .filter(|p| {
+                self.element_centers.contains_key(&p.a) && self.element_centers.contains_key(&p.b)
+            })
+            .map(|p| (p.a.as_str(), p.b.as_str()))
+            .chain(
+                curves
+                    .iter()
+                    .map(|c| (c.from_id.as_str(), c.to_id.as_str())),
+            )
+            .filter(|(a, b)| seen(a, b))
+            .map(|(a, b)| (a.to_owned(), b.to_owned()))
+            .collect()
     }
 
     pub fn line_threshold(&self) -> u32 {
@@ -2145,6 +2240,7 @@ impl ElementOverview {
         &self,
         sand_pairs: Rc<[IslePair]>,
         curves: Rc<[RelationCurve]>,
+        sight: Option<Rc<HashSet<String>>>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Canvas<()> {
@@ -2180,6 +2276,12 @@ impl ElementOverview {
                     let p_max_y = f32::from(p0.y).max(f32::from(p2.y)).max(f32::from(ctrl.y));
                     p_max_x < min_sx || p_min_x > max_sx || p_max_y < min_sy || p_min_y > max_sy
                 };
+                // 「聚焦」: only between cards in sight.
+                let seen = |a: &str, b: &str| {
+                    sight
+                        .as_ref()
+                        .is_none_or(|s| s.contains(a) && s.contains(b))
+                };
 
                 // 1. Prose shared-paragraph sand lines (`正文同段`), batched into quantized
                 //    `(strength_bucket, touches_active)` strokes to avoid per-pair tessellation.
@@ -2189,6 +2291,10 @@ impl ElementOverview {
                 let mut in_sight = Vec::with_capacity(sand.len());
                 let mut room = [0usize; SAND_BUCKETS * 2];
                 for curve in sand.iter() {
+                    let pair = &sand_pairs[curve.pair];
+                    if !seen(&pair.a, &pair.b) {
+                        continue;
+                    }
                     let p0 = to_screen(curve.from.0, curve.from.1);
                     let p2 = to_screen(curve.to.0, curve.to.1);
                     let ctrl = to_screen(curve.ctrl.0, curve.ctrl.1);
@@ -2232,7 +2338,7 @@ impl ElementOverview {
                 // 2. Canonical relation arcs, each its own path: drawn as
                 //    one, overlapping arcs came out a few levels different
                 //    where they cross (r1206 P2 tried it).
-                for edge in curves.iter() {
+                for edge in curves.iter().filter(|e| seen(&e.from_id, &e.to_id)) {
                     let is_selected = active_id
                         .as_deref()
                         .is_some_and(|aid| edge.from_id == aid || edge.to_id == aid);
@@ -2312,7 +2418,8 @@ impl Render for ElementOverview {
             window,
             cx,
         );
-        let lines_canvas = self.render_lines_canvas(sand_pairs, curves, window, cx);
+        let sight = self.in_sight().map(Rc::new);
+        let lines_canvas = self.render_lines_canvas(sand_pairs, curves, sight, window, cx);
 
         let legend = self.render_legend(window, cx);
         let island = self.render_floating_island(window, cx);

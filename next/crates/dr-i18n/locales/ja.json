@@ -267,6 +267,12 @@
       "verifying": "検証中…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "空",
+      "used": "記入済み"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "あらすじ…",
     "untitledChapter": "無題の章"
@@ -628,7 +634,8 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}}件のアイデア",
-      "driftCount_other": "{{count}}件のアイデア"
+      "driftCount_other": "{{count}}件のアイデア",
+      "unaffiliated": "所属なし"
     },
     "top": {
       "close": "左サイドバーを閉じる",
@@ -1233,6 +1240,7 @@
     "stats": {
       "completion": "完成度",
       "created": "作成済み",
+      "dialogueRatio": "会話の割合",
       "dimensions": "寸法",
       "discardedParen": "（不採用{{count}}）",
       "embeddedMaterials": "埋め込み資料",
@@ -1242,6 +1250,8 @@
       "materialFile": "ファイル",
       "name": "名前",
       "openComments": "未解決コメントとTODO",
+      "paragraphSentence": "段落／文",
+      "paragraphSentenceValue": "{{paragraphs}}段落・{{sentences}}文",
       "recent": "最近",
       "references": "参照",
       "snapshotButton": "履歴スナップショット…",
@@ -1861,7 +1871,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "すべて"
+      "all": "すべて",
+      "unwritten": "未着手",
+      "written": "執筆済み"
     },
     "labels": {
       "color": "色"
@@ -1872,6 +1884,7 @@
       "categoryNoElements": "要素はまだありません",
       "noCategories": "要素のカテゴリはまだありません"
     },
+    "focus": "フォーカス",
     "isles": {
       "detail": {
         "close": "閉じる",
@@ -2107,6 +2120,8 @@
     "markFromTemplate": "テンプレートの印を使う",
     "markGlyph": "一文字",
     "markSand": "砂の印",
+    "moveTo": "移動先…",
+    "moveToTitle": "移動先",
     "newEntry": "新規作成",
     "newTemplate": "新規テンプレート",
     "open": "開く",
@@ -2287,6 +2302,7 @@
     "avgParagraph": "平均段落長",
     "bestDay": "1日最高",
     "childrenAggregate": "配下の集計",
+    "coreEntries": "主な項目",
     "cumulativeGrowth": "累計文字数推移",
     "dailyTargetLine": "日次目標",
     "dailyTrend": "日次出力",
@@ -2303,6 +2319,7 @@
     "longestStreak": "最長連続",
     "meanWords": "平均",
     "medianWords": "中央値",
+    "membershipDistribution": "所属先の分布",
     "outboundLinks": "参照先",
     "paragraphsCount": "段落数",
     "projectOverview": "プロジェクト概要",

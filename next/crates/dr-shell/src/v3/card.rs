@@ -25,6 +25,8 @@ pub enum EntryAction {
     New,
     ChangeTemplate,
     BelongTo,
+    /// 「移动到…」: where the entry lives, chosen from a list (2026-12-17).
+    MoveTo,
     /// A new entry attached to the entry (`entry.create` with `host`): the
     /// 「新建」 of an entry page's 「挂在这里的条目」 (`kernel-v5.md` §16
     /// 「新建」). Not on the card.
@@ -39,11 +41,95 @@ pub struct Row {
     pub checked: bool,
     /// None means the owning group has no handler for this entry yet.
     pub run: Option<RunRow>,
+    /// The single choice the row is one value of (the status field's name):
+    /// such rows are drawn together under it, `checked` on the value held.
+    pub choice: Option<SharedString>,
 }
 /// The row that puts the entry into Recently Deleted.
 pub const TRASH: &str = "entry-trash";
 /// The row that opens the entry (not on its own page's ⋯ menu).
 pub const OPEN: &str = "entry-open";
+/// The rows that set the entry's status: `entry-status-<value>`.
+pub const STATUS: &str = "entry-status-";
+
+/// What a status value is called: the built-in ones in the author's
+/// language, any other as it is written.
+pub fn status_label(value: &str, cx: &App) -> SharedString {
+    use keys::editor_top_bar::status;
+    match value {
+        "draft" => t(cx, status::DRAFT),
+        "finished" => t(cx, status::FINISHED),
+        "discarded" => t(cx, status::DISCARDED),
+        "drifting" => t(cx, status::DRIFTING),
+        "resting" => t(cx, status::RESTING),
+        other => other.to_owned().into(),
+    }
+}
+
+/// The brush of a status value (0.1's), a plain disc for the author's own.
+fn status_icon(value: &str) -> Icon {
+    match value {
+        "draft" => Icon::BrushLifted,
+        "finished" => Icon::BrushLaid,
+        "discarded" => Icon::BrushBroken,
+        "drifting" => Icon::Fluff,
+        "resting" => Icon::StoneSunk,
+        _ => Icon::InkDisc,
+    }
+}
+
+/// One row per value the entry's status field offers, the one it holds
+/// checked; choosing another writes it (`module.set_field`, one step back).
+fn status_rows(entry: &str, host: &PageMenuHost, cx: &App) -> Vec<Row> {
+    let Some(f) = host.book.v3().and_then(|v| v.entry_status_field(entry)) else {
+        return Vec::new();
+    };
+    let choice: SharedString = f.name.to_owned().into();
+    f.options
+        .iter()
+        .map(|value| {
+            let (weak, book) = (host.workspace.clone(), host.book_id.clone());
+            let (entry, module, field, value_) = (
+                entry.to_owned(),
+                f.module.to_owned(),
+                f.field.to_owned(),
+                value.clone(),
+            );
+            let run: RunRow = Rc::new(move |_, cx| {
+                let Some(ws) = weak.upgrade() else { return };
+                ws.update(cx, |ws, cx| {
+                    let held = ws.book.v3().and_then(|v| v.entry_status_field(&entry));
+                    let Some(held) = held.filter(|_| ws.book_id == book) else {
+                        return;
+                    };
+                    if held.module != module
+                        || held.field != field
+                        || held.value == Some(value_.as_str())
+                    {
+                        return;
+                    }
+                    ws.run_command(
+                        "module.set_field",
+                        serde_json::json!({
+                            "book": book, "entry": entry, "module": module,
+                            "field": field, "value": value_,
+                        }),
+                        cx,
+                    );
+                });
+            });
+            Row {
+                id: format!("{STATUS}{value}").into(),
+                label: status_label(value, cx),
+                icon: status_icon(value).into(),
+                danger: false,
+                checked: f.value == Some(value.as_str()),
+                run: Some(run),
+                choice: Some(choice.clone()),
+            }
+        })
+        .collect()
+}
 impl From<PageMenuItem> for Row {
     fn from(row: PageMenuItem) -> Self {
         Self {
@@ -53,6 +139,7 @@ impl From<PageMenuItem> for Row {
             danger: row.danger,
             checked: row.checked,
             run: Some(row.run),
+            choice: None,
         }
     }
 }
@@ -85,6 +172,7 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
         danger: false,
         checked: false,
         run,
+        choice: None,
     };
     let mut extensions = super::entry_card_rows(target, host, cx);
     extensions.lead.extend(extra.lead.clone());
@@ -139,6 +227,12 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
         Icon::Folder,
         super::entry_action(EntryAction::BelongTo, target, host, cx),
     ));
+    out.push(row(
+        "entry-move-to",
+        keys::v3_shell::MOVE_TO,
+        Icon::GateOut,
+        super::entry_action(EntryAction::MoveTo, target, host, cx),
+    ));
     out.extend(
         extensions
             .before_danger
@@ -146,6 +240,8 @@ pub fn rows(target: &Target, host: &PageMenuHost, extra: &CardRows, cx: &App) ->
             .flat_map(|s| s.items)
             .map(Row::from),
     );
+    // The status's values: a section of their own below the actions.
+    out.extend(status_rows(id.as_str(), host, cx));
     let (weak, book, id) = (host.workspace.clone(), host.book_id.clone(), id.to_string());
     let trash: RunRow = Rc::new(move |_, cx| {
         if let Some(ws) = weak.upgrade() {
@@ -247,15 +343,7 @@ pub fn body_keyed(
             meta_parts.push(tpl.name.clone());
         }
         if let Some(status) = v.entry_status(eid) {
-            let status_label = match status {
-                "draft" => t(cx, keys::editor_top_bar::status::DRAFT).to_string(),
-                "finished" => t(cx, keys::editor_top_bar::status::FINISHED).to_string(),
-                "discarded" => t(cx, keys::editor_top_bar::status::DISCARDED).to_string(),
-                "drifting" => t(cx, keys::editor_top_bar::status::DRIFTING).to_string(),
-                "resting" => t(cx, keys::editor_top_bar::status::RESTING).to_string(),
-                other => other.to_owned(),
-            };
-            meta_parts.push(status_label);
+            meta_parts.push(status_label(status, cx).to_string());
         }
         let aliases = v.entry_aliases(eid);
         if !aliases.is_empty() {
@@ -273,16 +361,38 @@ pub fn body_keyed(
             .collect();
         keys.update(cx, |k, _| k.set_rows(rows));
     }
-    let build_section = |danger: bool| -> Vec<AnyElement> {
+    let build_section = |danger: bool, choice: bool| -> Vec<AnyElement> {
         all.iter()
             .enumerate()
-            .filter(|(_, r)| r.danger == danger)
+            .filter(|(_, r)| r.danger == danger && r.choice.is_some() == choice)
             .map(|(index, row)| render_card_action(id, row, keys.map(|k| (k, index))))
             .collect()
     };
-    let primary_actions = build_section(false);
+    let primary_actions = build_section(false, false);
     if !primary_actions.is_empty() {
         body = body.section(primary_actions);
+    }
+    // A single choice is a section under its name, its values all shown and
+    // the one held keeping its ring (0.1's status rows on the card).
+    let choices = build_section(false, true);
+    if let Some(name) = all.iter().find_map(|r| r.choice.clone())
+        && !choices.is_empty()
+    {
+        let theme = Theme::of(window, cx);
+        let mut section = vec![
+            div()
+                .id(SharedString::from(format!("{id}-choice")))
+                .debug_selector(|| "entry-card-choice".into())
+                .px(px(menu_tok::HOVER_CARD_PAD))
+                .pb(px(2.0))
+                .font_role(Role::Ui)
+                .type_px(theme.scale.caption, theme.scale.line_caption)
+                .text_color(theme.palette.ink(3).solid())
+                .child(name)
+                .into_any_element(),
+        ];
+        section.extend(choices);
+        body = body.section(section);
     }
     if let Target::Entry { id: entry_id, .. } = target
         && let Some(v) = host.book.v3()
@@ -403,7 +513,7 @@ pub fn body_keyed(
             body = body.section(info_els);
         }
     }
-    let danger_actions = build_section(true);
+    let danger_actions = build_section(true, false);
     if !danger_actions.is_empty() {
         body = body.section(danger_actions);
     }

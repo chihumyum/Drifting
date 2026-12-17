@@ -267,6 +267,12 @@
       "verifying": "正在驗證…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "空白",
+      "used": "已填寫"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "梗概…",
     "untitledChapter": "未命名章節"
@@ -628,7 +634,8 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "{{count}} 個構想",
-      "driftCount_other": "{{count}} 個構想"
+      "driftCount_other": "{{count}} 個構想",
+      "unaffiliated": "無歸屬"
     },
     "top": {
       "close": "關閉左側欄",
@@ -1233,6 +1240,7 @@
     "stats": {
       "completion": "完成度",
       "created": "已建立",
+      "dialogueRatio": "對話比例",
       "dimensions": "尺寸",
       "discardedParen": "（已棄用 {{count}}）",
       "embeddedMaterials": "嵌入素材",
@@ -1242,6 +1250,8 @@
       "materialFile": "檔案",
       "name": "名稱",
       "openComments": "未解決批註與待辦",
+      "paragraphSentence": "段落／句子",
+      "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "近期",
       "references": "引用",
       "snapshotButton": "歷史快照…",
@@ -1861,7 +1871,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "全部"
+      "all": "全部",
+      "unwritten": "尚未開始",
+      "written": "已撰寫"
     },
     "labels": {
       "color": "顏色"
@@ -1872,6 +1884,7 @@
       "categoryNoElements": "尚無要素",
       "noCategories": "尚無要素分類"
     },
+    "focus": "聚焦",
     "isles": {
       "detail": {
         "close": "關閉",
@@ -2107,6 +2120,8 @@
     "markFromTemplate": "用範本的記號",
     "markGlyph": "一個字",
     "markSand": "砂筆",
+    "moveTo": "移至…",
+    "moveToTitle": "移至",
     "newEntry": "新增",
     "newTemplate": "新增範本",
     "open": "開啟",
@@ -2287,6 +2302,7 @@
     "avgParagraph": "均段字數",
     "bestDay": "單日最高",
     "childrenAggregate": "下級彙總",
+    "coreEntries": "核心條目",
     "cumulativeGrowth": "累計字數趨勢",
     "dailyTargetLine": "日目標",
     "dailyTrend": "每日產出",
@@ -2303,6 +2319,7 @@
     "longestStreak": "最長連續",
     "meanWords": "均值",
     "medianWords": "中位數",
+    "membershipDistribution": "歸屬分布",
     "outboundLinks": "引用其他",
     "paragraphsCount": "段落數",
     "projectOverview": "專案概況",

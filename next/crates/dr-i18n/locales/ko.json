@@ -267,6 +267,12 @@
       "verifying": "검증 중…"
     }
   },
+  "categoryEditor": {
+    "filters": {
+      "unused": "비어 있음",
+      "used": "작성됨"
+    }
+  },
   "chapterEditor": {
     "synopsisPlaceholder": "줄거리…",
     "untitledChapter": "제목 없는 장"
@@ -628,7 +634,8 @@
   "leftSidebar": {
     "groups": {
       "driftCount_one": "아이디어 {{count}}개",
-      "driftCount_other": "아이디어 {{count}}개"
+      "driftCount_other": "아이디어 {{count}}개",
+      "unaffiliated": "소속 없음"
     },
     "top": {
       "close": "왼쪽 사이드바 닫기",
@@ -1233,6 +1240,7 @@
     "stats": {
       "completion": "완성도",
       "created": "생성됨",
+      "dialogueRatio": "대화 비율",
       "dimensions": "규격",
       "discardedParen": " (폐기 {{count}})",
       "embeddedMaterials": "삽입된 자료",
@@ -1242,6 +1250,8 @@
       "materialFile": "파일",
       "name": "이름",
       "openComments": "미해결 댓글 및 할 일",
+      "paragraphSentence": "문단 / 문장",
+      "paragraphSentenceValue": "{{paragraphs}}문단 · {{sentences}}문장",
       "recent": "최근",
       "references": "참조",
       "snapshotButton": "기록 스냅샷…",
@@ -1861,7 +1871,9 @@
   },
   "storylineEditor": {
     "filters": {
-      "all": "전체"
+      "all": "전체",
+      "unwritten": "시작 전",
+      "written": "작성됨"
     },
     "labels": {
       "color": "색상"
@@ -1872,6 +1884,7 @@
       "categoryNoElements": "아직 요소가 없습니다",
       "noCategories": "아직 요소 분류가 없습니다"
     },
+    "focus": "집중",
     "isles": {
       "detail": {
         "close": "닫기",
@@ -2107,6 +2120,8 @@
     "markFromTemplate": "템플릿 표식 사용",
     "markGlyph": "한 글자",
     "markSand": "모래 표식",
+    "moveTo": "이동…",
+    "moveToTitle": "이동",
     "newEntry": "새로 만들기",
     "newTemplate": "새 템플릿",
     "open": "열기",
@@ -2287,6 +2302,7 @@
     "avgParagraph": "평균 문단",
     "bestDay": "최고 기록",
     "childrenAggregate": "하위 요약",
+    "coreEntries": "핵심 항목",
     "cumulativeGrowth": "누적 분량 추이",
     "dailyTargetLine": "일일 목표",
     "dailyTrend": "일일 분량",
@@ -2303,6 +2319,7 @@
     "longestStreak": "최장 연속",
     "meanWords": "평균",
     "medianWords": "중앙값",
+    "membershipDistribution": "소속 분포",
     "outboundLinks": "참조 항목",
     "paragraphsCount": "문단 수",
     "projectOverview": "프로젝트 개요",

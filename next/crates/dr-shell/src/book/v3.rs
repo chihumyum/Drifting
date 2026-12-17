@@ -106,6 +106,19 @@ pub struct OpenCommentSpot {
     pub spot: OpenSpotKind,
 }
 
+/// An entry's status field ([`BookV3::entry_status_field`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct StatusField<'a> {
+    pub module: &'a str,
+    pub field: &'a str,
+    /// The field's name (「写作状态」 in the writing template).
+    pub name: &'a str,
+    /// The values it offers, in the field's order.
+    pub options: &'a [String],
+    /// The value it holds, if any.
+    pub value: Option<&'a str>,
+}
+
 /// An entry in Recently Deleted, as the left column lists it.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Trashed {
@@ -516,6 +529,35 @@ impl BookV3 {
             }
         }
         None
+    }
+
+    /// The field that holds the entry's status: the `status_field` of a
+    /// fields module in its template, when that field declares options to
+    /// choose from (2026-12-17: chosen on the hover card and the ⋯).
+    pub fn entry_status_field(&self, id: &str) -> Option<StatusField<'_>> {
+        let entry = self.entry(id)?;
+        let tpl = self.template_of(id)?;
+        tpl.modules.iter().find_map(|m| {
+            if m.kind != "fields" {
+                return None;
+            }
+            let fid = m.config.status_field.as_deref()?;
+            let def = m.config.defs.iter().find(|d| d.id == fid)?;
+            if def.options.is_empty() {
+                return None;
+            }
+            let value = match entry.fields.get(&m.id).and_then(|f| f.get(fid)) {
+                Some(types::FieldValue::Text(s)) if !s.trim().is_empty() => Some(s.as_str()),
+                _ => None,
+            };
+            Some(StatusField {
+                module: m.id.as_str(),
+                field: def.id.as_str(),
+                name: def.name.as_str(),
+                options: &def.options,
+                value,
+            })
+        })
     }
 
     /// Whether the entry's status is `resting` or `discarded`.
