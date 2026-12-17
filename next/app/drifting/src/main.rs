@@ -334,6 +334,11 @@ fn main() {
                     .spawn(async move { rx.await.unwrap_or_else(|_| Err("cancelled".into())) })
             }),
         );
+        // A 0.1 backup chosen there goes to M10's import (2026-12-17).
+        dr_view_transfer::backup::set_import_legacy(
+            cx,
+            std::rc::Rc::new(dr_view_import::import_folder),
+        );
         // M36: final outbound sync drain after all editors/checkpoints settle,
         // before the library closes or the app quits.
         sync::register_final_drain(cx);

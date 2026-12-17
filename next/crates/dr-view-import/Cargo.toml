@@ -47,6 +47,8 @@ gpui = { workspace = true, features = ["test-support"] }
 rusqlite.workspace = true
 sha2.workspace = true
 tempfile.workspace = true
+# That library packed as a 0.1 backup (`tests/import.rs`).
+zip.workspace = true
 
 [[example]]
 name = "import-capture"

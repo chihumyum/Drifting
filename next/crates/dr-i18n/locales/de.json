@@ -1080,7 +1080,7 @@
       "exportFailedTitle": "Export nicht möglich",
       "importFailedTitle": "Import nicht möglich",
       "invalid": "Diese Datei ist beschädigt und kann nicht importiert werden.",
-      "legacy": "Diese Datei wurde mit Drifting 0.1 exportiert. Importiere sie dort und übergib die Bibliothek dann an diese Version.",
+      "legacy": "Diese Datei ist ein einzelnes Buch aus Drifting 0.1, das diese Version nicht lesen kann. Exportiere in Drifting 0.1 mit „Sicherung exportieren…“ die ganze Bibliothek und importiere sie hier mit „Sicherung auswählen…“.",
       "older": "Diese Buchdatei hat ein früheres Format, das diese Version nicht mehr liest."
     },
     "delete": {
@@ -1710,7 +1710,7 @@
       "backup": {
         "errors": {
           "invalid": "Diese Datei ist keine gültige Drifting-Sicherung oder ist beschädigt. Die aktuelle Bibliothek wurde nicht verändert.",
-          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die diese Version nicht direkt wiederherstellen kann. Stelle sie in Drifting 0.1 wieder her und importiere die Bibliothek dann im Bücherregal mit „Importieren · Drifting 0.1“.",
+          "legacy": "Das ist eine Sicherung aus Drifting 0.1, die „Importieren · Drifting 0.1“ liest; der Import konnte gerade nicht beginnen. Die aktuelle Bibliothek wurde nicht verändert.",
           "newer": "Diese Sicherung stammt aus einer neueren Drifting-Version. Aktualisiere die App vor der Wiederherstellung.",
           "unknown": "Die Aktion wurde nicht abgeschlossen; die aktuelle Bibliothek ist unverändert: {{detail}}"
         },

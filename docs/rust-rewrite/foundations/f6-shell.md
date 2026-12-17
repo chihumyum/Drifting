@@ -18,7 +18,7 @@
 | `Migration`，阶段是 reopen | 升级后打不开 | `migration:reopen` |
 | SQLite `PermissionDenied`、`ReadOnly`；系统 `PermissionDenied`、`ReadOnlyFilesystem` | 没有权限 | `io:permission-denied` |
 | SQLite `DiskFull`；系统 `StorageFull`、`QuotaExceeded` | 磁盘满了 | `sqlite:disk-full` |
-| 其余：`SchemaMismatch`、`Recovery`（0.2.0 还没有恢复界面）、另一个 Drifting 占着库（`invalid:library`）、别的 SQLite 和系统错误、工作区自己的错误、打开时崩了（`panicked`）、线程没起来（`not-started`）、根本没有数据文件夹（`no-data-folder`） | 认不出 | `schema-mismatch`、`recovery:…` |
+| 其余：`SchemaMismatch`、`Recovery`（有核对过的安全快照时出「恢复安全副本」「导出安全副本」，见下）、另一个 Drifting 占着库（`invalid:library`）、别的 SQLite 和系统错误、工作区自己的错误、打开时崩了（`panicked`）、线程没起来（`not-started`）、根本没有数据文件夹（`no-data-folder`） | 认不出 | `schema-mismatch`、`recovery:…` |
 
 **三行字**（`libraryOpenFailed.*`，九种语言）：第一行总是「没能打开资料库」；第二行「资料库没有改动。」，「升级后打不开」换成「升级前的资料库另外存了一份。」，「认不出」没有第二行；第三行按原因：「它被更新版本的 Drifting 打开过，请先更新 Drifting。」「资料库文件已损坏，请提交反馈，先别删这个文件夹。」「这一版没能把它升级，请先用上一版 Drifting，并提交反馈。」「升级后的资料库打不开，请提交反馈。」「Drifting 不能读写这个文件夹，请检查它的权限。」「磁盘已满，请腾出一些空间后重新打开 Drifting。」「请提交反馈。」代号从不出现在页面上。
 
@@ -29,11 +29,15 @@
 - 「提交反馈」：打开现成的反馈对话框（M39），正文里先写好第一行和代号，例如「没能打开资料库（schema-newer）」（中日文全角括号，其他语言半角），别的都照旧；菜单里的「提交反馈」在这一页上也是这样。不需要资料库。
 - 「退出 Drifting」：托盘菜单的字（`TrayLabels`），文字按钮，走平常的退出流程。葡萄牙语原来没有这一句、显示成英文的「Quit Drifting」，2026-11-24 补成 0.1 托盘的「Sair do Drifting」（托盘的「打开」同时补成「Abrir o Drifting」）。
 
-没有「重试」（退出再打开就是），也没有从快照或备份恢复。
+- 「重试升级」「恢复安全副本」「导出安全副本」（2026-12-17 作者定：照 0.1 的恢复页补回这三颗；后两颗用 0.1 的文案 `databaseRecovery.restore`、`export`，「重试升级」是新写的一句，九种语言 `libraryOpenFailed.retryUpgrade`），排在「检查更新」后面、「在访达中打开」前面：
+  - 「重试升级」：只有「升级没做完」和「升级后打不开」两种原因才有。在后台再走一遍启动时的打开（`open_active`，迁移照旧先做并核对安全快照）；打开了就接上（`library::open_after_failure` → `take_up`），这一页换成书架；又失败就换成新的原因，下面多一行 0.1 的「没能完成，请重试。」（`databaseRecovery.actionFailed`）。
+  - 「恢复安全副本」：有一份核对过的升级前安全快照时才有（升级的回执还在、快照的校验和对得上：`Library::recovery_snapshot`；「升级后打不开」和存储层说「换上去的库认不出」的 `Recovery` 都算）。不再问一次：恢复前当前的 `library.sqlite`（带 `-wal`）先原样拷进 `safety-snapshots/set-aside/<时间>-<随机>/`（`Library::set_aside`），再照回执换回升级前的那份（`restore_from_receipt`，它会照常再升级一次）。成了就接上；失败照「重试升级」那样说。
+  - 「导出安全副本」：和「恢复安全副本」同时出现。保存面板从主文件夹开始，文件名照 0.1 `Drifting-database-safety-<回执前 16 位>.sqlite`；写在临时文件里、刷盘、再改名，写完下面一行 0.1 的「已导出。」（`databaseRecovery.exported`），失败说「没能完成，请重试。」。只读快照，不动资料库。
+  - 做着的时候三颗都点不了，点的那颗转圈，不另换字。没登记恢复（`library_failure::set_recovery`，应用在 `main.rs` 里登记）时三颗都没有。
 
-**还欠的。** 「升级后打不开」那种的「从升级前的快照恢复」（存储层已有 `Library::recovery_receipts`、`restore_from_receipt`）要在第一个带迁移的版本发布之前加上，见 [release-handover.md](../release-handover.md)。0.2.0 的迁移 0000–0008 都是起点，新库直接建好，升级不会发生。
+关掉换库所需的放手和收尾（`release::begin` / `finish`）和换库那条路一样；`after_drain` 落盘和退出前的钩子改成不管启动时有没有库都登记，这样从这一页接上的库退出时也会落盘。
 
-**测试和验收。** 原因表每一行：`app/drifting/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（七种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对七种原因的每一行字、四颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文）；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
+**测试和验收。** 原因表每一行：`app/drifting/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（七种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对七种原因的每一行字、七颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文；2026-12-17 起 `the_recovery_buttons_follow_the_cause_and_the_safety_copy`、`a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up`、`the_safety_copy_is_exported_where_the_dialog_says` 核对三颗恢复按钮什么时候有、失败换成新原因、成了接上书架、导出写到面板选的地方）；真的升级中断后导出和恢复：`app/drifting/src/library.rs` 的 `a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run`，存储层：`dr-store/tests/migrate.rs` 的 `a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside`；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
 
 ### 内核 v5：UP 第三版视觉打磨（2026-11-17）
 
@@ -411,7 +415,7 @@ cargo run --release -p dr-shell --features capture --example shell-capture -- --
 
 - 一张注册表（`keymap::REGISTRY`），每条：存储 id、GPUI 动作名、默认按键（`secondary-` 在 macOS 是 ⌘、别处是 Ctrl）、生效的上下文、在设置里的文案。`keymap::apply` 清空键位表、按注册表和改键重新绑一遍，再重建菜单栏，所以改键立即生效、菜单上的快捷键也跟着变。
 - **旧版设置里列出的 11 个可以改键**，默认值照搬：关闭当前标签 ⌘W、当前编辑器内查找 ⌘F、全局搜索 ⇧⌘F、后退 ⌘[、前进 ⌘]、上一个 / 下一个标签 ⌘⌥← / ⌘⌥→（另有旧版不列出的 ⇧⌘[ / ⇧⌘]）、底部时间轴 ⌘J、沉浸写作 ⌘⇧↩、新建 ⌘N。关闭项目 ⇧⌘W 2026-11-14 去掉了（红灯直接关窗，去全部项目只点按钮），现在是 10 个。**⌘S 不搬**：旧版的「保存当前编辑器」没有了。
-- 旧版写死的 ⌘⌥1–5（作品主页、通览全书、三个 Super View）、Esc、⌘,，以及系统惯例（⌘Q、⌘H、⌥⌘H、⌘M、编辑菜单六项、Windows 上 Ctrl+Y 重做）也在表里，不可改。
+- 旧版写死的 ⌘⌥1（作品主页）、Esc、⌘,，以及系统惯例（⌘Q、⌘H、⌥⌘H、⌘M、macOS 上「进入全屏」⌃⌘F、编辑菜单六项、Windows 上 Ctrl+Y 重做）也在表里，不可改。旧版的 ⌘⌥2–5（通览全书、三个 Super View）随 Super View 去掉了（v5 T9，kernel-v5 第 17 节）。⌃⌘F 是 2026-12-17 作者定的：照 0.1（Tauri 默认菜单）补回「显示 › 进入全屏」，只在 macOS，见下面「菜单」。
 - **编辑器的动作名不变**：`prose_editor::ToggleBold` 等 8 个格式键按名字绑在 `ProseEditor` 上下文里；只有编辑器链接进程序时（动作已注册）才绑，没链接就跳过。移动、删除这类键位仍由 `gpui-prose` 自己绑，它们是平台惯例，不进设置。
 - **改键**：设置 → 快捷键，点某一行的键，按新的组合（Esc 取消）。录制时用 GPUI 的按键拦截器截下这一下，不让它触发任何动作。不带 ⌘ / Ctrl / ⌥ 的普通键（会打出字的）和单独的修饰键不收。和别的快捷键冲突时显示旧版那句「{键} 已被「{动作}」占用」、不改。存的时候把 ⌘（Mac）或 Ctrl（Windows）写成 `secondary-`，所以随账号同步到另一个系统也对。单条「恢复」和「恢复全部默认」都有。
 - 显示格式照旧版 `formatAccelerator`：Mac 上 `⌘⇧F`，Windows 上 `Ctrl+Shift+F`。
@@ -599,7 +603,7 @@ M3 Pro，release 构建。离屏的帧时间是「重新渲染 + 排版 + 绘制
 
 - **dr-i18n**（10 个）：每种语言每个键都有字、Windows 覆盖层、插值、按 CLDR 选复数形（英语、法语、日语、巴西葡语）、`indent_one` 这种不是复数、语言标签匹配、搜索的规整；拷贝和旧版逐条一致；文档里的例子。构建本身就是那几条编译期检查。
 - **dr-shell 单元**（50 个）：导航模型的预览 / 留下 / 分栏 / 关闭 / 历史 / 上限 / 重排 / 删除 / 恢复 / 链接行号；位置链接的三种写法、各种畸形、行到块、按名字和 id 找、重名和别的书；侧栏两半的自动分、手动收回被记住、关掉侧栏、按目标显露；宽度的上下限；设置注册表的键唯一和默认值合法、按类型校验；设置文件的分区往返、越界收回、坏文件挪开、改键、恢复默认；快捷键默认值（没有 ⌘S、两个系统都能解析）、改键与清空、录制的可移植写法、冲突；菜单；章节印章和旧版 `sealOf` 一致、颜色按作者存的十六进制读；角落菜单的三种写作状态和 F3 的一致；大纲栏按比例排、挤时让开不出界、放不下时先留正在读的那一支再开窗口（「…」两头加起来一个不少）、正在读的是阅读线以上的最后一个；设置搜索找得到不是设置的行（「许可证」只剩那一行、「诊断」是开关和摘要、「关于」整节、没找到时什么都没有），每个信息行都有字、id 不重。
-- **dr-shell 在 GPUI 测试平台上**（51 个）：按键经键位表到达动作（⌘[ ⌘] ⌘⌥← ⇧⌘] ⌘W ⌘N ⌘⌥2）；Esc 一层一层关，⌘[ 先关 Super View；改键立刻生效、旧键失效、存进文件；侧栏开合；设置生效并在 300 ms 后写盘；退出前跑钩子、写盘；每种状态都画得出来；Super View 盖着时动标签的键不生效；模块登记的键在改快捷键重建键位表后还在；还原推荐样式把编辑器设置都还原、诊断摘要有版本和系统而没有路径。下面 40 个在一个用 dr-testkit 生成的《慢钟》库上跑（每个测试一个临时库）：
+- **dr-shell 在 GPUI 测试平台上**（51 个）：按键经键位表到达动作（⌘[ ⌘] ⌘⌥← ⇧⌘] ⌘W ⌘N ⌘⌥2；⌘⌥2 后来随 Super View 去掉，现在只剩 ⌘⌥1）；Esc 一层一层关，⌘[ 先关 Super View；改键立刻生效、旧键失效、存进文件；侧栏开合；设置生效并在 300 ms 后写盘；退出前跑钩子、写盘；每种状态都画得出来；Super View 盖着时动标签的键不生效；模块登记的键在改快捷键重建键位表后还在；还原推荐样式把编辑器设置都还原、诊断摘要有版本和系统而没有路径。下面 40 个在一个用 dr-testkit 生成的《慢钟》库上跑（每个测试一个临时库）：
   - **M05**：「全书」标签是一个 `BookEditor`，24 章；大纲栏有 3 个幕、24 个章；经大纲跳到第三章，打一个字写进第三章、⌘Z 在第三章撤回；读全书时点第五章的位置链接，就在全书里跳过去、不多开标签；阅读位置存进布局，关掉全书标签再打开回到那里；
   - **查找栏和实时字数**：打开第一章，统计拿到它的实时字数，打一个字多一个；⌘F 出查找栏，打「钟」有十几个命中、选中第一个，Enter 下一个、⇧Enter 回来，Esc 关掉、查询清掉、键盘回到稿纸；
   - **M04**：三卷是三幕、装下全部 24 章，全书看法画得出来；第一章放到第三章上就排到它后面、再放回第二章上就回到原样（经 F3，等 F3 的事件回来）；素材笔记的大纲是两个 H2（「四个部分」「常见毛病」），点第二个光标落到它开头；
@@ -632,7 +636,7 @@ M3 Pro，release 构建。离屏的帧时间是「重新渲染 + 排版 + 绘制
 - **侧栏里的幕和拖动排序是新的。** 旧版侧栏没有幕、也不能拖（幕在时间线和通览全书里，排序在时间线上拖）；这一轮照 M04 的要求在全书看法里加了幕的标题行，章节格子能拖。
 - **大纲栏的开关按书存在本机布局里**，旧版是全局设置 `outlineRailMode`。等设置注册表要收这一项时再挪。
 - **章节页头（第 N 章 · 故事线 · 字数、可改的标题、梗概）和章末 ⁂ 还没有**：标题暂时显示在编辑器自带的标题行（粗体，旧版是 400 字重），见「待协调」F4、F5。
-- **菜单仍是英文。** P0-A 的坑 6：GPUI 只把标题恰好是「Window」的菜单当窗口菜单，翻译了窗口列表就没了。
+- **菜单。** 应用菜单、编辑菜单和窗口菜单里的各项跟着界面语言（`menus.rs` 的 `label`），语言一换就重建；只有「Window」这个标题仍是英文：P0-A 的坑 6，GPUI 只把标题恰好是「Window」的菜单当窗口菜单，翻译了窗口列表就没了。2026-12-17 作者定：照 0.1 在编辑和窗口之间加「View › Enter Full Screen」（⌃⌘F），只在 macOS（Windows 没有菜单栏，也不绑这个键），标题和这一项和「Window」一样保持英文。这一项交给 AppKit 的 `toggleFullScreen:`，所以 AppKit 不再自己加一个，全屏时它自己改成「Exit Full Screen」；按 ⌃⌘F 先经键位表到 `window::ToggleFullScreen`。测试 `menus.rs` 的 `the_view_menu_enters_full_screen_on_macos_only`、`ctrl_cmd_f_toggles_full_screen_on_macos`。
 - **没有工具提示。** 旧版图标按钮的 title 提示没搬（规范不让自己加提示句），开关、窗口按钮、通知的 × 只给读屏软件标了名字（`aria_label`）。
 - **账户 cell 只有「本地」**：账号（M35）、字数（M07）还没有。
 
@@ -684,7 +688,7 @@ M3 Pro，release 构建。离屏的帧时间是「重新渲染 + 排版 + 绘制
 8. **M10**：m10-import.md「待协调」第 13 条（13 句文案）和第 14 条（外壳里的那一层、对话框开着时快捷键停不停）第五轮都做了：文案在 `dr-i18n/own/`，那一层并进 `dialogs::show` / `hide`，快捷键停。第 14 条的「多窗口时应该找派发动作的那个窗口」M10 第五个里程碑做了：`with_workspace` 先找活跃窗口（`active_workspace`），加了 `with_workspace_in` 和 `dialogs::show_in`；通知也能带一个按钮（`NoticeAction`，M10 的「接着导入」）。这几处改在外壳里，请 F6 审（m10-import.md 待协调 20）。**第八轮审过**：三处做法都留下；外壳改了两处：对话框在自己的按钮里关（窗口正借出去处理这次点击）时以前会悄悄关不掉，现在经 `update_workspace` 等点击结束再关；通知的按钮点了不再连带触发整行。
    - **新版自己的文案来源**是 F6 定的（`dr-i18n/own/`）：以后各模块要旧版没有的句子，都写进这里，九种语言齐全。中日韩只写一句，其余五种语言有数字的句子要写 `_one` / `_other`。
 9. **监管会话**：
-   - 菜单本地化仍要先给 GPUI 打个小补丁，这一轮菜单保持英文。
+   - 菜单本地化仍要先给 GPUI 打个小补丁，这一轮菜单保持英文。（后来菜单各项已跟着界面语言，只剩「Window」「View」两个标题和「Enter Full Screen」是英文，见上面「菜单」。）
    - `next/README.md` 的开发开关表可以加 `DRIFTING_APPEARANCE`、`DRIFTING_BOOK` 和「先生成 showcase 库」那一步，我没改那个文件。
    - `progress.md` 的 F6 一行等合并时更新。
 

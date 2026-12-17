@@ -452,7 +452,7 @@
   },
   "projectPicker": {
     "bookTransfer": {
-      "legacy": "Ce fichier a été exporté par Drifting 0.1. Importez-le là, puis transférez cette bibliothèque vers cette version.",
+      "legacy": "Ce fichier est un livre seul exporté par Drifting 0.1, que cette version ne peut pas lire. Exportez toute la bibliothèque avec « Exporter la sauvegarde… » dans Drifting 0.1, puis importez-la ici avec « Choisir une sauvegarde… ».",
       "older": "Ce fichier de livre utilise un format antérieur que cette version ne lit plus."
     },
     "trash": {
@@ -512,7 +512,7 @@
     "sync": {
       "backup": {
         "errors": {
-          "legacy": "C’est une sauvegarde de Drifting 0.1, que cette version ne peut pas restaurer directement. Restaurez-la dans Drifting 0.1, puis importez cette bibliothèque avec « Importer · Drifting 0.1 » dans la bibliothèque."
+          "legacy": "C’est une sauvegarde de Drifting 0.1, que lit « Importer · Drifting 0.1 », et l’import n’a pas pu commencer pour l’instant. La bibliothèque actuelle n’a pas été modifiée."
         }
       }
     },

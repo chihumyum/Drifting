@@ -337,3 +337,122 @@ fn restore_progress_crosses_steps_and_does_not_replace_the_outcome(cx: &mut Test
     cx.run_until_parked();
     assert!(matches!(state(&d, cx), State::Failed { text, .. } if text.contains("replace failed")));
 }
+
+/// A Drifting 0.1 backup (format version 1) of `database` and one image.
+fn v1_backup(out: &std::path::Path, database: &[u8], image: &[u8]) {
+    use dr_store::digest::sha256_hex;
+    use std::io::Write as _;
+    let asset = "assets/01900000-0000-7000-8000-000000000001/a1/source.png";
+    let entry = |path: &str, bytes: &[u8]| json!({"path": path, "sha256": sha256_hex(bytes), "sizeBytes": bytes.len()});
+    let manifest = json!({
+        "format": "drifting-library-backup",
+        "formatVersion": 1,
+        "appVersion": "0.1.0-alpha.16",
+        "createdAtMs": 1_765_000_000_000u64,
+        "database": entry("library.sqlite", database),
+        "projects": [{"id": "01900000-0000-7000-8000-000000000001", "name": "阿Q正传"}],
+        "assets": [entry(asset, image)],
+        "missingAssets": 0
+    });
+    let mut zip = zip::ZipWriter::new(std::fs::File::create(out).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    for (path, bytes) in [
+        ("manifest.json", manifest.to_string().into_bytes()),
+        ("library.sqlite", database.to_vec()),
+        (asset, image.to_vec()),
+    ] {
+        zip.start_file(path, options).unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// 2026-12-17 (0.1 的整库备份走 0.1 导入): a 0.1 backup chosen in
+/// 「选择备份…」 is checked, extracted beside the library as a 0.1 library
+/// the 0.1 import's folder rule takes, and handed to the import; the dialog
+/// goes, the library is not replaced and the file is only read. An import
+/// that cannot take it says so; without one it is refused as before.
+#[gpui::test]
+fn a_01_backup_is_handed_to_the_01_import(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (view, cx) = setup(cx, lib.clone());
+    let file = dir.path().join("Drifting-2026-11-30.drifting");
+    let database = b"SQLite format 3\0 stands in for a 0.1 library";
+    let image = b"\x89PNG synthetic";
+    v1_backup(&file, database, image);
+    let before = std::fs::read(&file).unwrap();
+
+    // Without the import: refused, as before.
+    let (replace, seen) = recording(Ok(()));
+    let d = cx
+        .cx
+        .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let State::Failed { reason, .. } = state(&d, cx) else {
+        panic!("{:?}", state(&d, cx))
+    };
+    assert_eq!(
+        reason,
+        dr_i18n::keys::settings::sync::backup::errors::LEGACY
+    );
+    cx.update(|_, cx| d.update(cx, |d, cx| d.close(cx)));
+    cx.run_until_parked();
+
+    // With it: extracted and handed over.
+    let handed: Rc<RefCell<Vec<std::path::PathBuf>>> = Rc::default();
+    let taking = Rc::new(std::cell::Cell::new(true));
+    let (h, t) = (handed.clone(), taking.clone());
+    cx.cx.update(|cx| {
+        backup::set_import_legacy(
+            cx,
+            Rc::new(move |folder, _| {
+                h.borrow_mut().push(folder);
+                t.get()
+            }),
+        )
+    });
+    let (replace, seen_again) = recording(Ok(()));
+    let d = cx
+        .cx
+        .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+    wait(cx, |_| !handed.borrow().is_empty());
+    cx.run_until_parked();
+    assert!(!shown(&view, cx), "the import's dialogs take over");
+    let folder = handed.borrow()[0].clone();
+    let root = lib.library().paths().root.clone();
+    assert_eq!(
+        folder,
+        root.join(backup::LEGACY_DIR).join("Drifting-2026-11-30")
+    );
+    let picked = dr_import_v1::locate::resolve(&folder).unwrap();
+    assert_eq!(std::fs::read(&picked.database).unwrap(), database);
+    assert_eq!(
+        std::fs::read(
+            picked
+                .root
+                .join("assets/01900000-0000-7000-8000-000000000001/a1/source.png")
+        )
+        .unwrap(),
+        image
+    );
+    assert!(seen.borrow().is_empty() && seen_again.borrow().is_empty());
+    assert_eq!(std::fs::read(&file).unwrap(), before, "only read");
+    drop(d);
+
+    // The import cannot take it now: said, and the earlier copy is replaced
+    // by this one.
+    taking.set(false);
+    let (replace, _) = recording(Ok(()));
+    let d = cx
+        .cx
+        .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    let State::Failed { reason, .. } = state(&d, cx) else {
+        panic!("{:?}", state(&d, cx))
+    };
+    assert_eq!(
+        reason,
+        dr_i18n::keys::settings::sync::backup::errors::LEGACY
+    );
+    assert_eq!(handed.borrow().len(), 2);
+}

@@ -605,3 +605,112 @@ fn a_cancelled_backup_leaves_nothing_behind() {
     assert_eq!(body(&lib, "node:a"), "原文\n");
     lib.close().unwrap();
 }
+
+/// A Drifting 0.1 backup's manifest (its `library_backup.rs`, format
+/// version 1) listing `files`: the database first, then the asset files.
+fn v1_manifest(files: &[(&str, &[u8])]) -> String {
+    use dr_store::digest::sha256_hex;
+    let entry = |(path, bytes): &(&str, &[u8])| serde_json::json!({"path": path, "sha256": sha256_hex(bytes), "sizeBytes": bytes.len()});
+    serde_json::json!({
+        "format": "drifting-library-backup",
+        "formatVersion": 1,
+        "appVersion": "0.1.0-alpha.16",
+        "createdAtMs": 1_765_000_000_000u64,
+        "database": entry(&files[0]),
+        "projects": [{"id": "01900000-0000-7000-8000-000000000001", "name": "阿Q正传"}],
+        "assets": files[1..].iter().map(entry).collect::<Vec<_>>(),
+        "missingAssets": 0
+    })
+    .to_string()
+}
+
+/// A package of `manifest` and `files`.
+fn v1_package(out: &Path, files: &[(&str, &[u8])], manifest: &str) {
+    let mut zip = zip::ZipWriter::new(fs::File::create(out).unwrap());
+    let options = zip::write::SimpleFileOptions::default();
+    zip.start_file("manifest.json", options).unwrap();
+    zip.write_all(manifest.as_bytes()).unwrap();
+    for (path, bytes) in files {
+        zip.start_file(*path, options).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+}
+
+/// 2026-12-17 (0.1 的整库备份走 0.1 导入): a 0.1 backup is checked as 0.1
+/// checked it and its database and asset files come out where the 0.1
+/// import reads them; damaged, padded or not-0.1 packages are refused with
+/// what was written left for the caller.
+#[test]
+fn a_01_backup_is_checked_and_extracted_for_the_01_import() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = |name: &str| dir.path().join(name);
+    let database: &[u8] = b"SQLite format 3\0 a 0.1 library, as far as this test cares";
+    let image: &[u8] = b"\x89PNG synthetic";
+    let asset = "assets/01900000-0000-7000-8000-000000000001/a1/source.png";
+    let files = [("library.sqlite", database), (asset, image)];
+    v1_package(&path("old.drifting"), &files, &v1_manifest(&files));
+    let before = fs::read(path("old.drifting")).unwrap();
+
+    let out = path("out");
+    let summary = backup::extract_legacy(
+        &path("old.drifting"),
+        &out.join("db/drifting-library.db"),
+        &out.join("assets"),
+        &mut |_| true,
+    )
+    .unwrap();
+    assert_eq!(summary.projects, ["阿Q正传"]);
+    assert_eq!(summary.app_version, "0.1.0-alpha.16");
+    assert_eq!(summary.asset_files, 1);
+    assert_eq!(
+        fs::read(out.join("db/drifting-library.db")).unwrap(),
+        database
+    );
+    assert_eq!(
+        fs::read(out.join("assets/01900000-0000-7000-8000-000000000001/a1/source.png")).unwrap(),
+        image
+    );
+    assert_eq!(fs::read(path("old.drifting")).unwrap(), before, "only read");
+
+    let refused = |package: &Path| {
+        let into = dir.path().join(format!("{}-out", package.display()));
+        code(
+            backup::extract_legacy(package, &into.join("db"), &into.join("assets"), &mut |_| {
+                true
+            })
+            .unwrap_err(),
+        )
+    };
+    // A file the manifest does not list.
+    v1_package(
+        &path("padded.drifting"),
+        &[files[0], files[1], ("notes.txt", b"extra")],
+        &v1_manifest(&files),
+    );
+    assert_eq!(refused(&path("padded.drifting")), backup::INVALID);
+    // An asset changed after the backup was written.
+    rewrite(
+        &path("old.drifting"),
+        &path("flipped.drifting"),
+        |n, mut b| {
+            if n.starts_with("assets/") {
+                b[0] ^= 1;
+            }
+            Some(b)
+        },
+        None,
+    );
+    assert_eq!(refused(&path("flipped.drifting")), backup::INVALID);
+    // An asset path 0.1 never wrote.
+    let bad = [
+        ("library.sqlite", database),
+        ("assets/../escape/source.png", image),
+    ];
+    v1_package(&path("escape.drifting"), &bad, &v1_manifest(&bad));
+    assert_eq!(refused(&path("escape.drifting")), backup::INVALID);
+    // Not a 0.1 backup: this build's own format.
+    let v2 = serde_json::json!({"format": "drifting-library-backup", "formatVersion": 2});
+    v1_package(&path("v2.drifting"), &files, &v2.to_string());
+    assert_eq!(refused(&path("v2.drifting")), backup::INVALID);
+}

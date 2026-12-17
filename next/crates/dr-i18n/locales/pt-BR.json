@@ -1085,7 +1085,7 @@
       "exportFailedTitle": "Não foi possível exportar",
       "importFailedTitle": "Não foi possível importar",
       "invalid": "Este arquivo está danificado e não pode ser importado.",
-      "legacy": "Este arquivo foi exportado pelo Drifting 0.1. Importe-o lá e depois transfira essa biblioteca para esta versão.",
+      "legacy": "Este arquivo é um único livro exportado pelo Drifting 0.1, que esta versão não consegue ler. Exporte a biblioteca inteira com “Exportar backup…” no Drifting 0.1 e depois importe-a aqui com “Escolher backup…”.",
       "older": "Este arquivo de livro está em um formato anterior que esta versão não lê mais."
     },
     "delete": {
@@ -1720,7 +1720,7 @@
       "backup": {
         "errors": {
           "invalid": "Este arquivo não é um backup válido do Drifting ou está danificado. A biblioteca atual não foi alterada.",
-          "legacy": "Este é um backup do Drifting 0.1, que esta versão não consegue restaurar diretamente. Restaure-o no Drifting 0.1 e depois importe essa biblioteca com “Importar · Drifting 0.1” na estante.",
+          "legacy": "Este é um backup do Drifting 0.1, que é lido por “Importar · Drifting 0.1”, e a importação não pôde começar agora. A biblioteca atual não foi alterada.",
           "newer": "Este backup foi criado numa versão mais recente do Drifting. Atualize o aplicativo antes de restaurá-lo.",
           "unknown": "A operação não foi concluída e a biblioteca atual não foi alterada: {{detail}}"
         },
