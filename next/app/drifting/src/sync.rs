@@ -19,7 +19,6 @@ use std::time::Duration;
 use dr_account::{AccountService, HostedConfig, LibraryRegistry, SessionStatus, SessionTokenStore};
 use dr_platform::diagnostics::SyncSnapshot;
 use dr_platform::{Channel, Identity, SecretStore};
-use dr_shell::notifications::{Notifications, Source};
 use dr_shell::settings::{self, registry::Section};
 use dr_shell::strings::Strings;
 use dr_shell::sync::{
@@ -27,13 +26,13 @@ use dr_shell::sync::{
 };
 use dr_sync::{
     SYNC_FAILING_FOR_MS, SYNC_MARK_SHOW_AFTER_MS, SYNC_RETRY_SHOW_AFTER_MS, SyncCornerState,
-    SyncRuntime, SyncRuntimeSnapshot, SyncScheduleConfig, SyncSessionMode, SyncStatusAction,
-    SyncStatusVisual, attach_workspace_target, evaluate_paper_sync_mark,
+    SyncProblem, SyncRuntime, SyncRuntimeSnapshot, SyncScheduleConfig, SyncSessionMode,
+    SyncStatusAction, SyncStatusVisual, attach_workspace_target, evaluate_paper_sync_mark,
 };
 use dr_ui::sand::Icon;
 use dr_view_account::{
     Service as AccountUiService, apply_account_state, open_auth_dialog,
-    reconcile_sync_problem_notifications, sync_action_label, sync_status_copy,
+    reconcile_sync_problem_notifications, sync_action_label, sync_status_copy, sync_status_reading,
 };
 use futures::FutureExt as _;
 use gpui::{App, BorrowAppContext as _, Global, SharedString, Subscription, Task};
@@ -266,6 +265,21 @@ pub fn init(platform: &Identity, cx: &mut App) {
     })
     .detach();
 
+    // An asset the author adds that Hosted's quota turns away (dr-sync's
+    // `quota_gate`, on the importing thread): told once, in the window in
+    // front (2026-12-17 作者定, 0.1's `hostedQuota.exceeded`).
+    let (refused_tx, mut refused_rx) = futures::channel::mpsc::unbounded::<(u64, u64)>();
+    runtime.set_on_asset_refused(Some(Arc::new(move |used, quota| {
+        let _ = refused_tx.unbounded_send((used, quota));
+    })));
+    cx.spawn(async move |cx| {
+        use futures::StreamExt as _;
+        while let Some((used, quota)) = refused_rx.next().await {
+            cx.update(|cx| dr_shell::sync::show_quota_refusal(used, quota, cx));
+        }
+    })
+    .detach();
+
     reconcile(cx);
 }
 
@@ -364,7 +378,18 @@ fn build_mark_spec(
 
     let pending_total =
         sup.snapshot.pending_docs + sup.snapshot.pending_assets + sup.snapshot.pending_purges;
-    let meta = if pending_total > 0 {
+    let meta = if matches!(
+        corner_state,
+        SyncCornerState::Offline | SyncCornerState::Problem(SyncProblem::Failing)
+    ) {
+        sync_status_reading(
+            corner_state,
+            &sup.snapshot.health,
+            book_id,
+            pending_total,
+            cx,
+        )
+    } else if pending_total > 0 {
         Some(SharedString::from(format!(
             "↑ {} · seq {}",
             pending_total, sup.snapshot.cursor
@@ -683,6 +708,10 @@ fn build_ui_status(cx: &App) -> SyncUiStatus {
         cursor: snap.cursor,
         last_sync_ok_ms: snap.last_sync_ok_ms,
         last_error: h.last_error.clone(),
+        restore: snap.pull.map(|p| dr_shell::sync::RestoreProgress {
+            done_bytes: p.done_bytes,
+            total_bytes: p.total_bytes,
+        }),
     }
 }
 
@@ -743,20 +772,12 @@ fn refresh_sync_ui(cx: &mut App) {
     }
     let now_ms = dr_shell::sync::current_time_ms();
     let health = cx.global::<Supervisor>().snapshot.health.clone();
+    // Each active problem's row is pinned at the top of the notification
+    // center (lighting the bell's danger seal) until it resolves.
     reconcile_sync_problem_notifications(&health, now_ms, Some(retry_action_callback()), cx);
 
-    // Ensure every active `Source::Sync` problem notice stays pinned at the top
-    // of the notification center and lights the bell's danger seal.
-    let sync_ids: Vec<u64> = Notifications::items(cx)
-        .iter()
-        .filter(|n| n.source == Source::Sync && !n.pinned)
-        .map(|n| n.id)
-        .collect();
-    for id in sync_ids {
-        Notifications::set_pinned(id, true, cx);
-    }
-
     schedule_threshold_wakeup(&health, now_ms, cx);
+    dr_shell::sync::notify_status_changed(cx);
     cx.refresh_windows();
 }
 
@@ -803,6 +824,7 @@ mod tests {
 
     use dr_account::{HostedOrigin, LibraryRegistry};
     use dr_platform::Identity;
+    use dr_shell::notifications::{Notifications, Source};
     use dr_shell::{Services, SettingsFile, ShellInfo};
     use dr_sync::FakeSyncServer;
     use dr_testkit::seed::{self, Preset};
@@ -1069,10 +1091,51 @@ mod tests {
             assert_eq!(m_quota.visual, MarkVisual::DangerExclamation);
             assert!(Notifications::has_pinned(cx));
 
-            // Recovery clears the pinned notice.
+            // Recovery clears the pinned notice; an ordinary 「同步已恢复」
+            // takes its place (2026-12-17 作者定, as 0.1).
             snap.health.quota_exceeded = false;
-            on_runtime_snapshot(snap, cx);
+            on_runtime_snapshot(snap.clone(), cx);
             assert!(!Notifications::has_pinned(cx));
+            let sync_rows: Vec<bool> = Notifications::items(cx)
+                .iter()
+                .filter(|n| n.source == Source::Sync)
+                .map(|n| n.pinned)
+                .collect();
+            assert_eq!(sync_rows, vec![false], "one ordinary row, 「同步已恢复」");
+
+            // Offline with changes waiting: the card says how many; failing,
+            // the failure's code and how many cycles in a row.
+            snap.health.offline = true;
+            snap.pending_docs = 2;
+            snap.pending_assets = 1;
+            on_runtime_snapshot(snap.clone(), cx);
+            let m_offline = dr_shell::sync::evaluate_mark(Some("b1"), false, None, 6_000, cx)
+                .expect("offline mark");
+            let offline_reading =
+                sync_status_reading(SyncCornerState::Offline, &snap.health, Some("b1"), 3, cx);
+            assert!(offline_reading.is_some());
+            assert_eq!(m_offline.meta, offline_reading);
+
+            snap.health.offline = false;
+            snap.pending_docs = 0;
+            snap.pending_assets = 0;
+            snap.health.library_failed_cycles = 4;
+            snap.health.library_failing_since_ms = Some(1_000);
+            snap.health.last_error = Some("upstream answered 502".into());
+            snap.health.last_error_code = Some("SERVER_ERROR".into());
+            on_runtime_snapshot(snap.clone(), cx);
+            let m_failing = dr_shell::sync::evaluate_mark(Some("b1"), false, None, 7_000, cx)
+                .expect("failing mark");
+            assert_eq!(m_failing.visual, MarkVisual::DangerExclamation);
+            let failing_reading = sync_status_reading(
+                SyncCornerState::Problem(SyncProblem::Failing),
+                &snap.health,
+                Some("b1"),
+                0,
+                cx,
+            );
+            assert!(failing_reading.is_some());
+            assert_eq!(m_failing.meta, failing_reading);
         });
 
         // Write a new book right before switching back to the local library via `dr_shell::library::replace`

@@ -43,6 +43,11 @@
     "trashEmpty": "Aucun projet supprimé récemment.",
     "trashSub": "Les projets restent ici 30 jours, puis sont supprimés définitivement."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Trop de tentatives. Réessayez plus tard."
+    }
+  },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
   },

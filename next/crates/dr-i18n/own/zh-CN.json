@@ -39,6 +39,11 @@
     "trashEmpty": "最近没有删除的项目。",
     "trashSub": "项目在这里保留 30 天，到期后自动永久删除。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "尝试次数太多，请稍后再试。"
+    }
+  },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
   },

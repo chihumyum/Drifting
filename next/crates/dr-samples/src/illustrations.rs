@@ -82,7 +82,9 @@ pub fn write_bundled_files(
         if lib.asset(asset.id.as_str(), Variant::Source)?.is_some() {
             continue;
         }
-        let mut pending = lib.begin_asset_import(book_id, asset.id.as_str())?;
+        // Bundled with the app, not the author adding an attachment: not
+        // asked of Hosted's quota (dr-store's `AssetGate`).
+        let mut pending = lib.begin_asset_import_unchecked(book_id, asset.id.as_str())?;
         let display = VariantBytes {
             bytes: image.display.to_vec(),
             mime: "image/jpeg".into(),

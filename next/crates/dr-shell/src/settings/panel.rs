@@ -29,6 +29,7 @@
 //! its control stay as close.
 
 use dr_i18n::{Key, keys, normalize};
+use dr_platform::diagnostics::{SummaryInput, UpdateSnapshot};
 use dr_ui::{
     Theme,
     components::{
@@ -1298,42 +1299,35 @@ pub fn pre_restore_folder(cx: &App) -> Option<std::path::PathBuf> {
     }
 }
 
+struct UpdateDiagnosticsHook(std::rc::Rc<dyn Fn(&App) -> UpdateSnapshot>);
+impl gpui::Global for UpdateDiagnosticsHook {}
+
+/// Registers what the diagnostic summary says about updates: M42's update
+/// service does as it starts (`dr_view_update::snapshot`). Only a phase, a
+/// version and byte counts ([`UpdateSnapshot`]).
+pub fn set_update_diagnostics_hook(cx: &mut App, hook: impl Fn(&App) -> UpdateSnapshot + 'static) {
+    cx.set_global(UpdateDiagnosticsHook(std::rc::Rc::new(hook)));
+}
+
 /// The de-identified diagnostics summary (the 0.1 client's 脱敏诊断摘要,
-/// formatVersion 2 JSON): version, platform, locale, open library book count,
-/// and privacy flags. No prose, no ids, no paths, no credentials.
+/// `dr_platform::diagnostics`, formatVersion 2), the one summary: Settings ›
+/// Privacy copies it and the feedback dialog attaches it (2026-12-17 作者定,
+/// as 0.1). This build's version and platform, the sync runtime's state
+/// ([`crate::sync::diagnostics`]) and the updater's (an idle updater when
+/// none registered). No prose, no ids, no paths, no credentials.
 pub fn diagnostics_summary(cx: &App) -> String {
-    let info = cx.try_global::<ShellInfo>();
-    let books = cx
-        .try_global::<crate::Services>()
-        .and_then(|s| s.library.as_ref())
-        .and_then(|lib| lib.library().docs(None, Some("book")).ok())
-        .map(|docs| docs.len());
-    let file = Settings::read(cx);
-    let payload = serde_json::json!({
-        "format": "drifting.sanitized-diagnostics",
-        "formatVersion": 2,
-        "generatedAt": chrono::Utc::now().to_rfc3339(),
-        "app": {
-            "version": info.map_or("unknown", |i| i.version),
-            "platform": std::env::consts::OS,
-            "architecture": std::env::consts::ARCH,
-            "engine": "GPUI + Loro + SQLite",
-        },
-        "locale": Settings::locale(cx).code(),
-        "library": {
-            "open": books.is_some(),
-            "books": books.unwrap_or(0),
-        },
-        "privacy": {
-            "crashReportsEnabled": file.bool(registry::CRASH_REPORTS),
-            "automaticUpload": false,
-            "manuscriptIncluded": false,
-            "credentialsIncluded": false,
-            "absolutePathsIncluded": false,
-            "rawErrorTextIncluded": false,
-        },
-    });
-    serde_json::to_string_pretty(&payload).unwrap_or_else(|_| "{}".to_owned()) + "\n"
+    let version = cx
+        .try_global::<ShellInfo>()
+        .map_or(env!("CARGO_PKG_VERSION"), |info| info.version);
+    let mut input = SummaryInput::current(version);
+    input.sync = crate::sync::diagnostics(cx);
+    if let Some(hook) = cx
+        .try_global::<UpdateDiagnosticsHook>()
+        .map(|h| h.0.clone())
+    {
+        input.update = hook(cx);
+    }
+    dr_platform::diagnostics::summary(&input)
 }
 
 /// Whether any editor setting differs from its default.

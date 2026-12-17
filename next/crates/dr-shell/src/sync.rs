@@ -97,6 +97,94 @@ pub struct SyncUiStatus {
     pub cursor: u64,
     pub last_sync_ok_ms: Option<u64>,
     pub last_error: Option<String>,
+    /// The account's books coming down to this device under way (its first
+    /// sync here, a restore): the shelf, Settings › Account and the sign-in
+    /// dialog's last step show it (2026-12-17 作者定, as 0.1).
+    pub restore: Option<RestoreProgress>,
+}
+
+/// How much of what the account holds has come down to this device
+/// (`dr_sync::PullProgress`, in bytes).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct RestoreProgress {
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+}
+
+impl RestoreProgress {
+    /// The share that is in, 0–1.
+    #[must_use]
+    pub fn ratio(&self) -> f32 {
+        if self.total_bytes == 0 {
+            return 0.0;
+        }
+        (self.done_bytes as f64 / self.total_bytes as f64).clamp(0.0, 1.0) as f32
+    }
+
+    /// 「已下载 x / y」.
+    #[must_use]
+    pub fn line(&self, cx: &App) -> SharedString {
+        crate::strings::tf(
+            cx,
+            dr_i18n::keys::settings::hosted::restore::DOWNLOADING,
+            &[
+                ("done", &format_storage_bytes(self.done_bytes)),
+                ("total", &format_storage_bytes(self.total_bytes)),
+            ],
+        )
+    }
+}
+
+/// A size the way the sync copy says it (0.1's `formatStorageBytes`): whole
+/// KB under a megabyte, then MB with one decimal under ten.
+#[must_use]
+pub fn format_storage_bytes(bytes: u64) -> String {
+    const MIB: f64 = 1024.0 * 1024.0;
+    if bytes < 1024 * 1024 {
+        return format!("{} KB", (bytes as f64 / 1024.0).round() as u64);
+    }
+    let megabytes = bytes as f64 / MIB;
+    if megabytes < 10.0 {
+        format!("{megabytes:.1} MB")
+    } else {
+        format!("{} MB", megabytes.round() as u64)
+    }
+}
+
+/// 「Hosted 存储空间不足（已用 x / y），这个附件没有导入。……」: an asset the
+/// author added that Hosted's quota turned away (0.1's
+/// `hostedQuota.exceeded`).
+#[must_use]
+pub fn quota_refusal_text(used: u64, quota: u64, cx: &App) -> SharedString {
+    crate::strings::tf(
+        cx,
+        dr_i18n::keys::hosted_quota::EXCEEDED,
+        &[
+            ("used", &format_storage_bytes(used)),
+            ("quota", &format_storage_bytes(quota)),
+        ],
+    )
+}
+
+/// Shows [`quota_refusal_text`] in the window in front. The sync supervisor
+/// calls it whenever the library's quota gate turns an asset away, whichever
+/// way the asset came in (the material library, prose, an imported book).
+pub fn show_quota_refusal(used: u64, quota: u64, cx: &mut App) {
+    let text = quota_refusal_text(used, quota, cx);
+    crate::workspace::with_workspace(cx, move |ws, _, cx| ws.toast_error(text, cx));
+}
+
+/// Set again whenever what [`status`] answers may have changed; views that
+/// act on a change (not only draw it) observe it with `observe_global`.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct StatusChanged(pub u64);
+impl Global for StatusChanged {}
+
+/// Tells [`StatusChanged`]'s observers that the status moved (the sync
+/// supervisor calls it after each runtime snapshot).
+pub fn notify_status_changed(cx: &mut App) {
+    let next = cx.try_global::<StatusChanged>().map_or(0, |s| s.0) + 1;
+    cx.set_global(StatusChanged(next));
 }
 
 /// Hosted Sync cloud storage usage & quota snapshot.
@@ -153,6 +241,13 @@ pub fn set_mark_hook(
 /// Registers UI control hooks (status, sync now, pause/resume, storage usage).
 pub fn set_control_hook(cx: &mut App, control: SyncControl) {
     cx.set_global(ControlHook(control));
+}
+
+/// Whether a sync supervisor registered its controls (the app does; a view's
+/// own tests may not).
+#[must_use]
+pub fn has_control(cx: &App) -> bool {
+    cx.has_global::<ControlHook>()
 }
 
 /// Returns the latest UI-facing sync status, or default inactive status when no

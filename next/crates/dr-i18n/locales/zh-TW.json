@@ -197,10 +197,19 @@
     "creating": "正在建立…",
     "dialogLabel": "帳號",
     "errors": {
+      "browserFailed": "無法開啟瀏覽器，請重試。",
+      "mailDeliveryFailed": "目前無法寄出驗證郵件。Drifting 不需帳號也能完整使用，請先在此裝置寫作，稍後再登入啟用同步。",
+      "mailQuotaExhausted": "今天的驗證郵件額度已用完。Drifting 不需帳號也能完整使用，請先在此裝置繼續寫作，明天再登入啟用同步。",
+      "oauthAccountNotLinked": "此電子郵件已註冊但尚未驗證，請先用電子郵件登入並完成驗證。",
+      "oauthCancelled": "已在瀏覽器取消登入。",
       "oauthExpired": "登入逾時，請重新開始。",
       "oauthFailed": "登入未完成，請重試。",
+      "rateLimited": "嘗試次數太多，請稍後再試。",
       "sendCodeFailed": "無法寄送驗證碼",
+      "sendFailed": "傳送失敗",
       "signInCheck": "登入失敗，請檢查電子郵件與密碼。",
+      "signInFailed": "登入失敗",
+      "signUpFailed": "註冊失敗",
       "signUpRetry": "註冊失敗，請稍後重試。",
       "verifyFailed": "驗證失敗"
     },
@@ -245,8 +254,10 @@
     "signOut": {
       "now": "立即登出",
       "pending": "此 Mac 尚有 {{count}} 項變更未傳至雲端。現在登出會保留在此 Mac，重新登入此帳號後上傳。",
+      "stopWaiting": "不等待，直接登出",
       "title": "登出",
-      "uploadFirst": "上傳後登出"
+      "uploadFirst": "上傳後登出",
+      "uploading": "正在上傳此 Mac 的變更，剩 {{count}} 項。"
     },
     "signUp": "註冊",
     "signingIn": "正在登入…",
@@ -254,6 +265,13 @@
       "continueWith": "以 {{provider}} 繼續",
       "or": "或",
       "waiting": "等待瀏覽器授權…"
+    },
+    "sync": {
+      "detail": "正在同步此帳號的作品，請保持應用程式開啟直到完成。",
+      "failedTitle": "同步未完成",
+      "later": "稍後再說",
+      "retry": "重試",
+      "title": "正在同步資料庫"
     },
     "titles": {
       "forgot": "重設密碼",
@@ -456,6 +474,9 @@
         "title": "新增"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted 儲存空間已滿（已用 {{used}}／{{quota}}），因此未匯入此附件。寫作內容與結構仍會持續同步；請刪除不再需要的附件或作品，以釋放空間。"
   },
   "immersiveWriting": {
     "enter": "沉浸寫作",
@@ -967,14 +988,17 @@
   },
   "paperSync": {
     "failing": "雲端同步失敗",
+    "failingCode": "錯誤代碼：{{code}} · 已連續 {{count}} 次",
     "notStarted": "無法啟動同步",
     "notStartedDetail": "書稿仍儲存在這部裝置上。",
     "offline": "離線",
     "offlineDetail": "仍可在本機繼續寫作。",
+    "offlinePending": "{{count}} 項等待同步",
     "openSettings": "開啟設定",
     "quota": "Hosted 儲存空間已滿",
     "reauth": "登入已過期",
     "reauthDetail": "請重新登入同一帳號。",
+    "restored": "同步已恢復",
     "retry": "重試",
     "retrying": "同步未完成",
     "retryingDetail": "書稿已存於此裝置，正在自動重試。",
@@ -1616,6 +1640,10 @@
       "profile_title": "個人資料",
       "quota_blocked": "Hosted 儲存空間已滿，附件無法上傳，此作品暫時無法繼續同步。刪除不需要的附件或作品後即可恢復，本機內容不受影響。",
       "remove_avatar": "移除",
+      "restore": {
+        "downloading": "已下載 {{done}}／{{total}}",
+        "title": "正在從雲端還原"
+      },
       "resume": "繼續",
       "retrying": "同步未完成。書稿仍已存於本機，正在自動重試。",
       "save_profile": "儲存個人資料",

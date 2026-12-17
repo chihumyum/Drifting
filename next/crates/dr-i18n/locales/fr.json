@@ -199,10 +199,19 @@
     "creating": "Création…",
     "dialogLabel": "Compte",
     "errors": {
+      "browserFailed": "Impossible d’ouvrir le navigateur. Réessayez.",
+      "mailDeliveryFailed": "Les e-mails de vérification ne peuvent pas être envoyés. Drifting fonctionne sans compte : écrivez ici et connectez-vous plus tard pour synchroniser.",
+      "mailQuotaExhausted": "Le quota d’e-mails de vérification du jour est épuisé. Drifting fonctionne sans compte : continuez à écrire ici et revenez demain pour vous connecter et activer la synchronisation.",
+      "oauthAccountNotLinked": "Cet e-mail est inscrit mais non vérifié. Connectez-vous d’abord par e-mail pour le vérifier.",
+      "oauthCancelled": "Connexion annulée dans le navigateur.",
       "oauthExpired": "Délai de connexion dépassé. Recommencez.",
       "oauthFailed": "La connexion n’a pas abouti. Réessayez.",
+      "rateLimited": "Trop de tentatives. Réessayez plus tard.",
       "sendCodeFailed": "Impossible d’envoyer le code",
+      "sendFailed": "Échec de l’envoi",
       "signInCheck": "Échec de connexion. Vérifiez l’e-mail et le mot de passe.",
+      "signInFailed": "Échec de connexion",
+      "signUpFailed": "Échec de l’inscription",
       "signUpRetry": "Échec de l’inscription. Réessayez plus tard.",
       "verifyFailed": "Échec de vérification"
     },
@@ -247,8 +256,10 @@
     "signOut": {
       "now": "Se déconnecter maintenant",
       "pending": "{{count}} modifications de ce Mac manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
+      "stopWaiting": "Se déconnecter sans attendre",
       "title": "Se déconnecter",
-      "uploadFirst": "Envoyer puis se déconnecter"
+      "uploadFirst": "Envoyer puis se déconnecter",
+      "uploading": "Envoi des modifications de ce Mac : {{count}} restantes."
     },
     "signUp": "S’inscrire",
     "signingIn": "Connexion…",
@@ -256,6 +267,13 @@
       "continueWith": "Continuer avec {{provider}}",
       "or": "ou",
       "waiting": "En attente d’autorisation du navigateur…"
+    },
+    "sync": {
+      "detail": "Synchronisation des projets du compte. Gardez l’application ouverte jusqu’à la fin.",
+      "failedTitle": "La synchronisation n’a pas abouti",
+      "later": "Pas maintenant",
+      "retry": "Réessayer",
+      "title": "Synchronisation de votre bibliothèque"
     },
     "titles": {
       "forgot": "Réinitialiser le mot de passe",
@@ -458,6 +476,9 @@
         "title": "Nouveau"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Le stockage Hosted est plein ({{used}} sur {{quota}} utilisés), cette pièce jointe n’a donc pas été importée. Le texte et la structure continuent à se synchroniser ; supprimez les pièces jointes ou projets inutiles pour libérer de l’espace."
   },
   "immersiveWriting": {
     "enter": "Écriture immersive",
@@ -980,14 +1001,17 @@
   },
   "paperSync": {
     "failing": "Échec de synchronisation cloud",
+    "failingCode": "Erreur : {{code}} · {{count}} fois de suite",
     "notStarted": "Impossible de démarrer la synchronisation",
     "notStartedDetail": "Vos écrits restent enregistrés sur cet appareil.",
     "offline": "Hors ligne",
     "offlineDetail": "Vous pouvez continuer à écrire en local.",
+    "offlinePending": "{{count}} éléments en attente de synchronisation",
     "openSettings": "Ouvrir les réglages",
     "quota": "Stockage Hosted plein",
     "reauth": "Session expirée",
     "reauthDetail": "Reconnectez-vous au même compte.",
+    "restored": "Synchronisation reprise",
     "retry": "Réessayer",
     "retrying": "Synchronisation inachevée",
     "retryingDetail": "Vos écrits sont enregistrés sur cet appareil. Nouvelle tentative automatique.",
@@ -1634,6 +1658,10 @@
       "profile_title": "Profil",
       "quota_blocked": "Hosted est plein ; une pièce jointe n’a pas pu être envoyée, bloquant la suite de la synchronisation. Supprimez les pièces jointes ou projets inutiles pour reprendre. Le contenu local est préservé.",
       "remove_avatar": "Retirer",
+      "restore": {
+        "downloading": "{{done}} sur {{total}} téléchargés",
+        "title": "Restauration depuis le cloud"
+      },
       "resume": "Reprendre",
       "retrying": "Synchronisation inachevée. Vos textes sont enregistrés en local ; nouvelle tentative automatique.",
       "save_profile": "Enregistrer le profil",

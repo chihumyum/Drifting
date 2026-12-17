@@ -197,10 +197,19 @@
     "creating": "作成中…",
     "dialogLabel": "アカウント",
     "errors": {
+      "browserFailed": "ブラウザを開けません。再試行してください。",
+      "mailDeliveryFailed": "認証メールを今は送れません。Driftingはアカウントなしでも利用できます。端末で執筆し、後でログインして同期を有効にしてください。",
+      "mailQuotaExhausted": "本日の認証メール枠を使い切りました。Driftingはアカウントなしでも利用できます。この端末で執筆を続け、明日ログインして同期を有効にしてください。",
+      "oauthAccountNotLinked": "このメールは登録済みですが未確認です。まずメールでログインし、確認してください。",
+      "oauthCancelled": "ブラウザでログインが取り消されました。",
       "oauthExpired": "ログインがタイムアウトしました。やり直してください。",
       "oauthFailed": "ログインが完了しませんでした。再試行してください。",
+      "rateLimited": "試行回数が多すぎます。後ほど再試行してください。",
       "sendCodeFailed": "認証コードを送信できません",
+      "sendFailed": "送信失敗",
       "signInCheck": "ログインできません。メールアドレスとパスワードを確認してください。",
+      "signInFailed": "ログイン失敗",
+      "signUpFailed": "登録失敗",
       "signUpRetry": "登録できません。後ほど再試行してください。",
       "verifyFailed": "認証失敗"
     },
@@ -245,8 +254,10 @@
     "signOut": {
       "now": "今すぐログアウト",
       "pending": "このMacの未送信変更は{{count}}件です。今ログアウトしても端末に残り、同じアカウントへ再ログインすると送信します。",
+      "stopWaiting": "待たずにログアウト",
       "title": "ログアウト",
-      "uploadFirst": "送信してからログアウト"
+      "uploadFirst": "送信してからログアウト",
+      "uploading": "このMacの変更を送信中、残り{{count}}件。"
     },
     "signUp": "登録",
     "signingIn": "ログイン中…",
@@ -254,6 +265,13 @@
       "continueWith": "{{provider}}で続ける",
       "or": "または",
       "waiting": "ブラウザでの認証待ち…"
+    },
+    "sync": {
+      "detail": "アカウントの作品を同期しています。完了するまでアプリを開いたままにしてください。",
+      "failedTitle": "同期が完了しませんでした",
+      "later": "今はしない",
+      "retry": "再試行",
+      "title": "ライブラリを同期中"
     },
     "titles": {
       "forgot": "パスワードをリセット",
@@ -456,6 +474,9 @@
         "title": "新規"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted のストレージがいっぱい（{{used}} / {{quota}}使用済み）のため、この添付ファイルは読み込まれませんでした。本文と構成の同期は継続します。不要な添付ファイルや作品を削除して空き容量を確保してください。"
   },
   "immersiveWriting": {
     "enter": "没入執筆",
@@ -967,14 +988,17 @@
   },
   "paperSync": {
     "failing": "クラウド同期に失敗",
+    "failingCode": "エラーコード：{{code}}・{{count}}回連続",
     "notStarted": "同期を開始できませんでした",
     "notStartedDetail": "原稿はこの端末に保存されています。",
     "offline": "オフライン",
     "offlineDetail": "ローカルで執筆を続けられます。",
+    "offlinePending": "{{count}}件が同期待ち",
     "openSettings": "設定を開く",
     "quota": "Hostedストレージがいっぱいです",
     "reauth": "セッション期限切れ",
     "reauthDetail": "同じアカウントで再ログインしてください。",
+    "restored": "同期を再開しました",
     "retry": "再試行",
     "retrying": "同期を完了できませんでした",
     "retryingDetail": "原稿は端末に保存済みです。自動再試行します。",
@@ -1616,6 +1640,10 @@
       "profile_title": "プロフィール",
       "quota_blocked": "Hostedの容量不足で添付を送信できず、作品の同期が止まっています。不要な添付や作品を削除すると再開します。ローカルの内容には影響しません。",
       "remove_avatar": "削除",
+      "restore": {
+        "downloading": "{{total}}件中{{done}}件を取得",
+        "title": "クラウドから復元中"
+      },
       "resume": "再開",
       "retrying": "同期が完了しませんでした。原稿はローカルに保存済みです。自動再試行します。",
       "save_profile": "プロフィールを保存",

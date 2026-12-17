@@ -6,7 +6,8 @@
   },
   "auth": {
     "signOut": {
-      "pending": "{{count}} modifications de ce PC manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte."
+      "pending": "{{count}} modifications de ce PC manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
+      "uploading": "Envoi des modifications de ce PC : {{count}} restantes."
     }
   },
   "settings": {

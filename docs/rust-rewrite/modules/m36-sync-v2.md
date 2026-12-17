@@ -14,6 +14,27 @@
 
 同步的客户端（`SyncHttpClient`）加了 `dr_platform::proxy::system()`：系统设了代理（macOS 网络设置、Windows Internet 选项，或代理环境变量）就走代理，开发用的假服务在本机（`127.0.0.1`、`localhost`、`*.localhost`）或局域网时直连。以前只读环境变量，从访达或开始菜单打开的 App 开着系统代理也直连，直连线路不好时就是「登录正常、同步失败」（0.1 同一个缺口 2026-11-23 修了，`d57fb838a`）。规则、读不到的几种写法和测试在 [F7「第六轮」](../foundations/f7-platform.md#第六轮联网跟着系统代理走np2026-11-24)；同步这边的回归是 `dr-sync/tests/system_proxy.rs`。超时和重试没改。
 
+## 2026-12-17：照 0.1 补的四样
+
+2026-12-17 作者定：下面四样照 0.1 补上。
+
+1. **第二台设备拉书的进度**（0.1 的「正在从云端恢复 · 已下载 x / y」）。
+   - 引擎（`engine.rs`）：游标是 0 时（这个书库第一次同步这个账号：新设备、重建的库），装了 `set_pull_progress` 的引擎先把整条对象日志列完，数出这台设备缺的：没登记过的文档的更新、库里没有的附件（清除记录不算），按条数和字节记成 `PullProgress { total_records, done_records, total_bytes, done_bytes }`；再按顺序应用，每应用一条报一次。缺的为零（空账号、已经齐了）就什么都不报，所以空账号不会每轮闪一下。之后游标不是 0，照旧一页一页拉，不报进度。
+   - 运行时（`runtime.rs`）：每 100 毫秒最多发一次（第一条和最后一条一定发），进 `SyncRuntimeSnapshot.pull`；App 的同步监督把它翻成 `SyncUiStatus.restore`（`dr_shell::sync::RestoreProgress`，按字节）。
+   - 三处显示：书架在书的上面一块「正在从云端恢复」、一条进度、「已下载 x / y」；「设置 → 账号」同步那一栏标题换成「正在从云端恢复」，下面进度条、百分比和「已下载 x / y」；登录对话框的最后一步（M35「登录的最后一步」）。大小照 0.1 的 `formatStorageBytes` 写（不到 1 MB 写整数 KB，10 MB 以下一位小数，再大取整）。
+   - 和 0.1 不同：0.1 先有一段「正在查找此账号的云端项目…」，新版一次列完，没有这一段。
+2. **稿纸角悬停卡补三句**（0.1 的 `sync-status-text.ts`、`useSyncProblemNotifications.ts`）。离线而且有东西等着上传时，悬停卡下面一行「N 项待同步」；连续失败时「错误代码：<代号> · 连续 N 次」（代号是 `SyncError::code` 那种固定代号，没有就写 `SYNC_CYCLE_FAILED`；次数取书库和打开的这本书连续失败次数里大的那个）。别的状态照旧（`dr_view_account::sync_status_reading`，App 的 `build_mark_spec` 用它）。严重问题钉在铃铛里的那一行，问题解决以后拿掉，换一行不钉住的「同步已恢复」（同时解决几个也只一行）；这时 Hosted 已经关了（退出登录、本机库）就不说。钉住改在 `reconcile_sync_problem_notifications` 里做，App 不再把同步来源的行全钉上。
+3. **加附件前查 Hosted 配额**（0.1 的 `assertHostedQuotaAllows`）。
+   - 一处查：`dr-store` 的 `AssetImport::commit`。书库可以装一个 `AssetGate`（`Library::set_asset_gate`），每个新附件存进去之前问它一次（附件所有变体的字节数）；被拒就删掉这个附件的目录，什么都不留，返回 `StoreError::QuotaExceeded { used, quota }`。素材库拖入、粘贴、选文件，正文里粘贴或拖入图片，导入书，都经过这里。不问的：同步拉下来的（已经在服务端了，`import_asset_unchecked`）、导入 0.1 的库（作者整个旧库搬过来，超了由下次同步报「存储已满」）、自带的示例插图。
+   - 谁装：同步运行时连上账号时给打开的书库装上（`dr_sync::QuotaGate`），断开、退出登录、换库时拿掉。所以只有登录而且开着同步时才查；暂停同步也查。
+   - 怎么算（照 0.1）：服务端用量（`GET /api/sync/v1/usage`，60 秒内用上次读的）＋本机还没传上去的附件字节＋这个附件，超过软上限就拒。读不到用量（离线、服务出错）就用上次读到的，从没读到过就放行，服务端的硬上限兜底。只在这台设备上的书（`local_book`）不传，不查。
+   - 说什么：拒了以后运行时告诉 App（`SyncRuntime::set_on_asset_refused`），App 在前面的窗口弹一条「Hosted 存储空间不足（已用 x / y），这个附件没有导入。正文和结构照常同步；删除不需要的附件或项目可以释放空间。」（0.1 原句，`dr_shell::sync::show_quota_refusal`）。素材库自己的「导入失败」不再为这种情况再弹一条；导入书的对话框照旧说导入失败（书会整本撤回）。
+4. **登出时取消上传**：为登出而上传时运行时停了自动同步（`paused_for_action`、`drained_for_signout`）；作者在登出对话框里按「取消」，监督立刻手动同步一轮，手动这一轮把两样都清掉，同步接着跑，下次再登出会重新传（M35「登出等上传」）。
+
+**测试**（本机假服务、临时库、合成令牌）：`dr-sync` 的 `a_first_sync_on_another_device_counts_what_it_brings_down`（第一台设备上传不报进度；第二台第一次同步报出总数、只增不减、最后等于总数；之后一轮不报）、`quota_soft_and_hard_limits_block_assets_and_surface_quota_problem`（改了第一段，见下）、`tests/asset_quota_gate.rs`（连着同步时超额的附件被拒、什么都不留、运行时被告知；没超的进得来；另一台设备照样拉下来；退出登录以后不再查）；`dr-shell/tests/sync_quota.rs`（大小写法、前面的窗口弹那一句）；`dr-view-shelf` 的 `the_shelf_shows_the_books_coming_down`；`dr-view-account` 的 `settings_account_shows_the_books_coming_down`、`the_hover_card_reads_and_a_recovery_is_told`；App `sync.rs` 记号那条测试多了离线待同步、连续失败和「同步已恢复」。
+
+**改了期望的测试**：`quota_soft_and_hard_limits_block_assets_and_surface_quota_problem` 第一段原来调 `check_new_asset_quota`，超额时还把角上记成「存储已满」；现在由书库的闸门拒掉导入（`StoreError::QuotaExceeded`，带已用和上限），角上不变（照 0.1：拒收附件不是同步出了问题），并多验同步拉下来的和只在本机的书不查。第二段（上传时服务端回 413）不变。
+
 ## 登录状态下导入 0.1 以后的同步（2026-11-20）
 
 登录时可以把 0.1 的库导进账号的书库了（[m10「登录状态下导入」](m10-import.md#登录状态下导入2026-11-20)）。同步这边：
@@ -39,7 +60,7 @@
    - **帮手对话同路同步（M27）**：帮手对话文档（如 `conv:*`）与书目、正文章节走同一条 `LoroUpdate` 通道，不另起同步引擎。
    - **断网续传**：逐条记录并持久化游标（2026-11-13 起存在库内 F2 `local_state` 的 `sync-v2` 下，见文末同日一节；原 `sync-cursor-v2.json` 已废）与 `sync_doc.remote_vv`、`asset.uploaded_ms`；中途断网后重连可从断点继续上传与拉取。只有 Loro 完整应用的远端更新才确认、才推进游标。
    - **从空库恢复（`restore_library`）**：新设备或本机库重建时，从 `cursor = 0` 拉取对象日志并恢复全部 Loro 文档与资源变体文件，恢复后资源自动标记已上传。
-   - **配额控制**：软上限 `500 MiB`（`DEFAULT_QUOTA_BYTES`）、硬上限 `1 GiB`（`DEFAULT_HARD_LIMIT_BYTES`）。新资源导入前可通过 `check_new_asset_quota` 结合 `GET /api/sync/v1/usage` 与本机待传资源字节数预检；服务端返回 `413 QUOTA_EXCEEDED` 时自动进入 `SyncProblem::Quota` 状态。
+   - **配额控制**：软上限 `500 MiB`（`DEFAULT_QUOTA_BYTES`）、硬上限 `1 GiB`（`DEFAULT_HARD_LIMIT_BYTES`）。作者加的新附件在进库时就查配额（2026-12-17 起，见下面「2026-12-17：照 0.1 补的四样」第 3 条；原来的 `SyncEngine::check_new_asset_quota` 没人调，删了）；服务端返回 `413 QUOTA_EXCEEDED` 时自动进入 `SyncProblem::Quota` 状态。
 3. **同步状态记号与通知中心桥接（`dr_sync::health` + `dr_view_account::sync_mark`）**：
    - 严格实现 2026-11-02 定稿的稿纸左下角状态规则：
      - 本机库（`!hosted_enabled`）或已暂停、或分屏右侧稿纸（`is_trailing_pane == true`）一律不显示。

@@ -564,6 +564,55 @@ fn the_summary_carries_the_sync_state_the_runtime_registered(cx: &mut TestAppCon
     assert!(!body.contains("雨已经停了"));
 }
 
+/// 2026-12-17 作者定 (as 0.1): Settings › Privacy's 「复制摘要」 copies the
+/// summary the feedback dialog attaches, the sync runtime's state and the
+/// updater's included.
+#[gpui::test]
+fn settings_copies_the_summary_the_dialog_attaches(cx: &mut TestAppContext) {
+    use dr_platform::diagnostics::UpdateSnapshot;
+    use dr_shell::settings::panel::diagnostics_summary;
+
+    let (ws, cx) = setup(cx, service(Delivery::Email));
+    cx.update(|_, cx| {
+        dr_shell::sync::set_diagnostics_hook(cx, |_| SyncSnapshot {
+            authority_status: "cloud-ready".into(),
+            provider_mode: "hosted".into(),
+            runtime_mounted: true,
+            online: Some(true),
+            suspended: Some(false),
+            pending: Pending {
+                change_sets: 3,
+                ..Pending::default()
+            },
+            ..SyncSnapshot::local()
+        });
+        dr_shell::settings::panel::set_update_diagnostics_hook(cx, |_| UpdateSnapshot {
+            phase: "downloading".into(),
+            candidate_version: Some("0.2.1".into()),
+            downloaded_bytes: 1_024,
+            total_bytes: Some(4_096),
+            has_error: false,
+        });
+    });
+    let copied = cx.update(|_, cx| diagnostics_summary(cx));
+    let value: serde_json::Value = serde_json::from_str(&copied).unwrap();
+    assert_eq!(value["sync"]["authorityStatus"], "cloud-ready");
+    assert_eq!(value["sync"]["pending"]["changeSets"], 3);
+    assert_eq!(value["updater"]["phase"], "downloading");
+
+    cx.dispatch_action(SendFeedback);
+    cx.run_until_parked();
+    let d = dialog(&ws, cx).expect("SendFeedback opens the dialog");
+    let attached = cx.read(|cx| d.read(cx).summary().to_owned());
+    // The same summary, read a moment apart.
+    let without_time = |text: &str| {
+        let mut value: serde_json::Value = serde_json::from_str(text).unwrap();
+        value.as_object_mut().unwrap().remove("generatedAt");
+        value
+    };
+    assert_eq!(without_time(&attached), without_time(&copied));
+}
+
 #[gpui::test]
 fn without_a_registered_dialog_nothing_opens(cx: &mut TestAppContext) {
     cx.update(|cx| {

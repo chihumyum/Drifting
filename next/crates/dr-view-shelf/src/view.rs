@@ -1638,6 +1638,27 @@ fn books(
         }
         _ => None,
     };
+    // While the account's books come down to this device (its first sync
+    // here, a restore): what of them is in, above the books (2026-12-17
+    // 作者定, 0.1's「正在从云端恢复」banner).
+    let restore = dr_shell::sync::status(cx).restore.map(|progress| {
+        div()
+            .id("shelf-restore")
+            .debug_selector(|| "shelf-restore".into())
+            .mb(px(14.0))
+            .flex()
+            .flex_col()
+            .gap(px(6.0))
+            .font_role(Role::Ui)
+            .type_px(s.secondary, s.line_body)
+            .child(
+                div()
+                    .text_color(p.ink(1).solid())
+                    .child(t(cx, keys::settings::hosted::restore::TITLE)),
+            )
+            .child(Readout::new("shelf-restore-progress", progress.ratio()).color(p.ink(2)))
+            .child(div().text_color(p.muted().solid()).child(progress.line(cx)))
+    });
     let entity = cx.entity();
     let turn = {
         let entity = entity.clone();
@@ -1677,6 +1698,7 @@ fn books(
                 .pl(px(16.0))
                 .flex()
                 .flex_col()
+                .children(restore)
                 .children(heat)
                 .when(ready, |el| {
                     let empty_preparing = preparing_samples && cards.is_empty();

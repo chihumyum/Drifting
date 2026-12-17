@@ -6,7 +6,8 @@
   },
   "auth": {
     "signOut": {
-      "pending": "Há {{count}} alterações deste PC ausentes na nuvem. Se sair agora, ficam aqui e serão enviadas ao entrar novamente nesta conta."
+      "pending": "Há {{count}} alterações deste PC ausentes na nuvem. Se sair agora, ficam aqui e serão enviadas ao entrar novamente nesta conta.",
+      "uploading": "Enviando alterações deste PC: faltam {{count}}."
     }
   },
   "settings": {

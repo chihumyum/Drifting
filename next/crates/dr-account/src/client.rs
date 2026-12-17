@@ -55,6 +55,10 @@ pub struct AccountError {
     pub code: AccountErrorCode,
     pub status: Option<u16>,
     pub message: String,
+    /// The service's own words for the failure (its JSON `message` or
+    /// `error`), which 0.1 showed when it had no sentence of its own; `None`
+    /// when the failure did not come from the service or it said nothing.
+    pub server_message: Option<String>,
 }
 
 impl AccountError {
@@ -64,6 +68,7 @@ impl AccountError {
             code,
             status: None,
             message: message.into(),
+            server_message: None,
         }
     }
 
@@ -73,6 +78,7 @@ impl AccountError {
             code,
             status: Some(status),
             message: message.into(),
+            server_message: None,
         }
     }
 }
@@ -906,9 +912,12 @@ fn parse_error_response(resp: reqwest::blocking::Response) -> AccountError {
         .as_ref()
         .and_then(|p| p.code.as_deref())
         .unwrap_or("");
-    let message = parsed
+    let said = parsed
         .as_ref()
         .and_then(|p| p.message.as_deref().or(p.error.as_deref()))
+        .map(str::trim)
+        .filter(|m| !m.is_empty());
+    let message = said
         .unwrap_or_else(|| {
             if text.is_empty() {
                 "Request failed"
@@ -918,7 +927,10 @@ fn parse_error_response(resp: reqwest::blocking::Response) -> AccountError {
         })
         .to_string();
     let code = AccountErrorCode::from_api(Some(status), raw_code, &message);
-    AccountError::with_status(code, status, message)
+    AccountError {
+        server_message: said.map(str::to_owned),
+        ..AccountError::with_status(code, status, message)
+    }
 }
 
 /// High-level coordinator for Hosted sign-in, token persistence, profile cache,

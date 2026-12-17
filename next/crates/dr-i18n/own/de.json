@@ -41,6 +41,11 @@
     "trashEmpty": "Keine kürzlich gelöschten Projekte.",
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "Zu viele Versuche. Versuche es später erneut."
+    }
+  },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
   },

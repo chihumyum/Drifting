@@ -41,6 +41,11 @@
     "trashEmpty": "最近沒有刪除的專案。",
     "trashSub": "專案會在這裡保留 30 天，到期後自動永久刪除。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "嘗試次數太多，請稍後再試。"
+    }
+  },
   "customModule": {
     "countOf": "{{count}} 個{{name}}"
   },

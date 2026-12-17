@@ -70,6 +70,9 @@ struct ServerState {
     notices_refresh: Option<Value>,
     /// `"<METHOD> <path>"` → how many requests reached it.
     hits: HashMap<String, usize>,
+    /// Path → the status and body every request to it answers
+    /// ([`FakeAuthServer::fail_route`]).
+    route_failures: HashMap<String, (u16, Value)>,
 }
 
 /// Loopback fake server running on `127.0.0.1:0`.
@@ -155,6 +158,24 @@ impl FakeAuthServer {
 
     pub fn set_offline(&self, is_offline: bool) {
         self.offline.store(is_offline, Ordering::SeqCst);
+    }
+
+    /// Every request to `path` answers `status` with the service's error
+    /// body `{ code, message }` until called again with `None`: mail that
+    /// cannot go out (`MAIL_QUOTA_EXHAUSTED`), requests turned away (429).
+    pub fn fail_route(&self, path: &str, failure: Option<(u16, &str, &str)>) {
+        let mut guard = self.state.lock().expect("fake state");
+        match failure {
+            Some((status, code, message)) => {
+                guard.route_failures.insert(
+                    path.to_owned(),
+                    (status, json!({ "code": code, "message": message })),
+                );
+            }
+            None => {
+                guard.route_failures.remove(path);
+            }
+        }
     }
 
     pub fn set_require_signup_verification(&self, required: bool) {
@@ -540,6 +561,10 @@ fn route_request(
     body: &Value,
 ) -> (u16, Option<(&'static str, String)>, Value) {
     let mut guard = state.lock().expect("fake state");
+
+    if let Some((status, body)) = guard.route_failures.get(path) {
+        return (*status, None, body.clone());
+    }
 
     if path == NOTICES_PATH || path == NOTICES_READ_PATH {
         let (status, reply) = route_notices(&mut guard, method, path, bearer, body);

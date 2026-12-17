@@ -41,6 +41,11 @@
     "trashEmpty": "最近削除したプロジェクトはありません。",
     "trashSub": "プロジェクトはここに 30 日間保管され、その後完全に削除されます。"
   },
+  "auth": {
+    "errors": {
+      "rateLimited": "試行回数が多すぎます。後ほど再試行してください。"
+    }
+  },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
   },

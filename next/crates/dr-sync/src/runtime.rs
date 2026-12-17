@@ -26,9 +26,13 @@ use dr_store::{Library, LibrarySubscription, Origin, StoreError, StoreEvent};
 use dr_workspace::{SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError};
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{AfterRemotePurgeHook, BeforeRemotePurgeHook, SyncCycleReport, SyncEngine};
+use crate::engine::{
+    AfterRemotePurgeHook, BeforeRemotePurgeHook, PullProgress, PullProgressHook, SyncCycleReport,
+    SyncEngine,
+};
 use crate::health::{SyncHealthSnapshot, SyncHealthTracker};
 use crate::protocol::{HostedUsage, SyncError};
+use crate::quota_gate::{AssetRefusedCallback, QuotaGate};
 
 static NEXT_TARGET_ID: AtomicU64 = AtomicU64::new(1);
 
@@ -171,7 +175,16 @@ pub struct SyncRuntimeSnapshot {
     pub blocked_on_open_doc: bool,
     #[serde(default)]
     pub user_paused: bool,
+    /// How far the cycle under way has got bringing the account's books
+    /// down from the feed's start ([`PullProgress`]); `None` between cycles
+    /// and in a cycle that has nothing such to bring.
+    #[serde(default)]
+    pub pull: Option<PullProgress>,
 }
+
+/// How often a pull from the feed's start tells the snapshot's watchers
+/// about its progress, at most (its first and last step always do).
+const PULL_PROGRESS_EVERY: Duration = Duration::from_millis(100);
 
 pub type StateChangeCallback = Arc<dyn Fn(&SyncRuntimeSnapshot) + Send + Sync>;
 
@@ -215,10 +228,29 @@ struct SharedQueue {
 struct SharedState {
     snapshot: Mutex<SyncRuntimeSnapshot>,
     on_change: Mutex<Option<StateChangeCallback>>,
+    on_asset_refused: Mutex<Option<AssetRefusedCallback>>,
     active_cancel: Mutex<Option<Arc<AtomicBool>>>,
 }
 
 impl SharedState {
+    /// The progress of the pull under way, into the published snapshot.
+    fn publish_pull(&self, pull: PullProgress) {
+        let (next, cb) = {
+            let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            snap.pull = Some(pull);
+            (
+                snap.clone(),
+                self.on_change
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone(),
+            )
+        };
+        if let Some(cb) = cb {
+            cb(&next);
+        }
+    }
+
     fn publish(&self, next: SyncRuntimeSnapshot) {
         let cb = {
             let mut snap = self.snapshot.lock().unwrap_or_else(|e| e.into_inner());
@@ -234,6 +266,33 @@ impl SharedState {
     }
 }
 
+/// Hands a refusal to whatever [`SyncRuntime::set_on_asset_refused`] holds
+/// when it happens.
+fn asset_refused_relay(shared: &Arc<SharedState>) -> AssetRefusedCallback {
+    let shared = Arc::downgrade(shared);
+    Arc::new(move |used, quota| {
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let cb = shared
+            .on_asset_refused
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(cb) = cb {
+            cb(used, quota);
+        }
+    })
+}
+
+impl Drop for ActiveGeneration {
+    fn drop(&mut self) {
+        if self.quota_gate.is_some() {
+            self.library.set_asset_gate(None);
+        }
+    }
+}
+
 struct ActiveGeneration {
     target_id: u64,
     library: Library,
@@ -242,6 +301,9 @@ struct ActiveGeneration {
     user_id: String,
     access_token: String,
     engine: SyncEngine,
+    /// The library's asset gate while this generation syncs
+    /// ([`crate::quota_gate`]); taken off when it goes.
+    quota_gate: Option<Arc<QuotaGate>>,
     _subscription: LibrarySubscription,
     paused_for_action: bool,
     paused_for_release: bool,
@@ -278,6 +340,7 @@ impl SyncRuntime {
         let shared = Arc::new(SharedState {
             snapshot: Mutex::new(initial_snap),
             on_change: Mutex::new(None),
+            on_asset_refused: Mutex::new(None),
             active_cancel: Mutex::new(None),
         });
 
@@ -307,6 +370,17 @@ impl SyncRuntime {
         *self
             .shared
             .on_change
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = callback;
+    }
+
+    /// Told the bytes used and the quota whenever Hosted's quota turns away
+    /// an asset the author adds ([`crate::quota_gate`]); called on the
+    /// importing thread.
+    pub fn set_on_asset_refused(&self, callback: Option<AssetRefusedCallback>) {
+        *self
+            .shared
+            .on_asset_refused
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = callback;
     }
@@ -512,6 +586,7 @@ fn build_active_snapshot(active: &ActiveGeneration) -> SyncRuntimeSnapshot {
         pending_purges,
         blocked_on_open_doc: active.blocked_on_open_doc,
         user_paused: active.user_paused,
+        pull: None,
     }
 }
 
@@ -720,6 +795,9 @@ fn worker_loop(
                         generation.paused_for_release = false;
                         if generation.access_token != *access_token {
                             generation.access_token = access_token.clone();
+                            if let Some(gate) = &generation.quota_gate {
+                                gate.set_access_token(access_token);
+                            }
                             generation.paused_for_action = false;
                             generation.drained_for_signout = false;
                             generation.engine.health_mut().set_reauth_required(false);
@@ -767,7 +845,8 @@ fn worker_loop(
                             library_root,
                         },
                     ) => match target.engine(&base_url) {
-                        Ok(engine) => {
+                        Ok(mut engine) => {
+                            engine.set_pull_progress(Some(pull_progress_hook(&shared)));
                             let cancel = engine.cancel_handle();
                             *shared
                                 .active_cancel
@@ -798,6 +877,18 @@ fn worker_loop(
                                 }
                             });
 
+                            let quota_gate = match QuotaGate::new(&base_url, &access_token) {
+                                Ok(gate) => Some(Arc::new(gate)),
+                                Err(e) => {
+                                    log::warn!("sync: no quota gate: {e}");
+                                    None
+                                }
+                            };
+                            if let Some(gate) = &quota_gate {
+                                target.library.set_asset_gate(Some(
+                                    gate.gate(Some(asset_refused_relay(&shared))),
+                                ));
+                            }
                             let generation = ActiveGeneration {
                                 target_id: target.id,
                                 library: target.library,
@@ -806,6 +897,7 @@ fn worker_loop(
                                 user_id,
                                 access_token,
                                 engine,
+                                quota_gate,
                                 _subscription: sub,
                                 paused_for_action: false,
                                 paused_for_release: false,
@@ -926,6 +1018,28 @@ fn worker_loop(
     }
 }
 
+/// Publishes a pull's progress into the snapshot: its first and last step,
+/// and in between at most every [`PULL_PROGRESS_EVERY`].
+fn pull_progress_hook(shared: &Arc<SharedState>) -> PullProgressHook {
+    let shared = Arc::downgrade(shared);
+    let last = Mutex::new(None::<Instant>);
+    Arc::new(move |pull: PullProgress| {
+        let Some(shared) = shared.upgrade() else {
+            return;
+        };
+        let now = Instant::now();
+        {
+            let mut last = last.lock().unwrap_or_else(|e| e.into_inner());
+            let edge = pull.done_records == 0 || pull.done_records >= pull.total_records;
+            if !edge && last.is_some_and(|at| now.duration_since(at) < PULL_PROGRESS_EVERY) {
+                return;
+            }
+            *last = Some(now);
+        }
+        shared.publish_pull(pull);
+    })
+}
+
 fn run_generation_cycle(
     generation: &mut ActiveGeneration,
     manual: bool,
@@ -936,6 +1050,9 @@ fn run_generation_cycle(
     generation.immediate_due = false;
     if manual {
         generation.paused_for_action = false;
+        // A sign-out that was given up (its upload had paused the
+        // generation): live again, so a later sign-out uploads anew.
+        generation.drained_for_signout = false;
         generation.user_paused = false;
         generation.engine.health_mut().set_paused(false);
         generation.engine.health_mut().set_reauth_required(false);

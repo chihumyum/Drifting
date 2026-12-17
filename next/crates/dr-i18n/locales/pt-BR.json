@@ -199,10 +199,19 @@
     "creating": "Criando…",
     "dialogLabel": "Conta",
     "errors": {
+      "browserFailed": "Não foi possível abrir o navegador. Tente novamente.",
+      "mailDeliveryFailed": "Não é possível enviar e-mails de verificação agora. O Drifting funciona sem conta: escreva aqui e entre mais tarde para ativar a sincronização.",
+      "mailQuotaExhausted": "Os e-mails de verificação de hoje acabaram. O Drifting funciona sem conta: continue escrevendo aqui e volte amanhã para entrar e ativar a sincronização.",
+      "oauthAccountNotLinked": "Este e-mail está cadastrado, mas não verificado. Entre primeiro por e-mail para verificá-lo.",
+      "oauthCancelled": "Entrada cancelada no navegador.",
       "oauthExpired": "O tempo para entrar expirou. Comece novamente.",
       "oauthFailed": "A entrada não foi concluída. Tente novamente.",
+      "rateLimited": "Muitas tentativas. Tente mais tarde.",
       "sendCodeFailed": "Não foi possível enviar o código",
+      "sendFailed": "Falha no envio",
       "signInCheck": "Falha ao entrar. Confira o e-mail e a senha.",
+      "signInFailed": "Falha ao entrar",
+      "signUpFailed": "Falha no cadastro",
       "signUpRetry": "Falha no cadastro. Tente mais tarde.",
       "verifyFailed": "Falha na verificação"
     },
@@ -247,8 +256,10 @@
     "signOut": {
       "now": "Sair agora",
       "pending": "Há {{count}} alterações deste Mac ausentes na nuvem. Se sair agora, ficam aqui e serão enviadas ao entrar novamente nesta conta.",
+      "stopWaiting": "Sair sem esperar",
       "title": "Sair",
-      "uploadFirst": "Enviar e depois sair"
+      "uploadFirst": "Enviar e depois sair",
+      "uploading": "Enviando alterações deste Mac: faltam {{count}}."
     },
     "signUp": "Cadastrar-se",
     "signingIn": "Entrando…",
@@ -256,6 +267,13 @@
       "continueWith": "Continuar com {{provider}}",
       "or": "ou",
       "waiting": "Aguardando autorização no navegador…"
+    },
+    "sync": {
+      "detail": "Sincronizando os projetos desta conta. Mantenha o aplicativo aberto até terminar.",
+      "failedTitle": "A sincronização não terminou",
+      "later": "Agora não",
+      "retry": "Tentar novamente",
+      "title": "Sincronizando sua biblioteca"
     },
     "titles": {
       "forgot": "Redefinir senha",
@@ -458,6 +476,9 @@
         "title": "Novo"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "O armazenamento Hosted está cheio ({{used}} de {{quota}} usados), então este anexo não foi importado. O texto e a estrutura continuam sincronizando; exclua anexos ou projetos desnecessários para liberar espaço."
   },
   "immersiveWriting": {
     "enter": "Escrita imersiva",
@@ -980,14 +1001,17 @@
   },
   "paperSync": {
     "failing": "Falha na sincronização na nuvem",
+    "failingCode": "Erro: {{code}} · {{count}} vezes seguidas",
     "notStarted": "Não foi possível iniciar a sincronização",
     "notStartedDetail": "Seu texto continua salvo neste dispositivo.",
     "offline": "Offline",
     "offlineDetail": "Você pode continuar escrevendo localmente.",
+    "offlinePending": "{{count}} itens aguardando sincronização",
     "openSettings": "Abrir configurações",
     "quota": "Armazenamento Hosted cheio",
     "reauth": "Sessão expirada",
     "reauthDetail": "Entre novamente na mesma conta.",
+    "restored": "Sincronização retomada",
     "retry": "Tentar novamente",
     "retrying": "A sincronização não foi concluída",
     "retryingDetail": "Seu texto está salvo neste dispositivo. Tentando novamente automaticamente.",
@@ -1634,6 +1658,10 @@
       "profile_title": "Perfil",
       "quota_blocked": "Hosted está cheio e um anexo não pôde ser enviado, impedindo a continuação da sincronização. Exclua anexos ou projetos desnecessários para retomar. O conteúdo local não é afetado.",
       "remove_avatar": "Remover",
+      "restore": {
+        "downloading": "{{done}} de {{total}} baixados",
+        "title": "Restaurando da nuvem"
+      },
       "resume": "Retomar",
       "retrying": "A sincronização não foi concluída. Seu texto está salvo localmente; tentando novamente automaticamente.",
       "save_profile": "Salvar perfil",

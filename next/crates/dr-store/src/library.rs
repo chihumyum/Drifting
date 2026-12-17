@@ -431,6 +431,8 @@ pub(crate) struct Inner {
     pub stopping: AtomicBool,
     /// Identifies this process's asset imports for garbage collection.
     pub session: String,
+    /// Asked before a new asset's bytes are kept ([`crate::asset::AssetGate`]).
+    pub asset_gate: Mutex<Option<crate::asset::AssetGate>>,
     /// Opened by [`Library::open_read_only`]: no lock, no writes.
     pub read_only: bool,
     /// Last, so the connections are closed before the lock goes.
@@ -632,6 +634,7 @@ impl Library {
                 epoch_change: None,
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
+                asset_gate: Mutex::new(None),
                 read_only: true,
                 _lock: None,
             }),
@@ -723,6 +726,7 @@ impl Library {
                 epoch_change,
                 stopping: AtomicBool::new(false),
                 session: format!("{:016x}", random_u64()),
+                asset_gate: Mutex::new(None),
                 read_only: false,
                 _lock: Some(lock),
             }),

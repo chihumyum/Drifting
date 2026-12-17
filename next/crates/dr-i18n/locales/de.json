@@ -197,10 +197,19 @@
     "creating": "Wird erstellt…",
     "dialogLabel": "Konto",
     "errors": {
+      "browserFailed": "Browser konnte nicht geöffnet werden. Bitte erneut versuchen.",
+      "mailDeliveryFailed": "Bestätigungs-E-Mails können gerade nicht gesendet werden. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich später zur Synchronisierung an.",
+      "mailQuotaExhausted": "Das heutige Kontingent für Bestätigungs-E-Mails ist aufgebraucht. Drifting funktioniert ohne Konto. Schreibe hier weiter und melde dich morgen zur Synchronisierung an.",
+      "oauthAccountNotLinked": "Diese E-Mail ist registriert, aber unbestätigt. Melde dich zuerst per E-Mail an und bestätige sie.",
+      "oauthCancelled": "Anmeldung im Browser abgebrochen.",
       "oauthExpired": "Zeitlimit der Anmeldung überschritten. Bitte neu starten.",
       "oauthFailed": "Anmeldung nicht abgeschlossen. Bitte erneut versuchen.",
+      "rateLimited": "Zu viele Versuche. Versuche es später erneut.",
       "sendCodeFailed": "Bestätigungscode konnte nicht gesendet werden",
+      "sendFailed": "Senden fehlgeschlagen",
       "signInCheck": "Anmeldung fehlgeschlagen. Prüfe E-Mail und Passwort.",
+      "signInFailed": "Anmeldung fehlgeschlagen",
+      "signUpFailed": "Registrierung fehlgeschlagen",
       "signUpRetry": "Registrierung fehlgeschlagen. Versuche es später erneut.",
       "verifyFailed": "Bestätigung fehlgeschlagen"
     },
@@ -245,8 +254,10 @@
     "signOut": {
       "now": "Jetzt abmelden",
       "pending": "{{count}} Änderungen dieses Macs fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
+      "stopWaiting": "Ohne Warten abmelden",
       "title": "Abmelden",
-      "uploadFirst": "Hochladen, dann abmelden"
+      "uploadFirst": "Hochladen, dann abmelden",
+      "uploading": "Änderungen dieses Macs werden hochgeladen: {{count}} übrig."
     },
     "signUp": "Registrieren",
     "signingIn": "Anmeldung läuft…",
@@ -254,6 +265,13 @@
       "continueWith": "Mit {{provider}} fortfahren",
       "or": "oder",
       "waiting": "Wartet auf Browserautorisierung…"
+    },
+    "sync": {
+      "detail": "Projekte dieses Kontos werden synchronisiert. Lass die App bis zum Abschluss geöffnet.",
+      "failedTitle": "Synchronisierung nicht abgeschlossen",
+      "later": "Jetzt nicht",
+      "retry": "Erneut versuchen",
+      "title": "Bibliothek wird synchronisiert"
     },
     "titles": {
       "forgot": "Passwort zurücksetzen",
@@ -456,6 +474,9 @@
         "title": "Neu"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Der Hosted-Speicher ist voll ({{used}} von {{quota}} belegt); dieser Anhang wurde nicht importiert. Text und Struktur werden weiter synchronisiert. Nicht mehr benötigte Anhänge oder Projekte löschen, um Speicher freizugeben."
   },
   "immersiveWriting": {
     "enter": "Immersives Schreiben",
@@ -975,14 +996,17 @@
   },
   "paperSync": {
     "failing": "Cloudsynchronisierung fehlgeschlagen",
+    "failingCode": "Fehlercode: {{code}} · {{count}} Mal in Folge",
     "notStarted": "Synchronisierung konnte nicht starten",
     "notStartedDetail": "Deine Texte bleiben auf diesem Gerät gespeichert.",
     "offline": "Offline",
     "offlineDetail": "Du kannst lokal weiterschreiben.",
+    "offlinePending": "{{count}} Einträge warten auf Synchronisierung",
     "openSettings": "Einstellungen öffnen",
     "quota": "Hosted-Speicher voll",
     "reauth": "Sitzung abgelaufen",
     "reauthDetail": "Melde dich wieder mit demselben Konto an.",
+    "restored": "Synchronisierung fortgesetzt",
     "retry": "Erneut versuchen",
     "retrying": "Synchronisierung nicht abgeschlossen",
     "retryingDetail": "Deine Texte sind auf diesem Gerät gespeichert. Automatischer Neuversuch.",
@@ -1624,6 +1648,10 @@
       "profile_title": "Profil",
       "quota_blocked": "Hosted ist voll; ein Anhang konnte nicht hochgeladen werden und das Projekt kann vorerst nicht weiter synchronisieren. Lösche unnötige Anhänge oder Projekte zur Fortsetzung. Lokale Inhalte bleiben unberührt.",
       "remove_avatar": "Entfernen",
+      "restore": {
+        "downloading": "{{done}} von {{total}} heruntergeladen",
+        "title": "Wiederherstellung aus der Cloud"
+      },
       "resume": "Fortsetzen",
       "retrying": "Synchronisierung nicht abgeschlossen. Deine Texte sind lokal gespeichert; automatischer Neuversuch.",
       "save_profile": "Profil speichern",

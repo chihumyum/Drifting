@@ -197,10 +197,19 @@
     "creating": "만드는 중…",
     "dialogLabel": "계정",
     "errors": {
+      "browserFailed": "브라우저를 열 수 없습니다. 다시 시도하세요.",
+      "mailDeliveryFailed": "지금은 인증 메일을 보낼 수 없습니다. 계정 없이도 Drifting을 사용할 수 있으니 이 기기에서 쓰고 나중에 로그인해 동기화를 켜세요.",
+      "mailQuotaExhausted": "오늘 인증 메일을 모두 보냈습니다. 계정 없이도 Drifting의 집필 기능을 사용할 수 있으니 이 기기에서 계속 쓰고 내일 로그인해 동기화를 켜세요.",
+      "oauthAccountNotLinked": "이 이메일은 가입되었지만 인증되지 않았습니다. 먼저 이메일로 로그인해 인증하세요.",
+      "oauthCancelled": "브라우저에서 로그인을 취소했습니다.",
       "oauthExpired": "로그인 시간이 초과되었습니다. 다시 시작하세요.",
       "oauthFailed": "로그인이 끝나지 않았습니다. 다시 시도하세요.",
+      "rateLimited": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요.",
       "sendCodeFailed": "인증 코드를 보낼 수 없습니다",
+      "sendFailed": "전송 실패",
       "signInCheck": "로그인에 실패했습니다. 이메일과 비밀번호를 확인하세요.",
+      "signInFailed": "로그인 실패",
+      "signUpFailed": "가입 실패",
       "signUpRetry": "가입에 실패했습니다. 나중에 다시 시도하세요.",
       "verifyFailed": "인증 실패"
     },
@@ -245,8 +254,10 @@
     "signOut": {
       "now": "지금 로그아웃",
       "pending": "이 Mac에 클라우드에 없는 변경이 {{count}}개 있습니다. 지금 로그아웃하면 이 Mac에 남고 같은 계정에 다시 로그인하면 업로드됩니다.",
+      "stopWaiting": "기다리지 않고 로그아웃",
       "title": "로그아웃",
-      "uploadFirst": "업로드 후 로그아웃"
+      "uploadFirst": "업로드 후 로그아웃",
+      "uploading": "이 Mac의 변경 업로드 중: {{count}}개 남음."
     },
     "signUp": "가입",
     "signingIn": "로그인 중…",
@@ -254,6 +265,13 @@
       "continueWith": "{{provider}}(으)로 계속",
       "or": "또는",
       "waiting": "브라우저 승인 대기 중…"
+    },
+    "sync": {
+      "detail": "이 계정의 작품을 동기화합니다. 끝날 때까지 앱을 열어 두세요.",
+      "failedTitle": "동기화가 끝나지 않았습니다",
+      "later": "나중에",
+      "retry": "다시 시도",
+      "title": "라이브러리 동기화 중"
     },
     "titles": {
       "forgot": "비밀번호 재설정",
@@ -456,6 +474,9 @@
         "title": "새로 만들기"
       }
     }
+  },
+  "hostedQuota": {
+    "exceeded": "Hosted 저장 공간이 가득 차서({{quota}} 중 {{used}} 사용) 이 첨부 파일을 가져오지 않았습니다. 글과 구조는 계속 동기화됩니다. 더 이상 필요 없는 첨부 파일이나 작품을 삭제하여 공간을 확보하세요."
   },
   "immersiveWriting": {
     "enter": "몰입 쓰기",
@@ -967,14 +988,17 @@
   },
   "paperSync": {
     "failing": "클라우드 동기화 실패",
+    "failingCode": "오류 코드: {{code}} · {{count}}회 연속",
     "notStarted": "동기화를 시작할 수 없습니다",
     "notStartedDetail": "원고는 이 기기에 저장되어 있습니다.",
     "offline": "오프라인",
     "offlineDetail": "로컬에서 계속 집필할 수 있습니다.",
+    "offlinePending": "{{count}}개 동기화 대기",
     "openSettings": "설정 열기",
     "quota": "Hosted 저장 공간 가득 참",
     "reauth": "세션 만료",
     "reauthDetail": "같은 계정으로 다시 로그인하세요.",
+    "restored": "동기화 재개됨",
     "retry": "다시 시도",
     "retrying": "동기화가 끝나지 않았습니다",
     "retryingDetail": "원고는 이 기기에 저장되어 있습니다. 자동으로 다시 시도합니다.",
@@ -1616,6 +1640,10 @@
       "profile_title": "프로필",
       "quota_blocked": "Hosted 저장 공간이 가득 차 첨부를 업로드할 수 없어 작품 동기화가 멈췄습니다. 필요 없는 첨부나 작품을 삭제하면 재개됩니다. 로컬 내용은 영향을 받지 않습니다.",
       "remove_avatar": "제거",
+      "restore": {
+        "downloading": "{{total}}개 중 {{done}}개 다운로드",
+        "title": "클라우드에서 복원 중"
+      },
       "resume": "다시 시작",
       "retrying": "동기화가 끝나지 않았습니다. 원고는 로컬에 저장되어 있으며 자동 재시도 중입니다.",
       "save_profile": "프로필 저장",
