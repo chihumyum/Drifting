@@ -512,6 +512,14 @@ fn the_open_project_has_its_own_location_row(cx: &mut TestAppContext) {
         assert!(Instant::now() < until, "the book did not open");
         std::thread::sleep(Duration::from_millis(2));
     }
+    // A real settings overlay draws inside this window, while App cannot
+    // read it through a WindowHandle. Exercise both hosts.
+    wcx.update(|window, cx| {
+        assert_eq!(active_project(window, cx).unwrap().0, f.book);
+        workspace.update(cx, |ws, _| ws.shelf_open = true);
+        assert!(active_project(window, cx).is_none());
+        workspace.update(cx, |ws, _| ws.shelf_open = false);
+    });
     let (_row, rcx) = cx.add_window_view(|_, _| SettingRow);
     let draw = |rcx: &mut gpui::VisualTestContext| {
         rcx.run_until_parked();

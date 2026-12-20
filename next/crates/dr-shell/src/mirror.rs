@@ -474,14 +474,20 @@ fn problem_key(problem: Problem) -> Key {
 }
 
 /// The project open in the front window: its id and name.
-fn active_project(cx: &App) -> Option<(String, String)> {
-    let handle = crate::workspace::active_workspace(cx)?;
-    let ws = handle.read(cx).ok()?;
-    (!ws.book_id.is_empty()).then(|| (ws.book_id.clone(), ws.book.name.trim().to_owned()))
+fn active_project(window: &Window, cx: &App) -> Option<(String, String)> {
+    // During render the host window is checked out of App. Use its root
+    // directly. A separate settings window still follows the front workspace.
+    let root = window.root::<crate::workspace::Workspace>().flatten();
+    let ws = match &root {
+        Some(root) => root.read(cx),
+        None => crate::workspace::active_workspace(cx)?.read(cx).ok()?,
+    };
+    (!ws.shelf_open && !ws.book_id.is_empty())
+        .then(|| (ws.book_id.clone(), ws.book.name.trim().to_owned()))
 }
 
-fn active_project_folder(root: &std::path::Path, cx: &App) -> PathBuf {
-    if let Some((book, name)) = active_project(cx) {
+fn active_project_folder(root: &std::path::Path, window: &Window, cx: &App) -> PathBuf {
+    if let Some((book, name)) = active_project(window, cx) {
         let root = project_folder(&book, cx).unwrap_or_else(|| root.to_path_buf());
         if !name.is_empty() {
             let sub = root.join(&name);
@@ -551,7 +557,7 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
     };
     let reveal_target = folder
         .as_deref()
-        .map(|root| active_project_folder(root, cx));
+        .map(|root| active_project_folder(root, window, cx));
     let copy_path = reveal_target.clone();
     let copied_recently = copied_until.is_some_and(|until| Instant::now() < until);
     let top = settings::row(
@@ -670,7 +676,7 @@ fn setting(window: &mut Window, cx: &mut App) -> gpui::AnyElement {
     // The open project's own location (0.1's 「为本项目单独选择」 /
     // 「跟随所有项目」), once there is one for all projects.
     if folder.is_some()
-        && let Some((book, name)) = active_project(cx)
+        && let Some((book, name)) = active_project(window, cx)
     {
         let own = project_folder(&book, cx);
         let label = tf(

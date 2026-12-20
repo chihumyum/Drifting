@@ -10,6 +10,14 @@
 
 每篇正文写入后从目标 SQLite 重读，逐段比较标记、链接、嵌入内容、表格和段落 ID。若不一致，停止导入。重复段落 ID 的修复单独记数，核对过修复后的完整正文后，才按原 ID 计算回执的源文一致性。
 
+### 旧端交接与换库
+
+0.1 在修订号相同时也分批核对原交接记录中的缓存摘要。缓存变化后只从持久化 Yjs 重新生成，核验通过才重新登记。打开中的文档交给退出流程，Next 继续独立检查修订号与摘要。详见[旧端交接](../v2-handoff.md)。
+
+从本地库启动或从账号库切回本地时，账号服务保留样书写入任务。退出、恢复备份和切库均在释放旧库前等待该任务完成。设置里的 Skill 视图按窗口缓存，释放开始时要保存编辑、等待后台读写、移除缓存，并在释放期间阻止重新创建。任一待提交写入失败时，停止替换旧库。
+
+Markdown 设置绘制时从所属窗口直接取得当前项目，书架上不显示项目目录。独立设置窗口跟随前台工作区。测试 `the_open_project_has_its_own_location_row` 覆盖这两种窗口和跟随全局目录的操作。
+
 ## 写入失败时谁持有正文
 
 `dr-store/src/holder.rs` 保留未落盘的 Loro 操作及原提交的写入来源和附带数据。空闲维护和后续操作会重试。成功前不接受下一次写入。编辑会话向界面发送保存失败通知，持久提交事件仍在 SQLite 提交后发布。
@@ -32,6 +40,10 @@
 在 `next/` 下执行。导入使用合成的 0.1 夹具，双端测试只连接本机 `FakeSyncServer`。书架测试检查持有者数量，不能据此推断启动耗时和内存预算已达标。
 
 ```bash
+cargo test --locked -p dr-shell --lib the_open_project_has_its_own_location_row
+cargo build --locked -p drifting -p dr-cli --features drifting/debug-bridge --bin drifting --bin dr-cli
+target/debug/dr-cli workspace scenario crates/dr-cli/scenarios/restore.json --app target/debug/drifting --out target/acceptance/restore
+target/debug/dr-cli workspace scenario crates/dr-cli/scenarios/import-on-first-launch.json --app target/debug/drifting --out target/acceptance/import-on-first-launch
 cargo test --locked -p dr-import-v1 --test import
 cargo test --locked -p dr-view-import --test import
 cargo test --locked -p dr-store --test local --test agent

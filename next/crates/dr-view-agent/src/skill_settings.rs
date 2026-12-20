@@ -63,8 +63,38 @@ const SAVE_AFTER: Duration = Duration::from_millis(500);
 
 type Views = Rc<RefCell<HashMap<gpui::WindowId, Entity<SkillsView>>>>;
 
+// A settings window can outlive its library. Drain even hidden views after
+// input has blurred. A failed save keeps the view available for a retry.
+fn drain_views(
+    views: Views,
+    cx: &mut App,
+) -> futures::future::LocalBoxFuture<'static, Result<(), String>> {
+    let app = cx.to_async();
+    Box::pin(async move {
+        let mut pending = Vec::new();
+        app.update(|cx| {
+            for view in views.borrow().values() {
+                view.update(cx, |view, cx| {
+                    view.save(cx);
+                    pending.append(&mut view.pending);
+                });
+            }
+        });
+        let results = futures::future::join_all(pending).await;
+        if !results.into_iter().all(|r| r == Ok(true)) {
+            return Err(app.update(|cx| t(cx, keys::common::SAVE_FAILED).to_string()));
+        }
+        // GPUI drops released entities when an app update flushes its effects.
+        // Finish that update before shutdown tries to unwrap the workspace.
+        app.update(|_| views.borrow_mut().clear());
+        Ok(())
+    })
+}
+
 pub fn init(cx: &mut App) {
     let views: Views = Rc::default();
+    let releasing = views.clone();
+    dr_shell::release::before_release(cx, move |cx| drain_views(releasing.clone(), cx));
     let closed = views.clone();
     settings::on_panel_closed(cx, move |window, cx| {
         if let Some(view) = closed.borrow().get(&window).cloned() {
@@ -88,6 +118,9 @@ pub fn init(cx: &mut App) {
             .then(|| back_link(view, window, cx))
     });
     settings::set_module_row_when(cx, ROW, move |window, cx| {
+        if dr_shell::release::is_releasing(cx) {
+            return None;
+        }
         let lib = cx
             .try_global::<dr_shell::Services>()
             .and_then(|s| s.library.clone())?;
@@ -208,6 +241,7 @@ pub struct SkillsView {
     /// The Skill just imported, and which lighting it is.
     lit: Option<(String, u64)>,
     detail: Option<Detail>,
+    pending: Vec<futures::channel::oneshot::Receiver<bool>>,
     _store: dr_store::LibrarySubscription,
 }
 
@@ -240,6 +274,7 @@ impl SkillsView {
             note: None,
             lit: None,
             detail: None,
+            pending: Vec::new(),
             _store: store,
         };
         view.read(cx);
@@ -269,15 +304,46 @@ impl SkillsView {
         }
     }
 
+    // Join the work itself, not UI callbacks that might outlive their window.
+    // A read error is handled in the view and cannot lose an accepted edit.
+    fn job<T: Send + 'static>(
+        &mut self,
+        write: bool,
+        work: impl FnOnce(&Workspace) -> dr_workspace::Result<T> + Send + 'static,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<dr_workspace::Result<T>> {
+        // During a release, even a field that finished while the next
+        // field was being submitted must contribute its result to the drain.
+        if !dr_shell::release::is_releasing(cx) {
+            self.pending
+                .retain_mut(|done| matches!(done.try_recv(), Ok(None)));
+        }
+        let (tx, rx) = futures::channel::oneshot::channel();
+        self.pending.push(rx);
+        let lib = self.lib.clone();
+        cx.background_spawn(async move {
+            let result = work(&lib);
+            drop(lib);
+            let _ = tx.send(!write || result.is_ok());
+            result
+        })
+    }
+
     fn read(&mut self, cx: &mut Context<Self>) {
+        if dr_shell::release::is_releasing(cx) {
+            return;
+        }
         self.reads += 1;
         let reads = self.reads;
-        let lib = self.lib.clone();
         let book = self.book.as_ref().map(|b| b.to_string());
-        let job = cx.background_spawn(async move {
-            lib.run::<SkillList>(&Actor::User, ListIn { book })
-                .map(|o| o.output)
-        });
+        let job = self.job(
+            false,
+            move |lib| {
+                lib.run::<SkillList>(&Actor::User, ListIn { book })
+                    .map(|o| o.output)
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let list = job.await;
             this.update(cx, |view, cx| {
@@ -343,16 +409,19 @@ impl SkillsView {
         cx: &mut Context<Self>,
     ) {
         self.note = None;
-        let lib = self.lib.clone();
         let input = ImportIn {
             path: path.to_string_lossy().into_owned(),
             book: self.book.as_ref().map(|b| b.to_string()),
             on_same_name,
         };
-        let job = cx.background_spawn(async move {
-            lib.run::<SkillImport>(&Actor::User, input)
-                .map(|o| o.output)
-        });
+        let job = self.job(
+            true,
+            move |lib| {
+                lib.run::<SkillImport>(&Actor::User, input)
+                    .map(|o| o.output)
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let outcome = job.await;
             this.update(cx, |view, cx| match outcome {
@@ -490,8 +559,7 @@ impl SkillsView {
         job: impl FnOnce(&Workspace) -> dr_workspace::Result<()> + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let lib = self.lib.clone();
-        let task = cx.background_spawn(async move { job(&lib) });
+        let task = self.job(true, job, cx);
         cx.spawn(async move |this, cx| {
             if let Err(error) = task.await {
                 log::warn!("a Skill could not be changed: {error}");
@@ -510,12 +578,15 @@ impl SkillsView {
     /// Opens Skill `id` in the card's place.
     pub fn open(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
         self.note = None;
-        let lib = self.lib.clone();
         let skill = id.clone();
-        let job = cx.background_spawn(async move {
-            lib.run::<SkillGet>(&Actor::User, SkillIn { skill })
-                .map(|o| o.output)
-        });
+        let job = self.job(
+            false,
+            move |lib| {
+                lib.run::<SkillGet>(&Actor::User, SkillIn { skill })
+                    .map(|o| o.output)
+            },
+            cx,
+        );
         cx.spawn_in(window, async move |this, cx| {
             let Ok(detail) = job.await else {
                 return;
@@ -617,7 +688,6 @@ impl SkillsView {
             .filter(|(field, text)| *field == Field::Body || !text.trim().is_empty())
             .collect();
         for (field, text) in edits {
-            let lib = self.lib.clone();
             let mut input = UpdateIn {
                 skill: id.clone(),
                 name: None,
@@ -629,10 +699,14 @@ impl SkillsView {
                 Field::Description => input.description = Some(text),
                 Field::Body => input.body = Some(text),
             }
-            let job = cx.background_spawn(async move {
-                lib.run::<SkillUpdate>(&Actor::User, input)
-                    .map(|o| o.output)
-            });
+            let job = self.job(
+                true,
+                move |lib| {
+                    lib.run::<SkillUpdate>(&Actor::User, input)
+                        .map(|o| o.output)
+                },
+                cx,
+            );
             let id = id.clone();
             cx.spawn(async move |this, cx| {
                 let outcome = job.await;
@@ -648,6 +722,9 @@ impl SkillsView {
                             }
                         }
                         Err(error) => {
+                            if let Some(detail) = open {
+                                detail.dirty.insert(field);
+                            }
                             log::warn!("a Skill could not be saved: {error}");
                             failed(cx);
                         }
@@ -1191,6 +1268,50 @@ fn note_box(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[gpui::test]
+    fn cached_skill_views_wait_for_writes_and_survive_failed_release(
+        cx: &mut gpui::TestAppContext,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let lib = Workspace::open_dir(dir.path(), "skill-release").unwrap();
+        let views: Views = Rc::default();
+        let (finish, pending) = futures::channel::oneshot::channel();
+        let cache = views.clone();
+        let view = cx.update(|cx| {
+            dr_shell::init(
+                dr_shell::ShellInfo {
+                    app_name: "Drifting Next",
+                    bundle_id: "cc.drifting.next.dev",
+                    version: "skill-release",
+                    url_scheme: "drifting-next-dev",
+                    forced_appearance: None,
+                },
+                dr_shell::Services::default(),
+                dr_shell::SettingsFile::in_memory(),
+                cx,
+            );
+            let view = cx.new(|cx| SkillsView::new(lib.clone(), cx));
+            view.update(cx, |v, _| v.pending.push(pending));
+            cache.borrow_mut().insert(1_u64.into(), view.clone());
+            view.downgrade()
+        });
+        let mut drain = cx.update(|cx| drain_views(views.clone(), cx));
+        use futures::FutureExt as _;
+        assert!(drain.as_mut().now_or_never().is_none());
+        assert!(view.upgrade().is_some());
+        finish.send(false).unwrap();
+        cx.run_until_parked();
+        assert!(drain.now_or_never().unwrap().is_err());
+        assert!(view.upgrade().is_some());
+        let retry = cx.update(|cx| drain_views(views.clone(), cx));
+        assert!(retry.now_or_never().unwrap().is_ok());
+        cx.run_until_parked();
+        assert!(views.borrow().is_empty());
+        assert!(view.upgrade().is_none());
+        lib.try_shutdown()
+            .expect("the hidden view released the old library");
+    }
 
     fn summary(id: &str, name: &str) -> SkillSummary {
         SkillSummary {

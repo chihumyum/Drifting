@@ -1,0 +1,109 @@
+{
+  "about": "Import the synthetic 0.1 library immediately on first launch. Library replacement waits for sample creation, then opens the imported book with its history.",
+  "steps": [
+    {
+      "legacy": "sample-v3",
+      "save": "source"
+    },
+    {
+      "launch": {
+        "env": {
+          "DRIFTING_APPEARANCE": "light",
+          "DRIFTING_WINDOW_DISPLAY": "secondary",
+          "DRIFTING_APP_DATA_DIR": "${source.root}"
+        },
+        "settings": {
+          "device": {
+            "modules": {
+              "first_run.done": true,
+              "import.v1_offered": true,
+              "guides.seen": [
+                "workspace-tour"
+              ]
+            }
+          },
+          "account": {
+            "language.ui_locale": "en"
+          }
+        }
+      }
+    },
+    {
+      "app": "window.focus"
+    },
+    {
+      "app": "shelf.show"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/shelf": true
+        },
+        "timeout_ms": 30000
+      }
+    },
+    {
+      "app": "import.v3.configure",
+      "params": {
+        "source": "${source.root}"
+      },
+      "expect": {
+        "/phase": "ready"
+      }
+    },
+    {
+      "app": "import.v3.start"
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/import/phase": "done",
+          "/library": true
+        },
+        "timeout_ms": 120000
+      }
+    },
+    {
+      "app": "window.focus"
+    },
+    {
+      "app": "ui.press",
+      "params": {
+        "role": "button",
+        "label": "Done",
+        "timeout_ms": 15000
+      }
+    },
+    {
+      "app": "ui.wait",
+      "params": {
+        "state": {
+          "/import/phase": "idle"
+        },
+        "timeout_ms": 15000
+      }
+    },
+    {
+      "call": "entry_snapshot.list",
+      "input": {
+        "book": "${source.book}",
+        "entry": "${source.chapter}"
+      },
+      "expect": {
+        "/0/id": "import-v1:h-2",
+        "/0/ts": 1790933400000,
+        "/0/title": "第一章 序",
+        "/0/reason": "import",
+        "/1/id": "import-v1:h-1",
+        "/1/ts": 1790841600000,
+        "/1/title": "第一章"
+      },
+      "note": "The chapter's two 0.1 snapshots (2026-10-02 09:30 and 2026-10-01 08:00 UTC), newest first, as entry checkpoints."
+    },
+    {
+      "app": "app.quit"
+    }
+  ]
+}

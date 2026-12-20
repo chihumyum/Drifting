@@ -78,6 +78,8 @@ pub struct Service {
     /// release under way, or one that failed): `Some` only while they wait.
     /// Otherwise they show `state` ([`shown_account_state`]).
     held: Option<(AccountState, Option<Arc<RenderImage>>)>,
+    // A first-run write owns the local workspace until both samples settle.
+    sample_writer: Option<gpui::Task<()>>,
     preference_sync_task: Option<gpui::Task<()>>,
     preference_pull_task: Option<gpui::Task<()>>,
     preference_retry_task: Option<gpui::Task<()>>,
@@ -136,6 +138,7 @@ impl Service {
             state,
             avatar_cache,
             signing_out: false,
+            sample_writer: None,
             preference_sync_task: None,
             preference_pull_task: None,
             preference_retry_task: None,
@@ -270,11 +273,21 @@ pub fn init(mut service: Service, cx: &mut App) {
     dr_view_feedback::Service::set_session(inner.current_token(), cx);
     dr_view_feedback::Service::set_account_email(account_email(&initial_state), cx);
 
+    // The foreground must keep pumping while the sample writer releases its
+    // handle. Both the initial library and a return from an account use this.
+    dr_shell::release::before_release(cx, |cx| {
+        let writer = cx.global_mut::<Service>().sample_writer.take();
+        Box::pin(async move {
+            if let Some(writer) = writer {
+                writer.await;
+            }
+            Ok(())
+        })
+    });
+
     // Seed built-in sample books only if the startup library is the local library.
-    if !initial_state.is_account_library
-        && let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone())
-    {
-        first_run::write_samples(lib, cx).detach();
+    if !initial_state.is_account_library {
+        seed_local_samples(cx);
     }
 
     // M35: a library swap that failed and was retried later (the sync
@@ -1210,6 +1223,16 @@ fn current_iso_timestamp() -> String {
     format!("{year:04}-{m:02}-{d:02}T{hour:02}:{min:02}:{sec:02}.{millis:03}Z")
 }
 
+fn seed_local_samples(cx: &mut App) {
+    if let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone()) {
+        let writer = first_run::write_samples(lib, cx);
+        let task = cx.spawn(async move |_| {
+            writer.await;
+        });
+        cx.global_mut::<Service>().sample_writer = Some(task);
+    }
+}
+
 /// Starts swapping the open library for `target_dir` when it is another
 /// one. True when the account bar is to wait (this swap, or a release
 /// already under way); false when no swap was needed. A failed swap leaves
@@ -1253,10 +1276,8 @@ fn switch_library_if_needed(target_dir: PathBuf, is_account_lib: bool, cx: &mut 
                 return;
             }
             reconcile_shown_account(cx);
-            if !is_account_lib
-                && let Some(lib) = cx.try_global::<Services>().and_then(|s| s.library.clone())
-            {
-                first_run::write_samples(lib, cx).detach();
+            if !is_account_lib {
+                seed_local_samples(cx);
             }
             cx.refresh_windows();
         },
