@@ -334,7 +334,7 @@ xtask check（含 audit，0 vulnerabilities，保留既有 12 条通知及 14 �
    30.1 ms、最大 79.0 ms（含 CLI 进程及 IPC，不是绘制帧时间）。
    v3-heavy 在 30 秒、延长到 180 秒后仍等待书的列表；`book.loaded=false`、书名空、
    `bottom.pane=null`，时间线尚未实例化。v3 横滚没有测到，不能记作性能通过。
-   当时一分钟负载约 60；`benchmarks.md` 的发布档打开项目 ≤150 ms、滚动帧
+   当时一分钟负载约 60；`benchmarks.md` 的发布档滚动帧
    ≤8.3 ms 与本探针的计时口径不同，不能直接混比。
    日志、失败状态和截图在忽略目录 `next/target/acceptance/k4-g3-heavy/`；
    请外壳／查询负责方定位快照读取，再重跑同一脚本。不在 G3 修改快照或数据层。

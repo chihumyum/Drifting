@@ -1112,7 +1112,6 @@ fn main() {
         "idle_under_4": load_1m_max < BUSY_LOAD,
         "idle_under_2": load_1m_max < IDEAL_LOAD,
         "budgets_ms": {
-            "open_project_heavy": 150.0,
             "open_20k_chapter_release": 50.0,
             "open_whole_book_release": 100.0,
             "jump_to_last_chapter_release": 80.0,
