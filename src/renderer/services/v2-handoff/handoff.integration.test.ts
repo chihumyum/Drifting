@@ -199,7 +199,7 @@ describe('v2 handoff', () => {
     expect(state.settings?.entries).not.toHaveProperty('drifting.session_token');
   });
 
-  it('revisits only documents whose revision moved, and drops documents whose owner is gone', async () => {
+  it('rechecks changed revisions and drops documents whose owner is gone', async () => {
     const lib = await sampleLibrary();
     await runV2Handoff({ liveDocuments: 'skip' }, lib.dependencies());
     const element = lib.docOf('element', 'element', '赵太爷');
@@ -220,6 +220,37 @@ describe('v2 handoff', () => {
     expect(state.documents[orphan]).toBeUndefined();
     expect(state.documents[element]!.revision).toBe(lib.yjsDocuments().find((d) => d.docId === element)!.revision);
     expect(lib.cache(element)).toContain('再改一次');
+  });
+
+  it('repairs cache-only edits without changing Yjs and defers a live editor to quit', async () => {
+    const lib = await sampleLibrary();
+    const element = lib.docOf('element', 'element', '赵太爷');
+    const row = lib.one<{ id: string; body: string }>(
+      "SELECT id, body_json AS body FROM library_item WHERE project_id = ? AND kind = 'text' AND title = ?",
+      lib.projectId, '《阿Q正传》的发表',
+    )!;
+    const note = `library-item:${row.id}`;
+    await lib.write(lib.projectId, note, await createYjsProseSeedState(row.body, 'note'), { kind: 'user' });
+    const run = (liveDocuments: 'skip' | 'include') => runV2Handoff({ liveDocuments }, lib.dependencies());
+    await run('include');
+    const before = (await readV2HandoffState(lib.library.client))!;
+    const original = [await lib.persisted(element), await lib.persisted(note)];
+    const revisions = lib.yjsDocuments();
+    lib.sql.prepare("UPDATE element SET content_json = content_json || ' ' WHERE id = ?")
+      .run(element.slice('element:'.length));
+    lib.sql.prepare("UPDATE library_item SET body_json = '{}' WHERE id = ?").run(row.id);
+    lib.live.add(note);
+    expect(await run('skip')).toMatchObject({ candidates: 2, refreshed: 1, skippedLive: 1, stamped: 1 });
+    expect(lib.cache(note)).toBe('{}');
+    expect((await readV2HandoffState(lib.library.client))!.documents[note]).toBeUndefined();
+    expect(await run('include')).toMatchObject({ candidates: 1, refreshed: 1, stamped: 1 });
+    expect(await run('include')).toMatchObject({ candidates: 0, processed: 0, refreshed: 0 });
+    expect(lib.yjsDocuments()).toEqual(revisions);
+    for (const [index, docId] of [element, note].entries()) {
+      expect(await lib.persisted(docId)).toEqual(original[index]);
+      expect(lib.cache(docId)).toBe(renderPersistedProse(original[index]!));
+      expect(await sha256Hex(lib.cache(docId)!)).toBe(before.documents[docId]!.sha256);
+    }
   });
 
   it('leaves a document open in an editor to the quit pass', async () => {

@@ -1,7 +1,7 @@
 // When the handoff runs (docs/v2-handoff.md): once in the background after
 // the library opens, skipping documents open in an editor, and again inside
 // the quit barrier, after editors are saved and Yjs queues drained. Both
-// passes only touch documents whose revision moved since their entry.
+// passes verify stamped caches and repair drift from the persisted Yjs state.
 
 import loglevel from 'loglevel';
 

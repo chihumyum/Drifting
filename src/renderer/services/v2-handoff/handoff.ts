@@ -74,7 +74,7 @@ export interface V2HandoffState {
 }
 
 export interface V2HandoffResult {
-  /** Documents whose revision differed from their entry. */
+  /** Documents with a new revision, no proof, or a different cache digest. */
   candidates: number;
   processed: number;
   /** Caches rewritten from Yjs. */
@@ -85,7 +85,7 @@ export interface V2HandoffResult {
   /** Yjs rows whose owner row is gone (a deleted material keeps its rows). */
   orphaned: number;
   failed: number;
-  /** Left for the next pass when the budget ran out. */
+  /** Documents still awaiting rendering or digest verification when stopped. */
   deferred: number;
   previewsFilled: number;
 }
@@ -292,9 +292,9 @@ async function fillHistoryPreviews(): Promise<number> {
 }
 
 /**
- * Bring the stamp up to date: every document whose revision moved since its
- * entry is rendered, its cache rewritten if it differs, and re-read at one
- * boundary before it is stamped.
+ * A projection can change independently of its Yjs revision. Process known
+ * changes first, then check previously stamped caches within the same budget.
+ * Only a fresh Yjs rendering can establish a replacement stamp.
  */
 export async function runV2Handoff(
   options: V2HandoffOptions,
@@ -310,22 +310,38 @@ export async function runV2Handoff(
   const documents = { ...previous.documents };
   const revisions = await listRevisions(database);
   for (const docId of Object.keys(documents)) if (!revisions.has(docId)) delete documents[docId];
-  const candidates = [...revisions]
-    .filter(([docId, revision]) => documents[docId]?.revision !== revision)
-    .map(([docId]) => docId)
-    .sort();
-  result.candidates = candidates.length;
+  const changed: string[] = [];
+  const stamped: string[] = [];
+  for (const [id, revision] of revisions) {
+    if (documents[id]?.revision === revision) stamped.push(id);
+    else changed.push(id);
+  }
+  const pending = [...changed.sort(), ...stamped.sort()];
+  result.candidates = changed.length;
 
-  for (let offset = 0; offset < candidates.length; offset += YJS_DOCUMENT_READ_BATCH_SIZE) {
+  for (let offset = 0; offset < pending.length; offset += YJS_DOCUMENT_READ_BATCH_SIZE) {
     if (offset > 0) {
       const outOfTime = options.budgetMs !== undefined && dependencies.clock() - started >= options.budgetMs;
       if (outOfTime || options.shouldStop?.()) {
-        result.deferred = candidates.length - offset;
+        result.deferred = pending.length - offset;
         break;
       }
       await dependencies.yieldToUi();
     }
-    const batch = candidates.slice(offset, offset + YJS_DOCUMENT_READ_BATCH_SIZE);
+    const end = offset + YJS_DOCUMENT_READ_BATCH_SIZE;
+    const batch = pending.slice(offset, Math.min(end, changed.length));
+    const verify = pending.slice(Math.max(offset, changed.length), end);
+    if (verify.length) {
+      const owners = await database.transaction((tx) => readOwners(tx, verify));
+      for (const id of verify) {
+        const cache = owners.get(id)?.cache;
+        if (cache != null && await sha256Hex(cache) === documents[id]?.sha256) continue;
+        delete documents[id];
+        batch.push(id);
+        result.candidates += 1;
+      }
+    }
+    if (!batch.length) continue;
     const read = await database.transaction(async (tx) => ({
       states: await readPersistedYjsDocuments(tx, batch),
       owners: await readOwners(tx, batch),

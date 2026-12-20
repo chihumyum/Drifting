@@ -22,9 +22,12 @@ be imported exactly, even if the author skips the last 0.1.x release.
 `runV2Handoff` (`src/renderer/services/v2-handoff/handoff.ts`):
 
 1. Lists every document with Yjs state (`yjs_updates` ∪ `yjs_snapshots`) and
-   its `yjs_document_revision`. Only documents whose revision differs from
-   their stamp entry are candidates; entries for documents without Yjs state
-   are dropped.
+   its `yjs_document_revision`. It drops entries without Yjs state and checks
+   missing stamps and changed revisions first. For unchanged revisions it
+   compares the current cache bytes with the stamped SHA-256 in bounded
+   batches. A missing or different cache invalidates that stamp and goes
+   through the same Yjs rendering and verification. A live editor retains
+   ownership until the quit pass.
 2. In batches of 16, reads the persisted Yjs state and the owner's cache at
    one SQLite boundary, renders the state exactly as the node projection and
    the sync kernel do (`JSON.stringify(yDocToProsemirrorJSON(doc, 'default'))`),
@@ -59,8 +62,9 @@ the library opens (`db:ready`):
   first. The step has a 1.5 s budget, stops between batches when it runs out,
   and never fails the flush: the next launch picks up what it left.
 
-Measured on the stress seed (619 documents, 3.9 million characters): the first
-pass takes 0.68 s; a pass with nothing changed takes 14 ms.
+The quit budget includes cache verification. Deferred rows keep their
+previous proof until checked. The importer still checks both the revision and
+the cache digest independently and refuses any mismatch.
 
 ## The stamp
 
