@@ -288,8 +288,10 @@ impl View {
             } else if book_changed {
                 self.loaded = None;
             }
-            self.reload_now(cx);
-        } else if self.loaded.is_none() && self.task.is_none() && !self.book.is_empty() {
+            // The first nonempty book also enters here. A failed read
+            // notifies the window with no data and no pending task. Do not
+            // let that redraw retry it forever. Changes to the book or scope
+            // and store events can still request a fresh read.
             self.reload_now(cx);
         }
     }

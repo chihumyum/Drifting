@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 
 use dr_view_stats::v3::Scope;
 use dr_workspace::{Actor, Workspace};
-use gpui::{Context, ParentElement as _, Render, Styled as _, VisualTestContext, Window};
+use gpui::{
+    AppContext as _, Context, ParentElement as _, Render, Styled as _, VisualTestContext, Window,
+};
 use serde_json::{Value, json};
 
 const TAB: &str = "v3-stats-quiet";
@@ -68,6 +70,41 @@ fn wait(cx: &mut VisualTestContext, what: &str, done: impl Fn(&mut VisualTestCon
         assert!(Instant::now() < deadline, "{what}");
         std::thread::sleep(Duration::from_millis(5));
     }
+}
+
+#[gpui::test]
+fn a_missing_material_does_not_restart_its_failed_read_on_every_draw(
+    cx: &mut gpui::TestAppContext,
+) {
+    let (_dir, ws, book) = fixture();
+    cx.executor().allow_parking();
+    let view = cx.update(|cx| cx.new(|_| dr_view_stats::v3_panel::View::new(TAB.into(), Some(ws))));
+    let sync = |scope, cx: &mut gpui::TestAppContext| {
+        cx.update(|cx| {
+            view.update(cx, |v, cx| {
+                v.sync(
+                    &book,
+                    scope,
+                    dr_i18n::Locale::En,
+                    dr_i18n::Platform::Mac,
+                    cx,
+                )
+            });
+        });
+        cx.run_until_parked();
+    };
+    for _ in 0..3 {
+        sync(Scope::Material("missing".into()), cx);
+    }
+    cx.update(|cx| {
+        assert!(view.read(cx).loaded().is_none());
+        assert_eq!(view.read(cx).reads(), 1);
+    });
+    sync(Scope::Book, cx);
+    cx.update(|cx| {
+        assert!(view.read(cx).loaded().is_some());
+        assert_eq!(view.read(cx).reads(), 2);
+    });
 }
 
 #[gpui::test]
