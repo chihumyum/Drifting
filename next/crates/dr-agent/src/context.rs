@@ -441,6 +441,48 @@ fn units(history: Vec<ConversationEntry>) -> Vec<Unit> {
     units
 }
 
+/// A search may return pages of descriptions of *future* output. Under
+/// pressure, omit only those schemas from the provider copy before losing
+/// the author's request or an entire call/result pair. Keep input schemas,
+/// revisions, actual tool output and the canonical journal intact.
+fn compact_search_schemas(rows: &mut [ConversationEntry]) -> bool {
+    let mut searches = HashSet::new();
+    let mut changed = false;
+    for row in rows {
+        if row.kind == ConversationEntryKind::Assistant {
+            searches.clear();
+            for block in row.payload["blocks"].as_array().into_iter().flatten() {
+                if block["call"]["name"] == "tool_search"
+                    && let Some(id) = block["call"]["id"].as_str()
+                {
+                    searches.insert(id.to_owned());
+                }
+            }
+        } else if row.kind == ConversationEntryKind::ToolResult
+            && row.payload["status"] == "success"
+            && row.payload["call"]
+                .as_str()
+                .is_some_and(|id| searches.remove(id))
+            && let Some(tools) = row
+                .payload
+                .pointer_mut("/output/tools")
+                .and_then(Value::as_array_mut)
+        {
+            let mut removed = false;
+            for tool in tools.iter_mut().filter_map(Value::as_object_mut) {
+                if tool.contains_key("input_schema") && tool.remove("output_schema").is_some() {
+                    removed = true;
+                }
+            }
+            if removed {
+                row.payload["output"]["output_schemas_omitted"] = true.into();
+                changed = true;
+            }
+        }
+    }
+    changed
+}
+
 pub fn prepare(
     config: &RunConfig,
     snapshot: &ChainSnapshot,
@@ -530,16 +572,20 @@ pub fn prepare_with_budget_scale(
             compaction_summary_tokens = record_cost(&notice)?;
             conversation.push(notice);
         }
+        let prefix = conversation.len();
         conversation.extend(units.iter().flat_map(|unit| unit.entries.iter().cloned()));
         let img_tokens = image_tokens(config, &conversation);
-        let input = records_cost(&conversation)?.saturating_add(img_tokens);
+        let mut input = records_cost(&conversation)?.saturating_add(img_tokens);
+        if input > available && compact_search_schemas(&mut conversation[prefix..]) {
+            input = records_cost(&conversation)?.saturating_add(img_tokens);
+        }
         if input <= available {
             let mut user_messages = 0_u64;
             let mut assistant_messages = 0_u64;
             let mut thinking = 0_u64;
             let mut tool_calls = 0_u64;
             let mut tool_results = 0_u64;
-            for item in units.iter().flat_map(|u| u.entries.iter()) {
+            for item in &conversation[prefix..] {
                 match item.kind {
                     ConversationEntryKind::User => {
                         user_messages = user_messages.saturating_add(record_cost(item)?);
@@ -628,7 +674,15 @@ pub fn prepare_with_budget_scale(
         }
         // Never split an assistant's calls from their results. An incomplete
         // provider replay group cannot be safely summarized away.
-        if units.first().is_none_or(|unit| !unit.complete) {
+        // Dropping the last tool result would ask the model to continue
+        // without knowing what it just did, potentially repeating a write.
+        if units.first().is_none_or(|unit| !unit.complete)
+            || (units.len() == 1
+                && units[0]
+                    .entries
+                    .iter()
+                    .any(|e| e.kind == ConversationEntryKind::ToolResult))
+        {
             return Ok(Prepared::TooLarge {
                 required: input,
                 available,

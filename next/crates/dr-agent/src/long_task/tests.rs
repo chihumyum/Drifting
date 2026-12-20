@@ -652,6 +652,86 @@ fn bounded_context_keeps_pins_and_never_splits_call_result_groups() {
 }
 
 #[test]
+fn bounded_discovery_retains_the_request_and_callable_schema_without_losing_real_results() {
+    use crate::context::{Prepared, prepare};
+    use dr_model::conversation::{ConversationEntry, ConversationEntryKind as Kind};
+    let f = Fixture::new();
+    let snapshot = f.snapshot();
+    let row = |id: &str, kind, payload| ConversationEntry {
+        id: id.into(),
+        session: f.session.clone(),
+        turn: 1,
+        kind,
+        payload,
+    };
+    let history = vec![
+        row(
+            "request",
+            Kind::User,
+            json!({"text":"List entries, read only."}),
+        ),
+        row(
+            "assistant",
+            Kind::Assistant,
+            json!({"complete":true,"blocks":[
+                {"kind":"tool_call","call":{"id":"find","name":"tool_search","arguments":{"query":"entry.list"}}},
+                {"kind":"tool_call","call":{"id":"read","name":"call_tool","arguments":{}}}
+            ]}),
+        ),
+        row(
+            "search",
+            Kind::ToolResult,
+            json!({"call":"find","status":"success","output":{
+                "tools":[{"name":"entry.list","revision":"r1","input_schema":{"type":"object"},"output_schema":{"description":"x".repeat(24_000)}}],
+                "total":1,"next_offset":null
+            }}),
+        ),
+        row(
+            "result",
+            Kind::ToolResult,
+            json!({"call":"read","status":"success","output":{
+                "tools":[{"input_schema":{},"output_schema":{"author":"keep this"}}]
+            }}),
+        ),
+    ];
+    let mut config = RunConfig::new(Provider::Local, "synthetic-model");
+    let Prepared::Ready {
+        conversation: full, ..
+    } = prepare(&config, &snapshot, history.clone(), &[], vec![]).unwrap()
+    else {
+        panic!("full history fits")
+    };
+    assert_eq!(&full[1..], &history);
+    config.capabilities = Some(ModelCapabilities {
+        context_window: Some(10_000),
+        ..Default::default()
+    });
+    let Prepared::Ready {
+        conversation,
+        checkpoint,
+    } = prepare(&config, &snapshot, history.clone(), &[], vec![]).unwrap()
+    else {
+        panic!("search fits without the output schema")
+    };
+    assert_eq!(checkpoint.covered_count, 0);
+    assert!(checkpoint.estimated_input_tokens <= checkpoint.input_budget);
+    assert_eq!(&conversation[1..3], &history[..2]);
+    let search = &conversation[3].payload["output"];
+    assert_eq!(search["output_schemas_omitted"], true);
+    assert_eq!(search["tools"][0]["revision"], "r1");
+    assert_eq!(search["tools"][0]["input_schema"], json!({"type":"object"}));
+    assert!(search["tools"][0].get("output_schema").is_none());
+    assert_eq!(conversation[4], history[3]);
+    assert!(crate::context::validate_checkpoint(&checkpoint, &snapshot, &history, &[]).unwrap());
+    let mut huge = history;
+    huge[3].payload["output"] = json!("x".repeat(28_000));
+    assert!(matches!(
+        prepare(&config, &snapshot, huge, &[], vec![]).unwrap(),
+        Prepared::TooLarge { .. }
+    ));
+}
+
+#[test]
 fn v3_manifest_keeps_each_body_and_retained_module_as_a_distinct_target() {
     use dr_doc::v3::novel::{MOD_PROSE, TPL_CHAPTER};
     let f = Fixture::new();
