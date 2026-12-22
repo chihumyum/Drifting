@@ -354,3 +354,10 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
   - 旧的素材页专用卡（只有解决/重开）和 `MediaPage::set_done`、`comment_where`、`rich_body` 去掉了。素材页关掉时调 `dr_view_review::forget`。
   - 回归 `tests/material.rs::a_card_in_the_column_resolves_deletes_and_edits_like_a_review_card`（Tab 进列里的卡、⇧F10 打开悬停卡用键盘解决，悬停卡上删除，写进书库；双击原地编辑存盘）；`the_column_reads_in_page_order_and_a_choice_turns_to_its_page` 末尾加一句：点画面上的框，列里它的卡是选中的；`rich_region_comment_renders_full_blocks_and_opens_linked_entry` 改找审阅卡的正文（`<审阅视图 id>-card-body-<批注 id>`）。
 
+
+## 2026-12-22：看不见时不重算「用在」（r1222）
+
+- 素材库面板和素材页要重读「用在」时，不再当场去读，只记下「要读」并请求重画，画到自己时才读（`LibraryPanel::want_snapshot`、`MediaPage::want_usages`）。右栏换到别的标签、栏收起、素材页在别的标签后面时，画不到，也就不读；再露出来的那一帧读一次。原来素材库只要开过一次，关掉以后每按一键仍把全书的「用在」算一遍。
+- 哪些改动要重读由 `library_data::UsageChange::of` 定：别的书的改动不理；书目变了、正文里的图片或表格变了，立即读；普通打字（可能加了或删了链接）等字停下 300 毫秒再读一次（`next_usage_change`）。所以开着素材库打字时，一个新链接要停笔约三分之一秒才出现在「用在」里。
+- 作者在素材库里自己做的操作（导入、改名、挪、删、恢复）照旧做完立即重读。
+- 回归：`library_v3_tests.rs` 的 `a_library_behind_another_tab_reads_when_it_shows_again`、`typing_asks_for_the_usages_once_it_rests`。

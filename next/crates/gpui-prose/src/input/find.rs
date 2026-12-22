@@ -283,6 +283,8 @@ fn to_chars(text: &str, bytes: Vec<Range<usize>>) -> Vec<Range<usize>> {
 /// A chapter's matches and the per-paragraph cache they were built from.
 #[derive(Default)]
 struct ChapterMatches {
+    /// The text `all` was read from ([`ProseDoc::text_key`]).
+    text: Option<(u64, u64)>,
     lines: HashMap<SharedString, Rc<[Range<usize>]>>,
     all: Rc<[Range<usize>]>,
 }
@@ -304,6 +306,12 @@ impl FindState {
             chapters.resize_with(chapter + 1, ChapterMatches::default);
         }
         let cached = &mut chapters[chapter];
+        // Every paragraph drawn asks, twice a frame, for the whole chapter's.
+        let text = Some(doc.text_key());
+        if cached.text == text {
+            return cached.all.clone();
+        }
+        cached.text = text;
         let mut fresh: HashMap<SharedString, Rc<[Range<usize>]>> =
             HashMap::with_capacity(cached.lines.len());
         let mut all = Vec::new();
@@ -781,6 +789,34 @@ mod tests {
         assert_eq!(find("园", FindOptions::default(), text), [6..7, 9..10]);
         let latin = "cat concatenate cat.";
         assert_eq!(find("cat", whole, latin), [0..3, 16..19]);
+    }
+
+    #[test]
+    fn a_chapters_matches_follow_its_text_and_the_document_shown() {
+        use crate::text::blocks::BlockKind;
+        let text = |t| ProseDoc::from_paragraphs([(BlockKind::Body, t)]);
+        let state = FindState {
+            matcher: Matcher::new("雨", FindOptions::default()),
+            ..FindState::default()
+        };
+        let mut doc = text("雨停了，又下雨");
+        let first = state.chapter_matches(0, &doc);
+        assert_eq!(*first, [0..1, 6..7]);
+        assert!(
+            Rc::ptr_eq(&first, &state.chapter_matches(0, &doc)),
+            "the same text is not gone through again"
+        );
+        doc.replace(0..0, "大", "user");
+        assert_eq!(*state.chapter_matches(0, &doc), [1..2, 7..8]);
+        doc.replace(1..2, "", "user");
+        assert_eq!(*state.chapter_matches(0, &doc), only(6..7)[..]);
+
+        // Another document in the chapter's place, at the revision the first
+        // one's matches were read at.
+        let (one, other) = (text("没有"), text("一场雨"));
+        assert_eq!(one.rev(), other.rev());
+        assert!(state.chapter_matches(0, &one).is_empty());
+        assert_eq!(*state.chapter_matches(0, &other), only(2..3)[..]);
     }
 
     #[test]

@@ -1106,7 +1106,7 @@ impl AgentPanel {
                         .child(
                             self.disclosure(key.clone(), label.clone(), window, cx)
                                 .text_color(p.ink(3).solid())
-                                .child(sand::thinking(16., p.ink(3).solid(), false, window))
+                                .child(sand::thinking(16., p.ink(3).solid(), false, window, cx))
                                 .child(label),
                         )
                         .when(open, |el| {

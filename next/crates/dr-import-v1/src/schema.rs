@@ -230,24 +230,27 @@ pub fn catch_up(conn: &Connection) -> Result<Level> {
 }
 
 /// A new database at `upto` published migrations: what an older 0.1 build
-/// created. For tests and fixtures.
+/// created. For tests and fixtures. One transaction, as [`catch_up`]: a
+/// statement at a time is a flush to the disk for each of some five hundred.
 pub fn create_at(conn: &Connection, upto: usize) -> Result<()> {
     let published = migrations()?;
     conn.execute_batch(&format!(
         "CREATE TABLE IF NOT EXISTS {MIGRATIONS_TABLE} (id SERIAL PRIMARY KEY, hash text NOT NULL, created_at numeric)"
     ))?;
     conn.pragma_update(None, "foreign_keys", false)?;
+    let tx = conn.unchecked_transaction()?;
     for m in published.iter().take(upto) {
         for statement in m.sql.split(BREAKPOINT) {
             if !statement.trim().is_empty() {
-                conn.execute_batch(statement)?;
+                tx.execute_batch(statement)?;
             }
         }
-        conn.execute(
+        tx.execute(
             &format!("INSERT INTO {MIGRATIONS_TABLE} (hash, created_at) VALUES (?1, ?2)"),
             params![m.sha256(), m.when],
         )?;
     }
+    tx.commit()?;
     conn.pragma_update(None, "foreign_keys", true)?;
     Ok(())
 }

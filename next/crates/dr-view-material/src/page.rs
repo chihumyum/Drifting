@@ -61,7 +61,7 @@ use gpui::{
     prelude::FluentBuilder, px,
 };
 
-use crate::library_data::{self, ResolvedUsage};
+use crate::library_data::{self, ResolvedUsage, UsageChange};
 use crate::media::{self, PdfDoc, Picture, Trouble};
 use crate::regions::{self, Listed, UnitRect};
 use crate::viewport::{self, Frame, STEP, Viewport, WHEEL_ZOOM};
@@ -166,6 +166,9 @@ pub struct MediaPage {
     asset: Option<String>,
     usages: Vec<ResolvedUsage>,
     usages_task: Option<Task<()>>,
+    /// The book changed since `usages` was read: the next draw reads it
+    /// again (a page behind another tab is not drawn and reads nothing).
+    usages_wanted: bool,
     loading: Option<Task<()>>,
     rendering: Option<(usize, f32, Task<()>)>,
     reloading: Option<Task<()>>,
@@ -283,6 +286,7 @@ impl MediaPage {
             asset: None,
             usages: Vec::new(),
             usages_task: None,
+            usages_wanted: false,
             loading: None,
             rendering: None,
             reloading: None,
@@ -497,40 +501,42 @@ impl MediaPage {
                         if page.info().and_then(|m| m.asset.clone()) != page.asset {
                             page.load(cx);
                         }
-                        page.reload_usages(cx);
-                        cx.notify();
+                        page.want_usages(cx);
                     }
                 }));
         }
         // Comments and usages change on F3's bus.
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<bool>();
+        let (usages_tx, mut usages) = futures::channel::mpsc::unbounded();
+        let (comments_tx, mut comments) = futures::channel::mpsc::unbounded::<()>();
         let book = self.book_id.clone();
-        self._library = Some(self.lib.subscribe(move |e| match e {
-            WsEvent::Book(b) if b.book.as_str() == book => {
-                let comments = b
-                    .changes
+        self._library = Some(self.lib.subscribe(move |e| {
+            if let Some(change) = UsageChange::of(e, &book) {
+                let _ = usages_tx.unbounded_send(change);
+            }
+            if let WsEvent::Book(b) = e
+                && b.book.as_str() == book
+                && b.changes
                     .iter()
-                    .any(|c| c.collection == Collection::Comments);
-                let _ = tx.unbounded_send(comments);
+                    .any(|c| c.collection == Collection::Comments)
+            {
+                let _ = comments_tx.unbounded_send(());
             }
-            WsEvent::Prose(p) if p.book.as_ref().is_some_and(|b| b.as_str() == book.as_str()) => {
-                let _ = tx.unbounded_send(false);
-            }
-            _ => {}
         }));
         cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-            while let Some(mut comments) = rx.next().await {
-                while let Ok(more) = rx.try_recv() {
-                    comments |= more;
+            let executor = cx.background_executor().clone();
+            while library_data::next_usage_change(&mut usages, &executor).await {
+                if this.update(cx, |page, cx| page.want_usages(cx)).is_err() {
+                    break;
                 }
+            }
+        })
+        .detach();
+        cx.spawn(async move |this, cx| {
+            use futures::StreamExt as _;
+            while comments.next().await.is_some() {
+                while comments.try_recv().is_ok() {}
                 if this
-                    .update(cx, |page, cx| {
-                        page.reload_usages(cx);
-                        if comments {
-                            page.reload_comments(cx);
-                        }
-                    })
+                    .update(cx, |page, cx| page.reload_comments(cx))
                     .is_err()
                 {
                     break;
@@ -538,6 +544,13 @@ impl MediaPage {
             }
         })
         .detach();
+    }
+
+    /// Has the usages read again when the page is next drawn: now, when it
+    /// shows.
+    fn want_usages(&mut self, cx: &mut Context<Self>) {
+        self.usages_wanted = true;
+        cx.notify();
     }
 
     /// Puts the stored title and description in fields the author is not
@@ -1328,6 +1341,7 @@ impl MediaPage {
     // Comments.
 
     fn reload_usages(&mut self, cx: &mut Context<Self>) {
+        self.usages_wanted = false;
         let asset = self
             .info()
             .and_then(|m| m.asset.clone())
@@ -2352,6 +2366,9 @@ fn matching_embed_assets(
 
 impl Render for MediaPage {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.usages_wanted {
+            self.reload_usages(cx);
+        }
         if self.lightbox {
             self.keep_rendered(window, cx);
             return self.render_lightbox(window, cx);

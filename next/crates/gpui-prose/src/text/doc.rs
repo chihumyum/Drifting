@@ -5,7 +5,10 @@
 //! Positions handed in and out are Unicode scalar offsets in the whole text
 //! unless a name says otherwise.
 
-use std::ops::Range;
+use std::{
+    ops::Range,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 use loro::{LoroDoc, LoroResult, LoroValue};
 
@@ -27,9 +30,14 @@ pub const ORIGIN_USER: &str = "user";
 /// Prefix of Agent write origins (`agent:<session>/<turn>`). Undo skips these.
 pub const ORIGIN_AGENT_PREFIX: &str = "agent:";
 
+/// The next [`ProseDoc`]'s number in this process.
+static NEXT_SERIAL: AtomicU64 = AtomicU64::new(0);
+
 /// A body text: its source, mirror, index, undo steps and anchors.
 pub struct ProseDoc {
     source: Box<dyn ProseSource>,
+    /// Which document this is, for [`ProseDoc::text_key`].
+    serial: u64,
     lines: Vec<Line>,
     index: ParagraphIndex,
     bids: BidMap,
@@ -56,6 +64,7 @@ impl ProseDoc {
         bids.rebuild(lines.iter().map(Line::bid));
         ProseDoc {
             source,
+            serial: NEXT_SERIAL.fetch_add(1, Ordering::Relaxed),
             lines,
             index,
             bids,
@@ -106,6 +115,13 @@ impl ProseDoc {
     /// or block change).
     pub fn rev(&self) -> u64 {
         self.rev
+    }
+
+    /// What the mirror shows, as a key for work derived from it: equal keys
+    /// are the same document at the same [`ProseDoc::rev`]. A revision alone
+    /// is not one, as every document counts from zero.
+    pub(crate) fn text_key(&self) -> (u64, u64) {
+        (self.serial, self.rev)
     }
 
     pub fn source(&self) -> &dyn ProseSource {

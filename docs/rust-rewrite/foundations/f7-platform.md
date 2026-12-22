@@ -134,11 +134,12 @@ dr_view_feedback::init(Service::for_build(platform, Some(&dirs.data), version), 
 
 ### 符号文件（第三轮本机做完，上传未配密钥）
 
-- **发出去的构建用 `dist` 档案**（`next/Cargo.toml`）：继承 `release`，加 `debug = "line-tables-only"` 和 `split-debuginfo = "packed"`。macOS 上 cargo 在可执行文件旁边生成 `drifting.dSYM`，Windows 上是 `drifting.pdb`。`release` 档案本身不动，基准测试照旧用它（加了行号表编得慢一点、链接时多跑一次 `dsymutil`，不该算进别人的测量）。
+- **发出去的构建用 `dist` 档案**（`next/Cargo.toml`）：继承 `release`，加 `debug = "line-tables-only"` 和 `split-debuginfo = "packed"`，2026-12-22 起再加 `lto = "thin"` 和 `codegen-units = 1`（程序更小、每帧更快，编译更久；数字见本节末尾）。macOS 上 cargo 在可执行文件旁边生成 `drifting.dSYM`，Windows 上是 `drifting.pdb`。`release` 档案本身不动，基准测试照旧用它（加了行号表编得慢一点、链接时多跑一次 `dsymutil`，不该算进别人的测量）。
 - **`script/bundle-mac --dist`**：用 `dist` 档案编，把 `.dSYM` 复制到包旁边的 `Drifting Next.app.dSYM`（不进包、不进 `.dmg` 和更新包），包里的可执行文件 `strip -S -x` 剥掉符号，再查一遍剥过的可执行文件和 `.dSYM` 的构建 UUID 相同，最后照常 ad-hoc 签名。Windows 是 `bundle-windows.ps1 -BuildProfile dist`，打印 `pdb=<路径>`，安装器不带它。
 - **上传**：发布工作流把 `Drifting Next.app.dSYM` 和 `target/<三元组>/dist/drifting.pdb` 交给 `sentry-cli debug-files upload`（草稿里写好了路径，命令仍是 TODO）。只用 `SENTRY_AUTH_TOKEN`（secret）和 `SENTRY_ORG` / `SENTRY_PROJECT`（vars），都在 `release` 环境里。
 - **Sentry 怎么对上号**：事件里每个加载的镜像带构建 UUID（`debug_meta.images[].id`）和加载地址，每帧带指令地址；Sentry 按 UUID 找到上传的 `.dSYM`，用「指令地址 − 加载地址」查函数和行号。剥符号不改 UUID，所以剥过的程序发出的事件能用没剥的那份符号还原。下面的本机测试就是照这条路走的。
 - 实测见「第三轮」。
+- **跨 crate 优化（2026-12-22）**：`lto = "thin"`、`codegen-units = 1` 只加在 `dist` 上。剥过的可执行文件从 122.1 MB 到 102.4 MB，重型书上多数帧快 8–12%（无窗口的 `v3-heavy-bench`）；空闲的本机从头编一遍约 6 分钟，和别的编译一起跑是 7 分钟。符号照样能用：包里剥过的程序和 `.dSYM` 的 UUID 相同，`atos` 仍把 `dr_platform::crash::init` 还原成 `crash.rs:201`，`cargo xtask check-binary` 通过。Windows 还没编过，第一次跑发布工作流时看编译时间（安装器那一步限时 180 分钟）和 `.pdb`。
 
 ### 本机验证
 

@@ -254,6 +254,50 @@ fn entry_appearance_follows_valid_primary_lane_and_removals_close_targets() {
     ws.shutdown().unwrap();
 }
 
+#[test]
+fn a_snapshot_turns_its_entries_over_once_for_the_kernels_rules() {
+    let (_dir, ws, id) = seed();
+    let b = Book::load(&ws, &id).unwrap();
+    let v = b.v3().unwrap();
+    let graph = v.graph().unwrap();
+    assert_eq!(graph.entries.len(), v.entries.len());
+    assert_eq!(graph.templates.len(), v.templates.len());
+    for e in &v.entries {
+        let made = &graph.entries[e.id.as_str()];
+        assert_eq!(made.id.as_str(), e.id);
+        assert_eq!(
+            made.parent.as_ref().map(|p| p.as_str()),
+            e.parent.as_deref()
+        );
+        assert_eq!(
+            made.template.as_ref().map(|t| t.as_str()),
+            e.template.as_deref()
+        );
+    }
+    assert!(
+        std::ptr::eq(graph, v.graph().unwrap()),
+        "asked again, it is the same one"
+    );
+
+    // A change is a snapshot of its own, with a graph of its own.
+    let gone = v
+        .entries
+        .iter()
+        .find(|e| e.template.as_deref() == Some("tpl-chapter"))
+        .unwrap();
+    call(&ws, "entry.trash", json!({"book":id,"id":gone.id}));
+    let after = Book::load(&ws, &id).unwrap();
+    let trashed = |v: &dr_shell::book::v3::BookV3| {
+        v.graph()
+            .unwrap()
+            .entries
+            .get(gone.id.as_str())
+            .is_none_or(|e| e.deleted_at.is_some())
+    };
+    assert!(!trashed(v) && trashed(after.v3().unwrap()));
+    ws.shutdown().unwrap();
+}
+
 #[gpui::test]
 fn book_and_material_pages_survive_a_reordered_snapshot(cx: &mut gpui::TestAppContext) {
     use dr_shell::{Services, SettingsFile, ShellInfo, Workspace as Shell};

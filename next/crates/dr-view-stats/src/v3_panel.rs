@@ -55,6 +55,10 @@ impl DashboardScope {
     }
 }
 
+/// How long the author stays on a page before its numbers are read behind a
+/// tab that does not show: going through chapters reads none of them.
+const WARM_REST: std::time::Duration = std::time::Duration::from_secs(1);
+
 pub struct View {
     id: SharedString,
     lib: Option<Workspace>,
@@ -68,6 +72,11 @@ pub struct View {
     cache: std::collections::HashMap<(String, Scope), Loaded>,
     mine: Option<i64>,
     task: Option<Task<()>>,
+    /// Kept ready behind another tab or a closed column ([`warm`]), not
+    /// shown: nothing is read again for a change until it shows.
+    hidden: bool,
+    /// Something changed since `loaded` was read while [`Self::hidden`].
+    stale: bool,
     revision: u64,
     hovered_rhythm: Option<usize>,
     hovered_heatmap: Option<usize>,
@@ -98,6 +107,8 @@ impl View {
             cache: std::collections::HashMap::new(),
             mine: None,
             task: None,
+            hidden: false,
+            stale: false,
             revision: 0,
             hovered_rhythm: None,
             hovered_heatmap: None,
@@ -262,7 +273,47 @@ impl View {
         cx: &mut Context<Self>,
     ) {
         self.open = open;
+        self.hidden = false;
         self.sync(book, scope, locale, platform, cx);
+        if std::mem::take(&mut self.stale) {
+            self.reload_now(cx);
+        }
+    }
+
+    /// [`Self::sync`] while the tab does not show: what was read of this
+    /// page before stays ready as it was, and a page not read yet is read
+    /// once, after the author has stayed on it for [`WARM_REST`].
+    fn keep_warm(
+        &mut self,
+        book: &str,
+        scope: Scope,
+        locale: Locale,
+        platform: Platform,
+        cx: &mut Context<Self>,
+    ) {
+        self.hidden = true;
+        if !self.follow(book, scope, locale, platform) {
+            return;
+        }
+        self.stale = true;
+        // A read under way was for the page before: dropped, it never lands.
+        self.task = None;
+        if self
+            .cache
+            .contains_key(&(self.book.clone(), self.scope.clone()))
+        {
+            return;
+        }
+        self.task = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(WARM_REST).await;
+            this.update(cx, |v, cx| {
+                // Shown meanwhile: it read for itself.
+                if v.hidden && std::mem::take(&mut v.stale) {
+                    v.reload_now(cx);
+                }
+            })
+            .ok();
+        }));
     }
 
     pub fn sync(
@@ -273,27 +324,37 @@ impl View {
         platform: Platform,
         cx: &mut Context<Self>,
     ) {
-        self.i18n = I18n::new(locale, platform);
-        let book_changed = self.book != book;
-        if book_changed || self.scope != scope {
-            self.book = book.into();
-            self.scope = scope.clone();
-            self.clear_hovers();
-            if book_changed {
-                self.dashboard_scope = DashboardScope::Project;
-                self.mine = None;
-            }
-            if let Some(cached) = self.cache.get(&(self.book.clone(), scope)).cloned() {
-                self.loaded = Some(cached);
-            } else if book_changed {
-                self.loaded = None;
-            }
+        if self.follow(book, scope, locale, platform) {
             // The first nonempty book also enters here. A failed read
             // notifies the window with no data and no pending task. Do not
             // let that redraw retry it forever. Changes to the book or scope
             // and store events can still request a fresh read.
+            self.stale = false;
             self.reload_now(cx);
         }
+    }
+
+    /// Turns to `scope` of `book`, with what was read of it before if
+    /// anything was. Whether that is another page than the one it was on.
+    fn follow(&mut self, book: &str, scope: Scope, locale: Locale, platform: Platform) -> bool {
+        self.i18n = I18n::new(locale, platform);
+        let book_changed = self.book != book;
+        if !book_changed && self.scope == scope {
+            return false;
+        }
+        self.book = book.into();
+        self.scope = scope.clone();
+        self.clear_hovers();
+        if book_changed {
+            self.dashboard_scope = DashboardScope::Project;
+            self.mine = None;
+        }
+        if let Some(cached) = self.cache.get(&(self.book.clone(), scope)).cloned() {
+            self.loaded = Some(cached);
+        } else if book_changed {
+            self.loaded = None;
+        }
+        true
     }
 
     pub(crate) fn release(&mut self) {
@@ -302,8 +363,13 @@ impl View {
         self.lib = None;
     }
 
+    /// The book, its text or its writing days changed.
     pub(crate) fn reload(&mut self, cx: &mut Context<Self>) {
-        self.reload_inner(false, cx);
+        if self.hidden {
+            self.stale = true;
+        } else {
+            self.reload_inner(false, cx);
+        }
     }
 
     fn reload_now(&mut self, cx: &mut Context<Self>) {
@@ -1966,7 +2032,9 @@ fn ensure_view(id: &str, book: &str, cx: &mut App) -> Option<(Entity<View>, Opti
 }
 
 /// Keeps the stats view hydrated in the background for `(book, scope)` so
-/// opening the Stats tab renders immediately without a loading flash.
+/// opening the Stats tab renders immediately without a loading flash. For a
+/// pane that does not show the tab, on every draw of the window: the numbers
+/// are those of the last read, and showing the tab reads them again.
 pub fn warm(id: &str, book: &str, scope: Scope, locale: Locale, platform: Platform, cx: &mut App) {
     if book.is_empty() {
         return;
@@ -1975,7 +2043,7 @@ pub fn warm(id: &str, book: &str, scope: Scope, locale: Locale, platform: Platfo
         return;
     };
     view.update(cx, |v, cx| {
-        v.sync(book, scope, locale, platform, cx);
+        v.keep_warm(book, scope, locale, platform, cx);
         v.set_mine(mine, cx);
     });
 }

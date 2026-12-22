@@ -1,6 +1,9 @@
 //! V3 query snapshot. Level values and provenance come from the same F3 DTO;
 //! every query must share the book frontier before the snapshot is published.
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::{Arc, OnceLock},
+};
 
 use dr_doc::v3::BorrowedBookV3;
 use dr_ui::sand;
@@ -197,9 +200,42 @@ pub struct BookV3 {
     shown: Vec<RecordPrecondition>,
     #[serde(skip)]
     shown_index: std::collections::HashMap<RecordKey, usize>,
+    /// [`Self::graph`], made the first time it is asked for. A loaded
+    /// snapshot never changes, so neither does this.
+    #[serde(skip)]
+    graph: OnceLock<Option<Arc<Graph>>>,
+}
+
+/// The snapshot's entries and templates in the kernel's own types: what its
+/// rules ([`dr_model::v3`]) are asked with.
+#[derive(Debug)]
+pub struct Graph {
+    pub entries: BTreeMap<dr_model::v3::EntryId, dr_model::v3::Entry>,
+    pub templates: BTreeMap<dr_model::v3::EntryTemplateId, dr_model::v3::EntryTemplate>,
+}
+
+impl Graph {
+    fn of(v: &BookV3) -> Option<Self> {
+        let entries: Vec<dr_model::v3::Entry> =
+            serde_json::from_value(serde_json::to_value(&v.entries).ok()?).ok()?;
+        let templates: Vec<dr_model::v3::EntryTemplate> =
+            serde_json::from_value(serde_json::to_value(&v.templates).ok()?).ok()?;
+        Some(Self {
+            entries: entries.into_iter().map(|e| (e.id.clone(), e)).collect(),
+            templates: templates.into_iter().map(|t| (t.id.clone(), t)).collect(),
+        })
+    }
 }
 
 impl BookV3 {
+    /// The entries and templates to ask the kernel's rules with. Turning a
+    /// whole book over takes milliseconds and a drag asks every row on every
+    /// frame, so each snapshot does it once and shares it.
+    pub fn graph(&self) -> Option<&Graph> {
+        self.graph
+            .get_or_init(|| Graph::of(self).map(Arc::new))
+            .as_deref()
+    }
     /// The guard of a write made from this snapshot: the workspace holds it
     /// to the shown records the write replaces, so an edit made from a
     /// snapshot that has since fallen behind is refused only when what it
@@ -859,7 +895,7 @@ pub(super) fn load(lib: &Workspace, id: &str) -> Result<Book, WsError> {
             .collect();
         let memberships: Vec<types::Membership> =
             structure.memberships().iter().map(Into::into).collect();
-        let raw_views = view.timeline_views_raw();
+        let lanes = dr_model::v3::active_lane_ids(&view.timeline_views_raw(), entries_map);
         let colors: BTreeMap<String, String> = structure
             .entries()
             .filter(|e| !e.is_trashed())
@@ -869,7 +905,7 @@ pub(super) fn load(lib: &Workspace, id: &str) -> Result<Book, WsError> {
                     entries_map,
                     templates_map,
                     structure.memberships(),
-                    &raw_views,
+                    &lanes,
                 )?;
                 Some((e.id.to_string(), color))
             })

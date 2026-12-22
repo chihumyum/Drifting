@@ -1688,6 +1688,9 @@ impl LibraryPanel {
 
 impl Render for LibraryPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.snapshot_wanted {
+            self.reload_snapshot(cx);
+        }
         let filled = self.filled(cx);
         if !filled && self.sheet_asset.is_some() {
             self.sheet_asset = None;

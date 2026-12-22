@@ -96,12 +96,14 @@ pub fn build(stamped: bool) -> Old {
         .unwrap()
         .collect::<rusqlite::Result<_>>()
         .unwrap();
-    for t in triggers {
-        conn.execute_batch(&format!("DROP TRIGGER \"{t}\""))
-            .unwrap();
-    }
     conn.pragma_update(None, "foreign_keys", false).unwrap();
-    rows(&conn, stamped);
+    // One flush to the disk for all of it, not one a row.
+    let tx = conn.unchecked_transaction().unwrap();
+    for t in triggers {
+        tx.execute_batch(&format!("DROP TRIGGER \"{t}\"")).unwrap();
+    }
+    rows(&tx, stamped);
+    tx.commit().unwrap();
     drop(conn);
     // The asset bytes, where the 0.1 native store keeps them.
     let asset_dir = root.join("assets").join(BOOK).join(ASSET);

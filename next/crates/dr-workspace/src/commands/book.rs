@@ -331,9 +331,14 @@ fn shelf_book(ws: &crate::Workspace, id: &BookId, now: i64) -> Result<ShelfBook>
         .map(|t| t.div_euclid(1000));
     for e in structure.entries().filter(live) {
         if lane_ids.contains(&e.id) {
-            let color =
-                dr_model::v3::entry_color(e, entries, templates, structure.memberships(), &views)
-                    .unwrap_or_default();
+            let color = dr_model::v3::entry_color(
+                e,
+                entries,
+                templates,
+                structure.memberships(),
+                &lane_ids,
+            )
+            .unwrap_or_default();
             let members: std::collections::BTreeSet<_> = structure
                 .memberships()
                 .iter()

@@ -678,7 +678,7 @@ impl Timeline {
             lane_id,
             index > 0,
             index + 1 < lanes.len(),
-            self.view_scope(),
+            self.shown_view(),
             cx,
         )
     }
@@ -689,7 +689,7 @@ impl Timeline {
         lane_id: &str,
         can_up: bool,
         can_down: bool,
-        scope: Option<write::ViewScope>,
+        shown: Option<write::ShownView>,
         cx: &App,
     ) -> CardRows {
         let is_level = self
@@ -738,7 +738,7 @@ impl Timeline {
                 continue;
             }
             let suffix = if dir < 0 { "up" } else { "down" };
-            let (w, lane_id_owned, scope) = (weak.clone(), lane_id.to_owned(), scope.clone());
+            let (w, lane_id_owned, shown) = (weak.clone(), lane_id.to_owned(), shown.clone());
             lead.push(PageMenuItem {
                 id: SharedString::from(format!("v3-lane-hc-{suffix}-{lane_id}")),
                 icon: icon.into(),
@@ -746,10 +746,10 @@ impl Timeline {
                 checked: false,
                 danger: false,
                 run: Rc::new(move |_, cx| {
-                    if let Some(shown) = &scope {
+                    if let Some(scope) = shown.as_ref().and_then(write::ShownView::scope) {
                         let _ = w.update(cx, |this, cx| {
                             this.edit_view_at(
-                                shown.clone(),
+                                scope,
                                 write::ViewEdit::Reorder(lane_id_owned.clone(), dir),
                                 cx,
                             );
@@ -759,7 +759,7 @@ impl Timeline {
             });
         }
         let mut before_danger = Vec::new();
-        if let Some(shown) = scope {
+        if let Some(shown) = shown {
             let (w, lane_id_owned) = (weak.clone(), lane_id.to_owned());
             before_danger.push(PageMenuSection {
                 title: None,
@@ -770,9 +770,12 @@ impl Timeline {
                     checked: false,
                     danger: false,
                     run: Rc::new(move |_, cx| {
+                        let Some(scope) = shown.scope() else {
+                            return;
+                        };
                         let _ = w.update(cx, |this, cx| {
                             this.edit_view_at(
-                                shown.clone(),
+                                scope,
                                 write::ViewEdit::SetLaneHidden(lane_id_owned.clone(), true),
                                 cx,
                             );
@@ -1004,7 +1007,7 @@ impl Timeline {
             .track_scroll(&self.rail_scroll)
             .flex()
             .flex_col();
-        let scope = self.view_scope();
+        let shown = self.shown_view();
         for (i, lane) in lanes.iter().enumerate() {
             let id = lane.id.clone();
             let color = lane.color.as_deref().and_then(color_of);
@@ -1046,7 +1049,7 @@ impl Timeline {
                         &id,
                         i > 0,
                         i + 1 < lanes.len(),
-                        scope.clone(),
+                        shown.clone(),
                         cx,
                     ),
                     cx,
@@ -1597,8 +1600,7 @@ impl Timeline {
                 // other edge staying put (2026-12-06, the author: 「底栏里面
                 // 的node左侧不能resize了，补回去。」).
                 let resize = |side: PinEnd| Resizing {
-                    book: self.book.id.clone(),
-                    guard: self.book.v3().unwrap().guard(),
+                    book: self.book.clone(),
                     entry: id.clone(),
                     side,
                     at: clip.at,

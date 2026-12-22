@@ -2623,14 +2623,14 @@ pub fn prune_placement_if_not_in_view_lanes(
 /// The lane an entry is coloured and marked by (`kernel-v5.md` §16): its
 /// primary membership's host when that host is in a non-deleted view, else the
 /// first host in `memberships` order that is in a non-deleted view.
-/// `memberships` are the valid ones ([`filter_valid_memberships`]).
+/// `memberships` are the valid ones ([`filter_valid_memberships`]). `lanes`
+/// is the whole book's ([`active_lane_ids`]): it walks every entry, so work
+/// it out once and ask about any number of entries.
 pub fn primary_lane<'a>(
     entry: &Entry,
-    entries: &BTreeMap<EntryId, Entry>,
     memberships: &'a [Membership],
-    views: &[TimelineView],
+    lanes: &BTreeSet<EntryId>,
 ) -> Option<&'a EntryId> {
-    let lanes = active_lane_ids(views, entries);
     let is_lane = |host: &EntryId| lanes.contains(host);
     let mut hosts = memberships
         .iter()
@@ -2687,17 +2687,18 @@ fn template_color(
 /// The colour an entry is shown in (`kernel-v5.md` §16), whatever its
 /// switch: its own colour field when it has a value, else its primary
 /// lane's colour ([`primary_lane`], [`lane_color`]), else its template's
-/// colour. `memberships` are the valid ones.
+/// colour. `memberships` are the valid ones, `lanes` the book's
+/// ([`active_lane_ids`], once for all its entries).
 pub fn entry_color(
     entry: &Entry,
     entries: &BTreeMap<EntryId, Entry>,
     templates: &BTreeMap<EntryTemplateId, EntryTemplate>,
     memberships: &[Membership],
-    views: &[TimelineView],
+    lanes: &BTreeSet<EntryId>,
 ) -> Option<String> {
     own_color(entry, templates)
         .or_else(|| {
-            primary_lane(entry, entries, memberships, views)
+            primary_lane(entry, memberships, lanes)
                 .and_then(|lane| entries.get(lane))
                 .and_then(|lane| lane_color(lane, templates))
         })
@@ -3473,12 +3474,18 @@ mod tests {
             membership("lane-red", "chapter"),
         ];
         let colour = |e: &Entry, entries: &BTreeMap<EntryId, Entry>, ms: &[Membership]| {
-            entry_color(e, entries, &templates, ms, &views)
+            entry_color(
+                e,
+                entries,
+                &templates,
+                ms,
+                &active_lane_ids(&views, entries),
+            )
         };
         // The primary lane's own colour comes before the entry's template's;
         // `cat` is not in any view so it is not treated as a lane.
         assert_eq!(
-            primary_lane(&chapter, &entries, &memberships, &views),
+            primary_lane(&chapter, &memberships, &active_lane_ids(&views, &entries)),
             Some(&eid("lane-red"))
         );
         assert_eq!(

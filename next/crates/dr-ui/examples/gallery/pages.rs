@@ -2155,8 +2155,14 @@ pub fn sand(g: &mut Gallery, window: &mut Window, cx: &mut Context<Gallery>) -> 
         );
     let thinking = row()
         .gap(px(14.0))
-        .child(sand::thinking(16.0, p.ink(2).solid(), g.thinking, window))
-        .child(sand::thinking(16.0, p.ink(2).solid(), false, window));
+        .child(sand::thinking(
+            16.0,
+            p.ink(2).solid(),
+            g.thinking,
+            window,
+            cx,
+        ))
+        .child(sand::thinking(16.0, p.ink(2).solid(), false, window, cx));
     div()
         .size_full()
         .p(px(32.0))

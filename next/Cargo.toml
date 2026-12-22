@@ -426,3 +426,8 @@ opt-level = 2
 inherits = "release"
 debug = "line-tables-only"
 split-debuginfo = "packed"
+# Across crates, thinly: the executable a sixth smaller and most frames a
+# tenth cheaper for some two more minutes of building (measured 2026-12-22,
+# f7-platform.md, 「符号文件」).
+lto = "thin"
+codegen-units = 1

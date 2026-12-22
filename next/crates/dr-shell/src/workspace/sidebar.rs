@@ -1895,7 +1895,17 @@ fn v3_review_open_agent(
     }))
 }
 
-pub(super) fn warm_stats(ws: &Workspace, cx: &mut App) {
+/// Whether any of the right column is on the window: its panes are built
+/// even while it is closed.
+fn right_drawn(ws: &Workspace, window: &Window) -> bool {
+    let window_w = f32::from(window.viewport_size().width);
+    (!ws.immersive || ws.right.shown() > 0.0)
+        && ws.sidebar_drawn_widths(Side::Right, window_w).1 > 0.0
+}
+
+/// Keeps the numbers of the page in front ready for every pane whose 「统计」
+/// tab does not show.
+pub(super) fn warm_stats(ws: &Workspace, window: &Window, cx: &mut App) {
     if ws.book_id.is_empty() {
         return;
     }
@@ -1904,16 +1914,19 @@ pub(super) fn warm_stats(ws: &Workspace, cx: &mut App) {
     };
     let strings = crate::Strings::get(cx);
     let (locale, platform) = (strings.locale(), strings.platform());
-    dr_view_stats::v3_panel::warm(
-        "stats-primary",
-        &ws.book_id,
-        scope.clone(),
-        locale,
-        platform,
-        cx,
-    );
-    if ws.right.panes.is_split() {
-        dr_view_stats::v3_panel::warm("stats-secondary", &ws.book_id, scope, locale, platform, cx);
+    let shows = right_drawn(ws, window) && !ws.page_panels_shown();
+    for pane in &ws.right.panes.panes {
+        if shows && pane.tab == RightTab::Stats {
+            continue;
+        }
+        dr_view_stats::v3_panel::warm(
+            &format!("stats-{}", pane_slug(pane.id)),
+            &ws.book_id,
+            scope.clone(),
+            locale,
+            platform,
+            cx,
+        );
     }
 }
 
@@ -2049,6 +2062,10 @@ fn right_body(
         // A row opens its page (a chapter of the whole book is shown there);
         // 「历史快照…」 opens M09's history.
         RightTab::Stats => {
+            // Behind a closed column [`warm_stats`] keeps it.
+            if !right_drawn(ws, window) {
+                return div().into_any_element();
+            }
             let strings = crate::Strings::get(cx);
             let (locale, platform) = (strings.locale(), strings.platform());
 

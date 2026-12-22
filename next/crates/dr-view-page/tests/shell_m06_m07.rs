@@ -231,3 +231,59 @@ fn the_stats_tab_follows_the_page_and_the_editor(cx: &mut TestAppContext) {
         book.words
     );
 }
+
+#[gpui::test]
+fn pages_gone_through_with_the_column_closed_are_not_counted(cx: &mut TestAppContext) {
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup(cx, lib);
+    let chapters = view.update(cx, |ws, _| {
+        // The tab it would show, were it open.
+        ws.right.panes.click(PaneId::Primary, RightTab::Stats);
+        assert!(!ws.right.open);
+        let v = ws.book.v3().unwrap();
+        v.manuscript
+            .iter()
+            .take(3)
+            .map(|body| Target::Entry {
+                id: body.entry.parse().unwrap(),
+                module: Some(body.module.parse().unwrap()),
+            })
+            .collect::<Vec<_>>()
+    });
+    let reads = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            dr_view_stats::v3_panel::view("stats-primary", cx).map_or(0, |v| v.read(cx).reads())
+        })
+    };
+    let entry = |t: &Target| match t {
+        Target::Entry { id, module } => Scope::Entry {
+            id: id.to_string(),
+            module: module.as_ref().map(|m| m.to_string()),
+        },
+        _ => unreachable!(),
+    };
+    let before = reads(cx);
+    for t in &chapters {
+        view.update(cx, |ws, cx| ws.open(t.clone(), Open::PREVIEW, cx));
+        for _ in 0..8 {
+            cx.executor().advance_clock(Duration::from_millis(50));
+            cx.run_until_parked();
+            cx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+    }
+    assert_eq!(reads(cx), before, "no chapter was stayed on");
+
+    // Staying on the last one gets its numbers ready behind the closed column.
+    let last = entry(&chapters[2]);
+    let ready = |cx: &gpui::App| {
+        dr_view_stats::v3_panel::view("stats-primary", cx)
+            .is_some_and(|v| v.read(cx).loaded().is_some_and(|d| d.scope == last))
+    };
+    wait_for(&view, cx, |_, cx| ready(cx));
+    assert_eq!(reads(cx), before + 1);
+
+    // So the column opens on them.
+    view.update_in(cx, |ws, window, cx| ws.toggle_right(window, cx));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    assert!(cx.update(|_, cx| ready(cx)));
+}

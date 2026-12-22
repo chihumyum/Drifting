@@ -146,6 +146,11 @@ pub const fn thinking_frame(elapsed_ms: usize, running: bool) -> usize {
     }
 }
 
+/// How long the frame shown at `elapsed_ms` still has.
+const fn thinking_step_left(elapsed_ms: usize) -> Duration {
+    Duration::from_millis((THINKING_STEP_MS - elapsed_ms % THINKING_STEP_MS) as u64)
+}
+
 fn thinking_at_frame(size_px: f32, color: Hsla, frame: usize) -> Div {
     div()
         .size(px(size_px))
@@ -172,13 +177,20 @@ pub fn thinking_still(size_px: f32, color: Hsla) -> Div {
 /// 风·林·火·山: 68 frames side by side, stepped forward at 125ms a frame
 /// while `running`; still, it holds the 57th frame (山). It plays under
 /// reduced motion too (it says the Agent is still at work), so callers pass
-/// whether it runs and nothing else.
-pub fn thinking(size_px: f32, color: Hsla, running: bool, window: &Window) -> impl IntoElement {
+/// whether it runs and nothing else. The view it is in is drawn again when
+/// the next frame is due, not on every refresh of the display.
+pub fn thinking(
+    size_px: f32,
+    color: Hsla,
+    running: bool,
+    window: &Window,
+    cx: &App,
+) -> impl IntoElement {
     let frame = if running {
         let ms = anim::now()
             .duration_since(*START.get_or_init(Instant::now))
             .as_millis() as usize;
-        window.request_animation_frame();
+        anim::keep_going_within(thinking_step_left(ms), window, cx);
         thinking_frame(ms, true)
     } else {
         THINKING_STILL_FRAME
@@ -1386,6 +1398,14 @@ mod frame_tests {
         assert_eq!(thinking_frame(56 * 125, true), 56);
         assert_eq!(thinking_frame(67 * 125, true), 67);
         assert_eq!(thinking_frame(68 * 125, true), 0);
+        // Drawn again when the next frame is due, never at once.
+        for (at, left) in [(0, 125), (1, 124), (124, 1), (125, 125), (8_437, 63)] {
+            assert_eq!(thinking_step_left(at), Duration::from_millis(left));
+            assert_ne!(
+                thinking_frame(at, true),
+                thinking_frame(at + left as usize, true)
+            );
+        }
     }
 
     #[test]

@@ -2347,7 +2347,7 @@ impl Render for Workspace {
         self.ensure_pages(window, cx);
         self.ensure_page_panels(window, cx);
         if self.library.is_some() && !self.book.is_empty() {
-            sidebar::warm_stats(self, cx);
+            sidebar::warm_stats(self, window, cx);
         }
         // M24: while a full-window wait holds the sea, only the sea shows
         // (the page in front gets ready under it).

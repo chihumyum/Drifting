@@ -27,9 +27,9 @@ use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
+use dr_workspace::Workspace as Library;
 use dr_workspace::commands::asset::{AssetFolderInfo, AssetInfo};
 use dr_workspace::dto::GroupInfo;
-use dr_workspace::{Workspace as Library, WsEvent};
 use futures::FutureExt as _;
 use gpui::{
     App, AppContext as _, ClickEvent, ClipboardEntry, Context, DragMoveEvent, ElementId, Entity,
@@ -40,7 +40,7 @@ use serde_json::json;
 
 use crate::folders::{self, Entry, Picker, Selection, Tree};
 use crate::import;
-use crate::library_data::{self, CurrentItem, LibrarySnapshot, ResolvedUsage};
+use crate::library_data::{self, CurrentItem, LibrarySnapshot, ResolvedUsage, UsageChange};
 use crate::page::{MediaKind, MediaPage};
 
 actions!(
@@ -211,6 +211,9 @@ pub struct LibraryPanel {
     pub(crate) importing: usize,
     pub(crate) snapshot: Option<LibrarySnapshot>,
     pub(crate) snapshot_stale: bool,
+    /// The book changed since `snapshot` was read: the next draw reads it
+    /// again. A panel nobody sees is not drawn, so it reads nothing.
+    pub(crate) snapshot_wanted: bool,
     pub(crate) snapshot_gen: u64,
     pub(crate) snapshot_task: Option<Task<()>>,
     pub(crate) bus_sub: Option<dr_workspace::events::Subscription>,
@@ -329,6 +332,7 @@ impl LibraryPanel {
             importing: 0,
             snapshot: None,
             snapshot_stale: true,
+            snapshot_wanted: false,
             snapshot_gen: 0,
             snapshot_task: None,
             bus_sub: None,
@@ -538,7 +542,13 @@ impl LibraryPanel {
         }
         let order = self.order();
         self.picker.keep(&order);
-        self.reload_snapshot(cx);
+        self.want_snapshot(cx);
+    }
+
+    /// Has the snapshot read again when the panel is next drawn: now, when
+    /// it shows.
+    fn want_snapshot(&mut self, cx: &mut Context<Self>) {
+        self.snapshot_wanted = true;
         cx.notify();
     }
 
@@ -551,26 +561,21 @@ impl LibraryPanel {
             return;
         }
         let target_book = book_id.to_owned();
-        let (tx, mut rx) = futures::channel::mpsc::unbounded::<()>();
-        let sub = lib.subscribe(move |e| match e {
-            WsEvent::Book(b) if b.book.to_string() == target_book => {
-                let _ = tx.unbounded_send(());
+        let (tx, mut rx) = futures::channel::mpsc::unbounded();
+        let sub = lib.subscribe(move |e| {
+            if let Some(change) = UsageChange::of(e, &target_book) {
+                let _ = tx.unbounded_send(change);
             }
-            WsEvent::Prose(_) => {
-                let _ = tx.unbounded_send(());
-            }
-            _ => {}
         });
         let epoch = self.book_epoch;
         let watched_book = book_id.to_owned();
         self.pending.push(cx.spawn(async move |this, cx| {
-            use futures::StreamExt as _;
-            while rx.next().await.is_some() {
-                while rx.try_recv().is_ok() {}
+            let executor = cx.background_executor().clone();
+            while library_data::next_usage_change(&mut rx, &executor).await {
                 let ok = this
                     .update(cx, |p, cx| {
                         if p.book.id == watched_book && p.book_epoch == epoch {
-                            p.reload_snapshot(cx);
+                            p.want_snapshot(cx);
                         }
                     })
                     .is_ok();
@@ -583,6 +588,7 @@ impl LibraryPanel {
     }
 
     pub(crate) fn reload_snapshot(&mut self, cx: &mut Context<Self>) {
+        self.snapshot_wanted = false;
         let Some(lib) = self.lib.clone() else {
             self.snapshot_task = None;
             return;

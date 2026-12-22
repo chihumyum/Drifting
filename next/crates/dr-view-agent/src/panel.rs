@@ -1726,7 +1726,13 @@ impl AgentPanel {
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
                                     .text_color(p.ink(3).solid())
-                                    .child(sand::thinking(15., p.ink(3).solid(), running, window))
+                                    .child(sand::thinking(
+                                        15.,
+                                        p.ink(3).solid(),
+                                        running,
+                                        window,
+                                        cx,
+                                    ))
                                     .child(
                                         div()
                                             .font_role(Role::Index)
@@ -3330,6 +3336,7 @@ impl Render for AgentPanel {
                         p.ink(3).solid(),
                         run.state == State::Streaming,
                         window,
+                        cx,
                     ))
                     .child(status_text),
             );

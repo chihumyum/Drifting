@@ -6,14 +6,17 @@
 //! (`v5-tracks.md` line 415: a file is in Recently Deleted iff it is absent
 //! from `asset.list { trashed: false }`, never by checking `deleted_at` alone).
 
-use std::collections::{HashMap, HashSet};
+use std::{
+    collections::{HashMap, HashSet},
+    time::Duration,
+};
 
 use dr_doc::v3::BorrowedBookV3;
 use dr_model::{id::BookId, v3::ModuleKind};
 use dr_shell::book::MaterialInfo;
 use dr_store::OpenDoc;
 use dr_workspace::{
-    Actor, Workspace as Library,
+    Actor, Workspace as Library, WsEvent,
     commands::{
         ListIn,
         asset::{
@@ -23,6 +26,62 @@ use dr_workspace::{
     },
     dto::GroupInfo,
 };
+use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver, future::Either};
+use gpui::BackgroundExecutor;
+
+/// How long the text must rest before the files' usages are read again.
+const TEXT_REST: Duration = Duration::from_millis(300);
+
+/// A change that may move where files are used.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum UsageChange {
+    /// The book, or an embed or table in its text: read at once.
+    Now,
+    /// Words in the text (a link may have come or gone): once it rests.
+    Text,
+}
+
+impl UsageChange {
+    /// What `event` may do to where `book`'s files are used.
+    pub(crate) fn of(event: &WsEvent, book: &str) -> Option<Self> {
+        match event {
+            WsEvent::Book(b) if b.book.as_str() == book => Some(Self::Now),
+            // A document whose book is not known may be this one's.
+            WsEvent::Prose(p) if p.book.as_ref().is_none_or(|b| b.as_str() == book) => {
+                Some(if p.embeds { Self::Now } else { Self::Text })
+            }
+            _ => None,
+        }
+    }
+}
+
+/// Waits until the usages should be read again: at once for a change of the
+/// book, after [`TEXT_REST`] without another change for one of the text, so
+/// typing never reads the whole book once a key. `false` when no more changes
+/// can come.
+pub(crate) async fn next_usage_change(
+    rx: &mut UnboundedReceiver<UsageChange>,
+    executor: &BackgroundExecutor,
+) -> bool {
+    let Some(mut change) = rx.next().await else {
+        return false;
+    };
+    loop {
+        while let Ok(more) = rx.try_recv() {
+            if more == UsageChange::Now {
+                change = more;
+            }
+        }
+        if change == UsageChange::Now {
+            return true;
+        }
+        let rest = executor.timer(TEXT_REST);
+        match futures::future::select(rx.next(), rest).await {
+            Either::Left((Some(more), _)) => change = more,
+            Either::Left((None, _)) | Either::Right(_) => return true,
+        }
+    }
+}
 
 /// One resolved usage of a file, ready to render in a hover card's `用在`
 /// section or `MediaPage`'s `用在` bar and jump to on click.

@@ -8,6 +8,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[track_caller]
 fn wait(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
     let until = Instant::now() + Duration::from_secs(10);
     loop {
@@ -977,4 +978,137 @@ fn library_toggle_all_state_tracks_active_accent_in_list_and_masonry(cx: &mut Te
     );
 
     ws.close();
+}
+
+/// The panel in a sidebar that may show another tab.
+struct Tab {
+    panel: Entity<LibraryPanel>,
+    shown: bool,
+}
+
+impl Render for Tab {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .children(self.shown.then(|| self.panel.clone()))
+    }
+}
+
+#[gpui::test]
+fn a_library_behind_another_tab_reads_when_it_shows_again(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Library::open_dir(dir.path(), "v3-library-hidden").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: Some(Appearance::Light),
+            },
+            Services::default(),
+            SettingsFile::in_memory(),
+            cx,
+        )
+    });
+    let snapshot = Rc::new(Book::load(&ws, &book).unwrap());
+    let lib = ws.clone();
+    let window = cx.add_window(move |window, cx| {
+        // As the shell makes it: empty, then told the book.
+        let panel = cx.new(|cx| {
+            let mut panel = LibraryPanel::new(
+                WeakEntity::new_invalid(),
+                Some(lib),
+                Rc::default(),
+                window,
+                cx,
+            );
+            panel.set_book(snapshot, cx);
+            panel
+        });
+        Tab { panel, shown: true }
+    });
+    let tab = window.root(cx).unwrap();
+    let cx = &mut VisualTestContext::from_window(window.into(), cx);
+    let panel = tab.read_with(cx, |t, _| t.panel.clone());
+    wait(cx, |cx| panel.read_with(cx, |p, _| !p.snapshot_stale));
+    let show = |shown, cx: &mut VisualTestContext| {
+        tab.update(cx, |t, cx| {
+            t.shown = shown;
+            cx.notify();
+        })
+    };
+    let has = |folder: &str, cx: &mut VisualTestContext| {
+        panel.read_with(cx, |p, _| p.live_folders().iter().any(|f| f.id == folder))
+    };
+
+    show(false, cx);
+    let made = folders::create_folder(&ws, &book, "参考图", None).unwrap();
+    wait(cx, |cx| panel.read_with(cx, |p, _| p.snapshot_wanted));
+    for _ in 0..5 {
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    }
+    assert!(
+        panel.read_with(cx, |p, _| p.snapshot_wanted && !p.snapshot_stale),
+        "nothing is read for a tab nobody sees"
+    );
+    assert!(!has(&made, cx));
+
+    show(true, cx);
+    wait(cx, |cx| has(&made, cx));
+    assert!(!panel.read_with(cx, |p, _| p.snapshot_wanted));
+
+    // While it shows, a change of the book is read at once.
+    let next = folders::create_folder(&ws, &book, "手稿", None).unwrap();
+    wait(cx, |cx| has(&next, cx));
+    ws.close();
+}
+
+#[gpui::test]
+async fn typing_asks_for_the_usages_once_it_rests(cx: &mut TestAppContext) {
+    use crate::library_data::next_usage_change;
+    use std::cell::Cell;
+    let executor = cx.executor();
+    let (tx, mut rx) = futures::channel::mpsc::unbounded();
+    let asked = Rc::new(Cell::new(0));
+    let count = asked.clone();
+    let timers = executor.clone();
+    let task = cx.foreground_executor().spawn(async move {
+        while next_usage_change(&mut rx, &timers).await {
+            count.set(count.get() + 1);
+        }
+    });
+    let pass = |ms| {
+        executor.advance_clock(Duration::from_millis(ms));
+        executor.run_until_parked();
+    };
+    executor.run_until_parked();
+    for _ in 0..8 {
+        tx.unbounded_send(UsageChange::Text).unwrap();
+        executor.run_until_parked();
+        pass(200);
+    }
+    assert_eq!(asked.get(), 0, "still typing");
+    pass(150);
+    assert_eq!(asked.get(), 1);
+    // A picture put in the text does not wait for the words to rest.
+    tx.unbounded_send(UsageChange::Text).unwrap();
+    executor.run_until_parked();
+    tx.unbounded_send(UsageChange::Now).unwrap();
+    executor.run_until_parked();
+    assert_eq!(asked.get(), 2);
+    pass(1_000);
+    assert_eq!(asked.get(), 2);
+    drop(tx);
+    task.await;
 }

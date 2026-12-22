@@ -16,10 +16,9 @@ use dr_workspace::{
 /// 补回去。」).
 #[derive(Clone)]
 pub(super) struct Resizing {
-    pub book: String,
+    /// The snapshot the drag started from: its guard is the write's.
+    pub book: Rc<Book>,
     pub view: String,
-    /// The guard of the snapshot the drag started from.
-    pub guard: WritePreconditions,
     pub entry: String,
     /// Which edge the hand has.
     pub side: PinEnd,
@@ -572,7 +571,8 @@ impl Timeline {
     pub(super) fn resize_ended(&mut self, position: Point<Pixels>, cx: &mut Context<Self>) {
         let x = self.order_at(position.x);
         if let Some(resize) = self.resize.take()
-            && resize.book == self.book.id
+            && resize.book.id == self.book.id
+            && let Some(guard) = resize.book.v3().map(|b| b.guard())
             && self.view().is_some_and(|v| v.id == resize.view)
             && self.bounds.get().is_some_and(|b| b.contains(&position))
             && let Some(x) = x
@@ -584,7 +584,7 @@ impl Timeline {
                 None,
                 at,
                 Some((end - at).max(MIN_SPAN)),
-                resize.guard,
+                guard,
                 cx,
             );
         }

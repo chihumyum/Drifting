@@ -1529,7 +1529,7 @@ CW（2026-11-24 第二轮）又加了三个口，原有行为不变：
 
 - **切换条目不再在窗口顶边闪白纸**：预览标签切走旧条目时，`Workspace::turning_editors` 在 `PageTurn` 180 ms 叠化期间短暂留住退场页（结束后定时器自动释放，切库 / 关空标签 / 退库立即清掉），且 `stage::paper` 对 v3/v5 条目恒按 `on_desk` 铺在桌面底色上，不再落入顶边对齐的白纸兜底（测试 `dr-shell/tests/v3_editors.rs` 的 `preview_entry_switch_keeps_outgoing_page_on_desk_without_top_paper_flash`）。
 - **右栏顶栏与密度统一**：`pane_view` / `page_panes` 使用 `rail_header_height(theme)`（绑定 `RailSpace.head_height` 40 / 34 并随字号上浮）与对称 `px(r.pad_x)`；审阅、关系、素材库、统计、Agent 顶栏控件高度统一为 24 px（标准字号）并共用 `rail.item_gap`。关系搜索框移至关系顶栏居中位（上限 260 px）。
-- **统计预热不闪屏**：`Workspace::render` 在库就绪后经 `dr_view_stats::v3_panel::warm` 同步预热当前书与作用域，首次打开统计即出数，切作用域优先复用缓存并后台静默刷新；`dr_view_stats::release` 通过 `LoadGuard` 等待在途读取结束后再放开库句柄（测试 `dr-view-stats/tests/v3.rs`、`dr-view-elements` `release_tests`）。
+- **统计预热不闪屏**：`Workspace::render` 在库就绪后经 `dr_view_stats::v3_panel::warm` 预热当前书与作用域，首次打开统计即出数，切作用域优先复用缓存（2026-12-22 起，只给没露出统计的那一栏预热：在一页上停满 1 秒才读，读过的页不重读，藏着时书变了也不读，打开统计时先出手上的数、随即重读；见 [m20-stats.md](../modules/m20-stats.md)）；`dr_view_stats::release` 通过 `LoadGuard` 等待在途读取结束后再放开库句柄（测试 `dr-view-stats/tests/v3.rs`、`dr-view-elements` `release_tests`）。
 - **素材库默认全展开、折展切换与铺满防跳大**：素材库目录改为 `collapsed` 排除式持久化（默认全展开），顶栏新增全部展开/折叠按钮；外壳同步下发绘制宽（`pages::set_library_pane_width`），瀑布流列数与最大列宽统一按可用宽度计算，取消铺满首帧不再闪巨图。
 - **查找条与悬停菜单统一**：`Cmd+F` 查找/替换输入框改用 `TextField::bare()` 与外框统一药丸/纸片圆角；底栏泳道标签（`page_hover_card_beside`）、底栏卡片、群岛节点和正文实体链接悬停卡（`dr_editor::link_card::set_entry_actions`）统一接入左栏全功能条目菜单并保留各自场景项；全应用剩余非砂笔文字/方框符号替换为自绘砂笔图标。
 - **其余体验修复**：左栏列表模式为选中 `SandFrame` 留出右侧 6 px 余量不再被裁切；别名与关联条目空态行高补齐使 `AddMark` 垂直居中；设置页内 Agent 项目记忆改为内联非滚动（`ProjectMemoryView::embedded`），不再阻断设置页滚动；看板卡片、群岛节点与关系图节点补上轻微悬停玻璃过渡；审阅解决圆圈外层容器补齐 `cursor_pointer()`。

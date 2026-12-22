@@ -11,7 +11,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::HashSet,
+    collections::HashMap,
     time::Duration,
     time::Instant,
 };
@@ -22,7 +22,8 @@ use crate::tokens::{Easing, Motion};
 
 thread_local! {
     static FROZEN: Cell<Option<Instant>> = const { Cell::new(None) };
-    static SLOW: RefCell<HashSet<EntityId>> = RefCell::new(HashSet::new());
+    /// When each view's [`keep_going_within`] request comes due.
+    static SLOW: RefCell<HashMap<EntityId, Instant>> = RefCell::new(HashMap::new());
 }
 
 /// The time transitions are read at. Offscreen captures freeze it so a
@@ -121,19 +122,43 @@ pub const SLOW_FRAME: Duration = Duration::from_millis(33);
 /// Asks for a frame of the view being painted within `interval` instead of
 /// on the next display refresh: for slow, steady movement (a rim drifting
 /// one 150px tile in 15s moves a third of a pixel in 33ms), so a hovered
-/// control costs a fraction of a 120Hz redraw. One request per view at a time.
+/// control costs a fraction of a 120Hz redraw. One request per view at a
+/// time, the soonest: the frame it brings asks again for whatever still
+/// moves.
 pub fn keep_going_within(interval: Duration, window: &Window, cx: &App) {
     let view = window.current_view();
-    if !SLOW.with(|s| s.borrow_mut().insert(view)) {
+    let due = Instant::now() + interval;
+    if !SLOW.with(|s| ask_sooner(&mut s.borrow_mut(), view, due)) {
         return;
     }
     window
         .spawn(cx, async move |cx| {
             cx.background_executor().timer(interval).await;
-            SLOW.with(|s| s.borrow_mut().remove(&view));
+            // A sooner request took this one's place.
+            if !SLOW.with(|s| take_due(&mut s.borrow_mut(), view, due)) {
+                return;
+            }
             cx.update(|_, cx| cx.notify(view)).ok();
         })
         .detach();
+}
+
+/// Notes a request of `view` due at `due`, unless one is due by then already.
+fn ask_sooner(asked: &mut HashMap<EntityId, Instant>, view: EntityId, due: Instant) -> bool {
+    if asked.get(&view).is_some_and(|at| *at <= due) {
+        return false;
+    }
+    asked.insert(view, due);
+    true
+}
+
+/// Whether the request that came due at `due` is still `view`'s; it is spent.
+fn take_due(asked: &mut HashMap<EntityId, Instant>, view: EntityId, due: Instant) -> bool {
+    let mine = asked.get(&view) == Some(&due);
+    if mine {
+        asked.remove(&view);
+    }
+    mine
 }
 
 /// How often to redraw something moving at `speed` px/s so that each frame
@@ -163,6 +188,24 @@ mod tests {
         assert!((tween.value(mid) - 0.5).abs() < 0.01);
         assert!(tween.value(mid + Duration::from_millis(100)) == 0.0);
         assert!(tween.settled(mid + Duration::from_millis(100)));
+    }
+
+    #[test]
+    fn a_view_keeps_only_its_soonest_slow_request() {
+        let (view, other) = (EntityId::from(1), EntityId::from(2));
+        let t0 = Instant::now();
+        let (soon, late) = (t0 + SLOW_FRAME, t0 + Duration::from_millis(125));
+        let mut asked = HashMap::new();
+        // A mark that steps eight times a second, then a drift in the same
+        // view: the drift's sooner frame takes its place.
+        assert!(ask_sooner(&mut asked, view, late));
+        assert!(!ask_sooner(&mut asked, view, late));
+        assert!(ask_sooner(&mut asked, view, soon));
+        assert!(!ask_sooner(&mut asked, view, late));
+        assert!(ask_sooner(&mut asked, other, late));
+        assert!(take_due(&mut asked, view, soon));
+        assert!(!take_due(&mut asked, view, late), "superseded, no frame");
+        assert!(ask_sooner(&mut asked, view, late), "asked again");
     }
 
     #[test]

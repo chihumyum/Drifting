@@ -39,6 +39,31 @@ pub(super) struct ViewScope {
     pub lanes: Vec<String>,
 }
 
+/// The view as a row was drawn from it. An edit made from the row is held to
+/// that snapshot; its guard copies every record the snapshot shows, so it is
+/// made for the edit and not for every row of every frame.
+#[derive(Clone)]
+pub(super) struct ShownView {
+    book: Rc<Book>,
+    view: String,
+}
+
+impl ShownView {
+    pub fn scope(&self) -> Option<ViewScope> {
+        let book = self.book.v3()?;
+        let view = book
+            .timeline_views
+            .iter()
+            .find(|v| v.id == self.view && v.deleted_at.is_none())?;
+        Some(ViewScope {
+            book: self.book.id.clone(),
+            view: self.view.clone(),
+            guard: book.guard(),
+            lanes: view.lanes.clone(),
+        })
+    }
+}
+
 fn run_view_edit(lib: &Library, scope: ViewScope, edit: ViewEdit) -> Result<(), WsError> {
     let (command, input) = match edit {
         ViewEdit::Rename(name) => (
@@ -484,21 +509,18 @@ impl Timeline {
             Ok(())
         });
     }
-    pub(super) fn view_scope(&self) -> Option<ViewScope> {
-        self.scope_for(&self.view()?.id)
+    pub(super) fn shown_view(&self) -> Option<ShownView> {
+        Some(ShownView {
+            book: self.book.clone(),
+            view: self.view()?.id.clone(),
+        })
     }
     fn scope_for(&self, id: &str) -> Option<ViewScope> {
-        let book = self.book.v3()?;
-        let view = book
-            .timeline_views
-            .iter()
-            .find(|v| v.id == id && v.deleted_at.is_none())?;
-        Some(ViewScope {
-            book: self.book.id.clone(),
+        ShownView {
+            book: self.book.clone(),
             view: id.into(),
-            guard: book.guard(),
-            lanes: view.lanes.clone(),
-        })
+        }
+        .scope()
     }
     pub(super) fn edit_view(&mut self, id: String, edit: ViewEdit, cx: &mut Context<Self>) {
         let Some(mut scope) = self.scope_for(&id) else {

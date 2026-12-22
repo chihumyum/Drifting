@@ -223,6 +223,7 @@ pub(crate) fn page_infos(
         let entries = structure.entries_map();
         let templates = structure.templates_map();
         let views: Vec<_> = structure.timeline_views().cloned().collect();
+        let lanes = dr_model::v3::active_lane_ids(&views, entries);
         // The entries the book holds through this module (book prose).
         let in_book: std::collections::HashSet<(dr_model::id::EntryId, String)> = structure
             .book_sequence()
@@ -289,8 +290,7 @@ pub(crate) fn page_infos(
                 }
                 // The lane and colour every surface shows (`kernel-v4.md` §9).
                 let memberships = structure.memberships();
-                if let Some(host_id) =
-                    dr_model::v3::primary_lane(entry, entries, memberships, &views)
+                if let Some(host_id) = dr_model::v3::primary_lane(entry, memberships, &lanes)
                     && let Some(lane) = entries.get(host_id)
                 {
                     info.storyline = Some(crate::page::StorylineMark {
@@ -300,7 +300,7 @@ pub(crate) fn page_infos(
                     });
                 }
                 info.color =
-                    dr_model::v3::entry_color(entry, entries, templates, memberships, &views);
+                    dr_model::v3::entry_color(entry, entries, templates, memberships, &lanes);
                 info
             })
             .collect()
@@ -445,11 +445,12 @@ impl crate::links::LinkTargets for LinkTargets {
             let templates = structure.templates_map();
             let memberships = structure.memberships();
             let views: Vec<_> = structure.timeline_views().cloned().collect();
+            let lanes = dr_model::v3::active_lane_ids(&views, entries);
             entries
                 .values()
                 .map(|e| {
                     let color =
-                        dr_model::v3::entry_color(e, entries, templates, memberships, &views);
+                        dr_model::v3::entry_color(e, entries, templates, memberships, &lanes);
                     let tpl = e.effective_template(templates).map(|t| t.name.clone());
                     (e.id.to_string(), (color, tpl))
                 })

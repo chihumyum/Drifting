@@ -124,23 +124,6 @@ pub mod v3 {
     use dr_model::v3 as model;
     use std::collections::BTreeMap;
 
-    struct Graph {
-        entries: BTreeMap<model::EntryId, model::Entry>,
-        templates: BTreeMap<model::EntryTemplateId, model::EntryTemplate>,
-    }
-    impl Graph {
-        fn of(book: &Book) -> Option<Self> {
-            let v = book.v3()?;
-            let entries: Vec<model::Entry> =
-                serde_json::from_value(serde_json::to_value(&v.entries).ok()?).ok()?;
-            let templates: Vec<model::EntryTemplate> =
-                serde_json::from_value(serde_json::to_value(&v.templates).ok()?).ok()?;
-            Some(Self {
-                entries: entries.into_iter().map(|e| (e.id.clone(), e)).collect(),
-                templates: templates.into_iter().map(|t| (t.id.clone(), t)).collect(),
-            })
-        }
-    }
     pub struct Creation {
         pub context: Option<String>,
         pub home: Option<String>,
@@ -159,7 +142,7 @@ pub mod v3 {
     pub fn creation(book: &Book, origin: &str) -> Option<Creation> {
         let v = book.v3()?;
         v.entry(origin)?;
-        let graph = Graph::of(book)?;
+        let graph = v.graph()?;
         let id = origin.parse().ok()?;
         let origin_entry = graph.entries.get(&id)?;
         let context = if origin_entry.has_below(&graph.templates) {
@@ -216,7 +199,7 @@ pub mod v3 {
     pub fn creation_attached(book: &Book, origin: &str) -> Option<Creation> {
         let v = book.v3()?;
         v.entry(origin)?;
-        let graph = Graph::of(book)?;
+        let graph = v.graph()?;
         let id = origin.parse().ok()?;
         if !graph.entries.get(&id)?.accepts_members(&graph.templates) {
             return None;
@@ -245,12 +228,14 @@ pub mod v3 {
     }
     pub fn switch_templates(book: &Book, entry: &str) -> Vec<String> {
         let Some(v) = book.v3() else { return vec![] };
-        let Some(graph) = Graph::of(book) else {
+        let Some(graph) = v.graph() else {
             return vec![];
         };
         let Ok(entry_id) = entry.parse::<dr_model::id::EntryId>() else {
             return vec![];
         };
+        // The book with the entry on each template in turn.
+        let mut entries = graph.entries.clone();
         v.templates
             .iter()
             .filter(|t| t.deleted_at.is_none())
@@ -259,7 +244,6 @@ pub mod v3 {
                 if model::check_entry_template(&graph.templates, Some(&id)).is_err() {
                     return false;
                 }
-                let mut entries = graph.entries.clone();
                 let Some(e) = entries.get_mut(&entry_id) else {
                     return false;
                 };
@@ -283,7 +267,7 @@ pub mod v3 {
     }
     pub fn membership_hosts(book: &Book, entry: &str) -> Vec<String> {
         let Some(v) = book.v3() else { return vec![] };
-        let Some(graph) = Graph::of(book) else {
+        let Some(graph) = v.graph() else {
             return vec![];
         };
         let Ok(member) = entry.parse() else {
@@ -307,7 +291,7 @@ pub mod v3 {
     /// left column's order. Where it lives now is among them.
     pub fn move_targets(book: &Book, entry: &str) -> Vec<Option<String>> {
         let Some(v) = book.v3() else { return vec![] };
-        let Some(graph) = Graph::of(book) else {
+        let Some(graph) = v.graph() else {
             return vec![];
         };
         let Ok(id) = entry.parse::<model::EntryId>() else {
@@ -339,7 +323,7 @@ pub mod v3 {
     /// Where `entry` lives: the nearest entry above it whose 「层级」 is on,
     /// `Some(None)` for the outermost; `None` when it is not in the book.
     pub fn residence(book: &Book, entry: &str) -> Option<Option<String>> {
-        let graph = Graph::of(book)?;
+        let graph = book.v3()?.graph()?;
         let id: model::EntryId = entry.parse().ok()?;
         Some(
             model::effective_parent_id(graph.entries.get(&id)?, &graph.entries)
@@ -650,7 +634,7 @@ pub mod v3 {
                 DropSlot::Into => None,
             };
         }
-        let graph = Graph::of(book)?;
+        let graph = v.graph()?;
         let id = entry.parse().ok()?;
         let target = onto.parse().ok()?;
         let parent = model::effective_parent_id(graph.entries.get(&id)?, &graph.entries);
@@ -684,7 +668,7 @@ pub mod v3 {
             return None;
         }
         let v = book.v3()?;
-        let graph = Graph::of(book)?;
+        let graph = v.graph()?;
         let id = entry.parse().ok()?;
         let target = onto.parse().ok()?;
         v.entry(entry)?;
@@ -756,7 +740,7 @@ pub mod v3 {
             return None;
         }
         let v = book.v3()?;
-        let graph = Graph::of(book)?;
+        let graph = v.graph()?;
         let id = entry.parse().ok()?;
         let target = onto.parse().ok()?;
         v.entry(entry)?;
