@@ -830,6 +830,91 @@ mod single_tests {
         }
     }
 
+    /// The next author message (a new session) shares the cached structure:
+    /// Anthropic has a mark right after it, and OpenAI the same cache key.
+    #[test]
+    fn a_leading_record_is_cached_across_the_authors_messages() {
+        let ask_model = |provider, model: &str, session: &str, conversation: &str, words: &str| {
+            let mut input = request(provider, ThinkingLevel::Off);
+            input.purpose = RequestPurpose::Chat;
+            input.session = session.into();
+            let config = Arc::make_mut(&mut input.config);
+            config.system_prompt = "synthetic system".into();
+            config.route.model = model.into();
+            input.tools.push(ToolDescriptor {
+                name: "fixture".into(),
+                revision: "v1".into(),
+                description: String::new(),
+                input_schema: json!({"type":"object"}),
+                access: ToolAccess::Read,
+                policy: ToolPolicy::Local,
+            });
+            let kind = dr_agent::long_task::CONTINUATION_ENTRY_KIND;
+            let mut structure = hidden(
+                kind,
+                json!({"version":1,"text":"synthetic structure","leading":true}),
+            );
+            structure.session = conversation.into();
+            input.conversation = vec![
+                structure,
+                hidden(kind, json!({"version":1,"text":format!("state: {words}")})),
+                ConversationEntry {
+                    kind: ConversationEntryKind::User,
+                    ..hidden("author", json!({"text":words}))
+                },
+            ];
+            wire_request(&input, false).unwrap()
+        };
+        let ask = |provider, session: &str, conversation: &str, words: &str| {
+            ask_model(provider, "synthetic-model", session, conversation, words)
+        };
+
+        let first = ask(Provider::Anthropic, "s1", "c1", "one");
+        let second = ask(Provider::Anthropic, "s2", "c1", "two");
+        let mark = json!({"type":"ephemeral"});
+        assert_eq!(first["messages"][0], second["messages"][0]);
+        assert_eq!(
+            first["messages"][0]["content"],
+            json!([{"type":"text","text":"synthetic structure","cache_control":mark}])
+        );
+        assert!(first["messages"][1]["content"][0]["cache_control"].is_null());
+        assert_eq!(first["messages"][2]["content"][0]["cache_control"], mark);
+        // Anthropic refuses a request with more than four marks.
+        assert_eq!(first.to_string().matches("cache_control").count(), 4);
+
+        for provider in [Provider::Openai, Provider::Chatgpt] {
+            let first = ask(provider, "s1", "c1", "one");
+            let second = ask(provider, "s2", "c1", "two");
+            let other = ask(provider, "s3", "c2", "one");
+            assert_eq!(first["input"][0], second["input"][0]);
+            assert_eq!(
+                first["input"][0],
+                json!({"role":"user","content":"synthetic structure"})
+            );
+            assert_eq!(first["prompt_cache_key"], second["prompt_cache_key"]);
+            assert_ne!(first["prompt_cache_key"], other["prompt_cache_key"]);
+        }
+        // GPT-5.6 and later need a mark of their own; the subscription's
+        // service is never sent it.
+        for (provider, marked) in [(Provider::Openai, true), (Provider::Chatgpt, false)] {
+            let body = ask_model(provider, "gpt-6-astra", "s1", "c1", "one");
+            let text = "synthetic structure";
+            let expected = if marked {
+                json!([{"type":"input_text","text":text,"prompt_cache_breakpoint":{"mode":"explicit"}}])
+            } else {
+                json!(text)
+            };
+            assert_eq!(body["input"][0]["content"], expected, "{provider:?}");
+            let marks = body.to_string().matches("prompt_cache_breakpoint").count();
+            assert_eq!(marks, usize::from(marked), "{provider:?}");
+        }
+        let deepseek = ask(Provider::Deepseek, "s1", "c1", "one");
+        assert_eq!(
+            deepseek["messages"][1],
+            json!({"role":"user","content":"synthetic structure"})
+        );
+    }
+
     #[test]
     fn continuation_is_also_a_native_search_replay_boundary() {
         let mut input = request(Provider::Anthropic, ThinkingLevel::Off);

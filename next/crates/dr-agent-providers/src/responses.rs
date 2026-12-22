@@ -96,7 +96,19 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
         match entry.kind {
             ConversationEntryKind::User => {
                 let user = crate::images::user_content(entry, request, true)?;
-                if user.images.is_empty() {
+                if position == 0
+                    && crate::conversation::leading(entry)
+                    && !subscription
+                    && explicit_breakpoints(&config.route.model)
+                {
+                    // Left alone, these models write the cache only at the
+                    // end of the latest message; the next author message
+                    // shares no more than this record.
+                    input.push(json!({"role":"user","content":[{
+                        "type":"input_text","text":user.text,
+                        "prompt_cache_breakpoint":{"mode":"explicit"},
+                    }]}))
+                } else if user.images.is_empty() {
                     input.push(json!({"role":"user","content":user.text}))
                 } else {
                     // Words, then images (OpenAI's images-and-vision guide).
@@ -180,7 +192,7 @@ pub fn request(request: &DriverRequest, search: bool) -> Result<Value> {
     }
     let mut body = json!({
         "model":config.route.model,"instructions":config.system_prompt,"input":input,"stream":true,"store":false,
-        "prompt_cache_key":cache_key(&request.session),
+        "prompt_cache_key":cache_key(crate::conversation::cache_scope(request)),
         "reasoning":{"effort":effort},
     });
     if thinking {
@@ -234,14 +246,30 @@ fn check_tool_closure(input: &[Value]) -> Result<()> {
     Ok(())
 }
 
-fn cache_key(session: &str) -> String {
-    let key = format!("drifting-agent:{session}");
+/// Whether OpenAI's API takes `prompt_cache_breakpoint` for `model`: GPT-5.6
+/// and later (its prompt-caching guide, read 2026-12-23). Earlier models
+/// cache at intervals by themselves and do not support it. The guide says
+/// nothing of the ChatGPT subscription's service, which is never sent it.
+fn explicit_breakpoints(model: &str) -> bool {
+    let Some(rest) = model.strip_prefix("gpt-") else {
+        return false;
+    };
+    let version = rest.split('-').next().unwrap_or_default();
+    let (major, minor) = version.split_once('.').unwrap_or((version, "0"));
+    matches!(
+        (major.parse::<u32>(), minor.parse::<u32>()),
+        (Ok(major), Ok(minor)) if (major, minor) >= (5, 6)
+    )
+}
+
+fn cache_key(scope: &str) -> String {
+    let key = format!("drifting-agent:{scope}");
     if key.len() <= 64 {
         return key;
     }
     // Stable across runs without retaining a provider-specific request id.
     let mut hash = 0xcbf29ce484222325u64;
-    for byte in session.as_bytes() {
+    for byte in scope.as_bytes() {
         hash = (hash ^ u64::from(*byte)).wrapping_mul(0x100000001b3);
     }
     format!("drifting-agent:{hash:016x}")
@@ -1117,5 +1145,23 @@ mod request_tests {
         decoder.push(&SseEvent{event:None,data:json!({"type":"response.output_item.added","item":{"type":"function_call","id":"item","call_id":"call","name":"read","arguments":"{}"}}).to_string()}).unwrap();
         assert!(decoder.push(&SseEvent{event:None,data:json!({"type":"response.completed","response":{"status":"completed","output":[{"type":"function_call","id":"item","call_id":"call","name":"read","arguments":"{}"}],"usage":{"input_tokens":1,"output_tokens":1}}}).to_string()}).is_err());
         assert!(cache_key(&"x".repeat(500)).len() <= 64);
+    }
+
+    #[test]
+    fn only_models_that_take_a_cache_breakpoint_are_sent_one() {
+        for model in ["gpt-5.6-sol", "gpt-5.10", "gpt-6-astra", "gpt-6.1-sol"] {
+            assert!(explicit_breakpoints(model), "{model}");
+        }
+        for model in [
+            "gpt-5",
+            "gpt-5.5",
+            "gpt-5-mini",
+            "gpt-4.1",
+            "gpt-4o",
+            "o3",
+            "custom",
+        ] {
+            assert!(!explicit_breakpoints(model), "{model}");
+        }
     }
 }

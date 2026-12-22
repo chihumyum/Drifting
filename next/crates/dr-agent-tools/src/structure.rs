@@ -884,6 +884,7 @@ impl StructureContext {
         Ok(dr_agent::context::Contribution {
             source: STRUCTURE_CONTEXT_SOURCE.into(),
             text,
+            leading: true,
         })
     }
 }

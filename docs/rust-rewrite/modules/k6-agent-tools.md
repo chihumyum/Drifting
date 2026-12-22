@@ -118,6 +118,8 @@ v3 需要换掉目录内部按种类的命令和解析器：帮手操作条目�
 
 **结构说明里没有整本书和工具目录的版本号**（作者 2026-12-23 定）：原来的 `structure_revision`、`catalog_revision` 去掉了。它钉在每次请求的最前面，而 `structure_revision` 是从书目版本算的，加一条批注就变，模型服务商对后面整段对话的缓存跟着作废；这两个号也没有谁读。工具照旧核对自己的 revision，动作上的 `revision` 留着（只在动作定义变时才变）。真的改了结构（新条目、模板、说明、左栏）说明照样跟着变。测试：`tests/structure.rs` 的 `everyday_writing_leaves_the_structure_description_byte_for_byte`（批注、改正文以后一字不差；新建一章就变）。
 
+**结构说明排在作者这句话前面，自成一条记录**（作者 2026-12-23 定）：作者每发一句，请求状态那条记录（`pins`，里面有 `original_author_request`）就变；结构说明原来在它里面、排在作者的话后面，所以每句都要重新计费。现在 `Contribution::leading` 为真的本地上下文（只有结构说明）先发，一条记录一份 `{source, text}`，再发请求状态和其余本地上下文（项目记忆、Skill 清单、工作记忆）。结构没变，下一句的开头就一字不差；改了结构，同一段对话的下一次请求就带新的。对话历史仍排在请求状态后面，换一句话照旧重新计费。各家怎么让缓存留到下一句见 [m28-model-providers.md](m28-model-providers.md)「跨消息的提示词缓存」。测试：`dr-view-agent/tests/structure_first.rs`。
+
 同一次规范读取快照产出 `StructureContext`。下面只是请求上下文的投影示意，字段不是新增的 Loro 根容器或持久 Schema；省略号代表示例未列出，实际装载不能靠省略号丢弃固定指导：
 
 ```yaml

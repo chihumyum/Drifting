@@ -113,8 +113,14 @@ pub fn request(input: &DriverRequest, search: bool) -> Result<Value> {
             ConversationEntryKind::User => {
                 let user = crate::images::user_content(entry, input, true)?;
                 if user.images.is_empty() {
-                    messages
-                        .push(json!({"role":"user","content":[{"type":"text","text":user.text}]}));
+                    let mut block = json!({"type":"text","text":user.text});
+                    // The next author message still starts with these bytes.
+                    // At most four marks a request: tools, system, the first
+                    // leading record and the latest message.
+                    if position == 0 && crate::conversation::leading(entry) {
+                        block["cache_control"] = json!({"type":"ephemeral"});
+                    }
+                    messages.push(json!({"role":"user","content":[block]}));
                 } else {
                     // Images first, then the words (Anthropic's vision guide).
                     let mut content: Vec<Value> = user

@@ -647,6 +647,7 @@ fn every_checkin_request_states_that_guidance_is_not_the_authors_request() {
     let empty_guidance = context::Contribution {
         source: "BOOK_STRUCTURE.json".into(),
         text: json!({"project_agent": null, "templates": []}).to_string(),
+        leading: false,
     };
     for structure in [Some(empty_guidance), None] {
         let driver = Arc::new(ScriptedDriver::new(vec![vec![

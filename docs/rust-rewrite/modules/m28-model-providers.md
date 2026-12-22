@@ -37,6 +37,16 @@
 
 原生搜索的 `ProviderTool` 记录 id、搜索／打开网页、开始／完成／失败及可用的查询或 URL。传输层从活动回放补回查询，跨暂停和模型轮次仍保留搜索词；面板按 id 合并活动。它与本地 `ToolProposed`／`ToolFinished` 分开，不占本地工具写入或审批路径。
 
+**跨消息的提示词缓存**（2026-12-23）：请求最前面的结构说明记录（`payload.leading`，`session` 是对话 id）在作者的下一句里不变，各家这样留住它：
+
+- Anthropic：这条记录末尾多一个 `cache_control`，连同工具、系统指令、最新一条消息共四个，正好是上限。保留时间仍是默认的 5 分钟，命中会续。
+- OpenAI API：GPT-5.6 及以后默认只在最新一条消息末尾写缓存，所以这条记录带 `prompt_cache_breakpoint: {"mode":"explicit"}`；更早的型号自己按间隔写，不支持这个字段，不发。
+- ChatGPT 订阅：官方文档没提订阅后端认不认这个字段，不发，新型号能不能跨消息命中没有保证。
+- 两条 OpenAI 路线的 `prompt_cache_key` 改成按对话算（`conversation::cache_scope`）；原来按 session 算，作者每发一句就换一个。
+- DeepSeek 和本地服务没有要加的字段，只靠开头相同。
+
+没有用真实账号量过。测试：`transport.rs` 的 `a_leading_record_is_cached_across_the_authors_messages`、`responses.rs` 的 `only_models_that_take_a_cache_breakpoint_are_sent_one`。
+
 `Replay` 先进入本机日志，随 `AssistantMessage` 投影进会话文档；重放修复也保留它。搜索降级标志是回放元数据，不污染原始 wire items。`Usage` 保留输入、输出、缓存读取、缓存写入和推理 token；Anthropic 的 input 是未缓存输入，缓存读写单列，和旧版一致。
 
 错误投影为 `Authentication`、`Quota`、`Network`、`Unsupported`，另有无效响应和取消。`Event::ModelFailed` 提供稳定类别给面板；HTTP 正文、Key 和令牌不进入错误文本、日志或会话。已知认证状态不会因为错误正文断流而变成可重试网络错误。

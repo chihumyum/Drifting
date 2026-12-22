@@ -418,7 +418,7 @@ fn whole_book_review_plan_and_working_memory_slice_and_keep_restart_manual() {
         reqs_before_reopen, 5,
         "4 rounds in slice 1 + the held request of slice 2"
     );
-    let slice2_pins = driver.requests.lock().unwrap()[4].conversation[0].payload["text"]
+    let slice2_pins = driver.requests.lock().unwrap()[4].conversation[1].payload["text"]
         .as_str()
         .unwrap()
         .to_owned();

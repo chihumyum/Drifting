@@ -176,8 +176,7 @@ fn history(times: usize) -> Vec<ConversationEntry> {
     rows
 }
 
-/// The pinned record every request starts with carries BOOK_STRUCTURE.json
-/// as JSON, byte for byte, not as a string holding it: the model reads no
+/// The record every request starts with carries BOOK_STRUCTURE.json as JSON, byte for byte, not as a string holding it: the model reads no
 /// backslash before every quote, and the record counts about what the
 /// structure counts on its own. Other local context (PROJECT_MEMORY.md)
 /// stays text, even when it starts with a brace.
@@ -195,32 +194,39 @@ fn the_book_structure_is_pinned_as_json_not_as_an_escaped_string() {
     context.push(Contribution {
         source: "PROJECT_MEMORY.md".into(),
         text: memory.into(),
+        leading: false,
     });
     let config = RunConfig::new(Provider::Local, "synthetic-model");
     let snapshot = snapshot(&config);
     let pins = dr_agent::context::pins(&snapshot, &context).unwrap();
 
+    let [leading] = pins.leading.as_slice() else {
+        panic!("the structure is the one leading record");
+    };
     assert!(
-        pins.contains(&structure),
+        leading.contains(&structure),
         "the structure is set in verbatim"
     );
-    let read: Value = serde_json::from_str(&pins).unwrap();
+    let read: Value = serde_json::from_str(leading).unwrap();
     assert_eq!(
-        read["local_context"][0]["text"],
+        read["text"],
         serde_json::from_str::<Value>(&structure).unwrap()
     );
-    assert_eq!(read["local_context"][1]["text"], memory);
+    assert!(!pins.request.contains(&structure));
+    let read: Value = serde_json::from_str(&pins.request).unwrap();
+    assert_eq!(read["local_context"][0]["text"], memory);
     let escaped = serde_json::to_string(&structure).unwrap();
-    assert!(!pins.contains(&escaped));
+    assert!(!leading.contains(&escaped));
 
     // The record counts the structure once, as itself: no more than the
     // structure on its own and the record around an empty object (give or
     // take the punctuation meeting at its two seams).
     let structure_tokens = estimate_text_tokens(&structure);
-    let pins_tokens = estimate_text_tokens(&pins);
+    let pins_tokens = estimate_text_tokens(leading);
     let mut bare = context.clone();
     bare[0].text = "{}".into();
-    let around = estimate_text_tokens(&dr_agent::context::pins(&snapshot, &bare).unwrap());
+    let around =
+        estimate_text_tokens(&dr_agent::context::pins(&snapshot, &bare).unwrap().leading[0]);
     assert!(
         pins_tokens <= structure_tokens + around + 2,
         "{pins_tokens} > {structure_tokens} + {around} + 2"

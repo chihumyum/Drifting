@@ -120,14 +120,12 @@ fn a_custom_modules_words_reach_the_model_as_guidance_not_as_the_authors_request
         pins["original_author_request"],
         "Look at this chapter's foreshadowing"
     );
-    let structure = pins["local_context"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|c| c["source"] == STRUCTURE_CONTEXT_SOURCE)
-        .unwrap();
+    // The structure is a record of its own, ahead of the author's request.
+    let structure: Value =
+        serde_json::from_str(request.conversation[0].payload["text"].as_str().unwrap()).unwrap();
+    assert_eq!(structure["source"], STRUCTURE_CONTEXT_SOURCE);
     assert!(STRUCTURE_CONTEXT_SOURCE.contains("not the author's request"));
-    // The structure is set into the pins as the JSON object it is (CX), not
+    // The structure is set into its record as the JSON object it is (CX), not
     // as a string holding it.
     let structure: StructureContext = serde_json::from_value(structure["text"].clone()).unwrap();
     let custom = structure

@@ -151,6 +151,7 @@ impl ToolExecutor for CompanionTools {
             context.push(dr_agent::context::Contribution {
                 source: "PROJECT_MEMORY.md".into(),
                 text: project.markdown,
+                leading: false,
             });
         }
         context.extend(dr_agent::skills::context(workspace, book)?);
@@ -161,6 +162,7 @@ impl ToolExecutor for CompanionTools {
                     working.revision, working.approx_tokens
                 ),
                 text: working.content_md,
+                leading: false,
             });
         }
         Ok(context)

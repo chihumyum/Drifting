@@ -107,9 +107,10 @@ fn tool_names(request: &dr_agent::DriverRequest) -> Vec<String> {
     request.tools.iter().map(|t| t.name.clone()).collect()
 }
 
-/// The request's local context (its first entry, the pins).
+/// The request's state and local context (the pins, after the book's
+/// structure).
 fn pins(request: &dr_agent::DriverRequest) -> String {
-    request.conversation[0].payload["text"]
+    request.conversation[1].payload["text"]
         .as_str()
         .unwrap()
         .to_owned()

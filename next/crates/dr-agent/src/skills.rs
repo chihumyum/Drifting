@@ -112,6 +112,7 @@ pub fn contribution(skills: &[StoredSkill]) -> Option<Contribution> {
     Some(Contribution {
         source: CONTEXT_SOURCE.into(),
         text,
+        leading: false,
     })
 }
 

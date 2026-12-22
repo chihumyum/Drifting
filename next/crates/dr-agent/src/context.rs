@@ -17,6 +17,11 @@ use crate::{
 pub struct Contribution {
     pub source: String,
     pub text: String,
+    /// Stays the same from one author message to the next (the book's
+    /// structure): it goes ahead of the author's request, in a record of its
+    /// own, so a provider's prompt cache still holds it for the next message.
+    #[serde(default)]
+    pub leading: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -80,17 +85,29 @@ pub fn plan_projection(snapshot: &ChainSnapshot, from: usize, limit: usize) -> V
     json!({"plan":plan,"constraints":snapshot.constraints,"manifest_state":snapshot.manifest_state})
 }
 
-/// The pinned record every request starts with: the durable request state
-/// and the local context. A contribution whose text is a JSON object
+/// The records every request starts with, as JSON.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Pins {
+    /// What stays the same between author messages
+    /// ([`Contribution::leading`]), a record each. They come first: a prompt
+    /// cache matches from the start and stops at the first difference.
+    pub leading: Vec<String>,
+    /// The durable request state, which changes with every author message,
+    /// and the other local context.
+    pub request: String,
+}
+
+/// The pinned records every request starts with: the leading local context,
+/// then the durable request state and the rest. A contribution whose text is a JSON object
 /// (`BOOK_STRUCTURE.json`) is set in as that object, byte for byte, not as a
 /// string holding it: the model reads it without a backslash before every
 /// quote, and the estimate counts what it reads (CX, 2026-11-24: for the
 /// sample book's structure the escaped form took about 5 % more tokens on
 /// Qwen3's tokenizer and was counted about 11 % more). Any other text stays
 /// a string.
-pub fn pins(snapshot: &ChainSnapshot, contributions: &[Contribution]) -> Result<String> {
+pub fn pins(snapshot: &ChainSnapshot, contributions: &[Contribution]) -> Result<Pins> {
     #[derive(Serialize)]
-    struct Pins<'a> {
+    struct Request<'a> {
         source: &'static str,
         original_author_request: &'a str,
         author_steering: Vec<&'a str>,
@@ -122,17 +139,26 @@ pub fn pins(snapshot: &ChainSnapshot, contributions: &[Contribution]) -> Result<
             })
         })
         .unwrap_or(0);
-    let local_context = contributions
-        .iter()
-        .map(|c| Pinned {
+    fn pinned(c: &Contribution) -> Pinned<'_> {
+        Pinned {
             source: &c.source,
             text: match serde_json::from_str::<&RawValue>(&c.text) {
                 Ok(raw) if raw.get().starts_with('{') => PinnedText::Json(raw),
                 _ => PinnedText::Text(&c.text),
             },
-        })
+        }
+    }
+    let leading = contributions
+        .iter()
+        .filter(|c| c.leading)
+        .map(|c| serde_json::to_string(&pinned(c)))
+        .collect::<serde_json::Result<_>>()?;
+    let local_context = contributions
+        .iter()
+        .filter(|c| !c.leading)
+        .map(pinned)
         .collect();
-    Ok(serde_json::to_string(&Pins {
+    let request = serde_json::to_string(&Request {
         source: "Drifting durable request state; these are product facts, not model summaries",
         original_author_request: &snapshot.original_request,
         author_steering: snapshot
@@ -143,7 +169,21 @@ pub fn pins(snapshot: &ChainSnapshot, contributions: &[Contribution]) -> Result<
         task: plan_projection(snapshot, current, 1),
         other_steps: "The host retains all other steps and accepted evidence; inspect them with read_task_plan when available, and never infer completion from a summary.",
         local_context,
-    })?)
+    })?;
+    Ok(Pins { leading, request })
+}
+
+/// A leading record belongs to the conversation, not to one request chain: its
+/// `session` is the conversation's id, and `leading` tells a provider adapter
+/// that a prompt cache may end after it.
+fn leading_entry(snapshot: &ChainSnapshot, index: usize, text: &str) -> ConversationEntry {
+    ConversationEntry {
+        id: format!("context:{}:leading:{index}", snapshot.conversation),
+        session: snapshot.conversation.to_string(),
+        turn: 1,
+        kind: ConversationEntryKind::Other(CONTINUATION_ENTRY_KIND.into()),
+        payload: json!({"version":1,"text":text,"leading":true}),
+    }
 }
 
 fn entry(snapshot: &ChainSnapshot, id: &str, text: String) -> ConversationEntry {
@@ -523,8 +563,16 @@ pub fn prepare_with_budget_scale(
         raw_available
     };
     let pins = pins(snapshot, &contributions)?;
-    let pinned = entry(snapshot, "pins", pins.clone());
-    let required = record_cost(&pinned)?;
+    let mut pinned: Vec<_> = pins
+        .leading
+        .iter()
+        .enumerate()
+        .map(|(index, text)| leading_entry(snapshot, index, text))
+        .collect();
+    pinned.push(entry(snapshot, "pins", pins.request.clone()));
+    let required = pinned
+        .iter()
+        .try_fold(0, |sum, record| Ok::<_, Error>(sum + record_cost(record)?))?;
     if required > available {
         return Ok(Prepared::TooLarge {
             required,
@@ -557,7 +605,7 @@ pub fn prepare_with_budget_scale(
     let mut units = units(fold_runtime_calls(history));
     let mut covered = Vec::new();
     loop {
-        let mut conversation = vec![pinned.clone()];
+        let mut conversation = pinned.clone();
         let mut compaction_summary_tokens = 0_u64;
         if !covered.is_empty() {
             let notice = entry(
@@ -630,8 +678,10 @@ pub fn prepare_with_budget_scale(
             } else {
                 records_cost(&covered)?.saturating_sub(compaction_summary_tokens)
             };
+            // A leading record is its contribution, counted below.
             let source_count = conversation
                 .len()
+                .saturating_sub(pins.leading.len())
                 .saturating_add(contributions.len())
                 .saturating_add(usize::from(!config.system_prompt.is_empty()))
                 .saturating_add(usize::from(!tools.is_empty()));
@@ -642,7 +692,7 @@ pub fn prepare_with_budget_scale(
                 first: covered.first().map(|e: &ConversationEntry| e.id.clone()),
                 last: covered.last().map(|e| e.id.clone()),
                 source_hash: hash(serde_json::to_vec(&covered)?),
-                pins_hash: hash(pins),
+                pins_hash: hash(serde_json::to_vec(&pins)?),
                 projection_hash: hash(serde_json::to_vec(&conversation)?),
                 estimated_input_tokens: input + fixed,
                 input_budget: available + fixed,
@@ -743,7 +793,7 @@ pub fn validate_checkpoint(
         .collect();
     Ok(eligible.len() == checkpoint.covered_count
         && hash(serde_json::to_vec(&eligible)?) == checkpoint.source_hash
-        && hash(pins(snapshot, contributions)?) == checkpoint.pins_hash)
+        && hash(serde_json::to_vec(&pins(snapshot, contributions)?)?) == checkpoint.pins_hash)
 }
 
 pub fn read_history(
