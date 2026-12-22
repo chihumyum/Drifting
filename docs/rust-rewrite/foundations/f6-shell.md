@@ -127,6 +127,8 @@
 
 ### 第八轮：底部面板、按书记住、换库交还、恢复前副本、悬停卡给模块（大白话）
 
+> **2026-12-23：底部面板只剩时间线。** 情节规划早已是条目页里的一个模块（[M15](../modules/m15-plot.md)），底部面板那一份没有模块登记、没有入口，作者定删。去掉的：`BottomPane`、`BottomHost::target`、`BottomLayout::planner_open`、`Workspace::toggle_planner`、角上的情节规划按钮和它的两句文案。现在的接口是 `pages::add_v3_bottom_panel(cx, make)`、`has_bottom_panel_for(book, cx)`、`Workspace::{bottom_open(cx), bottom_view()}`。下面第八轮的记录里讲情节规划那一半是历史。
+
 - **底部面板。** 稿纸下面、两侧栏之间的一块地方，一次只放一样：时间线（M14），或者前面这一章的情节规划（M15）。默认 180 高，上沿能拖：拖住的那一点一直在指针下面，最低 180（时间线泳道多时以它要的高度为准），最高给稿纸留 240。开、关和侧栏一样滑（420 ms），收起时还画着刚才那一块；一本书第一次画出来时不滑。
 - **开关。** ⌘J 和稿纸角上的竹子（在工具托盘左边，分栏时只在右边那页）开关时间线；情节规划的按钮在工具托盘第一个，只在章节或构想在前面时出现。打开情节规划，时间线让位；⌘J 又把时间线换回来、情节规划收起。别的页面在前面时情节规划让开，回到章节或构想再出来，作者的选择留着；沉浸写作时整块收起。开没开、哪一块、多高，跟这本书的布局一起存在本机（`BookLayout.bottom`）。只有登记了的模块才有对应的开关。
 - **给模块的登记口：`pages::add_bottom_panel(cx, BottomPane, make)`。** 照 `add_left_panel` 的样子：时间线每个窗口、每本书做一次（面板开始滑出时就做，边滑边读），情节规划每换一个章节或构想做一个（时间线换上来时放掉）；换库时全部放掉重做。模块给 `BottomPanel { view, min_height, refresh }`：`min_height` 是拖的时候最低能到多高，`refresh` 在书目快照变了时叫（情节规划用它在改名后换标题）。时间线和情节规划的 `init` 我顺手写了（dr-view-timeline、dr-view-plot 各加一个 `init`，应用里调用）。
@@ -496,7 +498,7 @@ app.run(|cx| {
 | `workspace::{find, outline, corner}` | 查找栏、大纲栏、稿纸角落 | `find::{FindBar, key_bindings}`（`FindBar::{set_query, step, status, set_replacing, set_replacement, replacement, replace_current, replace_all}`、字段 `replacing`）；`Workspace::{open_find, open_replace, close_find}`；`outline::{read(&PageView, cx), plan, jump_to}`；`corner::corner` |
 | `workspace::chapter_sort` | 章节面板 | `ChapterSort { book, inner, outer, primary_only, meta }`（`BookSort`、`InnerSort`、`OuterSort`、`CellMeta`）、`sort_book`、`sort_inner`、`readout`、`compact_words`、`short_date`；字段 `Workspace::chapter_sort`、`BookLayout::chapter_sort` |
 | `dialogs` | 要开模态对话框的模块（F7 反馈、M10 导入……） | `dialogs::show(cx, AnyView)`、`dialogs::show_in(window, cx, AnyView)`、`dialogs::hide(cx, EntityId)`（在哪里调都行，对话框自己的按钮里也行）；`Workspace::modal()`（对话框或快照历史开着，工作区快捷键停）；`workspace::{with_workspace, with_workspace_in, update_workspace, active_workspace}` |
-| `pages`（底部面板） | 时间线（M14）、情节规划（M15） | `add_bottom_panel(cx, BottomPane::{Timeline, Planner}, \|&BottomHost, &mut Window, &mut App\| Option<BottomPanel>)`；`BottomHost { workspace, library, book_id, book, target }`；`BottomPanel::new(view).min_height(\|cx\| f32).on_refresh(\|host, cx\| …)`；`has_bottom_panel(pane, cx)`；`Workspace::{bottom_pane(cx), toggle_timeline, toggle_planner, bottom_height, set_bottom_height, bottom_view(pane)}`；`workspace::{BottomLayout, BottomResize}` |
+| `pages`（底部面板） | 时间线（M14） | `add_v3_bottom_panel(cx, \|&BottomHost, &mut Window, &mut App\| Option<BottomPanel>)`；`BottomHost { workspace, library, book_id, book }`；`BottomPanel::new(view).min_height(\|cx\| f32).on_refresh(\|host, cx\| …)`；`has_bottom_panel_for(book, cx)`；`Workspace::{bottom_open(cx), toggle_timeline, bottom_height, set_bottom_height, bottom_view()}`；`workspace::{BottomLayout, BottomResize}` |
 | `workspace`（按书记住） | 想在本机按书记点什么的模块（时间线） | `Workspace::book_memory(key) -> Option<&Value>`、`book_memory_ready()`、`set_book_memory(key, Value, cx)`（F2 的 `local_state`，范围 `workspace::BOOK_MEMORY_SCOPE` = `shell`，键 `memory:<书>:<key>`，挂在书下） |
 | `settings`（本机值） | 要在这台设备上记点什么、又不是设置的模块（书架画风、导览看过、Markdown 文件夹） | `SettingsFile::{device_memory, set_device_memory}`；`Settings::{device_memory(cx, key), set_device_memory(cx, key, Option<Value>)}`（设置文件 `device.modules`） |
 | `pages` 与 `v3` | M19、M22、M31、K5 | `pages::set_companion`、`pages::set_library`、`v3::set_tab_canvas`、`v3::add_compact_template_editor` |
@@ -791,7 +793,7 @@ M04 章节面板、幕与大纲栏（`modules.md`）：
 ## 下一步建议
 
 1. **键盘框架**：~~侧栏列表的方向键、悬停卡的键盘打开~~ 左栏这一部分 2026-11-17 做完了（任务书 KB，见文末「内核 v5 · KB 左栏的键盘」）：没另造焦点框架，树、Tab 行、卡各拿自己的 `FocusHandle` 和键上下文。还没做的：看板、岛屿显示的 Tab 和铺满着的左栏里的方向键，正文里的链接、底栏卡片这些别处的悬停卡用键盘打开（kernel-v5 第 15 节第 48 条「这一轮都没谈」，做到时先出原型）。Tab 进出 ⁂ 不做了：章末 ⁂ 的功能去掉（同节第 34 条，任务书 EM）。
-2. **底部面板两块互换时的「推」**（旧版 265 ms，从下往上推进来、边上的线泛玻璃），以及时间线泳道多到放不下时面板自己长高。
+2. 时间线泳道多到放不下时面板自己长高。
 3. **作品主页、书架、首次体验**：主页现在只有书名；书架（换书、红灯回书架）、首次说明（含故障诊断那一句）、库打不开时的恢复界面一起做。书架做了以后 `DRIFTING_BOOK` 可以删。
 4. **面板做全**（M-章节 / M-要素 / M-构想 / M-素材库）：悬停卡、排序、折叠、行尾读数、新建和改名；侧栏收起再打开时保留滚动位置（按「书 × 侧栏 × 半栏 × 标签」存）。
 5. **标签坞做完**：和 F5 一起做成组件（小点长成药丸 340 ms、让位、拖离收拢）。
@@ -813,7 +815,7 @@ M04 章节面板、幕与大纲栏（`modules.md`）：
 | `crates/dr-shell/src/account.rs` | 共用的账户菜单和头像 |
 | `crates/dr-shell/src/export_memory.rs` | 导出记住的选择：设置文件和 dr-view-export 的 `Prefs` 之间来回 |
 | `crates/dr-shell/src/library.rs` | 换库：放手、关库（`try_shutdown`，关不掉就接着用原来的）、跑替换、装回新库（失败时装回原来的） |
-| `crates/dr-shell/src/workspace/bottom.rs` | 稿纸下面的底部面板：显示哪块、开关、高度和拖动、滑动、模块的视图 |
+| `crates/dr-shell/src/workspace/bottom.rs` | 稿纸下面的底部面板：开关、高度和拖动、滑动、模块的视图 |
 | `crates/dr-shell/src/workspace/immersive.rs` | M26 沉浸写作的外壳部分：进出、打字进入、点外面退出、顶边露出、出口和字数、红绿灯 |
 | `crates/dr-shell/src/workspace/sea.rs` | M24 在外壳里：字海按住和放开、整窗等待、退潮、首次运行、导览的开始和图层 |
 | `crates/dr-shell/src/mirror.rs` | M40 Markdown 文件夹：起停、通知、关掉前的确认 |

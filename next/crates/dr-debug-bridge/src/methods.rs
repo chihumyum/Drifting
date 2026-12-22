@@ -1058,12 +1058,9 @@ fn state_of(owner: gpui::EntityId, ws: &Workspace, window: &Window, cx: &App) ->
             "panes": serde_json::to_value(&ws.right.panes).unwrap_or(Value::Null),
         },
         "dockLocked": ws.dock_locked,
-        // The Bottom Panel under the paper (M14's timeline, M15's planner).
+        // The Bottom Panel under the paper (M14's timeline).
         "bottom": {
-            "pane": ws.bottom_pane(cx).map(|p| match p {
-                dr_shell::pages::BottomPane::Timeline => "timeline",
-                dr_shell::pages::BottomPane::Planner => "planner",
-            }),
+            "pane": ws.bottom_open(cx).then_some("timeline"),
             "height": ws.bottom_height(),
         },
         "focus": {

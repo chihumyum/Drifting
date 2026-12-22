@@ -562,7 +562,7 @@ fn renderers_mount_in_template_order_refresh_and_receive_reveal(cx: &mut gpui::T
         cx.run_until_parked();
     }
     view.read_with(cx, |ws, cx| {
-        assert!(ws.bottom_pane(cx).is_none());
+        assert!(!ws.bottom_open(cx));
         let page = ws.editors[&target.key()].v3.as_ref().unwrap().read(cx);
         assert_eq!(
             page.sections

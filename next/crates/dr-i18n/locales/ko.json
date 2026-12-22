@@ -355,8 +355,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "플롯 계획기 접기",
-      "expandPlotPlanner": "플롯 계획기 펼치기",
       "more": "추가 작업"
     },
     "status": {

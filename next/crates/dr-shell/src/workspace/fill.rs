@@ -18,7 +18,7 @@
 //!   split column only the half by the paper widens while the half by the
 //!   window's edge keeps its place and width ([`Workspace::sidebar_room`]).
 //!   The bottom panel stays open and as tall as it was under the fill
-//!   ([`Workspace::bottom_pane`]), so the paper keeps its height too.
+//!   ([`Workspace::bottom_open`]), so the paper keeps its height too.
 
 use dr_ui::{anim, tokens::motion};
 use gpui::{Context, Window};
@@ -487,9 +487,8 @@ impl Workspace {
                 was
             }
             FillPlace::Bottom => {
-                if self.bottom.layout.timeline_hidden || self.bottom.layout.planner_open {
+                if self.bottom.layout.timeline_hidden {
                     self.bottom.layout.timeline_hidden = false;
-                    self.bottom.layout.planner_open = false;
                     layout_changed = true;
                 }
                 true

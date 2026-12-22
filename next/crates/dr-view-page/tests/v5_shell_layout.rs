@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use dr_shell::nav::{Open, Target};
-use dr_shell::pages::{self, BottomPane, BottomPanel};
+use dr_shell::pages::{self, BottomPanel};
 use dr_shell::panes::PaneId;
 use dr_shell::settings::registry;
 use dr_shell::workspace::{DOCK_ROW, FillPlace, RightTab};
@@ -1096,7 +1096,7 @@ fn the_wheel_over_the_desk_beside_a_template_scrolls_it(cx: &mut TestAppContext)
 fn a_sideways_swipe_over_what_keeps_its_wheel_leaves_the_page_where_it_is(cx: &mut TestAppContext) {
     let presses = Rc::new(Cell::new(0usize));
     let (_dir, lib, view, cx) = setup_with(cx, move |cx| {
-        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, move |_, _, cx| {
+        pages::add_v3_bottom_panel(cx, move |_, _, cx| {
             let counted = presses.clone();
             Some(BottomPanel::new(cx.new(move |_| BottomProbe(counted))))
         });
@@ -1181,7 +1181,7 @@ fn a_side_fill_leaves_the_bottom_panel_where_it_was_under_it(cx: &mut TestAppCon
     let presses = Rc::new(Cell::new(0usize));
     let counted = presses.clone();
     let (_dir, lib, view, cx) = setup_with(cx, move |cx| {
-        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, move |_, _, cx| {
+        pages::add_v3_bottom_panel(cx, move |_, _, cx| {
             let counted = counted.clone();
             Some(BottomPanel::new(cx.new(move |_| BottomProbe(counted))))
         });
@@ -1195,11 +1195,7 @@ fn a_side_fill_leaves_the_bottom_panel_where_it_was_under_it(cx: &mut TestAppCon
     });
     let body = open_long_chapter(&lib, &view, cx);
     let panel = wait_drawn(cx, "bottom-probe");
-    let shows = |cx: &mut VisualTestContext| {
-        view.read_with(cx, |ws, cx| {
-            ws.bottom_pane(cx) == Some(BottomPane::Timeline)
-        })
-    };
+    let shows = |cx: &mut VisualTestContext| view.read_with(cx, |ws, cx| ws.bottom_open(cx));
     assert!(shows(cx), "the timeline pane shows");
     let height = view.read_with(cx, |ws, _| ws.bottom_height());
     let grip = bounds(cx, "bottom-panel-grip");
@@ -1302,7 +1298,7 @@ fn immersive_writing_slides_the_columns_and_the_bottom_panel_away_and_back(
     cx: &mut TestAppContext,
 ) {
     let (_dir, lib, view, cx) = setup_with(cx, |cx| {
-        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, |_, _, cx| {
+        pages::add_v3_bottom_panel(cx, |_, _, cx| {
             Some(BottomPanel::new(
                 cx.new(|_| BottomProbe(Rc::new(Cell::new(0)))),
             ))

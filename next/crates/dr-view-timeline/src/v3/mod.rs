@@ -12,7 +12,7 @@ use dr_shell::{
     Workspace,
     book::Book,
     nav::{Open, Target},
-    pages::{self, BottomHost, BottomPane, BottomPanel, PageViewHost},
+    pages::{self, BottomHost, BottomPanel, PageViewHost},
     t,
     workspace::FillPlace,
 };
@@ -148,7 +148,7 @@ pub struct Timeline {
 }
 
 pub fn init(cx: &mut App) {
-    pages::add_v3_bottom_panel(cx, BottomPane::Timeline, |host, _, cx| {
+    pages::add_v3_bottom_panel(cx, |host, _, cx| {
         let timeline = cx.new(|_| Timeline::new(host));
         timeline.update(cx, |t, cx| t.refresh(host, cx));
         let weak = timeline.downgrade();

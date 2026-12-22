@@ -184,7 +184,6 @@ fn visual<'a>(
             library: Some(lib.clone()),
             book_id: id.to_owned(),
             book,
-            target: None,
         };
         Host {
             timeline: cx.new(|_| Timeline::new(&host)),
@@ -387,7 +386,6 @@ fn refresh(host: &Entity<Host>, lib: &Library, id: &str, cx: &mut VisualTestCont
                 library: Some(lib.clone()),
                 book_id: id.to_owned(),
                 book,
-                target: None,
             },
             cx,
         )
@@ -782,7 +780,6 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
             library: Some(lib.clone()),
             book_id: id.clone(),
             book: book.clone(),
-            target: None,
         };
         Host {
             timeline: cx.new(|_| Timeline::new(&host)),
@@ -810,7 +807,6 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
             library: Some(lib.clone()),
             book_id: id.clone(),
             book,
-            target: None,
         };
         t.update(cx, |t, cx| t.refresh(&host, cx));
     };
@@ -924,7 +920,6 @@ fn queued_view_and_lane_edits_preserve_memberships_and_other_views(cx: &mut Test
             library: Some(lib.clone()),
             book_id: id.clone(),
             book: Rc::new(Book::load(&lib, &id).unwrap()),
-            target: None,
         };
         let temporary = cx.new(|_| Timeline::new(&temporary_host));
         temporary.update(cx, |t, cx| {
@@ -1250,7 +1245,6 @@ fn independently_successful_controls_merge_pin_fields_and_preserve_external_plac
             library: Some(lib.clone()),
             book_id: id.clone(),
             book: Rc::new(Book::load(&lib, &id).unwrap()),
-            target: None,
         };
         cx.new(|_| Timeline::new(&host))
     });
@@ -2493,7 +2487,6 @@ fn ruler_layer_rename_persists_displays_clears_undoes_and_shifts_on_remove(
             library: Some(lib.clone()),
             book_id: id.clone(),
             book: Rc::new(Book::load(&lib, &id).unwrap()),
-            target: None,
         };
         let fresh = Timeline::new(&fresh_host);
         let v = fresh.view().unwrap();

@@ -357,8 +357,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "Réduire le planificateur d’intrigue",
-      "expandPlotPlanner": "Développer le planificateur d’intrigue",
       "more": "Autres actions"
     },
     "status": {

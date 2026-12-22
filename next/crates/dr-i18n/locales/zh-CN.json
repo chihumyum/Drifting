@@ -353,8 +353,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "收起情节规划",
-      "expandPlotPlanner": "展开情节规划",
       "more": "更多操作"
     },
     "status": {

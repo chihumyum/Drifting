@@ -794,11 +794,9 @@ fn workspace_with<'a>(
             cx,
         );
         dr_view_page::init(cx);
-        dr_shell::pages::add_v3_bottom_panel(
-            cx,
-            dr_shell::pages::BottomPane::Timeline,
-            |_, _, cx| Some(dr_shell::pages::BottomPanel::new(cx.new(|_| Blank))),
-        );
+        dr_shell::pages::add_v3_bottom_panel(cx, |_, _, cx| {
+            Some(dr_shell::pages::BottomPanel::new(cx.new(|_| Blank)))
+        });
         dr_shell::Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(reduce), None))
             .unwrap();
     });
@@ -919,8 +917,7 @@ fn the_module_fill_opens_and_closes_over_the_panels_motion(cx: &mut TestAppConte
         std::thread::sleep(Duration::from_millis(5));
     }
     let deadline = Instant::now() + Duration::from_secs(10);
-    while view.read_with(cx, |ws, cx| ws.bottom_pane(cx))
-        != Some(dr_shell::pages::BottomPane::Timeline)
+    while !view.read_with(cx, |ws, cx| ws.bottom_open(cx))
         || cx.debug_bounds("bottom-panel-grip").is_none()
     {
         assert!(Instant::now() < deadline, "the timeline did not show");
@@ -954,7 +951,7 @@ fn the_module_fill_opens_and_closes_over_the_panels_motion(cx: &mut TestAppConte
     assert!(view.read_with(cx, |ws, _| ws.filled_module().is_some()));
     assert_eq!(progress(cx), 0.0, "the fill starts from the page's width");
     assert!(
-        view.read_with(cx, |ws, cx| ws.bottom_pane(cx)).is_none(),
+        !view.read_with(cx, |ws, cx| ws.bottom_open(cx)),
         "the bottom panel is put away while the module fills"
     );
     dr_ui::anim::freeze(Some(at(opened, 210)));

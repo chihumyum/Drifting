@@ -273,8 +273,7 @@ fn main() {
         // CM3: the module workbench, a pill whose side columns are its own.
         dr_view_module_bench::init(cx);
         // M16: the 构想 panel in the left sidebar, an idea's ⋯ rows.
-        // M14 and M15: the Bottom Panel's timeline (⌘J) and the chapter in
-        // front's plot planner.
+        // M14: the Bottom Panel's timeline (⌘J). M15: the plot grid module.
         dr_view_timeline::init(cx);
         dr_view_plot::init(cx);
         // M19: image and PDF materials open in their viewer, not an editor.

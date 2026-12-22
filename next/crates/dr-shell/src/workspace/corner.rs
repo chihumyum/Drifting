@@ -9,9 +9,6 @@
 //! - **Bamboo** (`bamboo`): [`ToggleBottomTimeline`] (⌘J), the timeline in
 //!   the Bottom Panel. Like the incense stick, only on the right page of a
 //!   split; only when a module draws the timeline.
-//! - **Plot planner** (`plan-go`), first in the tray on a chapter or idea
-//!   when a module draws the planner: opens or closes it in the Bottom
-//!   Panel (the timeline makes way).
 //! - **Outline** (`toc-raked`): shows or hides the outline rail in the
 //!   page's left margin (M04). Kept in the book's local layout.
 //! - **⋯** (`more`): the page's menu (`page_actions`): rows modules add for
@@ -48,7 +45,7 @@ use gpui::{
 use super::Workspace;
 use crate::actions::{ToggleBottomTimeline, ToggleImmersiveWriting};
 use crate::nav::Target;
-use crate::pages::{self, BottomPane};
+use crate::pages;
 use crate::strings::t;
 
 /// How far the corner stands from the column's right and bottom edges.
@@ -115,29 +112,6 @@ pub fn corner(
     );
 
     let mut tools: Vec<AnyElement> = Vec::new();
-    let planned = matches!(target, Some(Target::Entry { .. }));
-    if planned && pages::has_bottom_panel_for(BottomPane::Planner, &w.book, cx) {
-        let toggle = ws.clone();
-        let open = w.bottom.layout.planner_open;
-        tools.push(
-            IconButton::new(
-                gpui::ElementId::Name(format!("corner-planner-{key}").into()),
-                Icon::PlanGo,
-            )
-            .in_tray()
-            .selected(open)
-            .label(t(
-                cx,
-                if open {
-                    keys::editor_top_bar::actions::COLLAPSE_PLOT_PLANNER
-                } else {
-                    keys::editor_top_bar::actions::EXPAND_PLOT_PLANNER
-                },
-            ))
-            .on_click(move |_, _, cx| toggle.update(cx, |ws, cx| ws.toggle_planner(cx)))
-            .into_any_element(),
-        );
-    }
     if target.is_some() {
         let toggle = ws.clone();
         let shown = !w.outline_hidden;
@@ -304,24 +278,23 @@ pub fn corner(
         )
     });
 
-    let timeline = (trailing && pages::has_bottom_panel_for(BottomPane::Timeline, &w.book, cx))
-        .then(|| {
-            let shown = !w.bottom.layout.timeline_hidden && !w.bottom.layout.planner_open;
-            IconButton::new(
-                gpui::ElementId::Name(format!("corner-timeline-{key}").into()),
-                Icon::Bamboo,
-            )
-            .selected(shown)
-            .label(t(
-                cx,
-                if shown {
-                    keys::v3_shell::COLLAPSE_TIMELINE
-                } else {
-                    keys::v3_shell::EXPAND_TIMELINE
-                },
-            ))
-            .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleBottomTimeline), cx))
-        });
+    let timeline = (trailing && pages::has_bottom_panel_for(&w.book, cx)).then(|| {
+        let shown = !w.bottom.layout.timeline_hidden;
+        IconButton::new(
+            gpui::ElementId::Name(format!("corner-timeline-{key}").into()),
+            Icon::Bamboo,
+        )
+        .selected(shown)
+        .label(t(
+            cx,
+            if shown {
+                keys::v3_shell::COLLAPSE_TIMELINE
+            } else {
+                keys::v3_shell::EXPAND_TIMELINE
+            },
+        ))
+        .on_click(|_, window, cx| window.dispatch_action(Box::new(ToggleBottomTimeline), cx))
+    });
 
     let incense = trailing.then(|| {
         IconButton::new(

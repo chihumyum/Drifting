@@ -9,7 +9,7 @@
 use std::time::{Duration, Instant};
 
 use dr_shell::nav::{Open, Page, Target};
-use dr_shell::pages::{self, BottomPane, BottomPanel, PageViewHost};
+use dr_shell::pages::{self, BottomPanel, PageViewHost};
 use dr_shell::panes::PaneId;
 use dr_shell::settings::registry;
 use dr_shell::workspace::{
@@ -478,9 +478,7 @@ fn over_immersive_writing_the_pill_row_is_centred_on_the_window(cx: &mut TestApp
 fn the_bottom_fill_has_no_height_grip_and_its_edges_drag_the_sidebars(cx: &mut TestAppContext) {
     let (_dir, lib) = slow_clock();
     let (view, cx) = setup(cx, Some(lib), |cx| {
-        pages::add_v3_bottom_panel(cx, BottomPane::Timeline, |_, _, cx| {
-            Some(BottomPanel::new(cx.new(|_| Blank)))
-        });
+        pages::add_v3_bottom_panel(cx, |_, _, cx| Some(BottomPanel::new(cx.new(|_| Blank))));
     });
     wait_for(&view, cx, "the book", |ws, _| ws.book.v3().is_some());
     cx.simulate_resize(size(px(1440.0), px(900.0)));
@@ -496,9 +494,7 @@ fn the_bottom_fill_has_no_height_grip_and_its_edges_drag_the_sidebars(cx: &mut T
         ws.left.reveal.set(1.0);
         ws.right.reveal.set(1.0);
     });
-    wait_for(&view, cx, "the timeline pane", |ws, cx| {
-        ws.bottom_pane(cx) == Some(BottomPane::Timeline)
-    });
+    wait_for(&view, cx, "the timeline pane", |ws, cx| ws.bottom_open(cx));
     draw(cx);
     assert!(
         cx.debug_bounds("bottom-panel-grip").is_some(),

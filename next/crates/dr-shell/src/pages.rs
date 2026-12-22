@@ -56,10 +56,9 @@
 //! ([`set_agent_images`], [`AgentImages`]) and pages drawn without the
 //! tools in the paper's corner ([`add_page_without_corner_tools`]).
 //!
-//! And what fills the Bottom Panel under the paper ([`add_bottom_panel`]):
-//! the timeline (M14) and the chapter in front's plot planner (M15), one
-//! at a time. The shell keeps the panel (its height, its top edge, the
-//! slide, the toggles); a module gives the view for its [`BottomPane`].
+//! And what fills the Bottom Panel under the paper ([`add_v3_bottom_panel`]):
+//! the timeline (M14). The shell keeps the panel (its height, its top edge,
+//! the slide, the toggle); the module gives the view.
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -92,34 +91,23 @@ type MakeView = Rc<dyn Fn(&Target, PageViewHost, &mut Window, &mut App) -> Optio
 
 type MakeBottom = Rc<dyn Fn(&BottomHost, &mut Window, &mut App) -> Option<BottomPanel>>;
 
-/// What the Bottom Panel holds, top to bottom as the 0.1 client stacked
-/// them: the timeline, or the plot planner of the chapter in front.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BottomPane {
-    Timeline,
-    Planner,
-}
-
-/// What a Bottom Panel pane is made for: the window's workspace, the
-/// library, the book's lists as the shell has them, and the page in front
-/// (the chapter or idea a planner plans).
+/// What the Bottom Panel is made for: the window's workspace, the library
+/// and the book's lists as the shell has them.
 #[derive(Clone)]
 pub struct BottomHost {
     pub workspace: WeakEntity<Workspace>,
     pub library: Option<dr_workspace::Workspace>,
     pub book_id: String,
     pub book: Rc<Book>,
-    pub target: Option<Target>,
 }
 
-/// Called with the book's new lists while a pane is kept (a planner's
-/// chapter renamed).
+/// Called with the book's new lists while the panel is kept.
 pub type RefreshBottom = Rc<dyn Fn(&BottomHost, &mut App)>;
 
-/// The least height the panel can be dragged to while a pane shows.
+/// The least height the panel can be dragged to.
 pub type MinHeight = Rc<dyn Fn(&App) -> f32>;
 
-/// A pane a module draws in the Bottom Panel. Its view fills the panel's
+/// What a module draws in the Bottom Panel. Its view fills the panel's
 /// box (the panel's full height, whatever part of it the slide shows).
 #[derive(Clone)]
 pub struct BottomPanel {
@@ -472,7 +460,7 @@ struct Pages {
     chrome: Vec<MakeChrome>,
     views: Vec<MakeView>,
     menus: Vec<MakeMenu>,
-    v3_bottom: Vec<(BottomPane, MakeBottom)>,
+    v3_bottom: Vec<MakeBottom>,
     backdrop: Option<Backdrop>,
     first_run: Option<MakeFirstRun>,
     after_first_run: Vec<InWindow>,
@@ -769,51 +757,30 @@ pub(crate) fn menu_for(target: &Target, host: &PageMenuHost, cx: &App) -> Vec<Pa
         .collect()
 }
 
-/// Registers a v3 Bottom Panel. Legacy registrations are never asked for a v3
-/// book. The host and lifecycle are the same as [`add_bottom_panel`].
+/// Registers the Bottom Panel: made once per window and book.
 pub fn add_v3_bottom_panel(
     cx: &mut App,
-    pane: BottomPane,
     make: impl Fn(&BottomHost, &mut Window, &mut App) -> Option<BottomPanel> + 'static,
 ) {
-    cx.default_global::<Pages>()
-        .v3_bottom
-        .push((pane, Rc::new(make)));
+    cx.default_global::<Pages>().v3_bottom.push(Rc::new(make));
 }
 
-/// Whether a renderer exists for this book's version.
-pub fn has_bottom_panel_for(pane: BottomPane, book: &Book, cx: &App) -> bool {
-    // The version is not known until the first snapshot arrives. Do not
-    // instantiate legacy views against an as-yet-unread v3 book.
-    if book.is_empty() {
-        return false;
-    }
-    cx.try_global::<Pages>().is_some_and(|p| {
-        let makers = &p.v3_bottom;
-        makers.iter().any(|(at, _)| *at == pane)
-    })
+/// Whether a module draws the Bottom Panel for `book` (its toggle shows only
+/// then). Never before the book's first snapshot arrives.
+pub fn has_bottom_panel_for(book: &Book, cx: &App) -> bool {
+    !book.is_empty()
+        && cx
+            .try_global::<Pages>()
+            .is_some_and(|p| !p.v3_bottom.is_empty())
 }
 
-/// Whether a module draws `pane` (its toggle shows only then).
-pub fn has_bottom_panel(pane: BottomPane, cx: &App) -> bool {
-    cx.try_global::<Pages>()
-        .is_some_and(|p| p.v3_bottom.iter().any(|(at, _)| *at == pane))
-}
-
-/// The view registered for `pane` and `host`, made now, if any.
+/// The view registered for `host`, made now, if any.
 pub(crate) fn bottom_panel_for(
-    pane: BottomPane,
     host: &BottomHost,
     window: &mut Window,
     cx: &mut App,
 ) -> Option<BottomPanel> {
-    let pages = cx.try_global::<Pages>()?;
-    let registered = &pages.v3_bottom;
-    let makers: Vec<MakeBottom> = registered
-        .iter()
-        .filter(|(at, _)| *at == pane)
-        .map(|(_, make)| make.clone())
-        .collect();
+    let makers = cx.try_global::<Pages>()?.v3_bottom.clone();
     makers.iter().find_map(|make| make(host, window, cx))
 }
 

@@ -355,8 +355,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "收合情節規劃器",
-      "expandPlotPlanner": "展開情節規劃器",
       "more": "更多操作"
     },
     "status": {

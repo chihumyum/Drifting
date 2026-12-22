@@ -215,8 +215,6 @@ databaseRecovery.exported
 databaseRecovery.restore
 edgeKindManager.empty
 editorOutline.aria
-editorTopBar.actions.collapsePlotPlanner
-editorTopBar.actions.expandPlotPlanner
 editorTopBar.actions.more
 editorTopBar.status.discarded
 editorTopBar.status.draft

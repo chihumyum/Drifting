@@ -217,7 +217,6 @@ fn visual<'a>(
             library: Some(lib.clone()),
             book_id: id.to_owned(),
             book,
-            target: None,
         };
         Host {
             timeline: cx.new(|_| Timeline::new(&host)),
@@ -246,7 +245,6 @@ fn sync(host: &Entity<Host>, lib: &Library, id: &str, cx: &mut VisualTestContext
         library: Some(lib.clone()),
         book_id: id.to_owned(),
         book,
-        target: None,
     };
     host.update(cx, |h, cx| {
         h.timeline.update(cx, |t, cx| t.refresh(&bottom, cx));

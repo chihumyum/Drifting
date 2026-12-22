@@ -357,8 +357,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "Contraer planificador de trama",
-      "expandPlotPlanner": "Expandir planificador de trama",
       "more": "Más acciones"
     },
     "status": {

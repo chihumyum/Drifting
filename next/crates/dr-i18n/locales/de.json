@@ -355,8 +355,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "Handlungsplaner einklappen",
-      "expandPlotPlanner": "Handlungsplaner ausklappen",
       "more": "Weitere Aktionen"
     },
     "status": {

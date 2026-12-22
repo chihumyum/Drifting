@@ -158,7 +158,7 @@ impl Density {
         }
     }
 
-    /// Bottom dock panels' (Timeline, Plot Planner) spacing at this density.
+    /// Bottom dock panels' (Timeline, plot grid) spacing at this density.
     pub const fn dock(self) -> DockSpace {
         match self {
             Density::Standard => DockSpace::STANDARD,
@@ -167,7 +167,7 @@ impl Density {
     }
 }
 
-/// Shared spacing scale for bottom dock panels (Timeline, Plot Planner) at one [`Density`].
+/// Shared spacing scale for bottom dock panels (Timeline, plot grid) at one [`Density`].
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DockSpace {
     /// Header bar height (34 standard, 30 dense).

@@ -1,6 +1,6 @@
 //! The middle column: the paper (one page, or two side by side in a split),
 //! the dock over its top edge, the window-drag strip under the dock, and
-//! at its foot the Bottom Panel (the timeline or the plot planner,
+//! at its foot the Bottom Panel (the timeline,
 //! [`super::bottom`]), which the pages make room for.
 //!
 //! The page is the one raised surface (surfaces.md). Changing pages
@@ -144,7 +144,7 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
     let window_w = f32::from(viewport.width);
     let column_w = (window_w - ws.sidebar_room(Side::Left) - ws.sidebar_room(Side::Right)).max(0.0);
     // A module filling the middle column (CM2): the paper at the column's
-    // widest, the bottom panel put away ([`Workspace::bottom_pane`]). It
+    // widest, the bottom panel put away ([`Workspace::bottom_open`]). It
     // opens and closes as a panel's fill does (CR): the paper widens and
     // narrows over the structural motion while the panel slides.
     ws.prune_module_fill(cx);

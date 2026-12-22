@@ -1898,7 +1898,7 @@ impl gpui::Render for Carded {
 /// the pointer with the page's rows and the module's.
 #[gpui::test]
 fn a_module_draws_a_pages_hover_card(cx: &mut TestAppContext) {
-    use dr_shell::pages::{BottomPane, BottomPanel};
+    use dr_shell::pages::BottomPanel;
     use gpui::{Modifiers, point, px, size};
     let (_dir, lib) = slow_clock();
     let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
@@ -1906,7 +1906,7 @@ fn a_module_draws_a_pages_hover_card(cx: &mut TestAppContext) {
     let first = view.read_with(cx, |ws, _| chapter_of(ws, 0));
     let ws = view.clone();
     cx.update(|_, cx| {
-        dr_shell::pages::add_v3_bottom_panel(cx, BottomPane::Timeline, move |_, _, cx| {
+        dr_shell::pages::add_v3_bottom_panel(cx, move |_, _, cx| {
             let (ws, target) = (ws.clone(), first.clone());
             Some(BottomPanel::new(cx.new(|_| Carded { ws, target })))
         });

@@ -357,8 +357,6 @@
   },
   "editorTopBar": {
     "actions": {
-      "collapsePlotPlanner": "Recolher planejador de enredo",
-      "expandPlotPlanner": "Expandir planejador de enredo",
       "more": "Mais ações"
     },
     "status": {
