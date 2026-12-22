@@ -114,14 +114,15 @@ v3 需要换掉目录内部按种类的命令和解析器：帮手操作条目�
 
 来源是**当前书已复制并由作者维护的模板**：`TemplateAgentConfig::{name,description,instructions}`，加各模块 `agent.instructions`，并配上当前条目／层级、有效设置和可发现动作。不能根据 `project.source` 回到 App 里拿最新小说提示词；该字段记录来源与版本，不代表持续绑定 App 模板。
 
-格式 5 起，整本项目的帮手说明在项目定义里（`project.agent`，`kernel-v5.md` 第 2 节），结构说明照原样带上它（`StructureContext::project_agent`，形状同模板的 `agent`；没有时不出现），它也进 `structure_revision` 的摘要（2026-11-15 DX 修补；数据层第一步把说明挪进项目定义时漏了这一处）。`schema_version` 取 `dr_doc::schema::BOOK_SCHEMA_VERSION`（现在是 5），不再写死；调试桥 `state.get` 的 `book.version` 同一个常量。成书起点和左栏 Tab 进结构说明归 T7。测试：`tests/structure.rs` 的 `novel_guidance_is_copied_once_and_clearing_it_survives_reopen`（恢复原断言：帮手的上下文里有这段说明）、`structure_names_the_book_format_and_follows_the_project_guidance`。
+格式 5 起，整本项目的帮手说明在项目定义里（`project.agent`，`kernel-v5.md` 第 2 节），结构说明照原样带上它（`StructureContext::project_agent`，形状同模板的 `agent`；没有时不出现）（2026-11-15 DX 修补；数据层第一步把说明挪进项目定义时漏了这一处）。`schema_version` 取 `dr_doc::schema::BOOK_SCHEMA_VERSION`（现在是 5），不再写死；调试桥 `state.get` 的 `book.version` 同一个常量。成书起点和左栏 Tab 进结构说明归 T7。测试：`tests/structure.rs` 的 `novel_guidance_is_copied_once_and_clearing_it_survives_reopen`（恢复原断言：帮手的上下文里有这段说明）、`structure_names_the_book_format_and_follows_the_project_guidance`。
 
-同一次规范读取快照产出 `StructureContext` 和目录依赖版本。下面只是请求上下文的投影示意，字段不是新增的 Loro 根容器或持久 Schema；省略号代表示例未列出，实际装载不能靠省略号丢弃固定指导：
+**结构说明里没有整本书和工具目录的版本号**（作者 2026-12-23 定）：原来的 `structure_revision`、`catalog_revision` 去掉了。它钉在每次请求的最前面，而 `structure_revision` 是从书目版本算的，加一条批注就变，模型服务商对后面整段对话的缓存跟着作废；这两个号也没有谁读。工具照旧核对自己的 revision，动作上的 `revision` 留着（只在动作定义变时才变）。真的改了结构（新条目、模板、说明、左栏）说明照样跟着变。测试：`tests/structure.rs` 的 `everyday_writing_leaves_the_structure_description_byte_for_byte`（批注、改正文以后一字不差；新建一章就变）。
+
+同一次规范读取快照产出 `StructureContext`。下面只是请求上下文的投影示意，字段不是新增的 Loro 根容器或持久 Schema；省略号代表示例未列出，实际装载不能靠省略号丢弃固定指导：
 
 ```yaml
 book: <当前书的 opaque id>
 schema_version: 5
-structure_revision: <书目 frontier 与模板依赖摘要>
 project_source: {template: <模板名>, author: <署名，没有就不出现>}  # PT4：没有 id、版本和「改自」；记的来源没有模板名时整项不出现
 project_agent: {name, description, instructions}  # 整本项目的帮手说明原文
 roots: [<顶层条目的引用、作者标题、模板引用和层级／叶子类别>]

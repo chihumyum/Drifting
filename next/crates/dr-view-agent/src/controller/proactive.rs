@@ -136,7 +136,7 @@ fn checkin_project(ws: &Workspace, book: &BookId) -> Result<CheckinProject, Stri
     }
     let book_owned = book.clone();
     let lib = ws.library().clone();
-    ws.read_book_v3(book.as_str(), move |doc, version| {
+    ws.read_book_v3(book.as_str(), move |doc, _| {
         let borrowed = dr_doc::v3::BorrowedBookV3::new(doc, &book_owned)
             .map_err(|e| dr_workspace::WsError::Invalid(e.to_string()))?;
         let view = borrowed.view();
@@ -144,8 +144,7 @@ fn checkin_project(ws: &Workspace, book: &BookId) -> Result<CheckinProject, Stri
             return Ok(Err("book is unavailable".to_owned()));
         }
         let structure =
-            match dr_agent_tools::StructureContext::from_v3_view(Some(&lib), &view, &version, None)
-            {
+            match dr_agent_tools::StructureContext::from_v3_view(Some(&lib), &view, None) {
                 Ok(s) => s,
                 Err(e) => return Ok(Err(e.to_string())),
             };

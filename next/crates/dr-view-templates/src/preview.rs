@@ -40,7 +40,7 @@ pub fn project(workspace: &Workspace, request: &Request) -> Result<Projection, W
                     .map_err(|e: dr_model::id::IdError| WsError::Invalid(e.to_string()))?,
             )
             .ok_or_else(|| WsError::Conflict("preview template is unavailable".into()))?;
-        let structure = StructureContext::from_v3_view(None, view, frontier, None)
+        let structure = StructureContext::from_v3_view(None, view, None)
             .map_err(|e| WsError::Internal(e.to_string()))?;
         let has_below = request.draft.level || request.draft.settings.accept == Some(true);
         Ok(Projection {

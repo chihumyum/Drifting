@@ -425,7 +425,7 @@ v4 的做法：
 - 根摘要的 `kind: level/leaf` 换成 `level: bool`。
 - `levels` 列表照旧叫 levels（= 开着开关的条目），每项的 `lane` 来自解析后的设置；`effective_settings` 去掉 `allow`。
 - 小说模板里写给帮手的说明，凡是「说明正文保存在 `body:<条目 id>/about`」的句子改成「说明写在本条目的『说明』正文里」；「叶子」「层级模板」字样去掉。
-- 结构修订号的前缀从 `k6-structure-v3` 换一个新的，免得帮手把旧缓存当新的。
+- 结构修订号的前缀从 `k6-structure-v3` 换一个新的，免得帮手把旧缓存当新的。（2026-12-23 起结构说明不带修订号，见 [k6-agent-tools.md](modules/k6-agent-tools.md)。）
 
 ### 工具目录（帮手和 MCP 共用）
 

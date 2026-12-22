@@ -180,7 +180,6 @@ fn guidance_is_exact_book_data_and_only_effective_templates_are_loaded() {
     assert!(!module.capabilities.writable);
     assert!(module.capabilities.write_tools.is_empty());
     let catalog = AgentTools::new().catalog_for_book(&f.ws, &f.book).unwrap();
-    assert_eq!(context.catalog_revision, catalog.revision());
     for module in context.templates.iter().flat_map(|t| &t.modules) {
         for tool in module
             .capabilities
@@ -195,12 +194,11 @@ fn guidance_is_exact_book_data_and_only_effective_templates_are_loaded() {
     let roundtrip: StructureContext = serde_json::from_str(&wire.text).unwrap();
     assert_eq!(context, roundtrip);
     assert!(!wire.text.contains("UNUSED_GUIDANCE"));
-    let before = context.structure_revision;
     let mut edited = f.chapter();
     edited["agent"] = json!({"name":"","description":"","instructions":""});
     f.put(edited);
     let after = f.context();
-    assert_ne!(before, after.structure_revision);
+    assert_ne!(context, after);
     assert!(
         after
             .templates
@@ -489,7 +487,7 @@ fn novel_guidance_is_copied_once_and_clearing_it_survives_reopen() {
 }
 
 /// The structure names the book format the book is in, and the project's
-/// guidance follows `project.update` (its revision too).
+/// guidance follows `project.update`.
 #[test]
 fn structure_names_the_book_format_and_follows_the_project_guidance() {
     let f = Fixture::new();
@@ -514,7 +512,59 @@ fn structure_names_the_book_format_and_follows_the_project_guidance() {
             instructions: "先读目录。".into(),
         })
     );
-    assert_ne!(after.structure_revision, before.structure_revision);
+}
+
+/// Writing prose or a comment leaves the description as it was,
+/// byte for byte: it opens every request, so any change to it makes the
+/// provider read the conversation behind it anew (2026-12-23). What it does
+/// describe still changes it, and it carries no revision of its own.
+#[test]
+fn everyday_writing_leaves_the_structure_description_byte_for_byte() {
+    let f = Fixture::new();
+    let text = || {
+        StructureContext::for_book(&f.ws, &f.book, None)
+            .unwrap()
+            .unwrap()
+            .to_contribution()
+            .unwrap()
+            .text
+    };
+    let version = || f.ws.observe(&format!("book:{}", f.book)).unwrap().version;
+    let before = text();
+    let parsed: Value = serde_json::from_str(&before).unwrap();
+    assert!(parsed.get("structure_revision").is_none());
+    assert!(parsed.get("catalog_revision").is_none());
+
+    let book_before = version();
+    f.out(
+        "comment.create",
+        json!({"book": f.book, "target": {"kind": "entry", "id": f.entry}, "module": MOD_PROSE, "body": "合成批注"}),
+    );
+    assert_ne!(version(), book_before, "the comment is in the book");
+    assert_eq!(text(), before);
+    let prose = f.out("prose.read", json!({"doc": f.doc}));
+    let paragraph = prose["paragraphs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|p| p["text"].as_str().is_some_and(|t| !t.is_empty()))
+        .unwrap();
+    f.out(
+        "prose.replace",
+        json!({
+            "doc": f.doc,
+            "block_id": paragraph["block_id"],
+            "find": paragraph["text"],
+            "replace": "合成的一段新正文。",
+        }),
+    );
+    assert_eq!(text(), before);
+
+    f.out(
+        "entry.create",
+        json!({"book": f.book, "template": TPL_CHAPTER, "title": "合成新章"}),
+    );
+    assert_ne!(text(), before);
 }
 
 #[test]
@@ -889,13 +939,12 @@ fn v5_structure_projects_book_and_tabs_and_bounds_heavy_seed_size() {
             .contains(&"module.set_arrangement".to_string())
     );
 
-    // Project book and tab updates bump structure_revision and reflect exact state.
+    // Project book and tab updates reflect exact state.
     f.out(
         "project.update",
         json!({"book": f.book, "word_target": 12000, "daily_word_target": 1500}),
     );
     let after_book = f.context();
-    assert_ne!(after_book.structure_revision, with_media.structure_revision);
     assert_eq!(
         after_book.project_book.as_ref().unwrap().word_target,
         Some(12000)
@@ -913,7 +962,6 @@ fn v5_structure_projects_book_and_tabs_and_bounds_heavy_seed_size() {
         }),
     );
     let after_tab = f.context();
-    assert_ne!(after_tab.structure_revision, after_book.structure_revision);
     assert!(
         after_tab
             .project_tabs

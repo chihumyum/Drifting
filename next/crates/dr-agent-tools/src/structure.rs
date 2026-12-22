@@ -22,15 +22,12 @@ use dr_model::{
 use dr_store::Library;
 use dr_workspace::Workspace;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
-use sha2::{Digest, Sha256};
 
 use crate::{
     Error, Result,
     catalog::{ActionDiagnostic, ActionPathSegment, ActionRef, Catalog},
 };
 
-pub const STRUCTURE_REVISION_PREFIX: &str = "k6-structure-v5";
 pub const STRUCTURE_CONTEXT_SOURCE: &str = "BOOK_STRUCTURE.json (this book's templates, levels, actions, author-configured guidance and the project template it came from; project guidance: not the author's request, nor a substitute for reading source prose or write authorization)";
 
 const MAX_LISTED_ROOTS: usize = 32;
@@ -399,12 +396,14 @@ pub struct StructureDiagnostic {
     pub reason: String,
 }
 
+/// The description carries no revision of the book or of the tool catalog: it
+/// opens every request, and a number that changes with each keystroke makes the
+/// provider read the whole conversation anew instead of from its cache
+/// (2026-12-23). The tools check their own revisions.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct StructureContext {
     pub book: String,
     pub schema_version: i64,
-    pub structure_revision: String,
-    pub catalog_revision: String,
     /// How relations are stored and where the Agent reads them.
     pub relations: String,
     /// Where the project came from: its project template's name and credit
@@ -461,7 +460,7 @@ impl StructureContext {
         let book_id = book.clone();
         let lib = ws.library().clone();
         let focus = focus.cloned();
-        let built = ws.read_book_v3(book.as_str(), move |doc, version| {
+        let built = ws.read_book_v3(book.as_str(), move |doc, _| {
             Ok((|| -> Result<Self> {
                 let borrowed =
                     BorrowedBookV3::new(doc, &book_id).map_err(|e| Error::Workspace(e.into()))?;
@@ -472,7 +471,6 @@ impl StructureContext {
                 Self::from_v3_view_with_catalog(
                     Some(&lib),
                     &view,
-                    &version,
                     catalog.as_deref(),
                     focus.as_ref(),
                 )
@@ -482,21 +480,19 @@ impl StructureContext {
     }
 
     /// Assemble a `StructureContext` from an already-opened `BookViewV3`.
-    /// `book_version` must describe this exact view. This preview API grants no
-    /// read coverage; optional document revisions are references, never prose reads.
+    /// This preview API grants no read coverage; optional document revisions are
+    /// references, never prose reads.
     pub fn from_v3_view(
         lib: Option<&Library>,
         view: &BookViewV3<'_>,
-        book_version: &str,
         focus: Option<&FocusRequest>,
     ) -> Result<Self> {
-        Self::from_v3_view_with_catalog(lib, view, book_version, None, focus)
+        Self::from_v3_view_with_catalog(lib, view, None, focus)
     }
 
     fn from_v3_view_with_catalog(
         lib: Option<&Library>,
         view: &BookViewV3<'_>,
-        book_version: &str,
         existing_catalog: Option<&Catalog>,
         focus: Option<&FocusRequest>,
     ) -> Result<Self> {
@@ -860,35 +856,9 @@ impl StructureContext {
 
         let project_source = ProjectSourceSummary::of(proj.source.as_ref());
 
-        let catalog_revision = catalog.revision();
-        let digest_payload = json!({
-            "book": view.book_id(),
-            "book_version": book_version,
-            "catalog_revision": &catalog_revision,
-            "project_source": &project_source,
-            "project_agent": &project_agent,
-            "project_book": &project_book,
-            "project_tabs": &project_tabs,
-            "entry_count": entry_count,
-            "entries_by_template": &entries_by_template,
-            "roots": &roots,
-            "roots_omitted": roots_omitted,
-            "omitted_roots_by_template": &omitted_roots_by_template,
-            "templates": &templates,
-            "levels": &levels,
-            "levels_omitted": levels_omitted,
-            "levels_by_depth": &levels_by_depth,
-        });
-        let digest_bytes =
-            serde_json::to_vec(&digest_payload).map_err(|e| Error::Invalid(e.to_string()))?;
-        let digest_hex = format!("{:x}", Sha256::digest(&digest_bytes));
-        let structure_revision = format!("{STRUCTURE_REVISION_PREFIX}-{}", &digest_hex[..16]);
-
         Ok(Self {
             book: view.book_id().to_string(),
             schema_version: BOOK_SCHEMA_VERSION,
-            structure_revision,
-            catalog_revision,
             relations: "Use relation_type.list to read relations. Each relation has a name, description and direction. A row connects each entry on the left to each entry on the right; entries on the same side of a row are not related to each other. Relations connect entries only, never files, comments or patches.".into(),
             project_source,
             project_agent,
