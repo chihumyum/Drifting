@@ -25,9 +25,10 @@ use std::{
 
 use dr_doc::v3::novel::{TPL_CHAPTER, TPL_GROUP, TPL_STORYLINE};
 use dr_shell::{
-    Services, SettingsFile, ShellInfo, Workspace,
+    Services, Settings, SettingsFile, ShellInfo, Workspace,
     book::Book,
     pages::{BottomHost, PageViewHost},
+    settings::registry,
     v3::EntryDrag,
     workspace::FillPlace,
 };
@@ -1562,4 +1563,123 @@ fn header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes(cx: &mut TestApp
         cx.debug_bounds("v3-timeline-minimap").is_some(),
         "minimap reappears when toggled back on"
     );
+}
+
+/// The panel's top edge lies over the first pixels of the header minimap
+/// (author, 2026-12-23: 「用鼠标拖拽底栏顶部调节高度时，容易误触小地图跳转lanes
+/// 位置。」). A press anywhere on that edge is the edge's alone: it drags the
+/// height and the lanes stay where they were. Before, the minimap took the
+/// press too and then the whole drag, so the panel stayed and the lanes
+/// jumped. Just under the edge the minimap answers as it did.
+#[gpui::test]
+fn the_panels_top_edge_over_the_minimap_drags_the_height_and_not_the_lanes(
+    cx: &mut TestAppContext,
+) {
+    let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
+    lines_in(
+        &lib,
+        &id,
+        &home,
+        &["甲线", "乙线", "丙线", "丁线", "戊线", "己线"],
+    );
+    view_on(&lib, &id, &home);
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_shell::init(
+            ShellInfo {
+                app_name: "Drifting Next",
+                bundle_id: "cc.drifting.next.dev",
+                version: "0.2.0-dev",
+                url_scheme: "drifting-next-dev",
+                forced_appearance: None,
+            },
+            Services {
+                library: Some(lib.clone()),
+                book: Some(id.clone()),
+                ..Services::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_view_timeline::init(cx);
+        // The panel is open at once instead of sliding in.
+        Settings::update(cx, |f| f.set(registry::REDUCE_MOTION, json!(true), None)).unwrap();
+    });
+    // The whole window: the shell's own panel, with its edge, over the
+    // timeline it made.
+    let (ws, cx) = cx.add_window_view(Workspace::new);
+    cx.simulate_resize(size(px(1440.0), px(900.0)));
+    wait(cx, |cx| {
+        ws.read_with(cx, |ws, _| ws.bottom_view().is_some())
+    });
+    let t = ws
+        .read_with(cx, |ws, _| ws.bottom_view())
+        .unwrap()
+        .downcast::<Timeline>()
+        .unwrap();
+    t.update(cx, |t, cx| t.select(VIEW.into(), cx));
+    wait(cx, |cx| {
+        cx.debug_bounds("v3-timeline-minimap").is_some()
+            && t.read_with(cx, |t, _| {
+                t.current_minimap_metrics()
+                    .is_some_and(|m| m.max_scroll_x > 1.0 && m.max_scroll_y > 1.0)
+            })
+    });
+    // Taller than the view's own least height, which a drag clamps to.
+    ws.update(cx, |ws, cx| ws.set_bottom_height(280.0, cx));
+    frame(cx);
+    frame(cx);
+    let height = |cx: &mut VisualTestContext| ws.read_with(cx, |ws, _| ws.bottom_height());
+    let scrolled = |cx: &mut VisualTestContext| {
+        t.read_with(cx, |t, _| {
+            let m = t.current_minimap_metrics().unwrap();
+            (m.scroll_x, m.scroll_y)
+        })
+    };
+    let drag = |cx: &mut VisualTestContext, from: gpui::Point<Pixels>, dy: f32| {
+        let none = Modifiers::none();
+        cx.simulate_mouse_move(from, None, none);
+        cx.simulate_mouse_down(from, MouseButton::Left, none);
+        frame(cx);
+        for part in [0.25, 0.5, 1.0] {
+            let to = from + point(px(0.0), px(dy * part));
+            cx.simulate_mouse_move(to, MouseButton::Left, none);
+            frame(cx);
+        }
+        cx.simulate_mouse_up(from + point(px(0.0), px(dy)), MouseButton::Left, none);
+        frame(cx);
+    };
+
+    let grip = bounds(cx, "bottom-panel-grip");
+    let map = bounds(cx, "v3-timeline-minimap");
+    assert!(
+        map.top() < grip.bottom(),
+        "the edge lies over the minimap's top: {grip:?} {map:?}"
+    );
+    assert_eq!(scrolled(cx), (0.0, 0.0));
+    // Far right on the minimap, away from its frame: a press it takes jumps.
+    let x = map.right() - px(20.0);
+    let first = height(cx);
+    let mut off = 0.5;
+    while px(off) < grip.size.height {
+        let top = bounds(cx, "bottom-panel-grip").top();
+        drag(cx, point(x, top + px(off)), -40.0);
+        assert_eq!(height(cx), first + 40.0, "{off} px into the edge, up");
+        assert_eq!(scrolled(cx), (0.0, 0.0), "{off} px into the edge, up");
+        let top = bounds(cx, "bottom-panel-grip").top();
+        drag(cx, point(x, top + px(off)), 40.0);
+        assert_eq!(height(cx), first, "{off} px into the edge, down");
+        assert_eq!(scrolled(cx), (0.0, 0.0), "{off} px into the edge, down");
+        off += 1.0;
+    }
+
+    // Just under the edge the minimap still jumps, and the height stays.
+    let under = point(x, bounds(cx, "bottom-panel-grip").bottom() + px(1.0));
+    cx.simulate_mouse_move(under, None, Modifiers::none());
+    cx.simulate_mouse_down(under, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(under, MouseButton::Left, Modifiers::none());
+    frame(cx);
+    assert!(scrolled(cx).0 > 1.0, "the minimap jumped sideways");
+    assert_eq!(height(cx), first);
 }

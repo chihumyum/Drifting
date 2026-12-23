@@ -286,6 +286,10 @@ pub(super) fn panel(
             .left_0()
             .right_0()
             .h(px(GRIP))
+            // It lies over the top of the view's own header (the timeline's
+            // minimap): a press on the edge is the edge's alone, or the
+            // minimap would take the drag and the lanes jump.
+            .occlude()
             .cursor_row_resize()
             .on_mouse_down(
                 MouseButton::Left,
