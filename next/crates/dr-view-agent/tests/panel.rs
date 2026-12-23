@@ -474,7 +474,7 @@ fn fill_mode_renders_agent_rewind_timeline_alongside_chat(cx: &mut TestAppContex
 fn a_history_node_brings_the_conversation_to_its_turn(cx: &mut TestAppContext) {
     const TURNS: usize = 16;
     let fixture = Fixture::new();
-    let reply = vec![fixture.text[1].as_str(); 12].join("\n\n");
+    let reply = [fixture.text[1].as_str(); 12].join("\n\n");
     let driver = Arc::new(ScriptedDriver::new(
         (0..TURNS)
             .map(|_| {

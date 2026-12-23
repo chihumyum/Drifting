@@ -188,6 +188,15 @@ pub struct ProviderDriver {
     retry: RetryPolicy,
 }
 
+/// What one attempt at a response has done with its events.
+#[derive(Default)]
+struct Sent {
+    /// Held back until the whole response is checked.
+    pending: Vec<DriverEvent>,
+    /// Whether any text or thinking is already with the runtime.
+    shown: bool,
+}
+
 impl ProviderDriver {
     pub fn new(http: HttpClient, credentials: Credentials) -> Self {
         Self::with_endpoints(
@@ -279,28 +288,19 @@ impl ProviderDriver {
             1
         };
         for attempt in 0..attempts {
-            let mut pending = Vec::new();
-            let mut shown = false;
+            let mut sent = Sent::default();
             match self
-                .attempt(
-                    &request,
-                    &endpoint,
-                    checked,
-                    sender,
-                    &mut pending,
-                    &mut shown,
-                    &mut search,
-                )
+                .attempt(&request, &endpoint, checked, sender, &mut sent, &mut search)
                 .await
             {
                 Ok(()) => {
-                    for event in pending {
+                    for event in sent.pending {
                         publish(sender, event).await?;
                     }
                     return Ok(());
                 }
                 Err(error) if checked && error.retryable && attempt + 1 < attempts => {
-                    if shown {
+                    if sent.shown {
                         publish(sender, DriverEvent::Restart).await?;
                     }
                     tokio::time::sleep(self.retry.delay(attempt, error.retry_after)).await;
@@ -317,8 +317,7 @@ impl ProviderDriver {
         endpoint: &str,
         checked: bool,
         sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
-        pending: &mut Vec<DriverEvent>,
-        shown: &mut bool,
+        sent: &mut Sent,
         search: &mut bool,
     ) -> Result<()> {
         let provider = request.config.route.provider;
@@ -458,9 +457,9 @@ impl ProviderDriver {
                                     | DriverEvent::ThinkingSignature { .. }
                             )
                         {
-                            pending.push(event);
+                            sent.pending.push(event);
                         } else {
-                            *shown = true;
+                            sent.shown = true;
                             publish(sender, event).await?;
                         }
                     }
@@ -491,7 +490,7 @@ impl ProviderDriver {
             }
             for event in terminal {
                 if checked {
-                    pending.push(event);
+                    sent.pending.push(event);
                 } else {
                     publish(sender, event).await?;
                 }
