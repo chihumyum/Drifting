@@ -319,6 +319,32 @@ fn a_stream_of_deltas_is_written_in_far_fewer_rows_with_the_same_message() {
     assert_eq!(others(&batched), others(&each));
 }
 
+/// A response that broke off and was asked for again: what it had shown is
+/// taken back, live and in the message kept.
+#[test]
+fn a_restarted_response_replaces_the_text_shown_so_far() {
+    let f = Fixture::new();
+    let (gone, kept) = (&f.pieces[..60], &f.pieces[60..150]);
+    let mut stream = deltas(gone, true, 0);
+    stream.extend(deltas(gone, false, 1));
+    stream.push(DriverEvent::Restart);
+    stream.extend(deltas(kept, false, 0));
+    stream.push(finish());
+    let runtime = f.runtime(vec![script(stream)], Options::default().stream_flush);
+    let conversation = ConversationId::new_v7();
+    let handle = f.start(&runtime, &conversation, &f.pieces[0]);
+    let session = handle.session.clone();
+    assert_eq!(handle.join().unwrap(), State::Completed);
+    let log = events(f.lib(), &session, 0).unwrap();
+    assert_eq!(folded(&log), vec![(false, 0, kept.concat())]);
+    let messages = assistant_messages(&log);
+    assert_eq!(messages.len(), 1);
+    assert!(messages[0].complete);
+    assert_eq!(messages[0].blocks.len(), 1);
+    assert_eq!(text_of(&messages[0]), kept.concat());
+    drop(runtime);
+}
+
 /// With an interval that never elapses, the buffered text is written by
 /// whatever ends it, in the same transaction, ahead of the event: the end of
 /// the turn, a cancel (abort or stop), a driver error, and a protocol error

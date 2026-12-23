@@ -67,6 +67,10 @@ pub enum DriverEvent {
     ProviderTool {
         activity: crate::ProviderTool,
     },
+    /// The response broke off and is asked for again from its beginning: the
+    /// text and thinking sent so far in this round are void. Never after a
+    /// tool call, which is only sent once its response is complete.
+    Restart,
     Finish(FinishReason),
 }
 

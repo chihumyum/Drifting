@@ -30,6 +30,7 @@ use crate::state::{ChatMessage, ChatSnapshot, ChatState, ConversationSummary};
 
 mod long_tasks;
 pub mod proactive;
+mod summaries;
 pub use long_tasks::TaskView;
 
 type Completion = Shared<BoxFuture<'static, Result<(), String>>>;
@@ -61,6 +62,7 @@ pub struct AgentController {
 }
 
 struct Inner {
+    summaries: Mutex<summaries::Summaries>,
     state: Mutex<ServiceState>,
     listeners: Mutex<BTreeMap<u64, Listener>>,
     next_listener: std::sync::atomic::AtomicU64,
@@ -219,6 +221,7 @@ impl AgentController {
                 proactive_enabled: true,
                 close: None,
             }),
+            summaries: Mutex::default(),
             listeners: Mutex::new(BTreeMap::new()),
             next_listener: std::sync::atomic::AtomicU64::new(0),
         });
@@ -233,19 +236,34 @@ impl AgentController {
             let resources = Arc::get_mut(state.resources.as_mut().expect("new service"))
                 .expect("unshared new service");
             resources._subscription = Some(resources.workspace.library().subscribe(move |event| {
+                // The conversation document or session it changed.
+                let mut changed = None;
                 let relevant = match event {
-                    StoreEvent::Doc(event) => event.doc_id.starts_with("conversation:"),
+                    StoreEvent::Doc(event) => {
+                        let relevant = event.doc_id.starts_with("conversation:");
+                        changed = relevant.then_some(&*event.doc_id);
+                        relevant
+                    }
                     StoreEvent::Local(change) => {
-                        matches!(
+                        let journal = matches!(
                             change.table.as_str(),
                             dr_store::agent::SESSION_TABLE | dr_store::agent::EVENT_TABLE
-                        ) || (change.table == "local_state"
-                            && (change.key.starts_with(TITLE_SCOPE)
-                                || change.key.starts_with(DELETED_SCOPE)
-                                || change.key.starts_with("agent.context")))
+                        );
+                        if journal {
+                            // An event's key is `<session>/<sequence>`.
+                            changed = change.key.split('/').next();
+                        }
+                        journal
+                            || (change.table == "local_state"
+                                && (change.key.starts_with(TITLE_SCOPE)
+                                    || change.key.starts_with(DELETED_SCOPE)
+                                    || change.key.starts_with("agent.context")))
                     }
                 };
                 if relevant && let Some(inner) = weak.upgrade() {
+                    if let Some(key) = changed {
+                        inner.summaries.lock().expect("Agent list").change(key);
+                    }
                     inner.notify();
                 }
             }));
@@ -441,7 +459,12 @@ impl AgentController {
                 ids.insert(id, 0_i64);
             }
         }
+        let mut by_doc: HashMap<&str, Vec<String>> = HashMap::new();
         for session in &sessions {
+            by_doc
+                .entry(&session.conversation)
+                .or_default()
+                .push(session.session.clone());
             let id = conversation_id(&session.conversation)?;
             if deleted.contains(id.as_str()) {
                 continue;
@@ -449,29 +472,31 @@ impl AgentController {
             let time = ids.entry(id).or_default();
             *time = (*time).max(session.created_ms);
         }
-        let mut summaries = Vec::with_capacity(ids.len());
+        let mut list = Vec::with_capacity(ids.len());
         for (id, last_created_ms) in ids {
-            let snapshot = read_snapshot(resources, book, &id)?;
+            let doc = DocId::Conversation(id.clone()).to_string();
+            let own = by_doc.remove(doc.as_str()).unwrap_or_default();
+            let (seen, kept) = {
+                let all = self.inner.summaries.lock().expect("Agent list");
+                (all.seen(), all.get(&id, &doc, &own))
+            };
+            let line = match kept {
+                Some(line) => line,
+                None => {
+                    let line = summaries::Line::of(&read_snapshot(resources, book, &id)?);
+                    self.inner.summaries.lock().expect("Agent list").keep(
+                        id.clone(),
+                        seen,
+                        own,
+                        line.clone(),
+                    );
+                    line
+                }
+            };
             let title = custom_titles
                 .get(id.as_str())
                 .cloned()
-                .or_else(|| {
-                    snapshot.messages.iter().find_map(|message| {
-                        if let crate::state::MessageContent::User { text, .. } = &message.content {
-                            Some(
-                                text.lines()
-                                    .next()
-                                    .unwrap_or_default()
-                                    .chars()
-                                    .take(80)
-                                    .collect(),
-                            )
-                        } else {
-                            None
-                        }
-                    })
-                })
-                .unwrap_or_default();
+                .unwrap_or(line.title);
             let active = self
                 .inner
                 .state
@@ -482,25 +507,21 @@ impl AgentController {
                 .filter(|(_, run)| run.conversation == id)
                 .map(|(session, _)| session.clone())
                 .collect();
-            let interrupted = snapshot
-                .runs
-                .iter()
-                .any(|run| run.state == dr_agent::State::Interrupted);
-            summaries.push(ConversationSummary {
+            list.push(ConversationSummary {
                 id,
                 title,
-                message_count: snapshot.messages.len(),
+                message_count: line.message_count,
                 active,
-                interrupted,
+                interrupted: line.interrupted,
                 last_created_ms,
             });
         }
-        summaries.sort_by(|a, b| {
+        list.sort_by(|a, b| {
             b.last_created_ms
                 .cmp(&a.last_created_ms)
                 .then_with(|| b.id.cmp(&a.id))
         });
-        Ok(summaries)
+        Ok(list)
     }
 
     pub fn rename_conversation(

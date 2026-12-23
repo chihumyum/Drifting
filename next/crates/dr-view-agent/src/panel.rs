@@ -140,6 +140,10 @@ pub struct AgentPanel {
     transcript_conv: Option<ConversationId>,
     transcript_count: usize,
     transcript_pin_bottom: bool,
+    /// How many of the conversation's items stand above the rows shown.
+    transcript_skip: usize,
+    /// The turn (session, turn) to bring to the top at the next draw.
+    transcript_goto: Option<(String, u32)>,
     _run_subscription: Option<RunSubscription>,
     _signal: Option<Task<()>>,
     _subs: Vec<Subscription>,
@@ -231,6 +235,8 @@ impl AgentPanel {
             transcript_conv: None,
             transcript_count: 0,
             transcript_pin_bottom: true,
+            transcript_skip: 0,
+            transcript_goto: None,
             _run_subscription: None,
             _signal: None,
             _subs: vec![old_field],
@@ -488,9 +494,10 @@ impl AgentPanel {
                                 .is_some_and(|id| list.iter().any(|item| item.id.as_str() == id));
                             onboarding::migrate_existing(cx, remembered);
                         }
-                        let follow = panel.snapshot.is_none()
-                            || panel.transcript_is_near_bottom()
-                            || panel.scroll.max_offset().y + panel.scroll.offset().y < px(30.);
+                        // Only the transcript's own list says where the author
+                        // is reading: `scroll` belongs to the panel's other
+                        // pages and is always at its end here.
+                        let follow = panel.snapshot.is_none() || panel.transcript_is_near_bottom();
                         panel.conversations = list;
                         panel.snapshot = snapshot;
                         if follow {
@@ -2612,6 +2619,25 @@ impl AgentPanel {
         max_y + offset_y < px(30.)
     }
 
+    /// Bring one turn of the shown conversation to the top of the
+    /// transcript, with as many earlier items as it takes to reach it.
+    pub(super) fn go_to_turn(&mut self, session: &str, turn: u32, cx: &mut Context<Self>) {
+        let Some(snapshot) = &self.snapshot else {
+            return;
+        };
+        let items = snapshot.transcript();
+        let Some(at) = items.iter().position(|item| match item {
+            TranscriptItem::Message(m) => m.session == session && m.turn == turn,
+            TranscriptItem::Run { run, turn: at } => run.session == session && *at == turn,
+        }) else {
+            return;
+        };
+        self.visible_limit = self.visible_limit.max(items.len() - at);
+        self.transcript_goto = Some((session.to_owned(), turn));
+        self.show_list = false;
+        cx.notify();
+    }
+
     fn build_transcript_rows(
         &mut self,
         show_unavailable: bool,
@@ -2637,6 +2663,7 @@ impl AgentPanel {
         let all_items = snapshot.transcript();
         let total_items = all_items.len();
         let skip = total_items.saturating_sub(self.visible_limit);
+        self.transcript_skip = skip;
         rows.push(TranscriptRow::Header {
             show_unavailable,
             has_load_earlier: skip > 0,
@@ -3165,6 +3192,7 @@ impl Render for AgentPanel {
         let mut content = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         if use_virtual_transcript {
             let show_unavailable = self.connections.read(cx).usable() == Some(false);
+            let before = self.transcript_skip;
             let rows = self.build_transcript_rows(show_unavailable, cx);
             let count = rows.len();
             let conv_changed = self.transcript_conv != self.selected;
@@ -3173,9 +3201,23 @@ impl Render for AgentPanel {
                 self.transcript_list.reset(count);
                 self.transcript_count = count;
                 self.transcript_pin_bottom = true;
-            } else if count != self.transcript_count {
-                let prev = self.transcript_count;
-                if prev >= 2 && count > prev {
+            } else if count != self.transcript_count || before != self.transcript_skip {
+                let mut prev = self.transcript_count;
+                // Items leave and join at the front, behind the header, as
+                // the shown part of a long conversation moves; what is on
+                // screen stays where it is.
+                if prev >= 2 {
+                    let skip = self.transcript_skip;
+                    if skip > before {
+                        let gone = (skip - before).min(prev - 2);
+                        self.transcript_list.splice(1..1 + gone, 0);
+                        prev -= gone;
+                    } else if skip < before {
+                        self.transcript_list.splice(1..1, before - skip);
+                        prev += before - skip;
+                    }
+                }
+                if prev >= 2 && count >= prev {
                     // Insert new items right before the trailing Continuation row.
                     self.transcript_list
                         .splice(prev - 1..prev - 1, count - prev);
@@ -3184,7 +3226,32 @@ impl Render for AgentPanel {
                 }
                 self.transcript_count = count;
             }
-            if std::mem::take(&mut self.transcript_pin_bottom) && count > 0 {
+            let goto = self.transcript_goto.take().and_then(|(session, turn)| {
+                let snapshot = self.snapshot.as_ref()?;
+                rows.iter().position(|row| match row {
+                    TranscriptRow::Message { msg_ix, .. } => snapshot
+                        .messages
+                        .get(*msg_ix)
+                        .is_some_and(|m| m.session == session && m.turn == turn),
+                    TranscriptRow::Run {
+                        run_ix, turn: at, ..
+                    } => {
+                        *at == turn
+                            && snapshot
+                                .runs
+                                .get(*run_ix)
+                                .is_some_and(|run| run.session == session)
+                    }
+                    TranscriptRow::Header { .. } | TranscriptRow::Continuation => false,
+                })
+            });
+            if let Some(row) = goto {
+                self.transcript_pin_bottom = false;
+                self.transcript_list.scroll_to(ListOffset {
+                    item_ix: row,
+                    offset_in_item: px(0.),
+                });
+            } else if std::mem::take(&mut self.transcript_pin_bottom) && count > 0 {
                 self.transcript_list.scroll_to(ListOffset {
                     item_ix: count,
                     offset_in_item: px(0.),

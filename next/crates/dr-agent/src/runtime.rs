@@ -1124,6 +1124,15 @@ impl Worker {
                             DriverEvent::ProviderTool { activity } => {
                                 self.journal.append(Event::ProviderTool { activity })?;
                             }
+                            DriverEvent::Restart => {
+                                if !calls.is_empty() {
+                                    break Err(Error::Protocol("a response restarted after a tool call".into()));
+                                }
+                                message = AssistantMessage::default();
+                                // Every reader of the journal starts the
+                                // round's message over at this event.
+                                self.set_state(State::Streaming)?;
+                            }
                             DriverEvent::Finish(reason) => {
                                 if (reason == FinishReason::Tools) == calls.is_empty() {
                                     break Err(Error::Protocol("Finish reason does not match tool calls".into()));

@@ -467,6 +467,83 @@ fn fill_mode_renders_agent_rewind_timeline_alongside_chat(cx: &mut TestAppContex
     close(&views, &fixture, cx);
 }
 
+/// 2026-12-23 (the author): a node of the filled panel's history column
+/// brings the conversation to its turn, also one further back than the
+/// transcript shows.
+#[gpui::test]
+fn a_history_node_brings_the_conversation_to_its_turn(cx: &mut TestAppContext) {
+    const TURNS: usize = 16;
+    let fixture = Fixture::new();
+    let reply = vec![fixture.text[1].as_str(); 12].join("\n\n");
+    let driver = Arc::new(ScriptedDriver::new(
+        (0..TURNS)
+            .map(|_| {
+                vec![
+                    Step::Event(DriverEvent::TextDelta {
+                        index: 0,
+                        text: reply.clone(),
+                    }),
+                    Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+                ]
+            })
+            .collect(),
+    ));
+    let (views, cx) = open(cx, &fixture, driver);
+    cx.simulate_resize(gpui::size(gpui::px(980.), gpui::px(700.)));
+    views
+        .panel
+        .update(cx, |panel, cx| panel.set_fill_width(Some(980.0), cx));
+    for sent in 1..=TURNS {
+        send(&views.panel, &fixture.text[0], cx);
+        wait(cx, |cx| {
+            views.panel.read_with(cx, |panel, _| panel.is_settled())
+                && snapshot(&views.panel, cx).is_some_and(|s| {
+                    s.runs.len() == sent && s.runs.iter().all(|r| r.state == State::Completed)
+                })
+        });
+    }
+    let turns: Vec<(String, String)> = snapshot(&views.panel, cx)
+        .unwrap()
+        .runs
+        .iter()
+        .map(|run| run.session.clone())
+        .map(|session| {
+            let shown = snapshot(&views.panel, cx).unwrap();
+            let first = shown.messages.iter().find(|m| m.session == session);
+            (
+                format!("agent-rewind-turn-{session}-1"),
+                format!("agent-message-{}", first.unwrap().id),
+            )
+        })
+        .collect();
+    let selector = |name: &String| -> &'static str { Box::leak(name.clone().into_boxed_str()) };
+    let column = cx.debug_bounds("agent-rewind-timeline").unwrap();
+    let head = cx.debug_bounds("agent-composer-area").unwrap();
+    // The newest turn is on screen, the first is not even among the rows.
+    assert!(cx.debug_bounds(selector(&turns[0].1)).is_none());
+    for at in [0, 2, 1] {
+        let card = cx.debug_bounds(selector(&turns[at].0)).unwrap();
+        assert!(card.top() >= column.top() && card.bottom() <= column.bottom());
+        cx.simulate_click(card.center(), gpui::Modifiers::none());
+        draw(cx);
+        let message = cx
+            .debug_bounds(selector(&turns[at].1))
+            .unwrap_or_else(|| panic!("turn {} is not shown", at + 1));
+        assert!(
+            message.top() >= column.top() - gpui::px(80.)
+                && message.top() < column.top() + gpui::px(80.)
+                && message.bottom() < head.top(),
+            "turn {} stands at the top: {message:?}",
+            at + 1
+        );
+        // It stays there when the panel reads the conversation again.
+        views.hub.update(cx, |_, cx| cx.notify());
+        draw(cx);
+        assert_eq!(cx.debug_bounds(selector(&turns[at].1)), Some(message));
+    }
+    close(&views, &fixture, cx);
+}
+
 fn click_on(cx: &mut VisualTestContext, selector: &'static str) {
     let bounds = cx
         .debug_bounds(selector)

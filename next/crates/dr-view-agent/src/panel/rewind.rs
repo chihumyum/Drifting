@@ -311,6 +311,7 @@ impl AgentPanel {
                             .text_color(p.ink(1).solid())
                             .child(label)
                             .on_click(cx.listener(move |panel, _, window, cx| {
+                                cx.stop_propagation();
                                 panel.change(&doc, false, window, cx);
                             })),
                     );
@@ -328,6 +329,7 @@ impl AgentPanel {
                             .text()
                             .on_click(cx.listener(
                                 move |panel, _, window, cx| {
+                                    cx.stop_propagation();
                                     panel.change(&history, true, window, cx);
                                 },
                             )),
@@ -338,6 +340,7 @@ impl AgentPanel {
                 let card = div()
                     .flex_1()
                     .min_w_0()
+                    .group_hover("agent-rewind-turn", |st| st.bg(p.wash_hover()))
                     .px(px(r.card_pad_x))
                     .py(px(r.card_pad_y))
                     .rounded(px(radius::MD))
@@ -428,12 +431,18 @@ impl AgentPanel {
                         el.child(div().w(px(1.0)).flex_1().mt(px(4.0)).bg(p.hairline()))
                     });
 
+                let id = format!("agent-rewind-turn-{}-{}", item.session, item.turn);
+                let selector = id.clone();
+                let (session, turn) = (item.session, item.turn);
                 timeline = timeline.child(
                     div()
-                        .id(SharedString::from(format!(
-                            "agent-rewind-turn-{}-{}",
-                            item.session, item.turn
-                        )))
+                        .id(SharedString::from(id))
+                        .debug_selector(move || selector)
+                        .group("agent-rewind-turn")
+                        .cursor_pointer()
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            panel.go_to_turn(&session, turn, cx);
+                        }))
                         .flex()
                         .flex_row()
                         .items_stretch()

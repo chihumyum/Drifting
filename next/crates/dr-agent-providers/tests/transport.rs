@@ -319,7 +319,7 @@ fn single_request_never_retries_rate_limits_truncation_auth_or_provider_pauses()
 }
 
 #[test]
-fn failed_tool_attempt_publishes_no_partial_events_or_duplicate_tool_call() {
+fn a_failed_tool_attempt_takes_its_text_back_and_never_repeats_a_call() {
     let text = source_text();
     let truncated = sse(json!({"type":"response.output_text.delta","output_index":0,"delta":text}));
     let mut service = Service::new(vec![
@@ -334,22 +334,88 @@ fn failed_tool_attempt_publishes_no_partial_events_or_duplicate_tool_call() {
     ]);
     let events = collect(&driver(&service), request(Provider::Openai, true));
     assert!(events.iter().all(Result::is_ok));
-    assert_eq!(
+    let restarts: Vec<_> = events
+        .iter()
+        .enumerate()
+        .filter(|(_, e)| matches!(e, Ok(DriverEvent::Restart)))
+        .map(|(at, _)| at)
+        .collect();
+    let [restart] = restarts[..] else {
+        panic!("one attempt broke off after its text, {restarts:?}");
+    };
+    let count = |events: &[dr_agent::Result<DriverEvent>], call: bool| {
         events
             .iter()
-            .filter(|e| matches!(e, Ok(DriverEvent::TextDelta { .. })))
-            .count(),
-        1
+            .filter(|e| match e {
+                Ok(DriverEvent::ToolCall(_)) => call,
+                Ok(DriverEvent::TextDelta { .. }) => !call,
+                _ => false,
+            })
+            .count()
+    };
+    assert_eq!(count(&events[..restart], false), 1, "shown as it came");
+    assert_eq!(count(&events[..restart], true), 0);
+    assert_eq!(count(&events[restart..], false), 1, "then once again");
+    assert_eq!(count(&events[restart..], true), 1);
+    service.join();
+    assert_eq!(service.requests.lock().unwrap().len(), 2);
+}
+
+/// 2026-12-23 (the author: replies did not stream): every chat request
+/// carries tools, and such a reply used to arrive in one piece at its end.
+#[test]
+fn a_reply_with_tools_shows_its_text_while_the_call_waits_for_the_whole_response() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (go_on, wait) = mpsc::channel::<()>();
+    let text = source_text();
+    let body = response(&text, true);
+    let split = body.find("\n\n").unwrap() + 2;
+    let (first, rest) = (body[..split].to_owned(), body[split..].to_owned());
+    let calls = rest.find("response.completed").unwrap();
+    assert!(rest[..calls].contains("function_call"));
+    let thread = std::thread::spawn(move || {
+        let (mut socket, _) = listener.accept().unwrap();
+        read_request(&mut socket);
+        socket
+            .write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nTransfer-Encoding: chunked\r\n\r\n")
+            .unwrap();
+        let mut send = |part: &str| {
+            write!(socket, "{:x}\r\n{part}\r\n", part.len()).unwrap();
+            socket.flush().unwrap();
+        };
+        send(&first);
+        wait.recv_timeout(Duration::from_secs(10)).unwrap();
+        send(&rest);
+        send("");
+    });
+    let service = Service {
+        url,
+        requests: Arc::default(),
+        thread: None,
+        stop: None,
+    };
+    let mut stream =
+        driver(&service).stream(request(Provider::Openai, true), Cancellation::default());
+    // The response is still open: the server sends the rest only after this.
+    let shown = futures::executor::block_on(stream.next()).unwrap().unwrap();
+    assert!(matches!(shown, DriverEvent::TextDelta { text: shown, .. } if shown == text));
+    go_on.send(()).unwrap();
+    let rest: Vec<_> = futures::executor::block_on(stream.collect());
+    assert!(rest.iter().all(Result::is_ok));
+    assert!(
+        !rest
+            .iter()
+            .any(|e| matches!(e, Ok(DriverEvent::TextDelta { .. } | DriverEvent::Restart)))
     );
     assert_eq!(
-        events
-            .iter()
+        rest.iter()
             .filter(|e| matches!(e, Ok(DriverEvent::ToolCall(_))))
             .count(),
         1
     );
-    service.join();
-    assert_eq!(service.requests.lock().unwrap().len(), 2);
+    assert!(matches!(rest.last(), Some(Ok(DriverEvent::Finish(_)))));
+    thread.join().unwrap();
 }
 
 #[test]
@@ -634,8 +700,15 @@ fn anthropic_allows_at_most_four_pause_continuations_and_no_partial_tools_escape
     );
     let driver = driver(&service);
     let events = collect(&driver, request(Provider::Anthropic, true));
-    assert_eq!(events.len(), 1);
-    assert!(events[0].is_err());
+    // Five messages of text were shown; nothing the runtime acts on was.
+    let (last, shown) = events.split_last().unwrap();
+    assert!(last.is_err());
+    assert_eq!(shown.len(), 5);
+    assert!(
+        shown
+            .iter()
+            .all(|e| matches!(e, Ok(DriverEvent::TextDelta { .. })))
+    );
     service.join();
     assert_eq!(service.requests.lock().unwrap().len(), 5);
 }

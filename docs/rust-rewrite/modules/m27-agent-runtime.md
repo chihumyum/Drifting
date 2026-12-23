@@ -49,6 +49,8 @@
 
 回答错 session、turn、call 或 nonce 会得到 `StaleRequest`，不会消耗真实问题。所有控制确认在日志持久化之后发出；仅成功投递不代表已接受，调用方仍须等返回的 future。驱动必须以 `Finish(Complete|Tools)` 明确结束，连接突然结束是失败，不能算成功。流式文字与思考按 block index 合并；同一个 index 改变类型会报协议错误。
 
+驱动把断掉的响应从头再要一次时发 `DriverEvent::Restart`（2026-12-23，见 [M28](m28-model-providers.md)）：这一轮收到的文字和思考作废，运行时再写一条 `StateChanged { Streaming }`。日志没有新的事件种类，恢复、面板等读者本来就在这条事件上重新开始这一轮的消息。交出工具调用以后再来 `Restart` 是协议错误。
+
 ## 流式文字分批落盘（2026-11-13）
 
 原来模型每吐一个 token，`TextDelta` / `ThinkingDelta` 就单独一个 SQLite 写事务。现在 `Journal` 把同一内容块（同一轮、同一 index、同是文字或同是思考）连续到来的增量拼成一条，仍写成同样的 `TextDelta` / `ThinkingDelta` 事件。日志格式没变，已有的日志照读；恢复、面板、长任务等所有读者折叠出来的文字，和逐条写时一模一样。什么时候写：

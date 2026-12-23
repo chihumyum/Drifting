@@ -267,22 +267,28 @@ impl ProviderDriver {
     ) -> Result<()> {
         let endpoint = self.endpoint(&request)?;
         let single = single_request(&request)?;
-        let buffered = !request.tools.is_empty();
+        // With tools, what the runtime acts on (calls, usage, replay, the end)
+        // waits for the whole checked response; text and thinking are shown
+        // as they come (2026-12-23 作者: 「没有流式传输」), and taken back by
+        // a `Restart` when the response is asked for again.
+        let checked = !request.tools.is_empty();
         let mut search = !single && request.config.web_search && !search_was_rejected(&request);
-        let attempts = if buffered && !single {
+        let attempts = if checked && !single {
             self.retry.max_attempts.max(1)
         } else {
             1
         };
         for attempt in 0..attempts {
             let mut pending = Vec::new();
+            let mut shown = false;
             match self
                 .attempt(
                     &request,
                     &endpoint,
-                    buffered,
+                    checked,
                     sender,
                     &mut pending,
+                    &mut shown,
                     &mut search,
                 )
                 .await
@@ -293,7 +299,10 @@ impl ProviderDriver {
                     }
                     return Ok(());
                 }
-                Err(error) if buffered && error.retryable && attempt + 1 < attempts => {
+                Err(error) if checked && error.retryable && attempt + 1 < attempts => {
+                    if shown {
+                        publish(sender, DriverEvent::Restart).await?;
+                    }
                     tokio::time::sleep(self.retry.delay(attempt, error.retry_after)).await;
                 }
                 Err(error) => return Err(error),
@@ -306,9 +315,10 @@ impl ProviderDriver {
         &self,
         request: &DriverRequest,
         endpoint: &str,
-        buffered: bool,
+        checked: bool,
         sender: &mut mpsc::Sender<dr_agent::Result<DriverEvent>>,
         pending: &mut Vec<DriverEvent>,
+        shown: &mut bool,
         search: &mut bool,
     ) -> Result<()> {
         let provider = request.config.route.provider;
@@ -440,9 +450,17 @@ impl ProviderDriver {
                         }
                         if matches!(event, DriverEvent::Finish(_) | DriverEvent::Replay { .. }) {
                             terminal.push(event);
-                        } else if buffered {
+                        } else if checked
+                            && !matches!(
+                                event,
+                                DriverEvent::TextDelta { .. }
+                                    | DriverEvent::ThinkingDelta { .. }
+                                    | DriverEvent::ThinkingSignature { .. }
+                            )
+                        {
                             pending.push(event);
                         } else {
+                            *shown = true;
                             publish(sender, event).await?;
                         }
                     }
@@ -472,7 +490,7 @@ impl ProviderDriver {
                 continue;
             }
             for event in terminal {
-                if buffered {
+                if checked {
                     pending.push(event);
                 } else {
                     publish(sender, event).await?;
