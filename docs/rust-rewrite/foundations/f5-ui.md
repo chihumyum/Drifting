@@ -25,7 +25,9 @@
 - **文字按钮收敛（`Button::text()`）**：改为紧凑胶囊式交互（`.small()` 高 `24 px`、`scale.caption` 字号、`radius::SM` 圆角、悬停 5% 墨底且图标随 `group_hover` 加深），统一右侧临时编辑区头部（`Float / Open in a tab / Close`）、通知中心 `Clear` 与 Agent 面板头部文字操作。
 - **等宽字体退场与等宽数字**：拆出 `Role::Code`（`Sarasa Mono SC`，仅保留给代码、快捷键、色值、URL/ID、编辑正文代码块与 `Font::Mono`）；`Role::Index` 切至 `Drifting Sans`，并新增 `DrStyled::tabular_nums()`（OpenType `tnum=1`，已内置于打包的 `Drifting Sans` 与 `Drifting Serif` 字体中），用于左右栏计数、统计、时间戳与进度数字。
 - **`Drifting Serif Bold` 标题层级**：利用已打包的 `DriftingSerif-Bold.ttf`，将 `Role::Structure` + `weight::BOLD` 推广至对话框、浮层、设置页、独立页、右侧临时编辑区主标题，看板/素材库/审阅分区组头，以及作品主页和统计的大号数字（正文与列表行保持常规字重）。
-- **共享令牌与抽屉底座**：新增 `Density::rail() -> RailSpace` 统一右栏和侧栏内边距与卡片节奏；新增 `Palette::warning`（浅/深色琥珀色）；抽出 `dr_ui::components::sheet`（`SheetPlacement`、`with_side_sheet`、`side_sheet_header`、`side_sheet_frame`、`SHEET_MIN_WIDTH`、`REVIEW_SHEET_MIN_WIDTH`），供 `dr-view-peek`、`dr-view-material` 与 `dr-view-review` 共享。
+- **共享令牌与抽屉底座**：新增 `Density::rail() -> RailSpace` 统一右栏和侧栏内边距与卡片节奏；新增 `Palette::warning`（浅/深色琥珀色）；抽出 `dr_ui::components::sheet`（`SideSheet`、`with_side_sheet`、`side_sheet_width`、`side_sheet_header`、`side_sheet_frame`、`SHEET_MIN_WIDTH`、`REVIEW_SHEET_MIN_WIDTH`），供 `dr-view-peek`、`dr-view-material` 与 `dr-view-review` 共享。
+  - **抽屉只并排**（2026-12-23 作者：「那去掉浮动吧」）：看板、群岛、关系图、批注、素材库五处铺满视图的抽屉都占自己的一栏，不再盖住画布；「并排 / 浮动」按钮和 `SheetPlacement` 去掉。抽屉的宽是它的份额，不小于下限（条目和文件 560、批注 400），下限给画布留 300，和侧栏刚打开时一样宽，两边合起来不到 600 时各占一半（`side_sheet_width`，画布按同一个数排）。
+  - **点的那一项留在原处**（`components/reflow.rs`）：画布变窄或变宽时卡片重排，`ReflowAnchor` 按抽屉打开的那张卡挪了多少去滚动，它在屏幕上的高度不变；没有打开的就按窗口里的第一张。双击的第二下可能落在别的卡片或抽屉上，`on_second_click` 让它仍然算在第一下点的那张上。
 - **清理与门禁**：移除未使用的 `Chip`、`Push`、`TaskBox`、`Palette::surface` 及 `tokens::page::{HINTS_*, ACT_*}`；修复全部 `glass_box(...).opacity(...)` 违规；新增 `cargo xtask check` 的 `design-system` 门禁（见 [F8](f8-testkit.md)）。
 - ~~下一波设计系统清扫清单~~：已于 2026-12-12 全部清零并收紧为零容忍门禁。
 

@@ -12,9 +12,8 @@ use dr_shell::strings::tp;
 use dr_shell::t;
 use dr_ui::Theme;
 use dr_ui::components::{
-    Button, CardAction, CardBody, EmptyState, HoverCard, OnSheetResize, PanelIconButton,
-    SHEET_MIN_WIDTH, SandCell, SectionHeader, Segmented, SheetPlacement, SheetResizeDrag,
-    docked_sheet_wrap, floating_sheet_area, scroll_y, sheet_placement, side_sheet_frame,
+    Button, CardAction, CardBody, EmptyState, HoverCard, PanelIconButton, SHEET_MIN_WIDTH,
+    SandCell, SectionHeader, Segmented, SheetResizeDrag, SideSheet, scroll_y, side_sheet_frame,
     side_sheet_header, with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
@@ -55,6 +54,34 @@ pub(crate) fn masonry_columns_and_width(list_width: f32, pad_x: f32, col_gap: f3
     (count, col_w)
 }
 
+/// The columns of a masonry `main_w` wide beside the side sheet, `full_w`
+/// without it. The sheet costs it columns, not the cards their size
+/// (2026-12-23 作者: they shrank though they had room; 「重排、换行之类的也行」);
+/// what the columns leave over, the cards fill by growing, or by shrinking a
+/// little into one more column where that is much the smaller change
+/// (「如果和编辑区 margin 太大，可以允许一些大小调整来填满空白」).
+pub(crate) fn masonry_columns_beside(
+    main_w: f32,
+    full_w: f32,
+    pad_x: f32,
+    col_gap: f32,
+) -> (usize, f32) {
+    let (count, card_w) = masonry_columns_and_width(full_w, pad_x, col_gap);
+    let avail = (main_w - pad_x * 2.0).max(96.0);
+    let fits = ((avail + col_gap + 0.01) / (card_w + col_gap)).floor() as usize;
+    if full_w - main_w < 0.5 || fits >= count {
+        return (count, card_w);
+    }
+    let fits = fits.max(1);
+    let filling = |columns: usize| (avail - col_gap * (columns - 1) as f32) / columns as f32;
+    let (grown, shrunk) = (filling(fits), filling(fits + 1));
+    if (card_w - shrunk) * 2.0 < grown - card_w {
+        (fits + 1, shrunk)
+    } else {
+        (fits, grown)
+    }
+}
+
 pub(crate) fn masonry_pic_height(pic_w: f32, h_over_w: f32) -> f32 {
     let max_h = (pic_w * 2.4).min(360.0);
     (pic_w * h_over_w).clamp(52.0, max_h).round()
@@ -83,6 +110,7 @@ pub(crate) struct MasonryLayout {
 
 pub(crate) fn compute_masonry_layout(
     main_w: f32,
+    full_w: f32,
     pad_x: f32,
     col_gap: f32,
     title_h: f32,
@@ -95,7 +123,7 @@ pub(crate) fn compute_masonry_layout(
             rects: Vec::new(),
         };
     }
-    let (count, col_w) = masonry_columns_and_width(main_w, pad_x, col_gap);
+    let (count, col_w) = masonry_columns_beside(main_w, full_w, pad_x, col_gap);
     let pic_w = (col_w - MASONRY_CARD_PAD * 2.0).max(76.0);
     let mut col_heights = vec![0.0_f32; count];
     let mut rects = Vec::with_capacity(specs.len());
@@ -120,7 +148,7 @@ pub(crate) fn compute_masonry_layout(
             .iter()
             .enumerate()
             .min_by(|(_, a), (_, b)| a.total_cmp(b))
-            .expect("at least two masonry columns");
+            .expect("at least one masonry column");
         let y = if *col_y > 0.0 { *col_y + col_gap } else { 0.0 };
         let x = col_idx as f32 * (col_w + col_gap);
         rects.push(MasonryCardRect {
@@ -620,21 +648,45 @@ impl LibraryPanel {
             .collect();
 
         let (layout, animating) = match width_plan {
-            MasonryWidthPlan::Settled(w) => (
-                compute_masonry_layout(w, pad_x, col_gap, title_h, sub_h, &specs),
+            MasonryWidthPlan::Settled { main_w, full_w } => (
+                compute_masonry_layout(main_w, full_w, pad_x, col_gap, title_h, sub_h, &specs),
                 false,
             ),
             MasonryWidthPlan::Animating {
                 narrow_w,
                 wide_w,
+                full_w,
                 progress,
             } => {
-                let narrow =
-                    compute_masonry_layout(narrow_w, pad_x, col_gap, title_h, sub_h, &specs);
-                let wide = compute_masonry_layout(wide_w, pad_x, col_gap, title_h, sub_h, &specs);
+                let narrow = compute_masonry_layout(
+                    narrow_w, narrow_w, pad_x, col_gap, title_h, sub_h, &specs,
+                );
+                let wide =
+                    compute_masonry_layout(wide_w, full_w, pad_x, col_gap, title_h, sub_h, &specs);
                 (interpolate_masonry_layout(&narrow, &wide, progress), true)
             }
         };
+
+        let places = items.iter().zip(&layout.rects).map(|(item, rect)| {
+            let key = match item {
+                MasonryEntry::Folder(f, ..) => folders::folder_key(&f.id),
+                MasonryEntry::File(m, _) => folders::material_key(&m.id),
+            };
+            (key, (rect.y, rect.y + rect.h))
+        });
+        self.grids.lay(id_prefix, layout.total_h, places.collect());
+        let (drawn, scroll) = (self.grids.drawn(), self.scroll.clone());
+        let (grid, height) = (id_prefix.to_owned(), layout.total_h);
+        let place_probe = canvas(
+            move |bounds, _, _| {
+                let top = bounds.top() - scroll.bounds().top() - scroll.offset().y;
+                drawn.borrow_mut().insert(grid, (f32::from(top), height));
+            },
+            |_, _, _, _| {},
+        )
+        .absolute()
+        .top_0()
+        .size_0();
 
         let cards = items.into_iter().zip(layout.rects).map(|(item, rect)| {
             let card_el = match item {
@@ -664,7 +716,11 @@ impl LibraryPanel {
         div()
             .relative()
             .w_full()
-            .h(px(layout.total_h))
+            // Its cards are placed, so it has no content of its own to keep
+            // the scrolling column from pressing it down to the window.
+            .flex_none()
+            .h(px(height))
+            .child(place_probe)
             .children(cards)
             .into_any_element()
     }
@@ -1585,7 +1641,6 @@ impl LibraryPanel {
         &self,
         asset_id: &str,
         page: Entity<MediaPage>,
-        docked: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1600,11 +1655,6 @@ impl LibraryPanel {
             .filter(|name| !name.trim().is_empty())
             .map(|name| name.to_owned().into())
             .unwrap_or_else(|| t(cx, keys::top_timeline::untitled::LIBRARY_ITEM));
-        let (dock_label, dock_icon) = if docked {
-            (t(cx, keys::v3_shell::SHEET_FLOAT), Icon::WindowRestore)
-        } else {
-            (t(cx, keys::v3_shell::SHEET_DOCK), Icon::Split)
-        };
         let leading = div()
             .min_w_0()
             .flex_1()
@@ -1630,18 +1680,6 @@ impl LibraryPanel {
             )
             .into_any_element();
         let head_actions = vec![
-            div()
-                .debug_selector(|| "se-sheet-dock".into())
-                .child(
-                    Button::new("se-sheet-dock", dock_label)
-                        .text()
-                        .small()
-                        .icon(dock_icon)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_sheet_placement(cx);
-                        })),
-                )
-                .into_any_element(),
             Button::new(
                 "se-sheet-open-tab",
                 t(cx, keys::super_element::isles::island::OPEN_IN_TAB),
@@ -1674,9 +1712,6 @@ impl LibraryPanel {
             .into_any_element();
         side_sheet_frame(
             "library-sheet",
-            docked,
-            self.sheet_width_ratio,
-            SHEET_MIN_WIDTH,
             t(cx, keys::super_element::isles::island::RESIZE),
             header,
             body,
@@ -1697,6 +1732,7 @@ impl Render for LibraryPanel {
             self.sheet_page = None;
         }
         let width_plan = self.masonry_width_plan(cx);
+        self.grids.begin();
         let pane_animating = self.pane_geometry.is_some_and(|g| !geom_is_settled(g));
         dr_ui::anim::keep_going(pane_animating, window);
         if let Some(reveal_id) = self.pending_reveal.clone()
@@ -2001,6 +2037,7 @@ impl Render for LibraryPanel {
         let wash = p.wash_accent();
         let ring = p.accent.alpha(0.55);
 
+        self.hold_in_place(width_plan);
         let main = div()
             .relative()
             .size_full()
@@ -2053,34 +2090,22 @@ impl Render for LibraryPanel {
             )
             .into_any_element();
 
-        let (docked_sheet, floating_sheet) = if filled
-            && let (Some(asset_id), Some(page)) =
-                (self.sheet_asset.clone(), self.sheet_page.clone())
-        {
-            match sheet_placement(cx) {
-                SheetPlacement::Docked => {
-                    let sheet =
-                        docked_sheet_wrap(self.render_sheet(&asset_id, page, true, window, cx));
-                    let resize_panel = cx.entity();
-                    let on_drag: OnSheetResize =
-                        Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                            resize_panel.update(cx, |p, cx| p.resize_sheet(event, cx));
-                        });
-                    (Some((self.sheet_width_ratio, sheet, on_drag)), None)
+        let sheet = self
+            .sheet_asset
+            .clone()
+            .zip(self.sheet_page.clone())
+            .filter(|_| filled)
+            .map(|(asset_id, page)| {
+                let resize_panel = cx.entity();
+                SideSheet {
+                    ratio: self.sheet_width_ratio,
+                    floor: SHEET_MIN_WIDTH,
+                    sheet: self.render_sheet(&asset_id, page, window, cx),
+                    on_drag: Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+                        resize_panel.update(cx, |p, cx| p.resize_sheet(event, cx));
+                    }),
                 }
-                SheetPlacement::Floating => {
-                    let sheet = floating_sheet_area(
-                        cx.listener(|p, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                            p.resize_sheet(event, cx);
-                        }),
-                        self.render_sheet(&asset_id, page, false, window, cx),
-                    );
-                    (None, Some(sheet))
-                }
-            }
-        } else {
-            (None, None)
-        };
+            });
 
         div()
             .id("material-library")
@@ -2099,7 +2124,7 @@ impl Render for LibraryPanel {
             }))
             .on_action(cx.listener(|p, _: &PasteFiles, _, cx| p.paste(cx)))
             .size_full()
-            .child(with_side_sheet(main, docked_sheet, floating_sheet))
+            .child(with_side_sheet(main, sheet))
     }
 }
 
@@ -2225,7 +2250,11 @@ impl Render for LibraryHead {
 
 #[cfg(test)]
 mod masonry_layout_tests {
-    use super::{MASONRY_MAX_COL_W, masonry_columns_and_width, masonry_pic_height};
+    use dr_ui::components::{SHEET_MIN_WIDTH, side_sheet_width};
+
+    use super::{
+        MASONRY_MAX_COL_W, masonry_columns_and_width, masonry_columns_beside, masonry_pic_height,
+    };
 
     #[test]
     fn masonry_adds_columns_and_caps_card_width() {
@@ -2253,6 +2282,37 @@ mod masonry_layout_tests {
             masonry_columns_and_width(2600.0, 12.0, 6.0).1,
             MASONRY_MAX_COL_W
         );
+    }
+
+    /// 2026-12-23 (the author: the cards shrank when the sheet opened though
+    /// they had room; and then: they may change a little to fill what is left
+    /// beside the sheet): fewer columns, filled to the edge, by cards near the
+    /// size they are without it and seldom smaller.
+    #[test]
+    fn the_side_sheet_takes_columns_and_the_cards_fill_what_is_left() {
+        for full in [900.0_f32, 1000.0, 1400.0, 1900.0, 2600.0] {
+            let (all, card) = masonry_columns_and_width(full, 12.0, 6.0);
+            assert_eq!(masonry_columns_beside(full, full, 12.0, 6.0), (all, card));
+            for ratio in (26..62).map(|ratio| ratio as f32 / 100.0) {
+                let main = full - side_sheet_width(full, ratio, SHEET_MIN_WIDTH);
+                let (columns, beside) = masonry_columns_beside(main, full, 12.0, 6.0);
+                assert!((1..all).contains(&columns), "{columns} of {all} in {main}");
+                let used = columns as f32 * (beside + 6.0) - 6.0;
+                assert!((used - (main - 24.0)).abs() < 0.1, "{used} fills {main}");
+                assert!(
+                    (0.85..1.3).contains(&(beside / card)),
+                    "{card} → {beside} in {main} of {full}"
+                );
+            }
+        }
+        // The window of the author's report: eight columns, then five a hair
+        // smaller, not four with a gap nearly a card wide.
+        let (all, card) = masonry_columns_and_width(1440.0, 12.0, 18.0);
+        let (columns, beside) = masonry_columns_beside(864.0, 1440.0, 12.0, 18.0);
+        assert_eq!((all, columns), (8, 5));
+        assert!(beside < card && beside > card * 0.95, "{card} → {beside}");
+        // Narrower than one card: it gives way.
+        assert_eq!(masonry_columns_beside(180.0, 2600.0, 12.0, 6.0), (1, 156.0));
     }
 
     #[test]

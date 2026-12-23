@@ -1012,7 +1012,6 @@ fn the_card_gives_the_name_its_row_and_keeps_its_actions_inside(cx: &mut TestApp
     let sheet = vcx.debug_bounds("peek-sheet").unwrap();
     for id in [
         "se-detail-start-edge",
-        "se-sheet-dock",
         "se-sheet-open-tab",
         "se-sheet-close",
     ] {
@@ -1054,27 +1053,82 @@ fn the_legend_stands_beside_the_card_and_the_sheet(cx: &mut TestAppContext) {
     let legend = vcx.debug_bounds("islands-legend").expect("the legend");
     assert!(
         legend.right() <= sheet.left(),
-        "the legend beside the floating sheet: {legend:?} {sheet:?}"
+        "the legend beside the sheet: {legend:?} {sheet:?}"
     );
-    // Toggle docked side-by-side placement: legend remains inside the canvas
-    // to the left of the docked sheet.
-    ov.update(vcx, |v, cx| {
-        v.peek().update(cx, |p, cx| {
-            p.set_placement(dr_view_peek::SheetPlacement::Docked, cx);
-        });
+}
+
+/// 2026-12-23: the canvas gives way to the sheet. A card in what is left of
+/// it does not move; one the sheet would have cut off comes out from the edge.
+#[gpui::test]
+fn the_card_the_sheet_is_open_on_stays_in_the_canvas(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, Pixels, ScrollDelta, ScrollEvent, ScrollSource, TouchPhase, point, px};
+    cx.executor().allow_parking();
+    let (_dir, lib, books) = setup_seed_fixture(dr_testkit::seed::Preset::Tiny);
+    init_test_shell(lib, books[0].clone(), cx);
+    let (shell, vcx) = cx.add_window_view(Workspace::new);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.book.v3().is_some() && ws.book_memory_ready())
     });
-    vcx.run_until_parked();
-    vcx.update(|window, cx| window.draw(cx).clear(cx));
-    let docked_sheet = vcx.debug_bounds("peek-sheet").unwrap();
-    let docked_legend = vcx.debug_bounds("islands-legend").expect("the legend");
-    assert!(
-        docked_legend.right() <= docked_sheet.left(),
-        "the legend beside the docked sheet: {docked_legend:?} {docked_sheet:?}"
-    );
-    ov.update(vcx, |v, cx| {
-        v.peek().update(cx, |p, cx| {
-            p.set_placement(dr_view_peek::SheetPlacement::Floating, cx);
+    let ov = mount_overview(&shell, vcx);
+    wait(vcx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Left) >= 1.0)
+    });
+    let id = vcx.update(|_, cx| ov.read(cx).elements()[0].id.clone());
+    let card: &'static str = Box::leak(format!("se-isles-card-{id}").into_boxed_str());
+    wait(vcx, |cx| cx.debug_bounds(card).is_some());
+    let whole = vcx.debug_bounds("se-viewport").unwrap();
+    let put = |vcx: &mut VisualTestContext, x: Pixels| {
+        let dx = x - vcx.debug_bounds(card).unwrap().center().x;
+        vcx.simulate_event(ScrollEvent {
+            position: point(whole.left() + px(12.0), whole.center().y),
+            delta: ScrollDelta::Pixels(point(dx, px(0.0))),
+            modifiers: Modifiers::default(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
         });
+        wait(vcx, |cx| {
+            (cx.debug_bounds(card).unwrap().center().x - x).abs() < px(1.0)
+        });
+    };
+    let open = |vcx: &mut VisualTestContext| {
+        vcx.update(|window, cx| {
+            ov.update(cx, |v, cx| v.focus_element(Some(id.clone()), window, cx))
+        });
+        wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_some());
+        for _ in 0..4 {
+            vcx.run_until_parked();
+            vcx.update(|window, cx| window.draw(cx).clear(cx));
+        }
+        (
+            vcx.debug_bounds(card).unwrap(),
+            vcx.debug_bounds("peek-sheet").unwrap(),
+        )
+    };
+    put(vcx, whole.left() + px(160.0));
+    let before = vcx.debug_bounds(card).unwrap();
+    let (at, sheet) = open(vcx);
+    assert!(
+        sheet.left() >= vcx.debug_bounds("se-viewport").unwrap().right() - px(1.0),
+        "beside the canvas: {sheet:?}"
+    );
+    assert!(
+        (at.center().x - before.center().x).abs() < px(1.0),
+        "{before:?} → {at:?}"
+    );
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.close_island(cx)));
+    wait(vcx, |cx| cx.debug_bounds("peek-sheet").is_none());
+    put(vcx, whole.right() - px(120.0));
+    let far = vcx.debug_bounds(card).unwrap();
+    let (at, sheet) = open(vcx);
+    assert!(
+        at.right() <= sheet.left() && at.left() >= whole.left(),
+        "out from the edge: {at:?} {sheet:?}"
+    );
+    // Closed, the canvas is back where it was.
+    vcx.update(|_, cx| ov.update(cx, |v, cx| v.close_island(cx)));
+    wait(vcx, |cx| {
+        cx.debug_bounds("peek-sheet").is_none()
+            && (cx.debug_bounds(card).unwrap().center().x - far.center().x).abs() < px(1.0)
     });
 }
 

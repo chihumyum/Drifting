@@ -26,7 +26,7 @@
 
 **2026-12-09（r1209 UI 打磨）：**
 
-- **点击节点直开右侧编辑抽屉 + 浮动/并排切换**：在左栏铺满（白板、群岛）与右栏铺满关系图统一启用 `EntryPeek` 直开模式（`direct_sheet = true`）：单击节点、岛头或岛内子层级分组头（`IslandGroupLayout::group_level_id`）直接展开右侧 `EntryPage` 临时编辑抽屉，跳过中间小卡；抽屉头部新增「并排 / 浮动」按钮（`se-sheet-dock`，全局记住 `SheetPlacement::Floating | Docked`），并排时 `EntryPeek::with_sheet` 与主画布分栏并排、不再遮挡画布（图例与岛屿自动按是否覆盖让位）。
+- **点击节点直开右侧编辑抽屉**：在左栏铺满（白板、群岛）与右栏铺满关系图统一启用 `EntryPeek` 直开模式（`direct_sheet = true`）：单击节点、岛头或岛内子层级分组头（`IslandGroupLayout::group_level_id`）直接展开右侧 `EntryPage` 临时编辑抽屉，跳过中间小卡。抽屉只和画布并排（2026-12-23，见 [F5](../foundations/f5-ui.md) 的「共享令牌与抽屉底座」；r1209 的「并排 / 浮动」按钮去掉），画布让出宽度，图例跟着画布的右边走；岛屿不动，只有点的那张卡或那座岛被切到时才移进来（`keep_in_canvas`），关掉抽屉时挪回来，中途自己拖过、缩放过就不挪（`put_back`）。
 - **群岛同段连线阈值改为手动输入**：`OverviewHeadEnd` 去掉预设档位循环按钮（`1 → 2 → 3 → 5`），改为可手动输入正整数的输入框（`se-threshold-input`，即时生效并在回车/失焦时规范化）。
 
 画布怎么接：

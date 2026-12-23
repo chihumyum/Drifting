@@ -22,8 +22,9 @@ pub mod menu;
 pub mod overlay;
 pub mod paper;
 pub mod range;
+pub mod reflow;
 pub mod reorder;
-pub mod scroll;
+mod scroll;
 pub mod select;
 pub mod sheet;
 pub mod toggles;
@@ -41,13 +42,13 @@ pub use hover_card::{CardAction, CardBody, CardKeys, HoverCard};
 pub use menu::{Menu, MenuItem, MenuWidth, RowIcon};
 pub use overlay::{Align, Dialog, Layer, Place, float, place};
 pub use range::{NumberField, Range};
+pub use reflow::{Placed, Reflow, ReflowAnchor, on_second_click};
 pub use scroll::{scroll_both, scroll_x, scroll_y};
 pub use select::{Choice, Select};
 pub use sheet::{
-    DEFAULT_WIDTH_RATIO, DOCKED_MIN_WIDTH, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SHEET_MIN_WIDTH,
-    SHEET_ROOM_LEFT, SheetPlacement, SheetResizeDrag, WIDTH_MAX, WIDTH_MIN, clamp_width_ratio,
-    docked_sheet_wrap, floating_sheet_area, resize_ratio_from_drag, set_sheet_placement,
-    sheet_placement, side_sheet_frame, side_sheet_header, toggle_sheet_placement, with_side_sheet,
+    CANVAS_MIN_WIDTH, DEFAULT_WIDTH_RATIO, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SHEET_MIN_WIDTH,
+    SheetResizeDrag, SideSheet, WIDTH_MAX, WIDTH_MIN, clamp_width_ratio, resize_ratio_from_drag,
+    side_sheet_frame, side_sheet_header, side_sheet_width, with_side_sheet,
 };
 pub use toggles::{ScopeToggle, Switch};
 pub use tooltip::{Tooltip, tooltip, tooltip_with_shortcut};

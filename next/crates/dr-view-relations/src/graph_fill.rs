@@ -34,7 +34,7 @@ use dr_model::v3::RelationDirection;
 use dr_shell::strings::t;
 use dr_ui::{
     Theme, anim,
-    components::{PanelIconButton, tooltip},
+    components::{PanelIconButton, on_second_click, tooltip},
     fonts::{Role, weight},
     glass,
     sand::{self, Icon, MarkLook},
@@ -43,7 +43,7 @@ use dr_ui::{
 };
 use dr_view_peek::EntryPeek;
 use gpui::{
-    AnyElement, Bounds, Context, DispatchPhase, ElementId, Entity, FontWeight, Hsla,
+    AnyElement, App, Bounds, Context, DispatchPhase, ElementId, Entity, FontWeight, Hsla,
     InteractiveElement as _, IntoElement, MouseButton, MouseDownEvent, MouseMoveEvent,
     ParentElement as _, PathBuilder, PinchEvent, Pixels, Point, Render, ScrollDelta, ScrollEvent,
     SharedString, StatefulInteractiveElement as _, Styled as _, TextAlign, TextRun, Window, canvas,
@@ -86,6 +86,14 @@ const LABEL_MAX: f32 = 96.0 - 2.0 * LABEL_PAD_X;
 const DRAG_SLOP: f32 = 3.0;
 /// The room kept round the whole graph while the view follows it.
 const FIT_MARGIN: f32 = 24.0;
+
+/// How far the graph was panned for its sheet's name to be seen beside it,
+/// and where that left it.
+struct Revealed {
+    by: f32,
+    pan: (f32, f32),
+    zoom: f32,
+}
 
 /// One name the rail hands the graph.
 #[derive(Clone, Debug, PartialEq)]
@@ -233,8 +241,11 @@ pub struct RelationGraph {
     /// What a single click on a name does: the detail card, or the entry
     /// when there is no card.
     pick: OpenEntry,
-    /// The detail card, drawn over the graph's top right (or docked beside it).
+    /// The detail card, over the graph's top right, and the sheet beside it.
     peek: Option<Entity<EntryPeek>>,
+    /// The sheet was beside the graph when the viewport last changed size.
+    beside: bool,
+    revealed: Option<Revealed>,
     /// The names the last frame drew lit.
     lit: Vec<String>,
     bold_node: Option<String>,
@@ -263,6 +274,8 @@ impl RelationGraph {
             open: Rc::new(|_, _, _| {}),
             pick: Rc::new(|_, _, _| {}),
             peek: None,
+            beside: false,
+            revealed: None,
             lit: Vec::new(),
             bold_node: None,
             node_glass: HashMap::new(),
@@ -423,6 +436,45 @@ impl RelationGraph {
             .clamp(ZOOM_MIN, 1.0);
         self.zoom = zoom;
         self.pan = (-(x0 + x1) * 0.5 * zoom, -(y0 + y1) * 0.5 * zoom);
+    }
+
+    /// The viewport was `old` until this frame. The pan is from its middle,
+    /// so a sheet opening, closing or dragged beside it would move every name
+    /// by half its width: they stay where they were, but for the name the
+    /// sheet is open on, which comes out from the edge when that cut it off
+    /// and goes back when the sheet closes.
+    fn viewport_changed(&mut self, old: Bounds<Pixels>, cx: &App) {
+        let peek = self.peek.as_ref().map(|p| p.read(cx));
+        let beside = peek.is_some_and(EntryPeek::is_beside);
+        let was = std::mem::replace(&mut self.beside, beside);
+        if self.follow || !(beside || was) {
+            return;
+        }
+        // As long as the author has not moved the graph since.
+        let mut by = self
+            .revealed
+            .take()
+            .filter(|r| r.pan == self.pan && r.zoom == self.zoom)
+            .map_or(0.0, |r| r.by);
+        let now = self.viewport.get();
+        self.pan.0 += f32::from(old.size.width - now.size.width) * 0.5;
+        if !beside {
+            self.pan.0 += by;
+            return;
+        }
+        if let Some(name) = peek
+            .and_then(EntryPeek::subject)
+            .and_then(|id| self.name_box(id))
+        {
+            let hidden = f32::from(name.right() - now.right() + px(FIT_MARGIN)).max(0.0);
+            self.pan.0 -= hidden;
+            by += hidden;
+        }
+        self.revealed = (by > 0.0).then_some(Revealed {
+            by,
+            pan: self.pan,
+            zoom: self.zoom,
+        });
     }
 
     fn viewport_middle(&self) -> Point<Pixels> {
@@ -1092,6 +1144,8 @@ impl Render for RelationGraph {
                 if (old.size.width - bounds.size.width).abs() > px(0.5)
                     || (old.size.height - bounds.size.height).abs() > px(0.5)
                 {
+                    me.update(cx, |graph, cx| graph.viewport_changed(old, cx))
+                        .ok();
                     let me = me.clone();
                     window.defer(cx, move |_, cx| {
                         me.update(cx, |_, cx| cx.notify()).ok();
@@ -1252,12 +1306,15 @@ impl Render for RelationGraph {
                     if let Some(id) = graph.finish(Some(e.position), cx) {
                         // A double click opens the entry in a tab; a click,
                         // the card (as on the board and the islands).
-                        let run = if e.click_count > 1 {
-                            graph.open.clone()
-                        } else {
-                            graph.pick.clone()
-                        };
-                        run(&id, window, cx);
+                        if e.click_count > 1 {
+                            graph.open.clone()(&id, window, cx);
+                            return;
+                        }
+                        graph.pick.clone()(&id, window, cx);
+                        if graph.peek.is_some() {
+                            let open = graph.open.clone();
+                            on_second_click(move |window, cx| open(&id, window, cx), cx);
+                        }
                     }
                 }),
             )

@@ -1,74 +1,39 @@
 //! Shared right-side temporary editor sheet layout and frame.
 //!
 //! Used by filled canvases (Board, Islands, Relations via `dr-view-peek`,
-//! Library via `dr-view-material`, and Review via `dr-view-review`) so
-//! Floating/Docked placement, resize handles, ground scoping, and borders
-//! behave identically across the workspace.
+//! Library via `dr-view-material`, and Review via `dr-view-review`) so the
+//! sheet's place, width, resize handle, ground and border are the same across
+//! the workspace.
+//!
+//! The sheet always stands beside its canvas, which gives way and lays its
+//! cards out again in the width left (2026-12-23 作者定: 「那去掉浮动吧」).
+//! Until then it could also float over the canvas's right edge, where the
+//! board, the review and the library could not be scrolled out from under it.
 
 use std::rc::Rc;
 
-use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, Global,
-    InteractiveElement, IntoElement, MouseButton, ParentElement, Render, SharedString,
-    StatefulInteractiveElement, Styled, Window, div, px, relative,
+    AnyElement, App, AppContext as _, Context, DragMoveEvent, ElementId, InteractiveElement,
+    IntoElement, MouseButton, ParentElement, Render, SharedString, StatefulInteractiveElement,
+    Styled, Window, div, px, relative,
 };
 
 use crate::Theme;
 use crate::glass::{self, Ground};
-use crate::tokens::{radius, surface};
+use crate::tokens::surface;
 
-/// How a right-side temporary editor sheet sits relative to its filled canvas.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum SheetPlacement {
-    /// Floats over the right edge of the canvas.
-    #[default]
-    Floating,
-    /// Sits side by side with the canvas, narrowing the main area.
-    Docked,
-}
-
-#[derive(Default)]
-struct SheetPlacementGlobal {
-    placement: SheetPlacement,
-}
-
-impl Global for SheetPlacementGlobal {}
-
-/// Returns the shared default placement for temporary editor sheets.
-pub fn sheet_placement(cx: &App) -> SheetPlacement {
-    cx.try_global::<SheetPlacementGlobal>()
-        .map_or(SheetPlacement::Floating, |g| g.placement)
-}
-
-/// Persists the shared placement for temporary editor sheets across canvases.
-pub fn set_sheet_placement(placement: SheetPlacement, cx: &mut App) {
-    if cx.has_global::<SheetPlacementGlobal>() {
-        cx.global_mut::<SheetPlacementGlobal>().placement = placement;
-    } else {
-        cx.set_global(SheetPlacementGlobal { placement });
-    }
-}
-
-pub fn toggle_sheet_placement(cx: &mut App) -> SheetPlacement {
-    let next = match sheet_placement(cx) {
-        SheetPlacement::Floating => SheetPlacement::Docked,
-        SheetPlacement::Docked => SheetPlacement::Floating,
-    };
-    set_sheet_placement(next, cx);
-    next
-}
-
-/// Default minimum width of a floating entry/media temporary editor sheet.
+/// The least width of an entry's or a file's sheet: narrower, the page in it
+/// wraps every few words (2026-12-06). It gives way on a narrow canvas, see
+/// [`side_sheet_width`].
 pub const SHEET_MIN_WIDTH: f32 = 560.0;
 
-/// Minimum width of a narrower review/annotation temporary editor sheet.
+/// The least width of the narrower review sheet, giving way likewise.
 pub const REVIEW_SHEET_MIN_WIDTH: f32 = 400.0;
 
-/// Minimum left clearance kept for the canvas beside a floating sheet.
-pub const SHEET_ROOM_LEFT: f32 = 24.0;
-
-pub const DOCKED_MIN_WIDTH: f32 = 280.0;
+/// What a sheet's least width leaves of a narrow canvas: as much as a
+/// sidebar opens with, which its cards are laid out for too, or half where
+/// even that is more. Only the author's drag makes a sheet wider.
+pub const CANVAS_MIN_WIDTH: f32 = 300.0;
 
 pub const WIDTH_MIN: f32 = 0.26;
 pub const WIDTH_MAX: f32 = 0.62;
@@ -76,6 +41,13 @@ pub const DEFAULT_WIDTH_RATIO: f32 = 0.40;
 
 pub fn clamp_width_ratio(ratio: f32) -> f32 {
     ratio.clamp(WIDTH_MIN, WIDTH_MAX)
+}
+
+/// How wide a sheet with the share `ratio` and the least width `floor` is
+/// drawn beside its canvas, `total` wide together: its share, or its least
+/// width where the share is less, which leaves [`CANVAS_MIN_WIDTH`].
+pub fn side_sheet_width(total: f32, ratio: f32, floor: f32) -> f32 {
+    (total * ratio).max(floor.min((total - CANVAS_MIN_WIDTH).max(total * 0.5)))
 }
 
 pub fn resize_ratio_from_drag(event: &DragMoveEvent<SheetResizeDrag>) -> Option<f32> {
@@ -100,97 +72,74 @@ impl Render for SheetResizeDrag {
 /// Callback run while dragging the left resize handle of a sheet.
 pub type OnSheetResize = Rc<dyn Fn(&DragMoveEvent<SheetResizeDrag>, &mut Window, &mut App)>;
 
-/// Lays out a filled canvas's `main` area alongside an optional temporary
-/// editor sheet: side by side in [`SheetPlacement::Docked`], or floating over
-/// the right edge in [`SheetPlacement::Floating`].
-pub fn with_side_sheet(
-    main: AnyElement,
-    docked: Option<(f32, AnyElement, OnSheetResize)>,
-    floating: Option<AnyElement>,
-) -> AnyElement {
-    if let Some((ratio, sheet, on_drag)) = docked {
-        div()
-            .id("peek-split-row")
-            .debug_selector(|| "peek-split-row".into())
-            .relative()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .flex()
-            .flex_row()
-            .on_drag_move(move |event: &DragMoveEvent<SheetResizeDrag>, window, cx| {
-                on_drag(event, window, cx);
-            })
-            .child(
-                div()
-                    .debug_selector(|| "peek-split-main".into())
-                    .flex_1()
-                    .min_w_0()
-                    .h_full()
-                    .relative()
-                    .overflow_hidden()
-                    .child(main),
-            )
-            .child(
-                div()
-                    .flex_none()
-                    .h_full()
-                    .w(relative(ratio))
-                    .min_w(px(DOCKED_MIN_WIDTH))
-                    .child(sheet),
-            )
-            .into_any_element()
-    } else {
-        div()
-            .relative()
-            .size_full()
-            .min_w_0()
-            .min_h_0()
-            .child(main)
-            .children(floating)
-            .into_any_element()
-    }
+/// An open temporary editor sheet, for [`with_side_sheet`].
+pub struct SideSheet {
+    /// Its share of the canvas and itself together.
+    pub ratio: f32,
+    /// Its least width ([`SHEET_MIN_WIDTH`], [`REVIEW_SHEET_MIN_WIDTH`]).
+    pub floor: f32,
+    /// The sheet, from [`side_sheet_frame`].
+    pub sheet: AnyElement,
+    pub on_drag: OnSheetResize,
 }
 
-pub fn docked_sheet_wrap(sheet: AnyElement) -> AnyElement {
-    div()
-        .id("peek-sheet-docked")
-        .debug_selector(|| "peek-sheet-docked".into())
+/// Lays out a filled canvas's `main` area with its temporary editor sheet,
+/// when one is open, beside it ([`side_sheet_width`] says how wide).
+pub fn with_side_sheet(main: AnyElement, sheet: Option<SideSheet>) -> AnyElement {
+    let row = div()
+        .id("peek-split-row")
+        .debug_selector(|| "peek-split-row".into())
+        .relative()
         .size_full()
         .min_w_0()
         .min_h_0()
         .flex()
         .flex_row()
-        .child(sheet)
-        .into_any_element()
-}
-
-/// Wraps a floating sheet over the right edge of its canvas, handling resize drags.
-pub fn floating_sheet_area(
-    on_drag: impl Fn(&DragMoveEvent<SheetResizeDrag>, &mut Window, &mut App) + 'static,
-    sheet: AnyElement,
-) -> AnyElement {
-    div()
-        .id("peek-sheet-area")
-        .absolute()
-        .inset_0()
-        .flex()
-        .flex_row()
-        .justify_end()
-        .py(px(12.0))
-        .on_drag_move(on_drag)
-        .child(sheet)
-        .into_any_element()
+        .child(super::reflow::second_click_layer());
+    let area = div()
+        .debug_selector(|| "peek-split-main".into())
+        .min_w_0()
+        .h_full()
+        .relative()
+        .overflow_hidden();
+    let Some(SideSheet {
+        ratio,
+        floor,
+        sheet,
+        on_drag,
+    }) = sheet
+    else {
+        return row.child(area.flex_1().child(main)).into_any_element();
+    };
+    row.on_drag_move(move |event: &DragMoveEvent<SheetResizeDrag>, window, cx| {
+        on_drag(event, window, cx);
+    })
+    // `side_sheet_width`, as a row lays it out: the sheet has half, or its
+    // share where that is more, and grows to its least width before the
+    // canvas does from its own (all but alone, by the two factors).
+    .child(
+        area.flex_basis(px(CANVAS_MIN_WIDTH))
+            .flex_grow_1()
+            .flex_shrink_1()
+            .child(main),
+    )
+    .child(
+        div()
+            .h_full()
+            .flex_grow(1000.0)
+            .flex_shrink_0()
+            .flex_basis(relative(0.5))
+            .max_w(px(floor))
+            .min_w(relative(ratio))
+            .child(sheet),
+    )
+    .into_any_element()
 }
 
 /// Renders the shared paper frame of a right-side temporary editor sheet with
 /// its left resize handle, pointer occlusion, ground scope, header, and body.
-#[allow(clippy::too_many_arguments)]
 pub fn side_sheet_frame(
     id: impl Into<ElementId>,
-    docked: bool,
-    width_ratio: f32,
-    min_width: f32,
     resize_label: SharedString,
     header: AnyElement,
     body: AnyElement,
@@ -201,25 +150,11 @@ pub fn side_sheet_frame(
     let inner = div()
         .id(id)
         .debug_selector(|| "peek-sheet".into())
-        .h_full()
-        .when(docked, |el| {
-            el.w_full()
-                .min_w_0()
-                .bg(p.paper.solid())
-                .border_l(px(surface::HAIRLINE))
-                .border_color(p.hairline())
-        })
-        .when(!docked, |el| {
-            el.flex_basis(px(min_width))
-                .flex_shrink_1()
-                .min_w(relative(width_ratio))
-                .ml(px(SHEET_ROOM_LEFT))
-                .mr(px(12.0))
-                .rounded(px(radius::MD))
-                .bg(p.paper.solid())
-                .border(px(surface::HAIRLINE))
-                .border_color(p.hairline())
-        })
+        .size_full()
+        .min_w_0()
+        .bg(p.paper.solid())
+        .border_l(px(surface::HAIRLINE))
+        .border_color(p.hairline())
         .occlude()
         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
         .flex()

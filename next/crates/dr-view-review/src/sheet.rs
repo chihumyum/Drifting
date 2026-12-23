@@ -12,8 +12,7 @@ use dr_i18n::keys;
 use dr_model::v3::RichText;
 use dr_ui::Theme;
 use dr_ui::components::{
-    Button, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SheetPlacement, SheetResizeDrag,
-    docked_sheet_wrap, floating_sheet_area, scroll_y, sheet_placement, side_sheet_frame,
+    Button, REVIEW_SHEET_MIN_WIDTH, SheetResizeDrag, SideSheet, scroll_y, side_sheet_frame,
     side_sheet_header,
 };
 use dr_ui::fonts::{Role, weight};
@@ -117,37 +116,21 @@ impl ReviewView {
         &self,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> (Option<(f32, AnyElement, OnSheetResize)>, Option<AnyElement>) {
+    ) -> Option<SideSheet> {
         if !self.is_filled {
-            return (None, None);
+            return None;
         }
-        let Some(cid) = self.sheet_id.clone() else {
-            return (None, None);
-        };
-        let Some(item) = self.items.iter().find(|i| i.id == cid).cloned() else {
-            return (None, None);
-        };
-        let docked = sheet_placement(cx) == SheetPlacement::Docked;
-        let frame = self.build_sheet_frame(&item, docked, window, cx);
-        if docked {
-            let resize_view = cx.entity();
-            let on_drag: OnSheetResize =
-                Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                    resize_view.update(cx, |this, cx| this.resize_sheet(event, cx));
-                });
-            (
-                Some((self.sheet_width_ratio, docked_sheet_wrap(frame), on_drag)),
-                None,
-            )
-        } else {
-            let floating = floating_sheet_area(
-                cx.listener(|this, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                    this.resize_sheet(event, cx);
-                }),
-                frame,
-            );
-            (None, Some(floating))
-        }
+        let cid = self.sheet_id.clone()?;
+        let item = self.items.iter().find(|i| i.id == cid).cloned()?;
+        let resize_view = cx.entity();
+        Some(SideSheet {
+            ratio: self.sheet_width_ratio,
+            floor: REVIEW_SHEET_MIN_WIDTH,
+            sheet: self.build_sheet_frame(&item, window, cx),
+            on_drag: Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+                resize_view.update(cx, |this, cx| this.resize_sheet(event, cx));
+            }),
+        })
     }
 
     fn sheet_context<'a>(&'a self, item: &'a CommentInfo, interactive: bool) -> SheetContext<'a> {
@@ -824,20 +807,16 @@ impl ReviewView {
     fn build_sheet_frame(
         &self,
         item: &CommentInfo,
-        docked: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let ctx = self.sheet_context(item, true);
-        let header = self.sheet_header(&ctx, docked, &theme, window, cx);
+        let header = self.sheet_header(&ctx, &theme, window, cx);
         let body = self.build_detail_body(&ctx, &theme, cx);
 
         side_sheet_frame(
             ElementId::Name(format!("{}-sheet", self.id).into()),
-            docked,
-            self.sheet_width_ratio,
-            REVIEW_SHEET_MIN_WIDTH,
             self.i18n
                 .t(keys::super_element::isles::island::RESIZE)
                 .to_owned()
@@ -852,23 +831,11 @@ impl ReviewView {
     fn sheet_header(
         &self,
         ctx: &SheetContext<'_>,
-        docked: bool,
         theme: &Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let (p, s) = (theme.palette, theme.scale);
-        let (dock_label, dock_icon) = if docked {
-            (
-                SharedString::from(self.i18n.t(keys::v3_shell::SHEET_FLOAT).to_owned()),
-                Icon::WindowRestore,
-            )
-        } else {
-            (
-                SharedString::from(self.i18n.t(keys::v3_shell::SHEET_DOCK).to_owned()),
-                Icon::Split,
-            )
-        };
         let leading = div()
             .min_w_0()
             .flex_1()
@@ -911,18 +878,6 @@ impl ReviewView {
             .into_any_element();
 
         let head_actions = vec![
-            div()
-                .debug_selector(|| "se-sheet-dock".into())
-                .child(
-                    Button::new("se-sheet-dock", dock_label)
-                        .text()
-                        .small()
-                        .icon(dock_icon)
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            this.toggle_sheet_placement(cx);
-                        })),
-                )
-                .into_any_element(),
             Button::new(
                 "se-sheet-close",
                 self.i18n

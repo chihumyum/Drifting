@@ -40,6 +40,7 @@ use super::preview::{self, CARD_CAP, FADE, Marks, Preview, Shown};
 use super::*;
 use crate::data::v3::Drop;
 use dr_ui::{
+    components::{Placed, Reflow, on_second_click},
     fonts::weight,
     glass,
     sand::SandMask,
@@ -150,6 +151,11 @@ fn glass_slip_box(
     .role(gpui::Role::Button)
 }
 
+/// Opens `target` in the workspace.
+fn open_in(ws: &WeakEntity<dr_shell::Workspace>, target: &Target, how: Open, cx: &mut App) {
+    let _ = ws.update(cx, |ws, cx| ws.open(target.clone(), how, cx));
+}
+
 /// One card as its section lays it out.
 struct CardLayout {
     preview: Option<Rc<Preview>>,
@@ -173,8 +179,52 @@ struct SectionLayout {
     columns: Vec<Vec<usize>>,
     cards: Vec<CardLayout>,
     card_w: f32,
+    /// How far down the board it begins.
+    top: f32,
     /// Its head and its tallest column.
     height: f32,
+}
+
+impl SectionLayout {
+    /// Each card's index, top and bottom (its gap below it included), down
+    /// the board.
+    fn places(&self) -> impl Iterator<Item = (usize, f32, f32)> + '_ {
+        let head = self
+            .head
+            .as_ref()
+            .map_or(0.0, |_| HEAD_HEIGHT + HEAD_CARD_GAP);
+        self.columns.iter().flat_map(move |column| {
+            let mut y = self.top + head;
+            column.iter().map(move |&i| {
+                let top = y;
+                y += self.cards[i].height + CARD_GAP;
+                (i, top, y)
+            })
+        })
+    }
+
+    /// Marks the cards in or near the board's window, `near` down the board.
+    fn mark_near(&mut self, near: (f32, f32)) {
+        let seen: Vec<usize> = self
+            .places()
+            .filter(|(_, top, bottom)| *bottom >= near.0 && *top <= near.1)
+            .map(|(i, ..)| i)
+            .collect();
+        for i in seen {
+            self.cards[i].near = true;
+        }
+    }
+
+    /// Where `id`, the section's level or a card in it, stands.
+    fn place(&self, section: &BoardSection, id: &str) -> Option<Placed> {
+        if self.head.is_some() && section.level == id {
+            return Some((self.top, self.top + HEAD_HEIGHT));
+        }
+        let at = section.cards.iter().position(|c| c.id == id)?;
+        self.places()
+            .find(|(i, ..)| *i == at)
+            .map(|(_, top, bottom)| (top, bottom))
+    }
 }
 
 /// The time a frame has left to measure cards in.
@@ -619,7 +669,6 @@ impl LevelDisplay {
             _ => f32::from(window.viewport_size().height),
         };
         let view_top = -f32::from(self.scroll.offset().y);
-        let near = (view_top - NEAR_ROOM, view_top + view_h + NEAR_ROOM);
         let mut budget = Budget {
             until: Instant::now() + MEASURE_BUDGET,
             short: false,
@@ -633,6 +682,7 @@ impl LevelDisplay {
             .px(px(PAD_X))
             .when_some(coming, |el, level| el.opacity(level));
         let mut y = PAD_TOP;
+        let mut laid = Vec::with_capacity(sections.len());
         for (index, section) in sections.iter().enumerate().filter(|_| !held) {
             let gap = match (index, section.depth) {
                 (0, _) => 0.0,
@@ -641,19 +691,58 @@ impl LevelDisplay {
             };
             let width = inner - section.depth as f32 * SECTION_INDENT;
             y += gap;
-            let laid = self.lay_out_section(
+            let layout = self.lay_out_section(
                 section,
                 width,
                 y,
-                near,
                 (&shown, drawn.is_some()),
                 &mut budget,
                 &theme,
                 window,
                 cx,
             );
-            y += laid.height;
-            content = content.child(self.board_section(section, laid, gap, window, cx));
+            y += layout.height;
+            laid.push((section, gap, layout));
+        }
+        // The card its sheet is open on stays where it was clicked while the
+        // board, wider or narrower, deals its cards into other columns.
+        let view_top = match drawn {
+            Some(width) if !held => {
+                let subject = self
+                    .board_peek()
+                    .and_then(|peek| peek.read(cx).subject().map(str::to_owned));
+                let top = self.board_anchor.borrow_mut().follow(
+                    Reflow {
+                        width,
+                        view_top,
+                        view_h,
+                        subject: subject.as_deref(),
+                        settling: budget.short,
+                    },
+                    |id| laid.iter().find_map(|(s, _, l)| l.place(s, id)),
+                    |from| {
+                        let cards = laid.iter().flat_map(|(section, _, l)| {
+                            l.places()
+                                .map(|(i, top, bottom)| (&section.cards[i].id, top, bottom))
+                        });
+                        cards
+                            .filter(|(_, _, bottom)| *bottom > from)
+                            .min_by(|a, b| a.1.total_cmp(&b.1))
+                            .map(|(id, ..)| id.clone())
+                    },
+                );
+                if (top - view_top).abs() > 0.5 {
+                    self.scroll
+                        .set_offset(point(self.scroll.offset().x, px(-top)));
+                }
+                top
+            }
+            _ => view_top,
+        };
+        let near = (view_top - NEAR_ROOM, view_top + view_h + NEAR_ROOM);
+        for (section, gap, mut layout) in laid {
+            layout.mark_near(near);
+            content = content.child(self.board_section(section, layout, gap, window, cx));
         }
         if budget.short {
             window.request_animation_frame();
@@ -798,17 +887,16 @@ impl LevelDisplay {
     }
 
     /// One section's cards placed in columns `width` wide in all, the
-    /// section's top `top` down the board: each card's height as drawn, and
-    /// whether it is in or near the board's window (`near`, from the top of
-    /// the board's content). `shown`: the book's previews, and whether the
-    /// board's width is known (no card is measured before it is).
+    /// section's top `top` down the board: each card's height as drawn (none
+    /// marked near the board's window yet). `shown`: the book's previews,
+    /// and whether the board's width is known (no card is measured before it
+    /// is).
     #[allow(clippy::too_many_arguments)]
     fn lay_out_section(
         &self,
         section: &BoardSection,
         width: f32,
         top: f32,
-        near: (f32, f32),
         shown: (&Shown, bool),
         budget: &mut Budget,
         theme: &Theme,
@@ -861,21 +949,16 @@ impl LevelDisplay {
         let head = head_layout
             .as_ref()
             .map_or(0.0, |_| HEAD_HEIGHT + HEAD_CARD_GAP);
-        let mut tallest: f32 = 0.0;
-        for column in &columns {
-            let mut y = top + head;
-            for &i in column {
-                let bottom = y + cells[i];
-                cards[i].near = bottom >= near.0 && y <= near.1;
-                y = bottom;
-            }
-            tallest = tallest.max(y - top - head);
-        }
+        let tallest = columns
+            .iter()
+            .map(|column| column.iter().map(|&i| cells[i]).sum::<f32>())
+            .fold(0.0, f32::max);
         SectionLayout {
             head: head_layout,
             columns,
             cards,
             card_w,
+            top,
             height: head + tallest,
         }
     }
@@ -1249,17 +1332,16 @@ impl LevelDisplay {
                 && event.click_count() <= 1
             {
                 let _ = me.update(cx, |this, cx| this.toggle_peek(&peek_id, cx));
+                let (ws, target) = (ws.clone(), open_target.clone());
+                on_second_click(move |_, cx| open_in(&ws, &target, Open::KEEP, cx), cx);
                 return;
             }
-            let Some(ws) = ws.upgrade() else {
-                return;
-            };
             let how = if event.click_count() > 1 {
                 Open::KEEP
             } else {
                 Open::PREVIEW
             };
-            ws.update(cx, |ws, cx| ws.open(open_target.clone(), how, cx));
+            open_in(&ws, &open_target, how, cx);
         };
         let key = format!("{surface:?}-{}-{level}", self.host.level);
         let id = format!("v3-board-head-{surface:?}-{level}");
@@ -1407,17 +1489,16 @@ impl LevelDisplay {
                 && event.click_count() <= 1
             {
                 let _ = me.update(cx, |this, cx| this.toggle_peek(&peek_id, cx));
+                let (ws, target) = (weak.clone(), open.clone());
+                on_second_click(move |_, cx| open_in(&ws, &target, Open::KEEP, cx), cx);
                 return;
             }
-            let Some(ws) = weak.upgrade() else {
-                return;
-            };
             let how = if event.click_count() > 1 {
                 Open::KEEP
             } else {
                 Open::PREVIEW
             };
-            ws.update(cx, |ws, cx| ws.open(open.clone(), how, cx));
+            open_in(&weak, &open, how, cx);
         };
         let bounds = overlay::use_bounds(
             SharedString::from(format!("v3-board-bounds-{key}")),

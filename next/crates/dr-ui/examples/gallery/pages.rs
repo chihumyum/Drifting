@@ -15,8 +15,7 @@ use dr_ui::{
         DockMark, DockTab, EmptyState, HoverCard, IconButton, InlineEdit, Leaf, LeafDay, Loading,
         Menu, MenuItem, MenuWidth, Mount, NotificationPill, NumberField, PanelIconButton, Pill,
         PillGroup, Progress, Range, RowIcon, SandCell, ScopeToggle, Seal, SectionHeader, Segmented,
-        Select, SheetPlacement, Switch, TabDock, Ticks, Traced, docked_sheet_wrap,
-        floating_sheet_area, overlay,
+        Select, SideSheet, Switch, TabDock, Ticks, Traced, overlay,
         paper::{flat_surface, slip_card},
         scroll_y, side_sheet_frame, side_sheet_header, with_side_sheet,
     },
@@ -1651,30 +1650,8 @@ pub fn surfaces(
         ],
     );
 
-    // 4. sheet preview (side_sheet_header & side_sheet_frame, Docked / Floating)
-    let docked = g.preview_sheet_placement == SheetPlacement::Docked;
-    let e_seg = e.clone();
-    let e_toggle = e.clone();
-    let sheet_controls = SectionHeader::new("侧滑稿纸 · sheet")
-        .structure()
-        .count(if docked { "Docked" } else { "Floating" })
-        .trailing(
-            Segmented::new(
-                "demo-sheet-placement",
-                ["浮层", "停靠"],
-                usize::from(docked),
-            )
-            .on_change(move |i, _, cx| {
-                e_seg.update(cx, |g, cx| {
-                    g.preview_sheet_placement = if i == 0 {
-                        SheetPlacement::Floating
-                    } else {
-                        SheetPlacement::Docked
-                    };
-                    cx.notify();
-                });
-            }),
-        );
+    // 4. sheet preview (side_sheet_header & side_sheet_frame beside a canvas)
+    let sheet_controls = SectionHeader::new("侧滑稿纸 · sheet").structure();
     let sheet_header = side_sheet_header(
         row()
             .gap(px(space::S2))
@@ -1694,29 +1671,6 @@ pub fn surfaces(
             )
             .into_any_element(),
         vec![
-            PanelIconButton::new(
-                "sheet-preview-toggle",
-                if docked {
-                    Icon::WindowRestore
-                } else {
-                    Icon::Split
-                },
-            )
-            .label(if docked {
-                "切换为浮层"
-            } else {
-                "停靠到右侧"
-            })
-            .on_click(move |_, _, cx| {
-                e_toggle.update(cx, |g, cx| {
-                    g.preview_sheet_placement = match g.preview_sheet_placement {
-                        SheetPlacement::Floating => SheetPlacement::Docked,
-                        SheetPlacement::Docked => SheetPlacement::Floating,
-                    };
-                    cx.notify();
-                });
-            })
-            .into_any_element(),
             PanelIconButton::new("sheet-preview-close", Icon::Close)
                 .label("关闭")
                 .into_any_element(),
@@ -1737,11 +1691,7 @@ pub fn surfaces(
                 .tabular_nums()
                 .type_px(s.micro, s.line_micro)
                 .text_color(p.ink(3).solid())
-                .child(if docked {
-                    "Docked · 与画布并排分栏"
-                } else {
-                    "Floating · 悬于画布右侧"
-                }),
+                .child("与画布并排分栏"),
         )
         .child(
             div()
@@ -1761,9 +1711,6 @@ pub fn surfaces(
         .into_any_element();
     let sheet_frame = side_sheet_frame(
         "gallery-side-sheet",
-        docked,
-        0.54,
-        320.0,
         "调整侧滑稿纸宽度".into(),
         sheet_header,
         sheet_body,
@@ -1823,19 +1770,15 @@ pub fn surfaces(
         .border(px(surface::HAIRLINE))
         .border_color(p.hairline())
         .overflow_hidden()
-        .child(if docked {
-            with_side_sheet(
-                main_canvas,
-                Some((0.54, docked_sheet_wrap(sheet_frame), noop_resize)),
-                None,
-            )
-        } else {
-            with_side_sheet(
-                main_canvas,
-                None,
-                Some(floating_sheet_area(|_, _, _| {}, sheet_frame)),
-            )
-        });
+        .child(with_side_sheet(
+            main_canvas,
+            Some(SideSheet {
+                ratio: 0.54,
+                floor: 320.0,
+                sheet: sheet_frame,
+                on_drag: noop_resize,
+            }),
+        ));
     let sheet_demo = col()
         .w_full()
         .gap(px(space::S3))

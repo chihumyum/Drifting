@@ -15,8 +15,8 @@ use dr_view_elements::fields::{KEY_LEAST, KEY_WIDTH, VALUE_ROOM};
 use dr_view_peek::{EntryPeek, Facts, Graph};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, ParentElement as _, Pixels, Render,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, px, size,
+    App, AppContext as _, Bounds, Context, Entity, IntoElement, Pixels, Render, Styled as _,
+    TestAppContext, VisualTestContext, Window, div, px, size,
 };
 use serde_json::{Value, json};
 
@@ -272,8 +272,9 @@ struct Canvas {
 }
 
 impl Render for Canvas {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().relative().child(self.peek.clone())
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let canvas = div().size_full().into_any_element();
+        dr_view_peek::with_sheet(canvas, Some(self.peek.clone()), cx)
     }
 }
 
@@ -310,8 +311,8 @@ fn open_sheet(
         peek: cx.new(|cx| EntryPeek::new(Some(host), cx)),
     });
     // A filled left column's canvas in a 1280 window: the sheet's share of
-    // it (0.38) is under its floor, so it is the floor, 560.
-    cx.simulate_resize(size(px(1000.0), px(900.0)));
+    // it (0.4) is under its floor, so it is the floor, 560.
+    cx.simulate_resize(size(px(1280.0), px(900.0)));
     let peek = canvas.read_with(cx, |c, _| c.peek.clone());
     peek.update(cx, |p, cx| p.show_sheet(facts, cx));
     wait(cx, "the sheet's 「字段」 row", |cx| row(cx).is_some());

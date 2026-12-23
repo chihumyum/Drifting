@@ -5,9 +5,9 @@
 //! canvas's top right: the entry's name and mark,
 //! where it lives, its summary, its relations and what it is often named
 //! with. 「编辑」 grows the card into a sheet holding the entry's real page
-//! for a quick edit; the sheet's left edge drags its width. The card and the
-//! sheet take the pointer: hovering, clicking and scrolling over them never
-//! reach the canvas below.
+//! for a quick edit, beside the canvas, which gives way to it; the sheet's
+//! left edge drags its width. The card and the sheet take the pointer:
+//! hovering, clicking and scrolling over them never reach the canvas.
 //!
 //! The canvas decides what opens the card and when, and builds the
 //! [`Facts`]; this crate owns the card, the sheet, the sheet's width and the
@@ -29,9 +29,7 @@ use gpui::{
     App, AppContext as _, Context, Entity, EventEmitter, Global, SharedString, WeakEntity, Window,
 };
 
-pub use dr_ui::components::{
-    SHEET_MIN_WIDTH, SHEET_ROOM_LEFT, SheetPlacement, SheetResizeDrag, WIDTH_MAX, WIDTH_MIN,
-};
+pub use dr_ui::components::{SHEET_MIN_WIDTH, SheetResizeDrag, WIDTH_MAX, WIDTH_MIN};
 pub use facts::{
     Facts, Graph, GraphRelation, PairDirection, Peer, Relation, companions, graph_relations,
     relations_of, summary_and_aliases,
@@ -55,8 +53,6 @@ pub enum PeekEvent {
     Closed,
     /// The card grew into the sheet, or the sheet shrank back.
     Mode(PeekMode),
-    /// Switched the sheet between floating and docked side-by-side.
-    Placement(SheetPlacement),
     /// Dragged the sheet's width.
     Resized,
 }
@@ -84,7 +80,6 @@ pub struct EntryPeek {
     host: Option<PageViewHost>,
     facts: Option<Facts>,
     mode: PeekMode,
-    placement: SheetPlacement,
     direct_sheet: bool,
     width_ratio: f32,
     sheet: Option<Sheet>,
@@ -103,12 +98,10 @@ impl EntryPeek {
         let weak = cx.entity().downgrade();
         init(cx);
         cx.global_mut::<Registry>().peeks.push(weak);
-        let placement = dr_ui::components::sheet_placement(cx);
         Self {
             host,
             facts: None,
             mode: PeekMode::Peek,
-            placement,
             direct_sheet: true,
             width_ratio: dr_ui::components::DEFAULT_WIDTH_RATIO,
             sheet: None,
@@ -300,35 +293,9 @@ impl EntryPeek {
         self.mode
     }
 
-    pub fn placement(&self) -> SheetPlacement {
-        self.placement
-    }
-
-    /// Whether the sheet is currently open and docked side by side with the
-    /// canvas (narrowing the main area instead of floating over it).
-    pub fn is_docked(&self) -> bool {
-        self.facts.is_some()
-            && self.mode == PeekMode::Sheet
-            && self.placement == SheetPlacement::Docked
-    }
-
-    /// Switches between floating over the canvas and docking side by side.
-    pub fn set_placement(&mut self, placement: SheetPlacement, cx: &mut Context<Self>) {
-        if self.placement == placement {
-            return;
-        }
-        self.placement = placement;
-        dr_ui::components::set_sheet_placement(placement, cx);
-        cx.emit(PeekEvent::Placement(placement));
-        cx.notify();
-    }
-
-    pub fn toggle_placement(&mut self, cx: &mut Context<Self>) {
-        let next = match self.placement {
-            SheetPlacement::Floating => SheetPlacement::Docked,
-            SheetPlacement::Docked => SheetPlacement::Floating,
-        };
-        self.set_placement(next, cx);
+    /// Whether the sheet is open beside the canvas, which gives way to it.
+    pub fn is_beside(&self) -> bool {
+        self.facts.is_some() && self.mode == PeekMode::Sheet
     }
 
     pub fn direct_sheet(&self) -> bool {
@@ -353,38 +320,21 @@ impl EntryPeek {
         self.width_ratio
     }
 
-    /// The sheet's width on a canvas `canvas` wide: its share, never less
-    /// than [`SHEET_MIN_WIDTH`], and that floor never more than leaves
-    /// [`SHEET_ROOM_LEFT`] to its left and 12 to its right.
-    pub fn sheet_width(&self, canvas: f32) -> f32 {
-        let floor = SHEET_MIN_WIDTH.min(canvas - SHEET_ROOM_LEFT - 12.0);
-        (canvas * self.width_ratio).max(floor)
+    /// The sheet's width beside a canvas, `total` wide together.
+    pub fn sheet_width(&self, total: f32) -> f32 {
+        dr_ui::components::side_sheet_width(total, self.width_ratio, SHEET_MIN_WIDTH)
     }
 
-    /// Whether the card or floating sheet covers the canvas's top-right corner.
-    /// A docked sheet sits beside the canvas rather than covering it.
-    pub fn covers(&self) -> bool {
-        self.facts.as_ref().is_some_and(|f| {
-            (self.mode == PeekMode::Peek && f.card)
-                || (self.mode == PeekMode::Sheet && self.placement == SheetPlacement::Floating)
-        })
-    }
-
-    /// Updates the sheet width from a resize drag across the enclosing canvas
-    /// or split row.
+    /// Updates the sheet's width from a drag of its left edge across the
+    /// canvas and the sheet together.
     pub fn resize_from_container(
         &mut self,
         event: &gpui::DragMoveEvent<SheetResizeDrag>,
         cx: &mut Context<Self>,
     ) {
-        let width = f32::from(event.bounds.size.width).max(320.0);
-        let inset = match self.placement {
-            SheetPlacement::Floating => 12.0,
-            SheetPlacement::Docked => 0.0,
-        };
-        let right = f32::from(event.bounds.origin.x) + width - inset;
-        let wanted = (right - f32::from(event.event.position.x)).max(240.0);
-        self.resize(wanted / width, cx);
+        if let Some(ratio) = dr_ui::components::resize_ratio_from_drag(event) {
+            self.resize(ratio, cx);
+        }
     }
 
     fn open_sheet(&mut self, cx: &mut Context<Self>) {

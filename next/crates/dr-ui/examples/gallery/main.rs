@@ -19,7 +19,7 @@ use gpui::{
 
 use dr_ui::{
     Appearance, Theme,
-    components::{InlineEdit, InlineEditEvent, Segmented, SheetPlacement},
+    components::{InlineEdit, InlineEditEvent, Segmented},
     fonts::Role,
     glass::{self, Ground},
     input::{TextArea, TextField},
@@ -125,7 +125,7 @@ pub struct Gallery {
     /// Show the things that turn on their own (busy button, loading marks,
     /// indeterminate progress). Off for measuring a still window.
     pub loaders: bool,
-    // Surfaces & Chrome page state: inline rename, traces controls, sheet placement.
+    // Surfaces & Chrome page state: inline rename, traces controls.
     pub inline_edit: Entity<InlineEdit>,
     pub inline_title: SharedString,
     _inline_sub: Subscription,
@@ -134,7 +134,6 @@ pub struct Gallery {
     pub trace_ticks: [bool; 4],
     pub trace_leaf_filled: bool,
     pub trace_added: usize,
-    pub preview_sheet_placement: SheetPlacement,
 }
 
 impl Gallery {
@@ -226,7 +225,6 @@ impl Gallery {
             trace_ticks: [true, false, true, false],
             trace_leaf_filled: true,
             trace_added: 0,
-            preview_sheet_placement: SheetPlacement::Floating,
         }
     }
 

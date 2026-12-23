@@ -7,12 +7,10 @@ use std::rc::Rc;
 use dr_i18n::keys::relation_graph as k_relation;
 use dr_i18n::keys::super_element::isles::detail as k_detail;
 use dr_i18n::keys::super_element::isles::island as k_island;
-use dr_i18n::keys::v3_shell as k_shell;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::{
-    Button, docked_sheet_wrap, floating_sheet_area, paper, scroll_y, side_sheet_frame,
-    side_sheet_header, with_side_sheet,
+    Button, SideSheet, paper, scroll_y, side_sheet_frame, side_sheet_header, with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::sand::{self, Icon, KindMark};
@@ -25,28 +23,30 @@ use gpui::{
     div, px,
 };
 
-use crate::{EntryPeek, Facts, PeekEvent, PeekMode, SheetPlacement, SheetResizeDrag};
+use crate::{EntryPeek, Facts, PeekEvent, PeekMode, SHEET_MIN_WIDTH, SheetResizeDrag};
 
-/// Lays out a filled canvas's `main` area together with its optional
-/// [`EntryPeek`]: floating over the right edge in [`SheetPlacement::Floating`],
-/// or side by side with a draggable split edge in [`SheetPlacement::Docked`]
-/// (2026-12-09).
+/// Lays out a filled canvas's `main` area with its optional [`EntryPeek`]:
+/// the sheet beside it with a draggable edge between them, the small card
+/// over its top right corner.
 pub fn with_sheet(main: AnyElement, peek: Option<Entity<EntryPeek>>, cx: &App) -> AnyElement {
-    let docked = peek.as_ref().filter(|p| p.read(cx).is_docked()).map(|p| {
-        let ratio = p.read(cx).width_ratio();
-        let resize_peek = p.clone();
-        let on_drag: dr_ui::components::OnSheetResize =
-            Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                resize_peek.update(cx, |p, cx| p.resize_from_container(event, cx));
-            });
-        (ratio, p.clone().into_any_element(), on_drag)
-    });
-    let floating = if docked.is_some() {
-        None
-    } else {
-        peek.map(IntoElement::into_any_element)
+    let Some(peek) = peek else {
+        return with_side_sheet(main, None);
     };
-    with_side_sheet(main, docked, floating)
+    if !peek.read(cx).is_beside() {
+        let main = div().relative().size_full().child(main).child(peek);
+        return with_side_sheet(main.into_any_element(), None);
+    }
+    let ratio = peek.read(cx).width_ratio();
+    let resize_peek = peek.clone();
+    let sheet = SideSheet {
+        ratio,
+        floor: SHEET_MIN_WIDTH,
+        sheet: peek.into_any_element(),
+        on_drag: Rc::new(move |event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
+            resize_peek.update(cx, |p, cx| p.resize_from_container(event, cx));
+        }),
+    };
+    with_side_sheet(main, Some(sheet))
 }
 
 impl Render for EntryPeek {
@@ -57,15 +57,7 @@ impl Render for EntryPeek {
         match self.mode {
             PeekMode::Peek if facts.card => self.card(&facts, window, cx),
             PeekMode::Peek => div().into_any_element(),
-            PeekMode::Sheet if self.placement == SheetPlacement::Docked => {
-                docked_sheet_wrap(self.sheet(&facts, true, window, cx))
-            }
-            PeekMode::Sheet => floating_sheet_area(
-                cx.listener(|this, event: &DragMoveEvent<SheetResizeDrag>, _, cx| {
-                    this.resize_from_container(event, cx);
-                }),
-                self.sheet(&facts, false, window, cx),
-            ),
+            PeekMode::Sheet => self.sheet(&facts, window, cx),
         }
     }
 }
@@ -375,13 +367,7 @@ impl EntryPeek {
         paper::flat_surface(p.paper, card).into_any_element()
     }
 
-    fn sheet(
-        &self,
-        facts: &Facts,
-        docked: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    fn sheet(&self, facts: &Facts, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let color = facts.color.unwrap_or_else(|| p.ink(2));
@@ -399,11 +385,6 @@ impl EntryPeek {
                     .into_any_element()
             })
             .collect();
-        let (dock_label, dock_icon) = if docked {
-            (t(cx, k_shell::SHEET_FLOAT), Icon::WindowRestore)
-        } else {
-            (t(cx, k_shell::SHEET_DOCK), Icon::Split)
-        };
         let chips: Vec<AnyElement> = facts
             .switch
             .iter()
@@ -484,18 +465,6 @@ impl EntryPeek {
             .into_any_element();
         let mut head_actions: Vec<AnyElement> = actions;
         head_actions.push(
-            div()
-                .debug_selector(|| "se-sheet-dock".into())
-                .child(
-                    Button::new("se-sheet-dock", dock_label)
-                        .text()
-                        .small()
-                        .icon(dock_icon)
-                        .on_click(cx.listener(|this, _, _, cx| this.toggle_placement(cx))),
-                )
-                .into_any_element(),
-        );
-        head_actions.push(
             Button::new("se-sheet-open-tab", t(cx, k_island::OPEN_IN_TAB))
                 .text()
                 .small()
@@ -553,9 +522,6 @@ impl EntryPeek {
             .into_any_element();
         side_sheet_frame(
             "se-island-sheet",
-            docked,
-            self.width_ratio,
-            crate::SHEET_MIN_WIDTH,
             t(cx, k_island::RESIZE),
             header,
             body,

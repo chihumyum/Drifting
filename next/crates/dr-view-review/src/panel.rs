@@ -37,11 +37,12 @@ use dr_ui::Theme;
 use dr_ui::anim::{self, Tween};
 use dr_ui::components::{
     Button, CardAction, CardBody, CardKeys, DEFAULT_WIDTH_RATIO, Dialog, EmptyState, HoverCard,
-    PanelIconButton, REVIEW_SHEET_MIN_WIDTH, ScopeToggle, SectionHeader, Segmented, SheetPlacement,
+    PanelIconButton, REVIEW_SHEET_MIN_WIDTH, ScopeToggle, SectionHeader, Segmented,
     SheetResizeDrag, hover_card,
     menu::{float_shadow, slab_edge},
+    on_second_click,
     overlay::{self, Layer, Place as OverlayPlace},
-    resize_ratio_from_drag, scroll_x, scroll_y, sheet_placement, with_side_sheet,
+    resize_ratio_from_drag, scroll_x, scroll_y, side_sheet_width, with_side_sheet,
 };
 use dr_ui::fonts::Role;
 use dr_ui::glass::{self, Ground, Kind, Mode, Spec, Tone};
@@ -162,6 +163,26 @@ enum ReviewRowKey {
     TileRow(Vec<String>),
 }
 
+/// The row `key` is in now: itself, or, when the filled list's columns
+/// changed (its side sheet opened, closed or was dragged) and its groups were
+/// dealt into other rows, the one holding its first group.
+fn row_of(rows: &[ReviewRowKey], key: &ReviewRowKey) -> Option<usize> {
+    let same = rows.iter().position(|k| k == key);
+    let group = match key {
+        ReviewRowKey::TileRow(groups) => groups.first(),
+        ReviewRowKey::GroupHeader(group) | ReviewRowKey::TaskFold(group) => Some(group),
+        _ => None,
+    };
+    same.or_else(|| {
+        let group = group?;
+        rows.iter().position(|k| match k {
+            ReviewRowKey::TileRow(groups) => groups.contains(group),
+            ReviewRowKey::GroupHeader(g) => g == group,
+            _ => false,
+        })
+    })
+}
+
 /// Lightweight data descriptor for one virtualized Review row. Elements are
 /// constructed on demand inside `gpui::list` only for visible items.
 #[derive(Clone)]
@@ -189,6 +210,8 @@ enum ReviewRow {
     },
     TileRow {
         columns: usize,
+        /// The groups' keys, in the order of `groups`.
+        keys: Vec<String>,
         groups: Vec<Vec<ReviewRow>>,
     },
 }
@@ -303,6 +326,12 @@ pub struct ReviewView {
     reveal_serial: u64,
     list: ListState,
     list_keys: Vec<ReviewRowKey>,
+    /// The columns `list_keys` was dealt into.
+    list_columns: usize,
+    /// The comment its sheet was open on when the list was last built.
+    list_subject: Option<String>,
+    /// How tall each group of the filled list was last drawn.
+    group_heights: Rc<RefCell<HashMap<String, f32>>>,
     focus: FocusHandle,
     selected_id: Option<String>,
     auto_scroll_id: Option<String>,
@@ -446,6 +475,9 @@ impl ReviewView {
             reveal_serial: 0,
             list: ListState::new(0, ListAlignment::Top, px(200.0)),
             list_keys: Vec::new(),
+            list_columns: 1,
+            list_subject: None,
+            group_heights: Rc::default(),
             focus: cx.focus_handle(),
             selected_id: None,
             auto_scroll_id: None,
@@ -590,19 +622,20 @@ impl ReviewView {
         }
     }
 
-    fn effective_list_width(&self, total_w: f32, cx: &gpui::App) -> f32 {
-        if self.is_filled && self.is_sheet_docked(cx) {
-            let sheet_w = (total_w * self.sheet_width_ratio).max(REVIEW_SHEET_MIN_WIDTH);
-            (total_w - sheet_w).max(0.0)
+    /// The list's width when the panel is `total_w` wide: what the side
+    /// sheet leaves it.
+    fn effective_list_width(&self, total_w: f32) -> f32 {
+        if self.has_side_sheet() {
+            total_w - side_sheet_width(total_w, self.sheet_width_ratio, REVIEW_SHEET_MIN_WIDTH)
         } else {
             total_w
         }
     }
 
-    fn recompute_fill_columns(&mut self, cx: &gpui::App) {
+    fn recompute_fill_columns(&mut self) {
         if self.is_filled {
             let total = self.fill_width.unwrap_or_else(|| self.panel_width.get());
-            self.columns = fill_columns(Some(self.effective_list_width(total, cx)));
+            self.columns = fill_columns(Some(self.effective_list_width(total)));
         }
     }
 
@@ -650,7 +683,7 @@ impl ReviewView {
             self.sync_sheet_editor_chrome(cx);
         }
         if changed {
-            self.columns = fill_columns(Some(self.effective_list_width(w, cx)));
+            self.columns = fill_columns(Some(self.effective_list_width(w)));
             cx.notify();
         }
     }
@@ -882,12 +915,9 @@ impl ReviewView {
         if !self.is_filled {
             return self.exit_inline_edit(cx);
         }
-        let was_docked = self.is_sheet_docked(cx);
         let _ = self.detach_and_flush_sheet_draft(cx);
         self.close_sheet_state();
-        if was_docked && self.is_filled {
-            self.recompute_fill_columns(cx);
-        }
+        self.recompute_fill_columns();
         cx.notify();
         true
     }
@@ -928,8 +958,9 @@ impl ReviewView {
         self.columns
     }
 
-    pub fn is_sheet_docked(&self, cx: &gpui::App) -> bool {
-        self.is_filled && self.sheet_id.is_some() && sheet_placement(cx) == SheetPlacement::Docked
+    /// Whether the side sheet is open beside the filled list.
+    pub fn has_side_sheet(&self) -> bool {
+        self.is_filled && self.sheet_id.is_some()
     }
 
     pub fn open_sheet(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -991,7 +1022,6 @@ impl ReviewView {
                     .map(|c| c.anim.value(now).clamp(0.0, 1.0))
             })
             .flatten();
-        let was_docked = self.is_sheet_docked(cx);
         if self.sheet_id.is_some() || self.sheet_draft.is_some() {
             let _ = self.detach_and_flush_sheet_draft(cx);
             self.over_editing_body = None;
@@ -1204,8 +1234,8 @@ impl ReviewView {
                 tw.retarget_motion(1.0, now, EXPAND_MOTION, false);
                 self.expanding.insert(id.to_owned(), tw);
             }
-        } else if !was_docked && self.is_sheet_docked(cx) {
-            self.recompute_fill_columns(cx);
+        } else {
+            self.recompute_fill_columns();
         }
         cx.notify();
     }
@@ -1609,15 +1639,6 @@ impl ReviewView {
             .map(|err| err.message().to_owned())
     }
 
-    /// Flips temporary editor sheet placement between Floating and Docked,
-    /// immediately reflowing filled columns.
-    pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
-        let next = dr_ui::components::toggle_sheet_placement(cx);
-        self.recompute_fill_columns(cx);
-        cx.notify();
-        next
-    }
-
     pub(crate) fn resize_sheet(
         &mut self,
         event: &DragMoveEvent<SheetResizeDrag>,
@@ -1627,7 +1648,7 @@ impl ReviewView {
             && (self.sheet_width_ratio - ratio).abs() > 0.002
         {
             self.sheet_width_ratio = ratio;
-            self.recompute_fill_columns(cx);
+            self.recompute_fill_columns();
             cx.notify();
         }
     }
@@ -1869,11 +1890,8 @@ impl ReviewView {
                                     }
                                 }
                             } else {
-                                let was_docked = this.is_sheet_docked(cx);
                                 this.close_sheet_state();
-                                if was_docked && this.is_filled {
-                                    this.recompute_fill_columns(cx);
-                                }
+                                this.recompute_fill_columns();
                             }
                         }
                         if let Some(state) = &mut this.v3 {
@@ -2487,11 +2505,8 @@ impl ReviewView {
                     Ok(new_prec) => {
                         if command == "comment.delete" && v.sheet_id.as_deref() == Some(id.as_str())
                         {
-                            let was_docked = v.is_sheet_docked(cx);
                             v.close_sheet_state();
-                            if was_docked && v.is_filled {
-                                v.recompute_fill_columns(cx);
-                            }
+                            v.recompute_fill_columns();
                         } else if let Some(prec) = new_prec
                             && let Some(draft) = &mut v.sheet_draft
                             && draft.id == id
@@ -2600,11 +2615,8 @@ impl ReviewView {
             if let Some(draft) = &mut self.sheet_draft {
                 draft.debounce = None;
             }
-            let was_docked = self.is_sheet_docked(cx);
             self.close_sheet_state();
-            if was_docked && self.is_filled {
-                self.recompute_fill_columns(cx);
-            }
+            self.recompute_fill_columns();
         }
         self.expanded_ids.remove(id);
         self.expanding.remove(id);
@@ -4240,6 +4252,18 @@ impl ReviewView {
             }
         } else if self.is_filled {
             self.toggle_sheet(id, window, cx);
+            // The clicked card is in sight: the list need not go to it.
+            self.auto_scroll_id = None;
+            let (view, id) = (cx.entity(), id.to_owned());
+            on_second_click(
+                move |window, cx| {
+                    view.update(cx, |v, cx| {
+                        v.open_sheet(&id, window, cx);
+                        v.auto_scroll_id = None;
+                    });
+                },
+                cx,
+            );
         } else {
             self.selected_id = Some(id.to_owned());
             cx.notify();
@@ -4849,19 +4873,35 @@ impl ReviewView {
                     })
                     .into_any_element()
             }
-            ReviewRow::TileRow { columns, groups } => {
+            ReviewRow::TileRow {
+                columns,
+                keys,
+                groups,
+            } => {
                 let remaining = columns.saturating_sub(groups.len());
                 div()
                     .flex()
                     .items_start()
                     .gap(px(rail.pad_x))
-                    .children(groups.iter().map(|group_rows| {
+                    .children(keys.iter().zip(groups).map(|(key, group_rows)| {
+                        let (heights, key) = (self.group_heights.clone(), key.clone());
+                        let probe = canvas(
+                            move |bounds, _, _| {
+                                let height = f32::from(bounds.size.height);
+                                heights.borrow_mut().insert(key, height);
+                            },
+                            |_, _, _, _| {},
+                        )
+                        .absolute()
+                        .size_full();
                         div()
+                            .relative()
                             .flex_1()
                             .min_w_0()
                             .flex()
                             .flex_col()
                             .gap(px(rail.card_gap))
+                            .child(probe)
                             .children(
                                 group_rows
                                     .iter()
@@ -4872,6 +4912,77 @@ impl ReviewView {
                     .into_any_element()
             }
         }
+    }
+
+    /// Where the list begins now that its groups are dealt into other columns
+    /// (its side sheet opened, closed or was dragged), for the comment the
+    /// sheet is or was open on to stay at the height it was clicked at.
+    /// `None` when that comment was out of sight.
+    fn held_in_place(
+        &self,
+        keys: &[ReviewRowKey],
+        rows: &[(ReviewRowKey, ReviewRow)],
+        gap: f32,
+    ) -> Option<ListOffset> {
+        let held = self.sheet_id.as_ref().or(self.list_subject.as_ref())?;
+        let is_held = |row: &ReviewRow| match row {
+            ReviewRow::Item { item, .. } => &item.id == held,
+            _ => false,
+        };
+        let row = rows.iter().position(|(_, row)| match row {
+            ReviewRow::TileRow { groups, .. } => groups.iter().flatten().any(is_held),
+            row => is_held(row),
+        })?;
+        let ReviewRow::TileRow {
+            keys: tiles,
+            groups,
+            ..
+        } = &rows[row].1
+        else {
+            // One column: the comment is a row of its own.
+            return Some(ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.0),
+            });
+        };
+        let group = &tiles[groups.iter().position(|g| g.iter().any(is_held))?];
+        let Some(before) = self.list_keys.iter().position(|key| match key {
+            ReviewRowKey::TileRow(groups) => groups.contains(group),
+            _ => false,
+        }) else {
+            return Some(ListOffset {
+                item_ix: row,
+                offset_in_item: px(0.0),
+            });
+        };
+        let view = self.list.viewport_bounds();
+        let at = self.list.bounds_for_item(before)?;
+        if at.bottom() <= view.top() || at.top() >= view.bottom() {
+            return None;
+        }
+        // The group's top was this far down the list: what comes before it
+        // fills that much, as tall as it was last drawn.
+        let mut above = f32::from(at.top() - view.top());
+        let mut item_ix = row;
+        let heights = self.group_heights.borrow();
+        while above > 0.0 && item_ix > 0 {
+            let ReviewRowKey::TileRow(groups) = &keys[item_ix - 1] else {
+                break;
+            };
+            let tallest = groups
+                .iter()
+                .map(|g| heights.get(g).copied())
+                .try_fold(0.0_f32, |tallest, h| Some(tallest.max(h?)));
+            let Some(tallest) = tallest else {
+                break;
+            };
+            item_ix -= 1;
+            above -= tallest + gap;
+        }
+        Some(ListOffset {
+            item_ix,
+            offset_in_item: px((-above).max(0.0)),
+        })
     }
 
     fn build_list_content(
@@ -4961,7 +5072,7 @@ impl ReviewView {
             GroupMode::ByTarget => self.i18n.t(keys::review_panel::group_by::TARGET).into(),
             GroupMode::Flat => self.i18n.t(keys::review_panel::group_by::FLAT).into(),
         };
-        let narrow = self.effective_list_width(self.panel_width.get(), cx) < 260.0;
+        let narrow = self.effective_list_width(self.panel_width.get()) < 260.0;
         let sort_btn = {
             let entity = entity.clone();
             Button::new(
@@ -5366,9 +5477,10 @@ impl ReviewView {
                 let (tile_keys, groups): (Vec<String>, Vec<Vec<ReviewRow>>) =
                     chunk.into_iter().unzip();
                 row_specs.push((
-                    ReviewRowKey::TileRow(tile_keys),
+                    ReviewRowKey::TileRow(tile_keys.clone()),
                     ReviewRow::TileRow {
                         columns: self.columns,
+                        keys: tile_keys,
                         groups,
                     },
                 ));
@@ -5379,15 +5491,22 @@ impl ReviewView {
         if self.list_keys != next_keys || self.list.item_count() != row_specs.len() {
             let mut top = self.list.logical_scroll_top();
             if let Some(prev_key) = self.list_keys.get(top.item_ix)
-                && let Some(ix) = next_keys.iter().position(|k| k == prev_key)
+                && let Some(ix) = row_of(&next_keys, prev_key)
             {
                 top.item_ix = ix;
             }
             top.item_ix = top.item_ix.min(row_specs.len().saturating_sub(1));
+            if self.list_columns != self.columns
+                && let Some(held) = self.held_in_place(&next_keys, &row_specs, rail.card_gap)
+            {
+                top = held;
+            }
             self.list.reset(row_specs.len());
             self.list.scroll_to(top);
             self.list_keys = next_keys;
         }
+        self.list_columns = self.columns;
+        self.list_subject = self.sheet_id.clone();
         if let Some(index) = reveal_index.or(reveal_tile) {
             self.list.scroll_to(ListOffset {
                 item_ix: index,
@@ -5464,11 +5583,8 @@ impl Render for ReviewView {
         let theme = Theme::of(window, cx);
         let (content, nav_ids): (AnyElement, Vec<String>) = if self.is_filled {
             let (list_el, nav_ids) = self.build_list_content(&theme, cx);
-            let (docked_sheet, floating_sheet) = self.render_side_sheet(window, cx);
-            (
-                with_side_sheet(list_el, docked_sheet, floating_sheet).into_any_element(),
-                nav_ids,
-            )
+            let sheet = self.render_side_sheet(window, cx);
+            (with_side_sheet(list_el, sheet), nav_ids)
         } else {
             self.settle_motion(&theme, window);
             self.build_list_content(&theme, cx)
@@ -5710,8 +5826,8 @@ impl ReviewView {
                         let prev = rv.panel_width.get();
                         (
                             prev,
-                            rv.effective_list_width(prev, cx),
-                            rv.effective_list_width(w, cx),
+                            rv.effective_list_width(prev),
+                            rv.effective_list_width(w),
                             rv.is_filled,
                             rv.columns,
                         )
@@ -5725,9 +5841,8 @@ impl ReviewView {
                                 v.update(cx, |this, cx| {
                                     if this.is_filled {
                                         let total = this.panel_width.get();
-                                        this.columns = fill_columns(Some(
-                                            this.effective_list_width(total, cx),
-                                        ));
+                                        this.columns =
+                                            fill_columns(Some(this.effective_list_width(total)));
                                     }
                                     cx.notify();
                                 });

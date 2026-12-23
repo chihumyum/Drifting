@@ -420,6 +420,11 @@ pub struct ElementOverview {
     pub(crate) pan: Point<f32>,
     pub(crate) zoom: f32,
     pub(crate) viewport_bounds: Option<Bounds<Pixels>>,
+    /// See [`Self::reveal_beside_island`].
+    reveal_subject: bool,
+    /// How far that panned the canvas, and the pan and zoom it left: closing
+    /// the sheet pans it back, unless the author moved it since.
+    revealed: Option<(f32, Point<f32>, f32)>,
     /// Which islands' levels can take a new entry, for the book this
     /// snapshot is (r1206 P): asking costs a pass over the whole book, so
     /// an island's 「+」 asks once a snapshot, not once a frame.
@@ -509,8 +514,8 @@ impl ElementOverview {
                 this.isle_island = None;
                 cx.notify();
             }
-            PeekEvent::Mode(_) | PeekEvent::Placement(_) | PeekEvent::Resized => {
-                this.reveal_beside_island(cx);
+            PeekEvent::Mode(_) | PeekEvent::Resized => {
+                this.reveal_beside_island();
                 cx.notify();
             }
         });
@@ -527,6 +532,8 @@ impl ElementOverview {
             pan: point(480.0, 320.0),
             zoom: 0.9,
             viewport_bounds: None,
+            reveal_subject: false,
+            revealed: None,
             creatable: RefCell::default(),
             pan_drag: None,
             island_models: Vec::new(),
@@ -1000,23 +1007,20 @@ impl ElementOverview {
         cx.notify();
     }
 
-    pub(crate) fn reveal_beside_island(&mut self, cx: &gpui::App) {
-        let peek = self.peek.read(cx);
-        if peek.mode() != PeekMode::Sheet {
-            return;
+    /// The sheet opened, grew or turned to another card: once the canvas has
+    /// given way to it, what it is open on is panned out from the edge
+    /// ([`Self::keep_in_canvas`]).
+    pub(crate) fn reveal_beside_island(&mut self) {
+        self.reveal_subject = true;
+    }
+
+    /// Pans the card or island the sheet is open on back into the canvas,
+    /// `width` wide beside the sheet, when its right edge cut it off.
+    /// Whether it moved.
+    fn keep_in_canvas(&mut self, width: f32, cx: &gpui::App) -> bool {
+        if self.peek.read(cx).mode() != PeekMode::Sheet {
+            return false;
         }
-        let Some(bounds) = self.viewport_bounds else {
-            return;
-        };
-        let vw = f32::from(bounds.size.width).max(320.0);
-        // A docked sheet narrows the viewport directly; only a floating sheet
-        // covers the right edge of `viewport_bounds`.
-        let visible_right = if peek.covers() {
-            let sheet_w = peek.sheet_width(vw) + 24.0;
-            (vw - sheet_w).max(160.0)
-        } else {
-            vw
-        };
         let world_x = if let Some(eid) = &self.isle_focus {
             self.element_centers.get(eid).map(|c| c.x)
         } else if let Some(iid) = &self.isle_island {
@@ -1027,13 +1031,37 @@ impl ElementOverview {
         } else {
             None
         };
-        if let Some(wx) = world_x {
-            let sx = wx * self.zoom + self.pan.x;
-            if sx > visible_right - 40.0 {
-                let target_x = (visible_right * 0.55).max(80.0);
-                self.pan.x += target_x - sx;
-            }
+        let Some(wx) = world_x else {
+            return false;
+        };
+        let sx = wx * self.zoom + self.pan.x;
+        if sx <= width - 40.0 {
+            return false;
         }
+        let by = sx - (width * 0.55).max(80.0);
+        let before = self.revealed_by();
+        self.pan.x -= by;
+        self.revealed = Some((before + by, self.pan, self.zoom));
+        true
+    }
+
+    /// How far [`Self::keep_in_canvas`] has moved a canvas not moved since.
+    fn revealed_by(&self) -> f32 {
+        self.revealed
+            .filter(|(_, pan, zoom)| *pan == self.pan && *zoom == self.zoom)
+            .map_or(0.0, |(by, ..)| by)
+    }
+
+    /// The sheet closed: takes back what [`Self::keep_in_canvas`] did.
+    /// Whether it moved.
+    fn put_back(&mut self, cx: &gpui::App) -> bool {
+        if self.revealed.is_none() || self.peek.read(cx).mode() == PeekMode::Sheet {
+            return false;
+        }
+        let by = self.revealed_by();
+        self.revealed = None;
+        self.pan.x += by;
+        by != 0.0
     }
 
     pub fn zoom_at(&mut self, factor: f32, anchor: Point<Pixels>, cx: &mut Context<Self>) {
@@ -1105,7 +1133,7 @@ impl ElementOverview {
         match facts {
             Some(facts) => {
                 self.peek.update(cx, |peek, cx| peek.show(facts, cx));
-                self.reveal_beside_island(cx);
+                self.reveal_beside_island();
             }
             None => self.peek.update(cx, |peek, cx| peek.close(cx)),
         }
@@ -1127,7 +1155,7 @@ impl ElementOverview {
         match id.as_deref().and_then(|id| self.island_facts(id)) {
             Some(facts) if direct_or_sheet => {
                 self.peek.update(cx, |peek, cx| peek.show_sheet(facts, cx));
-                self.reveal_beside_island(cx);
+                self.reveal_beside_island();
             }
             _ => self.peek.update(cx, |peek, cx| peek.close(cx)),
         }
@@ -1159,7 +1187,7 @@ impl ElementOverview {
             }
             None => return,
         }
-        self.reveal_beside_island(cx);
+        self.reveal_beside_island();
         cx.notify();
     }
 
@@ -2069,6 +2097,10 @@ impl ElementOverview {
                                 cx.notify();
                             }
                         }))
+                        .debug_selector({
+                            let el_id = el_id.clone();
+                            move || format!("se-isles-card-{el_id}")
+                        })
                         .on_drag(drag_payload, |drag, _, _, cx| cx.new(|_| drag.clone()))
                         .on_click(
                             cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
@@ -2428,9 +2460,16 @@ impl Render for ElementOverview {
         let entity = cx.entity();
         let bounds_probe = canvas(
             move |bounds, _, cx| {
-                entity.update(cx, |this, _| {
+                let moved = entity.update(cx, |this, cx| {
                     this.viewport_bounds = Some(bounds);
+                    let reveal = std::mem::take(&mut this.reveal_subject);
+                    this.put_back(cx)
+                        || reveal && this.keep_in_canvas(f32::from(bounds.size.width), cx)
                 });
+                if moved {
+                    let entity = entity.clone();
+                    cx.defer(move |cx| entity.update(cx, |_, cx| cx.notify()));
+                }
             },
             |_, _, _, _| {},
         )

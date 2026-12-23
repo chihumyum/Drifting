@@ -514,7 +514,7 @@ fn filled_masonry_preserves_proportions_and_clicks_open_temporary_sheet(cx: &mut
         Some(square.clone())
     );
     let sheet = cx.debug_bounds("peek-sheet").unwrap();
-    for btn in ["se-sheet-dock", "se-sheet-open-tab", "se-sheet-close"] {
+    for btn in ["se-sheet-open-tab", "se-sheet-close"] {
         let at = cx
             .debug_bounds(btn)
             .unwrap_or_else(|| panic!("missing sheet header button {btn}"));
@@ -524,19 +524,11 @@ fn filled_masonry_preserves_proportions_and_clicks_open_temporary_sheet(cx: &mut
         );
     }
 
-    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_pos);
-    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_some());
     let main_box = cx.debug_bounds("peek-split-main").unwrap();
-    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
     assert!(
-        main_box.right() <= docked_sheet.left() + px(2.0),
-        "docked sheet sits beside library main pane: main={main_box:?}, sheet={docked_sheet:?}"
+        main_box.right() <= sheet.left() + px(2.0),
+        "the sheet stands beside the library: main={main_box:?}, sheet={sheet:?}"
     );
-    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_pos);
-    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_none());
-    assert!(cx.debug_bounds("peek-sheet").is_some());
 
     cx.simulate_keystrokes("escape");
     wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_none());
@@ -567,8 +559,149 @@ fn filled_masonry_preserves_proportions_and_clicks_open_temporary_sheet(cx: &mut
     });
 }
 
+/// 2026-12-23 作者:「没有什么让素材卡片变小的必要条件……重排、换行之类的也行」.
+/// The sheet takes columns from the filled masonry, whose cards stay near
+/// their size and fill it to the edge (「可以允许一些大小调整来填满空白」), the
+/// clicked one at the height it was clicked at; closing it puts every card
+/// back.
 #[gpui::test]
-fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet(
+fn the_sheet_takes_columns_and_the_clicked_card_stays_in_place(cx: &mut TestAppContext) {
+    use dr_shell::Workspace as Shell;
+    use dr_shell::workspace::{FillPlace, RightTab};
+    use dr_view_material::library::ViewMode;
+    use gpui::{Bounds, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, point};
+
+    cx.executor().allow_parking();
+    let e = env();
+    let made: Vec<String> = (0..36)
+        .map(|i| {
+            dr_view_material::import::import_bytes(
+                &e.ws,
+                &e.book,
+                None,
+                dr_testkit::media::png(200 + i % 5 * 60, 220 + i % 7 * 50),
+                &format!("合成图 {i}"),
+            )
+            .unwrap()
+            .material
+        })
+        .collect();
+    cx.update(|cx| {
+        dr_shell::init(
+            info(),
+            Services {
+                library: Some(e.ws.clone()),
+                book: Some(e.book.clone()),
+                ..Default::default()
+            },
+            SettingsFile::in_memory(),
+            cx,
+        );
+        dr_view_material::init(cx);
+    });
+    let (shell, cx) = cx.add_window_view(Shell::new);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1800.0), px(800.0)));
+    wait_for(cx, |cx| shell.read_with(cx, |ws, _| ws.book.id == e.book));
+    shell.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.reveal.set(1.0);
+        ws.right.panes.reveal(RightTab::Library);
+        assert!(ws.enter_fill(FillPlace::Right, window, cx));
+    });
+    wait_for(cx, |cx| {
+        shell.read_with(cx, |ws, _| ws.fill_progress(FillPlace::Right) >= 1.0)
+            && !cx
+                .update(|_, cx| dr_view_material::library::panels(cx))
+                .is_empty()
+    });
+    let panel = cx
+        .update(|_, cx| dr_view_material::library::panels(cx))
+        .remove(0);
+    panel.update(cx, |p, cx| p.set_view_mode(ViewMode::Masonry, cx));
+    let selectors: Vec<&'static str> = made
+        .iter()
+        .map(|id| &*Box::leak(format!("library-card-{id}").into_boxed_str()))
+        .collect();
+    let cards = |cx: &mut VisualTestContext| -> Vec<Option<Bounds<Pixels>>> {
+        selectors.iter().map(|s| cx.debug_bounds(s)).collect()
+    };
+    wait_for(cx, |cx| cards(cx).iter().all(Option::is_some));
+    let still = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            draw(cx);
+        }
+    };
+    still(cx);
+    // Part of the way down the pictures.
+    let over = cards(cx)[0].unwrap().center();
+    cx.simulate_mouse_move(over, None::<MouseButton>, Modifiers::default());
+    cx.simulate_event(ScrollEvent {
+        position: over,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-260.0))),
+        ..Default::default()
+    });
+    still(cx);
+    let before = cards(cx);
+    let click = |cx: &mut VisualTestContext, at| {
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(at, Modifiers::default());
+        still(cx);
+    };
+    // One in the middle of the window, in the last column.
+    let (ix, at) = before
+        .iter()
+        .enumerate()
+        .filter_map(|(ix, b)| b.map(|b| (ix, b)))
+        .filter(|(_, b)| b.top() > px(300.0) && b.bottom() < px(700.0))
+        .max_by(|a, b| a.1.left().partial_cmp(&b.1.left()).unwrap())
+        .expect("a card in the middle of the window");
+    click(cx, at.center());
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
+    still(cx);
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let beside = cards(cx);
+    for (was, now) in before.iter().zip(&beside) {
+        let (Some(was), Some(now)) = (was, now) else {
+            continue;
+        };
+        assert!(
+            (0.85..1.3).contains(&(now.size.width / was.size.width)),
+            "near its size: {was:?} → {now:?}"
+        );
+        assert!(now.right() <= sheet.left(), "{now:?} {sheet:?}");
+    }
+    let edge = |all: &[Option<Bounds<Pixels>>]| {
+        all.iter()
+            .flatten()
+            .map(|b| b.right())
+            .fold(px(0.0), Pixels::max)
+    };
+    let margin = px(1800.0) - edge(&before);
+    assert!(
+        (sheet.left() - edge(&beside) - margin).abs() < px(8.0),
+        "filled to the edge, {margin:?} from it: {:?} {sheet:?}",
+        edge(&beside)
+    );
+    let now = beside[ix].expect("the clicked card drawn");
+    assert!(
+        (now.top() - at.top()).abs() < px(1.0) && now.left() < at.left(),
+        "clicked at {at:?}, now at {now:?}"
+    );
+    click(cx, now.center());
+    wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_none());
+    still(cx);
+    let back = cards(cx)[ix].unwrap();
+    assert!(
+        (back.top() - at.top()).abs() < px(1.0) && (back.left() - at.left()).abs() < px(1.0),
+        "{at:?} → {back:?}"
+    );
+}
+
+#[gpui::test]
+fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_beside_the_sheet(
     cx: &mut TestAppContext,
 ) {
     use dr_shell::Workspace as Shell;
@@ -762,24 +895,21 @@ fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet(
     let pos_a = cx.debug_bounds(sel_a).unwrap().center();
     click(cx, pos_a);
     wait_for(cx, |cx| cx.debug_bounds("peek-sheet").is_some());
-    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_pos);
-    wait_for(cx, |cx| cx.debug_bounds("peek-sheet-docked").is_some());
     draw(cx);
-    let docked_settled = capture(cx);
+    let beside_settled = capture(cx);
 
     shell.update_in(cx, |ws, _, cx| {
         assert!(ws.exit_fill_with_motion(false, cx));
     });
     draw(cx);
     let unfill_frame0 = capture(cx);
-    for (i, (a, b)) in docked_settled.iter().zip(&unfill_frame0).enumerate() {
+    for (i, (a, b)) in beside_settled.iter().zip(&unfill_frame0).enumerate() {
         assert!(
             (a.0 - b.0).abs() < 0.5
                 && (a.1 - b.1).abs() < 0.5
                 && (a.2 - b.2).abs() < 0.5
                 && (a.3 - b.3).abs() < 0.5,
-            "unfill from docked sheet jumped on frame 0 at card {i}: docked={a:?} frame0={b:?}"
+            "unfill from beside the sheet jumped on frame 0 at card {i}: beside={a:?} frame0={b:?}"
         );
     }
 

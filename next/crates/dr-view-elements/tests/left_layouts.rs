@@ -1513,14 +1513,26 @@ fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
     for _ in 0..4 {
         pump(cx);
     }
-    let first = asks.get();
+    // A read of the book still under way (a busy machine) gives the workspace
+    // a new one, which is asked for again: redrawn until none came between.
+    let redrawn = |cx: &mut VisualTestContext| {
+        for _ in 0..20 {
+            let held = ws.read_with(cx, |w, _| w.book.clone());
+            let before = asks.get();
+            for _ in 0..12 {
+                tree.update(cx, |_, cx| cx.notify());
+                pump(cx);
+            }
+            if ws.read_with(cx, |w, _| Rc::ptr_eq(&held, &w.book)) {
+                return (before, asks.get());
+            }
+        }
+        panic!("the book never settled");
+    };
+    let (first, after) = redrawn(cx);
     assert!(first > 0, "the level rows have their 「＋」");
-    assert_eq!(tree.read_with(cx, |t, _| t.quick_add_asks()), first);
-    for _ in 0..12 {
-        tree.update(cx, |_, cx| cx.notify());
-        pump(cx);
-    }
-    assert_eq!(asks.get(), first, "redrawing the same book asks nothing");
+    assert_eq!(tree.read_with(cx, |t, _| t.quick_add_asks()), after);
+    assert_eq!(after, first, "redrawing the same book asks nothing");
 
     // Another book (a renamed act): the rows ask again, once.
     let revision = |w: &Shell| w.book.v3().map(|v| v.revision.clone());
@@ -1534,13 +1546,9 @@ fn a_level_rows_plus_asks_once_for_each_book(cx: &mut TestAppContext) {
     for _ in 0..4 {
         pump(cx);
     }
-    let second = asks.get();
+    let (second, after) = redrawn(cx);
     assert!(second > first, "the new book is asked");
-    for _ in 0..12 {
-        tree.update(cx, |_, cx| cx.notify());
-        pump(cx);
-    }
-    assert_eq!(asks.get(), second);
+    assert_eq!(after, second);
 }
 
 /// 2026-12-06 作者定 (「列表就类似 vs code 那种」): 「列表」 is a row for
@@ -2359,6 +2367,118 @@ fn a_selected_row_stays_put_and_its_frame_clears_the_arrow(cx: &mut TestAppConte
     }
 }
 
+/// 2026-12-23: the sheet takes its room from the board, whose cards are dealt
+/// into fewer columns, and the clicked card stays at the height it was clicked
+/// at, however far down the board; closing the sheet puts everything back. The
+/// second click of a double click opens the card it began on, whatever stands
+/// under the pointer by then.
+#[gpui::test]
+fn the_clicked_card_stays_in_place_while_the_board_gives_way(cx: &mut TestAppContext) {
+    use gpui::{
+        MouseDownEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
+        TouchPhase,
+    };
+    let (_dir, lib, book) = seed();
+    let ids = ids(&lib, &book);
+    let many = host_level(&lib, &book, "合成·很多张", None);
+    let made: Vec<String> = (0..60)
+        .map(|i| leaf(&lib, &book, &format!("合成·第 {i} 张"), &many))
+        .collect();
+    let (ws, cx) = filled_board(cx, &lib, &book, &ids.ch[0]);
+    cx.simulate_resize(size(px(1680.0), px(760.0)));
+    let still = |cx: &mut VisualTestContext| {
+        for _ in 0..12 {
+            pump(cx);
+        }
+    };
+    still(cx);
+    // Down to the middle of the sixty.
+    let column = cx.debug_bounds("v3-sidebar").unwrap();
+    let middle = column.center();
+    cx.simulate_mouse_move(middle, None, Modifiers::none());
+    for _ in 0..60 {
+        if let Some(at) = card(cx, &made[30])
+            && at.top() < middle.y
+        {
+            break;
+        }
+        cx.simulate_event(ScrollEvent {
+            position: middle,
+            delta: ScrollDelta::Pixels(point(px(0.0), px(-120.0))),
+            modifiers: Modifiers::none(),
+            touch_phase: TouchPhase::Moved,
+            source: ScrollSource::Pointer,
+        });
+        still(cx);
+    }
+    let press = |cx: &mut VisualTestContext, at: Point<Pixels>, count: usize| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        cx.simulate_event(MouseDownEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+            first_mouse: false,
+        });
+        cx.simulate_event(MouseUpEvent {
+            button: MouseButton::Left,
+            position: at,
+            modifiers: Modifiers::none(),
+            click_count: count,
+        });
+        pump(cx);
+    };
+    // The rightmost card of its row: the one the fewer columns move.
+    let row = card(cx, &made[30])
+        .expect("the thirtieth card in sight")
+        .top();
+    let (id, before) = made
+        .iter()
+        .filter_map(|id| card(cx, id).map(|at| (id.clone(), at)))
+        .filter(|(_, at)| (at.top() - row).abs() < px(1.0))
+        .max_by(|a, b| a.1.left().partial_cmp(&b.1.left()).unwrap())
+        .unwrap();
+    press(cx, before.center(), 1);
+    wait_until(cx, "the sheet", |cx| {
+        cx.debug_bounds("peek-sheet").is_some()
+    });
+    still(cx);
+    let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let after = card(cx, &id).expect("the clicked card drawn");
+    assert!(
+        (after.top() - before.top()).abs() < px(1.0),
+        "clicked at {before:?}, now at {after:?}"
+    );
+    assert!(after.right() <= sheet.left(), "{after:?} {sheet:?}");
+    assert!(
+        after.left() < before.left(),
+        "dealt into another column: {before:?} → {after:?}"
+    );
+    // Closing it brings the board back as it was.
+    press(cx, after.center(), 1);
+    wait_until(cx, "no sheet", |cx| cx.debug_bounds("peek-sheet").is_none());
+    still(cx);
+    let back = card(cx, &id).expect("the card drawn");
+    assert!(
+        (back.top() - before.top()).abs() < px(1.0)
+            && (back.left() - before.left()).abs() < px(1.0),
+        "{before:?} → {back:?}"
+    );
+    // A double click, its second press where the card no longer is.
+    let target = dr_shell::nav::Target::Entry {
+        id: id.parse().unwrap(),
+        module: None,
+    };
+    press(cx, back.center(), 1);
+    still(cx);
+    assert!(
+        card(cx, &id).is_none_or(|at| !at.contains(&back.center())),
+        "the card moved from under the pointer"
+    );
+    press(cx, back.center(), 2);
+    wait(&ws, cx, "the card in a tab", |w, _| w.nav.is_open(&target));
+}
+
 /// r1206 (the author: 「看板点击卡片在右侧打开详情卡，可以快速编辑，像群岛
 /// 一样」): on the filled board a click on a card opens the shared detail
 /// card at the column's right, as a click on an island card does. The same
@@ -2396,17 +2516,9 @@ fn a_board_card_opens_the_shared_detail_card_as_on_the_islands(cx: &mut TestAppC
         at.right() <= column.right() && at.left() > column.center().x,
         "at the column's right: {at:?} in {column:?}"
     );
-    // Toggle between floating and docked side-by-side layout.
-    let dock_btn = cx
-        .debug_bounds("se-sheet-dock")
-        .expect("floating/side-by-side toggle in sheet header");
-    click(cx, dock_btn.center());
-    wait_until(cx, "docked sheet", |cx| {
-        shows(cx, "peek-sheet") && shows(cx, "se-sheet-dock")
-    });
-    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap();
-    click(cx, dock_btn.center());
-    pump(cx);
+    // Beside the board, which gave way to it.
+    let board = cx.debug_bounds("peek-split-main").unwrap();
+    assert!(board.right() <= at.left() + px(1.0), "{board:?} {at:?}");
     // The same click closes it, another opens it again.
     click(cx, one.center());
     wait_until(cx, "the sheet closed", |cx| !shows(cx, "peek-sheet"));

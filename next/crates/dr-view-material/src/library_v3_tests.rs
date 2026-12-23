@@ -396,7 +396,13 @@ fn set_pane_geometry_updates_list_width_and_ignores_tiny_widths(cx: &mut TestApp
         assert_eq!(p.pane_geometry, Some(settled_filled));
         assert_eq!(p.list_width, 1100.0);
         assert_eq!(p.last_settled_main_w, Some(1100.0));
-        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(1100.0));
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Settled {
+                main_w: 1100.0,
+                full_w: 1100.0,
+            }
+        );
 
         p.set_pane_geometry(
             LibraryPaneGeometry {
@@ -421,7 +427,13 @@ fn set_pane_geometry_updates_list_width_and_ignores_tiny_widths(cx: &mut TestApp
         p.set_pane_geometry(settled_narrow, cx);
         assert_eq!(p.list_width, 300.0);
         assert_eq!(p.last_settled_main_w, Some(300.0));
-        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(300.0));
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Settled {
+                main_w: 300.0,
+                full_w: 300.0,
+            }
+        );
     });
 }
 
@@ -644,8 +656,8 @@ fn masonry_layout_non_overlapping_monotonic_and_flip_endpoints_exact() {
     let title_h = 22.0;
     let sub_h = 18.0;
 
-    let narrow = compute_masonry_layout(300.0, pad_x, col_gap, title_h, sub_h, &specs);
-    let wide = compute_masonry_layout(1100.0, pad_x, col_gap, title_h, sub_h, &specs);
+    let narrow = compute_masonry_layout(300.0, 300.0, pad_x, col_gap, title_h, sub_h, &specs);
+    let wide = compute_masonry_layout(1100.0, 1100.0, pad_x, col_gap, title_h, sub_h, &specs);
 
     for (label, width, layout) in [("narrow", 300.0, &narrow), ("wide", 1100.0, &wide)] {
         assert_eq!(layout.rects.len(), specs.len(), "{label}");
@@ -730,7 +742,7 @@ fn masonry_layout_non_overlapping_monotonic_and_flip_endpoints_exact() {
 }
 
 #[gpui::test]
-fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
+fn unfill_from_beside_the_sheet_latches_settled_main_width_and_clears_on_settle(
     cx: &mut TestAppContext,
 ) {
     cx.update(|cx| {
@@ -785,6 +797,7 @@ fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
             MasonryWidthPlan::Animating {
                 narrow_w: 300.0,
                 wide_w: 660.0,
+                full_w: 1100.0,
                 progress: 1.0,
             }
         );
@@ -804,6 +817,7 @@ fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
             MasonryWidthPlan::Animating {
                 narrow_w: 300.0,
                 wide_w: 660.0,
+                full_w: 1100.0,
                 progress: 0.5,
             }
         );
@@ -820,7 +834,13 @@ fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
         );
         assert_eq!(p.unfill_start_w, None);
         assert_eq!(p.list_width, 300.0);
-        assert_eq!(p.masonry_width_plan(cx), MasonryWidthPlan::Settled(300.0));
+        assert_eq!(
+            p.masonry_width_plan(cx),
+            MasonryWidthPlan::Settled {
+                main_w: 300.0,
+                full_w: 300.0,
+            }
+        );
 
         p.set_pane_geometry(
             LibraryPaneGeometry {
@@ -848,6 +868,7 @@ fn unfill_from_docked_sheet_latches_settled_main_width_and_clears_on_settle(
             MasonryWidthPlan::Animating {
                 narrow_w: 300.0,
                 wide_w: 1100.0,
+                full_w: 1100.0,
                 progress: 0.4,
             }
         );

@@ -7,7 +7,8 @@
 #[path = "library_v3_tests.rs"]
 mod v3_tests;
 
-use std::collections::HashSet;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -20,8 +21,8 @@ use dr_shell::workspace::FillPlace;
 use dr_shell::{Settings, Workspace, t};
 use dr_ui::Theme;
 use dr_ui::components::{
-    DEFAULT_WIDTH_RATIO, DOCKED_MIN_WIDTH, SheetPlacement, SheetResizeDrag, resize_ratio_from_drag,
-    sheet_placement,
+    DEFAULT_WIDTH_RATIO, Placed, Reflow, ReflowAnchor, SHEET_MIN_WIDTH, SheetResizeDrag,
+    on_second_click, resize_ratio_from_drag, side_sheet_width,
 };
 use dr_ui::fonts::Role;
 use dr_ui::input::field::{FieldEvent, TextField};
@@ -34,7 +35,8 @@ use futures::FutureExt as _;
 use gpui::{
     App, AppContext as _, ClickEvent, ClipboardEntry, Context, DragMoveEvent, ElementId, Entity,
     FocusHandle, Focusable, IntoElement, KeyBinding, ParentElement, PathPromptOptions, Render,
-    ScrollHandle, SharedString, Styled, Subscription, Task, WeakEntity, Window, actions, div, px,
+    ScrollHandle, SharedString, Styled, Subscription, Task, WeakEntity, Window, actions, div,
+    point, px,
 };
 use serde_json::json;
 
@@ -64,12 +66,18 @@ pub const VIEW_MEMORY_KEY: &str = "material-library-view";
 /// Device-memory key persisting masonry flattened-leaves mode across restarts.
 pub const MASONRY_FLATTEN_FOLDERS_MEMORY_KEY: &str = "material-library-masonry-expanded";
 
+/// What the masonry is laid out from: the width it has, and `full_w`, what
+/// it would have without the side sheet, which its cards are sized by.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum MasonryWidthPlan {
-    Settled(f32),
+    Settled {
+        main_w: f32,
+        full_w: f32,
+    },
     Animating {
         narrow_w: f32,
         wide_w: f32,
+        full_w: f32,
         progress: f32,
     },
 }
@@ -78,9 +86,68 @@ pub(crate) fn geom_is_settled(geom: LibraryPaneGeometry) -> bool {
     (!geom.filled && geom.fill_progress <= 0.0) || (geom.filled && geom.fill_progress >= 1.0)
 }
 
-pub(crate) fn docked_main_width(total_w: f32, ratio: f32) -> f32 {
-    let sheet_w = (total_w * ratio).max(DOCKED_MIN_WIDTH);
-    (total_w - sheet_w).max(40.0)
+/// What the side sheet leaves the list of a library `total_w` wide.
+pub(crate) fn width_beside_sheet(total_w: f32, ratio: f32) -> f32 {
+    (total_w - side_sheet_width(total_w, ratio, SHEET_MIN_WIDTH)).max(40.0)
+}
+
+/// Where the masonry's cards stand down the list, for [`ReflowAnchor`]. The
+/// grids keep what is between them (headings) from one width to another, so
+/// a grid is where it was last drawn, moved by as much as the grids above it
+/// grew.
+#[derive(Default)]
+pub(crate) struct Grids {
+    /// This frame's, top to bottom.
+    laid: RefCell<Vec<Grid>>,
+    drawn: DrawnGrids,
+}
+
+/// Each grid's top and height when it was last drawn.
+pub(crate) type DrawnGrids = Rc<RefCell<HashMap<String, (f32, f32)>>>;
+
+struct Grid {
+    id: String,
+    height: f32,
+    /// The keys of its cards and where they stand in it.
+    cards: Vec<(String, Placed)>,
+}
+
+impl Grids {
+    pub(crate) fn begin(&self) {
+        self.laid.borrow_mut().clear();
+    }
+
+    pub(crate) fn lay(&self, id: &str, height: f32, cards: Vec<(String, Placed)>) {
+        self.laid.borrow_mut().push(Grid {
+            id: id.to_owned(),
+            height,
+            cards,
+        });
+    }
+
+    pub(crate) fn drawn(&self) -> DrawnGrids {
+        self.drawn.clone()
+    }
+
+    /// Every card's place down the list in this frame.
+    pub(crate) fn places(&self) -> Vec<(String, Placed)> {
+        let drawn = self.drawn.borrow();
+        let mut grown = 0.0;
+        let mut out = Vec::new();
+        for grid in self.laid.borrow().iter() {
+            let Some((top, height)) = drawn.get(&grid.id) else {
+                continue;
+            };
+            let top = top + grown;
+            grown += grid.height - height;
+            out.extend(
+                grid.cards
+                    .iter()
+                    .map(|(key, (a, b))| (key.clone(), (top + a, top + b))),
+            );
+        }
+        out
+    }
 }
 
 /// List or masonry (`v5-tracks.md` line 393).
@@ -208,6 +275,9 @@ pub struct LibraryPanel {
     pub(crate) sheet_asset: Option<String>,
     pub(crate) sheet_page: Option<Entity<MediaPage>>,
     pub(crate) sheet_width_ratio: f32,
+    /// The card kept in place when the masonry gets more or less room.
+    pub(crate) anchor: RefCell<ReflowAnchor>,
+    pub(crate) grids: Grids,
     pub(crate) importing: usize,
     pub(crate) snapshot: Option<LibrarySnapshot>,
     pub(crate) snapshot_stale: bool,
@@ -329,6 +399,8 @@ impl LibraryPanel {
             sheet_asset: None,
             sheet_page: None,
             sheet_width_ratio: DEFAULT_WIDTH_RATIO,
+            anchor: RefCell::default(),
+            grids: Grids::default(),
             importing: 0,
             snapshot: None,
             snapshot_stale: true,
@@ -360,14 +432,12 @@ impl LibraryPanel {
         self.view_mode
     }
 
-    pub(crate) fn has_docked_sheet(&self, cx: &App) -> bool {
+    /// Whether the side sheet is open beside the filled library.
+    pub(crate) fn has_side_sheet(&self, cx: &App) -> bool {
         let filled = self
             .pane_geometry
             .map_or_else(|| self.is_filled(cx), |g| g.filled);
-        filled
-            && self.sheet_asset.is_some()
-            && self.sheet_page.is_some()
-            && sheet_placement(cx) == SheetPlacement::Docked
+        filled && self.sheet_asset.is_some() && self.sheet_page.is_some()
     }
 
     fn sync_settled_width(&mut self, cx: &App) {
@@ -377,8 +447,8 @@ impl LibraryPanel {
         if !geom_is_settled(geom) {
             return;
         }
-        let target = if self.has_docked_sheet(cx) {
-            docked_main_width(geom.drawn_w, self.sheet_width_ratio)
+        let target = if self.has_side_sheet(cx) {
+            width_beside_sheet(geom.drawn_w, self.sheet_width_ratio)
         } else {
             geom.drawn_w
         };
@@ -412,14 +482,47 @@ impl LibraryPanel {
         }
         self.pane_geometry = Some(geom);
         if geom_is_settled(geom) {
-            if !self.has_docked_sheet(cx) {
+            if !self.has_side_sheet(cx) {
                 self.list_width = geom.drawn_w;
                 self.last_settled_main_w = Some(geom.drawn_w);
             } else if self.last_settled_main_w.is_none() {
-                let docked_w = docked_main_width(geom.drawn_w, self.sheet_width_ratio);
-                self.list_width = docked_w;
-                self.last_settled_main_w = Some(docked_w);
+                let beside_w = width_beside_sheet(geom.drawn_w, self.sheet_width_ratio);
+                self.list_width = beside_w;
+                self.last_settled_main_w = Some(beside_w);
             }
+        }
+    }
+
+    /// The file its sheet is open on stays where it was clicked while the
+    /// masonry, wider or narrower, deals its cards into other columns.
+    pub(crate) fn hold_in_place(&self, plan: MasonryWidthPlan) {
+        let MasonryWidthPlan::Settled { main_w, .. } = plan else {
+            self.anchor.borrow_mut().clear();
+            return;
+        };
+        let places = self.grids.places();
+        let subject = self.sheet_asset.as_deref().map(folders::material_key);
+        let offset = self.scroll.offset();
+        let view_top = -f32::from(offset.y);
+        let top = self.anchor.borrow_mut().follow(
+            Reflow {
+                width: main_w,
+                view_top,
+                view_h: f32::from(self.scroll.bounds().size.height),
+                subject: subject.as_deref(),
+                settling: false,
+            },
+            |key| places.iter().find(|(k, _)| k == key).map(|(_, at)| *at),
+            |from| {
+                places
+                    .iter()
+                    .filter(|(_, (_, bottom))| *bottom > from)
+                    .min_by(|(_, a), (_, b)| a.0.total_cmp(&b.0))
+                    .map(|(key, _)| key.clone())
+            },
+        );
+        if (top - view_top).abs() > 0.5 {
+            self.scroll.set_offset(point(offset.x, px(-top)));
         }
     }
 
@@ -429,8 +532,8 @@ impl LibraryPanel {
         {
             let narrow_w = geom.narrow_w;
             let wide_w = if geom.filled {
-                if self.has_docked_sheet(cx) {
-                    docked_main_width(geom.filled_w, self.sheet_width_ratio)
+                if self.has_side_sheet(cx) {
+                    width_beside_sheet(geom.filled_w, self.sheet_width_ratio)
                 } else {
                     geom.filled_w
                 }
@@ -441,11 +544,19 @@ impl LibraryPanel {
                 return MasonryWidthPlan::Animating {
                     narrow_w,
                     wide_w,
+                    full_w: geom.filled_w,
                     progress: geom.fill_progress.clamp(0.0, 1.0),
                 };
             }
         }
-        MasonryWidthPlan::Settled(self.list_width)
+        let full_w = match self.pane_geometry {
+            Some(geom) if self.has_side_sheet(cx) => geom.drawn_w.max(self.list_width),
+            _ => self.list_width,
+        };
+        MasonryWidthPlan::Settled {
+            main_w: self.list_width,
+            full_w,
+        }
     }
 
     pub fn set_view_mode(&mut self, mode: ViewMode, cx: &mut Context<Self>) {
@@ -924,6 +1035,17 @@ impl LibraryPanel {
             self.save_folder_memory(cx);
             if self.is_filled(cx) && e.click_count() <= 1 {
                 self.toggle_sheet(id, window, cx);
+                let (view, id) = (cx.entity(), id.to_owned());
+                on_second_click(
+                    move |_, cx| {
+                        view.update(cx, |p, cx| {
+                            p.close_sheet(cx);
+                            p.open(&id, Open::KEEP, cx);
+                            cx.notify();
+                        });
+                    },
+                    cx,
+                );
             } else {
                 let how = if e.click_count() > 1 {
                     Open::KEEP
@@ -982,6 +1104,8 @@ impl LibraryPanel {
         self.sheet_asset = Some(asset_id.to_owned());
         self.sheet_page = Some(page);
         self.card_open = None;
+        // As the cards stand now, before the sheet takes its room.
+        self.hold_in_place(self.masonry_width_plan(cx));
         self.sync_settled_width(cx);
         cx.notify();
     }
@@ -1016,13 +1140,6 @@ impl LibraryPanel {
         self.sync_settled_width(cx);
         self.open(&id, Open::KEEP, cx);
         cx.notify();
-    }
-
-    pub fn toggle_sheet_placement(&mut self, cx: &mut Context<Self>) -> SheetPlacement {
-        let next = dr_ui::components::toggle_sheet_placement(cx);
-        self.sync_settled_width(cx);
-        cx.notify();
-        next
     }
 
     pub(crate) fn resize_sheet(

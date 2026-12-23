@@ -33,10 +33,7 @@ impl BoardPeek {
             PeekEvent::Pick(id) => this.show_peek(id, cx),
             // Back on the card: its relations and counts as they are now.
             PeekEvent::Mode(PeekMode::Peek) => this.refresh_peek(true, cx),
-            PeekEvent::Mode(_)
-            | PeekEvent::Placement(_)
-            | PeekEvent::Resized
-            | PeekEvent::Closed => cx.notify(),
+            PeekEvent::Mode(_) | PeekEvent::Resized | PeekEvent::Closed => cx.notify(),
         });
         Some(Self {
             view,

@@ -815,6 +815,8 @@ pub mod v3 {
         /// book's first read is in, then faded in as one; a card's prose
         /// that was waiting fades in when it comes.
         board_arrival: RefCell<board::Arrival>,
+        /// The card the board keeps in place when its width changes.
+        board_anchor: RefCell<dr_ui::components::ReflowAnchor>,
         /// The entries whose tiles the compact index's lines last gave room
         /// for an 「A」 or 「M」: when the ones carrying it change, the tiles
         /// go in lines again.
@@ -1101,6 +1103,7 @@ pub mod v3 {
                 card_sizes: RefCell::default(),
                 board_read: RefCell::default(),
                 board_arrival: RefCell::default(),
+                board_anchor: RefCell::default(),
                 laid_marks: BTreeSet::new(),
                 room: dr_ui::tokens::ColumnSpace::STANDARD,
                 raw_rows: Rc::default(),

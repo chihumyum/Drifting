@@ -37,7 +37,7 @@ mod headless {
     };
 
     use crate::{Gallery, Page, WINDOW_H, WINDOW_W};
-    use dr_ui::{Appearance, anim, components::SheetPlacement, theme, tokens::Density};
+    use dr_ui::{Appearance, anim, theme, tokens::Density};
 
     pub struct Headless {
         pub cx: HeadlessAppContext,
@@ -209,7 +209,6 @@ mod headless {
             h.set(|g, cx| {
                 g.set_appearance(appearance, cx);
                 g.set_density(Density::Standard, cx);
-                g.preview_sheet_placement = SheetPlacement::Floating;
                 g.hold_open = true;
                 g.thinking = false;
             });
@@ -248,7 +247,6 @@ mod headless {
             h.set(|g, cx| {
                 g.page = Page::Surfaces;
                 g.set_density(Density::Dense, cx);
-                g.preview_sheet_placement = SheetPlacement::Docked;
                 cx.notify();
             });
             h.move_to(point(px(WINDOW_W - 4.0), px(WINDOW_H - 4.0)))?;
@@ -259,7 +257,6 @@ mod headless {
             anim::freeze(None);
             h.set(|g, cx| {
                 g.set_density(Density::Standard, cx);
-                g.preview_sheet_placement = SheetPlacement::Floating;
                 cx.notify();
             });
             // The dialog over the floating page.

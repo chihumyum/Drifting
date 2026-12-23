@@ -2200,7 +2200,8 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     let [a, b, c] = [&e.entries[0].0, &e.entries[1].0, &e.entries[2].0];
     pair(&e, a, b, "RL 详情", "directed");
     pair(&e, b, c, "RL 详情", "directed");
-    let (rail, mut cx, opened) = open_filled(cx, &e);
+    // Wide enough for the sheet's floor beside at least as much graph.
+    let (rail, mut cx, opened) = open_filled_at(cx, &e, 1500.0);
     let cx = &mut cx;
     let graph = rail.read_with(cx, |r, _| r.graph().clone());
     until_still(&rail, cx);
@@ -2324,9 +2325,9 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
     );
     assert!(opened.borrow().is_empty());
 
-    // Sheet header actions (including floating/docked toggle) all stay inside it.
+    // Its header's buttons all stay inside it.
     let sheet = cx.debug_bounds("peek-sheet").unwrap();
-    for button in ["se-sheet-dock", "se-sheet-open-tab", "se-sheet-close"] {
+    for button in ["se-sheet-open-tab", "se-sheet-close"] {
         let at = cx
             .debug_bounds(button)
             .unwrap_or_else(|| panic!("{button}"));
@@ -2335,19 +2336,6 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
             "{button} stays inside the sheet: {at:?} in {sheet:?}"
         );
     }
-    // Toggling `se-sheet-dock` switches between Floating (overlapping viewport)
-    // and Docked (side-by-side beside the viewport), then back to Floating.
-    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_btn);
-    let docked_vp = cx.debug_bounds("relations-graph-viewport").unwrap();
-    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
-    assert!(
-        docked_vp.right() <= docked_sheet.left() + px(2.0),
-        "docked sheet sits beside the graph viewport: {docked_vp:?} {docked_sheet:?}"
-    );
-    let dock_btn = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_btn);
-    let sheet = cx.debug_bounds("peek-sheet").unwrap();
     // Nor is the sheet ever narrower than `SHEET_MIN_WIDTH`: at its default
     // share of this graph it would be, and the page in it would wrap the
     // summary every few words (2026-12-06, the real window).
@@ -2361,9 +2349,11 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
         sheet.size.width >= floor && sheet.right() <= vp.right(),
         "the sheet keeps its floor, inside the graph's right edge: {sheet:?} in {vp:?}"
     );
+    let beside = cx.debug_bounds("relations-graph-viewport").unwrap();
     assert!(
-        sheet.left() - vp.left() >= px(dr_view_peek::SHEET_ROOM_LEFT),
-        "and leaves the graph room to its left: {sheet:?} in {vp:?}"
+        beside.right() <= sheet.left() + px(1.0)
+            && beside.size.width >= px(dr_ui::components::CANVAS_MIN_WIDTH) - px(1.0),
+        "and stands beside the graph, which keeps its own least: {beside:?} {sheet:?}"
     );
     assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
     draw(cx);
@@ -2460,10 +2450,10 @@ fn a_name_in_the_filled_graph_opens_the_shared_detail_card(cx: &mut TestAppConte
 }
 
 /// The sheet's floor gives way on a narrow graph (a narrow window with the
-/// left column open): it never reaches past the graph's left edge, and
-/// leaves `SHEET_ROOM_LEFT` of the graph to its left.
+/// left column open), which keeps half where a sidebar's
+/// width would be more.
 #[gpui::test]
-fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
+fn a_narrow_graph_keeps_half_beside_its_sheet(cx: &mut TestAppContext) {
     use gpui::Modifiers;
     let e = env();
     let [a, b] = [&e.entries[0].0, &e.entries[1].0];
@@ -2473,9 +2463,8 @@ fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
     let graph = rail.read_with(cx, |r, _| r.graph().clone());
     until_still(&rail, cx);
     let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
-    let room = px(dr_view_peek::SHEET_ROOM_LEFT);
     assert!(
-        vp.size.width < px(dr_view_peek::SHEET_MIN_WIDTH) + room + px(12.0),
+        vp.size.width < px(dr_view_peek::SHEET_MIN_WIDTH) * 2.0,
         "a graph too narrow for the floor: {vp:?}"
     );
     let at = graph.read_with(cx, |g, _| g.node_bounds(a).unwrap().center());
@@ -2486,10 +2475,12 @@ fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
         cx.debug_bounds("peek-sheet").is_some()
     });
     let sheet = cx.debug_bounds("peek-sheet").unwrap();
+    let beside = cx.debug_bounds("relations-graph-viewport").unwrap();
     let ratio = rail.read_with(cx, |r, cx| r.peek().unwrap().read(cx).width_ratio());
     assert!(
-        sheet.left() - vp.left() >= room - px(0.5) && sheet.right() <= vp.right(),
-        "inside the graph, room to its left: {sheet:?} in {vp:?}"
+        beside.right() <= sheet.left() + px(1.0)
+            && (beside.size.width - vp.size.width * 0.5).abs() < px(1.0),
+        "half each: {beside:?} {sheet:?} of {vp:?}"
     );
     assert!(
         sheet.size.width > vp.size.width * ratio,
@@ -2505,6 +2496,97 @@ fn a_narrow_graphs_sheet_leaves_room_to_its_left(cx: &mut TestAppContext) {
         (f32::from(sheet.size.width) - expected).abs() < 0.5,
         "`sheet_width` says what is drawn: {sheet:?} vs {expected}"
     );
+}
+
+/// 2026-12-23: the graph gives way to the sheet, and the names stay where
+/// they were on screen (its pan is from the middle, which moves), but for a
+/// clicked name the sheet would have cut off, which comes out from the edge.
+/// Closing it brings the rest back where they were.
+#[gpui::test]
+fn the_names_stay_put_when_the_sheet_opens_beside_the_graph(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point};
+    let e = env();
+    let [a, b] = [&e.entries[0].0, &e.entries[1].0];
+    pair(&e, a, b, "RL 原处", "directed");
+    let (rail, mut cx, opened) = open_filled(cx, &e);
+    let cx = &mut cx;
+    let graph = rail.read_with(cx, |r, _| r.graph().clone());
+    until_still(&rail, cx);
+    let vp = cx.debug_bounds("relations-graph-viewport").unwrap();
+    let corner = point(vp.left() + px(6.0), vp.bottom() - px(6.0));
+    let name = |cx: &mut VisualTestContext, id: &str| {
+        graph.read_with(cx, |g, _| g.node_bounds(id).unwrap())
+    };
+    let put = |cx: &mut VisualTestContext, id: &str, x: gpui::Pixels| {
+        let dx = x - name(cx, id).center().x;
+        cx.simulate_event(ScrollEvent {
+            position: corner,
+            delta: ScrollDelta::Pixels(point(dx, px(0.0))),
+            ..Default::default()
+        });
+        draw(cx);
+    };
+    let click = |cx: &mut VisualTestContext, id: &str| {
+        let at = name(cx, id).center();
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::default());
+        cx.simulate_click(at, Modifiers::default());
+        draw(cx);
+        draw(cx);
+    };
+    let still = |p: gpui::Bounds<gpui::Pixels>, q: gpui::Bounds<gpui::Pixels>| {
+        (p.center().x - q.center().x).abs() < px(0.6)
+            && (p.center().y - q.center().y).abs() < px(0.6)
+    };
+    // On the left, clear of the sheet.
+    put(cx, a, vp.left() + px(120.0));
+    let before = name(cx, a);
+    click(cx, a);
+    wait_for(cx, "the sheet", |cx| {
+        cx.debug_bounds("peek-sheet").is_some()
+    });
+    let after = name(cx, a);
+    assert!(still(before, after), "{before:?} → {after:?}");
+    assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
+    draw(cx);
+    draw(cx);
+    let back = name(cx, a);
+    assert!(still(before, back), "{before:?} → {back:?}");
+    // On the right, where the sheet comes: out from the edge.
+    put(cx, a, vp.right() - px(120.0));
+    let far = name(cx, a).center();
+    click(cx, a);
+    let sheet = cx.debug_bounds("peek-sheet").expect("the sheet");
+    let out = name(cx, a);
+    assert!(
+        out.right() < sheet.left() && out.left() > vp.left(),
+        "the clicked name in sight: {out:?} {sheet:?}"
+    );
+    // The second click of a double click falls where the name was, on the
+    // sheet: it still opens the name it began on.
+    opened.borrow_mut().clear();
+    cx.simulate_event(gpui::MouseDownEvent {
+        button: MouseButton::Left,
+        position: far,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+        first_mouse: false,
+    });
+    cx.simulate_event(gpui::MouseUpEvent {
+        button: MouseButton::Left,
+        position: far,
+        modifiers: Modifiers::default(),
+        click_count: 2,
+    });
+    draw(cx);
+    assert_eq!(opened.borrow().as_slice(), std::slice::from_ref(a));
+    // Closed, the graph is back where it was.
+    if rail.read_with(cx, |r, cx| r.peeked(cx)).is_some() {
+        assert!(rail.update(cx, |r, cx| r.dismiss_peek(cx)));
+    }
+    draw(cx);
+    draw(cx);
+    let back = name(cx, a).center();
+    assert!((back.x - far.x).abs() < px(0.6), "{far:?} → {back:?}");
 }
 
 /// The fifth point in the real workspace: with 「关系」 filling it, Esc takes

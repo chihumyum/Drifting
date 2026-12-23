@@ -28,7 +28,7 @@
 
 ## 内核 v5 T9
 
-右栏整月按钮铺满同一个素材库，继承列表／瀑布流和素材夹的状态。「当前」区保持在上方，文件列出用处，有批注用砂点表示。2026-12-11（r1211）更新：铺满态瀑布流改用 `ObjectFit::Contain`、目标列宽 `160 px`（最多 10 列、上限 `220 px`）与真实宽高比像素高度平衡，优先完整展示图片、避免过度放大裁切；单击文件卡片直接展开复用 `dr_ui::components::sheet` 的右侧临时编辑区（内置紧凑版 `MediaPage`，支持「并排 / 浮动」、在标签页打开与 Esc 优先关闭），双击打开独立标签页；顶栏切换器与按钮对齐 `Segmented`、`PanelIconButton` 与 `Density::rail()`。
+右栏整月按钮铺满同一个素材库，继承列表／瀑布流和素材夹的状态。「当前」区保持在上方，文件列出用处，有批注用砂点表示。2026-12-11（r1211）更新：铺满态瀑布流改用 `ObjectFit::Contain`、目标列宽 `160 px`（最多 10 列、上限 `220 px`）与真实宽高比像素高度平衡，优先完整展示图片、避免过度放大裁切；单击文件卡片直接展开复用 `dr_ui::components::sheet` 的右侧临时编辑区（内置紧凑版 `MediaPage`，只和瀑布流并排、在标签页打开与 Esc 优先关闭），双击打开独立标签页；顶栏切换器与按钮对齐 `Segmented`、`PanelIconButton` 与 `Density::rail()`。2026-12-23（作者：「没有什么让素材卡片变小的必要条件……重排、换行之类的也行」）：编辑区打开、拖宽时减少列数，卡片保持在铺满时的大小附近（`masonry_columns_beside`）；列与编辑区之间剩下的空白由卡片填满（作者：「如果和编辑区 margin 太大，可以允许一些大小调整来填满空白」）：每张稍大，或者多放一列、每张稍小，挑离原大小近的，变小算两倍；点的那张留在点它时的高度，关掉以后全部回到原位。同一天修好：瀑布流的图超过一屏时原来滚不动（卡片都是绝对定位，那一格被压成窗口的高），现在按内容的高度撑开。原来是按编辑区旁边剩下的宽重新分列，宽窗口里 180–220 的卡片会缩到 155 左右。
 
 见[栏的铺满](k4-panel-fill.md)。
 
@@ -327,7 +327,7 @@ SC 一路（`v5-sc-scenarios`）跑场景时查出，`v5-sc-fixes` 一路修。�
 ## 2026-12-13：瀑布流平铺展开开关与铺满/收起 FLIP 动画（r1213-polish2）
 
 - **瀑布流展开/收起目录切换**（`folders.rs`、`library.rs`、`library_render.rs`）：新增 `Tree::all_materials_under` 与设备本地记忆项 `masonry_flatten_folders`（默认关闭）。顶栏折展按钮（`library-toggle-all`）在列表模式照旧展开/折叠全部目录；在瀑布流模式切换平铺展开——开启后平铺所有子目录中的素材叶子卡片（顶层在「当前 / 其他」分组下自动去重，钻入某目录后平铺该目录下全部后代叶子，新建素材夹时自动退出平铺以展示行内重命名），关闭后恢复目录宫格卡片。
-- **铺满/收起零抽动 FLIP 布局**（`lib.rs`、`library.rs`、`library_render.rs`）：接入外壳 `pages::set_library_pane_geometry`（`LibraryPaneGeometry`），将静止态与动画态瀑布流统一为同一套确定性布局器 `compute_masonry_layout`（绝对定位画布、固定媒体高与单行字高、目录 2×2 预览格改用弹性布局）。铺满/收起动画中按 `fill_progress` 直接在起止布局矩形间线性插值（并排抽屉打开时收起先锁存实际主栏宽度，避免首帧跳动），动画帧内跳过悬停卡与拖拽包装并调用 `dr_ui::anim::keep_going` 保证落到精确终点，动画结束 0 px 跳变。回归：`library_v3_tests.rs` 与 `tests/library.rs::fill_and_unfill_flip_animation_has_zero_end_snap_including_from_docked_sheet`。
+- **铺满/收起零抽动 FLIP 布局**（`lib.rs`、`library.rs`、`library_render.rs`）：接入外壳 `pages::set_library_pane_geometry`（`LibraryPaneGeometry`），将静止态与动画态瀑布流统一为同一套确定性布局器 `compute_masonry_layout`（绝对定位画布、固定媒体高与单行字高、目录 2×2 预览格改用弹性布局）。铺满/收起动画中按 `fill_progress` 直接在起止布局矩形间线性插值（抽屉打开时收起先锁存实际主栏宽度，避免首帧跳动），动画帧内跳过悬停卡与拖拽包装并调用 `dr_ui::anim::keep_going` 保证落到精确终点，动画结束 0 px 跳变。回归：`library_v3_tests.rs` 与 `tests/library.rs::fill_and_unfill_flip_animation_has_zero_end_snap_including_from_beside_the_sheet`。
 
 ## 2026-12-13：素材查看器批注卡升级富文本与实体链接跳转
 

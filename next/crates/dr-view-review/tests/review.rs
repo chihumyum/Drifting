@@ -1393,7 +1393,9 @@ fn review_card_where_label_aligns_on_top_row_with_resolve_button(cx: &mut TestAp
 }
 
 #[gpui::test]
-fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestAppContext) {
+fn filled_review_temporary_editor_sheet_edits_beside_the_list_and_dismisses(
+    cx: &mut TestAppContext,
+) {
     use gpui::{Modifiers, MouseButton, px, size};
 
     let e = env();
@@ -1460,33 +1462,24 @@ fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestA
         "Review temporary sheet must never show se-sheet-open-tab"
     );
     let sheet = cx.debug_bounds("peek-sheet").unwrap();
-    for btn in ["se-sheet-dock", "se-sheet-close"] {
-        let at = cx
-            .debug_bounds(btn)
-            .unwrap_or_else(|| panic!("missing review sheet header button {btn}"));
-        assert!(
-            at.left() >= sheet.left() && at.right() <= sheet.right(),
-            "{btn} inside sheet: {at:?} in {sheet:?}"
-        );
-    }
+    let close = cx
+        .debug_bounds("se-sheet-close")
+        .expect("the review sheet's close button");
+    assert!(
+        close.left() >= sheet.left() && close.right() <= sheet.right(),
+        "close inside sheet: {close:?} in {sheet:?}"
+    );
     assert!(cx.debug_bounds("review-sheet-editor").is_some());
 
-    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_pos);
-    assert!(wait_for(cx, |cx| {
-        redraw(cx);
-        cx.debug_bounds("peek-sheet-docked").is_some()
-    }));
     let main_box = cx.debug_bounds("peek-split-main").unwrap();
-    let docked_sheet = cx.debug_bounds("peek-sheet").unwrap();
     assert!(
-        main_box.right() <= docked_sheet.left() + px(2.0),
-        "docked review sheet sits beside main grid: main={main_box:?}, sheet={docked_sheet:?}"
+        main_box.right() <= sheet.left() + px(2.0),
+        "the sheet stands beside the list: main={main_box:?}, sheet={sheet:?}"
     );
-    let docked_cols = view.read_with(cx, |v, _| v.columns());
+    let beside_cols = view.read_with(cx, |v, _| v.columns());
     assert!(
-        docked_cols < initial_cols,
-        "docked sheet narrows review grid columns: {docked_cols} vs {initial_cols}"
+        beside_cols < initial_cols,
+        "the list gives way in columns: {beside_cols} vs {initial_cols}"
     );
 
     let editor = view
@@ -1527,19 +1520,12 @@ fn filled_review_temporary_editor_sheet_edits_docks_and_dismisses(cx: &mut TestA
             .any(|c| c["id"] == c1.as_str() && c["status"] == "open")
     }));
 
-    let dock_pos = cx.debug_bounds("se-sheet-dock").unwrap().center();
-    click(cx, dock_pos);
-    assert!(wait_for(cx, |cx| {
-        redraw(cx);
-        cx.debug_bounds("peek-sheet-docked").is_none()
-            && view.read_with(cx, |v, _| v.columns() == initial_cols)
-    }));
-
     let close_pos = cx.debug_bounds("se-sheet-close").unwrap().center();
     click(cx, close_pos);
     assert!(wait_for(cx, |cx| {
         redraw(cx);
         cx.debug_bounds("peek-sheet").is_none()
+            && view.read_with(cx, |v, _| v.columns() == initial_cols)
     }));
 
     let c1_pos = cx.debug_bounds(card1_sel).unwrap().center();
@@ -2697,7 +2683,6 @@ fn unfilled_card_expands_vertically_in_place_keeps_siblings_jumps_and_snaps_unde
     );
     assert!(cx.debug_bounds("review-card-collapse").is_some());
     assert!(cx.debug_bounds("review-sheet-resolve").is_none());
-    assert!(cx.debug_bounds("se-sheet-dock").is_none());
     assert!(cx.debug_bounds("se-sheet-close").is_none());
 
     let orig_pos = cx
@@ -3386,8 +3371,93 @@ fn failed_flush_on_dismissed_comment_does_not_permanently_block_settle_for_relea
     cx.update(|_, cx| dr_ui::theme::set_reduce_motion(None, cx));
 }
 
+/// 2026-12-23: the filled list deals its groups into fewer columns beside the
+/// sheet, and the clicked comment stays at the height it was clicked at,
+/// closing the sheet included.
 #[gpui::test]
-fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_sheet(
+fn the_clicked_comment_stays_in_place_while_the_list_gives_way(cx: &mut TestAppContext) {
+    use gpui::{Modifiers, MouseButton, ScrollDelta, ScrollEvent, point, px, size};
+
+    let e = env();
+    let made: Vec<Vec<String>> = (0..18)
+        .map(|n| {
+            let ch = chapter(&e, &format!("合成章 {n}"), "雨夜，钟楼停了。");
+            (0..1 + n % 4)
+                .map(|i| comment(&e, Some(&ch), "comment", &format!("批注 {n}-{i}")))
+                .collect()
+        })
+        .collect();
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(1500.0), px(700.0)));
+    cx.update(|_, cx| dr_view_review::v3_panel::set_fill_width("review-test", Some(1500.0), cx));
+    let last = made.last().unwrap()[0].clone();
+    assert!(wait_for(cx, |cx| {
+        redraw(cx);
+        listed_ids(&view, cx).contains(&last)
+    }));
+    let still = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            redraw(cx);
+        }
+    };
+    still(cx);
+    let columns = view.read_with(cx, |v, _| v.columns());
+    assert!(columns >= 4, "{columns}");
+    let over = point(px(400.0), px(400.0));
+    cx.simulate_mouse_move(over, None::<MouseButton>, Modifiers::none());
+    cx.simulate_event(ScrollEvent {
+        position: over,
+        delta: ScrollDelta::Pixels(point(px(0.0), px(-420.0))),
+        ..Default::default()
+    });
+    still(cx);
+    let all: Vec<&'static str> = made
+        .iter()
+        .flatten()
+        .map(|id| &*Box::leak(format!("review-test-comment-{id}").into_boxed_str()))
+        .collect();
+    let in_view = |cx: &mut VisualTestContext| {
+        all.iter()
+            .filter_map(|s| cx.debug_bounds(s).map(|b| (*s, b)))
+            .filter(|(_, b)| b.top() > px(150.0) && b.bottom() < px(600.0))
+            .collect::<Vec<_>>()
+    };
+    // The lowest in the last column: the furthest to go.
+    let (sel, before) = in_view(cx)
+        .into_iter()
+        .max_by(|(_, a), (_, b)| {
+            (a.left(), a.top())
+                .partial_cmp(&(b.left(), b.top()))
+                .unwrap()
+        })
+        .expect("a comment in the middle of the window");
+    let click = |cx: &mut VisualTestContext, at| {
+        cx.simulate_mouse_move(at, None::<MouseButton>, Modifiers::none());
+        cx.simulate_click(at, Modifiers::none());
+        still(cx);
+    };
+    click(cx, before.center());
+    let sheet = cx.debug_bounds("peek-sheet").expect("the sheet");
+    assert!(view.read_with(cx, |v, _| v.columns()) < columns);
+    let after = cx.debug_bounds(sel).expect("the clicked comment drawn");
+    assert!(after.right() <= sheet.left(), "{after:?} {sheet:?}");
+    assert!(
+        (after.top() - before.top()).abs() < px(24.0),
+        "clicked at {before:?}, now at {after:?}"
+    );
+    click(cx, after.center());
+    assert!(cx.debug_bounds("peek-sheet").is_none());
+    let back = cx.debug_bounds(sel).expect("the comment drawn");
+    assert!(
+        (back.top() - before.top()).abs() < px(24.0)
+            && (back.left() - before.left()).abs() < px(1.0),
+        "{before:?} → {back:?}"
+    );
+}
+
+#[gpui::test]
+fn the_columns_beside_the_sheet_stay_narrowed_across_width_probe_redraws_and_resize_sheet(
     cx: &mut TestAppContext,
 ) {
     use gpui::{Modifiers, MouseButton, point, px, size};
@@ -3410,13 +3480,8 @@ fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_shee
     assert_eq!(view.read_with(cx, |v, _| v.columns()), 3);
 
     cx.update(|window, cx| view.update(cx, |v, cx| v.open_sheet(&c1, window, cx)));
-    view.update(cx, |v, cx| {
-        if !v.is_sheet_docked(cx) {
-            v.toggle_sheet_placement(cx);
-        }
-    });
     redraw(cx);
-    assert!(view.read_with(cx, |v, cx| v.is_sheet_docked(cx)));
+    assert!(view.read_with(cx, |v, _| v.has_side_sheet()));
     assert_eq!(view.read_with(cx, |v, _| v.columns()), 2);
 
     cx.simulate_resize(size(px(1210.0), px(800.0)));
@@ -3426,10 +3491,10 @@ fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_shee
     assert_eq!(
         view.read_with(cx, |v, _| v.columns()),
         2,
-        "width_probe redraw must preserve narrowed docked columns"
+        "width_probe redraw keeps the columns beside the sheet"
     );
 
-    let sheet_bounds = cx.debug_bounds("peek-sheet").expect("docked sheet");
+    let sheet_bounds = cx.debug_bounds("peek-sheet").expect("the sheet");
     let handle_pos = point(sheet_bounds.left() + px(3.0), sheet_bounds.center().y);
     let drag_target = point(px(480.0), sheet_bounds.center().y);
     cx.simulate_mouse_move(handle_pos, None::<MouseButton>, Modifiers::none());
@@ -3447,7 +3512,7 @@ fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_shee
     assert_eq!(
         view.read_with(cx, |v, _| v.columns()),
         1,
-        "dragging docked sheet wider must recompute columns immediately"
+        "dragging the sheet wider must recompute columns immediately"
     );
 
     assert!(
@@ -3461,11 +3526,8 @@ fn docked_sheet_columns_stay_narrowed_across_width_probe_redraws_and_resize_shee
     redraw(cx);
     assert!(
         cx.debug_bounds("review-test-sort").is_none(),
-        "narrow toolbar detection must subtract docked sheet width and collapse sort button"
+        "narrow toolbar detection must subtract the sheet's width and collapse sort button"
     );
-
-    view.update(cx, |v, cx| v.toggle_sheet_placement(cx));
-    redraw(cx);
 }
 
 #[gpui::test]
