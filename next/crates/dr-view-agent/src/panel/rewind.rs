@@ -10,7 +10,7 @@ use dr_i18n::keys::agent_panel as k;
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, EmptyState, SectionHeader, paper, scroll_y},
+    components::{Button, EmptyState, PanelIconButton, SectionHeader, paper, scroll_y},
     fonts::{Role, weight},
     sand,
     style::DrStyled as _,
@@ -24,7 +24,7 @@ use gpui::{
 use super::{AgentPanel, format_compact_tokens, format_duration_ms};
 use crate::{
     data::{self, ChangeTarget},
-    state::{MessageContent, RunSnapshot},
+    state::{ConversationSummary, MessageContent, RunSnapshot},
 };
 
 struct RewindTurn {
@@ -92,7 +92,8 @@ impl AgentPanel {
                         })
                         .unwrap_or("");
                     if !text.is_empty() {
-                        replies.insert(key, excerpt(text, 108));
+                        let words = crate::markdown::without_links(text);
+                        replies.insert(key, excerpt(&words, 108));
                     }
                 }
                 _ => {}
@@ -155,6 +156,55 @@ impl AgentPanel {
             .collect()
     }
 
+    /// A side chat under the turn it was opened at.
+    fn side_row(
+        &self,
+        side: &ConversationSummary,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
+        let id = side.id.clone();
+        let name = dr_shell::review_agent::clean_conversation_title(&side.title).trim();
+        let name: SharedString = if name.is_empty() {
+            t(cx, keys::agent_aside::SIDE)
+        } else {
+            name.to_owned().into()
+        };
+        let selector = format!("agent-rewind-side-{id}");
+        div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector)
+            .role(gpui::Role::Button)
+            .aria_label(name.clone())
+            .min_w_0()
+            .flex()
+            .items_center()
+            .gap(px(r.row_gap))
+            .px(px(5.0))
+            .mx(px(-5.0))
+            .py(px(2.0))
+            .rounded(px(radius::SM))
+            .cursor_pointer()
+            .hover(|st| st.bg(p.wash_active()))
+            .on_click(cx.listener(move |panel, _, window, cx| {
+                cx.stop_propagation();
+                panel.open_side(id.clone(), window, cx);
+            }))
+            .child(sand::icon(sand::Icon::Comment, 12.0, p.ink(3).solid()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(2).solid())
+                    .child(name),
+            )
+            .into_any_element()
+    }
+
     /// Left timeline column rendered when the Agent panel enters Fill mode.
     pub(super) fn render_rewind_column(
         &self,
@@ -164,6 +214,7 @@ impl AgentPanel {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let turns = self.rewind_turns();
+        let running = self.active().map(|run| (run.session.as_str(), run.turn));
         let total_edits: usize = turns.iter().map(|turn| turn.targets.len()).sum();
 
         // Conversation switcher pills (top strip).
@@ -173,7 +224,11 @@ impl AgentPanel {
             .flex_wrap()
             .gap(px(r.row_gap))
             .pt(px(r.item_gap));
-        for conv in self.conversations.iter().take(6) {
+        let own = self
+            .conversations
+            .iter()
+            .filter(|c| !c.origin.as_ref().is_some_and(|o| o.side));
+        for conv in own.take(6) {
             let active = self.selected.as_ref() == Some(&conv.id);
             let conv_id = conv.id.clone();
             let raw_title = dr_shell::review_agent::clean_conversation_title(&conv.title);
@@ -337,6 +392,8 @@ impl AgentPanel {
                     }
                 }
 
+                // A turn still running has no end to begin from.
+                let branches = running != Some((item.session.as_str(), item.turn));
                 let card = div()
                     .flex_1()
                     .min_w_0()
@@ -378,6 +435,12 @@ impl AgentPanel {
                                     div()
                                         .text_color(p.ink(4).solid())
                                         .truncate()
+                                        // The branch button takes its place.
+                                        .when(branches, |el| {
+                                            el.group_hover("agent-rewind-turn", |st| {
+                                                st.opacity(0.0)
+                                            })
+                                        })
                                         .child(meta_parts.join(" · ")),
                                 )
                             }),
@@ -430,6 +493,44 @@ impl AgentPanel {
                     .when(pos < last_idx, |el| {
                         el.child(div().w(px(1.0)).flex_1().mt(px(4.0)).bg(p.hairline()))
                     });
+
+                // Its side chats, and going another way from here.
+                let mut below: Vec<AnyElement> = Vec::new();
+                for side in self.side_chats().filter(|c| {
+                    c.origin
+                        .as_ref()
+                        .is_some_and(|o| o.session == item.session && o.turn == item.turn)
+                }) {
+                    below.push(self.side_row(side, window, cx));
+                }
+                let branch = branches.then(|| {
+                    let (session, turn) = (item.session.clone(), item.turn);
+                    let selector = format!("agent-rewind-branch-{session}-{turn}");
+                    div()
+                        .debug_selector(move || selector)
+                        .absolute()
+                        .top(px(r.card_pad_y - 2.0))
+                        .right(px(r.card_pad_x - 2.0))
+                        .opacity(0.0)
+                        .group_hover("agent-rewind-turn", |st| st.opacity(1.0))
+                        .child(
+                            PanelIconButton::new(
+                                SharedString::from(format!(
+                                    "agent-rewind-branch-{}-{}",
+                                    item.session, item.turn
+                                )),
+                                sand::Icon::SealFork,
+                            )
+                            .label(t(cx, keys::agent_aside::BRANCH_HERE))
+                            .on_click(cx.listener(
+                                move |panel, _, _, cx| {
+                                    cx.stop_propagation();
+                                    panel.branch_here(session.clone(), turn, cx);
+                                },
+                            )),
+                        )
+                });
+                let card = card.relative().children(below).children(branch);
 
                 let id = format!("agent-rewind-turn-{}-{}", item.session, item.turn);
                 let selector = id.clone();

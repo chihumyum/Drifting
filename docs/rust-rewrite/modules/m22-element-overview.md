@@ -39,6 +39,8 @@
 6. 要多加按钮用 `set_actions(Vec<PeekAction>)`，排在「在标签页中打开」前面。
 7. 画布自己画了这个对象的小卡（岛屿点岛头）时，`Facts.card = false`，只借抽屉。
 
+2026-12-24 起 Agent 铺满时右边打开的条目也用它（`dr-view-agent/src/panel/dock.rs`，直接开抽屉）；要停在某个模块或某几段用 `show_sheet_at(facts, module, lines)`，`set_width_ratio` 让抽屉照画布记着的宽度打开。
+
 现在接了两处：岛屿（`dr-view-element-overview/src/view.rs`、`view/island.rs`）和左栏铺满的看板（`dr-view-elements/src/panel/v3/peek.rs`，只在左栏铺满的看板上建；单击开、再点同一张关、点空白不关、双击照旧开标签页、拖动不算点击，Esc 走 `Rendered::on_close_panel`）。`dr_view_peek::init` 让每张卡在换库前放掉它的条目页。测试：`dr-view-element-overview/tests/element_overview.rs`、`dr-view-elements/tests/left_layouts.rs` 的 `a_board_card_opens_the_shared_detail_card_as_on_the_islands`。
 
 **2026-11-17，RD。** 关系图把每行展开为左右条目对，按定义和方向去重。显式边用墨色，边和图例显示关系名字，并保留关系显隐与「正文同段」。旧的类型管理、建边和边详情入口已移除。（2026-12-06：关系摆法删掉后，这一段讲的是群岛里展开的关系行；RL 接回建边的地方改在正文、悬停卡和右栏关系卡，不在这张画布上。）参见 [RD 交回](../kernel-v5.md#rd-交回项目关系与带链接的短文字2026-11-17)。

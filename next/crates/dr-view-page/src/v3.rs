@@ -278,6 +278,7 @@ impl BodyModule {
                     })
                     .unwrap_or(at);
                 p.select(0, at..end.max(at), window, cx);
+                p.hold_selection(cx);
             });
         }
     }

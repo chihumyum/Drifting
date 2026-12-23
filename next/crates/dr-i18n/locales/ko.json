@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "분기",
+    "branchHere": "여기서 분기",
+    "changed": "변경한 항목",
+    "comment": "댓글",
+    "context": "컨텍스트",
+    "draft": "초안",
+    "drafts": "초안",
+    "mentioned": "언급한 항목",
+    "newSide": "새 곁대화",
+    "noContext": "아직 컨텍스트가 없습니다",
+    "noReferences": "아직 참조가 없습니다",
+    "panel": "참조와 곁대화",
+    "references": "참조",
+    "saveAsEntry": "항목으로 저장",
+    "saveFailed": "항목으로 저장하지 못했습니다. 다시 시도하세요.",
+    "side": "곁대화",
+    "useReply": "입력란에 넣기"
+  },
   "agentImages": {
     "image": "이미지",
     "remove": "이미지 제거",

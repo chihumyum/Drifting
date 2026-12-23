@@ -17,6 +17,8 @@ dr-doc.workspace = true
 # A reply's link to paragraphs finds their place by block id
 # (`v3_link::resolve`, as a position link in the prose does).
 dr-editor.workspace = true
+# 「存成条目」: a draft goes in as an imported Markdown file does.
+dr-export.workspace = true
 dr-i18n.workspace = true
 # The 0.1 conversations an import archived beside the library, read only
 # (`panel/old.rs`, 「0.1 的旧对话」).
@@ -29,6 +31,8 @@ dr-store.workspace = true
 dr-ui.workspace = true
 # view_asset: images decoded and PDF pages rendered as the viewer does.
 dr-view-material.workspace = true
+# The filled panel opens what a reply names beside the conversation.
+dr-view-peek.workspace = true
 dr-workspace.workspace = true
 futures.workspace = true
 gpui.workspace = true

@@ -473,6 +473,7 @@ struct Pages {
     relations: Option<MakeCompanion>,
     relations_fill_width: Option<SetFillWidth>,
     relations_close_panel: Option<ClosePanel>,
+    companion_close_panel: Option<ClosePanel>,
     locate_asset: Option<LocateAsset>,
     pending_locate_asset: Option<String>,
     file_drop: Option<(CanDropFiles, OnDropFiles)>,
@@ -910,6 +911,22 @@ pub fn set_relations_close_panel(
 pub(crate) fn close_relations_panel(body: &AnyView, cx: &mut App) -> bool {
     cx.try_global::<Pages>()
         .and_then(|p| p.relations_close_panel.clone())
+        .is_some_and(|close| close(body, cx))
+}
+
+/// Registers what Esc asks of the 「Agent」 tab's body while the right
+/// column fills the workspace, as [`set_relations_close_panel`]: the sheet
+/// beside the conversation goes before the fill.
+pub fn set_companion_close_panel(
+    cx: &mut App,
+    close: impl Fn(&AnyView, &mut App) -> bool + 'static,
+) {
+    cx.default_global::<Pages>().companion_close_panel = Some(Rc::new(close));
+}
+
+pub(crate) fn close_companion_panel(body: &AnyView, cx: &mut App) -> bool {
+    cx.try_global::<Pages>()
+        .and_then(|p| p.companion_close_panel.clone())
         .is_some_and(|close| close(body, cx))
 }
 

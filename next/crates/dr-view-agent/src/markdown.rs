@@ -29,14 +29,43 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
+/// What a `drifting:` link in a reply names.
+#[derive(Clone, Debug, PartialEq)]
+pub enum LinkTo {
+    Page(Target),
+    /// A comment, by its id: where it stands is the book's to say.
+    Comment(String),
+}
+
 /// Where a `drifting:` link in a reply goes.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DeepLink {
-    pub target: Target,
+    pub to: LinkTo,
     /// For a link into an entry's prose module: the first and last
     /// paragraph to show, by the block ids `prose.read` and `entry.search`
     /// give.
     pub blocks: Option<(BlockId, BlockId)>,
+}
+
+impl DeepLink {
+    pub fn page(target: Target) -> Self {
+        Self {
+            to: LinkTo::Page(target),
+            blocks: None,
+        }
+    }
+
+    /// The same for two links to the same place.
+    pub fn key(&self) -> String {
+        let place = match &self.to {
+            LinkTo::Page(target) => target.key(),
+            LinkTo::Comment(id) => format!("comment:{id}"),
+        };
+        match &self.blocks {
+            Some((first, last)) => format!("{place}#{first}..{last}"),
+            None => place,
+        }
+    }
 }
 
 pub type OpenLinkFn = Rc<dyn Fn(DeepLink, &mut Window, &mut App)>;
@@ -50,6 +79,7 @@ pub type OpenLinkFn = Rc<dyn Fn(DeepLink, &mut Window, &mut App)>;
 ///   `drifting:entry/<id>/<module>#<first block>..<last block>`: those
 ///   paragraphs of the prose module
 /// - `drifting:material/<id>` or `drifting:asset/<id>`
+/// - `drifting:comment/<id>`
 /// - `drifting:template/<id>`
 /// - `drifting:book-view/<id>` or `drifting:timeline/<id>`
 pub fn parse_drifting_link(url: &str) -> Option<DeepLink> {
@@ -67,6 +97,12 @@ pub fn parse_drifting_link(url: &str) -> Option<DeepLink> {
         return None;
     }
     let extra = parts.next().map(str::trim).filter(|s| !s.is_empty());
+    if kind == "comment" {
+        return (extra.is_none() && fragment.is_none()).then(|| DeepLink {
+            to: LinkTo::Comment(id.to_owned()),
+            blocks: None,
+        });
+    }
     let key = match kind {
         "entry" | "chapter" | "element" => match extra {
             Some(module) => format!("entry:{id}/{module}"),
@@ -98,7 +134,55 @@ pub fn parse_drifting_link(url: &str) -> Option<DeepLink> {
             ))
         }
     };
-    Some(DeepLink { target, blocks })
+    Some(DeepLink {
+        to: LinkTo::Page(target),
+        blocks,
+    })
+}
+
+/// A reply's words with its `drifting:` links as plain words.
+pub fn without_links(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(mid) = rest.find("](drifting:") {
+        let (Some(open), Some(close)) = (rest[..mid].rfind('['), rest[mid..].find(')')) else {
+            break;
+        };
+        out.push_str(&rest[..open]);
+        out.push_str(&rest[open + 1..mid]);
+        rest = &rest[mid + close + 1..];
+    }
+    out + rest
+}
+
+/// The `drifting:` links a reply's Markdown holds, in reading order, each
+/// with its words.
+pub fn links(text: &str) -> Vec<(String, DeepLink)> {
+    let mut out = Vec::new();
+    let mut read = |words: &str| {
+        for segment in parse_inline(words) {
+            if let InlineSegment::Link { label, url } = segment
+                && let Some(link) = parse_drifting_link(&url)
+            {
+                out.push((label, link));
+            }
+        }
+    };
+    for block in parse_blocks(text) {
+        match block {
+            Block::Heading { text, .. } | Block::Paragraph(text) => read(&text),
+            Block::Quote(lines) => lines.iter().for_each(|line| read(line)),
+            Block::List { items } => items.iter().for_each(|(_, text)| read(text)),
+            Block::Table { headers, rows } => {
+                headers
+                    .iter()
+                    .chain(rows.iter().flatten())
+                    .for_each(|c| read(c));
+            }
+            Block::Code { .. } | Block::Rule => {}
+        }
+    }
+    out
 }
 
 #[derive(Clone, Debug)]
@@ -796,12 +880,14 @@ mod tests {
 
     #[test]
     fn parses_drifting_deep_links() {
-        let key = |url: &str| parse_drifting_link(url).unwrap().target.key();
+        let key = |url: &str| parse_drifting_link(url).unwrap().key();
         assert_eq!(key("drifting:entry/abc"), "entry:abc");
         assert_eq!(key("drifting://entry/abc/mod-prose"), "entry:abc/mod-prose");
         assert_eq!(key("drifting:material/m1"), "material:m1");
         assert_eq!(key("drifting:template/tpl-chapter"), "template:tpl-chapter");
         assert_eq!(key("drifting:book-view/tv-1"), "book-view:tv-1");
+        assert_eq!(key("drifting:comment/c1"), "comment:c1");
+        assert!(parse_drifting_link("drifting:comment/c1/x").is_none());
         assert!(parse_drifting_link("https://example.com").is_none());
         assert!(parse_drifting_link("drifting:unknown/x").is_none());
         assert_eq!(
@@ -816,7 +902,7 @@ mod tests {
     fn parses_paragraph_links_by_block_id() {
         let block = |s: &str| BlockId::parse(s).unwrap();
         let one = parse_drifting_link("drifting:entry/abc/mod-prose#12@3").unwrap();
-        assert_eq!(one.target.key(), "entry:abc/mod-prose");
+        assert_eq!(one.key(), "entry:abc/mod-prose#12@3..12@3");
         assert_eq!(one.blocks, Some((block("12@3"), block("12@3"))));
         let range = parse_drifting_link("drifting:entry/abc/mod-prose#12@3..15@3").unwrap();
         assert_eq!(range.blocks, Some((block("12@3"), block("15@3"))));
@@ -830,6 +916,36 @@ mod tests {
             s,
             InlineSegment::Link { url, .. } if url == "drifting:entry/abc/mod-prose#12@3..15@3"
         )));
+    }
+
+    #[test]
+    fn links_become_their_words() {
+        assert_eq!(
+            without_links(
+                "- [Lin](drifting:entry/a) of [web](https://e.com), [the ship](drifting:material/m)."
+            ),
+            "- Lin of [web](https://e.com), the ship."
+        );
+        assert_eq!(without_links("no links [here]"), "no links [here]");
+    }
+
+    #[test]
+    fn collects_the_links_of_a_reply_in_reading_order() {
+        let md = "See [Lin](drifting:entry/lin).\n\n- [the map](drifting:material/m1)\n\n> [his note](drifting:comment/c1)\n\n| [web](https://example.com) | [storm](drifting:entry/ch1/body#1@2) |\n|---|---|\n| a | b |\n\n```\n[no](drifting:entry/x)\n```\n";
+        let found: Vec<(String, String)> = links(md)
+            .into_iter()
+            .map(|(words, link)| (words, link.key()))
+            .collect();
+        let expect = [
+            ("Lin", "entry:lin"),
+            ("the map", "material:m1"),
+            ("his note", "comment:c1"),
+            ("storm", "entry:ch1/body#1@2..1@2"),
+        ];
+        assert_eq!(found.len(), expect.len());
+        for ((words, key), (w, k)) in found.iter().zip(expect) {
+            assert_eq!((words.as_str(), key.as_str()), (w, k));
+        }
     }
 
     #[test]

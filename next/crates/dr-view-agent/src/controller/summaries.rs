@@ -24,6 +24,7 @@ pub(super) struct Line {
     pub title: String,
     pub message_count: usize,
     pub interrupted: bool,
+    pub origin: Option<dr_agent::branch::BranchOrigin>,
 }
 
 impl Line {
@@ -49,6 +50,7 @@ impl Line {
                 .runs
                 .iter()
                 .any(|run| run.state == dr_agent::State::Interrupted),
+            origin: snapshot.origin.clone(),
         }
     }
 }
@@ -107,6 +109,7 @@ mod tests {
             title: String::new(),
             message_count,
             interrupted: false,
+            origin: None,
         }
     }
 

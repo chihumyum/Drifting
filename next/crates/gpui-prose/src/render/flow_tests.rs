@@ -303,3 +303,89 @@ fn a_caret_placed_before_the_first_frame_is_shown(cx: &mut TestAppContext) {
         "caret at {caret:?}"
     );
 }
+
+/// A page whose part above the text grows after it was first drawn, as a
+/// picture does once it has loaded.
+struct Growing {
+    editor: Entity<ProseEditor>,
+    scroll: ScrollHandle,
+    above: f32,
+}
+
+impl Render for Growing {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .id("page")
+            .size_full()
+            .overflow_y_scroll()
+            .track_scroll(&self.scroll)
+            .child(div().h(px(self.above)))
+            .child(ProseEditor::element(&self.editor, cx))
+            .child(div().h(px(300.)))
+    }
+}
+
+#[gpui::test]
+fn a_held_paragraph_stays_in_view_while_the_page_settles(cx: &mut TestAppContext) {
+    let texts: Vec<String> = (0..40).map(|i| format!("第{i}段。{PARAGRAPH}")).collect();
+    let book = Book::new(vec![Chapter {
+        title: "第一章".into(),
+        doc: ProseDoc::from_paragraphs(texts.iter().map(|t| (BlockKind::Body, t.as_str()))),
+    }]);
+    let scroll = ScrollHandle::new();
+    let handle = scroll.clone();
+    let (page, cx) = cx.add_window_view(|window, cx| {
+        let options = EditorOptions {
+            flow: true,
+            cursor_blink: None,
+            ..EditorOptions::default()
+        };
+        let editor = cx
+            .new(|cx| ProseEditor::with_options(book, ProseStyle::default(), options, window, cx));
+        editor.update(cx, |e, cx| {
+            e.set_page_scroll(Some(crate::render::PageScroll::new(handle.clone())));
+            let doc = &e.book().chapters[0].doc;
+            let at = doc.line_start(2);
+            let end = at + doc.line(2).chars;
+            e.select(0, at..end, window, cx);
+            e.hold_selection(cx);
+        });
+        Growing {
+            editor,
+            scroll: handle,
+            above: ABOVE,
+        }
+    });
+    let editor = page.read_with(cx, |p, _| p.editor.clone());
+    cx.simulate_resize(size(px(900.), px(HEIGHT)));
+    let grow = |by: f32, cx: &mut VisualTestContext| {
+        page.update(cx, |p, cx| {
+            p.above += by;
+            cx.notify();
+        });
+        for _ in 0..4 {
+            draw(cx);
+        }
+    };
+    let top = |cx: &mut VisualTestContext| {
+        painted(&editor, cx)
+            .into_iter()
+            .find(|(line, _)| *line == 2)
+            .map(|(_, top)| top)
+    };
+    for _ in 0..4 {
+        draw(cx);
+    }
+    let shown = |top: Option<f32>| top.is_some_and(|y| (0. ..HEIGHT * 2. / 3.).contains(&y));
+    assert!(shown(top(cx)), "{:?}", top(cx));
+    grow(600., cx);
+    assert!(shown(top(cx)), "after the page grew: {:?}", top(cx));
+
+    // The author scrolls: the page is theirs, whatever grows after that.
+    let now = -f32::from(scroll.offset().y);
+    scroll_to(&scroll, now - 200., cx);
+    let left = scroll.offset().y;
+    grow(600., cx);
+    assert_eq!(scroll.offset().y, left);
+    assert!(!shown(top(cx)), "{:?}", top(cx));
+}

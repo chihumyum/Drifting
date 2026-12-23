@@ -3,9 +3,11 @@
 //! Model adapters implement [`Driver`]; M29 implements [`ToolExecutor`].
 //! No provider, interface, network, permission tier, or alternate transport.
 
+pub mod branch;
 mod config;
 pub mod context;
 mod control;
+pub mod drafts;
 pub mod driver;
 pub mod evidence;
 pub mod guidance;

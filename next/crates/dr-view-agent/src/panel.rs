@@ -59,12 +59,16 @@ use crate::{
     },
 };
 
+mod aside;
 mod config;
 mod continuity;
+mod dock;
+mod draft;
 mod old;
 mod rewind;
 pub mod skills;
 
+pub use aside::Tab as AsideTab;
 pub use old::{EYEBROW, Results as HistoryResults};
 
 /// The conversation a book's Agent panel shows (the workspace's book memory).
@@ -140,6 +144,9 @@ pub struct AgentPanel {
     transcript_conv: Option<ConversationId>,
     transcript_count: usize,
     transcript_pin_bottom: bool,
+    /// How the panel was laid out in the last frame: the fill's width, what
+    /// stands beside the conversation, the open sheet's width.
+    laid_out: (Option<f32>, Option<aside::Columns>, Option<f32>),
     /// How many of the conversation's items stand above the rows shown.
     transcript_skip: usize,
     /// The turn (session, turn) to bring to the top at the next draw.
@@ -176,6 +183,13 @@ pub struct AgentPanel {
     /// What the pointer selected in the transcript's words (2026-12-17):
     /// ⌘C copies it.
     selection: TextSelection,
+    /// The filled panel's right column.
+    aside: aside::Aside,
+    /// What stands beside the filled panel's conversation.
+    dock: dock::Dock,
+    /// The panel this one is a side chat of (「旁聊」): it is drawn in that
+    /// one's right column, and what it names opens there.
+    beside: Option<WeakEntity<AgentPanel>>,
 }
 
 impl AgentPanel {
@@ -186,11 +200,27 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        Self::build(ws, hub, connections, None, window, cx)
+    }
+
+    fn build(
+        ws: WeakEntity<Workspace>,
+        hub: Entity<AgentHub>,
+        connections: Entity<Connections>,
+        beside: Option<WeakEntity<AgentPanel>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Self {
+        let side = beside.is_some();
         let on_skills = skills::OnSkills::default();
         let placeholder = t(cx, k::composer::PLACEHOLDER);
         let linked = cx.new(|cx| {
             LinkedArea::new(
-                "agent-composer",
+                if side {
+                    "side-agent-composer"
+                } else {
+                    "agent-composer"
+                },
                 Draft::default(),
                 on_skills.candidates(),
                 |a| a.framed(3.0).placeholder(placeholder),
@@ -215,7 +245,7 @@ impl AgentPanel {
             book: None,
             name: String::new(),
             selected: None,
-            fresh: false,
+            fresh: side,
             snapshot: None,
             conversations: Vec::new(),
             starters: None,
@@ -235,6 +265,7 @@ impl AgentPanel {
             transcript_conv: None,
             transcript_count: 0,
             transcript_pin_bottom: true,
+            laid_out: (None, None, None),
             transcript_skip: 0,
             transcript_goto: None,
             _run_subscription: None,
@@ -254,14 +285,16 @@ impl AgentPanel {
             visible_limit: 40,
             fill_width: None,
             config: Default::default(),
+            aside: aside::Aside::new(cx),
+            dock: Default::default(),
+            beside,
         };
         panel._subs.push(cx.subscribe_in(
             &composer,
             window,
             |panel, _, event, _, cx| match event {
                 FieldEvent::Submitted(_) => panel.send(cx),
-                // Esc in the composer closes the open 「模型与推理」 menu.
-                FieldEvent::Cancelled => panel.close_config(cx),
+                FieldEvent::Cancelled => panel.composer_escape(cx),
                 _ => {}
             },
         ));
@@ -284,13 +317,15 @@ impl AgentPanel {
         panel
             ._subs
             .push(cx.observe(&hub, |panel, _, cx| panel.bind_controller(cx)));
-        let review_tracker = dr_shell::review_agent::ensure_tracker(cx);
-        panel
-            ._subs
-            .push(cx.observe(&review_tracker, |panel, _, cx| {
-                panel.consume_pending_review_open(cx);
-            }));
-        if cx.has_global::<crate::AgentViews>() {
+        if !side {
+            let review_tracker = dr_shell::review_agent::ensure_tracker(cx);
+            panel
+                ._subs
+                .push(cx.observe(&review_tracker, |panel, _, cx| {
+                    panel.consume_pending_review_open(cx);
+                }));
+        }
+        if !side && cx.has_global::<crate::AgentViews>() {
             let self_weak = cx.entity().downgrade();
             let views = cx.global_mut::<crate::AgentViews>();
             views.panels.retain(|p| p.upgrade().is_some());
@@ -317,7 +352,9 @@ impl AgentPanel {
             self._subs
                 .push(cx.observe(&ws, |panel, ws, cx| panel.follow_book(&ws, cx)));
             self.bind_controller(cx);
-            self.consume_pending_review_open(cx);
+            if self.beside.is_none() {
+                self.consume_pending_review_open(cx);
+            }
         }
         // Images handed over before now (CW): the book is followed, the
         // composer is the book's.
@@ -328,7 +365,7 @@ impl AgentPanel {
     }
 
     fn follow_book(&mut self, ws: &Entity<Workspace>, cx: &mut Context<Self>) {
-        if !ws.read(cx).companion_visible(cx.entity_id()) {
+        if self.beside.is_none() && !ws.read(cx).companion_visible(cx.entity_id()) {
             self.connect.update(cx, |view, cx| view.cancel_login(cx));
         }
         let state = ws.read(cx);
@@ -368,25 +405,36 @@ impl AgentPanel {
                 self.starters = None;
                 self.refresh(cx);
             }
+            if changed {
+                self.refresh_dock(cx);
+            }
             if cancelled {
                 cx.notify();
             }
             return;
         }
         let name = state.book.name.clone();
-        let selected = state
-            .book_memory(MEMORY)
-            .and_then(|v| v.as_str())
-            .and_then(|id| ConversationId::parse(id).ok());
+        let selected = if self.beside.is_none() {
+            state
+                .book_memory(MEMORY)
+                .and_then(|v| v.as_str())
+                .and_then(|id| ConversationId::parse(id).ok())
+        } else {
+            // A side chat is opened at a conversation before it has followed
+            // the book for the first time; another book has other ones.
+            self.selected.take().filter(|_| self.book.is_none())
+        };
         self.close_memory(cx);
         self.continuity = Default::default();
         self.book = book;
         self.name = name;
         self.selected = selected;
         self.return_to_review = None;
-        self.fresh = false;
+        self.fresh = self.beside.is_some() && self.selected.is_none();
         self.snapshot = None;
         self.conversations.clear();
+        self.aside.leave();
+        self.close_dock(cx);
         self.starters = None;
         self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
@@ -446,18 +494,29 @@ impl AgentPanel {
         }
         let selected = self.selected.clone();
         let generation = self.generation;
-        let need_starters =
-            self.starters.is_none() && self.snapshot.as_ref().is_none_or(|s| s.messages.is_empty());
+        let need_starters = self.beside.is_none()
+            && self.starters.is_none()
+            && self.snapshot.as_ref().is_none_or(|s| s.messages.is_empty());
         self.loading = true;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    let list = controller.list(&book)?;
+                    let mut list = controller.list(&book)?;
+                    // A side chat begun and never asked anything.
+                    list.retain(|c| {
+                        c.message_count > 0
+                            || !c.active.is_empty()
+                            || !c.origin.as_ref().is_some_and(|o| o.side)
+                    });
                     let snapshot = selected
                         .as_ref()
                         .map(|id| controller.snapshot(&book, id))
                         .transpose()?;
+                    let drafts = snapshot
+                        .as_ref()
+                        .map(|s| dr_agent::drafts::of(&s.entries))
+                        .unwrap_or_default();
                     let starters = if need_starters {
                         controller
                             .with_workspace_read(|lib| data::starters(lib, book.as_str()))
@@ -471,7 +530,7 @@ impl AgentPanel {
                         .map(|r| controller.task_view(&r.session))
                         .transpose()?
                         .flatten();
-                    Ok::<_, String>((list, snapshot, starters, task))
+                    Ok::<_, String>((list, snapshot, drafts, starters, task))
                 })
                 .await;
             let _ = this.update(cx, |panel, cx| {
@@ -480,7 +539,7 @@ impl AgentPanel {
                 }
                 panel.loading = false;
                 match result {
-                    Ok((list, snapshot, starters, task)) => {
+                    Ok((list, snapshot, drafts, starters, task)) => {
                         panel.continuity.task = task;
                         if let Some(ws) = panel
                             .ws
@@ -500,6 +559,9 @@ impl AgentPanel {
                         let follow = panel.snapshot.is_none() || panel.transcript_is_near_bottom();
                         panel.conversations = list;
                         panel.snapshot = snapshot;
+                        if *panel.aside.drafts != drafts {
+                            panel.aside.drafts = Rc::new(drafts);
+                        }
                         if follow {
                             panel.transcript_pin_bottom = true;
                             panel.scroll.scroll_to_bottom();
@@ -509,7 +571,10 @@ impl AgentPanel {
                         }
                         if panel.selected.is_none()
                             && !panel.fresh
-                            && let Some(first) = panel.conversations.first()
+                            && let Some(first) = panel
+                                .conversations
+                                .iter()
+                                .find(|c| !c.origin.as_ref().is_some_and(|o| o.side))
                         {
                             panel.selected = Some(first.id.clone());
                             panel.again = true;
@@ -527,6 +592,9 @@ impl AgentPanel {
     }
 
     fn remember(&self, cx: &mut App) {
+        if self.beside.is_some() {
+            return;
+        }
         if let (Some(ws), Some(id)) = (self.ws.upgrade(), &self.selected) {
             if self.book.as_ref().map(BookId::as_str) != Some(ws.read(cx).book_id.as_str()) {
                 return;
@@ -549,6 +617,8 @@ impl AgentPanel {
         self.starters = None;
         self.error = None;
         self.expanded.clear();
+        self.aside.leave();
+        self.close_dock(cx);
         self.invalidate();
         self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
@@ -572,6 +642,8 @@ impl AgentPanel {
         self.snapshot = None;
         self.error = None;
         self.expanded.clear();
+        self.aside.leave();
+        self.close_dock(cx);
         self.invalidate();
         self.remember(cx);
         self.refresh(cx);
@@ -713,7 +785,17 @@ impl AgentPanel {
         Some((used, limit, percent, output_reserve, safety_margin))
     }
 
-    fn toggle_context_modal(&mut self, cx: &mut Context<Self>) {
+    /// The ring and the token line: 「上下文」 in the right column of a
+    /// filled panel, the dialog where there is no column.
+    fn toggle_context(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.columns(cx).is_some() {
+            if self.aside_shown(cx) && self.aside.tab == AsideTab::Context {
+                self.toggle_aside(cx);
+            } else {
+                self.show_aside(AsideTab::Context, window, cx);
+            }
+            return;
+        }
         self.show_context_modal = !self.show_context_modal;
         cx.notify();
     }
@@ -822,6 +904,11 @@ impl AgentPanel {
             return;
         }
         self.fill_width = width;
+        if width.is_none() {
+            self.close_dock(cx);
+        } else {
+            self.show_context_modal = false;
+        }
         cx.notify();
     }
 
@@ -851,6 +938,7 @@ impl AgentPanel {
             && self.old.settled()
             && self.attaching == 0
             && self.handed.is_empty()
+            && self.aside.settled()
             && !self
                 .thumbs
                 .values()
@@ -1109,30 +1197,73 @@ impl AgentPanel {
             }
         };
         config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
+        // A side chat begins with its first message, from the conversation
+        // as it stands then.
+        let begun_from = match (&self.beside, &self.selected) {
+            (Some(main), None) => {
+                match main
+                    .upgrade()
+                    .and_then(|main| main.read(cx).selected.clone())
+                {
+                    Some(from) => Some(from),
+                    None => return,
+                }
+            }
+            _ => None,
+        };
         let conversation = self.selected.clone().unwrap_or_else(ConversationId::new_v7);
         let generation = self.generation;
         // The Skills its 「/名字」 links still name (a link edited inside
         // is words again).
         let mut draft = self.linked.read(cx).draft().clone();
         draft.changed(&text);
-        let start = Start {
+        let mut start = Start {
             config,
             book,
-            conversation: conversation.clone(),
+            conversation,
             input: text.clone(),
             skills: skills::named_skills(&draft),
         };
         self.busy = true;
         let sent: Vec<String> = attached.iter().map(|a| a.image.sha256.clone()).collect();
-        let start = controller.start_job_with_images(
-            start,
-            dr_agent::ImageAttachments {
-                images: attached.into_iter().map(|a| a.bytes).collect(),
-                unseen_reply: t(cx, dr_i18n::keys::agent_images::UNSEEN).to_string(),
-            },
-        );
+        let images = dr_agent::ImageAttachments {
+            images: attached.into_iter().map(|a| a.bytes).collect(),
+            unseen_reply: t(cx, dr_i18n::keys::agent_images::UNSEEN).to_string(),
+        };
         cx.spawn(async move |this, cx| {
-            let result = start.await;
+            if let Some(from) = begun_from {
+                let (owner, book) = (controller.clone(), start.book.clone());
+                let begun = cx
+                    .background_executor()
+                    .spawn(async move { owner.begin_branch(&book, &from, None, true) })
+                    .await;
+                let begun = this.update(cx, |panel, cx| {
+                    if panel.generation != generation {
+                        return None;
+                    }
+                    match begun {
+                        // Kept when the start below fails: the next try
+                        // goes on in it.
+                        Ok(id) => {
+                            panel.selected = Some(id.clone());
+                            panel.fresh = false;
+                            Some(id)
+                        }
+                        Err(error) => {
+                            panel.busy = false;
+                            panel.error = Some(error);
+                            cx.notify();
+                            None
+                        }
+                    }
+                });
+                let Ok(Some(id)) = begun else {
+                    return;
+                };
+                start.conversation = id;
+            }
+            let conversation = start.conversation.clone();
+            let result = controller.start_job_with_images(start, images).await;
             let _ = this.update(cx, |panel, cx| {
                 if panel.generation != generation {
                     return;
@@ -1287,6 +1418,10 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if let Some(main) = self.beside.as_ref().and_then(WeakEntity::upgrade) {
+            main.update(cx, |main, cx| main.change(change, history, window, cx));
+            return;
+        }
         let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
             return;
         };
@@ -1345,6 +1480,27 @@ impl AgentPanel {
                             request.project_memory = true;
                         }
                         return Some(Opened::ProjectMemory(revealed));
+                    }
+                    // Beside the conversation of a filled panel.
+                    let docked = panel.docks()
+                        && match &location {
+                            data::ChangeLocation::Page(target) => {
+                                panel.dock(target, dock::Spot::default(), window, cx)
+                            }
+                            data::ChangeLocation::Comment {
+                                id,
+                                target: Some(target),
+                            } => {
+                                let spot = dock::Spot {
+                                    lines: None,
+                                    comment: Some(id.clone()),
+                                };
+                                panel.dock(target, spot, window, cx)
+                            }
+                            _ => false,
+                        };
+                    if docked {
+                        return Some(Opened::Page);
                     }
                     let opened = ws.update(cx, |ws, cx| {
                         if ws.book_id != book.as_str() || ws.book.id != book.as_str() {
@@ -1416,6 +1572,16 @@ impl AgentPanel {
             .ok();
         })
         .detach();
+    }
+
+    /// A selector of this panel's: a side chat's are its own, as it is
+    /// drawn beside its conversation.
+    fn sel(&self, name: &str) -> String {
+        if self.beside.is_some() {
+            format!("side-{name}")
+        } else {
+            name.to_owned()
+        }
     }
 
     fn toggle(&mut self, id: String, cx: &mut Context<Self>) {
@@ -1595,87 +1761,12 @@ impl AgentPanel {
             })
     }
 
-    /// What a press on a link in a reply opens (2026-12-17): the page;
-    /// for paragraphs of a prose module, the module with those paragraphs
-    /// in view and selected, as a copied position link opens them; when
-    /// they are gone (deleted, or the link was wrong), the module.
-    fn link_opener(&self) -> OpenLinkFn {
-        let ws = self.ws.clone();
+    /// What a press on a link in a reply opens ([`Self::follow_link`]).
+    fn link_opener(&self, cx: &Context<Self>) -> OpenLinkFn {
+        // A side chat's links open where its conversation's do.
+        let panel = self.beside.clone().unwrap_or_else(|| cx.weak_entity());
         Rc::new(move |link: DeepLink, window: &mut Window, cx: &mut App| {
-            let open_page = {
-                let ws = ws.clone();
-                let target = link.target.clone();
-                move |cx: &mut App| {
-                    ws.update(cx, |ws, cx| {
-                        if ws.book.exists(&target) {
-                            ws.open(target, Open::KEEP, cx);
-                        }
-                    })
-                    .ok();
-                }
-            };
-            let (
-                Some((first, last)),
-                dr_shell::nav::Target::Entry {
-                    id,
-                    module: Some(module),
-                },
-            ) = (link.blocks, &link.target)
-            else {
-                open_page(cx);
-                return;
-            };
-            let Some(shell) = ws.upgrade() else {
-                return;
-            };
-            let (library, book) = {
-                let shell = shell.read(cx);
-                (shell.library.clone(), shell.book_id.clone())
-            };
-            let Some(library) = library else {
-                return;
-            };
-            let entity = dr_model::v3::EntityLinkV3 {
-                target: id.to_string(),
-                kind: dr_model::kind::EntityKind::Entry,
-                module: Some(module.clone()),
-                block: Some(first),
-                end_block: Some(last),
-                manual: true,
-            };
-            let shell_id = shell.entity_id();
-            let scope = std::ptr::from_ref(library.library()) as usize;
-            let read_book = book.clone();
-            let resolved = cx.background_executor().spawn(async move {
-                dr_editor::v3_link::resolve(&library, &read_book, &entity)
-                    .map(|address| address.format("drifting"))
-            });
-            let window = window.window_handle();
-            cx.spawn(async move |cx| {
-                let href = resolved.await;
-                cx.update(|cx| {
-                    dr_shell::workspace::with_workspace_in(window, cx, move |ws, window, cx| {
-                        // Still the book the link was pressed in.
-                        if dr_shell::release::is_releasing(cx)
-                            || cx.entity_id() != shell_id
-                            || ws.book_id != book
-                            || ws.library.as_ref().is_none_or(|lib| {
-                                std::ptr::from_ref(lib.library()) as usize != scope
-                            })
-                        {
-                            return;
-                        }
-                        let opened = href.is_ok_and(|href| ws.open_link(&href, window, cx));
-                        if !opened {
-                            let target = link.target.clone();
-                            if ws.book.exists(&target) {
-                                ws.open(target, Open::KEEP, cx);
-                            }
-                        }
-                    })
-                });
-            })
-            .detach();
+            let _ = panel.update(cx, |panel, cx| panel.follow_link(link, window, cx));
         })
     }
 
@@ -1689,7 +1780,7 @@ impl AgentPanel {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
-        let opener = self.link_opener();
+        let opener = self.link_opener(cx);
         // The reply's words are one selection group, its text blocks
         // numbered on (a live reply and the stored one share the id).
         let mut pieces = Pieces::new(&self.selection, id.to_owned());
@@ -1918,7 +2009,9 @@ impl AgentPanel {
                 ));
             }
             MessageContent::Assistant { message: assistant } => {
-                row = row.child(self.assistant(assistant_id, assistant, false, window, cx))
+                row = row
+                    .child(self.assistant(assistant_id, assistant, false, window, cx))
+                    .children(self.use_reply(&message.id, assistant, cx));
             }
             // A Skill read shows on its call's line.
             MessageContent::ToolResult { call, .. } if self.is_read_skill(call) => return None,
@@ -1956,7 +2049,9 @@ impl AgentPanel {
                 // The modules it made, changed or put into a template
                 // (CM4b's `custom_modules`): a card each, 「打开工作台」 (CM3).
                 if *status != dr_agent::ToolStatus::Error {
-                    row = row.children(self.module_cards(&message.id, output, window, cx));
+                    row = row
+                        .children(self.module_cards(&message.id, output, window, cx))
+                        .children(self.draft_card(&message.id, output, window, cx));
                 }
             }
             MessageContent::Other { payload, .. } => {
@@ -1967,6 +2062,44 @@ impl AgentPanel {
             }
         }
         Some(row.into_any_element())
+    }
+
+    /// 「放进输入框」 under a side chat's answer.
+    fn use_reply(
+        &self,
+        message: &str,
+        reply: &AssistantMessage,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let main = self.beside.clone()?;
+        let mut words = Vec::new();
+        for block in &reply.blocks {
+            match block {
+                ContentBlock::Text { text, .. } if !text.trim().is_empty() => {
+                    words.push(text.trim().to_owned());
+                }
+                // On its way to an answer.
+                ContentBlock::ToolCall { .. } => return None,
+                _ => {}
+            }
+        }
+        let words = words.join("\n\n");
+        (!words.is_empty()).then(|| {
+            div()
+                .flex()
+                .child(
+                    Button::new(
+                        SharedString::from(format!("side-use-reply-{message}")),
+                        t(cx, dr_i18n::keys::agent_aside::USE_REPLY),
+                    )
+                    .text()
+                    .small()
+                    .on_click(move |_, _, cx| {
+                        let _ = main.update(cx, |main, cx| main.put_in_composer(&words, cx));
+                    }),
+                )
+                .into_any_element()
+        })
     }
 
     /// One card for each module a tool result names (`custom_modules`):
@@ -2813,10 +2946,8 @@ impl AgentPanel {
         }
     }
 
-    fn context_modal(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        if !self.show_context_modal {
-            return None;
-        }
+    /// What fills the model's context, for the dialog and the right column.
+    fn context_body(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let (used, limit, percent, output_reserve, safety_margin) = self
@@ -2965,7 +3096,7 @@ impl AgentPanel {
         // The body takes the card's width (it was a fixed 420 inside the
         // 420 card, its 20px padding pushing every row's end out past the
         // card's edge), and its words wrap there (2026-12-03).
-        let body = div()
+        div()
             .debug_selector(|| "agent-context-body".into())
             .w_full()
             .min_w_0()
@@ -3086,7 +3217,15 @@ impl AgentPanel {
                             .text_color(p.ink(3).solid())
                             .child(text::wrapped(compaction_text)),
                     ),
-            );
+            )
+            .into_any_element()
+    }
+
+    fn context_modal(&self, window: &Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        if !self.show_context_modal {
+            return None;
+        }
+        let body = self.context_body(window, cx);
         let dismiss = cx.entity();
         let close = cx.entity();
         let dialog = Dialog::new("agent-context-modal", t(cx, k::context::TITLE))
@@ -3187,7 +3326,25 @@ impl Render for AgentPanel {
                 .map(|view| view.clone().into_any_element()),
             None => None,
         };
-        let use_virtual_transcript = self.continuity.shown.is_none() && !self.show_list && !empty;
+        let columns = self.columns(cx);
+        // A conversation read at its end stays there when it is given
+        // another width and its lines break anew.
+        let sheet = self.fill_width.and_then(|width| self.dock.width(width));
+        let laid_out = (self.fill_width, columns, sheet);
+        if std::mem::replace(&mut self.laid_out, laid_out) != laid_out
+            && self.transcript_is_near_bottom()
+        {
+            self.transcript_pin_bottom = true;
+        }
+        // Where no column shows it, a draft stands in the transcript's place.
+        let draft_page = if columns.is_none_or(|c| c.aside.is_none()) && !self.dock.is_open() {
+            self.open_draft_page(window, cx)
+        } else {
+            None
+        };
+        let memory_view = memory_view.or(draft_page);
+        let use_virtual_transcript =
+            memory_view.is_none() && self.continuity.shown.is_none() && !self.show_list && !empty;
         let mut virtual_rows: Option<Rc<Vec<TranscriptRow>>> = None;
         let mut content = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
         if use_virtual_transcript {
@@ -3261,6 +3418,11 @@ impl Render for AgentPanel {
         } else if memory_view.is_none() {
             if self.show_list {
                 content = content.child(self.history(window, cx));
+            } else if self.beside.is_some() {
+                content = content.child(
+                    EmptyState::new("side-agent-empty", t(cx, k::empty::START))
+                        .icon(sand::Icon::Comment),
+                );
             } else {
                 match onboarding::resolve_view(
                     onboarding::step(cx),
@@ -3363,7 +3525,10 @@ impl Render for AgentPanel {
             .cloned();
         let mut footer = div()
             .id("agent-composer-area")
-            .debug_selector(|| "agent-composer-area".into())
+            .debug_selector({
+                let selector = self.sel("agent-composer-area");
+                move || selector
+            })
             .flex()
             .flex_col()
             .gap(px(r.item_gap))
@@ -3408,7 +3573,8 @@ impl Render for AgentPanel {
                     .child(status_text),
             );
         }
-        if let Some(snap) = &self.snapshot
+        if self.beside.is_none()
+            && let Some(snap) = &self.snapshot
             && let Some(last) = snap.runs.last()
         {
             let used =
@@ -3480,8 +3646,8 @@ impl Render for AgentPanel {
                             .debug_selector(|| "agent-context-usage".into())
                             .cursor_pointer()
                             .hover(|st| st.text_color(p.ink(1).solid()))
-                            .on_click(cx.listener(|panel, _, _, cx| {
-                                panel.toggle_context_modal(cx);
+                            .on_click(cx.listener(|panel, _, window, cx| {
+                                panel.toggle_context(window, cx);
                             }))
                             .child(label),
                     )
@@ -3493,7 +3659,12 @@ impl Render for AgentPanel {
         // outside the field now).
         let config_bounds =
             dr_ui::components::overlay::use_bounds(config::ENTRY_BOUNDS, window, cx);
-        let config_entry = self.config_entry(config_bounds.clone(), window, cx);
+        // A side chat runs with what its conversation is set to.
+        let config_entry = self
+            .beside
+            .is_none()
+            .then(|| self.config_entry(config_bounds.clone(), window, cx))
+            .flatten();
         // No entry (no model to choose any more): no menu either.
         let config_menu = if config_entry.is_some() {
             self.config_menu(config_bounds, window, cx)
@@ -3513,7 +3684,7 @@ impl Render for AgentPanel {
         );
         // Answering is sending; steering joins the running task (0.1).
         let send = dr_ui::components::IconButton::new(
-            "agent-send",
+            SharedString::from(self.sel("agent-send")),
             if active.is_some() && !question {
                 sand::Icon::LiftBent
             } else {
@@ -3535,15 +3706,21 @@ impl Render for AgentPanel {
         )
         .on_click(cx.listener(|panel, _, _, cx| panel.send(cx)));
         let stop = active.is_some().then(|| {
-            dr_ui::components::IconButton::new("agent-stop", sand::Icon::Stop)
-                .label(t(cx, k::composer::STOP))
-                .tooltip(t(cx, k::composer::STOP_AFTER_TOOL_TITLE))
-                .disabled(self.busy)
-                .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx)))
+            dr_ui::components::IconButton::new(
+                SharedString::from(self.sel("agent-stop")),
+                sand::Icon::Stop,
+            )
+            .label(t(cx, k::composer::STOP))
+            .tooltip(t(cx, k::composer::STOP_AFTER_TOOL_TITLE))
+            .disabled(self.busy)
+            .on_click(cx.listener(|panel, _, _, cx| panel.stop(cx)))
         });
         let bar = div()
             .id("agent-composer-bar")
-            .debug_selector(|| "agent-composer-bar".into())
+            .debug_selector({
+                let selector = self.sel("agent-composer-bar");
+                move || selector
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -3566,7 +3743,10 @@ impl Render for AgentPanel {
             })
             .child(
                 div()
-                    .debug_selector(|| "agent-composer-field".into())
+                    .debug_selector({
+                        let selector = self.sel("agent-composer-field");
+                        move || selector
+                    })
                     .key_context("DrAgentComposer")
                     // ⌘V with an image or files on the clipboard attaches
                     // them; anything with text is the field's own paste.
@@ -3582,11 +3762,21 @@ impl Render for AgentPanel {
             && self.transcript_count > 4
             && !self.transcript_is_near_bottom();
         let context_modal = self.context_modal(window, cx);
-        let continuity_bar = self.continuity_header(window, cx);
+        let continuity_bar = self
+            .beside
+            .is_none()
+            .then(|| self.continuity_header(window, cx));
         let transcript_area = if let Some(mem) = memory_view {
             // Render memory subviews directly in the flex-1 slot so their own
             // single scroll viewport & rail padding apply once (no double pad / nested scroll).
-            div().relative().flex_1().min_h_0().w_full().child(mem)
+            div()
+                .relative()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .flex()
+                .flex_col()
+                .child(mem)
         } else {
             let transcript_body: AnyElement = if let Some(rows_rc) = virtual_rows {
                 let panel_weak = cx.weak_entity();
@@ -3600,12 +3790,13 @@ impl Render for AgentPanel {
                                 return div().into_any_element();
                             };
                             entity.update(cx, |panel, cx| {
-                                panel.render_transcript_row(
+                                let row = panel.render_transcript_row(
                                     &rows_rc[ix],
                                     snapshot_rc.as_deref(),
                                     window,
                                     cx,
-                                )
+                                );
+                                readable(row, columns.is_some())
                             })
                         })
                         .size_full(),
@@ -3618,7 +3809,7 @@ impl Render for AgentPanel {
                     .px(px(r.pad_x))
                     .pt(px(r.pad_x))
                     .pb(px(r.pad_y))
-                    .child(content)
+                    .child(readable(content.into_any_element(), columns.is_some()))
                     .into_any_element()
             };
             div()
@@ -3667,8 +3858,13 @@ impl Render for AgentPanel {
                 })
         };
 
-        if self.fill_width.is_some_and(|w| w >= 640.0) && self.continuity.shown.is_none() {
-            let rewind_col = self.render_rewind_column(window, cx);
+        if let Some(columns) = columns {
+            let rewind_col = columns
+                .history
+                .then(|| self.render_rewind_column(window, cx));
+            let aside_col = columns
+                .aside
+                .map(|width| self.render_aside(width, window, cx));
             let chat_col = div()
                 .flex_1()
                 .min_w_0()
@@ -3676,34 +3872,34 @@ impl Render for AgentPanel {
                 .h_full()
                 .flex()
                 .flex_col()
-                .child(continuity_bar)
+                .children(continuity_bar)
                 .child(transcript_area)
                 .when_some(error, |el, error| {
-                    el.child(
-                        div()
-                            .px(px(r.pad_x))
-                            .py(px(r.row_gap))
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.danger.solid())
-                            .child(text::wrapped(error)),
-                    )
+                    let line = div()
+                        .px(px(r.pad_x))
+                        .py(px(r.row_gap))
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.danger.solid())
+                        .child(text::wrapped(error));
+                    el.child(readable(line.into_any_element(), true))
                 })
-                .child(footer);
+                .child(readable(footer.into_any_element(), true));
+            let main = div()
+                .size_full()
+                .min_h_0()
+                .flex()
+                .flex_row()
+                .children(rewind_col)
+                .child(chat_col)
+                .children(aside_col)
+                .into_any_element();
+            let main = self.beside_dock(main, window, cx);
             return root
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .w_full()
-                        .flex()
-                        .flex_row()
-                        .child(rewind_col)
-                        .child(chat_col),
-                )
+                .child(div().flex_1().min_h_0().w_full().child(main))
                 .children(context_modal);
         }
 
-        root.child(continuity_bar)
+        root.children(continuity_bar)
             .child(transcript_area)
             .when_some(error, |el, error| {
                 el.child(
@@ -3718,6 +3914,21 @@ impl Render for AgentPanel {
             .child(footer)
             .children(context_modal)
     }
+}
+
+/// `el`, no wider than words are read well, in the middle of a filled
+/// panel's conversation.
+fn readable(el: AnyElement, filled: bool) -> AnyElement {
+    if !filled {
+        return el;
+    }
+    div()
+        .w_full()
+        .flex_none()
+        .flex()
+        .justify_center()
+        .child(div().w_full().min_w_0().max_w(px(aside::READING)).child(el))
+        .into_any_element()
 }
 
 fn format_compact_tokens(n: u64) -> String {
@@ -3916,6 +4127,8 @@ impl Render for PanelHead {
         let rename_tip = t(cx, k::toolbar::RENAME_TITLE);
         let history_tip = t(cx, k::toolbar::HISTORY_TITLE);
         let new_tip = t(cx, k::toolbar::NEW_TITLE);
+        let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
+        let aside_panel = self.panel.clone();
 
         let title_el: AnyElement = if let Some(field) = renaming_field {
             div().flex_1().min_w_0().child(field).into_any_element()
@@ -3987,8 +4200,8 @@ impl Render for PanelHead {
                     .cursor_pointer()
                     .hover(move |st| st.bg(p.wash_hover()))
                     .tooltip(tooltip(tip))
-                    .on_click(move |_, _, cx| {
-                        ring_panel.update(cx, |p, cx| p.toggle_context_modal(cx));
+                    .on_click(move |_, window, cx| {
+                        ring_panel.update(cx, |p, cx| p.toggle_context(window, cx));
                     })
                     .child(paint_context_ring(percent, p.hairline(), ring_color))
                     .into_any_element()
@@ -4019,7 +4232,24 @@ impl Render for PanelHead {
                         .small()
                         .tooltip(new_tip)
                         .on_click(move |_, _, cx| new.update(cx, |p, cx| p.new_conversation(cx))),
-                ),
+                )
+                // The right column of a filled panel.
+                .when_some(aside_shown, |el, shown| {
+                    el.child(
+                        PanelIconButton::new(
+                            "agent-aside-toggle",
+                            if shown {
+                                sand::Icon::MoonRight
+                            } else {
+                                sand::Icon::MoonRightHollow
+                            },
+                        )
+                        .label(t(cx, dr_i18n::keys::agent_aside::PANEL))
+                        .on_click(move |_, _, cx| {
+                            aside_panel.update(cx, |p, cx| p.toggle_aside(cx));
+                        }),
+                    )
+                }),
             renaming_focus,
         )
         .into_any_element()

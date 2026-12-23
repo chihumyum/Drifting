@@ -848,7 +848,7 @@ impl AgentPanel {
                 )
                 .into_any_element();
         }
-        let items: Vec<(ConversationId, String, bool, bool, i64)> = self
+        let items: Vec<(ConversationId, String, bool, bool, i64, Option<bool>)> = self
             .conversations
             .iter()
             .map(|item| {
@@ -858,16 +858,32 @@ impl AgentPanel {
                     self.selected.as_ref() == Some(&item.id),
                     !item.active.is_empty(),
                     item.last_created_ms,
+                    item.origin.as_ref().map(|origin| origin.side),
                 )
             })
             .collect();
-        for (id, title, is_current, is_running, last_ms) in items {
+        for (id, title, is_current, is_running, last_ms, side) in items {
             let display_title: SharedString = if title.is_empty() {
                 untitled.clone()
             } else {
                 title.clone().into()
             };
-            let date_label = (last_ms > 0).then(|| date(Some(last_ms))).flatten();
+            // When, and what it is when it was begun from another one.
+            let begun = side.map(|side| {
+                let key = if side {
+                    keys::agent_aside::SIDE
+                } else {
+                    keys::agent_aside::BRANCH
+                };
+                t(cx, key).to_string()
+            });
+            let when = (last_ms > 0).then(|| date(Some(last_ms))).flatten();
+            let date_label = [when.map(|d| d.to_string()), begun]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" · ");
+            let date_label = (!date_label.is_empty()).then_some(date_label);
             let open_id = id.clone();
             let rename_id = id.clone();
             let rename_title = title.clone();

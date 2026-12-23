@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "Branch",
+    "branchHere": "Branch from here",
+    "changed": "Changed",
+    "comment": "Comment",
+    "context": "Context",
+    "draft": "Draft",
+    "drafts": "Drafts",
+    "mentioned": "Mentioned",
+    "newSide": "New side chat",
+    "noContext": "No context yet",
+    "noReferences": "No references yet",
+    "panel": "References and side chat",
+    "references": "References",
+    "saveAsEntry": "Save as entry",
+    "saveFailed": "Could not save it as an entry. Try again.",
+    "side": "Side chat",
+    "useReply": "Use in message"
+  },
   "agentImages": {
     "image": "Image",
     "remove": "Remove image",

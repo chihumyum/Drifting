@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "Branche",
+    "branchHere": "Créer une branche ici",
+    "changed": "Modifié",
+    "comment": "Commentaire",
+    "context": "Contexte",
+    "draft": "Brouillon",
+    "drafts": "Brouillons",
+    "mentioned": "Mentionné",
+    "newSide": "Nouvel aparté",
+    "noContext": "Pas encore de contexte",
+    "noReferences": "Aucune référence pour l’instant",
+    "panel": "Références et aparté",
+    "references": "Références",
+    "saveAsEntry": "Enregistrer comme entrée",
+    "saveFailed": "Impossible de l’enregistrer comme entrée. Réessayez.",
+    "side": "Aparté",
+    "useReply": "Utiliser dans le message"
+  },
   "agentImages": {
     "image": "Image",
     "remove": "Retirer l’image",

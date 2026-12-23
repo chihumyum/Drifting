@@ -20,7 +20,7 @@ mod render;
 use std::rc::Rc;
 
 use dr_model::id::EntryId;
-use dr_shell::nav::{Open, Target};
+use dr_shell::nav::{Lines, Open, Target};
 use dr_shell::pages::PageViewHost;
 use dr_shell::v3::page::EntryPage;
 use dr_ui::sand::Icon;
@@ -185,6 +185,26 @@ impl EntryPeek {
         cx.notify();
     }
 
+    /// [`Self::show_sheet`], at one of the entry's modules or at lines of
+    /// it.
+    pub fn show_sheet_at(
+        &mut self,
+        facts: Facts,
+        module: Option<String>,
+        lines: Option<Lines>,
+        cx: &mut Context<Self>,
+    ) {
+        self.show_sheet(facts, cx);
+        let Some(sheet) = &self.sheet else {
+            return;
+        };
+        sheet.page.update(cx, |page, cx| match (module, lines) {
+            (module, Some(lines)) => page.reveal_in(module, lines, cx),
+            (Some(module), None) => page.show_module(module, cx),
+            (None, None) => {}
+        });
+    }
+
     /// New facts for the entry already shown (the book changed); `None`
     /// when it is gone, which closes the card.
     pub fn update_facts(&mut self, facts: Option<Facts>, cx: &mut Context<Self>) {
@@ -318,6 +338,11 @@ impl EntryPeek {
     /// The sheet's width as a share of the canvas's.
     pub fn width_ratio(&self) -> f32 {
         self.width_ratio
+    }
+
+    /// The width to open at: what the canvas kept from another sheet.
+    pub fn set_width_ratio(&mut self, ratio: f32) {
+        self.width_ratio = ratio.clamp(WIDTH_MIN, WIDTH_MAX);
     }
 
     /// The sheet's width beside a canvas, `total` wide together.

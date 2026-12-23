@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashMap};
 use dr_agent::{
     AssistantMessage, ContentBlock, Event, JournalEvent, ModelFailure, ProviderTool, Question,
     RequestId, RunConfig, SettlementRef, State, ToolCall, ToolPolicy, ToolResult, ToolStatus,
-    Usage,
+    Usage, branch::BranchOrigin,
 };
 use dr_model::{
     conversation::{ConversationEntry, ConversationEntryKind},
@@ -26,16 +26,23 @@ pub struct ConversationSummary {
     pub message_count: usize,
     pub active: Vec<String>,
     pub interrupted: bool,
-    /// Local session time, or zero for a conversation only received by sync.
+    /// Local session time, or when a branch was begun; zero for another
+    /// conversation only received by sync.
     pub last_created_ms: i64,
+    /// Where a branch or a side chat was begun ([`dr_agent::branch`]).
+    pub origin: Option<BranchOrigin>,
 }
 
 #[derive(Clone, Debug, Serialize)]
 pub struct ChatSnapshot {
     pub conversation: ConversationId,
     pub entries: Vec<ConversationEntry>,
+    /// What the transcript shows. A side chat shows its own messages only;
+    /// what it was given of the other conversation is in `entries`.
     pub messages: Vec<ChatMessage>,
     pub runs: Vec<RunSnapshot>,
+    /// Where a branch or a side chat was begun ([`dr_agent::branch`]).
+    pub origin: Option<BranchOrigin>,
     pub context: Option<dr_agent::context::Checkpoint>,
 }
 

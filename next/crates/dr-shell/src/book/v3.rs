@@ -246,6 +246,27 @@ impl BookV3 {
         WritePreconditions::default().with_shown(self.shown.iter().cloned())
     }
 
+    /// Every entry whose 「层级」 is on, in the tree's order, with how deep
+    /// among them it is.
+    pub fn level_tree(&self) -> Vec<(String, usize)> {
+        fn walk(v: &BookV3, id: &str, depth: usize, out: &mut Vec<(String, usize)>) {
+            if !v.entry(id).is_some_and(|e| e.level) {
+                return;
+            }
+            out.push((id.to_owned(), depth));
+            if let Some(level) = v.levels.get(id) {
+                for child in &level.children {
+                    walk(v, child, depth + 1, out);
+                }
+            }
+        }
+        let mut out = Vec::new();
+        for root in &self.roots {
+            walk(self, root, 0, &mut out);
+        }
+        out
+    }
+
     /// The guard of a command a view built from this snapshot with `input`:
     /// [`Self::guard`], and held as well to every entry and template the
     /// input names, to the levels above those entries and to the templates

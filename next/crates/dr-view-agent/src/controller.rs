@@ -497,6 +497,8 @@ impl AgentController {
                 .get(id.as_str())
                 .cloned()
                 .unwrap_or(line.title);
+            let last_created_ms =
+                last_created_ms.max(line.origin.as_ref().map_or(0, |o| o.created_ms));
             let active = self
                 .inner
                 .state
@@ -514,6 +516,7 @@ impl AgentController {
                 active,
                 interrupted: line.interrupted,
                 last_created_ms,
+                origin: line.origin,
             });
         }
         list.sort_by(|a, b| {
@@ -522,6 +525,33 @@ impl AgentController {
                 .then_with(|| b.id.cmp(&a.id))
         });
         Ok(list)
+    }
+
+    /// Begins a branch of `from`, or a side chat beside it, at the end of
+    /// `at`'s turn or of the conversation so far ([`dr_agent::branch`]). A
+    /// branch keeps the title the author gave the other. A background write.
+    pub fn begin_branch(
+        &self,
+        book: &BookId,
+        from: &ConversationId,
+        at: Option<(&str, u32)>,
+        side: bool,
+    ) -> Result<ConversationId, String> {
+        let lease = self.read_lease()?;
+        let lib = lease.resources().workspace.library();
+        let id = dr_agent::branch::begin(lib, book, from, at, side).map_err(string)?;
+        if !side
+            && let Some(title) = lib
+                .local_entries(TITLE_SCOPE, Some(book.as_str()))
+                .map_err(string)?
+                .into_iter()
+                .find(|entry| entry.key == from.as_str() && !entry.value.trim().is_empty())
+        {
+            lib.local_set(TITLE_SCOPE, id.as_str(), &title.value, Some(book.as_str()))
+                .map_err(string)?;
+        }
+        self.inner.notify();
+        Ok(id)
     }
 
     pub fn rename_conversation(
@@ -914,7 +944,12 @@ fn read_snapshot(
         let chain = store.chain_for_session(&run.session).ok()??;
         dr_agent::context::load_checkpoint(lib, &chain).ok()?
     });
-    let messages = entries
+    let origin = dr_agent::branch::origin_of(&entries);
+    let own = origin
+        .as_ref()
+        .filter(|(_, origin)| origin.side)
+        .map_or(0, |(at, _)| at + 1);
+    let messages = entries[own..]
         .iter()
         .filter(|e| {
             !(e.payload["version"] == 1
@@ -922,6 +957,7 @@ fn read_snapshot(
                     e.kind.as_str(),
                     dr_agent::long_task::CONTINUATION_ENTRY_KIND
                         | dr_agent::long_task::CHECKPOINT_ENTRY_KIND
+                        | dr_agent::branch::ORIGIN_ENTRY_KIND
                 ))
         })
         .map(ChatMessage::from)
@@ -931,6 +967,7 @@ fn read_snapshot(
         entries,
         messages,
         runs,
+        origin: origin.map(|(_, origin)| origin),
         context,
     })
 }

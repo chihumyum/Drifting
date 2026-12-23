@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "Zweig",
+    "branchHere": "Von hier abzweigen",
+    "changed": "Geändert",
+    "comment": "Kommentar",
+    "context": "Kontext",
+    "draft": "Entwurf",
+    "drafts": "Entwürfe",
+    "mentioned": "Erwähnt",
+    "newSide": "Neuer Nebenchat",
+    "noContext": "Noch kein Kontext",
+    "noReferences": "Noch keine Verweise",
+    "panel": "Verweise und Nebenchat",
+    "references": "Verweise",
+    "saveAsEntry": "Als Eintrag speichern",
+    "saveFailed": "Konnte nicht als Eintrag gespeichert werden. Bitte erneut versuchen.",
+    "side": "Nebenchat",
+    "useReply": "In die Nachricht übernehmen"
+  },
   "agentImages": {
     "image": "Bild",
     "remove": "Bild entfernen",

@@ -21,6 +21,8 @@
 >
 > 2026-11-19（M30 计划与工作记忆工具边界）：`dr-agent-tools::AgentTools` 保持不变，仍只提供 `tool_search` 与 `call_tool` 两个入口（目录严格投影 F3 注册表与当前书模板动作，供应用内帮手和入站 MCP 共享，目录快照与工具数不变）。绑定当前聊天会话的 `read_task_plan`、`update_task_plan`、`read_working_memory`、`edit_working_memory` 与 `ask_user` 一同挂在 `dr-view-agent::tools::CompanionTools` 上，不进 `Catalog`、不对入站 MCP 暴露。见 [M30](m30-long-tasks-memory.md) 文末。
 >
+> 2026-12-24（草稿）：`write_draft`、`edit_draft`、`read_draft` 挂在 `CompanionTools` 上，不进 `Catalog`，入站 MCP 也看不到。它们只写对话自己的草稿，不动书，见 [M27「草稿」](m27-conversation-schema.md#草稿)。系统提示词叫模型把作者没叫它写进书里的长文字（提案、提纲、另一种写法）放进草稿，回复里只说草稿里有什么；作者叫它写进书里的照旧直接写。同一次还教了素材和批注的链接：`[名字](drifting:material/<素材 id>)`、`[文字](drifting:comment/<批注 id>)`，并要求读过或改过的东西在回复里第一次提到时写成链接。
+>
 > 2026-12-13（Skill）：`skill.*` 整组不进 `Catalog`；Agent 读 Skill 用 `CompanionTools` 上的 `read_skill`，只在这本书开着 Skill 时出现。见 [skills.md](../skills.md) 第 9 节。
 
 交回状态：分支 `codex/m29-agent-tools`；最后实现提交 `4d55f081`（本行交回记录单独提交）；此次审查修正由第二十五批接收（交回记录 `44357606`）。结构化正文编辑、转换的完整守卫、隐藏记录级联删除和历史恢复点仍需要 F3 后续接口，当前能力与差异见下文。

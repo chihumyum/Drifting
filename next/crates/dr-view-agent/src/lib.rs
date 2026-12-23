@@ -16,6 +16,7 @@ pub mod onboarding;
 pub mod panel;
 pub mod project_memory;
 mod prompt;
+pub mod references;
 mod review_bridge;
 pub mod settings;
 pub mod skill_settings;
@@ -152,6 +153,21 @@ pub fn init_with_service(
         if let Ok(panel) = body.clone().downcast::<AgentPanel>() {
             panel.update(cx, |panel, cx| panel.take_images(images, cx));
         }
+    });
+    // Esc takes the sheet beside the filled panel's conversation first; a
+    // library being replaced takes it too.
+    dr_shell::pages::set_companion_close_panel(cx, |body, cx| {
+        body.clone()
+            .downcast::<AgentPanel>()
+            .is_ok_and(|panel| panel.update(cx, |panel, cx| panel.close_dock(cx)))
+    });
+    dr_shell::release::before_release(cx, |cx| {
+        for panel in panels(cx) {
+            panel.update(cx, |panel, cx| {
+                panel.close_dock(cx);
+            });
+        }
+        async { Ok(()) }.boxed_local()
     });
     // Agent Fill mode ("Agent Rewind"): notify panel when the right pane fills.
     dr_shell::pages::set_companion_fill_width(cx, |body, width, cx| {

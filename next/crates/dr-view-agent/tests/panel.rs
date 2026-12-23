@@ -24,7 +24,7 @@ use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{
     connection::{Connections, PROVIDERS},
     hub::AgentHub,
-    panel::AgentPanel,
+    panel::{AgentPanel, AsideTab},
     state::ChatSnapshot,
     tools::CompanionTools,
 };
@@ -769,4 +769,275 @@ fn tool_summary_inside(cx: &mut VisualTestContext, phase: &str) {
         );
         assert!(label.size.width > gpui::px(0.0));
     }
+}
+
+// ----- the filled panel's right column (2026-12-24) -----------------------
+
+fn reply(text: &str) -> Vec<Step> {
+    vec![
+        Step::Event(DriverEvent::TextDelta {
+            index: 0,
+            text: text.into(),
+        }),
+        Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+    ]
+}
+
+fn leak(selector: String) -> &'static str {
+    Box::leak(selector.into_boxed_str())
+}
+
+fn fill(panel: &Entity<AgentPanel>, width: f32, cx: &mut VisualTestContext) {
+    cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+    panel.update(cx, |panel, cx| panel.set_fill_width(Some(width), cx));
+    draw(cx);
+}
+
+/// Sends `text` and waits until the conversation has `runs` finished runs.
+fn say(panel: &Entity<AgentPanel>, text: &str, runs: usize, cx: &mut VisualTestContext) {
+    send(panel, text, cx);
+    wait(cx, |cx| {
+        panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(panel, cx).is_some_and(|s| {
+                s.runs.len() == runs && s.runs.iter().all(|r| r.state == State::Completed)
+            })
+    });
+}
+
+/// An entry of the first book that is no level, and its title.
+fn an_entry(fixture: &Fixture) -> (String, String) {
+    let list = |parent: Option<&str>| {
+        let mut input = json!({"book": fixture.books[0].as_str()});
+        if let Some(parent) = parent {
+            input["parent"] = json!(parent);
+        }
+        let out = fixture
+            .ws
+            .call(&dr_workspace::Actor::User, "entry.list", input)
+            .unwrap();
+        out["output"].as_array().cloned().unwrap()
+    };
+    let mut levels = list(None);
+    while let Some(entry) = levels.pop() {
+        let (id, title) = (entry["id"].as_str().unwrap(), entry["title"].as_str());
+        if entry["level"] == true {
+            levels.extend(list(Some(id)));
+        } else if let Some(title) = title.filter(|t| t.chars().count() > 1) {
+            return (id.to_owned(), title.to_owned());
+        }
+    }
+    panic!("the seed has no titled entry");
+}
+
+#[gpui::test]
+fn the_right_column_lists_what_a_reply_names_and_opens_it_beside(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (id, title) = an_entry(&fixture);
+    let driver = Arc::new(ScriptedDriver::new(vec![reply(&format!(
+        "[{title}](drifting:entry/{id})"
+    ))]));
+    let (views, cx) = open(cx, &fixture, driver);
+    let shown = |cx: &mut VisualTestContext| cx.debug_bounds("agent-aside").is_some();
+    let docked = |cx: &VisualTestContext| views.panel.read_with(cx, |panel, cx| panel.docked(cx));
+
+    fill(&views.panel, 1280., cx);
+    assert!(shown(cx), "open by default where there is room for it");
+    say(&views.panel, &fixture.text[0], 1, cx);
+    let row = leak(format!("agent-reference-entry:{id}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    // Beside the conversation, not over it.
+    let (chat, aside) = (
+        cx.debug_bounds("agent-composer-area").unwrap(),
+        cx.debug_bounds("agent-aside").unwrap(),
+    );
+    assert!(chat.right() <= aside.left() + gpui::px(1.));
+
+    click_on(cx, row);
+    assert_eq!(docked(cx), Some(format!("entry:{id}")));
+    assert!(!shown(cx), "the page takes the column's place");
+    let field = views.panel.read_with(cx, |panel, _| panel.composer());
+    cx.update(|window, cx| field.focus_handle(cx).focus(window, cx));
+    draw(cx);
+    cx.simulate_keystrokes("escape");
+    draw(cx);
+    assert_eq!(docked(cx), None);
+    assert!(shown(cx), "closing it brings the column back");
+
+    // The author's choice is kept, whatever the width.
+    views.panel.update(cx, |panel, cx| panel.toggle_aside(cx));
+    draw(cx);
+    assert!(!shown(cx));
+    fill(&views.panel, 1400., cx);
+    assert!(!shown(cx));
+    views.panel.update(cx, |panel, cx| panel.toggle_aside(cx));
+    fill(&views.panel, 800., cx);
+    assert!(shown(cx) && cx.debug_bounds("agent-rewind-column").is_none());
+    views
+        .panel
+        .update(cx, |panel, cx| panel.set_fill_width(None, cx));
+    draw(cx);
+    assert!(!shown(cx), "an ordinary right column has none");
+    close(&views, &fixture, cx);
+}
+
+#[gpui::test]
+fn a_side_chat_is_kept_under_its_turn_and_opens_again(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("主答"), reply("旁答")]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap();
+
+    cx.update(|window, cx| {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.show_aside(AsideTab::Side, window, cx))
+    });
+    draw(cx);
+    let side = views
+        .panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .expect("a side chat to write in");
+    wait(cx, |cx| side.read_with(cx, |side, _| side.is_settled()));
+    say(&side, "旁问", 1, cx);
+    // It was asked with the conversation before it, and only shows its own.
+    let asked = serde_json::to_string(&driver.requests()[1].conversation).unwrap();
+    assert!(asked.contains("问一") && asked.contains("主答"));
+    let kept = snapshot(&side, cx).unwrap();
+    assert_eq!(kept.messages.len(), 2);
+    assert_ne!(kept.conversation, main.conversation);
+    let now = snapshot(&views.panel, cx).unwrap();
+    assert_eq!(now.messages.len(), main.messages.len());
+    let row = leak(format!("agent-rewind-side-{}", kept.conversation));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+
+    // Another panel over the same library, as after a restart.
+    let (weak, hub, connections) = (
+        views.shell.downgrade(),
+        views.hub.clone(),
+        views.connections.clone(),
+    );
+    let (again, cx) =
+        cx.add_window_view(move |window, cx| AgentPanel::new(weak, hub, connections, window, cx));
+    let conversation = main.conversation.clone();
+    again.update(cx, |panel, cx| panel.select_conversation(conversation, cx));
+    fill(&again, 1280., cx);
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    click_on(cx, row);
+    let side = again
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .expect("the side chat");
+    wait(cx, |cx| {
+        snapshot(&side, cx).is_some_and(|s| s.conversation == kept.conversation)
+    });
+    assert_eq!(snapshot(&side, cx).unwrap().messages.len(), 2);
+    drop(side);
+    close(&views, &fixture, cx);
+}
+
+#[gpui::test]
+fn a_branch_begins_at_the_turn_it_was_pressed_on(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    say(&views.panel, "问二", 2, cx);
+    let main = snapshot(&views.panel, cx).unwrap();
+    let first = &main.runs[0].session;
+    click_on(cx, leak(format!("agent-rewind-branch-{first}-1")));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation != main.conversation)
+    });
+    let branch = snapshot(&views.panel, cx).unwrap();
+    assert_eq!(branch.messages.len(), 2, "only the first turn");
+    let controller = views
+        .hub
+        .read_with(cx, |hub, _| hub.controller.clone().unwrap());
+    let kept = controller
+        .snapshot(&fixture.books[0], &main.conversation)
+        .unwrap();
+    assert_eq!(kept.messages.len(), 4);
+    close(&views, &fixture, cx);
+}
+
+#[gpui::test]
+fn a_draft_opens_from_its_card_and_becomes_an_entry(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let title = "另一种开头";
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        vec![
+            Step::Event(DriverEvent::ToolCall(ToolCall {
+                id: "draft-1".into(),
+                name: "write_draft".into(),
+                arguments: json!({"title": title, "text": format!("# {title}\n\n{}\n\n- 先写河", fixture.text[1])}),
+            })),
+            Step::Event(DriverEvent::Finish(FinishReason::Tools)),
+        ],
+        reply("写好了"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    let draft = views
+        .panel
+        .read_with(cx, |panel, _| panel.drafts()[0].id.clone());
+    click_on(cx, leak(format!("agent-draft-card-{draft}")));
+    let (page, aside) = (
+        cx.debug_bounds("agent-draft-page").expect("the draft"),
+        cx.debug_bounds("agent-aside").unwrap(),
+    );
+    assert!(page.left() >= aside.left(), "read in the right column");
+
+    let levels = |cx: &VisualTestContext| {
+        views.shell.read_with(cx, |ws, _| {
+            let mut ids: Vec<String> = ws.book.v3().unwrap().levels.keys().cloned().collect();
+            ids.sort();
+            ids
+        })
+    };
+    click_on(cx, "agent-draft-save");
+    let home = levels(cx)
+        .into_iter()
+        .find(|id| {
+            cx.debug_bounds(leak(format!("agent-draft-home-{id}")))
+                .is_some()
+        })
+        .expect("a level that takes prose");
+    click_on(cx, leak(format!("agent-draft-home-{home}")));
+    wait(cx, |cx| {
+        // It looks for the new entry in the window's book now and then.
+        cx.executor().advance_clock(Duration::from_millis(30));
+        views
+            .panel
+            .read_with(cx, |panel, cx| panel.docked(cx).is_some())
+    });
+    let made = views
+        .panel
+        .read_with(cx, |panel, cx| panel.docked(cx))
+        .unwrap();
+    let made = made.strip_prefix("entry:").unwrap().to_owned();
+    views.shell.read_with(cx, |ws, _| {
+        let target = dr_shell::nav::Target::from_key(&format!("entry:{made}")).unwrap();
+        assert_eq!(ws.book.title(&target), Some(title));
+        let entry = ws.book.v3().unwrap().entry(&made).unwrap();
+        assert_eq!(entry.parent.as_ref().map(|p| p.to_string()), Some(home));
+    });
+    let doc = |module: &str| json!({"doc": format!("body:{made}/{module}")});
+    let read = fixture
+        .ws
+        .call(&dr_workspace::Actor::User, "prose.read", doc("mod-prose"))
+        .unwrap();
+    let last = read["output"]["paragraphs"]
+        .as_array()
+        .unwrap()
+        .last()
+        .cloned();
+    let last = last.unwrap();
+    assert_eq!(
+        (&last["text"], &last["list"]),
+        (&json!("先写河"), &json!("bullet"))
+    );
+    close(&views, &fixture, cx);
 }

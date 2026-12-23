@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "分支",
+    "branchHere": "从这里分支",
+    "changed": "改过的",
+    "comment": "批注",
+    "context": "上下文",
+    "draft": "草稿",
+    "drafts": "草稿",
+    "mentioned": "提到的",
+    "newSide": "新旁聊",
+    "noContext": "还没有上下文",
+    "noReferences": "还没有引用",
+    "panel": "引用与旁聊",
+    "references": "引用",
+    "saveAsEntry": "存成条目",
+    "saveFailed": "没能存成条目，请重试。",
+    "side": "旁聊",
+    "useReply": "放进输入框"
+  },
   "agentImages": {
     "image": "图片",
     "remove": "移除图片",

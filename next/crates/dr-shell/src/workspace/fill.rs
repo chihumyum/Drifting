@@ -758,8 +758,8 @@ impl Workspace {
 
     /// Esc over a filled column: closes what lies over the fill first (the
     /// structure's floating panel or a canvas's detail card on the left,
-    /// the relation graph's detail card on the right). Whether there was
-    /// one.
+    /// the relation graph's detail card or the Agent's sheet on the right).
+    /// Whether there was one.
     pub(super) fn close_fill_panel(&mut self, cx: &mut Context<Self>) -> bool {
         if self.is_filled(FillPlace::Left) {
             return self
@@ -790,6 +790,14 @@ impl Workspace {
             RightTab::Review => {
                 let review_id = format!("review-{key}");
                 dr_view_review::v3_panel::dismiss_sheet(&review_id, cx)
+            }
+            RightTab::Companion => {
+                let body = self
+                    .companion
+                    .borrow()
+                    .get(key)
+                    .and_then(|made| made.as_ref().map(|panel| panel.body.clone()));
+                body.is_some_and(|body| crate::pages::close_companion_panel(&body, cx))
             }
             _ => false,
         }

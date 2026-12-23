@@ -214,35 +214,6 @@ fn is_level(book: &Book, id: &str) -> bool {
         .is_some_and(|entry| entry.level)
 }
 
-/// The outermost, then every entry whose 「层级」 is on, in the tree's order,
-/// with how deep among them it is.
-fn levels(book: &Book) -> Vec<(String, usize)> {
-    let Some(v) = book.v3() else {
-        return Vec::new();
-    };
-    fn walk(
-        v: &dr_shell::book::v3::BookV3,
-        id: &str,
-        depth: usize,
-        out: &mut Vec<(String, usize)>,
-    ) {
-        if !v.entry(id).is_some_and(|e| e.level) {
-            return;
-        }
-        out.push((id.to_owned(), depth));
-        if let Some(level) = v.levels.get(id) {
-            for child in &level.children {
-                walk(v, child, depth + 1, out);
-            }
-        }
-    }
-    let mut out = Vec::new();
-    for root in &v.roots {
-        walk(v, root, 0, &mut out);
-    }
-    out
-}
-
 /// 「住在「…」」, as the entry page's rows say where an entry lives.
 fn lives_in(book: &Book, home: Option<&str>, cx: &App) -> SharedString {
     match home.and_then(|id| book.v3().and_then(|v| v.entry(id))) {
@@ -397,7 +368,7 @@ impl Render for CreatePage {
                 None,
                 cx,
             ));
-            for (id, depth) in levels(&book) {
+            for (id, depth) in book.v3().map(|v| v.level_tree()).unwrap_or_default() {
                 let Some(target) = entry_target(&id) else {
                     continue;
                 };

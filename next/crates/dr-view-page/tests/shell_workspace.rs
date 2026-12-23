@@ -2431,6 +2431,43 @@ fn a_module_draws_the_companion_tab(cx: &mut TestAppContext) {
     assert_eq!(made.get(), 1, "then kept");
 }
 
+/// A page open beside the conversation is a layer of the filled 「Agent」
+/// column (`pages::set_companion_close_panel`): the first Esc closes it, the
+/// next leaves the fill.
+#[gpui::test]
+fn esc_closes_what_the_filled_companion_opened_before_the_fill(cx: &mut TestAppContext) {
+    use dr_shell::workspace::RightTab;
+    let (_dir, lib) = slow_clock();
+    let (view, cx) = setup_with(cx, SettingsFile::in_memory(), None, Some(lib));
+    wait_for(&view, cx, |ws| !ws.book.is_empty());
+    let open = std::rc::Rc::new(std::cell::Cell::new(true));
+    let page = open.clone();
+    cx.update(|_, cx| {
+        dr_shell::pages::set_companion(cx, |_, _, cx| dr_shell::pages::LeftPanel {
+            head: cx.new(|_| Blank).into(),
+            body: cx.new(|_| Blank).into(),
+        });
+        dr_shell::pages::set_companion_close_panel(cx, move |_, _| page.replace(false));
+    });
+    view.update_in(cx, |ws, window, cx| {
+        if !ws.right.open {
+            ws.toggle_right(window, cx);
+        }
+        ws.right.reveal.set(1.0);
+        ws.right.panes.click(PaneId::Primary, RightTab::Companion);
+        ws.enter_fill(FillPlace::Right, window, cx);
+    });
+    draw(cx);
+    draw(cx);
+    let filled = |cx: &mut VisualTestContext| view.read_with(cx, |ws, _| ws.filled());
+    assert_eq!(filled(cx), Some(FillPlace::Right));
+    view.update_in(cx, |ws, window, cx| ws.dismiss(window, cx));
+    assert!(!open.get());
+    assert_eq!(filled(cx), Some(FillPlace::Right));
+    view.update_in(cx, |ws, window, cx| ws.dismiss(window, cx));
+    assert_eq!(filled(cx), None);
+}
+
 /// M26: with 「打字时自动沉浸」 on, the author typing (F4's `WritingTyped`)
 /// enters immersive writing, every open editor runs its typewriter line,
 /// and a press off the paper leaves; entered by hand, a press off the paper

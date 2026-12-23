@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "分岐",
+    "branchHere": "ここから分岐",
+    "changed": "変更したもの",
+    "comment": "コメント",
+    "context": "コンテキスト",
+    "draft": "下書き",
+    "drafts": "下書き",
+    "mentioned": "言及したもの",
+    "newSide": "新しいサイドチャット",
+    "noContext": "コンテキストはまだありません",
+    "noReferences": "参照はまだありません",
+    "panel": "参照とサイドチャット",
+    "references": "参照",
+    "saveAsEntry": "項目として保存",
+    "saveFailed": "項目として保存できませんでした。もう一度お試しください。",
+    "side": "サイドチャット",
+    "useReply": "入力欄に入れる"
+  },
   "agentImages": {
     "image": "画像",
     "remove": "画像を削除",

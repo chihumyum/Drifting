@@ -60,6 +60,7 @@ fn companion_descriptor(name: &str) -> Option<ToolDescriptor> {
     dr_agent::long_task::describe_tool(name)
         .or_else(|| dr_agent::memory::describe_tool(name))
         .or_else(|| dr_agent::skills::describe_tool(name))
+        .or_else(|| dr_agent::drafts::describe_tool(name))
 }
 
 impl ToolExecutor for CompanionTools {
@@ -71,6 +72,9 @@ impl ToolExecutor for CompanionTools {
         descriptors.push(dr_agent::long_task::update_descriptor());
         descriptors.push(dr_agent::memory::read_descriptor());
         descriptors.push(dr_agent::memory::edit_descriptor());
+        descriptors.push(dr_agent::drafts::write_descriptor());
+        descriptors.push(dr_agent::drafts::edit_descriptor());
+        descriptors.push(dr_agent::drafts::read_descriptor());
         if let Some(plugins) = &self.plugins {
             descriptors.extend(plugins.descriptors());
         }
@@ -165,6 +169,13 @@ impl ToolExecutor for CompanionTools {
                 leading: false,
             });
         }
+        if dr_agent::branch::is_side_chat(workspace.library(), session)? {
+            context.push(dr_agent::context::Contribution {
+                source: "SIDE_CHAT".into(),
+                text: dr_agent::branch::SIDE_CHAT_NOTE.into(),
+                leading: false,
+            });
+        }
         Ok(context)
     }
     fn execute(
@@ -177,6 +188,9 @@ impl ToolExecutor for CompanionTools {
         }
         if dr_agent::skills::describe_tool(&call.name).is_some() {
             return dr_agent::skills::execute_tool(context, call);
+        }
+        if dr_agent::drafts::describe_tool(&call.name).is_some() {
+            return dr_agent::drafts::execute_tool(context, call);
         }
         if dr_agent::memory::describe_tool(&call.name).is_some() {
             return dr_agent::memory::execute_tool(
@@ -219,12 +233,15 @@ mod tests {
             [
                 "ask_user",
                 "call_tool",
+                "edit_draft",
                 "edit_working_memory",
+                "read_draft",
                 "read_task_plan",
                 "read_working_memory",
                 "tool_search",
                 "update_task_plan",
                 "view_asset",
+                "write_draft",
             ]
         );
         let mut book_names: Vec<_> = AgentTools::new()

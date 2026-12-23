@@ -17,6 +17,18 @@ pub struct ChangeTarget {
 }
 
 impl ChangeTarget {
+    /// A comment named elsewhere than in a receipt, to go to it as to one
+    /// the Agent wrote.
+    pub fn comment(id: String) -> Self {
+        Self {
+            kind: "comment".into(),
+            id,
+            module: None,
+            history: None,
+            book: None,
+        }
+    }
+
     /// One per changed object, and per prose module of a changed body.
     pub fn key(&self) -> String {
         match &self.module {
@@ -177,12 +189,23 @@ pub fn resolve_change(
     change: &ChangeTarget,
     history: bool,
 ) -> Result<ChangeLocation, String> {
+    let snapshot = dr_shell::book::Book::load(ws, book).map_err(|e| e.to_string())?;
+    resolve_change_in(ws, book, &snapshot, change, history)
+}
+
+/// [`resolve_change`] in a book already read.
+pub fn resolve_change_in(
+    ws: &Workspace,
+    book: &str,
+    snapshot: &dr_shell::book::Book,
+    change: &ChangeTarget,
+    history: bool,
+) -> Result<ChangeLocation, String> {
     use dr_shell::nav::Target;
     let missing = || "changed object is no longer available".to_owned();
     if change.book.as_deref().is_some_and(|owner| owner != book) {
         return Err(missing());
     }
-    let snapshot = dr_shell::book::Book::load(ws, book).map_err(|e| e.to_string())?;
     let locate = |kind: &str, id: &str, module: Option<&str>| {
         let key = match kind {
             "entry" => module

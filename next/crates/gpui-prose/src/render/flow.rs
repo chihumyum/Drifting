@@ -23,6 +23,7 @@ use std::{
     cell::{Cell, RefCell},
     ops::Range,
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 use gpui::{
@@ -57,6 +58,21 @@ impl PageScroll {
     }
 }
 
+/// How long a paragraph the page was sent to is held in view.
+const HOLD: Duration = Duration::from_secs(3);
+
+/// A paragraph the page was sent to ([`crate::ProseEditor::hold_selection`]):
+/// kept in view while the parts of the page above it take their real height
+/// (a picture that loads, a field that wraps), which would push it off
+/// again.
+struct Hold {
+    item: usize,
+    until: Instant,
+    /// The page's scroll as the last frame left it: any other means the
+    /// author scrolled, and the page is theirs.
+    offset: Option<Pixels>,
+}
+
 /// What a flow editor keeps between frames.
 #[derive(Default)]
 pub struct FlowState {
@@ -68,6 +84,7 @@ pub struct FlowState {
     /// An item to bring into view that has not been laid out yet (the caret
     /// went far, maybe before the first frame): the page goes there.
     pub reveal: Option<usize>,
+    hold: Option<Hold>,
     /// The editor's bounds at the last prepaint (window pixels).
     pub bounds: Option<Bounds<Pixels>>,
     /// What the page showed of the window around the editor then (its
@@ -99,6 +116,9 @@ impl FlowState {
         if let Some(item) = &mut self.reveal {
             follow(item);
         }
+        if let Some(hold) = &mut self.hold {
+            follow(&mut hold.item);
+        }
         self.laid_out = 0..0;
     }
 
@@ -106,7 +126,48 @@ impl FlowState {
     pub fn reset(&mut self) {
         self.anchor = None;
         self.reveal = None;
+        self.hold = None;
         self.laid_out = 0..0;
+    }
+
+    /// Brings `item` to the upper part of what the page shows and holds it
+    /// there while the page settles.
+    pub fn hold(&mut self, item: usize) {
+        self.reveal = None;
+        self.hold = Some(Hold {
+            item,
+            until: Instant::now() + HOLD,
+            offset: None,
+        });
+    }
+
+    pub fn release_hold(&mut self) {
+        self.hold = None;
+    }
+
+    /// The held item, unless its time is over or the page was scrolled by
+    /// anything else since the last frame (a page that became shorter is
+    /// moved by GPUI, not by the author).
+    fn held(&mut self) -> Option<usize> {
+        let hold = self.hold.as_ref()?;
+        let page = self.page.as_ref()?;
+        let moved = hold.offset.is_some_and(|left| {
+            let end = -page.handle.max_offset().y;
+            (page.handle.offset().y - left.max(end).min(px(0.))).abs() >= px(0.5)
+        });
+        if moved || Instant::now() >= hold.until {
+            self.hold = None;
+            return None;
+        }
+        Some(hold.item)
+    }
+
+    /// Notes where this frame left the page.
+    fn keep_hold(&mut self) {
+        let offset = self.page.as_ref().map(|page| page.handle.offset().y);
+        if let Some(hold) = &mut self.hold {
+            hold.offset = offset;
+        }
     }
 
     /// Where the index puts things against where the last frame placed
@@ -241,14 +302,16 @@ impl Element for FlowItems {
             });
             if state.page.is_none() {
                 state.reveal = None;
+                state.hold = None;
             }
         }
+        let held = self.state.borrow_mut().held();
         if self.count == 0 || visible.size.height <= px(0.) || visible.size.width <= px(0.) {
             // Scrolled away: nothing to lay out; the anchor waits. An item
             // the caret went to is brought into view by its estimate.
             let mut state = self.state.borrow_mut();
             state.laid_out = 0..0;
-            if let Some(item) = state.reveal.filter(|&item| item < self.count) {
+            if let Some(item) = state.reveal.or(held).filter(|&item| item < self.count) {
                 let y = {
                     let mut index = self.heights.borrow_mut();
                     index.top(item) as f32 + state.shift(&mut index)
@@ -260,6 +323,7 @@ impl Element for FlowItems {
                     state.reveal = None;
                 }
             }
+            state.keep_hold();
             return Vec::new();
         }
         let top = f32::from(visible.top() - bounds.top());
@@ -312,7 +376,8 @@ impl Element for FlowItems {
         } else {
             0.
         };
-        let reveal = self.state.borrow().reveal.filter(|&item| item < self.count);
+        let reveal = self.state.borrow().reveal.or(held);
+        let reveal = reveal.filter(|&item| item < self.count);
         let mut reveal_y = None;
         let mut items = Vec::with_capacity(above.len() + below.len());
         let mut wanted = None;
@@ -349,7 +414,14 @@ impl Element for FlowItems {
             let y = reveal_y
                 .unwrap_or_else(|| self.heights.borrow_mut().top(item) as f32 + shift + correction);
             let at = bounds.top() + px(y);
-            if at >= view.top() && at < view.bottom() {
+            // A held paragraph is there to be read: its first line at the
+            // bottom edge is not enough.
+            let low = if held == Some(item) {
+                view.bottom() - view.size.height / 3.
+            } else {
+                view.bottom()
+            };
+            if at >= view.top() && at < low {
                 state.reveal = None;
             } else {
                 let wanted = view.top() + view.size.height / 3.;
@@ -393,6 +465,7 @@ impl Element for FlowItems {
                 moved += state.scroll_page_for_author(dy);
             }
         }
+        state.keep_hold();
         drop(state);
         let height_changed = (total - f32::from(self.height)).abs() >= 0.5;
         if moved != 0. || height_changed {

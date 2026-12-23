@@ -1,4 +1,23 @@
 {
+  "agentAside": {
+    "branch": "Rama",
+    "branchHere": "Crear rama desde aquí",
+    "changed": "Modificado",
+    "comment": "Comentario",
+    "context": "Contexto",
+    "draft": "Borrador",
+    "drafts": "Borradores",
+    "mentioned": "Mencionado",
+    "newSide": "Nueva charla paralela",
+    "noContext": "Aún no hay contexto",
+    "noReferences": "Aún no hay referencias",
+    "panel": "Referencias y charla paralela",
+    "references": "Referencias",
+    "saveAsEntry": "Guardar como entrada",
+    "saveFailed": "No se pudo guardar como entrada. Inténtalo de nuevo.",
+    "side": "Charla paralela",
+    "useReply": "Usar en el mensaje"
+  },
   "agentImages": {
     "image": "Imagen",
     "remove": "Quitar imagen",

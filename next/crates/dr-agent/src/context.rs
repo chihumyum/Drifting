@@ -600,7 +600,12 @@ pub fn prepare_with_budget_scale(
     let task_constraints_tokens = required.saturating_sub(task_plan_tokens);
     let history: Vec<_> = history
         .into_iter()
-        .filter(|entry| entry.kind.as_str() != CHECKPOINT_ENTRY_KIND)
+        .filter(|entry| {
+            !matches!(
+                entry.kind.as_str(),
+                CHECKPOINT_ENTRY_KIND | crate::branch::ORIGIN_ENTRY_KIND
+            )
+        })
         .collect();
     let mut units = units(fold_runtime_calls(history));
     let mut covered = Vec::new();

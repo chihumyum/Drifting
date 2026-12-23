@@ -542,6 +542,21 @@ impl ProseEditor {
         self.set_selection(Selection::new(chapter, range.start, range.end), cx);
     }
 
+    /// The page this flow editor is part of goes to the start of the
+    /// selection and keeps it in view while the page settles, until the
+    /// author scrolls or moves the caret (a link to a paragraph on a page
+    /// that only just opened).
+    pub fn hold_selection(&mut self, cx: &mut Context<Self>) {
+        if !self.is_flow() {
+            return;
+        }
+        let (chapter, at) = (self.selection.chapter, self.selection.range().start);
+        let line = self.book.chapters[chapter].doc.locate(at).0;
+        let item = self.book.line_item(chapter, line);
+        self.flow.borrow_mut().hold(item);
+        cx.notify();
+    }
+
     /// Enter, as the key binding does.
     pub fn press_enter(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.on_newline(&crate::input::actions::Newline, window, cx);
@@ -1081,6 +1096,7 @@ impl ProseEditor {
         }
         let sel = self.selection;
         if self.is_flow() {
+            self.flow.borrow_mut().release_hold();
             // A paragraph drawn last frame asks the page to show the caret as
             // it is laid out (`render::flow`). One far off has not been laid
             // out: the page goes to it first, a third of the way down.
