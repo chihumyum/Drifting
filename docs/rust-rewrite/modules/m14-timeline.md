@@ -554,6 +554,13 @@ v2.2 测试，未合 main、未推送、未改 progress.md。提交本记录后�
 - **二维视口浮框与双向联动**：画布微缩绘制全部泳道色带、已摆放条目块（当前打开条目高亮）、刻度钉竖线，并以四块不重叠遮罩柔化视口外区域、叠加强调色浮动视口框；视口框随泳道横向/纵向滚动、缩放、铺满切换及窗口尺寸变化实时同步。支持在缩略图内直接点击定位或按住视口框二维拖拽平移（同时同步 `scroll`、`v_scroll` 与左侧泳道名 `rail_scroll`），松手后写回水平滚动记忆。回归：`dr-view-timeline/src/v3/minimap.rs` 单元测试与 `dr-view-timeline/tests/v5_bottom_lanes.rs::header_minimap_tracks_2d_scroll_and_drags_lanes_in_both_axes`。
 - **全向自由二维触控板平移**（`dr-view-timeline/src/v3/{mod.rs, interaction.rs}`）：移除 2026-12-04 引入的单轴锁定 `WheelLock`，双指触控板平移在收起与铺满底栏中均直接同步应用 `(dx, dy)`（对齐关系力图与顶栏二维缩略图），同时保留 `overflow_*_hidden` 与统一 `on_scroll` 拦截，确保纯竖直鼠标滚轮不会转为横滚且不向外层容器透滚。回归：`dr-view-timeline/tests/v5_bottom_lanes.rs::{the_wheel_pans_the_bottom_panel_freely_in_2d, filled_the_wheel_pans_freely_in_2d_too}`。
 
+### 2026-12-23：底栏顶边压着缩略图的那一段只调高度
+
+- 作者：「用鼠标拖拽底栏顶部调节高度时，容易误触小地图跳转lanes 位置。如何避免？」给了三处改法，作者选「只修抢鼠标」：拖拽条的高度（4 px）和缩略图的位置都不动。
+- 原因：底栏顶边的拖拽条（`dr-shell/src/workspace/bottom.rs` 的 `bottom-panel-grip`）下半截盖在缩略图最上面约 2 px 上，但它没有挡住下面的东西。按在那里，拖拽条和缩略图都收到按下；缩略图把后面的移动在捕获阶段截走，于是高度不变、泳道跳走，而光标显示的是「调高度」。
+- 现在拖拽条挡住它盖着的东西（`.occlude()`）：按在顶边上只归顶边。紧挨着顶边往下，缩略图照旧点一下就跳、按住能拖。
+- 回归：`dr-view-timeline/tests/v5_bottom_lanes.rs::the_panels_top_edge_over_the_minimap_drags_the_height_and_not_the_lanes`（真的外壳加真的时间线，顶边上每隔 1 px 按下、往上往下各拖一次）。
+
 ## 2026-12-22：写入守卫在动手时才做（r1222）
 
 - 泳道上每行、每张卡的两条拖边原来每画一帧就各复制一份写入守卫（全书显示着的记录的摘要）。现在它们带着画这一帧的那份快照（`Rc<Book>`，`write::ShownView`、`interaction::Resizing::book`），点下去或松手时才从那份快照做守卫。
