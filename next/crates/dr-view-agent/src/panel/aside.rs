@@ -1,35 +1,52 @@
-//! The filled panel's right column: what the conversation points at
-//! (「引用」), its side chats (「旁聊」) and what fills the model's context
-//! (「上下文」). It stands beside the conversation, never over it, and gives
-//! its place to the sheet of what is opened from it ([`super::dock`]).
+//! The filled panel's right column: one row of tabs, 「引用」 (what the
+//! conversation points at) and 「上下文」 (what fills the model's context),
+//! then whatever the author opened there, each with its × ([`super::opened`]:
+//! entries, files, drafts, side chats), and 「＋」 at the row's end
+//! ([`super::plus`]). It stands beside the conversation, never over it; its
+//! left edge drags its width.
 use super::*;
 use std::rc::Rc;
 
 use dr_i18n::keys::agent_aside as ka;
-use dr_ui::components::{SectionHeader, Segmented};
+use dr_ui::components::{
+    DEFAULT_WIDTH_RATIO, SHEET_MIN_WIDTH, SectionHeader, Segmented, column_edge, scroll_x,
+};
 
+use super::opened::{Opened, What};
 use crate::references::{self, Kind, Row, Section, Subject};
 
-/// Whether the author keeps the column open in this book (its book memory).
+/// Whether the author keeps the column open in this book, and how wide with
+/// lists and with a page in it (the book's memory).
 const MEMORY: &str = "agent.aside";
-/// Below this the filled panel is one column, as unfilled.
-pub(super) const COLUMNS_MIN: f32 = 640.0;
-/// From here the history and this column stand on both sides.
-const BOTH_MIN: f32 = 1100.0;
-/// The conversation beside a sheet, with the history still shown.
-const HISTORY_BESIDE_SHEET: f32 = 760.0;
+const MEMORY_WIDTH: &str = "agent.aside_width";
+const MEMORY_PAGE_WIDTH: &str = "agent.aside_page_width";
+/// Below this the filled panel has no room for the history.
+const HISTORY_MIN: f32 = 640.0;
+/// The conversation beside the right column, with the history still shown.
+const HISTORY_BESIDE: f32 = 760.0;
+/// The column's own least width, and with a page in it.
+const ASIDE_MIN: f32 = 280.0;
+const PAGE_MIN: f32 = 400.0;
+/// The column's width until the author drags it.
+const ASIDE_WIDTH: f32 = 340.0;
+/// What the author's drag leaves of the conversation.
+const CHAT_MIN: f32 = 320.0;
 /// The conversation's own lines are never longer than this.
 pub(super) const READING: f32 = 760.0;
+/// How much of an opened thing's name its tab shows.
+const TAB_NAME: usize = 10;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Tab {
     #[default]
     References,
-    Side,
     Context,
+    /// Something the author opened, by its serial.
+    Opened(u64),
 }
 
-const TABS: [Tab; 3] = [Tab::References, Tab::Side, Tab::Context];
+/// The tabs that are always there.
+const TABS: [Tab; 2] = [Tab::References, Tab::Context];
 
 /// The columns of a filled panel `width` wide.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -38,19 +55,28 @@ pub(super) struct Columns {
     pub aside: Option<f32>,
 }
 
-/// `open`: the author's choice; `sheet`: the open sheet's width.
-pub(super) fn columns(width: f32, open: Option<bool>, sheet: Option<f32>) -> Columns {
-    if let Some(sheet) = sheet {
-        return Columns {
-            history: width - sheet >= HISTORY_BESIDE_SHEET,
-            aside: None,
-        };
-    }
-    let both = width >= BOTH_MIN;
-    let aside = width >= COLUMNS_MIN && open.unwrap_or(both);
+/// How wide the column is: `kept` is the author's drag, `page` whether a
+/// page is open in it.
+fn aside_width(width: f32, kept: Option<f32>, page: bool) -> f32 {
+    let (least, usual) = if page {
+        (PAGE_MIN, (width * DEFAULT_WIDTH_RATIO).max(SHEET_MIN_WIDTH))
+    } else {
+        (ASIDE_MIN, ASIDE_WIDTH)
+    };
+    let most = (width - CHAT_MIN).max(ASIDE_MIN);
+    kept.unwrap_or(usual).max(least).min(most)
+}
+
+/// `open`: the author's choice, if any was made.
+pub(super) fn columns(width: f32, open: Option<bool>, kept: Option<f32>, page: bool) -> Columns {
+    let aside = aside_width(width, kept, page);
+    let both = width - aside >= HISTORY_BESIDE;
+    // Open by itself where all three have room; not by how wide the author
+    // drags it or what is open in it.
+    let open = open.unwrap_or(width - ASIDE_WIDTH >= HISTORY_BESIDE);
     Columns {
-        history: width >= COLUMNS_MIN && (!aside || both),
-        aside: aside.then_some(if width < 780.0 { 300.0 } else { 340.0 }),
+        history: if open { both } else { width >= HISTORY_MIN },
+        aside: open.then_some(aside),
     }
 }
 
@@ -65,10 +91,20 @@ struct ReadFrom {
 
 pub(super) struct Aside {
     pub tab: Tab,
+    /// What the author opened, in the order of the tabs.
+    pub opened: Vec<Opened>,
+    pub serial: u64,
+    /// The column was opened by something that opened in it, not by the
+    /// author: it closes with the last of them.
+    pub lent: bool,
+    /// The width under the author's drag, kept when it ends.
+    dragged: Option<f32>,
+    keep_width: Option<Task<()>>,
+    /// The tabs scroll sideways when they are too many.
+    strip: ScrollHandle,
     /// The conversation's drafts, oldest first.
     pub drafts: Rc<Vec<dr_agent::drafts::Draft>>,
-    /// The draft open in the column, or in place of the transcript where
-    /// there is no column.
+    /// The draft open in the transcript's place, where there is no column.
     pub draft: Option<String>,
     pub selection: TextSelection,
     pub save_menu: bool,
@@ -76,13 +112,18 @@ pub(super) struct Aside {
     rows: Option<Rc<Vec<Row>>>,
     read: Option<ReadFrom>,
     reading: bool,
-    side: Option<Entity<AgentPanel>>,
 }
 
 impl Aside {
     pub(super) fn new(cx: &mut App) -> Self {
         Self {
             tab: Tab::default(),
+            opened: Vec::new(),
+            serial: 0,
+            lent: false,
+            dragged: None,
+            keep_width: None,
+            strip: ScrollHandle::new(),
             drafts: Rc::default(),
             draft: None,
             selection: TextSelection::new(cx.focus_handle()),
@@ -91,11 +132,11 @@ impl Aside {
             rows: None,
             read: None,
             reading: false,
-            side: None,
         }
     }
 
-    /// Another conversation is shown: nothing here is its.
+    /// Another conversation is shown: its drafts and references are not
+    /// this one's.
     pub(super) fn leave(&mut self) {
         self.drafts = Rc::default();
         self.draft = None;
@@ -103,7 +144,6 @@ impl Aside {
         self.save_menu = false;
         self.rows = None;
         self.read = None;
-        self.side = None;
     }
 
     pub(super) fn settled(&self) -> bool {
@@ -112,18 +152,30 @@ impl Aside {
 }
 
 impl AgentPanel {
-    /// The columns now; `None` where the panel is one column.
+    fn memory_of(&self, key: &str, cx: &App) -> Option<serde_json::Value> {
+        self.ws
+            .upgrade()
+            .and_then(|ws| ws.read(cx).book_memory(key).cloned())
+    }
+
+    /// The columns now; `None` where the panel does not fill the workspace.
     pub(super) fn columns(&self, cx: &App) -> Option<Columns> {
-        let width = self.fill_width.filter(|w| *w >= COLUMNS_MIN)?;
-        if self.continuity.shown.is_some() || self.old.is_open() {
+        let width = self.fill_width?;
+        if self.old.is_open() {
             return None;
         }
-        let open = self.ws.upgrade().and_then(|ws| {
-            ws.read(cx)
-                .book_memory(MEMORY)
-                .and_then(serde_json::Value::as_bool)
+        let open = if self.aside.lent {
+            Some(true)
+        } else {
+            self.memory_of(MEMORY, cx).and_then(|v| v.as_bool())
+        };
+        let page = self.has_page();
+        let kept = self.aside.dragged.or_else(|| {
+            self.memory_of(width_memory(page), cx)
+                .and_then(|v| v.as_f64())
+                .map(|v| v as f32)
         });
-        Some(columns(width, open, self.dock.width(width)))
+        Some(columns(width, open, kept, page))
     }
 
     pub fn aside_shown(&self, cx: &App) -> bool {
@@ -134,17 +186,35 @@ impl AgentPanel {
         self.aside.tab
     }
 
+    /// The tabs the author opened, by serial and name.
+    pub fn opened_tabs(&self, cx: &App) -> Vec<(u64, SharedString)> {
+        self.aside
+            .opened
+            .iter()
+            .map(|o| (o.serial, self.opened_name(&o.what, cx)))
+            .collect()
+    }
+
     /// The rows of 「引用」 as last read.
     pub fn reference_rows(&self) -> Option<&[Row]> {
         self.aside.rows.as_ref().map(|rows| rows.as_slice())
     }
 
-    /// The side chat in the column, if one was opened.
+    /// The side chat in the tab shown, or the last one opened.
     pub fn side_chat(&self) -> Option<&Entity<AgentPanel>> {
-        self.aside.side.as_ref()
+        let side = |o: &&Opened| matches!(o.what, What::Side(_));
+        let opened = self
+            .opened_now()
+            .filter(side)
+            .or_else(|| self.aside.opened.iter().rev().find(side))?;
+        match &opened.what {
+            What::Side(side) => Some(side),
+            _ => None,
+        }
     }
 
-    fn keep_aside(&self, open: bool, cx: &mut Context<Self>) {
+    fn keep_aside(&mut self, open: bool, cx: &mut Context<Self>) {
+        self.aside.lent = false;
         if let Some(ws) = self.ws.upgrade() {
             ws.update(cx, |ws, cx| ws.set_book_memory(MEMORY, json!(open), cx));
         }
@@ -154,33 +224,59 @@ impl AgentPanel {
     /// The head's button.
     pub fn toggle_aside(&mut self, cx: &mut Context<Self>) {
         let open = !self.aside_shown(cx);
-        if open {
-            self.close_dock(cx);
-        } else {
-            self.aside.draft = None;
-        }
         self.keep_aside(open, cx);
     }
 
     /// Shows `tab`, opening the column.
-    pub fn show_aside(&mut self, tab: Tab, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn show_aside(&mut self, tab: Tab, cx: &mut Context<Self>) {
         self.aside.tab = tab;
         self.aside.save_menu = false;
-        if tab == Tab::Side {
-            self.ready_side(window, cx);
-        }
-        if !self.aside_shown(cx) {
-            self.close_dock(cx);
+        self.aside.selection.clear();
+        if self.aside.lent || !self.aside_shown(cx) {
             self.keep_aside(true, cx);
         }
         cx.notify();
     }
 
+    /// The author drags the column's left edge: it is `width` wide.
+    pub fn drag_aside(&mut self, width: f32, cx: &mut Context<Self>) {
+        let Some(total) = self.fill_width else {
+            return;
+        };
+        let page = self.has_page();
+        let width = aside_width(total, Some(width), page).round();
+        if self.aside.dragged == Some(width) {
+            return;
+        }
+        self.aside.dragged = Some(width);
+        // Kept once the hand rests, not at every step.
+        self.aside.keep_width = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor()
+                .timer(std::time::Duration::from_millis(250))
+                .await;
+            let _ = this.update(cx, |panel, cx| {
+                panel.aside.dragged = None;
+                if let Some(ws) = panel.ws.upgrade() {
+                    ws.update(cx, |ws, cx| {
+                        ws.set_book_memory(width_memory(page), json!(width), cx)
+                    });
+                }
+                cx.notify();
+            });
+        }));
+        cx.notify();
+    }
+
     /// The conversation has a turn to hang a side chat on.
-    fn has_turns(&self) -> bool {
+    pub(super) fn has_turns(&self) -> bool {
         self.snapshot
             .as_ref()
             .is_some_and(|s| !s.messages.is_empty() || !s.runs.is_empty())
+    }
+
+    /// A side chat hangs on an ordinary conversation, not on another.
+    pub(super) fn can_have_side(&self) -> bool {
+        self.beside.is_none() && self.main_of().is_none() && self.has_turns()
     }
 
     /// The side chats of the conversation shown, the newest first.
@@ -192,38 +288,15 @@ impl AgentPanel {
         })
     }
 
-    /// Goes on with the newest side chat, or a new one, unless one is open.
-    fn ready_side(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.aside.side.is_some() || !self.has_turns() {
-            return;
-        }
-        let newest = self.side_chats().next().map(|c| c.id.clone());
-        self.put_side(newest, window, cx);
-    }
-
-    fn put_side(
-        &mut self,
-        id: Option<ConversationId>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let side = match &self.aside.side {
-            Some(side) => side.clone(),
-            None => {
-                let (ws, hub, connections) =
-                    (self.ws.clone(), self.hub.clone(), self.connections.clone());
-                let main = cx.weak_entity();
-                let side =
-                    cx.new(|cx| AgentPanel::build(ws, hub, connections, Some(main), window, cx));
-                self.aside.side = Some(side.clone());
-                side
-            }
-        };
-        side.update(cx, |side, cx| match id {
-            Some(id) => side.select_conversation(id, cx),
-            None => side.new_conversation(cx),
-        });
-        cx.notify();
+    /// What a side chat's tab is called: its title once it has one.
+    pub(super) fn side_name(&self, cx: &App) -> SharedString {
+        self.selected
+            .as_ref()
+            .and_then(|id| self.conversations.iter().find(|c| c.id == *id))
+            .map(|c| dr_shell::review_agent::clean_conversation_title(&c.title).trim())
+            .filter(|title| !title.is_empty())
+            .map(|title| SharedString::from(title.to_owned()))
+            .unwrap_or_else(|| t(cx, ka::SIDE))
     }
 
     /// A side chat under a turn of the history: it opens in the column.
@@ -233,8 +306,117 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.put_side(Some(id), window, cx);
-        self.show_aside(Tab::Side, window, cx);
+        self.side(Some(id), window, cx);
+    }
+
+    /// A side chat in a tab of the column: `id`, or a new one. The tab it
+    /// is in already is shown; one nothing was said in yet is as good as
+    /// new.
+    pub(super) fn side(
+        &mut self,
+        id: Option<ConversationId>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<AgentPanel> {
+        let open = self.aside.opened.iter().find_map(|o| match &o.what {
+            What::Side(side) => {
+                let panel = side.read(cx);
+                (panel.selected == id && (id.is_some() || !panel.busy))
+                    .then(|| (o.serial, side.clone()))
+            }
+            _ => None,
+        });
+        if let Some((serial, side)) = open {
+            self.show_opened(serial, cx);
+            return side;
+        }
+        let (ws, hub, connections) = (self.ws.clone(), self.hub.clone(), self.connections.clone());
+        let main = cx.weak_entity();
+        let side = cx.new(|cx| AgentPanel::build(ws, hub, connections, Some(main), window, cx));
+        if let Some(id) = id {
+            side.update(cx, |side, cx| side.select_conversation(id, cx));
+        }
+        self.open_tab(What::Side(side.clone()), cx);
+        side
+    }
+
+    /// `/side chat`, `/btw` and 「＋」: a side chat of the conversation shown,
+    /// asked `question` when there is one. In a filled panel it opens in
+    /// the right column; in the narrow one it takes the panel, with a way
+    /// back ([`Self::back_to_main`]).
+    pub fn start_side(
+        &mut self,
+        question: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.can_have_side() {
+            return;
+        }
+        let field = if self.docks() {
+            let side = self.side(None, window, cx);
+            let field = side.read(cx).linked.clone();
+            if let Some(question) = question {
+                // After this: it reads the conversation it is asked beside.
+                cx.spawn(async move |_, cx| {
+                    side.update(cx, |side, cx| side.ask(question, cx));
+                })
+                .detach();
+            }
+            field
+        } else {
+            let from = self.selected.clone();
+            self.new_conversation(cx);
+            self.side_of = from;
+            if let Some(question) = question {
+                self.ask(question, cx);
+            }
+            self.linked.clone()
+        };
+        field.update(cx, |field, cx| field.focus(window, cx));
+    }
+
+    /// Sends `question`, once the panel follows its book.
+    fn ask(&mut self, question: String, cx: &mut Context<Self>) {
+        if !self.followed {
+            self.asked = Some(question);
+            return;
+        }
+        self.linked
+            .update(cx, |field, cx| field.set_text(question, cx));
+        self.send(cx);
+    }
+
+    /// What [`Self::ask`] left for when the book is followed.
+    pub(super) fn ask_waiting(&mut self, cx: &mut Context<Self>) {
+        if let Some(question) = self.asked.take() {
+            self.ask(question, cx);
+        }
+    }
+
+    /// The conversation the one shown is a side chat of, in a panel that
+    /// shows it in the place of its own.
+    pub(super) fn main_of(&self) -> Option<ConversationId> {
+        if self.beside.is_some() {
+            return None;
+        }
+        self.side_of.clone().or_else(|| {
+            let id = self.selected.as_ref()?;
+            let origin = self
+                .conversations
+                .iter()
+                .find(|c| c.id == *id)?
+                .origin
+                .as_ref()?;
+            origin.side.then(|| origin.conversation.clone())
+        })
+    }
+
+    /// From a side chat in the narrow panel back to its conversation.
+    pub(super) fn back_to_main(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.main_of() {
+            self.select_conversation(id, cx);
+        }
     }
 
     /// 「从这里分支」: a conversation that starts with this one's turns up to
@@ -333,7 +515,7 @@ impl AgentPanel {
 
     fn open_reference(&mut self, row: &Row, window: &mut Window, cx: &mut Context<Self>) {
         match &row.subject {
-            Subject::Draft(id) => self.open_draft(id.clone(), window, cx),
+            Subject::Draft(id) => self.open_draft(id.clone(), cx),
             Subject::Change(change) => self.change(&change.clone(), false, window, cx),
             Subject::Link(link) => self.follow_link(link.clone(), window, cx),
         }
@@ -348,79 +530,121 @@ impl AgentPanel {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let tab = self.aside.tab;
-        if tab == Tab::Side {
-            // The conversation got its first turn, or another one is shown.
-            self.ready_side(window, cx);
+        let mut labels = vec![t(cx, ka::REFERENCES), t(cx, ka::CONTEXT)];
+        let mut keys: Vec<SharedString> = vec!["references".into(), "context".into()];
+        let mut tabs = TABS.to_vec();
+        for opened in &self.aside.opened {
+            labels.push(short(&self.opened_name(&opened.what, cx)));
+            keys.push(format!("opened-{}", opened.serial).into());
+            tabs.push(Tab::Opened(opened.serial));
         }
-        let labels = [ka::REFERENCES, ka::SIDE, ka::CONTEXT].map(|key| t(cx, key));
-        let selected = TABS.iter().position(|t| *t == tab).unwrap_or(0);
-        let panel = cx.weak_entity();
-        let new_side = self
-            .aside
-            .side
-            .as_ref()
-            .filter(|side| tab == Tab::Side && side.read(cx).selected.is_some())
-            .map(|_| {
-                PanelIconButton::new("agent-side-new", sand::Icon::Plus)
-                    .label(t(cx, ka::NEW_SIDE))
-                    .on_click(cx.listener(|panel, _, window, cx| panel.put_side(None, window, cx)))
-            });
+        let selected = tabs.iter().position(|t| *t == tab).unwrap_or(0);
+        let tabs = Rc::new(tabs);
+        let (pick, close, picks) = (cx.weak_entity(), cx.weak_entity(), tabs.clone());
         let head = div()
             .flex_none()
             .flex()
             .items_center()
-            .justify_between()
             .gap(px(r.item_gap))
             .px(px(r.pad_x))
             .py(px(r.pad_y))
             .border_b(px(surface::HAIRLINE))
             .border_color(p.hairline())
             .child(
-                Segmented::new("agent-aside-tabs", labels, selected)
-                    .panel_tabs()
-                    .text_size(s.label)
-                    .on_change(move |index, window, cx| {
-                        let _ = panel.update(cx, |panel, cx| {
-                            panel.show_aside(TABS[index], window, cx);
-                        });
-                    }),
+                scroll_x("agent-aside-strip")
+                    .debug_selector(|| "agent-aside-strip".into())
+                    // The tabs are as wide as they are, not as this.
+                    .flex()
+                    .min_w_0()
+                    .track_scroll(&self.aside.strip)
+                    .child(
+                        Segmented::new("agent-aside-tabs", labels, selected)
+                            .keys(keys)
+                            .panel_tabs()
+                            .text_size(s.label)
+                            .reveal_in(self.aside.strip.clone())
+                            .closable(
+                                TABS.len(),
+                                t(cx, dr_i18n::keys::common::CLOSE),
+                                move |index, _, cx| {
+                                    if let Tab::Opened(serial) = tabs[index] {
+                                        let _ = close
+                                            .update(cx, |panel, cx| panel.close_tab(serial, cx));
+                                    }
+                                },
+                            )
+                            .on_change(move |index, _, cx| {
+                                let _ = pick.update(cx, |panel, cx| match picks[index] {
+                                    Tab::Opened(serial) => panel.show_opened(serial, cx),
+                                    tab => panel.show_aside(tab, cx),
+                                });
+                            }),
+                    ),
             )
-            .children(new_side);
-        let body = match tab {
-            Tab::References => match self.open_draft_page(window, cx) {
-                Some(page) => page,
-                None => self.render_references(window, cx),
-            },
-            Tab::Side => match &self.aside.side {
-                Some(side) => div()
-                    .flex_1()
-                    .min_h_0()
-                    .w_full()
-                    .child(side.clone())
-                    .into_any_element(),
-                None => padded(
-                    EmptyState::new("agent-side-empty", t(cx, k::empty::START))
-                        .icon(sand::Icon::Comment),
-                    r.pad_x,
-                ),
-            },
-            // Nothing was sent to the model yet.
-            Tab::Context if self.context_metrics().is_none() => padded(
-                EmptyState::new("agent-context-empty", t(cx, ka::NO_CONTEXT))
-                    .icon(sand::Icon::OpenBook),
-                r.pad_x,
-            ),
-            Tab::Context => scroll_y("agent-aside-context")
+            .child(
+                div()
+                    .flex_none()
+                    .debug_selector(|| "agent-aside-plus".into())
+                    .child(
+                        PanelIconButton::new("agent-aside-plus", sand::Icon::Plus)
+                            .label(t(cx, ka::NEW_TAB))
+                            .on_click(
+                                cx.listener(|panel, _, window, cx| panel.open_new(window, cx)),
+                            ),
+                    ),
+            );
+        let opened = self.opened_now().map(|o| match &o.what {
+            What::Entry { peek, .. } => Page::View(peek.clone().into_any_element()),
+            What::Side(side) => Page::View(side.clone().into_any_element()),
+            What::File { id, page } => Page::File(id.clone(), page.clone()),
+            What::Draft(id) => Page::Draft(id.clone()),
+            What::New(_) => Page::New,
+        });
+        let filling = |inner: AnyElement| {
+            div()
                 .flex_1()
                 .min_h_0()
-                .px(px(r.pad_x))
-                .py(px(r.pad_y))
-                .child(self.context_body(window, cx))
-                .into_any_element(),
+                .w_full()
+                .child(inner)
+                .into_any_element()
         };
+        let body = match opened {
+            Some(Page::View(view)) => filling(view),
+            Some(Page::File(id, page)) => filling(self.file_sheet(id, page, window, cx)),
+            Some(Page::Draft(id)) => self
+                .draft_page(&id, false, window, cx)
+                .unwrap_or_else(|| div().flex_1().into_any_element()),
+            Some(Page::New) => self.render_new(window, cx),
+            None if tab == Tab::Context => {
+                // Nothing was sent to the model yet.
+                if self.context_metrics().is_none() {
+                    padded(
+                        EmptyState::new("agent-context-empty", t(cx, ka::NO_CONTEXT))
+                            .icon(sand::Icon::OpenBook),
+                        r.pad_x,
+                    )
+                } else {
+                    scroll_y("agent-aside-context")
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(r.pad_x))
+                        .py(px(r.pad_y))
+                        .child(self.context_body(window, cx))
+                        .into_any_element()
+                }
+            }
+            None => self.render_references(window, cx),
+        };
+        let edge = column_edge(
+            "agent-aside-edge",
+            t(cx, dr_i18n::keys::super_element::isles::island::RESIZE),
+            window,
+            cx,
+        );
         div()
             .id("agent-aside")
             .debug_selector(|| "agent-aside".into())
+            .relative()
             .w(px(width))
             .flex_none()
             .h_full()
@@ -431,6 +655,7 @@ impl AgentPanel {
             .flex_col()
             .child(head)
             .child(body)
+            .child(edge)
             .into_any_element()
     }
 
@@ -588,7 +813,33 @@ impl AgentPanel {
     }
 }
 
-fn padded(inner: impl IntoElement, pad: f32) -> AnyElement {
+/// What the tab shown draws, taken out of the panel before it is changed.
+enum Page {
+    View(AnyElement),
+    File(String, Entity<dr_view_material::MediaPage>),
+    Draft(String),
+    New,
+}
+
+fn width_memory(page: bool) -> &'static str {
+    if page {
+        MEMORY_PAGE_WIDTH
+    } else {
+        MEMORY_WIDTH
+    }
+}
+
+/// A name as a tab has room for it.
+fn short(name: &SharedString) -> SharedString {
+    if name.chars().count() <= TAB_NAME {
+        return name.clone();
+    }
+    let mut cut: String = name.chars().take(TAB_NAME).collect();
+    cut.push('…');
+    cut.into()
+}
+
+pub(super) fn padded(inner: impl IntoElement, pad: f32) -> AnyElement {
     div()
         .flex_1()
         .min_h_0()
@@ -603,22 +854,36 @@ mod tests {
 
     #[test]
     fn the_columns_give_way_in_order() {
-        let of = |width, open, sheet| {
-            let c = columns(width, open, sheet);
+        let of = |width, open| {
+            let c = columns(width, open, None, false);
             (c.history, c.aside)
         };
         // A wide panel opens with both, and keeps what the author chose.
-        assert_eq!(of(1400.0, None, None), (true, Some(340.0)));
-        assert_eq!(of(1400.0, Some(false), None), (true, None));
+        assert_eq!(of(1400.0, None), (true, Some(340.0)));
+        assert_eq!(of(1400.0, Some(false)), (true, None));
         // A narrower one keeps to the history until the column is asked for,
         // and has room for one of them.
-        assert_eq!(of(900.0, None, None), (true, None));
-        assert_eq!(of(900.0, Some(true), None), (false, Some(340.0)));
-        assert_eq!(of(700.0, Some(true), None), (false, Some(300.0)));
-        assert_eq!(of(600.0, Some(true), None), (false, None));
-        // A sheet takes the column's place, and the history's when the
-        // conversation would be left too narrow.
-        assert_eq!(of(1500.0, Some(true), Some(600.0)), (true, None));
-        assert_eq!(of(1200.0, Some(true), Some(560.0)), (false, None));
+        assert_eq!(of(900.0, None), (true, None));
+        assert_eq!(of(900.0, Some(true)), (false, Some(340.0)));
+        assert_eq!(of(620.0, Some(true)), (false, Some(300.0)));
+        assert_eq!(of(620.0, None), (false, None));
+    }
+
+    #[test]
+    fn a_page_widens_the_column_and_the_author_s_drag_wins() {
+        assert_eq!(aside_width(1400.0, None, false), 340.0);
+        assert_eq!(aside_width(1400.0, None, true), 560.0);
+        assert_eq!(aside_width(1800.0, None, true), 720.0);
+        assert_eq!(aside_width(1400.0, Some(450.0), true), 450.0);
+        assert_eq!(aside_width(1400.0, Some(450.0), false), 450.0);
+        // Neither the column nor the conversation is dragged away.
+        assert_eq!(aside_width(1400.0, Some(20.0), false), 280.0);
+        assert_eq!(aside_width(1400.0, Some(20.0), true), 400.0);
+        assert_eq!(aside_width(1400.0, Some(1390.0), false), 1080.0);
+        // Dragged wide, a column nobody asked for stays.
+        assert!(columns(1400.0, None, Some(1080.0), false).aside.is_some());
+        // The history goes when the conversation would be left too narrow.
+        assert!(columns(1400.0, Some(true), Some(640.0), true).history);
+        assert!(!columns(1400.0, Some(true), Some(641.0), true).history);
     }
 }

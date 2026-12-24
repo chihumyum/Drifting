@@ -33,7 +33,7 @@ pub mod traces;
 
 pub use button::{Button, IconButton, PanelIconButton, Seat, Variant};
 pub use cell::SandCell;
-pub use choice::{DraggedPill, Pill, PillGroup, Segmented};
+pub use choice::{DraggedPill, Pill, PillGroup, Segmented, reveal_x};
 pub use chrome::{BarHeader, InlineEdit, InlineEditEvent, SectionHeader, SectionStyle};
 pub use color::ColorSwatch;
 pub use dock::{DockMark, DockTab, TabDock};
@@ -47,8 +47,9 @@ pub use scroll::{scroll_both, scroll_x, scroll_y};
 pub use select::{Choice, Select};
 pub use sheet::{
     CANVAS_MIN_WIDTH, DEFAULT_WIDTH_RATIO, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SHEET_MIN_WIDTH,
-    SheetResizeDrag, SideSheet, WIDTH_MAX, WIDTH_MIN, clamp_width_ratio, resize_ratio_from_drag,
-    side_sheet_frame, side_sheet_header, side_sheet_width, with_side_sheet,
+    SheetResizeDrag, SideSheet, WIDTH_MAX, WIDTH_MIN, clamp_width_ratio, column_edge,
+    column_width_from_drag, resize_ratio_from_drag, side_sheet_frame, side_sheet_header,
+    side_sheet_page, side_sheet_width, with_side_sheet,
 };
 pub use toggles::{ScopeToggle, Switch};
 pub use tooltip::{Tooltip, tooltip, tooltip_with_shortcut};

@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "분기",
     "branchHere": "여기서 분기",
+    "branchName": "{{name}} (분기)",
     "changed": "변경한 항목",
     "comment": "댓글",
     "context": "컨텍스트",
@@ -9,6 +10,7 @@
     "drafts": "초안",
     "mentioned": "언급한 항목",
     "newSide": "새 곁대화",
+    "newTab": "새 탭",
     "noContext": "아직 컨텍스트가 없습니다",
     "noReferences": "아직 참조가 없습니다",
     "panel": "참조와 곁대화",
@@ -83,7 +85,6 @@
       "sources": "{{count}}개 출처",
       "summary": "{{used}} / {{limit}}({{percent}}%)",
       "title": "컨텍스트 사용량",
-      "tokens": "{{count}} 토큰",
       "tooltip": "{{used}} / {{limit}} 토큰({{percent}}%)\n출력 예약: {{output}} · 안전 여유: {{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "입력 {{input}}(캐시 읽기 {{cacheRead}} · 쓰기 {{cacheWrite}} · 순수 {{net}})",
       "outputTurns": "출력 {{output}} · 턴 {{turns}}",
-      "session": "세션",
       "toolsCount": "{{count}}개 도구",
       "workedFor": "Agent 작업 시간 {{duration}}"
     },

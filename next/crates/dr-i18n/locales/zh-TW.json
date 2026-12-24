@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "分支",
     "branchHere": "從這裡分支",
+    "branchName": "{{name}}（分支）",
     "changed": "改過的",
     "comment": "批註",
     "context": "上下文",
@@ -9,6 +10,7 @@
     "drafts": "草稿",
     "mentioned": "提到的",
     "newSide": "新旁聊",
+    "newTab": "新分頁",
     "noContext": "還沒有上下文",
     "noReferences": "還沒有引用",
     "panel": "引用與旁聊",
@@ -83,7 +85,6 @@
       "sources": "{{count}} 個來源",
       "summary": "{{used}}／{{limit}}（{{percent}}%）",
       "title": "上下文用量",
-      "tokens": "{{count}} 個 token",
       "tooltip": "{{used}}／{{limit}} token（{{percent}}%）\n輸出預留：{{output}} · 安全餘量：{{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "輸入 {{input}}（快取讀取 {{cacheRead}} · 快取寫入 {{cacheWrite}} · 淨量 {{net}}）",
       "outputTurns": "輸出 {{output}} · 回合 {{turns}}",
-      "session": "工作階段",
       "toolsCount": "{{count}} 個工具",
       "workedFor": "Agent 工作了 {{duration}}"
     },

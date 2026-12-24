@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "分支",
     "branchHere": "从这里分支",
+    "branchName": "{{name}}（分支）",
     "changed": "改过的",
     "comment": "批注",
     "context": "上下文",
@@ -9,6 +10,7 @@
     "drafts": "草稿",
     "mentioned": "提到的",
     "newSide": "新旁聊",
+    "newTab": "新标签页",
     "noContext": "还没有上下文",
     "noReferences": "还没有引用",
     "panel": "引用与旁聊",
@@ -83,7 +85,6 @@
       "sources": "{{count}} 项来源",
       "summary": "{{used}} / {{limit}}（{{percent}}%）",
       "title": "Context 占用",
-      "tokens": "{{count}} tokens",
       "tooltip": "{{used}} / {{limit}} tokens（{{percent}}%）\n输出预留：{{output}} · 安全余量：{{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "输入 {{input}}（缓存读 {{cacheRead}} · 缓存写 {{cacheWrite}} · 净算 {{net}}）",
       "outputTurns": "输出 {{output}} · 轮次 {{turns}}",
-      "session": "本会话",
       "toolsCount": "{{count}} 次工具",
       "workedFor": "Agent 工作 {{duration}}"
     },

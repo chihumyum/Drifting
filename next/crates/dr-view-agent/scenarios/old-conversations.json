@@ -80,8 +80,8 @@
     { "app": "ui.find", "params": { "label": "发送", "role": "Button" } },
     {
       "app": "ui.press",
-      "params": { "label": "工作记忆", "role": "Button", "dy": 42 },
-      "note": "The search box is right under the memory row; text fields are not in the accessibility tree (ui.focus does not reach this one)."
+      "params": { "label": "工作记忆", "role": "Button", "dy": 80 },
+      "note": "The search box is the list's first row, under the head's two rows; text fields are not in the accessibility tree (ui.focus does not reach this one)."
     },
     { "app": "input.type", "params": { "text": "精神胜利法" } },
     { "app": "ui.wait", "params": { "until": "time", "ms": 800 } },
@@ -125,7 +125,7 @@
     { "app": "ui.find", "params": { "label": "发送", "role": "Button", "absent": true } },
     { "app": "ui.screenshot", "png": "dark-02-old-conversation.png" },
     { "app": "ui.press", "params": { "label": "返回", "role": "Button" } },
-    { "app": "ui.press", "params": { "label": "工作记忆", "role": "Button", "dy": 42 } },
+    { "app": "ui.press", "params": { "label": "工作记忆", "role": "Button", "dy": 80 } },
     { "app": "input.type", "params": { "text": "精神胜利法" } },
     { "app": "ui.wait", "params": { "until": "time", "ms": 800 } },
     { "app": "ui.find", "params": { "label": "精神胜利法还要再写一次吗？", "role": "Button", "count": 1 } },

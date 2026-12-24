@@ -207,8 +207,8 @@ fn search_new(
 }
 
 /// What a new conversation is called in the list.
-fn new_title(item: &ConversationSummary) -> String {
-    dr_shell::review_agent::clean_conversation_title(&item.title).to_owned()
+fn new_title(item: &ConversationSummary, cx: &App) -> String {
+    shown_title(item, usize::MAX, cx).to_string()
 }
 
 /// The local date of a 0.1 conversation's last change.
@@ -560,7 +560,7 @@ impl AgentPanel {
         let news: Vec<(ConversationId, String)> = self
             .conversations
             .iter()
-            .map(|item| (item.id.clone(), new_title(item)))
+            .map(|item| (item.id.clone(), new_title(item, cx)))
             .collect();
         let (query, cancel) = (self.old.query.clone(), self.old.cancel.clone());
         // A newer query drops this one, waiting or running.
@@ -854,7 +854,7 @@ impl AgentPanel {
             .map(|item| {
                 (
                     item.id.clone(),
-                    new_title(item),
+                    new_title(item, cx),
                     self.selected.as_ref() == Some(&item.id),
                     !item.active.is_empty(),
                     item.last_created_ms,

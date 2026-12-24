@@ -8,7 +8,7 @@ use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
     components::{Button, Dialog, EmptyState, Layer, Place, float, scroll_y},
-    fonts::{Role, weight},
+    fonts::Role,
     input::{FieldEvent, TextArea},
     sand,
     style::DrStyled,
@@ -80,6 +80,12 @@ impl WorkingMemoryView {
             subscription: None,
         }
     }
+
+    /// Whether it is being written: closing the view would lose the words.
+    pub fn is_editing(&self) -> bool {
+        self.editing.is_some()
+    }
+
     fn watch(&mut self, cx: &mut Context<Self>) {
         let book = self.book.clone();
         let prefix = format!("{}/{book}/manifest", memory::SCOPE);
@@ -282,30 +288,7 @@ impl Render for WorkingMemoryView {
             .size_full()
             .flex()
             .flex_col()
-            .gap(px(r.card_gap))
-            .px(px(r.pad_x))
-            .py(px(r.pad_y))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap(px(2.0))
-                    .child(
-                        div()
-                            .font_role(Role::Structure)
-                            .weight(weight::BOLD)
-                            .type_px(s.secondary, s.line_body)
-                            .text_color(p.ink(1).solid())
-                            .child(t(cx, k::TITLE)),
-                    )
-                    .child(
-                        div()
-                            .font_role(Role::Code)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(muted)
-                            .child(t(cx, k::FILENAME)),
-                    ),
-            );
+            .gap(px(r.card_gap));
         if self.loading && self.snapshot.is_none() {
             body = body.child(
                 div()

@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Rama",
     "branchHere": "Crear rama desde aquí",
+    "branchName": "{{name}} (rama)",
     "changed": "Modificado",
     "comment": "Comentario",
     "context": "Contexto",
@@ -9,6 +10,7 @@
     "drafts": "Borradores",
     "mentioned": "Mencionado",
     "newSide": "Nueva charla paralela",
+    "newTab": "Pestaña nueva",
     "noContext": "Aún no hay contexto",
     "noReferences": "Aún no hay referencias",
     "panel": "Referencias y charla paralela",
@@ -83,7 +85,6 @@
       "sources": "{{count}} fuentes",
       "summary": "{{used}} / {{limit}} ({{percent}}%)",
       "title": "Uso del contexto",
-      "tokens": "{{count}} tokens",
       "tooltip": "{{used}} / {{limit}} tokens ({{percent}}%)\nReserva de salida: {{output}} · Margen de seguridad: {{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "Entrada {{input}} (caché leída {{cacheRead}} · escrita {{cacheWrite}} · neta {{net}})",
       "outputTurns": "Salida {{output}} · turnos {{turns}}",
-      "session": "Sesión",
       "toolsCount": "{{count}} herramientas",
       "workedFor": "Agent trabajó {{duration}}"
     },

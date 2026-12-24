@@ -424,6 +424,8 @@ impl RenderOnce for Dialog {
                     .child(
                         div()
                             .flex_1()
+                            // A long line under the title wraps in the card.
+                            .min_w_0()
                             .flex()
                             .flex_col()
                             .gap(px(2.0))

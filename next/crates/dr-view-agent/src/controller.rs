@@ -31,6 +31,7 @@ use crate::state::{ChatMessage, ChatSnapshot, ChatState, ConversationSummary};
 mod long_tasks;
 pub mod proactive;
 mod summaries;
+mod titles;
 pub use long_tasks::TaskView;
 
 type Completion = Shared<BoxFuture<'static, Result<(), String>>>;
@@ -76,6 +77,9 @@ struct ServiceState {
     authorizations: HashMap<ConversationId, long_tasks::Authorization>,
     suggestion_jobs: HashMap<BookId, proactive::SuggestionStop>,
     proactive_enabled: bool,
+    /// The conversations being named, and whether any are ([`titles`]).
+    naming: HashMap<ConversationId, dr_agent::Cancellation>,
+    titles_enabled: bool,
     close: Option<Completion>,
 }
 
@@ -219,6 +223,8 @@ impl AgentController {
                 authorizations: HashMap::new(),
                 suggestion_jobs: HashMap::new(),
                 proactive_enabled: true,
+                naming: HashMap::new(),
+                titles_enabled: false,
                 close: None,
             }),
             summaries: Mutex::default(),
@@ -256,6 +262,7 @@ impl AgentController {
                         journal
                             || (change.table == "local_state"
                                 && (change.key.starts_with(TITLE_SCOPE)
+                                    || change.key.starts_with(titles::MADE_SCOPE)
                                     || change.key.starts_with(DELETED_SCOPE)
                                     || change.key.starts_with("agent.context")))
                     }
@@ -441,13 +448,7 @@ impl AgentController {
             .into_iter()
             .map(|entry| entry.key)
             .collect();
-        let custom_titles: HashMap<String, String> = lib
-            .local_entries(TITLE_SCOPE, Some(book.as_str()))
-            .map_err(string)?
-            .into_iter()
-            .filter(|entry| !entry.value.trim().is_empty())
-            .map(|entry| (entry.key, entry.value))
-            .collect();
+        let titles = titles::Titles::of(lib, book)?;
         let sessions = lib.agent_sessions(Some(book.as_str())).map_err(string)?;
         let mut ids = BTreeMap::new();
         for doc in lib
@@ -493,10 +494,8 @@ impl AgentController {
                     line
                 }
             };
-            let title = custom_titles
-                .get(id.as_str())
-                .cloned()
-                .unwrap_or(line.title);
+            let title = titles.get(&id).map_or(line.title, str::to_owned);
+            let branch = line.origin.as_ref().is_some_and(|o| !o.side) && !titles.is_named(&id);
             let last_created_ms =
                 last_created_ms.max(line.origin.as_ref().map_or(0, |o| o.created_ms));
             let active = self
@@ -512,6 +511,7 @@ impl AgentController {
             list.push(ConversationSummary {
                 id,
                 title,
+                branch,
                 message_count: line.message_count,
                 active,
                 interrupted: line.interrupted,
@@ -529,7 +529,8 @@ impl AgentController {
 
     /// Begins a branch of `from`, or a side chat beside it, at the end of
     /// `at`'s turn or of the conversation so far ([`dr_agent::branch`]). A
-    /// branch keeps the title the author gave the other. A background write.
+    /// branch is called as the other is until it has a title of its own
+    /// ([`titles`]). A background write.
     pub fn begin_branch(
         &self,
         book: &BookId,
@@ -540,15 +541,17 @@ impl AgentController {
         let lease = self.read_lease()?;
         let lib = lease.resources().workspace.library();
         let id = dr_agent::branch::begin(lib, book, from, at, side).map_err(string)?;
-        if !side
-            && let Some(title) = lib
-                .local_entries(TITLE_SCOPE, Some(book.as_str()))
-                .map_err(string)?
-                .into_iter()
-                .find(|entry| entry.key == from.as_str() && !entry.value.trim().is_empty())
-        {
-            lib.local_set(TITLE_SCOPE, id.as_str(), &title.value, Some(book.as_str()))
-                .map_err(string)?;
+        if !side && let Some(title) = titles::Titles::of(lib, book)?.get(from) {
+            let title = title.to_owned();
+            titles::keep(
+                lib,
+                book,
+                &id,
+                &titles::Made {
+                    title,
+                    inherited: true,
+                },
+            )?;
         }
         self.inner.notify();
         Ok(id)
@@ -757,6 +760,9 @@ impl AgentController {
         }
         for job in state.suggestion_jobs.values() {
             job.stop();
+        }
+        for naming in state.naming.values() {
+            naming.cancel();
         }
         let reads = resources
             .as_ref()

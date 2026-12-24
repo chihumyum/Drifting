@@ -81,6 +81,9 @@ pub struct EntryPeek {
     facts: Option<Facts>,
     mode: PeekMode,
     direct_sheet: bool,
+    /// Drawn inside a tab of its owner's, which has the name, the × and the
+    /// width: the sheet has no edge to drag and no 「关闭」 of its own.
+    in_tab: bool,
     width_ratio: f32,
     sheet: Option<Sheet>,
     actions: Vec<PeekAction>,
@@ -103,6 +106,7 @@ impl EntryPeek {
             facts: None,
             mode: PeekMode::Peek,
             direct_sheet: true,
+            in_tab: false,
             width_ratio: dr_ui::components::DEFAULT_WIDTH_RATIO,
             sheet: None,
             actions: Vec::new(),
@@ -324,6 +328,13 @@ impl EntryPeek {
 
     pub fn set_direct_sheet(&mut self, direct: bool) {
         self.direct_sheet = direct;
+    }
+
+    /// Draws the sheet inside a tab of its owner's (the Agent's right
+    /// column): the tab closes it and says how wide it is.
+    pub fn in_tab(mut self) -> Self {
+        self.in_tab = true;
+        self
     }
 
     pub fn is_open(&self) -> bool {

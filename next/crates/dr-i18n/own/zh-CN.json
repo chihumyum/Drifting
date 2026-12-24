@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "分支",
     "branchHere": "从这里分支",
+    "branchName": "{{name}}（分支）",
     "changed": "改过的",
     "comment": "批注",
     "context": "上下文",
@@ -9,6 +10,7 @@
     "drafts": "草稿",
     "mentioned": "提到的",
     "newSide": "新旁聊",
+    "newTab": "新标签页",
     "noContext": "还没有上下文",
     "noReferences": "还没有引用",
     "panel": "引用与旁聊",

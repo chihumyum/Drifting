@@ -1223,7 +1223,7 @@ impl RelationsRail {
                 rail.describe = None;
                 cx.notify();
             }
-            LinkedEvent::Cancelled => {}
+            LinkedEvent::Cancelled | LinkedEvent::Command { .. } => {}
         });
         area.update(cx, |a, cx| a.focus(window, cx));
         self.rename = None;

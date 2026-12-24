@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "分岐",
     "branchHere": "ここから分岐",
+    "branchName": "{{name}}（分岐）",
     "changed": "変更したもの",
     "comment": "コメント",
     "context": "コンテキスト",
@@ -9,6 +10,7 @@
     "drafts": "下書き",
     "mentioned": "言及したもの",
     "newSide": "新しいサイドチャット",
+    "newTab": "新しいタブ",
     "noContext": "コンテキストはまだありません",
     "noReferences": "参照はまだありません",
     "panel": "参照とサイドチャット",

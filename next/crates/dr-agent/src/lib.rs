@@ -20,6 +20,7 @@ pub mod proactive;
 pub mod protocol;
 mod runtime;
 pub mod skills;
+pub mod title;
 pub mod tools;
 
 pub use config::{LocalRoute, ModelCapabilities, ModelRoute, Provider, RunConfig, ThinkingLevel};

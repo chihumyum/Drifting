@@ -294,7 +294,7 @@ fn the_history_has_the_0_1_section_and_an_old_conversation_opens_read_only(
     assert_eq!(turns[2], Turn::Tool("read_chapter".into()));
     draw(cx);
     assert!(cx.debug_bounds("agent-old-eyebrow").is_some());
-    for gone in ["agent-send", "agent-context-usage", "agent-continuity"] {
+    for gone in ["agent-send", "agent-title-row"] {
         assert!(
             cx.debug_bounds(gone).is_none(),
             "{gone} is not in an old conversation"

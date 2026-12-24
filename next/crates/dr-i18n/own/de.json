@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Zweig",
     "branchHere": "Von hier abzweigen",
+    "branchName": "{{name}} (Zweig)",
     "changed": "Geändert",
     "comment": "Kommentar",
     "context": "Kontext",
@@ -9,6 +10,7 @@
     "drafts": "Entwürfe",
     "mentioned": "Erwähnt",
     "newSide": "Neuer Nebenchat",
+    "newTab": "Neuer Tab",
     "noContext": "Noch kein Kontext",
     "noReferences": "Noch keine Verweise",
     "panel": "Verweise und Nebenchat",

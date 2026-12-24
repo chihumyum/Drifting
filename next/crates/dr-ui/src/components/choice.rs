@@ -316,7 +316,7 @@ pub(crate) fn reveal_x_offset(
 /// far enough inward to expose overflowed neighbors where there is room. True
 /// if it moved: the new offset shows from the next frame on. Nothing happens
 /// before the box has been laid out.
-pub(crate) fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
+pub fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
     let view = scroll.bounds();
     let off = scroll.offset();
     let Some(x) = reveal_x_offset(
@@ -412,6 +412,15 @@ pub struct Segmented {
     keyboard: Option<usize>,
     wrap: Option<(usize, WrapOption)>,
     reveal_in: Option<gpui::ScrollHandle>,
+    keys: Vec<SharedString>,
+    close: Option<Closable>,
+}
+
+/// The options that can be closed ([`Segmented::closable`]).
+struct Closable {
+    from: usize,
+    label: SharedString,
+    on_close: OnSelect,
 }
 
 /// What [`Segmented::wrap_option`] puts round an option.
@@ -438,7 +447,34 @@ impl Segmented {
             keyboard: None,
             wrap: None,
             reveal_in: None,
+            keys: Vec::new(),
+            close: None,
         }
+    }
+
+    /// Who each option is, where two could share their words (two open
+    /// pages with one name): the option's id and debug selector are made of
+    /// its key instead of its words.
+    pub fn keys(mut self, keys: impl IntoIterator<Item = impl Into<SharedString>>) -> Self {
+        self.keys = keys.into_iter().map(Into::into).collect();
+        self
+    }
+
+    /// The options from `from` on are things the author opened: each has a
+    /// small × after its words, named `label`, and a middle click closes it
+    /// too. `on_close` gets the option's index.
+    pub fn closable(
+        mut self,
+        from: usize,
+        label: impl Into<SharedString>,
+        on_close: impl Fn(usize, &mut Window, &mut App) + 'static,
+    ) -> Self {
+        self.close = Some(Closable {
+            from,
+            label: label.into(),
+            on_close: Rc::new(on_close),
+        });
+        self
     }
 
     /// Hands option `index`, as drawn, to `wrap` and draws what it returns
@@ -644,7 +680,13 @@ impl RenderOnce for Segmented {
                     None
                 }
             };
-            let option_id = crate::style::child_id(&self.id, label.clone());
+            let name = self.keys.get(i).cloned().unwrap_or_else(|| label.clone());
+            let option_id = crate::style::child_id(&self.id, name);
+            let close = self
+                .close
+                .as_ref()
+                .filter(|c| i >= c.from && !disabled)
+                .map(|c| (option_id.clone(), c.label.clone(), c.on_close.clone()));
             let option_selector = option_id.clone();
             let spec = Spec::new(Tone::Clear, 0.0).origin(glass::SAMPLE_ORIGINS[i % 4]);
             let spec = if lit { spec.filled(p.page) } else { spec };
@@ -743,6 +785,35 @@ impl RenderOnce for Segmented {
                 el.child(reveal_here(state.clone(), scroll))
             })
             .child(label)
+            .when_some(close, |el, (id, label, on_close)| {
+                let by_middle = on_close.clone();
+                let id = crate::style::child_id(&id, "close");
+                let selector = id.clone();
+                el.gap(px(3.0))
+                    .pr(px((self.pad_x - 6.0).max(0.0)))
+                    .on_mouse_up(gpui::MouseButton::Middle, move |_, w, cx| {
+                        by_middle(i, w, cx)
+                    })
+                    .child(
+                        div()
+                            .id(id)
+                            .debug_selector(move || selector.to_string())
+                            .role(gpui::Role::Button)
+                            .aria_label(label)
+                            .flex_none()
+                            .size(px(16.0))
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .rounded_full()
+                            .hover(|st| st.bg(p.wash_active()))
+                            .on_click(move |_, w, cx| {
+                                cx.stop_propagation();
+                                on_close(i, w, cx);
+                            })
+                            .child(sand::icon(sand::Icon::Close, 9.0, p.ink(3).solid())),
+                    )
+            })
             .when_some(f, |el, f| el.on_click(move |_, w, cx| f(i, w, cx)))
             .into_any_element();
             row = row.child(match wrap_this {

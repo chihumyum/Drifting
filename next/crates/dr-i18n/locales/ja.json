@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "分岐",
     "branchHere": "ここから分岐",
+    "branchName": "{{name}}（分岐）",
     "changed": "変更したもの",
     "comment": "コメント",
     "context": "コンテキスト",
@@ -9,6 +10,7 @@
     "drafts": "下書き",
     "mentioned": "言及したもの",
     "newSide": "新しいサイドチャット",
+    "newTab": "新しいタブ",
     "noContext": "コンテキストはまだありません",
     "noReferences": "参照はまだありません",
     "panel": "参照とサイドチャット",
@@ -83,7 +85,6 @@
       "sources": "{{count}}件のソース",
       "summary": "{{used}} / {{limit}}（{{percent}}%）",
       "title": "コンテキスト使用量",
-      "tokens": "{{count}}トークン",
       "tooltip": "{{used}} / {{limit}}トークン（{{percent}}%）\n出力予約：{{output}}・安全余裕：{{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "入力{{input}}（キャッシュ読取{{cacheRead}}・書込{{cacheWrite}}・正味{{net}}）",
       "outputTurns": "出力{{output}}・{{turns}}ターン",
-      "session": "セッション",
       "toolsCount": "{{count}}ツール",
       "workedFor": "Agentの作業時間：{{duration}}"
     },

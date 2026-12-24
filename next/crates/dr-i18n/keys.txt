@@ -44,7 +44,6 @@ agentPanel.context.progressAria
 agentPanel.context.sources
 agentPanel.context.summary
 agentPanel.context.title
-agentPanel.context.tokens
 agentPanel.context.tooltip
 agentPanel.control.allow.once
 agentPanel.control.allow.project
@@ -84,7 +83,6 @@ agentPanel.turnChanges
 agentPanel.unavailable
 agentPanel.usage.inputDetail
 agentPanel.usage.outputTurns
-agentPanel.usage.session
 agentPanel.usage.toolsCount
 agentPanel.usage.workedFor
 agentPanel.workingMemory.agent

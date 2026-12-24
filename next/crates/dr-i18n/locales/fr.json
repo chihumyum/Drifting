@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Branche",
     "branchHere": "Créer une branche ici",
+    "branchName": "{{name}} (branche)",
     "changed": "Modifié",
     "comment": "Commentaire",
     "context": "Contexte",
@@ -9,6 +10,7 @@
     "drafts": "Brouillons",
     "mentioned": "Mentionné",
     "newSide": "Nouvel aparté",
+    "newTab": "Nouvel onglet",
     "noContext": "Pas encore de contexte",
     "noReferences": "Aucune référence pour l’instant",
     "panel": "Références et aparté",
@@ -83,7 +85,6 @@
       "sources": "{{count}} sources",
       "summary": "{{used}} / {{limit}} ({{percent}} %)",
       "title": "Utilisation du contexte",
-      "tokens": "{{count}} tokens",
       "tooltip": "{{used}} / {{limit}} tokens ({{percent}} %)\nRéserve de sortie : {{output}} · Marge de sécurité : {{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "Entrée {{input}} (cache lu {{cacheRead}} · écrit {{cacheWrite}} · net {{net}})",
       "outputTurns": "Sortie {{output}} · tours {{turns}}",
-      "session": "Session",
       "toolsCount": "{{count}} outils",
       "workedFor": "Agent a travaillé {{duration}}"
     },

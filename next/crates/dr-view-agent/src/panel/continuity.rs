@@ -12,6 +12,8 @@ pub(super) struct Continuity {
     pub project: Option<Entity<crate::project_memory::ProjectMemoryView>>,
     pub working: Option<Entity<crate::working_memory::WorkingMemoryView>>,
     pub shown: Option<bool>,
+    /// Its window holds the keys: Esc closes it, nothing else is typed into.
+    focus: Option<gpui::FocusHandle>,
 }
 
 impl AgentPanel {
@@ -37,7 +39,7 @@ impl AgentPanel {
         Some(view.update(cx, |v, cx| v.reveal(id, cx)))
     }
 
-    fn memory(&mut self, working: bool, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn memory(&mut self, working: bool, window: &mut Window, cx: &mut Context<Self>) {
         let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
             return;
         };
@@ -66,7 +68,111 @@ impl AgentPanel {
             }
         }
         self.continuity.shown = Some(working);
+        let focus = self
+            .continuity
+            .focus
+            .get_or_insert_with(|| cx.focus_handle());
+        window.focus(focus, cx);
         cx.notify();
+    }
+
+    /// Whether an open memory has words being written: only the author's
+    /// 「取消」 or × lets go of them.
+    pub(super) fn memory_is_edited(&self, cx: &App) -> bool {
+        match self.continuity.shown {
+            Some(true) => {
+                let view = self.continuity.working.as_ref();
+                view.is_some_and(|view| view.read(cx).is_editing())
+            }
+            Some(false) => {
+                let view = self.continuity.project.as_ref();
+                view.is_some_and(|view| view.read(cx).is_editing())
+            }
+            None => false,
+        }
+    }
+
+    /// Esc with a memory open.
+    pub(super) fn dismiss_memory(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.memory_is_edited(cx) {
+            self.close_memory(cx);
+            self.composer.focus_handle(cx).focus(window, cx);
+            cx.notify();
+        }
+    }
+
+    /// The head's button of a memory: opens it, or closes it when it is the
+    /// one open.
+    pub fn toggle_memory(&mut self, working: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.continuity.shown == Some(working) {
+            self.close_memory(cx);
+            cx.notify();
+        } else {
+            self.memory(working, window, cx);
+        }
+    }
+
+    /// Which memory floats over the window (`true`: the working one).
+    pub fn memory_shown(&self) -> Option<bool> {
+        self.continuity.shown
+    }
+
+    /// The open memory, in a window of its own over the workspace, filled
+    /// or not: the conversation stays where it is under it.
+    pub(super) fn memory_float(
+        &self,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let working = self.continuity.shown?;
+        let focus = self.continuity.focus.clone()?;
+        let (view, title, line) = if working {
+            (
+                self.continuity.working.clone()?.into_any_element(),
+                t(cx, k::working_memory::TITLE),
+                t(cx, k::working_memory::FILENAME),
+            )
+        } else {
+            (
+                self.continuity.project.clone()?.into_any_element(),
+                t(cx, keys::project_memory::TITLE),
+                t(cx, keys::project_memory::DESC),
+            )
+        };
+        let height = (f32::from(window.viewport_size().height) * 0.5).clamp(220.0, 480.0);
+        let (close, mist) = (cx.weak_entity(), cx.weak_entity());
+        Some(
+            Dialog::new("agent-memory", title)
+                .subtitle(line)
+                .width(640.0)
+                .close_label(t(cx, keys::common::CLOSE))
+                .on_close(move |window, cx| {
+                    let _ = close.update(cx, |panel, cx| {
+                        panel.close_memory(cx);
+                        panel.composer.focus_handle(cx).focus(window, cx);
+                        cx.notify();
+                    });
+                })
+                .on_mist(move |window, cx| {
+                    let _ = mist.update(cx, |panel, cx| panel.dismiss_memory(window, cx));
+                })
+                .body(
+                    div()
+                        .debug_selector(move || {
+                            if working {
+                                "agent-memory-working".into()
+                            } else {
+                                "agent-memory-project".into()
+                            }
+                        })
+                        .track_focus(&focus)
+                        .w_full()
+                        .h(px(height))
+                        .min_h_0()
+                        .child(view),
+                )
+                .into_any_element(),
+        )
     }
 
     fn resume(&mut self, cx: &mut Context<Self>) {
@@ -102,50 +208,6 @@ impl AgentPanel {
         })
         .detach();
         cx.notify();
-    }
-
-    pub(super) fn continuity_header(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
-        let theme = Theme::of(window, cx);
-        let (p, r) = (theme.palette, theme.density.rail());
-        let mut row = div()
-            .debug_selector(|| "agent-continuity".into())
-            .w_full()
-            .flex_none()
-            .px(px(r.pad_x))
-            .py(px(4.0))
-            .border_t(px(surface::HAIRLINE))
-            .border_b(px(surface::HAIRLINE))
-            .border_color(p.subtle_hairline())
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap(px(r.item_gap));
-        row = row
-            .child(
-                Button::new("agent-project-memory", t(cx, keys::project_memory::TITLE))
-                    .text()
-                    .small()
-                    .on_click(cx.listener(|p, _, w, cx| p.memory(false, w, cx))),
-            )
-            .child(
-                Button::new("agent-working-memory", t(cx, k::working_memory::TITLE))
-                    .text()
-                    .small()
-                    .on_click(cx.listener(|p, _, w, cx| p.memory(true, w, cx))),
-            );
-        if self.continuity.shown.is_some() {
-            row = row.child(
-                Button::new("agent-memory-back", t(cx, keys::auth::BACK))
-                    .icon(sand::Icon::ArrowBack)
-                    .text()
-                    .small()
-                    .on_click(cx.listener(|p, _, _, cx| {
-                        p.close_memory(cx);
-                        cx.notify();
-                    })),
-            );
-        }
-        row.into_any_element()
     }
 
     pub(super) fn plan_card(

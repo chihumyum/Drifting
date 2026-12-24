@@ -12,7 +12,7 @@ use dr_shell::nav::Target;
 use dr_ui::components::{Menu, MenuItem, RowIcon, overlay};
 use dr_workspace::Actor;
 
-use super::aside::Tab;
+use super::opened::What;
 
 /// How long the page of a new entry is waited for in the book's snapshot.
 const NEW_ENTRY_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
@@ -40,17 +40,39 @@ impl AgentPanel {
         &self.aside.drafts
     }
 
-    /// Opens a draft: in the right column, or where there is none in place
-    /// of the transcript, as the memory pages.
-    pub fn open_draft(&mut self, id: String, window: &mut Window, cx: &mut Context<Self>) {
+    /// Opens a draft: in a tab of the right column, or in the narrow panel
+    /// in place of the transcript.
+    pub fn open_draft(&mut self, id: String, cx: &mut Context<Self>) {
+        self.show_list = false;
+        if self.docks() {
+            let open = self
+                .aside
+                .opened
+                .iter()
+                .find(|o| matches!(&o.what, What::Draft(open) if *open == id))
+                .map(|o| o.serial);
+            match open {
+                Some(serial) => self.show_opened(serial, cx),
+                None => {
+                    self.open_tab(What::Draft(id), cx);
+                }
+            }
+            return;
+        }
         self.aside.draft = Some(id);
         self.aside.selection.clear();
         self.aside.save_menu = false;
-        if self.columns(cx).is_some() {
-            self.show_aside(Tab::References, window, cx);
-        }
-        self.show_list = false;
         cx.notify();
+    }
+
+    /// The draft on screen: the one in the tab shown, or in the
+    /// transcript's place.
+    fn draft_now(&self) -> Option<&Text> {
+        let id = match self.opened_now().map(|o| &o.what) {
+            Some(What::Draft(id)) => id,
+            _ => self.aside.draft.as_ref()?,
+        };
+        self.aside.drafts.iter().find(|draft| draft.id == *id)
     }
 
     fn close_draft(&mut self, cx: &mut Context<Self>) {
@@ -110,19 +132,21 @@ impl AgentPanel {
                             .child(t(cx, ka::DRAFT)),
                     ),
             )
-            .on_click(cx.listener(move |panel, _, window, cx| {
-                panel.open_draft(id.clone(), window, cx);
+            .on_click(cx.listener(move |panel, _, _, cx| {
+                panel.open_draft(id.clone(), cx);
             }));
         Some(glass::surface(glass::Ground::flat(p.paper), card).into_any_element())
     }
 
-    /// The open draft's page, if one is open.
-    pub(super) fn open_draft_page(
+    /// A draft's page; `back` when it stands in the transcript's place (its
+    /// tab closes it otherwise).
+    pub(super) fn draft_page(
         &mut self,
+        id: &str,
+        back: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        let id = self.aside.draft.clone()?;
         let draft = self
             .aside
             .drafts
@@ -149,11 +173,13 @@ impl AgentPanel {
             .gap(px(r.item_gap))
             .px(px(r.pad_x))
             .py(px(r.pad_y))
-            .child(
-                PanelIconButton::new("agent-draft-back", sand::Icon::ArrowBack)
-                    .label(t(cx, dr_i18n::keys::auth::BACK))
-                    .on_click(cx.listener(|panel, _, _, cx| panel.close_draft(cx))),
-            )
+            .when(back, |el| {
+                el.child(
+                    PanelIconButton::new("agent-draft-back", sand::Icon::ArrowBack)
+                        .label(t(cx, dr_i18n::keys::auth::BACK))
+                        .on_click(cx.listener(|panel, _, _, cx| panel.close_draft(cx))),
+                )
+            })
             .child(
                 div()
                     .debug_selector(|| "agent-draft-title".into())
@@ -290,11 +316,7 @@ impl AgentPanel {
         let (Some(controller), Some(book), Some(draft)) = (
             self.controller.clone(),
             self.book.clone(),
-            self.aside
-                .draft
-                .as_ref()
-                .and_then(|id| self.aside.drafts.iter().find(|draft| draft.id == *id))
-                .cloned(),
+            self.draft_now().cloned(),
         ) else {
             return;
         };

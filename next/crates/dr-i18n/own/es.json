@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Rama",
     "branchHere": "Crear rama desde aquí",
+    "branchName": "{{name}} (rama)",
     "changed": "Modificado",
     "comment": "Comentario",
     "context": "Contexto",
@@ -9,6 +10,7 @@
     "drafts": "Borradores",
     "mentioned": "Mencionado",
     "newSide": "Nueva charla paralela",
+    "newTab": "Pestaña nueva",
     "noContext": "Aún no hay contexto",
     "noReferences": "Aún no hay referencias",
     "panel": "Referencias y charla paralela",

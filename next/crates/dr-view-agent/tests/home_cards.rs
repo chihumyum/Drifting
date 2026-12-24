@@ -962,8 +962,8 @@ fn the_agent_panel_does_not_look(cx: &mut TestAppContext) {
     assert_eq!(f.stored().last_opened_ms, opened, "nothing asked");
     assert_eq!(driver.requests().len(), 1);
 
-    // The empty conversation: the memory buttons, then its first line
-    // (one gap down), with no cards and no 主动建议 switch between, though
+    // The empty conversation: the memory buttons in the head, its name on
+    // the row under it, then its first line (one gap down), with no cards and no 主动建议 switch between, though
     // the store holds an open card.
     assert_eq!(f.stored().cards[0].status, CardStatus::Open);
     let head = cx
@@ -972,7 +972,8 @@ fn the_agent_panel_does_not_look(cx: &mut TestAppContext) {
     let title = cx
         .debug_bounds("agent-head-title")
         .expect("agent head title bounds");
-    let header = cx.debug_bounds("agent-continuity").unwrap();
+    let header = cx.debug_bounds("agent-title-row").unwrap();
+    let memory = cx.debug_bounds("agent-project-memory").unwrap();
     let first = cx.debug_bounds("agent-empty").unwrap();
     // The slot is the rail's header height with its hairline along the top.
     let slot = dr_ui::tokens::RailSpace::STANDARD.header_height(dr_ui::tokens::TypeScale::STANDARD)
@@ -982,16 +983,12 @@ fn the_agent_panel_does_not_look(cx: &mut TestAppContext) {
         "PanelHead fills the full shell header slot ({slot}px), got {:?}",
         head.size.height
     );
-    let center_diff = f32::from(title.center().y - head.center().y).abs();
+    let center_diff = f32::from(memory.center().y - head.center().y).abs();
     assert!(
         center_diff <= 1.5,
-        "session title must be vertically centered inside the header slot (title={title:?}, head={head:?})"
+        "the head's buttons are centered in its slot (memory={memory:?}, head={head:?})"
     );
-    let title_to_continuity = header.top() - title.bottom();
-    assert!(
-        title_to_continuity <= px(12.0),
-        "vertical gap from session title to continuity bar must be tight, got {title_to_continuity:?}"
-    );
+    assert!(title.top() >= head.bottom() && title.top() - head.bottom() <= px(12.0));
     assert_eq!(first.top() - header.bottom(), px(12.0));
     // Home's card (Home stays drawn under the page) is not in the panel.
     if let Some(card) = cx.debug_bounds("home-agent-card-0") {

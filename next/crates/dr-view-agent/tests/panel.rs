@@ -685,9 +685,9 @@ fn the_context_window_keeps_its_words_inside_its_card(cx: &mut TestAppContext) {
     wait(cx, |cx| {
         views.panel.read_with(cx, |panel, _| panel.is_settled())
             && snapshot(&views.panel, cx).is_some_and(|s| !s.runs.is_empty())
-            && cx.debug_bounds("agent-context-usage").is_some()
     });
-    click_on(cx, "agent-context-usage");
+    // The ring in the panel's head.
+    views.panel.update(cx, |panel, cx| panel.toggle_context(cx));
     for width in [980.0, 300.0] {
         cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.0)));
         draw(cx);
@@ -806,6 +806,11 @@ fn say(panel: &Entity<AgentPanel>, text: &str, runs: usize, cx: &mut VisualTestC
 
 /// An entry of the first book that is no level, and its title.
 fn an_entry(fixture: &Fixture) -> (String, String) {
+    entries(fixture).swap_remove(0)
+}
+
+/// The seed's titled entries, id and title.
+fn entries(fixture: &Fixture) -> Vec<(String, String)> {
     let list = |parent: Option<&str>| {
         let mut input = json!({"book": fixture.books[0].as_str()});
         if let Some(parent) = parent {
@@ -817,16 +822,17 @@ fn an_entry(fixture: &Fixture) -> (String, String) {
             .unwrap();
         out["output"].as_array().cloned().unwrap()
     };
-    let mut levels = list(None);
+    let (mut levels, mut found) = (list(None), Vec::new());
     while let Some(entry) = levels.pop() {
         let (id, title) = (entry["id"].as_str().unwrap(), entry["title"].as_str());
         if entry["level"] == true {
             levels.extend(list(Some(id)));
         } else if let Some(title) = title.filter(|t| t.chars().count() > 1) {
-            return (id.to_owned(), title.to_owned());
+            found.push((id.to_owned(), title.to_owned()));
         }
     }
-    panic!("the seed has no titled entry");
+    assert!(!found.is_empty(), "the seed has no titled entry");
+    found
 }
 
 #[gpui::test]
@@ -852,16 +858,39 @@ fn the_right_column_lists_what_a_reply_names_and_opens_it_beside(cx: &mut TestAp
     );
     assert!(chat.right() <= aside.left() + gpui::px(1.));
 
+    // A tab of its own beside 「引用」, in a column wide enough for a page.
+    let tabs = |cx: &VisualTestContext| {
+        views
+            .panel
+            .read_with(cx, |panel, cx| (panel.aside_tab(), panel.opened_tabs(cx)))
+    };
     click_on(cx, row);
     assert_eq!(docked(cx), Some(format!("entry:{id}")));
-    assert!(!shown(cx), "the page takes the column's place");
+    let (tab, opened) = tabs(cx);
+    assert_eq!(opened.len(), 1);
+    assert_eq!(tab, AsideTab::Opened(opened[0].0));
+    assert_eq!(opened[0].1.as_ref(), title);
+    let wide = cx.debug_bounds("agent-aside").unwrap();
+    assert!(wide.size.width > aside.size.width);
+    // The other tabs are a press away, and the page keeps its own.
+    click_on(cx, "agent-aside-tabs-references");
+    assert_eq!((docked(cx), tabs(cx).0), (None, AsideTab::References));
+    click_on(cx, row);
+    assert_eq!(tabs(cx), (tab, opened.clone()), "the tab it is in already");
+    // Another conversation's column has it still.
+    views
+        .panel
+        .update(cx, |panel, cx| panel.new_conversation(cx));
+    draw(cx);
+    assert_eq!(tabs(cx), (tab, opened.clone()));
     let field = views.panel.read_with(cx, |panel, _| panel.composer());
     cx.update(|window, cx| field.focus_handle(cx).focus(window, cx));
     draw(cx);
     cx.simulate_keystrokes("escape");
     draw(cx);
     assert_eq!(docked(cx), None);
-    assert!(shown(cx), "closing it brings the column back");
+    assert_eq!(tabs(cx), (AsideTab::References, vec![]));
+    assert!(shown(cx), "the column stays");
 
     // The author's choice is kept, whatever the width.
     views.panel.update(cx, |panel, cx| panel.toggle_aside(cx));
@@ -889,12 +918,17 @@ fn a_side_chat_is_kept_under_its_turn_and_opens_again(cx: &mut TestAppContext) {
     say(&views.panel, "问一", 1, cx);
     let main = snapshot(&views.panel, cx).unwrap();
 
-    cx.update(|window, cx| {
+    // 「＋」, then 「新旁聊」, which takes the new tab.
+    click_on(cx, "agent-aside-plus");
+    assert!(cx.debug_bounds("agent-new-tab").is_some());
+    click_on(cx, "agent-new-tab-side");
+    assert!(cx.debug_bounds("agent-new-tab").is_none());
+    assert_eq!(
         views
             .panel
-            .update(cx, |panel, cx| panel.show_aside(AsideTab::Side, window, cx))
-    });
-    draw(cx);
+            .read_with(cx, |panel, cx| panel.opened_tabs(cx).len()),
+        1
+    );
     let side = views
         .panel
         .read_with(cx, |panel, _| panel.side_chat().cloned())
@@ -1039,5 +1073,371 @@ fn a_draft_opens_from_its_card_and_becomes_an_entry(cx: &mut TestAppContext) {
         (&last["text"], &last["list"]),
         (&json!("先写河"), &json!("bullet"))
     );
+    close(&views, &fixture, cx);
+}
+
+/// 2026-12-24 (the author): 「/btw 问题」 asks beside the conversation. In
+/// the filled panel it is a tab of the right column; in the narrow one it
+/// takes the panel, with a way back.
+#[gpui::test]
+fn btw_asks_in_a_side_chat_and_leaves_the_conversation_alone(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("主答"),
+        reply("旁答"),
+        reply("又一个"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    let composer = views.panel.read_with(cx, |panel, _| panel.composer_links());
+    let offered = |cx: &VisualTestContext| {
+        composer.read_with(cx, |field, _| {
+            field
+                .at_items()
+                .into_iter()
+                .map(|item| item.label.to_string())
+                .collect::<Vec<_>>()
+        })
+    };
+    cx.update(|window, cx| composer.update(cx, |field, cx| field.focus(window, cx)));
+    cx.simulate_input("/");
+    draw(cx);
+    assert!(offered(cx).is_empty(), "nothing to be beside yet");
+    cx.simulate_keystrokes("backspace");
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap();
+
+    cx.update(|window, cx| composer.update(cx, |field, cx| field.focus(window, cx)));
+    for typed in ["/", "side", " chat", " 他几岁？"] {
+        cx.simulate_input(typed);
+        draw(cx);
+        assert_eq!(offered(cx), ["btw"], "after {typed}");
+    }
+    cx.simulate_keystrokes("enter");
+    let side = wait_side(&views.panel, cx);
+    wait(cx, |cx| {
+        snapshot(&side, cx).is_some_and(|s| {
+            s.messages.len() == 2 && s.runs.iter().all(|r| r.state == State::Completed)
+        })
+    });
+    let asked = serde_json::to_string(&driver.requests()[1].conversation).unwrap();
+    assert!(asked.contains("主答") && asked.contains("他几岁？"));
+    assert!(!asked.contains("/side chat"), "the command is not asked");
+    let now = snapshot(&views.panel, cx).unwrap();
+    assert_eq!(now.conversation, main.conversation);
+    assert_eq!(now.messages.len(), main.messages.len());
+    assert_eq!(composer.read_with(cx, |field, _| field.text()), "");
+
+    // The narrow panel. A command typed on two lines is one still.
+    views
+        .panel
+        .update(cx, |panel, cx| panel.set_fill_width(None, cx));
+    composer.update(cx, |field, cx| field.set_text("/btw\n还有呢", cx));
+    draw(cx);
+    click_on(cx, "agent-send");
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(&views.panel, cx).is_some_and(|s| {
+                s.conversation != main.conversation
+                    && s.messages.len() == 2
+                    && s.runs.iter().all(|r| r.state == State::Completed)
+            })
+    });
+    let other = snapshot(&views.panel, cx).unwrap();
+    assert!(other.origin.is_some_and(|o| o.side));
+    click_on(cx, "agent-back-to-main");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == main.conversation)
+    });
+    drop(side);
+    close(&views, &fixture, cx);
+}
+
+fn wait_side(panel: &Entity<AgentPanel>, cx: &mut VisualTestContext) -> Entity<AgentPanel> {
+    wait(cx, |cx| {
+        panel.read_with(cx, |panel, _| panel.side_chat().is_some())
+    });
+    panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .unwrap()
+}
+
+/// The author's width of the right column is kept, for lists and for pages
+/// apart; it leaves the conversation its least.
+#[gpui::test]
+fn the_right_column_is_dragged_by_its_edge(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (views, cx) = open(cx, &fixture, Arc::new(ScriptedDriver::new(vec![])));
+    fill(&views.panel, 1280., cx);
+    let width =
+        |cx: &mut VisualTestContext| f32::from(cx.debug_bounds("agent-aside").unwrap().size.width);
+    assert_eq!(width(cx), 340.);
+    let edge = cx.debug_bounds("agent-aside-edge").unwrap().center();
+    let to = |x: f32| gpui::point(gpui::px(x), edge.y);
+    let none = gpui::Modifiers::none();
+    cx.simulate_mouse_down(edge, gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(to(900.), gpui::MouseButton::Left, none);
+    cx.simulate_mouse_move(to(800.), gpui::MouseButton::Left, none);
+    draw(cx);
+    assert_eq!(width(cx), 480.);
+    cx.simulate_mouse_move(to(10.), gpui::MouseButton::Left, none);
+    draw(cx);
+    assert_eq!(width(cx), 960., "the conversation keeps its least");
+    cx.simulate_mouse_move(to(800.), gpui::MouseButton::Left, none);
+    cx.simulate_mouse_up(to(800.), gpui::MouseButton::Left, none);
+    draw(cx);
+    let kept = |cx: &VisualTestContext| {
+        views.shell.read_with(cx, |ws, _| {
+            ws.book_memory("agent.aside_width").and_then(|v| v.as_f64())
+        })
+    };
+    wait(cx, |cx| {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        kept(cx).is_some()
+    });
+    assert_eq!(kept(cx), Some(480.));
+    draw(cx);
+    assert_eq!(width(cx), 480.);
+    close(&views, &fixture, cx);
+}
+
+/// 「＋」 finds the book's entries by name and opens one in its tab.
+#[gpui::test]
+fn the_new_tab_opens_an_entry_by_name(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (id, title) = an_entry(&fixture);
+    let (views, cx) = open(cx, &fixture, Arc::new(ScriptedDriver::new(vec![])));
+    fill(&views.panel, 1280., cx);
+    click_on(cx, "agent-aside-plus");
+    assert!(
+        cx.debug_bounds("agent-new-tab-side").is_none(),
+        "no conversation to be beside"
+    );
+    cx.simulate_input(&title);
+    let row = leak(format!("agent-new-tab-entry-{id}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    click_on(cx, row);
+    let (docked, tabs) = views
+        .panel
+        .read_with(cx, |panel, cx| (panel.docked(cx), panel.opened_tabs(cx)));
+    assert_eq!(docked, Some(format!("entry:{id}")));
+    assert_eq!(tabs.len(), 1, "it took the new tab's place");
+    click_on(
+        cx,
+        leak(format!("agent-aside-tabs-opened-{}-close", tabs[0].0)),
+    );
+    assert!(
+        views
+            .panel
+            .read_with(cx, |panel, cx| panel.opened_tabs(cx).is_empty())
+    );
+    close(&views, &fixture, cx);
+}
+
+/// The memories float over the window, filled or not, and leave the
+/// conversation where it is.
+#[gpui::test]
+fn a_memory_floats_over_the_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let first = leak(format!(
+        "agent-message-{}",
+        snapshot(&views.panel, cx).unwrap().messages[0].id
+    ));
+    for filled in [None, Some(1280.)] {
+        if let Some(width) = filled {
+            fill(&views.panel, width, cx);
+        }
+        for (working, view) in [
+            (false, "agent-memory-project"),
+            (true, "agent-memory-working"),
+        ] {
+            cx.update(|window, cx| {
+                views
+                    .panel
+                    .update(cx, |panel, cx| panel.toggle_memory(working, window, cx))
+            });
+            wait(cx, |cx| cx.debug_bounds(view).is_some());
+            assert!(cx.debug_bounds(first).is_some(), "the conversation stays");
+            let field = views.panel.read_with(cx, |panel, _| panel.composer());
+            cx.update(|window, cx| field.focus_handle(cx).focus(window, cx));
+            cx.simulate_keystrokes("escape");
+            draw(cx);
+            assert!(cx.debug_bounds(view).is_none());
+        }
+    }
+    close(&views, &fixture, cx);
+}
+
+/// The book's conversations are pills over the filled panel's own: a press
+/// shows one, a press on the one shown renames it; a name looked at and
+/// left is not the author's.
+#[gpui::test]
+fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "第一段对话", 1, cx);
+    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    views
+        .panel
+        .update(cx, |panel, cx| panel.new_conversation(cx));
+    draw(cx);
+    assert!(cx.debug_bounds("agent-session-new").is_some());
+    say(&views.panel, "第二段对话", 1, cx);
+    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    let pill = |id: &dr_model::id::ConversationId| leak(format!("agent-session-{id}"));
+    wait(cx, |cx| cx.debug_bounds(pill(&second)).is_some());
+    let (row, chat, history) = (
+        cx.debug_bounds("agent-title-row").unwrap(),
+        cx.debug_bounds("agent-composer-area").unwrap(),
+        cx.debug_bounds("agent-rewind-column").unwrap(),
+    );
+    assert!(row.left() >= history.right() && row.bottom() <= chat.top());
+    click_on(cx, pill(&first));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == first)
+    });
+
+    click_on(cx, pill(&first));
+    cx.simulate_keystrokes("enter");
+    wait(cx, |cx| cx.debug_bounds(pill(&first)).is_some());
+    let named = |cx: &VisualTestContext| {
+        fixture
+            .ws
+            .library()
+            .local_get("agent.conversation_title", first.as_str())
+            .unwrap()
+            .filter(|_| views.panel.read_with(cx, |panel, _| panel.is_settled()))
+    };
+    assert_eq!(named(cx), None);
+    click_on(cx, pill(&first));
+    cx.simulate_input("换个名字");
+    cx.simulate_keystrokes("enter");
+    wait(cx, |cx| named(cx).is_some());
+    assert_eq!(named(cx).as_deref(), Some("换个名字"));
+    close(&views, &fixture, cx);
+}
+
+/// A conversation read at its end is still there in a narrower column, once
+/// its lines have broken anew; one read further up stays where it is.
+#[gpui::test]
+fn the_end_stays_in_view_in_another_width(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let long = "钟停在四点十七分，谁也没有再上过那层楼。".repeat(30);
+    let driver = Arc::new(ScriptedDriver::new((0..3).map(|_| reply(&long)).collect()));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    for turn in 1..=3 {
+        say(&views.panel, "再说一遍", turn, cx);
+    }
+    draw(cx);
+    let jump = "agent-jump-latest";
+    assert!(cx.debug_bounds(jump).is_none());
+    // The column narrows after the panel has stopped filling the window.
+    views
+        .panel
+        .update(cx, |panel, cx| panel.set_fill_width(None, cx));
+    draw(cx);
+    for width in [900., 600., 340.] {
+        cx.simulate_resize(gpui::size(gpui::px(width), gpui::px(800.)));
+        draw(cx);
+        draw(cx);
+        assert!(cx.debug_bounds(jump).is_none(), "at {width}");
+    }
+    cx.simulate_event(gpui::ScrollEvent {
+        position: gpui::point(gpui::px(170.), gpui::px(300.)),
+        delta: gpui::ScrollDelta::Pixels(gpui::point(gpui::px(0.), gpui::px(400.))),
+        ..Default::default()
+    });
+    draw(cx);
+    assert!(cx.debug_bounds(jump).is_some());
+    cx.simulate_resize(gpui::size(gpui::px(500.), gpui::px(800.)));
+    draw(cx);
+    draw(cx);
+    assert!(cx.debug_bounds(jump).is_some());
+    close(&views, &fixture, cx);
+}
+
+/// With more pills than the row has room for, the one shown is brought into
+/// view: picked in the history, or when a page beside narrows the row.
+#[gpui::test]
+fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new((0..7).map(|_| reply("答")).collect()));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1000., cx);
+    let mut ids = Vec::new();
+    for n in 1..=7 {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.new_conversation(cx));
+        draw(cx);
+        say(&views.panel, &format!("第{n}段对话说一件事"), 1, cx);
+        ids.push(snapshot(&views.panel, cx).unwrap().conversation);
+    }
+    let in_view = |id: &dr_model::id::ConversationId, cx: &mut VisualTestContext| {
+        let pill = cx.debug_bounds(leak(format!("agent-session-{id}")));
+        let row = cx.debug_bounds("agent-session-pills").unwrap();
+        pill.is_some_and(|pill| pill.left() >= row.left() && pill.right() <= row.right())
+    };
+    assert!(!in_view(&ids[0], cx));
+    for id in [&ids[0], &ids[6], &ids[1]] {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.select_conversation(id.clone(), cx));
+        wait(cx, |cx| {
+            snapshot(&views.panel, cx).is_some_and(|s| s.conversation == *id)
+        });
+        wait(cx, |cx| in_view(id, cx));
+    }
+    fill(&views.panel, 700., cx);
+    wait(cx, |cx| in_view(&ids[1], cx));
+    close(&views, &fixture, cx);
+}
+
+/// The right column's tabs scroll in a row too narrow for them, and the one
+/// shown is in view.
+#[gpui::test]
+fn the_shown_tab_of_the_right_column_is_in_view(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let mut entries = entries(&fixture);
+    entries.truncate(12);
+    assert_eq!(entries.len(), 12);
+    let links: Vec<String> = entries
+        .iter()
+        .map(|(id, title)| format!("[{title}](drifting:entry/{id})"))
+        .collect();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply(&links.join("\n\n"))]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1000., cx);
+    say(&views.panel, "说说这些", 1, cx);
+    for (id, _) in &entries {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.show_aside(AsideTab::References, cx));
+        let row = leak(format!("agent-reference-entry:{id}"));
+        wait(cx, |cx| cx.debug_bounds(row).is_some());
+        click_on(cx, row);
+    }
+    let tabs = views.panel.read_with(cx, |panel, cx| panel.opened_tabs(cx));
+    assert_eq!(tabs.len(), 12);
+    let in_view = |serial: u64, cx: &mut VisualTestContext| {
+        let tab = cx.debug_bounds(leak(format!("agent-aside-tabs-opened-{serial}")));
+        let row = cx.debug_bounds("agent-aside-strip").unwrap();
+        tab.is_some_and(|tab| tab.left() >= row.left() && tab.right() <= row.right())
+    };
+    wait(cx, |cx| in_view(tabs[11].0, cx));
+    assert!(!in_view(tabs[0].0, cx));
+    for at in [0, 11, 5] {
+        let serial = tabs[at].0;
+        views.panel.update(cx, |panel, cx| {
+            panel.show_aside(AsideTab::Opened(serial), cx)
+        });
+        wait(cx, |cx| in_view(serial, cx));
+    }
     close(&views, &fixture, cx);
 }

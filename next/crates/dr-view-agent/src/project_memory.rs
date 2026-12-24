@@ -116,6 +116,12 @@ impl ProjectMemoryView {
             subscription: None,
         }
     }
+
+    /// Whether an entry is being written: closing the view would lose it.
+    pub fn is_editing(&self) -> bool {
+        self.draft.is_some()
+    }
+
     /// Inline variant for Settings: flows inside the outer Settings scroll
     /// container without claiming `.size_full()` or swallowing scroll events.
     pub fn embedded(
@@ -507,9 +513,9 @@ impl Render for ProjectMemoryView {
             .flex()
             .flex_col()
             .gap(px(r.card_gap))
-            .px(px(r.pad_x))
-            .py(px(r.pad_y))
-            .child(
+            // Its window over the workspace has the title and the padding.
+            .when(self.embedded, |el| el.px(px(r.pad_x)).py(px(r.pad_y)))
+            .children(self.embedded.then(|| {
                 div()
                     .flex()
                     .flex_col()
@@ -528,8 +534,8 @@ impl Render for ProjectMemoryView {
                             .type_px(s.caption, s.line_caption)
                             .text_color(muted)
                             .child(text::wrapped(t(cx, k::DESC))),
-                    ),
-            )
+                    )
+            }))
             .child(list);
         if self.draft.is_some() {
             body = body.child(self.editor.clone()).child(

@@ -12,8 +12,10 @@
 //!   one undoes it. `@` followed by a few letters opens a list of entries at
 //!   the `@` (its owner says which, [`Candidates`]); picking one (a press,
 //!   Enter or Tab) puts the entry's name there as a link. Esc closes the
-//!   list first. With [`Trigger::Slash`] the list opens at a `/` instead
-//!   (the Agent composer's Skills).
+//!   list first. With [`Trigger::Slash`] the list opens at a `/` instead,
+//!   over the field (the Agent composer's Skills), and may begin with
+//!   commands ([`LinkedArea::with_commands`]): a pick of one is told to the
+//!   owner ([`LinkedEvent::Command`]) and puts nothing in the text.
 //!
 //! Positions here are UTF-8 byte offsets; [`Draft::from_chars`] and
 //! [`Draft::char_links`] convert from and to the Unicode scalar offsets the
@@ -32,7 +34,10 @@ use gpui::{
 use prose_linebreak as linebreak;
 
 use crate::{
-    components::{Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, float},
+    components::{
+        Align, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, float,
+        overlay::{probe, use_bounds},
+    },
     input::{
         FieldEvent, TextArea,
         area::{Down, Newline, Up},
@@ -50,8 +55,9 @@ pub enum Trigger {
     /// entry's name in their place.
     #[default]
     At,
-    /// `/` at the start of the text or after whitespace, and what follows
-    /// it on its line (a Skill's name may have spaces): a pick puts `/` and
+    /// `/` at the start of the text or after whitespace (or what a Chinese
+    /// keyboard has on that key, `／` and `、`), and what follows it on its
+    /// line (a Skill's name may have spaces): a pick puts `/` and
     /// the name there, then a space; Backspace right after such a link
     /// removes it whole (`skills.md` §4, 「作者点名」).
     Slash,
@@ -253,14 +259,17 @@ impl Draft {
             }
             Trigger::Slash => {
                 let line = before.rfind('\n').map_or(0, |n| n + 1);
-                let at = line + before[line..].rfind('/')?;
-                if !before[..at]
-                    .chars()
-                    .next_back()
-                    .is_none_or(char::is_whitespace)
-                {
-                    return None;
-                }
+                let (at, _) = before[line..]
+                    .char_indices()
+                    .map(|(i, c)| (line + i, c))
+                    .rev()
+                    .find(|(i, c)| {
+                        matches!(c, '/' | '／' | '、')
+                            && before[..*i]
+                                .chars()
+                                .next_back()
+                                .is_none_or(char::is_whitespace)
+                    })?;
                 at
             }
         };
@@ -663,12 +672,17 @@ pub enum LinkedEvent {
     Cancelled,
     /// The caret left the field.
     Blurred,
+    /// A command of the `/` list was picked ([`LinkedArea::with_commands`]):
+    /// its target and the words after the `/`. The field is empty now.
+    Command { target: SharedString, words: String },
 }
 
 /// A sign being typed: where it is and the entries it offers.
 struct At {
     range: Range<usize>,
     items: Vec<AtItem>,
+    /// How many of the first `items` are commands.
+    commands: usize,
     selected: usize,
     scroll: ScrollHandle,
 }
@@ -680,6 +694,7 @@ pub struct LinkedArea {
     draft: Draft,
     candidates: Candidates,
     trigger: Trigger,
+    commands: Option<Candidates>,
     at: Option<At>,
     _area: Subscription,
 }
@@ -738,6 +753,7 @@ impl LinkedArea {
             draft,
             candidates,
             trigger: Trigger::At,
+            commands: None,
             at: None,
             _area: sub,
         }
@@ -746,6 +762,12 @@ impl LinkedArea {
     /// Opens the list at `trigger`'s sign instead of `@`.
     pub fn with_trigger(mut self, trigger: Trigger) -> Self {
         self.trigger = trigger;
+        self
+    }
+
+    /// Commands for a sign at the text's start, listed before the entries.
+    pub fn with_commands(mut self, commands: Candidates) -> Self {
+        self.commands = Some(commands);
         self
     }
 
@@ -804,11 +826,22 @@ impl LinkedArea {
         self.at = self
             .draft
             .query(committed_cursor, self.trigger)
-            .map(|(range, query)| At {
-                range,
-                items: (self.candidates)(&query, cx),
-                selected: 0,
-                scroll: ScrollHandle::new(),
+            .map(|(range, query)| {
+                let mut items = match &self.commands {
+                    Some(commands) if self.draft.text[..range.start].trim().is_empty() => {
+                        commands(&query, cx)
+                    }
+                    _ => Vec::new(),
+                };
+                let commands = items.len();
+                items.extend((self.candidates)(&query, cx));
+                At {
+                    range,
+                    items,
+                    commands,
+                    selected: 0,
+                    scroll: ScrollHandle::new(),
+                }
             })
             .filter(|a| !a.items.is_empty());
         let _ = window;
@@ -875,18 +908,35 @@ impl LinkedArea {
         true
     }
 
+    /// Picks a row of the open list.
+    fn choose(&mut self, ix: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = &self.at else {
+            return;
+        };
+        let Some(item) = at.items.get(ix).cloned() else {
+            return;
+        };
+        if ix >= at.commands {
+            self.pick(&item, window, cx);
+            return;
+        }
+        let text = &self.draft.text[at.range.start..];
+        let words = text.chars().skip(1).collect();
+        self.set_text("", cx);
+        cx.emit(LinkedEvent::Command {
+            target: item.target,
+            words,
+        });
+    }
+
     fn pick_first(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.area.read(cx).is_composing() {
             return false;
         }
-        let Some(first) = self
-            .at
-            .as_ref()
-            .and_then(|a| a.items.get(a.selected).cloned())
-        else {
+        let Some(ix) = self.at.as_ref().map(|a| a.selected) else {
             return false;
         };
-        self.pick(&first, window, cx);
+        self.choose(ix, window, cx);
         true
     }
 
@@ -910,6 +960,7 @@ impl LinkedArea {
 
 impl Render for LinkedArea {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let bounds = use_bounds(crate::style::child_id(&self.id, "bounds"), window, cx);
         let list = self.at.as_ref().map(|at| {
             let rect = self
                 .area
@@ -923,7 +974,6 @@ impl Render for LinkedArea {
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .track_scroll(&at.scroll);
             for (ix, item) in at.items.iter().enumerate() {
-                let picked = item.clone();
                 let id = crate::style::child_id(&self.id, format!("at-{ix}"));
                 let row = match item.mark {
                     Some(mark) => MenuItem::new(id, RowIcon::Mark(mark, None), item.label.clone()),
@@ -935,7 +985,7 @@ impl Render for LinkedArea {
                 }
                 .current(at.selected == ix)
                 .on_click(cx.listener(move |this, _, window, cx| {
-                    this.pick(&picked, window, cx);
+                    this.choose(ix, window, cx);
                     this.focus(window, cx);
                 }));
                 rows = rows.child(match &item.detail {
@@ -946,15 +996,30 @@ impl Render for LinkedArea {
             let menu = Menu::new(crate::style::child_id(&self.id, "at"));
             let menu = match self.trigger {
                 Trigger::At => menu.exactly(220.0),
-                Trigger::Slash => menu.width(MenuWidth::Wide),
+                // As wide as the field it stands on, up to a wide menu.
+                Trigger::Slash => {
+                    let field = bounds.read(cx).map(|b| f32::from(b.size.width));
+                    let wide = MenuWidth::Wide.px();
+                    menu.exactly(field.map_or(wide, |w| w.clamp(220.0, wide)))
+                }
             }
             .child(rows);
-            float(Place::below(rect, 4.0), Layer::Popover, menu)
+            let place = match (self.trigger, *bounds.read(cx)) {
+                (Trigger::Slash, Some(field)) => Place::Above {
+                    rect: field,
+                    align: Align::Start,
+                    gap: 6.0,
+                },
+                _ => Place::below(rect, 4.0),
+            };
+            float(place, Layer::Popover, menu)
         });
         let _ = window;
         div()
             .id(self.id.clone())
+            .relative()
             .w_full()
+            .child(probe(bounds))
             .capture_action(cx.listener(|this, _: &Up, _, cx| this.move_choice(false, cx)))
             .capture_action(cx.listener(|this, _: &Down, _, cx| this.move_choice(true, cx)))
             .capture_action(cx.listener(|this, _: &Newline, window, cx| {

@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Ramificação",
     "branchHere": "Ramificar daqui",
+    "branchName": "{{name}} (ramificação)",
     "changed": "Alterado",
     "comment": "Comentário",
     "context": "Contexto",
@@ -9,6 +10,7 @@
     "drafts": "Rascunhos",
     "mentioned": "Mencionado",
     "newSide": "Nova conversa paralela",
+    "newTab": "Nova aba",
     "noContext": "Ainda não há contexto",
     "noReferences": "Ainda não há referências",
     "panel": "Referências e conversa paralela",
@@ -83,7 +85,6 @@
       "sources": "{{count}} fontes",
       "summary": "{{used}} / {{limit}} ({{percent}}%)",
       "title": "Uso do contexto",
-      "tokens": "{{count}} tokens",
       "tooltip": "{{used}} / {{limit}} tokens ({{percent}}%)\nReserva de saída: {{output}} · Margem de segurança: {{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "Entrada {{input}} (cache lido {{cacheRead}} · gravado {{cacheWrite}} · líquido {{net}})",
       "outputTurns": "Saída {{output}} · turnos {{turns}}",
-      "session": "Sessão",
       "toolsCount": "{{count}} ferramentas",
       "workedFor": "O Agent trabalhou {{duration}}"
     },

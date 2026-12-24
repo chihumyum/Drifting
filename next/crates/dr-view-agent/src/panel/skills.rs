@@ -1,13 +1,18 @@
 //! Skills in the Agent panel (`docs/rust-rewrite/skills.md` §4):
 //!
-//! - the composer's `/` list: the Skills on in this book, filtered by what
-//!   is typed after the `/`; a pick is a 「/名字」 link, and every one still
-//!   in the words when they are sent names that Skill (`Start.skills`);
+//! - the composer's `/` list: the panel's own command (a side chat,
+//!   [`side_words`]), then the Skills on in this book, filtered by what is
+//!   typed after the `/`; a Skill picked is a 「/名字」 link, and every one
+//!   still in the words when they are sent names that Skill
+//!   (`Start.skills`);
 //! - the author's message draws each Skill it named as the same link;
 //! - a `read_skill` call is one line, 「read_skill · 名字」, which opens on
 //!   what was read; its result has no line of its own.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    rc::Rc,
+};
 
 use dr_agent::{NamedSkill, skills::READ_TOOL};
 use dr_model::id::{BookId, SkillId};
@@ -32,6 +37,50 @@ impl OnSkills {
         let skills = self.0.clone();
         Rc::new(move |query, _| slash_items(&skills.borrow(), query))
     }
+}
+
+/// The names of the command that begins a side chat.
+const SIDE_COMMANDS: [&str; 2] = ["btw", "side chat"];
+
+/// Whether the conversation shown can have a side chat: the panel says so
+/// at each drawing, the composer's list reads it.
+#[derive(Clone, Default)]
+pub(super) struct SideOffer(pub Rc<Cell<bool>>);
+
+impl SideOffer {
+    /// The composer's commands: 「/btw」, while it can be used.
+    pub(super) fn commands(&self) -> Candidates {
+        let offered = self.0.clone();
+        Rc::new(move |query, cx| {
+            let typed = query.trim_start().to_lowercase();
+            let named = side_words(query).is_some()
+                || SIDE_COMMANDS.iter().any(|name| name.starts_with(&typed));
+            if !offered.get() || !named {
+                return Vec::new();
+            }
+            vec![AtItem {
+                target: "side".into(),
+                label: "btw".into(),
+                detail: Some("side chat".into()),
+                description: Some(dr_shell::strings::t(
+                    cx,
+                    dr_i18n::keys::agent_aside::NEW_SIDE,
+                )),
+                mark: None,
+            }]
+        })
+    }
+}
+
+/// What is asked in 「btw 问题」 or 「side chat 问题」 (without the `/`), empty
+/// for the command alone; `None` for any other words.
+pub(super) fn side_words(words: &str) -> Option<&str> {
+    SIDE_COMMANDS.iter().find_map(|name| {
+        let head = words.get(..name.len())?;
+        let rest = &words[name.len()..];
+        (head.eq_ignore_ascii_case(name) && rest.chars().next().is_none_or(char::is_whitespace))
+            .then(|| rest.trim())
+    })
 }
 
 /// What the `/` list offers after `/query`: the Skills whose name holds
@@ -325,6 +374,16 @@ mod tests {
             first.description.as_deref(),
             Some("改稿时删掉套话、 对仗排比。")
         );
+    }
+
+    #[test]
+    fn a_side_chat_is_asked_for_by_either_name() {
+        assert_eq!(side_words("btw"), Some(""));
+        assert_eq!(side_words("BTW 他几岁？"), Some("他几岁？"));
+        assert_eq!(side_words("side chat\n他几岁？"), Some("他几岁？"));
+        assert_eq!(side_words("btwx"), None);
+        assert_eq!(side_words("bt"), None);
+        assert_eq!(side_words("去 AI 味"), None);
     }
 
     #[test]

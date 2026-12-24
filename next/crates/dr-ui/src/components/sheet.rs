@@ -194,6 +194,77 @@ pub fn side_sheet_frame(
     glass::surface(Ground::flat(p.paper), inner).into_any_element()
 }
 
+/// The same sheet inside a tab of a column of its owner's: the header and
+/// the page on the sheet's paper, without an edge of its own (the column
+/// has one, [`column_edge`]).
+pub fn side_sheet_page(
+    id: impl Into<ElementId>,
+    header: AnyElement,
+    body: AnyElement,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = Theme::of(window, cx).palette;
+    let inner = div()
+        .id(id)
+        .debug_selector(|| "peek-sheet".into())
+        .size_full()
+        .min_w_0()
+        .min_h_0()
+        .bg(p.paper.solid())
+        .flex()
+        .flex_col()
+        .overflow_hidden()
+        .child(header)
+        .child(
+            div()
+                .id("se-sheet-editor-scroll")
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .flex()
+                .flex_col()
+                .child(body),
+        );
+    glass::surface(Ground::flat(p.paper), inner).into_any_element()
+}
+
+/// The left edge of a column at the right of a filled view, which drags its
+/// width: a [`SheetResizeDrag`] for the row's `on_drag_move`
+/// ([`column_width_from_drag`]). It lies over the column's hairline and
+/// takes no room.
+pub fn column_edge(
+    id: impl Into<ElementId>,
+    label: SharedString,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = Theme::of(window, cx).palette;
+    let id = id.into();
+    let selector = id.clone();
+    div()
+        .id(id)
+        .debug_selector(move || selector.to_string())
+        .role(gpui::Role::Button)
+        .aria_label(label)
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .left(px(-3.0))
+        .w(px(6.0))
+        .occlude()
+        .cursor_col_resize()
+        .hover(|s| s.bg(p.hairline()))
+        .on_drag(SheetResizeDrag, |drag, _, _, cx| cx.new(|_| *drag))
+        .into_any_element()
+}
+
+/// How wide the drag of a [`column_edge`] makes the column, from the right
+/// edge of the row it is in.
+pub fn column_width_from_drag(event: &DragMoveEvent<SheetResizeDrag>) -> f32 {
+    f32::from(event.bounds.right() - event.event.position.x)
+}
+
 /// Renders the shared top bar of a temporary editor sheet: leading title block
 /// and trailing compact controls separated by a hairline rule below.
 pub fn side_sheet_header(

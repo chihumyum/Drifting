@@ -36,19 +36,20 @@ struct Fixture {
 
 impl Fixture {
     fn new(scripts: Vec<Vec<Step>>) -> Self {
+        let driver = Arc::new(ScriptedDriver::new(scripts));
+        Self::build(driver.clone(), driver)
+    }
+
+    /// `driver` answers what `through` hands it.
+    fn build(driver: Arc<ScriptedDriver>, through: Arc<dyn Driver>) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let lib = Library::open(dir.path(), library_options("m31-branches")).unwrap();
         let seeded = seed::generate_v3(Preset::Tiny, seed::DEFAULT_SEED).unwrap();
         let book = seeded.books[0].book_id().clone();
         seeded.write_to(&lib).unwrap();
         let ws = Workspace::open(lib, WorkspaceOptions::default()).unwrap();
-        let driver = Arc::new(ScriptedDriver::new(scripts));
-        let controller = AgentController::new(
-            ws.clone(),
-            driver.clone(),
-            Arc::new(CompanionTools::default()),
-        )
-        .unwrap();
+        let controller =
+            AgentController::new(ws.clone(), through, Arc::new(CompanionTools::default())).unwrap();
         Self {
             _dir: dir,
             book,
@@ -168,6 +169,7 @@ fn a_branch_goes_on_from_its_turn_and_leaves_the_other_as_it_was() {
     assert_eq!(list.len(), 2);
     assert_eq!(list[0].id, branch, "the newest first");
     assert_eq!(list[0].title, "作者起的名");
+    assert!(list[0].branch && !list[1].branch, "and says it is a branch");
     assert!(list[0].last_created_ms > 0);
     // Either goes without the other.
     f.controller.delete_conversation(&f.book, &main).unwrap();
@@ -289,6 +291,97 @@ fn drafts_are_kept_with_the_conversation_and_go_with_a_branch() {
     f.say(&branch, "接着写");
     let drafts = dr_agent::drafts::of(&f.snapshot(&branch).entries);
     assert_eq!(drafts[0].text, "风起了。雨还没来。");
+    block_on(f.controller.close()).unwrap();
+}
+
+/// The turns and the requests beside them go at once, each with answers of
+/// its own.
+struct Beside {
+    turns: Arc<ScriptedDriver>,
+    titles: Arc<ScriptedDriver>,
+}
+
+impl Driver for Beside {
+    fn stream(
+        &self,
+        request: DriverRequest,
+        cancel: Cancellation,
+    ) -> futures::stream::BoxStream<'static, Result<DriverEvent>> {
+        if request.purpose == RequestPurpose::SingleRequest {
+            self.titles.stream(request, cancel)
+        } else {
+            self.turns.stream(request, cancel)
+        }
+    }
+}
+
+/// 2026-12-24 (the author): a conversation is named by its model beside the
+/// turn, once it is clear what it is about; the author's own name stands; a
+/// branch is asked about again.
+#[test]
+fn a_conversation_is_named_once_and_a_branch_gets_a_name_of_its_own() {
+    let turns = ["你好", "看过了", "再看", "换一种", "接着换"].map(reply);
+    let turns = Arc::new(ScriptedDriver::new(turns.into()));
+    let asked = Arc::new(ScriptedDriver::new(vec![
+        reply("NONE"),
+        reply("「第一章的节奏」"),
+        reply("结尾的写法"),
+    ]));
+    let f = Fixture::build(
+        turns.clone(),
+        Arc::new(Beside {
+            turns,
+            titles: asked.clone(),
+        }),
+    );
+    f.controller.set_titles_enabled(true);
+    let titles = |f: &Fixture| -> Vec<(ConversationId, String, bool)> {
+        f.controller
+            .list(&f.book)
+            .unwrap()
+            .into_iter()
+            .map(|c| (c.id, c.title, c.branch))
+            .collect()
+    };
+    let main = ConversationId::new_v7();
+    let named = || asked.requests().len();
+    f.say(&main, "你好");
+    wait(|| named() == 1 && !f.controller.is_naming());
+    assert_eq!(titles(&f)[0].1, "你好", "nothing to name yet");
+    let first = f.say(&main, "看看第一章的节奏");
+    wait(|| named() == 2 && !f.controller.is_naming());
+    assert_eq!(titles(&f)[0].1, "第一章的节奏");
+    let request = &asked.requests()[1];
+    assert!(request.tools.is_empty());
+    let text = request.conversation[0].payload["text"].as_str().unwrap();
+    assert!(text.contains("你好") && text.contains("看看第一章的节奏"));
+    f.say(&main, "再看一遍");
+    wait(|| !f.controller.is_naming());
+    assert_eq!(named(), 2, "it has its name");
+
+    let branch = f
+        .controller
+        .begin_branch(&f.book, &main, Some((&first, 1)), false)
+        .unwrap();
+    assert_eq!(
+        titles(&f)[0],
+        (branch.clone(), "第一章的节奏".into(), true),
+        "called as the other until it has its own"
+    );
+    f.say(&branch, "改问结尾怎么写");
+    wait(|| named() == 3 && !f.controller.is_naming());
+    assert_eq!(titles(&f)[0], (branch.clone(), "结尾的写法".into(), true));
+
+    // The author's name is the name, as typed.
+    f.controller
+        .rename_conversation(&f.book, &branch, "我的叫法")
+        .unwrap();
+    f.say(&branch, "继续");
+    wait(|| !f.controller.is_naming());
+    assert_eq!(titles(&f)[0], (branch, "我的叫法".into(), false));
+    assert_eq!(named(), 3);
+    // Nothing of it is in the conversation or its usage.
+    assert_eq!(f.snapshot(&main).messages.len(), 6);
     block_on(f.controller.close()).unwrap();
 }
 

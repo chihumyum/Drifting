@@ -10,7 +10,8 @@ use dr_i18n::keys::super_element::isles::island as k_island;
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::{
-    Button, SideSheet, paper, scroll_y, side_sheet_frame, side_sheet_header, with_side_sheet,
+    Button, SideSheet, paper, scroll_y, side_sheet_frame, side_sheet_header, side_sheet_page,
+    with_side_sheet,
 };
 use dr_ui::fonts::{Role, weight};
 use dr_ui::sand::{self, Icon, KindMark};
@@ -480,14 +481,16 @@ impl EntryPeek {
                     .into_any_element(),
             );
         }
-        head_actions.push(
-            Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
-                .text()
-                .small()
-                .icon(Icon::Close)
-                .on_click(cx.listener(|this, _, _, cx| this.close_by_author(cx)))
-                .into_any_element(),
-        );
+        if !self.in_tab {
+            head_actions.push(
+                Button::new("se-sheet-close", t(cx, k_detail::CLOSE))
+                    .text()
+                    .small()
+                    .icon(Icon::Close)
+                    .on_click(cx.listener(|this, _, _, cx| this.close_by_author(cx)))
+                    .into_any_element(),
+            );
+        }
         let header = side_sheet_header(leading, head_actions, window, cx);
         let body = div()
             .flex_1()
@@ -520,6 +523,9 @@ impl EntryPeek {
                     .child(editor),
             )
             .into_any_element();
+        if self.in_tab {
+            return side_sheet_page("se-island-sheet", header, body, window, cx);
+        }
         side_sheet_frame(
             "se-island-sheet",
             t(cx, k_island::RESIZE),

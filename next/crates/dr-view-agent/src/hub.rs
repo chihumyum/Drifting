@@ -21,6 +21,9 @@ pub struct AgentHub {
     pub error: Option<String>,
     driver: Arc<dyn Driver>,
     tools: Arc<dyn ToolExecutor>,
+    /// Conversations are named by their models
+    /// ([`AgentController::set_titles_enabled`]).
+    titles: bool,
     opening: Option<Opening>,
     task: Option<Task<()>>,
     generation: u64,
@@ -33,9 +36,18 @@ impl AgentHub {
             error: None,
             driver,
             tools,
+            titles: false,
             opening: None,
             task: None,
             generation: 0,
+        }
+    }
+
+    /// For the services opened from now on, and the one open.
+    pub fn set_titles_enabled(&mut self, enabled: bool) {
+        self.titles = enabled;
+        if let Some(controller) = &self.controller {
+            controller.set_titles_enabled(enabled);
         }
     }
 
@@ -83,6 +95,7 @@ impl AgentHub {
                 hub.task = None;
                 match result {
                     Ok(controller) => {
+                        controller.set_titles_enabled(hub.titles);
                         hub.controller = Some(controller);
                         hub.error = None;
                     }

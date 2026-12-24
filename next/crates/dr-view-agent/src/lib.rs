@@ -74,6 +74,8 @@ pub fn init(identity: &dr_platform::Identity, cx: &mut App) {
         .map(|global| tools::CompanionTools::shared(global.tools.clone(), global.slot.clone()))
         .unwrap_or_else(|| tools::CompanionTools::with_plugins(Default::default()));
     init_with(provider.clone(), Arc::new(provider), Arc::new(tools), cx);
+    let hub = cx.global::<AgentViews>().hub.clone();
+    hub.update(cx, |hub, _| hub.set_titles_enabled(true));
 }
 
 /// Injection seam for synthetic desktop acceptance and later runtime tool

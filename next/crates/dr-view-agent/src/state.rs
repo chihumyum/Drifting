@@ -21,8 +21,12 @@ use serde_json::Value;
 #[derive(Clone, Debug, Serialize)]
 pub struct ConversationSummary {
     pub id: ConversationId,
-    /// First author's words; an empty title lets the view use its empty label.
+    /// What it is called ([`crate::controller`]'s titles); an empty title
+    /// lets the view use its empty label.
     pub title: String,
+    /// It is a branch the author has not named: the view says so after the
+    /// title ([`crate::panel::shown_title`]).
+    pub branch: bool,
     pub message_count: usize,
     pub active: Vec<String>,
     pub interrupted: bool,

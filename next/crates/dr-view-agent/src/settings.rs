@@ -642,11 +642,11 @@ impl Render for AgentHistorySettingsView {
         let mut list = div().w_full().py(px(8.0)).flex().flex_col().gap(px(6.0));
         for item in &self.items {
             let id = item.id.clone();
-            let clean = dr_shell::review_agent::clean_conversation_title(&item.title);
-            let title: SharedString = if clean.trim().is_empty() {
+            let title = crate::panel::shown_title(item, usize::MAX, cx);
+            let title = if title.is_empty() {
                 untitled.clone()
             } else {
-                clean.to_owned().into()
+                title
             };
             let date_str = chrono::DateTime::from_timestamp_millis(item.last_created_ms)
                 .map(|dt| {

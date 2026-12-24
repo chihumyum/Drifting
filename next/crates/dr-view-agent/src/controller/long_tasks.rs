@@ -180,12 +180,21 @@ impl PendingStart {
         );
         state.starting.remove(self.request.conversation());
         self.reserved = false;
+        let turn = state.runs[&session].completion.clone();
         resources
             .monitor
             .unbounded_send(WatchedRun { handle, completed })
             .map_err(|_| "Agent completion monitor is unavailable".to_owned())?;
         drop(state);
         self.controller.inner.notify();
+        if let StartRequest::Author(start, _) = &self.request {
+            self.controller.name_conversation(
+                start.book.clone(),
+                start.conversation.clone(),
+                start.config.clone(),
+                turn,
+            );
+        }
         Ok(session)
     }
 }

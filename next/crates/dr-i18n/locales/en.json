@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Branch",
     "branchHere": "Branch from here",
+    "branchName": "{{name}} (branch)",
     "changed": "Changed",
     "comment": "Comment",
     "context": "Context",
@@ -9,6 +10,7 @@
     "drafts": "Drafts",
     "mentioned": "Mentioned",
     "newSide": "New side chat",
+    "newTab": "New tab",
     "noContext": "No context yet",
     "noReferences": "No references yet",
     "panel": "References and side chat",
@@ -83,7 +85,6 @@
       "sources": "{{count}} sources",
       "summary": "{{used}} / {{limit}} ({{percent}}%)",
       "title": "Context usage",
-      "tokens": "{{count}} tokens",
       "tooltip": "{{used}} / {{limit}} tokens ({{percent}}%)\nOutput reserve: {{output}} · safety margin: {{safety}}"
     },
     "control": {
@@ -149,7 +150,6 @@
     "usage": {
       "inputDetail": "Input {{input}} (cache read {{cacheRead}} · cache write {{cacheWrite}} · net {{net}})",
       "outputTurns": "Output {{output}} · turns {{turns}}",
-      "session": "Session",
       "toolsCount": "{{count}} tools",
       "workedFor": "Agent worked {{duration}}"
     },

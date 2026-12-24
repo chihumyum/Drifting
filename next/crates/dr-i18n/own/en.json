@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Branch",
     "branchHere": "Branch from here",
+    "branchName": "{{name}} (branch)",
     "changed": "Changed",
     "comment": "Comment",
     "context": "Context",
@@ -9,6 +10,7 @@
     "drafts": "Drafts",
     "mentioned": "Mentioned",
     "newSide": "New side chat",
+    "newTab": "New tab",
     "noContext": "No context yet",
     "noReferences": "No references yet",
     "panel": "References and side chat",

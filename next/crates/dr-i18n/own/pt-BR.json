@@ -2,6 +2,7 @@
   "agentAside": {
     "branch": "Ramificação",
     "branchHere": "Ramificar daqui",
+    "branchName": "{{name}} (ramificação)",
     "changed": "Alterado",
     "comment": "Comentário",
     "context": "Contexto",
@@ -9,6 +10,7 @@
     "drafts": "Rascunhos",
     "mentioned": "Mencionado",
     "newSide": "Nova conversa paralela",
+    "newTab": "Nova aba",
     "noContext": "Ainda não há contexto",
     "noReferences": "Ainda não há referências",
     "panel": "Referências e conversa paralela",
