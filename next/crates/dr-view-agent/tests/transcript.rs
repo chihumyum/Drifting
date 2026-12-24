@@ -281,8 +281,18 @@ fn two_turn_cards_keep_order_during_stream_finish_and_reopen_and_disclosures_use
     let session = &first.runs[0].session;
     let thinking = format!("assistant:{session}:1:0:thinking:0");
     let tool = format!("assistant:{session}:1:0:tool:first-ask");
+    // What came of the call is on its line, not a line of its own.
     let result = format!("result:{}", first.messages[2].id);
-    for id in [&thinking, &tool, &result] {
+    let answer = format!("{tool}:result");
+    assert!(
+        cx.debug_bounds(Box::leak(result.into_boxed_str()))
+            .is_none()
+    );
+    assert!(
+        cx.debug_bounds(Box::leak(answer.clone().into_boxed_str()))
+            .is_none()
+    );
+    for id in [&thinking, &tool] {
         expanded(cx, id, false);
     }
     // A pointer can focus the same control; all subsequent transitions use
@@ -300,10 +310,9 @@ fn two_turn_cards_keep_order_during_stream_finish_and_reopen_and_disclosures_use
     cx.simulate_keystrokes("tab enter");
     draw(cx);
     expanded(cx, &tool, true);
-    cx.simulate_keystrokes("tab space");
-    draw(cx);
-    expanded(cx, &result, true);
-    cx.simulate_keystrokes("shift-tab enter shift-tab space");
+    let shown = bounds(cx, answer);
+    assert!(shown.origin.y > bounds(cx, format!("{tool}:content")).origin.y);
+    cx.simulate_keystrokes("enter shift-tab space");
     draw(cx);
     expanded(cx, &thinking, false);
     expanded(cx, &tool, false);

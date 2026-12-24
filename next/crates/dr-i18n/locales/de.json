@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agent fragen…",
     "branch": "Zweig",
     "branchHere": "Von hier abzweigen",
     "branchName": "{{name}} (Zweig)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "Antworten",
-      "placeholder": "Agent fragen… (Enter zum Senden, Shift+Enter für eine neue Zeile)",
       "send": "Senden",
       "steer": "Nachsteuern",
       "steerTitle": "Ergänzt oder korrigiert Anweisungen nach der laufenden Aktion",

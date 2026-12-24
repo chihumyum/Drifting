@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "向 Agent 提問…",
     "branch": "分支",
     "branchHere": "從這裡分支",
     "branchName": "{{name}}（分支）",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "回答",
-      "placeholder": "向 Agent 提問…（Enter 傳送，Shift+Enter 換行）",
       "send": "傳送",
       "steer": "補充指示",
       "steerTitle": "目前操作結束後，為進行中的任務補充或修正指令",

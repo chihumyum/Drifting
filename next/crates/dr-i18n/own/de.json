@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agent fragen…",
     "branch": "Zweig",
     "branchHere": "Von hier abzweigen",
     "branchName": "{{name}} (Zweig)",

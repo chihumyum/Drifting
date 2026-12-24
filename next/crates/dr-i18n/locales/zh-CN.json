@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "询问 Agent…",
     "branch": "分支",
     "branchHere": "从这里分支",
     "branchName": "{{name}}（分支）",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "回答",
-      "placeholder": "询问 Agent…（Enter 发送，Shift+Enter 换行）",
       "send": "发送",
       "steer": "补充",
       "steerTitle": "把补充或纠正加入当前任务，在当前操作结束后交给 Agent 处理",

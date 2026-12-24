@@ -350,6 +350,26 @@ fn the_history_has_the_0_1_section_and_an_old_conversation_opens_read_only(
     close(&views, &fixture, cx);
 }
 
+/// More conversations than the panel has room for: 「历史」 opens at its search
+/// box, not at the oldest of them.
+#[gpui::test]
+fn the_history_opens_at_its_top(cx: &mut TestAppContext) {
+    let fixture = imported();
+    let (views, cx) = open(cx, &fixture, answer());
+    cx.simulate_resize(gpui::size(gpui::px(340.), gpui::px(360.)));
+    history(&views, cx);
+    let last = format!("agent-history-old-{}", c::LISTED.last().unwrap());
+    let (row, search, composer, last) = (
+        cx.debug_bounds("agent-title-row").unwrap(),
+        cx.debug_bounds("agent-history-search").unwrap(),
+        cx.debug_bounds("agent-composer-area").unwrap(),
+        cx.debug_bounds(leak(last)).unwrap(),
+    );
+    assert!(last.bottom() > composer.top(), "there is more than fits");
+    assert!(search.top() >= row.bottom());
+    close(&views, &fixture, cx);
+}
+
 #[gpui::test]
 fn without_an_archive_the_history_has_no_0_1_section(cx: &mut TestAppContext) {
     let fixture = seeded();

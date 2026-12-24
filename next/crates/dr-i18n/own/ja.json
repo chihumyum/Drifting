@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agentに質問…",
     "branch": "分岐",
     "branchHere": "ここから分岐",
     "branchName": "{{name}}（分岐）",

@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Ask the agent…",
     "branch": "Branch",
     "branchHere": "Branch from here",
     "branchName": "{{name}} (branch)",

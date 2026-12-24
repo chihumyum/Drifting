@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Pergunte ao Agent…",
     "branch": "Ramificação",
     "branchHere": "Ramificar daqui",
     "branchName": "{{name}} (ramificação)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "Responder",
-      "placeholder": "Pergunte ao Agent… (Enter para enviar, Shift+Enter para uma nova linha)",
       "send": "Enviar",
       "steer": "Orientar",
       "steerTitle": "Adiciona ou corrige instruções após a operação atual terminar",

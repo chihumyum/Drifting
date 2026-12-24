@@ -1,0 +1,222 @@
+//! A row of pills between round buttons that stay where they are.
+//!
+//! The author, 2026-12-25: 「药丸行横向Overflow时，两侧的圆形按钮都有一个方形的
+//! 背景，导致横向滚动的药丸被直边裁切，而不是和圆形按钮重叠交叠」. The pills
+//! scroll on under the buttons: the scrolled box ends at each button's middle,
+//! where the circle is as tall as a pill, so its straight edge is behind the
+//! button and nothing comes out on the other side. A button is clear glass
+//! while nothing is under it and has a round ground while something is. A
+//! pill feels the pointer only where it shows beside the buttons.
+
+use gpui::{
+    AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId,
+    InteractiveElement, IntoElement, LayoutId, ParentElement, Pixels, RenderOnce, ScrollHandle,
+    StatefulInteractiveElement, Styled, Window, div, prelude::FluentBuilder as _, px,
+};
+
+use super::{
+    choice::{PILL_GAP, reveal_x_between},
+    scroll_x,
+};
+use crate::{style::child_id, theme::Theme, tokens::glass as g};
+
+/// How far the scrolled box reaches under a round button: to its middle.
+const UNDER: f32 = g::ROUND / 2.0;
+
+#[derive(IntoElement)]
+pub struct PillRow {
+    id: ElementId,
+    scroll: ScrollHandle,
+    pills: AnyElement,
+    leading: Option<AnyElement>,
+    trailing: Option<AnyElement>,
+    before: f32,
+}
+
+impl PillRow {
+    /// `pills` scrolled by `scroll`. The scrolled box is `<id>-scroll`.
+    pub fn new(
+        id: impl Into<ElementId>,
+        scroll: &ScrollHandle,
+        pills: impl IntoElement,
+    ) -> PillRow {
+        PillRow {
+            id: id.into(),
+            scroll: scroll.clone(),
+            pills: pills.into_any_element(),
+            leading: None,
+            trailing: None,
+            before: 0.0,
+        }
+    }
+
+    /// The round button before the pills.
+    pub fn leading(mut self, button: Option<AnyElement>) -> Self {
+        self.leading = button;
+        self
+    }
+
+    /// The round button after them: right after the last, and at the row's
+    /// end where they do not all fit.
+    pub fn trailing(mut self, button: Option<AnyElement>) -> Self {
+        self.trailing = button;
+        self
+    }
+
+    /// Room before the first pill that scrolls away with it.
+    pub fn before(mut self, room: f32) -> Self {
+        self.before = room;
+        self
+    }
+}
+
+/// [`super::reveal_x`] for a pill of a [`PillRow`]: clear of the buttons it
+/// has.
+pub fn reveal_pill(
+    scroll: &ScrollHandle,
+    pill: Bounds<Pixels>,
+    leading: bool,
+    trailing: bool,
+) -> bool {
+    let under = |button: bool| if button { UNDER } else { 0.0 };
+    reveal_x_between(scroll, pill, under(leading), under(trailing))
+}
+
+impl RenderOnce for PillRow {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        let desk = Theme::of(window, cx).palette.desk;
+        let covers = covered(&self.scroll);
+        let buttons = [self.leading, self.trailing];
+        let [before, after] = [0, 1].map(|end| buttons[end].is_some());
+        let room = |button: bool| if button { UNDER + PILL_GAP } else { 0.0 };
+        let scrolled = child_id(&self.id, "scroll");
+        let selector = scrolled.to_string();
+        let mut row = div()
+            .relative()
+            .min_w_0()
+            .flex()
+            .flex_row()
+            .items_center()
+            .when(before, |el| el.pl(px(UNDER)))
+            .when(after, |el| el.pr(px(UNDER)))
+            .child(
+                scroll_x(scrolled)
+                    // Where the pills show (tests).
+                    .debug_selector(move || selector)
+                    .track_scroll(&self.scroll)
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .min_w_0()
+                    .child(Beside {
+                        child: Some(
+                            div()
+                                .flex_none()
+                                .pl(px(room(before) + self.before))
+                                .pr(px(room(after)))
+                                .child(self.pills)
+                                .into_any_element(),
+                        ),
+                        scroll: self.scroll.clone(),
+                        inset: [before, after].map(|button| if button { UNDER } else { 0.0 }),
+                        covers,
+                    }),
+            );
+        for (end, button) in buttons.into_iter().enumerate() {
+            let Some(button) = button else { continue };
+            row = row.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .map(|el| if end == 0 { el.left_0() } else { el.right_0() })
+                    .flex()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_none()
+                            .rounded_full()
+                            .when(covers[end], |el| el.bg(desk.solid()))
+                            .child(button),
+                    ),
+            );
+        }
+        row
+    }
+}
+
+/// Whether pills lie past the scrolled box's start and past its end.
+fn covered(scroll: &ScrollHandle) -> [bool; 2] {
+    let (x, most) = (scroll.offset().x, scroll.max_offset().x);
+    [x < px(-0.5), x > px(0.5) - most]
+}
+
+/// The scrolled pills: drawn on under the buttons, but with no place there
+/// for the pointer (a pill lit up under the button pointed at).
+struct Beside {
+    child: Option<AnyElement>,
+    scroll: ScrollHandle,
+    /// How much of the box's start and end lies under a button.
+    inset: [f32; 2],
+    /// What the buttons were drawn for this frame.
+    covers: [bool; 2],
+}
+
+impl Element for Beside {
+    type RequestLayoutState = AnyElement;
+    type PrepaintState = ();
+
+    fn id(&self) -> Option<ElementId> {
+        None
+    }
+
+    fn source_location(&self) -> Option<&'static core::panic::Location<'static>> {
+        None
+    }
+
+    fn request_layout(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> (LayoutId, AnyElement) {
+        let mut child = self.child.take().expect("laid out once");
+        (child.request_layout(window, cx), child)
+    }
+
+    fn prepaint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        // Laid out just now: the pills may have come to overflow, or to fit.
+        if covered(&self.scroll) != self.covers {
+            window.request_animation_frame();
+        }
+        let mut bounds = self.scroll.bounds();
+        let [start, end] = self.inset.map(px);
+        bounds.origin.x += start;
+        bounds.size.width = (bounds.size.width - start - end).max(px(0.0));
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            child.prepaint(window, cx)
+        });
+    }
+
+    fn paint(
+        &mut self,
+        _: Option<&GlobalElementId>,
+        _: Option<&InspectorElementId>,
+        _: Bounds<Pixels>,
+        child: &mut AnyElement,
+        _: &mut (),
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        child.paint(window, cx)
+    }
+}

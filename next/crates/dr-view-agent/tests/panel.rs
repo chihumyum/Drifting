@@ -1282,10 +1282,14 @@ fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
     fill(&views.panel, 1280., cx);
     say(&views.panel, "第一段对话", 1, cx);
     let first = snapshot(&views.panel, cx).unwrap().conversation;
-    views
-        .panel
-        .update(cx, |panel, cx| panel.new_conversation(cx));
-    draw(cx);
+    // The `+` right after the last pill, as the workspace's.
+    let (last, plus) = (
+        cx.debug_bounds(leak(format!("agent-session-{first}")))
+            .unwrap(),
+        cx.debug_bounds("agent-new-chat").unwrap(),
+    );
+    assert!((f32::from(plus.left() - last.right()) - dr_ui::components::PILL_GAP).abs() < 1.);
+    click_on(cx, "agent-new-chat");
     assert!(cx.debug_bounds("agent-session-new").is_some());
     say(&views.panel, "第二段对话", 1, cx);
     let second = snapshot(&views.panel, cx).unwrap().conversation;
@@ -1381,8 +1385,9 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
     }
     let in_view = |id: &dr_model::id::ConversationId, cx: &mut VisualTestContext| {
         let pill = cx.debug_bounds(leak(format!("agent-session-{id}")));
-        let row = cx.debug_bounds("agent-session-pills").unwrap();
-        pill.is_some_and(|pill| pill.left() >= row.left() && pill.right() <= row.right())
+        let row = cx.debug_bounds("agent-session-pills-scroll").unwrap();
+        let plus = cx.debug_bounds("agent-new-chat").unwrap();
+        pill.is_some_and(|pill| pill.left() >= row.left() && pill.right() <= plus.left())
     };
     assert!(!in_view(&ids[0], cx));
     for id in [&ids[0], &ids[6], &ids[1]] {
@@ -1396,6 +1401,14 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
     }
     fill(&views.panel, 700., cx);
     wait(cx, |cx| in_view(&ids[1], cx));
+    // The `+` keeps its place at the end of the row, the pills under it.
+    let (pills, plus, row) = (
+        cx.debug_bounds("agent-session-pills-scroll").unwrap(),
+        cx.debug_bounds("agent-new-chat").unwrap(),
+        cx.debug_bounds("agent-title-row").unwrap(),
+    );
+    assert_eq!(pills.right(), plus.center().x);
+    assert!(plus.right() <= row.right());
     close(&views, &fixture, cx);
 }
 

@@ -317,11 +317,22 @@ pub(crate) fn reveal_x_offset(
 /// if it moved: the new offset shows from the next frame on. Nothing happens
 /// before the box has been laid out.
 pub fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
+    reveal_x_between(scroll, item, 0.0, 0.0)
+}
+
+/// [`reveal_x`] in a box whose ends lie under something: clear of the first
+/// `before` and the last `after` of it.
+pub(super) fn reveal_x_between(
+    scroll: &gpui::ScrollHandle,
+    item: Bounds<Pixels>,
+    before: f32,
+    after: f32,
+) -> bool {
     let view = scroll.bounds();
     let off = scroll.offset();
     let Some(x) = reveal_x_offset(
-        f32::from(view.left()),
-        f32::from(view.right()),
+        f32::from(view.left()) + before,
+        f32::from(view.right()) - after,
         f32::from(item.left()),
         f32::from(item.right()),
         f32::from(off.x),

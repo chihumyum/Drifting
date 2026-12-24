@@ -60,6 +60,7 @@ use crate::{
 };
 
 mod aside;
+mod calls;
 mod config;
 mod continuity;
 mod draft;
@@ -252,7 +253,7 @@ impl AgentPanel {
         let side = beside.is_some();
         let on_skills = skills::OnSkills::default();
         let side_offer = skills::SideOffer::default();
-        let placeholder = t(cx, k::composer::PLACEHOLDER);
+        let placeholder = t(cx, dr_i18n::keys::agent_aside::ASK);
         let linked = cx.new(|cx| {
             LinkedArea::new(
                 if side {
@@ -612,7 +613,7 @@ impl AgentPanel {
                         }
                         // Only the transcript's own list says where the author
                         // is reading: `scroll` belongs to the panel's other
-                        // pages and is always at its end here.
+                        // pages, 「历史」 among them, and stays where it is.
                         let follow = panel.snapshot.is_none() || panel.transcript_is_near_bottom();
                         panel.conversations = list;
                         panel.snapshot = snapshot;
@@ -621,7 +622,6 @@ impl AgentPanel {
                         }
                         if follow {
                             panel.transcript_pin_bottom = true;
-                            panel.scroll.scroll_to_bottom();
                         }
                         if let Some(starters) = starters {
                             panel.starters = Some(starters);
@@ -1900,7 +1900,12 @@ impl AgentPanel {
         // numbered on (a live reply and the stored one share the id).
         let mut pieces = Pieces::new(&self.selection, id.to_owned());
         let mut column = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
+        // Calls one after another stand together.
+        let mut calls: Option<gpui::Div> = None;
         for block in &message.blocks {
+            if !matches!(block, ContentBlock::ToolCall { .. }) {
+                column = column.children(calls.take());
+            }
             match block {
                 ContentBlock::Text { index, text } => {
                     column = column.child(crate::markdown::render_markdown(
@@ -1935,6 +1940,7 @@ impl AgentPanel {
                         div()
                             .flex()
                             .flex_col()
+                            .ml(px(-4.0))
                             .gap(px(r.row_gap))
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
@@ -1986,52 +1992,84 @@ impl AgentPanel {
                     let label: SharedString = if read_skill {
                         skills::read_label(&call.arguments).into()
                     } else {
-                        match tool_call_summary(call) {
+                        match self.call_line(call) {
                             (title, Some(d)) => format!("{title} · {d}").into(),
                             (title, None) => title.into(),
                         }
                     };
+                    // One line for the call and what came of it.
+                    let answer = self.tool_result(&call.id);
+                    let failed = !read_skill
+                        && answer.is_some_and(|(s, _)| *s == dr_agent::ToolStatus::Error);
                     let content = if read_skill {
-                        self.tool_output(&call.id).map(skills::read_text)
+                        answer.map(|(_, output)| skills::read_text(output))
                     } else {
                         Some(data::result_text(&call.arguments))
                     };
+                    let answer = answer
+                        .filter(|_| open && !read_skill)
+                        .map(|(_, output)| data::result_text(output));
                     let label_selector = format!("agent-tool-label-{}", call.id);
-                    column = column.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .gap(px(r.row_gap))
-                            .child(
-                                self.disclosure(key.clone(), label.clone(), window, cx)
-                                    .font_role(Role::Index)
-                                    .type_px(s.caption, s.line_caption)
-                                    .text_color(p.ink(3).solid())
-                                    // One line that ends in an ellipsis at the
-                                    // panel's edge, as the thinking preview above.
-                                    .child(
+                    let group = calls
+                        .take()
+                        .unwrap_or_else(|| div().flex().flex_col().min_w_0().ml(px(-4.0)));
+                    calls = Some(
+                        group.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .gap(px(r.row_gap))
+                                .child(
+                                    self.disclosure(key.clone(), label.clone(), window, cx)
+                                        .font_role(Role::Index)
+                                        .type_px(s.caption, s.line_caption)
+                                        .text_color(if failed {
+                                            p.danger.solid()
+                                        } else {
+                                            p.ink(3).solid()
+                                        })
+                                        // One line that ends in an ellipsis at the
+                                        // panel's edge, as the thinking preview above.
+                                        .child(
+                                            div()
+                                                .debug_selector(move || label_selector)
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(label),
+                                        ),
+                                )
+                                .when_some(content.filter(|_| open), |el, content| {
+                                    el.child(self.code_payload(
+                                        Some(format!("{key}:content")),
+                                        content,
+                                        window,
+                                        cx,
+                                    ))
+                                })
+                                .when_some(answer, |el, answer| {
+                                    el.child(
                                         div()
-                                            .debug_selector(move || label_selector)
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(label),
-                                    ),
-                            )
-                            .when_some(content.filter(|_| open), |el, content| {
-                                el.child(self.code_payload(
-                                    Some(format!("{key}:content")),
-                                    content,
-                                    window,
-                                    cx,
-                                ))
-                            }),
+                                            .pl(px(8.0))
+                                            .font_role(Role::Index)
+                                            .type_px(s.caption, s.line_caption)
+                                            .text_color(p.ink(3).solid())
+                                            .child(t(cx, k::tool::RESULT)),
+                                    )
+                                    .child(self.code_payload(
+                                        Some(format!("{key}:result")),
+                                        answer,
+                                        window,
+                                        cx,
+                                    ))
+                                }),
+                        ),
                     );
                 }
             }
         }
-        column.into_any_element()
+        column.children(calls).into_any_element()
     }
 
     fn message(
@@ -2126,46 +2164,55 @@ impl AgentPanel {
             MessageContent::Assistant { message: assistant } => {
                 row = row.child(self.assistant(assistant_id, assistant, false, window, cx));
             }
-            // A Skill read shows on its call's line.
-            MessageContent::ToolResult { call, .. } if self.is_read_skill(call) => return None,
+            // What came of a call shows on the call's line; here only the
+            // cards of what it made: the modules it made, changed or put
+            // into a template (CM4b's `custom_modules`), 「打开工作台」 (CM3)
+            // on each, and a draft it wrote.
             MessageContent::ToolResult {
                 call,
                 status,
                 output,
             } => {
-                let key = format!("result:{}", message.id);
-                let open = self.expanded.contains(&key);
-                let label = format!("{} · {}", t(cx, k::tool::RESULT), call);
-                row = row
-                    .flex()
-                    .flex_col()
-                    .gap(px(r.row_gap))
-                    .text_color(if *status == dr_agent::ToolStatus::Error {
-                        p.danger.solid()
-                    } else {
-                        p.ink(3).solid()
-                    })
-                    .child(
-                        self.disclosure(key.clone(), label.clone().into(), window, cx)
-                            .font_role(Role::Index)
-                            .type_px(s.caption, s.line_caption)
-                            .child(div().flex_1().min_w_0().truncate().child(label)),
-                    )
-                    .when(open, |el| {
-                        el.child(self.code_payload(
-                            Some(format!("{key}:content")),
-                            data::result_text(output),
-                            window,
-                            cx,
-                        ))
-                    });
-                // The modules it made, changed or put into a template
-                // (CM4b's `custom_modules`): a card each, 「打开工作台」 (CM3).
-                if *status != dr_agent::ToolStatus::Error {
-                    row = row
-                        .children(self.module_cards(&message.id, output, window, cx))
-                        .children(self.draft_card(&message.id, output, window, cx));
+                let cards: Vec<AnyElement> = if *status == dr_agent::ToolStatus::Error {
+                    Vec::new()
+                } else {
+                    self.module_cards(&message.id, output, window, cx)
+                        .into_iter()
+                        .chain(self.draft_card(&message.id, output, window, cx))
+                        .collect()
+                };
+                let known = self.has_call(call);
+                if known && cards.is_empty() {
+                    return None;
                 }
+                row = row.flex().flex_col().gap(px(r.row_gap));
+                // Its call is not in what this device has of the record.
+                if !known {
+                    let key = format!("result:{}", message.id);
+                    let open = self.expanded.contains(&key);
+                    let label = t(cx, k::tool::RESULT);
+                    row = row
+                        .text_color(if *status == dr_agent::ToolStatus::Error {
+                            p.danger.solid()
+                        } else {
+                            p.ink(3).solid()
+                        })
+                        .child(
+                            self.disclosure(key.clone(), label.clone(), window, cx)
+                                .font_role(Role::Index)
+                                .type_px(s.caption, s.line_caption)
+                                .child(div().flex_1().min_w_0().truncate().child(label)),
+                        )
+                        .when(open, |el| {
+                            el.child(self.code_payload(
+                                Some(format!("{key}:content")),
+                                data::result_text(output),
+                                window,
+                                cx,
+                            ))
+                        });
+                }
+                row = row.children(cards);
             }
             MessageContent::Other { payload, .. } => {
                 let text = payload["text"]
@@ -2425,7 +2472,7 @@ impl AgentPanel {
                 && permission.call.name == "mcp_call";
             let (session_request, project_request) = (request.clone(), request.clone());
             let (session_call, project_call) = (permission.call.clone(), permission.call.clone());
-            let (tool_label, tool_preview) = tool_call_summary(&permission.call);
+            let (tool_label, tool_preview) = self.call_line(&permission.call);
             let inner = div()
                 .flex()
                 .flex_col()
@@ -2686,6 +2733,10 @@ impl AgentPanel {
                         tf(cx, k::usage::TOOLS_COUNT, &[("count", &run.tools.len())]).to_string(),
                     );
                 }
+                // The tokens stand on the line where it has room for them, in
+                // the filled panel; elsewhere under the pointer.
+                let brief = parts.join(" · ");
+                let roomy = self.beside.is_none() && self.columns(cx).is_some();
                 if total_in > 0 || u.output_tokens > 0 {
                     let net = total_in.saturating_sub(u.cached_input_tokens);
                     parts.push(
@@ -2719,7 +2770,17 @@ impl AgentPanel {
                         .tabular_nums()
                         .type_px(theme.scale.caption, theme.scale.line_caption)
                         .text_color(p.ink(4).solid())
-                        .child(parts.join(" · ")),
+                        .map(|el| {
+                            let full = parts.join(" · ");
+                            if roomy || brief.is_empty() || brief == full {
+                                return el.child(full).into_any_element();
+                            }
+                            el.id(SharedString::from(format!("agent-usage-{}", run.session)))
+                                .debug_selector(|| "agent-usage".into())
+                                .child(div().child(brief))
+                                .tooltip(tooltip(full))
+                                .into_any_element()
+                        }),
                 );
             }
         }
@@ -3009,11 +3070,16 @@ impl AgentPanel {
                 let Some(message) = snapshot.and_then(|s| s.messages.get(*msg_ix)) else {
                     return div().into_any_element();
                 };
+                // One round of calls after another reads as one list.
+                let gap = match snapshot.is_some_and(|s| calls::go_on(&s.messages, *msg_ix)) {
+                    true => 0.0,
+                    false => r.section_gap,
+                };
                 match self.message(message, id, window, cx) {
                     Some(el) => div()
                         .w_full()
                         .px(px(r.pad_x))
-                        .pb(px(r.section_gap))
+                        .pb(px(gap))
                         .child(el)
                         .into_any_element(),
                     None => div().into_any_element(),
@@ -3529,7 +3595,7 @@ impl Render for AgentPanel {
                                             "agent-empty-state",
                                             t(cx, k::empty::START),
                                         )
-                                        .icon(sand::Icon::Thinking),
+                                        .icon(sand::Icon::Comment),
                                     ),
                             );
                         } else {
@@ -3590,7 +3656,7 @@ impl Render for AgentPanel {
                                 .w_full()
                                 .child(
                                     EmptyState::new("agent-empty-state", t(cx, k::empty::START))
-                                        .icon(sand::Icon::Thinking),
+                                        .icon(sand::Icon::Comment),
                                 ),
                         )
                     }
@@ -3977,37 +4043,6 @@ fn format_duration_ms(ms: u64) -> String {
         let secs = ms / 1_000;
         format!("{}m{}s", secs / 60, secs % 60)
     }
-}
-
-fn tool_call_summary(call: &dr_agent::ToolCall) -> (String, Option<String>) {
-    let name = data::tool_name(call).to_owned();
-    let args = if call.name == "call_tool" {
-        call.arguments.get("arguments").unwrap_or(&call.arguments)
-    } else {
-        &call.arguments
-    };
-    let preview = [
-        "title",
-        "name",
-        "query",
-        "find",
-        "prompt",
-        "objective",
-        "doc",
-        "id",
-    ]
-    .iter()
-    .find_map(|key| args.get(*key).and_then(|v| v.as_str()))
-    .map(str::trim)
-    .filter(|s| !s.is_empty())
-    .map(|s| {
-        let mut out: String = s.chars().take(36).collect();
-        if s.chars().count() > 36 {
-            out.push('…');
-        }
-        out
-    });
-    (name, preview)
 }
 
 fn paint_context_ring(percent: u64, track: gpui::Hsla, fill: gpui::Hsla) -> AnyElement {

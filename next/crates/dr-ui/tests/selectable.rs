@@ -1,21 +1,15 @@
 //! Read-only text the pointer selects across pieces of one group, by
-//! characters and by words, and copies as plain text without its icons;
-//! a press on a link opens it and selects nothing (M31, 2026-12-17).
+//! characters and by words, and copies as plain text; a press on a link opens it and selects nothing (M31, 2026-12-17).
 use std::{cell::RefCell, rc::Rc};
 
-use dr_ui::{
-    sand::Icon,
-    selectable::{Joint, TextSelection, selectable},
-};
+use dr_ui::selectable::{Joint, TextSelection, selectable};
 use gpui::{
     Context, FocusHandle, HighlightStyle, InteractiveElement as _, IntoElement, Modifiers,
     MouseButton, MouseDownEvent, MouseUpEvent, ParentElement as _, Render, Styled as _,
     TestAppContext, VisualTestContext, Window, div, point, px,
 };
 
-/// Four no-break spaces (two bytes each) hold the icon's room.
-const LINK: &str = "\u{a0}\u{a0}\u{a0}\u{a0}open me";
-const SLOT: usize = 8;
+const LINK: &str = "open me";
 
 struct Host {
     selection: TextSelection,
@@ -23,7 +17,7 @@ struct Host {
 }
 
 impl Render for Host {
-    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
         let sel = &self.selection;
         let piece = |n: usize, text: &'static str, joint: Joint| {
             div()
@@ -31,7 +25,6 @@ impl Render for Host {
                 .child(selectable(("piece", n), text).in_selection(sel, "group", n, joint))
         };
         let opened = self.opened.clone();
-        let accent = dr_ui::Theme::of(window, cx).palette.accent.solid();
         div()
             .track_focus(sel.focus_handle())
             .w(px(320.))
@@ -52,8 +45,7 @@ impl Render for Host {
             .child(
                 div().debug_selector(|| "piece-5".into()).child(
                     selectable(("piece", 5usize), LINK)
-                        .highlights([(SLOT..LINK.len(), HighlightStyle::default())])
-                        .icon(0..SLOT, Icon::ArrowOut, accent)
+                        .highlights([(0..LINK.len(), HighlightStyle::default())])
                         .link(0..LINK.len(), move |_, _| *opened.borrow_mut() += 1)
                         .in_selection(sel, "group", 5, Joint::Block),
                 ),
@@ -190,7 +182,7 @@ fn a_double_press_selects_a_word_and_shift_extends(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn a_link_opens_selects_nothing_and_its_icon_is_not_copied(cx: &mut TestAppContext) {
+fn a_link_opens_and_selects_nothing(cx: &mut TestAppContext) {
     let (host, cx) = open(cx);
     let link = bounds(cx, 5);
     cx.simulate_click(
@@ -200,8 +192,7 @@ fn a_link_opens_selects_nothing_and_its_icon_is_not_copied(cx: &mut TestAppConte
     draw(cx);
     assert_eq!(*host.read_with(cx, |h, _| h.opened.clone()).borrow(), 1);
     assert_eq!(selected(&host, cx), None);
-    // Selected from the piece before, the link's words come without the
-    // spaces that hold its icon.
+    // Selected from the piece before, the link's words come too.
     let b = bounds(cx, 4);
     drag(
         cx,

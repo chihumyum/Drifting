@@ -18,7 +18,6 @@ use dr_shell::nav::Target;
 use dr_ui::{
     Theme,
     fonts::{Role, weight},
-    sand::Icon,
     selectable::{Joint, OnLink, SelectableText, TextSelection, selectable},
     style::DrStyled as _,
     tokens::radius,
@@ -520,10 +519,6 @@ fn highlight_style(kind: InlineKind, window: &Window, cx: &App) -> HighlightStyl
     }
 }
 
-/// The room an internal link's arrow takes before its words: four
-/// no-break spaces (in every face the panel uses), which a copy leaves out.
-const ICON_SLOT: &str = "\u{a0}\u{a0}\u{a0}\u{a0}";
-
 /// One message's words in the panel's selection: their group, and the
 /// number the next piece takes (a message's text blocks number on, so a
 /// drag crosses them).
@@ -564,8 +559,8 @@ fn place(pieces: &mut Option<&mut Pieces>, text: SelectableText, joint: Joint) -
     }
 }
 
-/// A run of inline Markdown as one text: its styles, its links (an internal
-/// one with its arrow before the words) and what pressing them opens.
+/// A run of inline Markdown as one text: its styles, its links and what
+/// pressing them opens.
 fn inline_text(
     id: &str,
     text: &str,
@@ -573,10 +568,9 @@ fn inline_text(
     window: &Window,
     cx: &App,
 ) -> SelectableText {
-    let accent = Theme::of(window, cx).palette.accent.solid();
+    let accent = Theme::of(window, cx).palette.accent;
     let mut words = String::new();
     let mut highlights = Vec::new();
-    let mut icons = Vec::new();
     let mut links: Vec<(Range<usize>, OnLink)> = Vec::new();
     for seg in parse_inline(text) {
         match seg {
@@ -596,19 +590,15 @@ fn inline_text(
             InlineSegment::Link { label, url } => {
                 let start = words.len();
                 let deep = parse_drifting_link(&url);
-                if deep.is_some() {
-                    words.push_str(ICON_SLOT);
-                    icons.push(start..words.len());
-                }
-                let label_start = words.len();
                 words.push_str(&label);
                 highlights.push((
-                    label_start..words.len(),
+                    start..words.len(),
                     HighlightStyle {
-                        color: Some(accent),
+                        color: Some(accent.solid()),
                         underline: Some(UnderlineStyle {
                             thickness: px(1.0),
-                            color: Some(accent),
+                            // Under the words, not over them.
+                            color: Some(accent.alpha(0.35)),
                             wavy: false,
                         }),
                         ..Default::default()
@@ -631,9 +621,6 @@ fn inline_text(
         }
     }
     let mut out = selectable(ElementId::Name(id.to_owned().into()), words).highlights(highlights);
-    for slot in icons {
-        out = out.icon(slot, Icon::ArrowOut, accent);
-    }
     for (range, open) in links {
         out = out.link(range, move |window, cx| open(window, cx));
     }

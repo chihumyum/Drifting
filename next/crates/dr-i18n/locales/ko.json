@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agent에게 질문…",
     "branch": "분기",
     "branchHere": "여기서 분기",
     "branchName": "{{name}} (분기)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "답변",
-      "placeholder": "Agent에게 질문…(Enter로 전송, Shift+Enter로 줄바꿈)",
       "send": "보내기",
       "steer": "추가 지시",
       "steerTitle": "현재 작업이 끝난 뒤 진행 중인 작업의 지시를 추가하거나 수정합니다",

@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Ask the agent…",
     "branch": "Branch",
     "branchHere": "Branch from here",
     "branchName": "{{name}} (branch)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "Answer",
-      "placeholder": "Ask the agent… (Enter to send, Shift+Enter for a new line)",
       "send": "Send",
       "steer": "Steer",
       "steerTitle": "Add or correct instructions for the running task after the current operation finishes",

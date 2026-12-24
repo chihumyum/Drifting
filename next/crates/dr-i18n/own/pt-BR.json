@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Pergunte ao Agent…",
     "branch": "Ramificação",
     "branchHere": "Ramificar daqui",
     "branchName": "{{name}} (ramificação)",

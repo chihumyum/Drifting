@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Pregunta a Agent…",
     "branch": "Rama",
     "branchHere": "Crear rama desde aquí",
     "branchName": "{{name}} (rama)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "Responder",
-      "placeholder": "Pregunta a Agent… (Enter para enviar, Shift+Enter para un salto de línea)",
       "send": "Enviar",
       "steer": "Orientar",
       "steerTitle": "Añade o corrige instrucciones al terminar la operación actual",

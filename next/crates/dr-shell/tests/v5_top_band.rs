@@ -470,8 +470,17 @@ fn opening_a_page_brings_its_pill_into_view(cx: &mut TestAppContext) {
     pump(cx);
     hover_dock(cx);
     let shown = |cx: &mut VisualTestContext, target: &Target| {
-        let room = bounds(cx, "dock-scroll");
-        within(bounds(cx, &pill(target)), room)
+        // The room between the lock and the `+`, whose middles the scrolled
+        // box ends at: the pills go on under them.
+        let (row, lock, new) = (
+            bounds(cx, "dock-scroll"),
+            bounds(cx, "dock-lock"),
+            bounds(cx, DOCK_NEW),
+        );
+        assert_eq!(row.left(), lock.center().x);
+        assert_eq!(row.right(), new.center().x);
+        let pill = bounds(cx, &pill(target));
+        pill.left() >= lock.right() && pill.right() <= new.left()
     };
     // Before (2026-12-06) nothing scrolled: the shell's double click on a
     // pill took the place of the dock's own work on its pills.

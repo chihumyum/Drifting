@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "向 Agent 提問…",
     "branch": "分支",
     "branchHere": "從這裡分支",
     "branchName": "{{name}}（分支）",

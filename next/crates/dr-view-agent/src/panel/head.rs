@@ -1,12 +1,14 @@
 //! The panel's two rows of heading. The first is the shell's header slot
-//! ([`PanelHead`]): the two memories, then the context ring, 「历史」 and
-//! 「新对话」 (and, filled, the right column's button). The second is the
-//! panel's own, over the conversation: its name, or in a filled panel the
-//! book's conversations as the workspace's pills, the lately and much used
-//! ones deeper ([`depth`]).
+//! ([`PanelHead`]): the two memories, then the context ring and 「历史」 (and,
+//! filled, the right column's button). The second is the panel's own, over
+//! the conversation: its name, or in a filled panel the book's conversations
+//! as the workspace's pills, the lately and much used ones deeper
+//! ([`depth`]); after them the `+` that begins another, as the workspace's.
 use super::*;
 
-use dr_ui::components::{Pill, PillGroup, overlay, reveal_x, scroll_x, side_sheet_header};
+use dr_ui::components::{
+    IconButton, Pill, PillGroup, PillRow, overlay, reveal_pill, side_sheet_header,
+};
 
 /// How many conversations have a pill; the others are in 「历史」.
 const PILLS: usize = 12;
@@ -87,6 +89,7 @@ impl AgentPanel {
         let (p, r) = (theme.palette, theme.density.rail());
         let back = self.way_back(cx);
         let renaming = self.renaming.as_ref().map(|r| r.field.clone());
+        let pills = filled && renaming.is_none() && self.return_to_review.is_none();
         let name: AnyElement = if let Some(field) = renaming {
             div()
                 .flex_1()
@@ -94,8 +97,19 @@ impl AgentPanel {
                 .max_w(px(420.0))
                 .child(field)
                 .into_any_element()
-        } else if filled && self.return_to_review.is_none() {
-            self.pills(window, cx)
+        } else if pills {
+            // The `+` stands after the last pill, and at the end of the row
+            // where they do not all fit.
+            // The pills scroll on to the column's edge.
+            let before = if back.is_some() { 0.0 } else { r.pad_x };
+            div()
+                .flex_1()
+                .min_w_0()
+                .ml(px(-before))
+                .flex()
+                .items_center()
+                .child(self.pills(before, window, cx))
+                .into_any_element()
         } else {
             self.name_line(window, cx)
         };
@@ -117,6 +131,20 @@ impl AgentPanel {
             .children(back)
             .child(name)
             .children(self.promote_button(cx))
+            .when(!pills, |el| el.child(self.plus(cx)))
+            .into_any_element()
+    }
+
+    /// The `+`: a new conversation.
+    fn plus(&self, cx: &mut Context<Self>) -> AnyElement {
+        div()
+            .flex_none()
+            .debug_selector(|| "agent-new-chat".into())
+            .child(
+                IconButton::new("agent-new-chat", sand::Icon::Plus)
+                    .label(t(cx, k::toolbar::NEW_TITLE))
+                    .on_click(cx.listener(|panel, _, _, cx| panel.new_conversation(cx))),
+            )
             .into_any_element()
     }
 
@@ -185,6 +213,8 @@ impl AgentPanel {
         let (p, s) = (theme.palette, theme.scale);
         let name: SharedString = match &self.return_to_review {
             Some(ret) => ret.title.clone().into(),
+            // Over the list, not a conversation.
+            None if self.show_list => t(cx, k::toolbar::HISTORY_TITLE),
             None if self.selected.is_none() && self.side_of.is_some() => {
                 t(cx, dr_i18n::keys::agent_aside::SIDE)
             }
@@ -193,7 +223,7 @@ impl AgentPanel {
         let id = self
             .selected
             .clone()
-            .filter(|_| self.return_to_review.is_none());
+            .filter(|_| self.return_to_review.is_none() && !self.show_list);
         div()
             .id("agent-head-title")
             .debug_selector(|| "agent-head-title".into())
@@ -223,7 +253,7 @@ impl AgentPanel {
 
     /// The conversations as pills, the latest first: a press shows one, a
     /// press on the one shown renames it.
-    fn pills(&self, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    fn pills(&self, before: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Theme::of(window, cx).palette;
         let now = chrono::Utc::now().timestamp_millis();
         let mut shown: Vec<&ConversationSummary> = self
@@ -286,56 +316,50 @@ impl AgentPanel {
             let (scroll, panel) = (self.pills.scroll.clone(), cx.weak_entity());
             (scroll, panel, self.selected.clone())
         });
-        scroll_x("agent-session-pills")
-            .debug_selector(|| "agent-session-pills".into())
-            .track_scroll(&self.pills.scroll)
-            // The row inside is as wide as its pills, not as this.
-            .flex()
-            .flex_1()
-            .min_w_0()
-            .child(
-                PillGroup::new("agent-sessions", pills, selected)
-                    .map_pill(move |i, pill, el| {
-                        let selector = format!(
-                            "agent-session-{}",
-                            pill.key.as_ref().map_or("", |key| key.as_ref())
-                        );
-                        el.debug_selector(move || selector).when_some(
-                            reveal.clone().filter(|_| i == selected),
-                            |el, (scroll, panel, id)| {
-                                el.child(
-                                    gpui::canvas(
-                                        move |bounds, window, cx| {
-                                            if reveal_x(&scroll, bounds) {
-                                                window.request_animation_frame();
-                                            }
-                                            if scroll.bounds().size.width > px(0.) {
-                                                let _ = panel.update(cx, |panel, _| {
-                                                    panel.pills.revealed = Some(id);
-                                                });
-                                            }
-                                        },
-                                        |_, _, _, _| {},
-                                    )
-                                    .absolute()
-                                    .inset_0(),
-                                )
-                            },
+        let group = PillGroup::new("agent-sessions", pills, selected)
+            .map_pill(move |i, pill, el| {
+                let selector = format!(
+                    "agent-session-{}",
+                    pill.key.as_ref().map_or("", |key| key.as_ref())
+                );
+                el.debug_selector(move || selector).when_some(
+                    reveal.clone().filter(|_| i == selected),
+                    |el, (scroll, panel, id)| {
+                        el.child(
+                            gpui::canvas(
+                                move |bounds, window, cx| {
+                                    if reveal_pill(&scroll, bounds, false, true) {
+                                        window.request_animation_frame();
+                                    }
+                                    if scroll.bounds().size.width > px(0.) {
+                                        let _ = panel.update(cx, |panel, _| {
+                                            panel.pills.revealed = Some(id);
+                                        });
+                                    }
+                                },
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
                         )
-                    })
-                    .on_change(move |i, window, cx| {
-                        let Some((id, name)) = ids[i].clone() else {
-                            return;
-                        };
-                        let _ = panel.update(cx, |panel, cx| {
-                            if panel.selected.as_ref() == Some(&id) {
-                                panel.begin_rename(id, name, window, cx);
-                            } else {
-                                panel.select_conversation(id, cx);
-                            }
-                        });
-                    }),
-            )
+                    },
+                )
+            })
+            .on_change(move |i, window, cx| {
+                let Some((id, name)) = ids[i].clone() else {
+                    return;
+                };
+                let _ = panel.update(cx, |panel, cx| {
+                    if panel.selected.as_ref() == Some(&id) {
+                        panel.begin_rename(id, name, window, cx);
+                    } else {
+                        panel.select_conversation(id, cx);
+                    }
+                });
+            });
+        PillRow::new("agent-session-pills", &self.pills.scroll, group)
+            .before(before)
+            .trailing(Some(self.plus(cx)))
             .into_any_element()
     }
 }
@@ -369,11 +393,9 @@ impl Render for PanelHead {
         let metrics = state.context_metrics();
         let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
         let panel = self.panel.clone();
-        let new = self.panel.clone();
         let ring_panel = self.panel.clone();
         let aside_panel = self.panel.clone();
         let history_tip = t(cx, k::toolbar::HISTORY_TITLE);
-        let new_tip = t(cx, k::toolbar::NEW_TITLE);
         let bounds = overlay::use_bounds("agent-head-bounds", window, cx);
         let room = bounds
             .read(cx)
@@ -434,13 +456,13 @@ impl Render for PanelHead {
                 sand::Icon::StickyNote,
             ),
         ];
-        let (history, new_label) = (t(cx, k::toolbar::HISTORY), t(cx, k::NEW_CONVERSATION));
+        let history = t(cx, k::toolbar::HISTORY);
         // Where the words of the row do not fit (a narrow column in a
         // language of long ones), the memories are their marks.
         let words: f32 = memories
             .iter()
             .map(|(_, _, name, _)| name)
-            .chain([&history, &new_label])
+            .chain([&history])
             .map(|name| width_of(name, s.caption) + 14.0 + rail.item_gap)
             .sum();
         let ring_width = ring_el.as_ref().map_or(0.0, |_| 24.0 + rail.item_gap);
@@ -473,42 +495,53 @@ impl Render for PanelHead {
             .gap(px(rail.item_gap))
             .min_w_0()
             .child(overlay::probe(bounds))
-            .children(memories)
+            // Words stand on the line of what is under them; the room a
+            // press answers in hangs over the edge.
+            .child(
+                div()
+                    .flex_none()
+                    .ml(px(if fits { -7.0 } else { -4.0 }))
+                    .flex()
+                    .items_center()
+                    .gap(px(rail.item_gap))
+                    .children(memories),
+            )
             .child(div().flex_1().min_w_0())
-            .children(ring_el)
             .child(
-                Button::new("agent-chat-list", history)
-                    .text()
-                    .small()
-                    .tooltip(history_tip)
-                    .on_click(move |_, _, cx| {
-                        panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
-                    }),
-            )
-            .child(
-                Button::new("agent-new-chat", new_label)
-                    .text()
-                    .small()
-                    .tooltip(new_tip)
-                    .on_click(move |_, _, cx| new.update(cx, |p, cx| p.new_conversation(cx))),
-            )
-            // The right column of a filled panel.
-            .when_some(aside_shown, |el, shown| {
-                el.child(
-                    PanelIconButton::new(
-                        "agent-aside-toggle",
-                        if shown {
-                            sand::Icon::MoonRight
-                        } else {
-                            sand::Icon::MoonRightHollow
-                        },
+                div()
+                    .flex_none()
+                    .mr(px(if aside_shown.is_some() { -4.0 } else { -7.0 }))
+                    .flex()
+                    .items_center()
+                    .gap(px(rail.item_gap))
+                    .children(ring_el)
+                    .child(
+                        Button::new("agent-chat-list", history)
+                            .text()
+                            .small()
+                            .tooltip(history_tip)
+                            .on_click(move |_, _, cx| {
+                                panel.update(cx, |p, cx| p.show_history(!p.show_list, cx))
+                            }),
                     )
-                    .label(t(cx, dr_i18n::keys::agent_aside::PANEL))
-                    .on_click(move |_, _, cx| {
-                        aside_panel.update(cx, |p, cx| p.toggle_aside(cx));
+                    // The right column of a filled panel.
+                    .when_some(aside_shown, |el, shown| {
+                        el.child(
+                            PanelIconButton::new(
+                                "agent-aside-toggle",
+                                if shown {
+                                    sand::Icon::MoonRight
+                                } else {
+                                    sand::Icon::MoonRightHollow
+                                },
+                            )
+                            .label(t(cx, dr_i18n::keys::agent_aside::PANEL))
+                            .on_click(move |_, _, cx| {
+                                aside_panel.update(cx, |p, cx| p.toggle_aside(cx));
+                            }),
+                        )
                     }),
-                )
-            })
+            )
             .into_any_element()
     }
 }

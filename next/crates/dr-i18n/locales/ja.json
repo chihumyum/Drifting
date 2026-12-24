@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agentに質問…",
     "branch": "分岐",
     "branchHere": "ここから分岐",
     "branchName": "{{name}}（分岐）",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "回答",
-      "placeholder": "Agentに質問…（Enterで送信、Shift+Enterで改行）",
       "send": "送信",
       "steer": "追加指示",
       "steerTitle": "現在の操作が終わったら、実行中タスクの指示を追加・修正します",

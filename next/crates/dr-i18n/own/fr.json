@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Demandez à Agent…",
     "branch": "Branche",
     "branchHere": "Créer une branche ici",
     "branchName": "{{name}} (branche)",

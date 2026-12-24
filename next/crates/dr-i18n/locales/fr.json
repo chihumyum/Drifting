@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Demandez à Agent…",
     "branch": "Branche",
     "branchHere": "Créer une branche ici",
     "branchName": "{{name}} (branche)",
@@ -38,7 +39,6 @@
     },
     "composer": {
       "answer": "Répondre",
-      "placeholder": "Demandez à Agent… (Entrée pour envoyer, Maj+Entrée pour une nouvelle ligne)",
       "send": "Envoyer",
       "steer": "Orienter",
       "steerTitle": "Ajoute ou corrige les instructions une fois l’opération actuelle terminée",

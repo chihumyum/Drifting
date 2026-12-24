@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Pregunta a Agent…",
     "branch": "Rama",
     "branchHere": "Crear rama desde aquí",
     "branchName": "{{name}} (rama)",

@@ -1,5 +1,6 @@
 {
   "agentAside": {
+    "ask": "Agent에게 질문…",
     "branch": "분기",
     "branchHere": "여기서 분기",
     "branchName": "{{name}} (분기)",
