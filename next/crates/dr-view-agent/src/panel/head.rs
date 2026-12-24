@@ -1,19 +1,30 @@
-//! The panel's two rows of heading. The first is the shell's header slot
-//! ([`PanelHead`]): the two memories, then the context ring and 「历史」 (and,
-//! filled, the right column's button). The second is the panel's own, over
-//! the conversation: its name, or in a filled panel the book's conversations
-//! as the workspace's pills, the lately and much used ones deeper
-//! ([`depth`]); after them the `+` that begins another, as the workspace's.
+//! The panel's head, the shell's header slot ([`PanelHead`]). At its right
+//! end, filled or not: the context ring, the two memories and 「历史」 (and,
+//! filled, the right column's button). Before them, in a filled panel, the
+//! book's conversations as the workspace's pills, in the order they were
+//! begun, the lately and much used ones deeper ([`depth`]); after the last,
+//! the `+` that begins another. The `+` opens into that one's pill; nothing
+//! said and another one shown, it folds back; the first message sent, it is
+//! the conversation's own pill, and a `+` stands after it.
+//!
+//! The narrow panel has the conversation's name in a row of its own under
+//! the head ([`AgentPanel::title_row`]).
 use super::*;
 
-use dr_ui::components::{
-    IconButton, Pill, PillGroup, PillRow, overlay, reveal_pill, side_sheet_header,
+use gpui::{Bounds, Pixels};
+
+use dr_ui::{
+    anim::{self, Tween},
+    components::{IconButton, Pill, PillGroup, PillRow, overlay, reveal_pill, side_sheet_header},
+    tokens::motion,
 };
 
 /// How many conversations have a pill; the others are in 「历史」.
 const PILLS: usize = 12;
 /// How much of a conversation's name its pill shows.
 const PILL_NAME: usize = 14;
+/// What the head's buttons leave of a narrow filled panel for the pills.
+const PILLS_LEAST: f32 = 220.0;
 const DAY_MS: f64 = 86_400_000.0;
 
 /// How deep a conversation's pill is, from 0 to 1: half as deep for every
@@ -30,7 +41,30 @@ fn depth(messages: usize, last_ms: i64, now_ms: i64) -> f32 {
 #[derive(Default)]
 pub(super) struct Pills {
     scroll: ScrollHandle,
-    pub revealed: Option<Option<ConversationId>>,
+    revealed: Option<Revealed>,
+    /// How far the `+` has opened into the new conversation's pill.
+    opened: Option<Tween>,
+    /// Where the row was scrolled to when the `+` was pressed.
+    glide: Option<f32>,
+    /// The conversation the last message sent began: its pill takes the
+    /// place of the new one's.
+    pub begun: Option<ConversationId>,
+}
+
+/// A pill brought into view: its conversation, how wide it was and how wide
+/// the row. In another width it may be out of view again.
+#[derive(Clone, PartialEq)]
+struct Revealed {
+    of: Option<ConversationId>,
+    pill: Pixels,
+    row: Pixels,
+}
+
+/// What was written for a new conversation and not sent, while another one
+/// is shown: its pill keeps it.
+pub(super) struct Unsent {
+    draft: Draft,
+    attached: Vec<images::Attached>,
 }
 
 pub(super) fn cut(name: &str, most: usize) -> SharedString {
@@ -49,6 +83,21 @@ fn width_of(words: &str, size: f32) -> f32 {
         .map(|c| if c.is_ascii() { 0.56 } else { 1.0 })
         .sum::<f32>()
         * size
+}
+
+impl Pills {
+    /// Brings the pill of the conversation shown into view, once for each
+    /// width: the author may scroll it out again. `trailing`: the `+` is at
+    /// the row's end.
+    fn reveal(&mut self, now: Revealed, pill: Bounds<Pixels>, trailing: bool, window: &mut Window) {
+        if self.glide.is_some() || now.row <= px(0.0) || self.revealed.as_ref() == Some(&now) {
+            return;
+        }
+        self.revealed = Some(now);
+        if reveal_pill(&self.scroll, pill, false, trailing) {
+            window.request_animation_frame();
+        }
+    }
 }
 
 impl AgentPanel {
@@ -78,61 +127,77 @@ impl AgentPanel {
         )
     }
 
-    /// The row over the conversation.
-    pub(super) fn title_row(
-        &mut self,
-        filled: bool,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> AnyElement {
+    /// The row over the narrow panel's conversation: its name and the `+`.
+    pub(super) fn title_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, r) = (theme.palette, theme.density.rail());
-        let back = self.way_back(cx);
-        let renaming = self.renaming.as_ref().map(|r| r.field.clone());
-        let pills = filled && renaming.is_none() && self.return_to_review.is_none();
-        let name: AnyElement = if let Some(field) = renaming {
-            div()
-                .flex_1()
-                .min_w_0()
-                .max_w(px(420.0))
-                .child(field)
-                .into_any_element()
-        } else if pills {
-            // The `+` stands after the last pill, and at the end of the row
-            // where they do not all fit.
-            // The pills scroll on to the column's edge.
-            let before = if back.is_some() { 0.0 } else { r.pad_x };
-            div()
-                .flex_1()
-                .min_w_0()
-                .ml(px(-before))
-                .flex()
-                .items_center()
-                .child(self.pills(before, window, cx))
-                .into_any_element()
-        } else {
-            self.name_line(window, cx)
+        let name = match self.renaming_field() {
+            Some(field) => field,
+            None => self.name_line(window, cx),
         };
         div()
             .debug_selector(|| "agent-title-row".into())
             .w_full()
             .flex_none()
             .px(px(r.pad_x))
-            .py(px(if filled { r.pad_y } else { 4.0 }))
+            .py(px(4.0))
             .border_b(px(surface::HAIRLINE))
-            .border_color(if filled {
-                p.hairline()
-            } else {
-                p.subtle_hairline()
-            })
+            .border_color(p.subtle_hairline())
+            .flex()
+            .items_center()
+            .gap(px(r.item_gap))
+            .children(self.way_back(cx))
+            .child(name)
+            .children(self.promote_button(cx))
+            .child(self.plus(cx))
+            .into_any_element()
+    }
+
+    /// The filled panel's conversations, for the head: the pills up to where
+    /// its buttons begin.
+    fn conversations_row(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let r = Theme::of(window, cx).density.rail();
+        let back = self.way_back(cx);
+        let name = match self.renaming_field() {
+            Some(field) => field,
+            None if self.return_to_review.is_some() => self.name_line(window, cx),
+            None => {
+                // The pills scroll on to the column's edge.
+                let before = if back.is_some() { 0.0 } else { r.pad_x };
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .ml(px(-before))
+                    .flex()
+                    .items_center()
+                    .child(self.pills(before, window, cx))
+                    .into_any_element()
+            }
+        };
+        div()
+            .debug_selector(|| "agent-conversations".into())
+            .flex_1()
+            .min_w_0()
             .flex()
             .items_center()
             .gap(px(r.item_gap))
             .children(back)
             .child(name)
             .children(self.promote_button(cx))
-            .when(!pills, |el| el.child(self.plus(cx)))
             .into_any_element()
+    }
+
+    /// The name of the conversation being typed.
+    fn renaming_field(&self) -> Option<AnyElement> {
+        let field = self.renaming.as_ref()?.field.clone();
+        Some(
+            div()
+                .flex_1()
+                .min_w_0()
+                .max_w(px(420.0))
+                .child(field)
+                .into_any_element(),
+        )
     }
 
     /// The `+`: a new conversation.
@@ -143,9 +208,44 @@ impl AgentPanel {
             .child(
                 IconButton::new("agent-new-chat", sand::Icon::Plus)
                     .label(t(cx, k::toolbar::NEW_TITLE))
-                    .on_click(cx.listener(|panel, _, _, cx| panel.new_conversation(cx))),
+                    .on_click(cx.listener(|panel, _, window, cx| panel.begin_new(window, cx))),
             )
             .into_any_element()
+    }
+
+    /// A new conversation, ready to be typed in; what was written for one
+    /// before is still there.
+    fn begin_new(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.new_conversation(cx);
+        self.linked.update(cx, |field, cx| field.focus(window, cx));
+    }
+
+    /// Another conversation is about to be shown in a filled panel: what was
+    /// written for the new one stays with its pill.
+    pub(super) fn keep_unsent(&mut self, cx: &mut Context<Self>) {
+        if self.selected.is_some() || self.side_of.is_some() || self.fill_width.is_none() {
+            return;
+        }
+        let draft = self.composer_draft(cx);
+        if draft.text.trim().is_empty() && self.attached.is_empty() {
+            return;
+        }
+        self.unsent = Some(Unsent {
+            draft,
+            attached: std::mem::take(&mut self.attached),
+        });
+        self.linked.update(cx, |field, cx| field.set_text("", cx));
+        self.clear_attached();
+    }
+
+    /// Puts what [`Self::keep_unsent`] kept back in the composer.
+    pub(super) fn restore_unsent(&mut self, cx: &mut Context<Self>) {
+        let Some(Unsent { draft, attached }) = self.unsent.take() else {
+            return;
+        };
+        self.linked
+            .update(cx, |field, cx| field.set_draft(draft, cx));
+        self.add_attached(attached, cx);
     }
 
     /// 「转为正式对话」, for a side chat something was asked in.
@@ -251,10 +351,54 @@ impl AgentPanel {
             .into_any_element()
     }
 
-    /// The conversations as pills, the latest first: a press shows one, a
-    /// press on the one shown renames it.
-    fn pills(&self, before: f32, window: &Window, cx: &mut Context<Self>) -> AnyElement {
+    /// How far the `+` has opened into the new conversation's pill now, 0
+    /// to 1: it opens while one nothing was sent in is shown, or while what
+    /// was written for it is kept, and folds back otherwise. The pill of the
+    /// conversation the first message began takes its place at once.
+    fn new_pill(&mut self, wanted: bool, window: &mut Window, cx: &mut Context<Self>) -> f32 {
+        let reduce = Theme::of(window, cx).reduce_motion;
+        let now = anim::now();
+        let to = if wanted { 1.0 } else { 0.0 };
+        let opened = self.pills.opened.get_or_insert_with(|| Tween::still(to));
+        if wanted && opened.to == 0.0 {
+            self.pills.glide = Some(f32::from(self.pills.scroll.offset().x));
+        }
+        if !wanted && self.pills.begun.is_some() && self.pills.begun == self.selected {
+            self.pills.begun = None;
+            opened.set(0.0);
+        } else {
+            opened.retarget_motion(to, now, motion::DOCK_PILL, reduce);
+        }
+        let (t, moving) = (opened.value(now), !opened.settled(now));
+        // The row goes along to where the pill opens, at its end.
+        if let Some(from) = self.pills.glide {
+            let end = -f32::from(self.pills.scroll.max_offset().x);
+            let x = from + (end - from) * t;
+            self.pills
+                .scroll
+                .set_offset(gpui::point(px(x.min(0.0)), px(0.0)));
+            if !moving {
+                self.pills.glide = None;
+            }
+        }
+        anim::keep_going(moving, window);
+        t
+    }
+
+    /// The conversations as pills, in the order they were begun: a press
+    /// shows one, a press on the one shown renames it.
+    fn pills(&mut self, before: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let p = Theme::of(window, cx).palette;
+        let known = self
+            .selected
+            .as_ref()
+            .is_some_and(|id| self.conversations.iter().any(|c| c.id == *id));
+        // Before the list was read for the first time nothing is new.
+        let opened = if self.loading && self.conversations.is_empty() {
+            0.0
+        } else {
+            self.new_pill(!known || self.unsent.is_some(), window, cx)
+        };
         let now = chrono::Utc::now().timestamp_millis();
         let mut shown: Vec<&ConversationSummary> = self
             .conversations
@@ -269,24 +413,18 @@ impl AgentPanel {
         {
             shown.push(own);
         }
-        let known = self
+        // An id says when its conversation was begun (UUID v7).
+        shown.sort_by(|a, b| a.id.cmp(&b.id));
+        let mut selected = self
             .selected
             .as_ref()
             .and_then(|id| shown.iter().position(|c| c.id == *id));
         let mut pills = Vec::with_capacity(shown.len() + 1);
-        let mut depths = Vec::with_capacity(shown.len() + 1);
         let mut ids: Vec<Option<(ConversationId, String)>> = Vec::new();
-        // A conversation nothing was said in yet.
-        if known.is_none() {
-            let name = if self.side_of.is_some() {
-                dr_i18n::keys::agent_aside::SIDE
-            } else {
-                k::NEW_CONVERSATION
-            };
-            pills.push(Pill::new(t(cx, name)).key("new"));
-            depths.push(1.0);
-            ids.push(None);
-        }
+        let mark = |pill: Pill, depth: f32| {
+            let color = p.page.mix(p.accent, 0.3 + 0.7 * depth);
+            pill.mark(sand::Kind::Chapter(0), Some(color))
+        };
         for conversation in shown {
             let name = shown_title(conversation, usize::MAX, cx);
             let label = if name.is_empty() {
@@ -294,72 +432,84 @@ impl AgentPanel {
             } else {
                 shown_title(conversation, PILL_NAME, cx)
             };
-            pills.push(Pill::new(label).key(conversation.id.to_string()));
-            depths.push(depth(
+            let depth = depth(
                 conversation.message_count,
                 conversation.last_created_ms,
                 now,
+            );
+            pills.push(mark(
+                Pill::new(label).key(conversation.id.to_string()),
+                depth,
             ));
             ids.push(Some((conversation.id.clone(), name.to_string())));
         }
-        let pills: Vec<Pill> = pills
-            .into_iter()
-            .zip(depths)
-            .map(|(pill, depth)| {
-                let color = p.page.mix(p.accent, 0.3 + 0.7 * depth);
-                pill.mark(sand::Kind::Chapter(0), Some(color))
-            })
-            .collect();
-        let selected = known.map_or(0, |at| if ids[0].is_none() { at + 1 } else { at });
+        let new = opened > 0.0;
+        if new {
+            let name = if self.side_of.is_some() {
+                dr_i18n::keys::agent_aside::SIDE
+            } else {
+                k::NEW_CONVERSATION
+            };
+            pills.push(mark(
+                Pill::new(t(cx, name))
+                    .key("new")
+                    .out_of(sand::Icon::Plus, opened),
+                1.0,
+            ));
+            ids.push(None);
+            if !known {
+                selected = Some(ids.len() - 1);
+            }
+        }
+        let selected = selected.unwrap_or(usize::MAX);
         let panel = cx.weak_entity();
-        let reveal = (self.pills.revealed.as_ref() != Some(&self.selected)).then(|| {
-            let (scroll, panel) = (self.pills.scroll.clone(), cx.weak_entity());
-            (scroll, panel, self.selected.clone())
-        });
+        let (scroll, shown) = (self.pills.scroll.clone(), panel.clone());
         let group = PillGroup::new("agent-sessions", pills, selected)
             .map_pill(move |i, pill, el| {
                 let selector = format!(
                     "agent-session-{}",
                     pill.key.as_ref().map_or("", |key| key.as_ref())
                 );
-                el.debug_selector(move || selector).when_some(
-                    reveal.clone().filter(|_| i == selected),
-                    |el, (scroll, panel, id)| {
+                let (scroll, panel) = (scroll.clone(), shown.clone());
+                el.debug_selector(move || selector)
+                    .when(i == selected, |el| {
                         el.child(
                             gpui::canvas(
                                 move |bounds, window, cx| {
-                                    if reveal_pill(&scroll, bounds, false, true) {
-                                        window.request_animation_frame();
-                                    }
-                                    if scroll.bounds().size.width > px(0.) {
-                                        let _ = panel.update(cx, |panel, _| {
-                                            panel.pills.revealed = Some(id);
-                                        });
-                                    }
+                                    let _ = panel.update(cx, |panel, _| {
+                                        panel.pills.reveal(
+                                            Revealed {
+                                                of: panel.selected.clone(),
+                                                pill: bounds.size.width.round(),
+                                                row: scroll.bounds().size.width.round(),
+                                            },
+                                            bounds,
+                                            !new,
+                                            window,
+                                        )
+                                    });
                                 },
                                 |_, _, _, _| {},
                             )
                             .absolute()
                             .inset_0(),
                         )
-                    },
-                )
+                    })
             })
             .on_change(move |i, window, cx| {
-                let Some((id, name)) = ids[i].clone() else {
-                    return;
-                };
-                let _ = panel.update(cx, |panel, cx| {
-                    if panel.selected.as_ref() == Some(&id) {
+                let _ = panel.update(cx, |panel, cx| match ids[i].clone() {
+                    Some((id, name)) if panel.selected.as_ref() == Some(&id) => {
                         panel.begin_rename(id, name, window, cx);
-                    } else {
-                        panel.select_conversation(id, cx);
                     }
+                    Some((id, _)) => panel.select_conversation(id, cx),
+                    // The new one, left with something written for it.
+                    None if panel.selected.is_some() => panel.begin_new(window, cx),
+                    None => {}
                 });
             });
         PillRow::new("agent-session-pills", &self.pills.scroll, group)
             .before(before)
-            .trailing(Some(self.plus(cx)))
+            .trailing((!new).then(|| self.plus(cx)))
             .into_any_element()
     }
 }
@@ -392,6 +542,10 @@ impl Render for PanelHead {
         let state = self.panel.read(cx);
         let metrics = state.context_metrics();
         let aside_shown = state.columns(cx).map(|columns| columns.aside.is_some());
+        let conversations = aside_shown.map(|_| {
+            self.panel
+                .update(cx, |panel, cx| panel.conversations_row(window, cx))
+        });
         let panel = self.panel.clone();
         let ring_panel = self.panel.clone();
         let aside_panel = self.panel.clone();
@@ -467,7 +621,9 @@ impl Render for PanelHead {
             .sum();
         let ring_width = ring_el.as_ref().map_or(0.0, |_| 24.0 + rail.item_gap);
         let toggle_width = aside_shown.map_or(0.0, |_| 24.0 + rail.item_gap);
-        let fits = words + ring_width + toggle_width - rail.item_gap <= room;
+        // A filled one's pills keep room for one of them.
+        let pills = aside_shown.map_or(0.0, |_| PILLS_LEAST + rail.item_gap);
+        let fits = words + ring_width + toggle_width + pills - rail.item_gap <= room;
         let memories = memories.map(|(working, id, name, icon)| {
             let panel = self.panel.clone();
             let open = move |window: &mut Window, cx: &mut App| {
@@ -495,26 +651,22 @@ impl Render for PanelHead {
             .gap(px(rail.item_gap))
             .min_w_0()
             .child(overlay::probe(bounds))
-            // Words stand on the line of what is under them; the room a
-            // press answers in hangs over the edge.
+            .child(match conversations {
+                Some(row) => row,
+                None => div().flex_1().min_w_0().into_any_element(),
+            })
+            // The last one's words end on the line of what is under them; the
+            // room a press answers in hangs over the edge.
             .child(
                 div()
-                    .flex_none()
-                    .ml(px(if fits { -7.0 } else { -4.0 }))
-                    .flex()
-                    .items_center()
-                    .gap(px(rail.item_gap))
-                    .children(memories),
-            )
-            .child(div().flex_1().min_w_0())
-            .child(
-                div()
+                    .debug_selector(|| "agent-head-buttons".into())
                     .flex_none()
                     .mr(px(if aside_shown.is_some() { -4.0 } else { -7.0 }))
                     .flex()
                     .items_center()
                     .gap(px(rail.item_gap))
                     .children(ring_el)
+                    .children(memories)
                     .child(
                         Button::new("agent-chat-list", history)
                             .text()

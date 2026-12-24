@@ -154,6 +154,41 @@ pub fn without_links(text: &str) -> String {
     out + rest
 }
 
+/// The first line of a reply as it reads: no marks, links as their words; a
+/// heading only when there is nothing else.
+pub fn first_line(text: &str) -> String {
+    let plain = |words: &str| -> String {
+        (parse_inline(words).into_iter())
+            .map(|segment| match segment {
+                InlineSegment::Styled { text, .. } => text,
+                InlineSegment::Link { label, .. } => label,
+            })
+            .collect()
+    };
+    let mut blocks = parse_blocks(text);
+    blocks.sort_by_key(|block| matches!(block, Block::Heading { .. }));
+    (blocks.into_iter())
+        .map(|block| match block {
+            Block::Heading { text, .. } | Block::Paragraph(text) => plain(&text),
+            Block::Quote(lines) => lines.first().map(|line| plain(line)).unwrap_or_default(),
+            Block::List { items } => items
+                .first()
+                .map(|(_, text)| plain(text))
+                .unwrap_or_default(),
+            Block::Table { headers, .. } => {
+                let cells: Vec<_> = headers.iter().map(|cell| plain(cell)).collect();
+                cells.join(" ")
+            }
+            Block::Code { code, .. } => code,
+            Block::Rule => String::new(),
+        })
+        .find_map(|words| {
+            let line = words.lines().map(str::trim).find(|line| !line.is_empty())?;
+            Some(line.to_owned())
+        })
+        .unwrap_or_default()
+}
+
 /// The `drifting:` links a reply's Markdown holds, in reading order, each
 /// with its words.
 pub fn links(text: &str) -> Vec<(String, DeepLink)> {
@@ -914,6 +949,21 @@ mod tests {
             "- Lin of [web](https://e.com), the ship."
         );
         assert_eq!(without_links("no links [here]"), "no links [here]");
+    }
+
+    #[test]
+    fn a_first_line_reads_without_its_marks() {
+        for (text, line) in [
+            ("## 第一章\n\n缺 **一句** 话\n\n正文", "缺 一句 话"),
+            ("## **第一章** 缺什么", "第一章 缺什么"),
+            ("\n---\n\n- `码` 在这\n- 二", "码 在这"),
+            ("> *引* 文", "引 文"),
+            ("| 一 | 二 |\n| --- | --- |\n| 三 | 四 |", "一 二"),
+            ("看 [山](drifting://entry/1) 去", "看 山 去"),
+            ("", ""),
+        ] {
+            assert_eq!(first_line(text), line, "{text}");
+        }
     }
 
     #[test]

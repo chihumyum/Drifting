@@ -82,7 +82,7 @@ pub(super) fn columns(width: f32, open: Option<bool>, kept: Option<f32>, page: b
 
 /// What the rows were read from; anything else and they are read again.
 #[derive(Clone, PartialEq)]
-struct ReadFrom {
+pub(super) struct ReadFrom {
     conversation: ConversationId,
     entries: usize,
     changes: usize,
@@ -109,8 +109,8 @@ pub(super) struct Aside {
     pub selection: TextSelection,
     pub save_menu: bool,
     pub saving: bool,
-    rows: Option<Rc<Vec<Row>>>,
-    read: Option<ReadFrom>,
+    pub rows: Option<Rc<Vec<Row>>>,
+    pub read: Option<ReadFrom>,
     reading: bool,
 }
 
@@ -144,6 +144,12 @@ impl Aside {
         self.save_menu = false;
         self.rows = None;
         self.read = None;
+    }
+
+    /// 「引用」 read with the conversation itself.
+    pub(super) fn keep_rows(&mut self, from: ReadFrom, rows: Vec<Row>) {
+        self.read = Some(from);
+        self.rows = Some(Rc::new(rows));
     }
 
     pub(super) fn settled(&self) -> bool {
@@ -350,11 +356,24 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.start_side_at(None, question, window, cx);
+    }
+
+    /// [`Self::start_side`] at the end of the turn `at`, not of the
+    /// conversation so far.
+    pub(super) fn start_side_at(
+        &mut self,
+        at: Option<(String, u32)>,
+        question: Option<String>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if !self.can_have_side() {
             return;
         }
         let field = if self.docks() {
             let side = self.side(None, window, cx);
+            side.update(cx, |side, _| side.side_at = at);
             let field = side.read(cx).linked.clone();
             if let Some(question) = question {
                 // After this: it reads the conversation it is asked beside.
@@ -368,6 +387,7 @@ impl AgentPanel {
             let from = self.selected.clone();
             self.new_conversation(cx);
             self.side_of = from;
+            self.side_at = at;
             if let Some(question) = question {
                 self.ask(question, cx);
             }
@@ -377,7 +397,7 @@ impl AgentPanel {
     }
 
     /// Sends `question`, once the panel follows its book.
-    fn ask(&mut self, question: String, cx: &mut Context<Self>) {
+    pub(super) fn ask(&mut self, question: String, cx: &mut Context<Self>) {
         if !self.followed {
             self.asked = Some(question);
             return;
@@ -553,21 +573,26 @@ impl AgentPanel {
         cx.notify();
     }
 
-    /// Reads 「引用」 off the main thread when what it was read from moved on.
-    fn want_references(&mut self, cx: &mut Context<Self>) {
-        let (Some(controller), Some(book), Some(snapshot), Some(view)) = (
-            &self.controller,
-            &self.book,
-            &self.snapshot,
-            &self.book_view,
-        ) else {
-            return;
-        };
-        let from = ReadFrom {
+    /// What 「引用」 of the conversation shown is read from now.
+    pub(super) fn read_from(&self) -> Option<ReadFrom> {
+        let (snapshot, view) = (self.snapshot.as_ref()?, self.book_view.as_ref()?);
+        Some(ReadFrom {
             conversation: snapshot.conversation.clone(),
             entries: snapshot.entries.len(),
             changes: snapshot.runs.iter().map(|run| run.changes.len()).sum(),
             book: Rc::as_ptr(view) as usize,
+        })
+    }
+
+    /// Reads 「引用」 off the main thread when what it was read from moved on.
+    fn want_references(&mut self, cx: &mut Context<Self>) {
+        let (Some(controller), Some(book), Some(snapshot), Some(from)) = (
+            &self.controller,
+            &self.book,
+            &self.snapshot,
+            self.read_from(),
+        ) else {
+            return;
         };
         if self.aside.reading || self.aside.read.as_ref() == Some(&from) {
             return;
@@ -670,52 +695,25 @@ impl AgentPanel {
                     .child(
                         PanelIconButton::new("agent-aside-plus", sand::Icon::Plus)
                             .label(t(cx, ka::NEW_TAB))
-                            .on_click(
-                                cx.listener(|panel, _, window, cx| panel.open_new(window, cx)),
-                            ),
+                            .on_click(cx.listener(|panel, _, _, cx| panel.open_new(cx))),
                     ),
             );
-        let opened = self.opened_now().map(|o| match &o.what {
-            What::Entry { peek, .. } => Page::View(peek.clone().into_any_element()),
-            What::Side(side) => Page::View(side.clone().into_any_element()),
-            What::File { id, page } => Page::File(id.clone(), page.clone()),
-            What::Draft(id) => Page::Draft(id.clone()),
-            What::New(_) => Page::New,
-        });
-        let filling = |inner: AnyElement| {
+        // A tab the author opened is the same whichever conversation is
+        // shown; the lists turn with it.
+        let body = if self.opened_now().is_some() {
+            self.aside_page(window, cx)
+        } else {
             div()
+                .relative()
                 .flex_1()
                 .min_h_0()
-                .w_full()
-                .child(inner)
+                .child(self.turned(
+                    "agent-aside-page",
+                    true,
+                    |panel, _, window, cx| panel.aside_page(window, cx),
+                    cx,
+                ))
                 .into_any_element()
-        };
-        let body = match opened {
-            Some(Page::View(view)) => filling(view),
-            Some(Page::File(id, page)) => filling(self.file_sheet(id, page, window, cx)),
-            Some(Page::Draft(id)) => self
-                .draft_page(&id, false, window, cx)
-                .unwrap_or_else(|| div().flex_1().into_any_element()),
-            Some(Page::New) => self.render_new(window, cx),
-            None if tab == Tab::Context => {
-                // Nothing was sent to the model yet.
-                if self.context_metrics().is_none() {
-                    padded(
-                        EmptyState::new("agent-context-empty", t(cx, ka::NO_CONTEXT))
-                            .icon(sand::Icon::OpenBook),
-                        r.pad_x,
-                    )
-                } else {
-                    scroll_y("agent-aside-context")
-                        .flex_1()
-                        .min_h_0()
-                        .px(px(r.pad_x))
-                        .py(px(r.pad_y))
-                        .child(self.context_body(window, cx))
-                        .into_any_element()
-                }
-            }
-            None => self.render_references(window, cx),
         };
         let edge = column_edge(
             "agent-aside-edge",
@@ -739,6 +737,53 @@ impl AgentPanel {
             .child(body)
             .child(edge)
             .into_any_element()
+    }
+
+    /// What the tab shown holds.
+    fn aside_page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let r = Theme::of(window, cx).density.rail();
+        let opened = self.opened_now().map(|o| match &o.what {
+            What::Entry { peek, .. } => Page::View(peek.clone().into_any_element()),
+            What::Side(side) => Page::View(side.clone().into_any_element()),
+            What::File { id, page } => Page::File(id.clone(), page.clone()),
+            What::Draft(id) => Page::Draft(id.clone()),
+            What::New(_) => Page::New,
+        });
+        let filling = |inner: AnyElement| {
+            div()
+                .flex_1()
+                .min_h_0()
+                .w_full()
+                .child(inner)
+                .into_any_element()
+        };
+        match opened {
+            Some(Page::View(view)) => filling(view),
+            Some(Page::File(id, page)) => filling(self.file_sheet(id, page, window, cx)),
+            Some(Page::Draft(id)) => self
+                .draft_page(&id, false, window, cx)
+                .unwrap_or_else(|| div().flex_1().into_any_element()),
+            Some(Page::New) => self.render_new(window, cx),
+            None if self.aside.tab == Tab::Context => {
+                // Nothing was sent to the model yet.
+                if self.context_metrics().is_none() {
+                    padded(
+                        EmptyState::new("agent-context-empty", t(cx, ka::NO_CONTEXT))
+                            .icon(sand::Icon::OpenBook),
+                        r.pad_x,
+                    )
+                } else {
+                    scroll_y("agent-aside-context")
+                        .flex_1()
+                        .min_h_0()
+                        .px(px(r.pad_x))
+                        .py(px(r.pad_y))
+                        .child(self.context_body(window, cx))
+                        .into_any_element()
+                }
+            }
+            None => self.render_references(window, cx),
+        }
     }
 
     fn render_references(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {

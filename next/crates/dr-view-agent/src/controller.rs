@@ -15,9 +15,10 @@ use dr_agent::{
 };
 use dr_model::{
     DocId,
+    conversation::ConversationEntry,
     id::{BookId, ConversationId},
 };
-use dr_store::{LibrarySubscription, StoreEvent};
+use dr_store::{Library, LibrarySubscription, StoreEvent};
 use dr_workspace::Workspace;
 use futures::{
     FutureExt, StreamExt,
@@ -26,7 +27,9 @@ use futures::{
     stream::FuturesUnordered,
 };
 
-use crate::state::{ChatMessage, ChatSnapshot, ChatState, ConversationSummary};
+use crate::state::{
+    ChatMessage, ChatSnapshot, ChatState, ConversationSummary, RunSnapshot, Withdrawn,
+};
 
 mod long_tasks;
 pub mod proactive;
@@ -558,6 +561,45 @@ impl AgentController {
         Ok(id)
     }
 
+    /// Takes the conversation back to the end of `at`'s turn
+    /// ([`dr_agent::rewind`]); not while it is running. A background write.
+    pub fn rewind_conversation(
+        &self,
+        book: &BookId,
+        id: &ConversationId,
+        at: (&str, u32),
+    ) -> Result<(), String> {
+        self.with_still_conversation(book, id, |lib| dr_agent::rewind::rewind(lib, id, at))
+    }
+
+    /// Takes the last rewind back. A background write.
+    pub fn restore_conversation(
+        &self,
+        book: &BookId,
+        id: &ConversationId,
+        rewound: &str,
+    ) -> Result<(), String> {
+        self.with_still_conversation(book, id, |lib| dr_agent::rewind::restore(lib, id, rewound))
+    }
+
+    fn with_still_conversation(
+        &self,
+        book: &BookId,
+        id: &ConversationId,
+        write: impl FnOnce(&Library) -> dr_agent::Result<()>,
+    ) -> Result<(), String> {
+        let lease = self.read_lease()?;
+        let resources = lease.resources();
+        // Of this book, and nothing of it still to be written.
+        let snapshot = read_snapshot(resources, book, id)?;
+        if (snapshot.runs.iter()).any(|run| !run.state.is_terminal()) {
+            return Err("the conversation is running".into());
+        }
+        write(resources.workspace.library()).map_err(string)?;
+        self.inner.notify();
+        Ok(())
+    }
+
     /// Makes the side chat `id` an ordinary conversation
     /// ([`dr_agent::branch::promote`]), called as it was: without a title
     /// of its own it was listed by its first question, which is not its
@@ -970,6 +1012,7 @@ fn read_snapshot(
         }
         runs.push(state.snapshot());
     }
+    let (entries, withdrawn) = without_rewound(entries, &mut runs);
     let context = runs.last().and_then(|run| {
         let store = dr_agent::long_task::Store::new(lib.clone());
         let chain = store.chain_for_session(&run.session).ok()??;
@@ -999,8 +1042,56 @@ fn read_snapshot(
         messages,
         runs,
         origin: origin.map(|(_, origin)| origin),
+        withdrawn,
         context,
     })
+}
+
+/// The conversation without the turns taken back, and its runs without
+/// theirs.
+fn without_rewound(
+    entries: Vec<ConversationEntry>,
+    runs: &mut Vec<RunSnapshot>,
+) -> (Vec<ConversationEntry>, Option<Withdrawn>) {
+    let turns = |entries: &[ConversationEntry]| -> HashSet<(String, u32)> {
+        (entries.iter())
+            .map(|entry| (entry.session.clone(), entry.turn))
+            .collect()
+    };
+    let all = turns(&entries);
+    let now = dr_agent::rewind::shown(entries);
+    let withdrawn = now.rewound.map(|rewound| Withdrawn {
+        changed: rewound.turns.iter().any(|(session, turn)| {
+            (runs.iter().filter(|run| run.session == *session))
+                .any(|run| run.changes.iter().any(|change| change.turn == *turn))
+        }),
+        turns: rewound.turns.len(),
+        id: rewound.id,
+    });
+    let kept = turns(&now.entries);
+    if kept.len() < all.len() {
+        runs.retain_mut(|run| {
+            let turn = (run.session.clone(), run.turn);
+            if kept.contains(&turn) || !all.contains(&turn) {
+                return true;
+            }
+            // Taken back in its middle: it ended with the last turn kept.
+            let last = (kept.iter().filter(|(session, _)| *session == run.session))
+                .map(|(_, turn)| *turn)
+                .max();
+            let Some(last) = last else {
+                return false;
+            };
+            run.turn = last;
+            run.changes.retain(|change| change.turn <= last);
+            run.live_message = None;
+            // What it reported is for the whole of it.
+            run.usage = Default::default();
+            run.finished_ms = None;
+            true
+        });
+    }
+    (now.entries, withdrawn)
 }
 
 fn conversation_id(doc: &str) -> Result<ConversationId, String> {

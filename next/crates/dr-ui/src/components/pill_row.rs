@@ -6,7 +6,8 @@
 //! where the circle is as tall as a pill, so its straight edge is behind the
 //! button and nothing comes out on the other side. A button is clear glass
 //! while nothing is under it and has a round ground while something is. A
-//! pill feels the pointer only where it shows beside the buttons.
+//! pill feels the pointer only where it shows beside the buttons. An end
+//! without a button has nothing to go under: the pills fade out there.
 
 use gpui::{
     AnyElement, App, Bounds, ContentMask, Element, ElementId, GlobalElementId, InspectorElementId,
@@ -22,6 +23,8 @@ use crate::{style::child_id, theme::Theme, tokens::glass as g};
 
 /// How far the scrolled box reaches under a round button: to its middle.
 const UNDER: f32 = g::ROUND / 2.0;
+/// How long the pills take to fade out at an end without a button.
+const FADE: f32 = 20.0;
 
 #[derive(IntoElement)]
 pub struct PillRow {
@@ -123,7 +126,10 @@ impl RenderOnce for PillRow {
                     }),
             );
         for (end, button) in buttons.into_iter().enumerate() {
-            let Some(button) = button else { continue };
+            let Some(button) = button else {
+                row = row.when(covers[end], |el| el.child(fade(end, desk)));
+                continue;
+            };
             row = row.child(
                 div()
                     .absolute()
@@ -143,6 +149,21 @@ impl RenderOnce for PillRow {
         }
         row
     }
+}
+
+fn fade(end: usize, desk: crate::tokens::Rgb) -> impl IntoElement {
+    let (near, far) = (desk.alpha(0.0), desk.solid());
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .w(px(FADE))
+        .map(|el| if end == 0 { el.left_0() } else { el.right_0() })
+        .bg(gpui::linear_gradient(
+            if end == 0 { 270.0 } else { 90.0 },
+            gpui::linear_color_stop(near, 0.0),
+            gpui::linear_color_stop(far, 1.0),
+        ))
 }
 
 /// Whether pills lie past the scrolled box's start and past its end.

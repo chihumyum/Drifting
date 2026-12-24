@@ -10,7 +10,7 @@ use dr_i18n::keys::agent_panel as k;
 use dr_shell::strings::{t, tf};
 use dr_ui::{
     Theme,
-    components::{Button, EmptyState, PanelIconButton, paper, scroll_y},
+    components::{Button, PanelIconButton, paper, scroll_y},
     fonts::{Role, weight},
     sand,
     style::DrStyled as _,
@@ -92,8 +92,7 @@ impl AgentPanel {
                         })
                         .unwrap_or("");
                     if !text.is_empty() {
-                        let words = crate::markdown::without_links(text);
-                        replies.insert(key, excerpt(&words, 108));
+                        replies.insert(key, excerpt(&crate::markdown::first_line(text), 108));
                     }
                 }
                 _ => {}
@@ -211,6 +210,26 @@ impl AgentPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
+        let p = Theme::of(window, cx).palette;
+        div()
+            .id("agent-rewind-column")
+            .debug_selector(|| "agent-rewind-column".into())
+            .w(px(340.0))
+            .flex_none()
+            .h_full()
+            .min_h_0()
+            .border_r(px(surface::HAIRLINE))
+            .border_color(p.hairline())
+            .child(self.turned(
+                "agent-rewind-page",
+                true,
+                |panel, _, window, cx| panel.timeline(window, cx),
+                cx,
+            ))
+            .into_any_element()
+    }
+
+    fn timeline(&self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s, r) = (theme.palette, theme.scale, theme.density.rail());
         let turns = self.rewind_turns();
@@ -225,255 +244,238 @@ impl AgentPanel {
             .flex_col()
             .gap(px(r.card_gap));
 
-        if turns.is_empty() {
-            timeline = timeline.child(
-                EmptyState::new("agent-rewind-empty", t(cx, k::empty::START))
-                    .icon(sand::Icon::Rotate),
-            );
-        } else {
-            let last_idx = turns.len().saturating_sub(1);
-            for (pos, item) in turns.into_iter().enumerate() {
-                let has_changes = !item.targets.is_empty();
-                let mut meta_parts: Vec<String> = Vec::new();
-                if let Some(dur) = &item.duration {
-                    meta_parts.push(tf(cx, k::usage::WORKED_FOR, &[("duration", dur)]).to_string());
-                }
-                if item.tool_count > 0 {
-                    meta_parts.push(
-                        tf(cx, k::usage::TOOLS_COUNT, &[("count", &item.tool_count)]).to_string(),
-                    );
-                }
-                if item.tokens > 0 {
-                    meta_parts.push(format_compact_tokens(item.tokens));
-                }
-
-                let mut targets_row = div()
-                    .flex()
-                    .flex_row()
-                    .flex_wrap()
-                    .items_center()
-                    .gap(px(5.0))
-                    .pt(px(4.0));
-
-                for (t_idx, target) in item.targets.iter().enumerate() {
-                    let doc = target.clone();
-                    let label = self.change_target_label(target, cx);
-                    targets_row = targets_row.child(
-                        div()
-                            .id(SharedString::from(format!(
-                                "agent-rewind-open-{}-{}-{t_idx}",
-                                item.session, item.turn
-                            )))
-                            .px(px(7.0))
-                            .py(px(3.0))
-                            .rounded(px(radius::SM))
-                            .bg(p.page.solid())
-                            .border(px(surface::HAIRLINE))
-                            .border_color(p.hairline())
-                            .cursor_pointer()
-                            .hover(|st| st.bg(p.wash_hover()))
-                            .font_role(Role::Ui)
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.ink(1).solid())
-                            .child(label)
-                            .on_click(cx.listener(move |panel, _, window, cx| {
-                                cx.stop_propagation();
-                                panel.change(&doc, false, window, cx);
-                            })),
-                    );
-                    if target.history.is_some() {
-                        let history = target.clone();
-                        targets_row = targets_row.child(
-                            Button::new(
-                                SharedString::from(format!(
-                                    "agent-rewind-history-{}-{}-{t_idx}",
-                                    item.session, item.turn
-                                )),
-                                t(cx, k::onboarding::HISTORY),
-                            )
-                            .small()
-                            .text()
-                            .on_click(cx.listener(
-                                move |panel, _, window, cx| {
-                                    cx.stop_propagation();
-                                    panel.change(&history, true, window, cx);
-                                },
-                            )),
-                        );
-                    }
-                }
-
-                // A turn still running has no end to begin from.
-                let branches = running != Some((item.session.as_str(), item.turn));
-                let card = div()
-                    .flex_1()
-                    .min_w_0()
-                    .group_hover("agent-rewind-turn", |st| st.bg(p.wash_hover()))
-                    .px(px(r.card_pad_x))
-                    .py(px(r.card_pad_y))
-                    .rounded(px(radius::MD))
-                    .border(px(surface::HAIRLINE))
-                    .border_color(if has_changes {
-                        p.accent.alpha(0.28)
-                    } else {
-                        p.hairline()
-                    })
-                    .flex()
-                    .flex_col()
-                    .gap(px(r.row_gap))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .justify_between()
-                            .gap(px(r.item_gap))
-                            .font_role(Role::Index)
-                            .tabular_nums()
-                            .type_px(s.caption, s.line_caption)
-                            .child(
-                                div()
-                                    .weight(weight::MEDIUM)
-                                    .text_color(if has_changes {
-                                        p.accent.solid()
-                                    } else {
-                                        p.ink(2).solid()
-                                    })
-                                    .child(format!("#{}", item.index)),
-                            )
-                            .when(!meta_parts.is_empty(), |el| {
-                                el.child(
-                                    div()
-                                        .text_color(p.ink(4).solid())
-                                        .truncate()
-                                        // The branch button takes its place.
-                                        .when(branches, |el| {
-                                            el.group_hover("agent-rewind-turn", |st| {
-                                                st.opacity(0.0)
-                                            })
-                                        })
-                                        .child(meta_parts.join(" · ")),
-                                )
-                            }),
-                    )
-                    .when(!item.prompt.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .font_role(Role::Ui)
-                                .weight(weight::MEDIUM)
-                                .type_px(s.secondary, s.line_body)
-                                .text_color(p.ink(1).solid())
-                                .child(item.prompt),
-                        )
-                    })
-                    .when(!item.reply.is_empty(), |el| {
-                        el.child(
-                            div()
-                                .font_role(Role::Ui)
-                                .type_px(s.caption, s.line_caption)
-                                .text_color(p.ink(3).solid())
-                                .child(item.reply),
-                        )
-                    })
-                    .when(has_changes, |el| el.child(targets_row));
-
-                // Outer timeline dot + hairline stem (never an inset card border).
-                let stem = div()
-                    .w(px(14.0))
-                    .flex_none()
-                    .flex()
-                    .flex_col()
-                    .items_center()
-                    .pt(px(12.0))
-                    .child(
-                        div()
-                            .size(px(8.0))
-                            .rounded_full()
-                            .border(px(surface::HAIRLINE))
-                            .border_color(if has_changes {
-                                p.accent.solid()
-                            } else {
-                                p.ink(4).solid()
-                            })
-                            .bg(if has_changes {
-                                p.accent.solid()
-                            } else {
-                                p.paper.solid()
-                            }),
-                    )
-                    .when(pos < last_idx, |el| {
-                        el.child(div().w(px(1.0)).flex_1().mt(px(4.0)).bg(p.hairline()))
-                    });
-
-                // Its side chats, and going another way from here.
-                let mut below: Vec<AnyElement> = Vec::new();
-                for side in self.side_chats().filter(|c| {
-                    c.origin
-                        .as_ref()
-                        .is_some_and(|o| o.session == item.session && o.turn == item.turn)
-                }) {
-                    below.push(self.side_row(side, window, cx));
-                }
-                let branch = branches.then(|| {
-                    let (session, turn) = (item.session.clone(), item.turn);
-                    let selector = format!("agent-rewind-branch-{session}-{turn}");
-                    div()
-                        .debug_selector(move || selector)
-                        .absolute()
-                        .top(px(r.card_pad_y - 2.0))
-                        .right(px(r.card_pad_x - 2.0))
-                        .opacity(0.0)
-                        .group_hover("agent-rewind-turn", |st| st.opacity(1.0))
-                        .child(
-                            PanelIconButton::new(
-                                SharedString::from(format!(
-                                    "agent-rewind-branch-{}-{}",
-                                    item.session, item.turn
-                                )),
-                                sand::Icon::SealFork,
-                            )
-                            .label(t(cx, keys::agent_aside::BRANCH_HERE))
-                            .on_click(cx.listener(
-                                move |panel, _, _, cx| {
-                                    cx.stop_propagation();
-                                    panel.branch_here(session.clone(), turn, cx);
-                                },
-                            )),
-                        )
-                });
-                let card = card.relative().children(below).children(branch);
-
-                let id = format!("agent-rewind-turn-{}-{}", item.session, item.turn);
-                let selector = id.clone();
-                let (session, turn) = (item.session, item.turn);
-                timeline = timeline.child(
-                    div()
-                        .id(SharedString::from(id))
-                        .debug_selector(move || selector)
-                        .group("agent-rewind-turn")
-                        .cursor_pointer()
-                        .on_click(cx.listener(move |panel, _, _, cx| {
-                            panel.go_to_turn(&session, turn, cx);
-                        }))
-                        .flex()
-                        .flex_row()
-                        .items_stretch()
-                        .gap(px(8.0))
-                        .child(stem)
-                        .child(paper::flat_surface(p.paper, card)),
+        // One with nothing in it says so in the middle.
+        let last_idx = turns.len().saturating_sub(1);
+        for (pos, item) in turns.into_iter().enumerate() {
+            let has_changes = !item.targets.is_empty();
+            let mut meta_parts: Vec<String> = Vec::new();
+            if let Some(dur) = &item.duration {
+                meta_parts.push(tf(cx, k::usage::WORKED_FOR, &[("duration", dur)]).to_string());
+            }
+            if item.tool_count > 0 {
+                meta_parts.push(
+                    tf(cx, k::usage::TOOLS_COUNT, &[("count", &item.tool_count)]).to_string(),
                 );
             }
+            if item.tokens > 0 {
+                meta_parts.push(format_compact_tokens(item.tokens));
+            }
+
+            let mut targets_row = div()
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .items_center()
+                .gap(px(5.0))
+                .pt(px(4.0));
+
+            for (t_idx, target) in item.targets.iter().enumerate() {
+                let doc = target.clone();
+                let label = self.change_target_label(target, cx);
+                targets_row = targets_row.child(
+                    div()
+                        .id(SharedString::from(format!(
+                            "agent-rewind-open-{}-{}-{t_idx}",
+                            item.session, item.turn
+                        )))
+                        .px(px(7.0))
+                        .py(px(3.0))
+                        .rounded(px(radius::SM))
+                        .bg(p.page.solid())
+                        .border(px(surface::HAIRLINE))
+                        .border_color(p.hairline())
+                        .cursor_pointer()
+                        .hover(|st| st.bg(p.wash_hover()))
+                        .font_role(Role::Ui)
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(1).solid())
+                        .child(label)
+                        .on_click(cx.listener(move |panel, _, window, cx| {
+                            cx.stop_propagation();
+                            panel.change(&doc, false, window, cx);
+                        })),
+                );
+                if target.history.is_some() {
+                    let history = target.clone();
+                    targets_row = targets_row.child(
+                        Button::new(
+                            SharedString::from(format!(
+                                "agent-rewind-history-{}-{}-{t_idx}",
+                                item.session, item.turn
+                            )),
+                            t(cx, k::onboarding::HISTORY),
+                        )
+                        .small()
+                        .text()
+                        .on_click(cx.listener(
+                            move |panel, _, window, cx| {
+                                cx.stop_propagation();
+                                panel.change(&history, true, window, cx);
+                            },
+                        )),
+                    );
+                }
+            }
+
+            // A turn still running has no end to begin from.
+            let branches = running != Some((item.session.as_str(), item.turn));
+            let card = div()
+                .flex_1()
+                .min_w_0()
+                .group_hover("agent-rewind-turn", |st| st.bg(p.wash_hover()))
+                .px(px(r.card_pad_x))
+                .py(px(r.card_pad_y))
+                .rounded(px(radius::MD))
+                .border(px(surface::HAIRLINE))
+                .border_color(if has_changes {
+                    p.accent.alpha(0.28)
+                } else {
+                    p.hairline()
+                })
+                .flex()
+                .flex_col()
+                .gap(px(r.row_gap))
+                .child(
+                    div()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .justify_between()
+                        .gap(px(r.item_gap))
+                        .font_role(Role::Index)
+                        .tabular_nums()
+                        .type_px(s.caption, s.line_caption)
+                        .child(
+                            div()
+                                .weight(weight::MEDIUM)
+                                .text_color(if has_changes {
+                                    p.accent.solid()
+                                } else {
+                                    p.ink(2).solid()
+                                })
+                                .child(format!("#{}", item.index)),
+                        )
+                        .when(!meta_parts.is_empty(), |el| {
+                            el.child(
+                                div()
+                                    .text_color(p.ink(4).solid())
+                                    .truncate()
+                                    // The branch button takes its place.
+                                    .when(branches, |el| {
+                                        el.group_hover("agent-rewind-turn", |st| st.opacity(0.0))
+                                    })
+                                    .child(meta_parts.join(" · ")),
+                            )
+                        }),
+                )
+                .when(!item.prompt.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .font_role(Role::Ui)
+                            .weight(weight::MEDIUM)
+                            .type_px(s.secondary, s.line_body)
+                            .text_color(p.ink(1).solid())
+                            .child(item.prompt),
+                    )
+                })
+                .when(!item.reply.is_empty(), |el| {
+                    el.child(
+                        div()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(3).solid())
+                            .child(item.reply),
+                    )
+                })
+                .when(has_changes, |el| el.child(targets_row));
+
+            // Outer timeline dot + hairline stem (never an inset card border).
+            let stem = div()
+                .w(px(14.0))
+                .flex_none()
+                .flex()
+                .flex_col()
+                .items_center()
+                .pt(px(12.0))
+                .child(
+                    div()
+                        .size(px(8.0))
+                        .rounded_full()
+                        .border(px(surface::HAIRLINE))
+                        .border_color(if has_changes {
+                            p.accent.solid()
+                        } else {
+                            p.ink(4).solid()
+                        })
+                        .bg(if has_changes {
+                            p.accent.solid()
+                        } else {
+                            p.paper.solid()
+                        }),
+                )
+                .when(pos < last_idx, |el| {
+                    el.child(div().w(px(1.0)).flex_1().mt(px(4.0)).bg(p.hairline()))
+                });
+
+            // Its side chats, and going another way from here.
+            let mut below: Vec<AnyElement> = Vec::new();
+            for side in self.side_chats().filter(|c| {
+                c.origin
+                    .as_ref()
+                    .is_some_and(|o| o.session == item.session && o.turn == item.turn)
+            }) {
+                below.push(self.side_row(side, window, cx));
+            }
+            let branch = branches.then(|| {
+                let (session, turn) = (item.session.clone(), item.turn);
+                let selector = format!("agent-rewind-branch-{session}-{turn}");
+                div()
+                    .debug_selector(move || selector)
+                    .absolute()
+                    .top(px(r.card_pad_y - 2.0))
+                    .right(px(r.card_pad_x - 2.0))
+                    .opacity(0.0)
+                    .group_hover("agent-rewind-turn", |st| st.opacity(1.0))
+                    .child(
+                        PanelIconButton::new(
+                            SharedString::from(format!(
+                                "agent-rewind-branch-{}-{}",
+                                item.session, item.turn
+                            )),
+                            sand::Icon::SealFork,
+                        )
+                        .label(t(cx, keys::agent_aside::BRANCH_HERE))
+                        .on_click(cx.listener(move |panel, _, _, cx| {
+                            cx.stop_propagation();
+                            panel.branch_here(session.clone(), turn, cx);
+                        })),
+                    )
+            });
+            let card = card.relative().children(below).children(branch);
+
+            let id = format!("agent-rewind-turn-{}-{}", item.session, item.turn);
+            let selector = id.clone();
+            let (session, turn) = (item.session, item.turn);
+            timeline = timeline.child(
+                div()
+                    .id(SharedString::from(id))
+                    .debug_selector(move || selector)
+                    .group("agent-rewind-turn")
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |panel, _, _, cx| {
+                        panel.go_to_turn(&session, turn, cx);
+                    }))
+                    .flex()
+                    .flex_row()
+                    .items_stretch()
+                    .gap(px(8.0))
+                    .child(stem)
+                    .child(paper::flat_surface(p.paper, card)),
+            );
         }
 
         div()
-            .id("agent-rewind-column")
-            .debug_selector(|| "agent-rewind-column".into())
-            .w(px(340.0))
-            .flex_none()
-            .h_full()
-            .min_h_0()
-            .border_r(px(surface::HAIRLINE))
-            .border_color(p.hairline())
+            .size_full()
             .bg(p.page.alpha(0.32))
             .flex()
             .flex_col()

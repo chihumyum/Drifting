@@ -131,7 +131,7 @@ pub fn begin(
             "the conversation to begin from is not in this book".into(),
         ));
     }
-    let entries = copied(crate::conversation(lib, from)?, at);
+    let entries = copied(crate::rewind::conversation(lib, from)?, at);
     let Some(last) = entries.last() else {
         return Err(Error::Protocol("there is nothing to begin from yet".into()));
     };

@@ -18,6 +18,7 @@ pub mod look;
 pub mod memory;
 pub mod proactive;
 pub mod protocol;
+pub mod rewind;
 mod runtime;
 pub mod skills;
 pub mod title;

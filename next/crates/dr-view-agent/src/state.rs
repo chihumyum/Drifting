@@ -48,7 +48,19 @@ pub struct ChatSnapshot {
     pub runs: Vec<RunSnapshot>,
     /// Where a branch or a side chat was begun ([`dr_agent::branch`]).
     pub origin: Option<BranchOrigin>,
+    /// The last turns were taken back, and nothing was said since.
+    pub withdrawn: Option<Withdrawn>,
     pub context: Option<dr_agent::context::Checkpoint>,
+}
+
+/// What 「撤回到这里」 took back ([`dr_agent::rewind`]).
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct Withdrawn {
+    /// The entry that did.
+    pub id: String,
+    pub turns: usize,
+    /// The Agent wrote in the book in them, as far as this device knows.
+    pub changed: bool,
 }
 
 /// Presentation order keeps the synchronized transcript untouched and places
