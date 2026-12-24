@@ -14,11 +14,11 @@
     "noContext": "Noch kein Kontext",
     "noReferences": "Noch keine Verweise",
     "panel": "Verweise und Nebenchat",
+    "promote": "In eigenen Chat umwandeln",
     "references": "Verweise",
     "saveAsEntry": "Als Eintrag speichern",
     "saveFailed": "Konnte nicht als Eintrag gespeichert werden. Bitte erneut versuchen.",
-    "side": "Nebenchat",
-    "useReply": "In die Nachricht übernehmen"
+    "side": "Nebenchat"
   },
   "agentImages": {
     "image": "Bild",

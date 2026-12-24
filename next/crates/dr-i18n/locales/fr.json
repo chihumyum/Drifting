@@ -14,11 +14,11 @@
     "noContext": "Pas encore de contexte",
     "noReferences": "Aucune référence pour l’instant",
     "panel": "Références et aparté",
+    "promote": "Convertir en conversation",
     "references": "Références",
     "saveAsEntry": "Enregistrer comme entrée",
     "saveFailed": "Impossible de l’enregistrer comme entrée. Réessayez.",
-    "side": "Aparté",
-    "useReply": "Utiliser dans le message"
+    "side": "Aparté"
   },
   "agentImages": {
     "image": "Image",

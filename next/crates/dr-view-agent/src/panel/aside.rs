@@ -419,6 +419,80 @@ impl AgentPanel {
         }
     }
 
+    /// The side chat shown that can be made an ordinary conversation: one
+    /// something was asked in.
+    pub(super) fn promotable(&self) -> Option<ConversationId> {
+        let side = self.beside.is_some() || self.main_of().is_some();
+        self.selected
+            .clone()
+            .filter(|_| side && !self.show_list && self.has_turns())
+    }
+
+    /// 「转为正式对话」 of the side chat shown. From the right column it goes
+    /// to the middle and its tab closes; words not sent yet go along.
+    pub(super) fn promote(&mut self, cx: &mut Context<Self>) {
+        let (Some(id), Some(controller), Some(book)) = (
+            self.promotable(),
+            self.controller.clone(),
+            self.book.clone(),
+        ) else {
+            return;
+        };
+        if self.busy {
+            return;
+        }
+        self.busy = true;
+        self.error = None;
+        let generation = self.generation;
+        let promoted = cx.background_executor().spawn({
+            let id = id.clone();
+            async move { controller.promote_side_chat(&book, &id) }
+        });
+        cx.spawn(async move |this, cx| {
+            let promoted = promoted.await;
+            let to = this.update(cx, |panel, cx| {
+                if panel.generation != generation {
+                    return None;
+                }
+                panel.busy = false;
+                cx.notify();
+                if let Err(error) = promoted {
+                    panel.error = Some(error);
+                    return None;
+                }
+                let Some(main) = &panel.beside else {
+                    panel.show_promoted(id.clone(), cx);
+                    return None;
+                };
+                let draft = panel.composer_draft(cx);
+                Some((main.clone(), draft, panel.attached.clone()))
+            });
+            // Outside the side chat: its panel goes with its tab.
+            if let Ok(Some((main, draft, attached))) = to {
+                let _ = main.update(cx, |main, cx| {
+                    main.show_promoted(id, cx);
+                    main.add_to_composer(draft, cx);
+                    main.add_attached(attached, cx);
+                });
+            }
+        })
+        .detach();
+        cx.notify();
+    }
+
+    /// Shows the side chat `id` as the conversation it now is.
+    fn show_promoted(&mut self, id: ConversationId, cx: &mut Context<Self>) {
+        // Until the list is read again.
+        for conversation in &mut self.conversations {
+            if conversation.id == id
+                && let Some(origin) = &mut conversation.origin
+            {
+                (origin.side, origin.promoted) = (false, true);
+            }
+        }
+        self.select_conversation(id, cx);
+    }
+
     /// 「从这里分支」: a conversation that starts with this one's turns up to
     /// this one, and shows it.
     pub(super) fn branch_here(&mut self, session: String, turn: u32, cx: &mut Context<Self>) {
@@ -455,18 +529,26 @@ impl AgentPanel {
         cx.notify();
     }
 
-    /// 「放进输入框」 on a side chat's reply: its words go into the
-    /// conversation's composer, after what is there.
-    pub(super) fn put_in_composer(&mut self, words: &str, cx: &mut Context<Self>) {
-        let words = crate::markdown::without_links(words.trim());
+    /// Puts `draft` after what is in the composer.
+    fn add_to_composer(&mut self, draft: Draft, cx: &mut Context<Self>) {
+        if draft.text.trim().is_empty() {
+            return;
+        }
+        let before = self.composer_draft(cx);
         self.linked.update(cx, |field, cx| {
-            let before = field.area().read(cx).text();
-            let text = if before.trim().is_empty() {
-                words
-            } else {
-                format!("{}\n\n{words}", before.trim_end())
-            };
-            field.set_text(text, cx);
+            let start = before.text.trim_end();
+            if start.is_empty() {
+                field.set_draft(draft, cx);
+                return;
+            }
+            let text = format!("{start}\n\n{}", draft.text);
+            let by = text.len() - draft.text.len();
+            let mut links = before.links;
+            links.extend(draft.links.into_iter().map(|mut link| {
+                link.range = link.range.start + by..link.range.end + by;
+                link
+            }));
+            field.set_draft(Draft::new(text, links), cx);
         });
         cx.notify();
     }

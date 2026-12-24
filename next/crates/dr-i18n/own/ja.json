@@ -14,11 +14,11 @@
     "noContext": "コンテキストはまだありません",
     "noReferences": "参照はまだありません",
     "panel": "参照とサイドチャット",
+    "promote": "通常のチャットにする",
     "references": "参照",
     "saveAsEntry": "項目として保存",
     "saveFailed": "項目として保存できませんでした。もう一度お試しください。",
-    "side": "サイドチャット",
-    "useReply": "入力欄に入れる"
+    "side": "サイドチャット"
   },
   "agentImages": {
     "image": "画像",

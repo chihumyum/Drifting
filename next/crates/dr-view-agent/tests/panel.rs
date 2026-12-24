@@ -1441,3 +1441,161 @@ fn the_shown_tab_of_the_right_column_is_in_view(cx: &mut TestAppContext) {
     }
     close(&views, &fixture, cx);
 }
+
+/// 「转为正式对话」 on a side chat in the right column: it goes to the
+/// middle with what was typed in it, and is a conversation like the others.
+#[gpui::test]
+fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("主答"),
+        reply("旁答"),
+        reply("接着答"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    click_on(cx, "agent-aside-plus");
+    click_on(cx, "agent-new-tab-side");
+    let side = views
+        .panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .unwrap();
+    wait(cx, |cx| side.read_with(cx, |side, _| side.is_settled()));
+    draw(cx);
+    let button = "side-agent-promote";
+    assert!(cx.debug_bounds(button).is_none(), "nothing was asked yet");
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    say(&side, "旁问", 1, cx);
+    let id = snapshot(&side, cx).unwrap().conversation;
+    let row = leak(format!("agent-rewind-side-{id}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    composer(&views.panel, "主对话里没发的", cx);
+    composer(&side, "旁聊里没发的", cx);
+    drop(side);
+    click_on(cx, button);
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == id && s.messages.len() == 4)
+    });
+    views.panel.read_with(cx, |panel, cx| {
+        assert!(panel.side_chat().is_none() && panel.opened_tabs(cx).is_empty());
+        assert_eq!(
+            panel.composer().read(cx).text(),
+            "主对话里没发的\n\n旁聊里没发的"
+        );
+    });
+    let pill = leak(format!("agent-session-{id}"));
+    wait(cx, |cx| {
+        cx.debug_bounds(pill).is_some() && cx.debug_bounds("agent-back-to-main").is_none()
+    });
+    assert!(cx.debug_bounds("agent-promote").is_none(), "it is one now");
+    composer(&views.panel, "", cx);
+    say(&views.panel, "接着问", 2, cx);
+    let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
+    assert!(asked.contains("主答") && asked.contains("旁答") && !asked.contains("SIDE_CHAT"));
+    // It hangs under the other's turn no more, and has side chats itself.
+    views
+        .panel
+        .update(cx, |panel, cx| panel.select_conversation(main, cx));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 2)
+    });
+    draw(cx);
+    assert!(cx.debug_bounds(row).is_none() && cx.debug_bounds(pill).is_some());
+    close(&views, &fixture, cx);
+}
+
+/// The narrow panel shows a side chat in its own place, and makes it an
+/// ordinary conversation there.
+#[gpui::test]
+fn a_side_chat_in_the_narrow_panel_is_made_a_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("主答"), reply("旁答")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    views.panel.update_in(cx, |panel, window, cx| {
+        panel.start_side(Some("旁问".into()), window, cx)
+    });
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation != main && s.messages.len() == 2)
+    });
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+    });
+    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    assert!(cx.debug_bounds("agent-back-to-main").is_some());
+    click_on(cx, "agent-promote");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == id && s.messages.len() == 4)
+    });
+    wait(cx, |cx| cx.debug_bounds("agent-back-to-main").is_none());
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    close(&views, &fixture, cx);
+}
+
+/// Closing a side chat's tab puts it away: one still answering goes on, and
+/// it opens again from its turn or from 「＋」.
+#[gpui::test]
+fn a_side_chat_closed_while_it_answers_is_kept(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (release, blocked) = futures::channel::oneshot::channel();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("主答"),
+        vec![
+            Step::Wait(blocked),
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "旁答".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    views.panel.update_in(cx, |panel, window, cx| {
+        panel.start_side(Some("旁问".into()), window, cx)
+    });
+    wait(cx, |_| driver.requests().len() == 2);
+    let serial = views
+        .panel
+        .read_with(cx, |panel, cx| panel.opened_tabs(cx)[0].0);
+    views
+        .panel
+        .update(cx, |panel, cx| panel.close_tab(serial, cx));
+    draw(cx);
+    assert!(
+        views
+            .panel
+            .read_with(cx, |panel, _| panel.side_chat().is_none())
+    );
+    release.send(()).unwrap();
+    let controller = views
+        .hub
+        .read_with(cx, |hub, _| hub.controller.clone().unwrap());
+    wait(cx, |_| controller.active_count() == 0);
+    let side = controller
+        .list(&fixture.books[0])
+        .unwrap()
+        .into_iter()
+        .find(|c| c.origin.as_ref().is_some_and(|o| o.side))
+        .expect("the side chat");
+    assert_eq!(side.message_count, 2, "its answer came");
+    let row = leak(format!("agent-rewind-side-{}", side.id));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    click_on(cx, "agent-aside-plus");
+    let listed = leak(format!("agent-new-tab-side-{}", side.id));
+    wait(cx, |cx| cx.debug_bounds(listed).is_some());
+    click_on(cx, listed);
+    let again = views
+        .panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .unwrap();
+    wait(cx, |cx| {
+        snapshot(&again, cx).is_some_and(|s| s.conversation == side.id && s.messages.len() == 2)
+    });
+    drop(again);
+    close(&views, &fixture, cx);
+}

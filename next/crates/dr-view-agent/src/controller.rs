@@ -495,7 +495,8 @@ impl AgentController {
                 }
             };
             let title = titles.get(&id).map_or(line.title, str::to_owned);
-            let branch = line.origin.as_ref().is_some_and(|o| !o.side) && !titles.is_named(&id);
+            let branch =
+                line.origin.as_ref().is_some_and(|o| o.is_branch()) && !titles.is_named(&id);
             let last_created_ms =
                 last_created_ms.max(line.origin.as_ref().map_or(0, |o| o.created_ms));
             let active = self
@@ -555,6 +556,30 @@ impl AgentController {
         }
         self.inner.notify();
         Ok(id)
+    }
+
+    /// Makes the side chat `id` an ordinary conversation
+    /// ([`dr_agent::branch::promote`]), called as it was: without a title
+    /// of its own it was listed by its first question, which is not its
+    /// first message any more. A background write.
+    pub fn promote_side_chat(&self, book: &BookId, id: &ConversationId) -> Result<(), String> {
+        let lease = self.read_lease()?;
+        let resources = lease.resources();
+        let lib = resources.workspace.library();
+        if titles::Titles::of(lib, book)?.get(id).is_none() {
+            let title = summaries::Line::of(&read_snapshot(resources, book, id)?).title;
+            if !title.is_empty() {
+                // Not one its model gave it: that one is still to come.
+                let made = titles::Made {
+                    title,
+                    inherited: true,
+                };
+                titles::keep(lib, book, id, &made)?;
+            }
+        }
+        dr_agent::branch::promote(lib, id).map_err(string)?;
+        self.inner.notify();
+        Ok(())
     }
 
     pub fn rename_conversation(

@@ -42,7 +42,8 @@ pub struct ChatSnapshot {
     pub conversation: ConversationId,
     pub entries: Vec<ConversationEntry>,
     /// What the transcript shows. A side chat shows its own messages only;
-    /// what it was given of the other conversation is in `entries`.
+    /// what it was given of the other conversation is in `entries`, and is
+    /// shown once it is an ordinary conversation.
     pub messages: Vec<ChatMessage>,
     pub runs: Vec<RunSnapshot>,
     /// Where a branch or a side chat was begun ([`dr_agent::branch`]).

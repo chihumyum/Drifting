@@ -6,7 +6,7 @@
 //! ones deeper ([`depth`]).
 use super::*;
 
-use dr_ui::components::{Pill, PillGroup, overlay, reveal_x, scroll_x};
+use dr_ui::components::{Pill, PillGroup, overlay, reveal_x, scroll_x, side_sheet_header};
 
 /// How many conversations have a pill; the others are in 「历史」.
 const PILLS: usize = 12;
@@ -116,7 +116,67 @@ impl AgentPanel {
             .gap(px(r.item_gap))
             .children(back)
             .child(name)
+            .children(self.promote_button(cx))
             .into_any_element()
+    }
+
+    /// 「转为正式对话」, for a side chat something was asked in.
+    fn promote_button(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
+        self.promotable()?;
+        let id = self.sel("agent-promote");
+        let selector = id.clone();
+        Some(
+            div()
+                .flex_none()
+                .debug_selector(move || selector)
+                .child(
+                    Button::new(
+                        SharedString::from(id),
+                        t(cx, dr_i18n::keys::agent_aside::PROMOTE),
+                    )
+                    .text()
+                    .small()
+                    .disabled(self.busy)
+                    .on_click(cx.listener(|panel, _, _, cx| panel.promote(cx))),
+                )
+                .into_any_element(),
+        )
+    }
+
+    /// The line over a side chat in the right column, as over the other
+    /// pages opened there; none before it was asked anything.
+    pub(super) fn side_header(
+        &self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let button = self.promote_button(cx)?;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let name = div()
+            .min_w_0()
+            .flex_1()
+            .flex()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div()
+                    .flex_none()
+                    .child(sand::icon(sand::Icon::Comment, 13.0, p.ink(2).solid())),
+            )
+            .child(
+                div()
+                    .min_w_0()
+                    .flex_shrink_1()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .type_px(s.secondary, s.line_caption)
+                    .weight(weight::BOLD)
+                    .text_color(p.ink(1).solid())
+                    .child(self.side_name(cx)),
+            )
+            .into_any_element();
+        Some(side_sheet_header(name, vec![button], window, cx))
     }
 
     /// The conversation's name; a press renames it.
@@ -212,9 +272,14 @@ impl AgentPanel {
             ));
             ids.push(Some((conversation.id.clone(), name.to_string())));
         }
-        for (pill, depth) in pills.iter_mut().zip(&depths) {
-            pill.tone = glass::Tone::Color(p.page.mix(p.accent, 0.3 + 0.7 * depth));
-        }
+        let pills: Vec<Pill> = pills
+            .into_iter()
+            .zip(depths)
+            .map(|(pill, depth)| {
+                let color = p.page.mix(p.accent, 0.3 + 0.7 * depth);
+                pill.mark(sand::Kind::Chapter(0), Some(color))
+            })
+            .collect();
         let selected = known.map_or(0, |at| if ids[0].is_none() { at + 1 } else { at });
         let panel = cx.weak_entity();
         let reveal = (self.pills.revealed.as_ref() != Some(&self.selected)).then(|| {
@@ -235,34 +300,28 @@ impl AgentPanel {
                             "agent-session-{}",
                             pill.key.as_ref().map_or("", |key| key.as_ref())
                         );
-                        let depth = depths[i];
-                        // The one shown is read as such however old it is.
-                        let words = if i == selected { 1.0 } else { depth };
-                        el.debug_selector(move || selector)
-                            .bg(p.accent.alpha(0.02 + 0.14 * depth))
-                            .text_color(p.ink(4).mix(p.ink(1), 0.25 + 0.75 * words).solid())
-                            .when_some(
-                                reveal.clone().filter(|_| i == selected),
-                                |el, (scroll, panel, id)| {
-                                    el.child(
-                                        gpui::canvas(
-                                            move |bounds, window, cx| {
-                                                if reveal_x(&scroll, bounds) {
-                                                    window.request_animation_frame();
-                                                }
-                                                if scroll.bounds().size.width > px(0.) {
-                                                    let _ = panel.update(cx, |panel, _| {
-                                                        panel.pills.revealed = Some(id);
-                                                    });
-                                                }
-                                            },
-                                            |_, _, _, _| {},
-                                        )
-                                        .absolute()
-                                        .inset_0(),
+                        el.debug_selector(move || selector).when_some(
+                            reveal.clone().filter(|_| i == selected),
+                            |el, (scroll, panel, id)| {
+                                el.child(
+                                    gpui::canvas(
+                                        move |bounds, window, cx| {
+                                            if reveal_x(&scroll, bounds) {
+                                                window.request_animation_frame();
+                                            }
+                                            if scroll.bounds().size.width > px(0.) {
+                                                let _ = panel.update(cx, |panel, _| {
+                                                    panel.pills.revealed = Some(id);
+                                                });
+                                            }
+                                        },
+                                        |_, _, _, _| {},
                                     )
-                                },
-                            )
+                                    .absolute()
+                                    .inset_0(),
+                                )
+                            },
+                        )
                     })
                     .on_change(move |i, window, cx| {
                         let Some((id, name)) = ids[i].clone() else {

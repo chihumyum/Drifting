@@ -1040,6 +1040,28 @@ impl AgentPanel {
         self.tray_generation += 1;
     }
 
+    /// The message being written, with its links.
+    fn composer_draft(&self, cx: &App) -> Draft {
+        let field = self.linked.read(cx);
+        let mut draft = field.draft().clone();
+        // The field's own words are the source.
+        draft.changed(&field.area().read(cx).text());
+        draft
+    }
+
+    /// Images attached to a message not sent yet, from another composer.
+    fn add_attached(&mut self, items: Vec<images::Attached>, cx: &mut Context<Self>) {
+        for item in items {
+            let known = |a: &images::Attached| a.image.sha256 == item.image.sha256;
+            if self.attached.len() < dr_agent::images::MAX_IMAGES_PER_MESSAGE
+                && !self.attached.iter().any(known)
+            {
+                self.attached.push(item);
+            }
+        }
+        cx.notify();
+    }
+
     /// Attach image bytes (pasted) to the next message.
     pub fn attach_bytes(&mut self, items: Vec<Vec<u8>>, cx: &mut Context<Self>) {
         self.attach_with(move || items.into_iter().map(images::check).collect(), cx);
@@ -1309,8 +1331,7 @@ impl AgentPanel {
         let generation = self.generation;
         // The Skills its 「/名字」 links still name (a link edited inside
         // is words again).
-        let mut draft = self.linked.read(cx).draft().clone();
-        draft.changed(&text);
+        let draft = self.composer_draft(cx);
         let mut start = Start {
             config,
             book,
@@ -2103,9 +2124,7 @@ impl AgentPanel {
                 ));
             }
             MessageContent::Assistant { message: assistant } => {
-                row = row
-                    .child(self.assistant(assistant_id, assistant, false, window, cx))
-                    .children(self.use_reply(&message.id, assistant, cx));
+                row = row.child(self.assistant(assistant_id, assistant, false, window, cx));
             }
             // A Skill read shows on its call's line.
             MessageContent::ToolResult { call, .. } if self.is_read_skill(call) => return None,
@@ -2156,44 +2175,6 @@ impl AgentPanel {
             }
         }
         Some(row.into_any_element())
-    }
-
-    /// 「放进输入框」 under a side chat's answer.
-    fn use_reply(
-        &self,
-        message: &str,
-        reply: &AssistantMessage,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let main = self.beside.clone()?;
-        let mut words = Vec::new();
-        for block in &reply.blocks {
-            match block {
-                ContentBlock::Text { text, .. } if !text.trim().is_empty() => {
-                    words.push(text.trim().to_owned());
-                }
-                // On its way to an answer.
-                ContentBlock::ToolCall { .. } => return None,
-                _ => {}
-            }
-        }
-        let words = words.join("\n\n");
-        (!words.is_empty()).then(|| {
-            div()
-                .flex()
-                .child(
-                    Button::new(
-                        SharedString::from(format!("side-use-reply-{message}")),
-                        t(cx, dr_i18n::keys::agent_aside::USE_REPLY),
-                    )
-                    .text()
-                    .small()
-                    .on_click(move |_, _, cx| {
-                        let _ = main.update(cx, |main, cx| main.put_in_composer(&words, cx));
-                    }),
-                )
-                .into_any_element()
-        })
     }
 
     /// One card for each module a tool result names (`custom_modules`):
@@ -3780,10 +3761,11 @@ impl Render for AgentPanel {
             && !self.transcript_is_near_bottom();
         let context_modal = self.context_modal(window, cx);
         let memory = self.memory_float(window, cx);
-        let title = self
-            .beside
-            .is_none()
-            .then(|| self.title_row(columns.is_some(), window, cx));
+        let title = if self.beside.is_none() {
+            Some(self.title_row(columns.is_some(), window, cx))
+        } else {
+            self.side_header(window, cx)
+        };
         let transcript_area = if let Some(page) = draft_page {
             div()
                 .relative()

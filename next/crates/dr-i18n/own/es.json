@@ -14,11 +14,11 @@
     "noContext": "Aún no hay contexto",
     "noReferences": "Aún no hay referencias",
     "panel": "Referencias y charla paralela",
+    "promote": "Convertir en chat normal",
     "references": "Referencias",
     "saveAsEntry": "Guardar como entrada",
     "saveFailed": "No se pudo guardar como entrada. Inténtalo de nuevo.",
-    "side": "Charla paralela",
-    "useReply": "Usar en el mensaje"
+    "side": "Charla paralela"
   },
   "agentImages": {
     "image": "Imagen",

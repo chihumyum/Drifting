@@ -14,11 +14,11 @@
     "noContext": "還沒有上下文",
     "noReferences": "還沒有引用",
     "panel": "引用與旁聊",
+    "promote": "轉為正式對話",
     "references": "引用",
     "saveAsEntry": "存成條目",
     "saveFailed": "沒能存成條目，請重試。",
-    "side": "旁聊",
-    "useReply": "放進輸入框"
+    "side": "旁聊"
   },
   "agentImages": {
     "image": "圖片",

@@ -858,7 +858,10 @@ impl AgentPanel {
                     self.selected.as_ref() == Some(&item.id),
                     !item.active.is_empty(),
                     item.last_created_ms,
-                    item.origin.as_ref().map(|origin| origin.side),
+                    item.origin
+                        .as_ref()
+                        .filter(|origin| origin.side || origin.is_branch())
+                        .map(|origin| origin.side),
                 )
             })
             .collect();

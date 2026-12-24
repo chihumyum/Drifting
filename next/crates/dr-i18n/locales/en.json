@@ -14,11 +14,11 @@
     "noContext": "No context yet",
     "noReferences": "No references yet",
     "panel": "References and side chat",
+    "promote": "Turn into a full chat",
     "references": "References",
     "saveAsEntry": "Save as entry",
     "saveFailed": "Could not save it as an entry. Try again.",
-    "side": "Side chat",
-    "useReply": "Use in message"
+    "side": "Side chat"
   },
   "agentImages": {
     "image": "Image",

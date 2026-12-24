@@ -14,11 +14,11 @@
     "noContext": "아직 컨텍스트가 없습니다",
     "noReferences": "아직 참조가 없습니다",
     "panel": "참조와 곁대화",
+    "promote": "일반 대화로 전환",
     "references": "참조",
     "saveAsEntry": "항목으로 저장",
     "saveFailed": "항목으로 저장하지 못했습니다. 다시 시도하세요.",
-    "side": "곁대화",
-    "useReply": "입력란에 넣기"
+    "side": "곁대화"
   },
   "agentImages": {
     "image": "이미지",
