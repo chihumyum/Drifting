@@ -20,6 +20,8 @@ cargo xtask ios --print-config          # 只打印这一套配置
 ```
 
 - 要 Xcode（给 SDK 和模拟器）和一次 `rustup target add aarch64-apple-ios-sim`。不要 Xcode 工程，不要开发者账号：程序由 `cargo build` 编，`.app` 由 xtask 拼（`app/drifting-ios/Info.plist` 加字体），签名是临时签名。
+- **钥匙串要知道应用是谁。** iOS 按应用的身份存密钥，身份写在签名里；模拟器用的临时签名里没有，模拟器改从可执行文件的一段里读（`app/drifting-ios/Simulator.entitlements`，由 `build.rs` 链接进去）。没有它，钥匙串一读就报错，账号服务起不来，登录和首次启动那张卡都不出现，Agent 的密钥也存不住。真机从描述文件里拿。
+- 看登录的界面又不碰官方服务：把 `DRIFTING_DEV_API_BASE_URL` 设成本机一个没人听的端口（开发版才认）。
 - xtask 直接调系统目录里的 `simctl`，不走 `xcrun simctl`：Xcode 升级以后，头一次 `xcrun simctl`、`xcodebuild` 会装组件，弹管理员密码框。
 - 数据在模拟器给应用的容器里：`Library/Application Support/cc.drifting.next.dev/`，不碰这台 Mac 的库。同一台模拟器只有一份应用，两个 worktree 同时跑要各用一台（`--device`）。
 - 本机环境里以 `DRIFTING_` 开头的开发开关会带给应用（`DRIFTING_BOOK`、`DRIFTING_APPEARANCE` 等）。
