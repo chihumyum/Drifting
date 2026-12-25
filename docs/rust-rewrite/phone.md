@@ -24,6 +24,15 @@
 
 哪一栏能铺满、推多远算数，都是 `phone/stand.rs` 里的纯函数，单元测试直接测它。站在哪一格（`Stand`）不另存：由原来的 `left.open`、`right.open`、铺满和时间线开没开算出来，所以存过的布局、快捷动作和桥都照旧。
 
+## 读与写
+
+- 滑动只滚页面，不落光标、不选字。点一个名字出它的卡（描述，打开 / 批注 / 交给 Agent）；点别处落光标，开始写。写着的时候名字就是普通的字，按住它才出卡。
+- 正文有光标时，键盘上沿有一行：格式、撤销、批注、交给 Agent，右边是沉浸写作和收起键盘。「格式」把这一行换成格式，再点左头的箭头换回来。桌面的浮条手机上不出。
+- 按住一句话选中整句，两头有柄可以拖；这一行变成拷贝、批注、交给 Agent，右边是格式和 ×。这时不出键盘。
+- 批注从脚下升起，上面写着批的是哪一句（或哪个条目）。写了字以后点卡外面只收键盘，不丢字；× 才丢。「交给 Agent」把那一句和写的字一起放进 Agent 的输入框，不发出去，也不留批注。
+- 素材的页面：图占满宽，批注排在图下面；点工具条上的框，用手指在图上拉一块写批注。
+- 光标一直滚在键盘和这一行上面。
+
 ## 工作区以外
 
 - 搜索是一整页：结果在上，输入框贴着键盘；点中的那一句打开后，稿纸推回来。
@@ -47,9 +56,9 @@
 
 ## 代码
 
-外壳在 `next/crates/dr-shell/src/workspace/phone/`：`mod.rs`（状态、手势、怎么摆）、`stand.rs`（规则）、`foot.rs`（脚下一行、时间线）、`cards.rs`（⋯、大纲、药丸的卡）、`fore_edge.rs`（书口）。面板和页面仍在各自的 crate 里，手机上的不同写在原处的分支里。
+外壳在 `next/crates/dr-shell/src/workspace/phone/`：`mod.rs`（状态、手势、怎么摆）、`stand.rs`（规则）、`foot.rs`（脚下一行、时间线）、`cards.rs`（⋯、大纲、药丸的卡）、`fore_edge.rs`（书口）。键盘上沿那一行在 `workspace/phone_keys.rs`；按住选句、拖柄在 `gpui-prose` 的 `input/touch.rs`；名字的卡在 `dr-editor` 的 `assist/phone.rs`。面板和页面仍在各自的 crate 里，手机上的不同写在原处的分支里。
 
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
+触摸测试在 `next/crates/dr-shell/tests/phone.rs`，读与写的在 `next/crates/dr-view-page/tests/v5_phone.rs`：真的触摸事件走 GPUI 的识别器。
 
 ## 在 Mac 上看
 

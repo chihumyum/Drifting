@@ -1287,6 +1287,9 @@ impl MediaPage {
                 cx,
             ),
         });
+        if let Some(name) = self.info().map(|m| m.title.clone()) {
+            view.update(cx, |c, _| c.set_quote(name));
+        }
         let sub = cx.subscribe_in(&view, window, |page, _, e: &ComposerEvent, window, cx| {
             match e {
                 ComposerEvent::Saved(id) => {
@@ -2082,6 +2085,7 @@ impl MediaPage {
             .flex_col()
             .gap(px(8.0));
         let column = div()
+            .debug_selector(|| "material-comments".into())
             .flex_none()
             .map(|el| {
                 if theme.touch() {

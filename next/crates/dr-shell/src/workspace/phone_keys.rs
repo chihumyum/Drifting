@@ -141,6 +141,8 @@ pub(super) fn row(
             .flex_row()
             .items_center()
             .child(slab_edge(p, HEIGHT / 2.0))
+            // A page still coasting under it does not take its taps.
+            .child(touch::fixed())
             .children(buttons),
     );
     Some(surface.into_any_element())
@@ -438,4 +440,17 @@ pub(super) fn register(cx: &mut App) {
             }
         },
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_row_stands_on_the_keyboard_or_clear_of_the_home_indicator() {
+        assert_eq!(row_bottom(34.0, 300.0), 308.0);
+        assert_eq!(row_bottom(34.0, 0.0), 34.0);
+        // No indicator: never against the window's edge.
+        assert_eq!(row_bottom(0.0, 0.0), 8.0);
+    }
 }

@@ -368,18 +368,20 @@ impl Workspace {
                 .and_then(|g| g.0.get(entry))
                 .map(|b| point(b.left(), b.bottom() + px(8.0)))
         });
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let pos = composer_at(at, window);
-        let name = crate::v3::entry_target(&entry)
-            .and_then(|target| Some(self.book.title(&target)?.to_owned()))
-            .unwrap_or_default();
-        let composer = cx.new(|cx| {
-            let mut composer =
-                CommentComposer::for_entry(lib, book, entry, pos, locale, window, cx);
-            composer.set_quote(name);
-            composer
-        });
+        let composer =
+            cx.new(|cx| CommentComposer::for_entry(lib, book, entry, pos, locale, window, cx));
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
+    }
+
+    /// What a comment on `entry` names over its field on a phone.
+    fn entry_name(&self, entry: &str) -> String {
+        crate::v3::entry_target(entry)
+            .and_then(|target| Some(self.book.title(&target)?.to_owned()))
+            .unwrap_or_default()
     }
 
     /// Opens a comment composer on an entire `module` of `entry`.
@@ -400,12 +402,14 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let module = module.to_owned();
         let pos = composer_at(at, window);
         let composer = cx.new(|cx| {
             CommentComposer::for_module(lib, book, entry, module, pos, locale, window, cx)
         });
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
@@ -429,12 +433,14 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self.entry_name(entry);
         let entry = entry.to_owned();
         let module = module.to_owned();
         let pos = composer_at(at, window);
         let composer = cx.new(|cx| {
             CommentComposer::for_part(lib, book, entry, module, part, pos, locale, window, cx)
         });
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
@@ -455,10 +461,16 @@ impl Workspace {
         }
         let locale = crate::Strings::get(cx).locale();
         let book = self.book_id.clone();
+        let name = self
+            .book
+            .material_info(asset)
+            .map(|m| m.title.clone())
+            .unwrap_or_default();
         let asset = asset.to_owned();
         let pos = composer_at(at, window);
         let composer = cx
             .new(|cx| CommentComposer::for_asset(lib, book, asset, None, pos, locale, window, cx));
+        composer.update(cx, |c, _| c.set_quote(name));
         self.show_composer_with_focus(composer, return_focus, window, cx);
     }
 
