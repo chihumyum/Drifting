@@ -69,12 +69,9 @@ fn every_copied_key_is_used() {
     // 0.1, in summary.md and the import's done dialog).
     for entry in std::fs::read_dir(here.parent().unwrap()).unwrap() {
         let path = entry.unwrap().path();
-        let view = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| {
-                n.starts_with("dr-view-") || ["dr-mirror", "dr-app", "dr-import-v1"].contains(&n)
-            });
+        let view = path.file_name().and_then(|n| n.to_str()).is_some_and(|n| {
+            n.starts_with("dr-view-") || ["dr-mirror", "dr-app", "dr-import-v1"].contains(&n)
+        });
         if view && path.join("src").is_dir() {
             sources(&path.join("src"), &mut source);
         }
