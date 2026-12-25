@@ -162,10 +162,12 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Where a touch that caught a coasting scroll came down on something
-/// [`fixed`], and how far it has moved since.
+/// Where a touch came down, and how far it has moved since.
+type Down = (gpui::Point<Pixels>, Pixels);
+
+/// The touch that caught a coasting scroll on something [`fixed`].
 #[derive(Clone, Default)]
-struct Caught(Rc<Cell<Option<(gpui::Point<Pixels>, Pixels)>>>);
+struct Caught(Rc<Cell<Option<Down>>>);
 
 impl Global for Caught {}
 
