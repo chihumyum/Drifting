@@ -511,6 +511,54 @@ fn images_handed_over_from_a_page_wait_in_the_windows_agent_composer(cx: &mut Te
     close(&views, &fixture, cx);
 }
 
+/// A page's words (the module a phone's workbench shows) wait in an empty
+/// composer and go back untouched ones only: what the author wrote stays.
+#[gpui::test]
+fn a_pages_words_wait_in_an_empty_composer_and_are_taken_back(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(Vec::new()));
+    let (views, cx) = open(
+        cx,
+        &fixture,
+        driver.clone(),
+        &[Provider::Deepseek],
+        "http://127.0.0.1:9/models",
+    );
+    let offer = |words: Option<&str>, cx: &mut VisualTestContext| {
+        views
+            .shell
+            .update(cx, |ws, window, cx| match words {
+                Some(words) => ws.offer_agent_words(words.to_owned(), window, cx),
+                None => ws.take_back_agent_words(cx),
+            })
+            .unwrap();
+    };
+    offer(Some("「伏笔追踪」 "), cx);
+    let panel = cx
+        .update(|_, cx| {
+            dr_view_agent::panels(cx)
+                .into_iter()
+                .find(|p| p.entity_id() != views.panel.entity_id())
+        })
+        .expect("the window's own 「Agent」");
+    let text =
+        |cx: &mut VisualTestContext| panel.read_with(cx, |p, cx| p.composer().read(cx).text());
+    assert_eq!(text(cx), "「伏笔追踪」 ");
+    // Another page over it: its own name.
+    offer(Some("「人物弧光」 "), cx);
+    assert_eq!(text(cx), "「人物弧光」 ");
+    offer(None, cx);
+    assert_eq!(text(cx), "");
+    let field = panel.read_with(cx, |p, _| p.composer_links());
+    field.update(cx, |f, cx| f.set_text("雾港那一章", cx));
+    offer(Some("「伏笔追踪」 "), cx);
+    assert_eq!(text(cx), "雾港那一章");
+    offer(None, cx);
+    assert_eq!(text(cx), "雾港那一章");
+    assert!(driver.requests().is_empty());
+    close(&views, &fixture, cx);
+}
+
 #[gpui::test]
 fn a_model_that_cannot_see_is_not_asked_and_the_agent_says_so(cx: &mut TestAppContext) {
     let fixture = Fixture::new();

@@ -354,6 +354,7 @@ impl Bench {
         cx.defer(move |cx| {
             ws.update(cx, |ws, cx| {
                 ws.nav.forget(&target);
+                ws.forget_over(&target, cx);
                 cx.notify();
             })
             .ok();
@@ -662,6 +663,7 @@ impl Bench {
                         ws.update(cx, |ws, cx| {
                             ws.open(Target::Module(id), Open::KEEP, cx);
                             ws.nav.forget(&old);
+                            ws.forget_over(&old, cx);
                             cx.notify();
                         })
                         .ok();

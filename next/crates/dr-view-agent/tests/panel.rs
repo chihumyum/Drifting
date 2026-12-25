@@ -2220,7 +2220,7 @@ fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
     let (views, cx) = open_on_a_phone(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
     for keyboard in [0., 336.] {
-        cx.update(|_, cx| dr_ui::touch::set_room(0., keyboard, cx));
+        cx.update(|_, cx| dr_ui::touch::set_room(0., keyboard, keyboard, cx));
         draw(cx);
         draw(cx);
         let foot = px(PHONE.1 - keyboard);
