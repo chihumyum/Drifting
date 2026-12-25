@@ -425,21 +425,28 @@ fn a_pan_on_a_card_scrolls_and_leaves_it_where_it_is(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
     let mut phone = Phone::open(cx);
-    let from = phone.lane_middle(1) + point(px(120.0), px(0.0));
+    // Across the lanes: all of them show, so there is an end either way.
+    // GPUI takes a pan's speed from when its moves arrive, and on a machine
+    // that is busy it may come out against the finger.
+    let from = phone.lane_middle(0);
     phone.touch(TouchPhase::Started, from);
     for i in 1..=8 {
         phone.touch(
             TouchPhase::Moved,
-            from + point(px(20.0 * i as f32), px(0.0)),
+            from + point(px(0.0), px(10.0 * i as f32)),
         );
     }
-    phone.touch(TouchPhase::Ended, from + point(px(160.0), px(0.0)));
-    for _ in 0..3 {
+    phone.touch(TouchPhase::Ended, from + point(px(0.0), px(80.0)));
+    let still = phone.at_card(0, 0);
+    // Its first steps may go nowhere, until it is where the finger was
+    // foreseen to be.
+    for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(8));
         phone.cx.update(|window, cx| window.simulate_next_frame(cx));
         phone.frame();
     }
     let at = phone.at_card(0, 0);
+    assert_eq!(at, still, "against the end");
     phone.tap(at);
     assert!(phone.sheet_open(), "the card's own card opened");
 }
