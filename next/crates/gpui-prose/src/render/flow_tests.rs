@@ -4,9 +4,9 @@
 //! above it change, and the page follows the caret.
 
 use gpui::{
-    AppContext as _, Context, Entity, EntityInputHandler as _, InteractiveElement as _,
-    IntoElement, ParentElement as _, Render, ScrollHandle, StatefulInteractiveElement as _,
-    Styled as _, TestAppContext, VisualTestContext, Window, div, point, px, size,
+    AppContext as _, Bounds, Context, Entity, EntityInputHandler as _, InteractiveElement as _,
+    IntoElement, ParentElement as _, Pixels, Render, ScrollHandle, StatefulInteractiveElement as _,
+    Styled as _, TestAppContext, VisualTestContext, Window, WindowInsets, div, point, px, size,
 };
 
 use crate::{
@@ -388,4 +388,28 @@ fn a_held_paragraph_stays_in_view_while_the_page_settles(cx: &mut TestAppContext
     grow(600., cx);
     assert_eq!(scroll.offset().y, left);
     assert!(!shown(top(cx)), "{:?}", top(cx));
+}
+
+#[test]
+fn a_keyboard_and_the_bars_leave_less_of_the_page_to_see() {
+    let window = size(px(402.), px(874.));
+    let page = |top: f32, bottom: f32| {
+        Bounds::from_corners(point(px(0.), px(top)), point(px(402.), px(bottom)))
+    };
+    let shown = |view: Bounds<Pixels>, bars: (f32, f32), keyboard: f32| {
+        let mut insets = WindowInsets::default();
+        insets.safe_area.top = px(bars.0);
+        insets.safe_area.bottom = px(bars.1);
+        insets.ime.bottom = px(keyboard);
+        super::flow::uncovered(view, &insets, window)
+    };
+    // A desktop's window has neither.
+    assert_eq!(shown(page(0., 874.), (0., 0.), 0.), page(0., 874.));
+    // A phone's: the notch and the home bar, then the keyboard over the bar.
+    assert_eq!(shown(page(0., 874.), (62., 34.), 0.), page(62., 840.));
+    assert_eq!(shown(page(0., 874.), (62., 34.), 308.), page(62., 566.));
+    // A page that ends above the keyboard is not cut again.
+    assert_eq!(shown(page(100., 500.), (62., 34.), 308.), page(100., 500.));
+    // One wholly under it is scrolled as if nothing covered it.
+    assert_eq!(shown(page(600., 800.), (62., 34.), 308.), page(600., 800.));
 }

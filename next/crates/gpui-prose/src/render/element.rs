@@ -249,7 +249,11 @@ impl Element for ParagraphElement {
             match self.typewriter.filter(|_| self.comp.is_none()) {
                 // Typewriter scrolling: the caret's row to the line.
                 Some(position) => {
-                    let view = window.content_mask().bounds;
+                    let view = super::flow::uncovered(
+                        window.content_mask().bounds,
+                        &window.insets(),
+                        window.viewport_size(),
+                    );
                     if let Some(wanted) = typewriter_bounds(cursor, view, position) {
                         window.request_autoscroll(wanted);
                     }

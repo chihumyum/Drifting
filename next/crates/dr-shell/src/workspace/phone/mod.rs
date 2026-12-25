@@ -519,9 +519,11 @@ pub(super) fn desk(
         cx,
     );
 
-    // The panels lie under the paper, at the window's edges.
-    let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, foot_h, window, cx));
-    let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, foot_h, window, cx));
+    // The panels lie under the paper, at the window's edges; what is typed at
+    // the foot of one (the Agent's box) stands on the keyboard.
+    let panel_foot = room.keyboard.max(foot_h);
+    let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, panel_foot, window, cx));
+    let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, panel_foot, window, cx));
 
     let foot_view = (foot_top < h)
         .then(|| foot::timeline(ws, foot_top, h, foot_h, window, cx))

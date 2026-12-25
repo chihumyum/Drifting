@@ -17,7 +17,8 @@
 //! alone: a correction above moves what is shown.
 //!
 //! Requests to keep the caret in view (the paragraph's autoscroll) move the
-//! page too.
+//! page too; on a phone, in view means clear of the software keyboard and the
+//! system's bars ([`uncovered`]).
 
 use std::{
     cell::{Cell, RefCell},
@@ -27,8 +28,9 @@ use std::{
 };
 
 use gpui::{
-    AnyElement, App, AvailableSpace, Bounds, ContentMask, Element, ElementId, GlobalElementId,
-    InspectorElementId, LayoutId, Pixels, ScrollHandle, Style, Window, point, px, relative, size,
+    AnyElement, App, AvailableSpace, Bounds, ContentMask, Edges, Element, ElementId,
+    GlobalElementId, InspectorElementId, LayoutId, Pixels, ScrollHandle, Size, Style, Window,
+    WindowInsets, point, px, relative, size,
 };
 
 use crate::layout::HeightIndex;
@@ -56,6 +58,26 @@ impl PageScroll {
             for_author: Rc::default(),
         }
     }
+}
+
+/// The part of `view` (window pixels) nothing of the system lies over: all
+/// of it on a desktop, what the software keyboard and the bars leave of it on
+/// a phone. All of it too when they leave nothing.
+pub fn uncovered(
+    view: Bounds<Pixels>,
+    insets: &WindowInsets,
+    window: Size<Pixels>,
+) -> Bounds<Pixels> {
+    let covered = insets.effective();
+    if covered == Edges::default() {
+        return view;
+    }
+    let top = view.top().max(covered.top);
+    let bottom = view.bottom().min(window.height - covered.bottom);
+    if bottom <= top {
+        return view;
+    }
+    Bounds::from_corners(point(view.left(), top), point(view.right(), bottom))
 }
 
 /// How long a paragraph the page was sent to is held in view.
@@ -290,6 +312,8 @@ impl Element for FlowItems {
         // A request to scroll made before these items is not theirs.
         window.take_autoscroll();
         let view = window.content_mask().bounds;
+        // Where what the author is to see goes.
+        let shown = uncovered(view, &window.insets(), window.viewport_size());
         let visible = bounds.intersect(&view);
         {
             let mut state = self.state.borrow_mut();
@@ -316,7 +340,7 @@ impl Element for FlowItems {
                     let mut index = self.heights.borrow_mut();
                     index.top(item) as f32 + state.shift(&mut index)
                 };
-                let wanted = view.top() + view.size.height / 3.;
+                let wanted = shown.top() + shown.size.height / 3.;
                 if state.scroll_page_for_author(f32::from(wanted - (bounds.top() + px(y)))) != 0. {
                     window.request_animation_frame();
                 } else {
@@ -417,14 +441,14 @@ impl Element for FlowItems {
             // A held paragraph is there to be read: its first line at the
             // bottom edge is not enough.
             let low = if held == Some(item) {
-                view.bottom() - view.size.height / 3.
+                shown.bottom() - shown.size.height / 3.
             } else {
-                view.bottom()
+                shown.bottom()
             };
-            if at >= view.top() && at < low {
+            if at >= shown.top() && at < low {
                 state.reveal = None;
             } else {
-                let wanted = view.top() + view.size.height / 3.;
+                let wanted = shown.top() + shown.size.height / 3.;
                 let dy = state.scroll_page_for_author(f32::from(wanted - at));
                 if dy == 0. {
                     state.reveal = None;
@@ -454,10 +478,10 @@ impl Element for FlowItems {
             && has_page
             && !revealing
         {
-            let dy = if wanted.top() < view.top() {
-                f32::from(view.top() - wanted.top())
-            } else if wanted.bottom() > view.bottom() {
-                f32::from(view.bottom() - wanted.bottom())
+            let dy = if wanted.top() < shown.top() {
+                f32::from(shown.top() - wanted.top())
+            } else if wanted.bottom() > shown.bottom() {
+                f32::from(shown.bottom() - wanted.bottom())
             } else {
                 0.
             };
