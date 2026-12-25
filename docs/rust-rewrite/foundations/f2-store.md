@@ -1,5 +1,7 @@
 # F2 dr-store：存储基座
 
+> 2026-12-25（r1225，同步 v2 要的本地能力）：一篇文档的多条更新一次导入（「文档持有者」）；迁移 `0010_sync_records` 加同步记录的隔离表和整书、附件的删除记录；导出带起点、完整历史先自检；「服务器已有什么」可以按服务器清单一次重设（「同步状态」）。版本向量的规范编码在 [version-vector-format.md](../version-vector-format.md)。
+
 > 2026-12-13　持有者公开待写状态和可失败的刷新操作。迁移 0009 保存远端删除范围。详见[恢复与同步](../recovery-and-sync.md)。下文的交回记录保留当时的状态。
 
 > 2026-11-15 夜里（内核 v5 DW）：迁移 `0008_local_book` 加一张本机表 `local_book`，记「只在这台设备上的书」（编辑模板的工作区）：`Library::keep_local` 在写第一篇文档之前打标记，`local_book`、`local_books`（只列还有文档的）、`set_local_note`、`is_local_doc`；同步读的单子 `docs_with_local_changes`、`export_for_upload`、`purged_docs`、`assets_pending_upload` 和新的 `syncable_docs` 都不列它，标记一行留着不删（像清除记录），所以清除记录也不上传。回归 `dr-store/tests/local_book.rs`。
@@ -117,9 +119,18 @@ lib.activity_since(ts_ms)?;                         // 某时间起谁改了哪�
 lib.settlements(Some(session), None)?;              // Agent 结算记录
 
 // 同步
-lib.export_for_upload(doc_id)?;                     // remote_vv 之后的改动（先 sync_to_disk）
-lib.mark_uploaded(doc_id, &vv)?; lib.docs_with_local_changes()?;
-lib.assets_pending_upload()?; lib.mark_asset_uploaded(asset_id, variant)?;
+lib.docs_with_local_changes()?;                     // 有操作没上传的
+lib.docs_to_register()?;                            // 一条操作都没有、服务器还不知道的（登记后 mark_uploaded(id, &空)）
+let batch = lib.export_for_upload(doc_id)?;         // remote_vv 之后的改动（先 sync_to_disk）：{ start, vv, bytes }
+lib.export_since(doc_id, &have)?;                   // 从服务器说的版本起；start 原样是 have
+lib.export_history(doc_id)?;                        // 从头的完整历史，已导进空文档核对过（折叠、修复用）
+lib.mark_uploaded(doc_id, &vv)?;                    // 并进去；lib.set_remote_vv(doc_id, &vv) 是「正好是这么多」
+lib.assets_pending_upload()?; lib.mark_asset_uploaded(asset_id, variant)?; lib.forget_asset_upload(asset_id, variant)?;
+lib.purges_to_upload()?; lib.mark_purge_uploaded(&purge)?; // 没上传的删除：书、文档、附件
+lib.adopt_inventory(&ServiceInventory { docs, purged_docs, purged_books, assets, purged_assets })?; // 按清单重设上面全部
+lib.quarantine(&QuarantineEntry { .. })?;           // 用不了的记录放一边；再失败一次就再调一次（次数加一）
+lib.quarantined()?; lib.quarantined_of(SyncChannel::Docs, doc_id)?; lib.release_quarantined(object_id)?;
+// 要和游标同一个事务：local_write 里的 tx.quarantine(..) / tx.release_quarantined(..) / tx.set_state(..)
 
 // 派生索引
 // 派生器返回 DerivedUpdate::Full(Derived) 或 ::Patch(DerivedPatch)；DeriveInput.held 说明是不是持有者的文档
@@ -141,6 +152,10 @@ lib.remove_asset(asset_id)?; lib.collect_asset_garbage()?;
 
 lib.purge_doc(doc_id)?;                             // 一个事务删掉一篇文档的所有行，并记下「删过」
 lib.purged(doc_id)?; lib.purged_docs(Some(book))?; lib.book_purged(book)?; // 删过什么（给同步）
+lib.purge_book(book)?;                              // 整本：文档、附件、本机状态一次删完，记一条
+lib.purge_asset(book, asset_id)?;                   // 作者永久删除一个附件：删字节并记下（字节没到过这台也记）
+lib.discard_asset(book, asset_id)?;                 // 收回没人用上的副本：传上去过才记
+lib.apply_remote_purge(&doc, catalog)?; lib.apply_remote_book_purge(&book)?; lib.apply_remote_asset_purge(&asset)?;
 lib.forget_purged(doc_id)?; lib.forget_purged_book(book)?;               // 有意让它回来（重新导入）
 // 再建删过的文档（CreateIfMissing、register），或往删光的书里建文档：StoreError::Purged
 // 用 OpenDoc::Existing 打开删过的文档照旧是 NotFound（什么都没存），要分清用 lib.purged()
@@ -233,10 +248,13 @@ match lib.try_close() { Err(CloseRefused { error, library }) => /* 还有文档�
   - `0004_local_state`：本机小状态表；同时把 F3 暂借在 `library_meta` 里的 `ws.recent` 原样搬过去（模块 `ws`、键 `recent`）；
   - `0005_purged_doc`：彻底删除的记录（见「彻底删除」）；
   - `0006_reference_by_book`：`reference` 按书的索引（见「派生索引」）；
-  - `0007_agent_runtime`：帮手的本机日志（M27 写，F2 第七轮审过，见「本机表」）。
+  - `0007_agent_runtime`：帮手的本机日志（M27 写，F2 第七轮审过，见「本机表」）；
+  - `0008_local_book`：只在这台设备上的书；
+  - `0009_purge_scope`：删除记录加 `closes_book`；
+  - `0010_sync_records`：同步记录的隔离表 `sync_quarantine`；整书和附件的删除记录 `purged_book`、`purged_asset`；`purged_doc` 加 `uploaded_ms`（旧记录都算没上传）。
 
   测试 `a_baseline_library_gets_the_later_published_migrations` 用只有基线的旧库走一遍真实的升级：先拍安全快照，再在影子库上迁后面几条，正文和已有标签都在。
-- **哈希还没人钉**：`PINNED` 里八条现在都是 `None`（F8 的约定：第一个 0.2 版本发布时才填），门禁只提示「not published yet」。以前 dr-store 自己有一个 `PUBLISHED` 测试钉着前三条，第三轮删了，免得两份名单。监管会话定了：等第一个 0.2 版本真正发布时再钉，在那之前保持「未冻结」。
+- **哈希还没人钉**：`PINNED` 里现在都是 `None`（F8 的约定：第一个 0.2 版本发布时才填），门禁只提示「not published yet」。以前 dr-store 自己有一个 `PUBLISHED` 测试钉着前三条，第三轮删了，免得两份名单。监管会话定了：等第一个 0.2 版本真正发布时再钉，在那之前保持「未冻结」。
 
 ### 表
 
@@ -250,7 +268,8 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 | `loro_snapshot` | 每篇一份完整快照（普通表：快照是 MB 级大块） |
 | `loro_head` | 每篇文档最新落盘的 `seq`、版本向量、frontiers、时间，和每次追加同一个事务写 |
 | `loro_peer` | 每（设备，文档）的对等方与换代号 |
-| `sync_doc` | 服务器已有到哪：`remote_vv` |
+| `sync_doc` | 服务器已有到哪：`remote_vv`。有这一行就是服务器知道这篇，版本向量可以是空的 |
+| `sync_quarantine` | 用不了的同步记录（`0010`）：对象 id、频道、序号、说的是哪篇文档或附件、哪本书、原因、说明、服务器给的整条元数据、App 版本、第一次和最近一次的时间、试过几次 |
 | `history_label` | 历史标签，带 `book_frontiers` |
 | `agent_settlement` | Agent 结算：会话、轮次、调用、文档、`seq`、前后 frontiers、摘要。没有审阅状态 |
 | `index_state` | 每篇派生数据对应的 `indexed_seq` 和 frontiers，以及字数、字符数、段数 |
@@ -260,7 +279,8 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 | `import_run`、`import_book`、`import_doc`、`import_anchor`、`import_original` | 导入回执（`0001`，M10 写） |
 | `ws_journal` | F3 的本机日志（`0003`，F3 写） |
 | `local_state` | 本机小状态（`0004`）：`(scope, key)` → 文本值，可带 `book_id` |
-| `purged_doc` | 彻底删除过的文档（`0005`）：`doc_id`、`kind`、`book_id`、时间 |
+| `purged_doc` | 彻底删除过的文档（`0005`）：`doc_id`、`kind`、`book_id`、时间、`uploaded_ms`（`0010`） |
+| `purged_book`、`purged_asset` | 整本删掉的书、永久删除的附件（`0010`）：id、（附件的）书、时间、`uploaded_ms` |
 | `agent_session`、`agent_event` | 帮手的本机日志（`0007`，M27）：会话（对话文档、书、时间，建了不改）和每个会话从 1 起连续编号的事件（JSON 原样存，dr-store 不解析） |
 
 ### 文档持有者
@@ -359,7 +379,14 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 
 ### 同步状态
 
+代码在 `sync_state.rs`、`quarantine.rs`。
+
 - `sync_doc.remote_vv`：服务器已有到哪。`export_for_upload` 先 `sync_to_disk`（断电也不会丢、并抬高水位），再从文档导出 `remote_vv` 之后的改动；收到确认后 `mark_uploaded` 合并进去。
+- **导出带起点**：`UploadBatch.start` 就是导出时用的那个版本，不是 Loro 元数据里的 `partial_start_vv`；服务器说它只有到哪，就用 `export_since(它说的版本)` 重导，里面有这台没见过的对等方也照样原样带上。
+- **完整历史**（`export_history`）：`ExportMode::all_updates()`，从不用浅快照。交出去之前先导进一篇空文档，版本向量、frontiers、内容和每段文字的样式都和存着的一样才算好，否则 `StoreError::IncompleteExport`，因为服务器会拿它顶替旧的记录。在副本上做，编辑器开着这篇也不卡。
+- **没有操作的文档**：正文只登记、没打开过时没有操作可传，`docs_to_register` 列出来，登记以后在 `sync_doc` 里留一行空的版本向量。
+- **服务器有什么只是这台设备的看法**。服务器从备份恢复过、或者丢了对象时，用 `adopt_inventory` 按服务器列的清单在一个事务里重设：文档版本、附件、三种删除记录。清单里没有的就回到「没上传」，下一轮自己补传；只写有差别的行，所以每天对一次账也不费。列清单和重设之间不能上传东西。服务器有而这台没有的不归它管，照常从记录流里拿。
+- **隔离表**：一条用不了的记录不再拦着后面的。原因（`QuarantineReason`）：`damaged`（哈希、解压、导入失败）、`missing-base`（缺依赖，或服务器已经没有它的字节）、`unsupported`（这个版本不认识的类型、格式或编码，或校验不收的内容）、`identity`（和本地文档的身份矛盾）、`busy`（删除一篇正开着的文档）。整条元数据都存着，再试时不用重列。什么时候再试由同步引擎定。清除文档、附件或书时，它的隔离记录一起删。
 - 从服务器导入时，存储层自动把那份数据包含的版本（Loro 的 `decode_import_blob_meta`）并进 `remote_vv`，所以两台设备共有的创世变更不会被当成「只在本机」。还缺依赖、没应用上的那部分不算。
 - `docs_with_local_changes`：`loro_head.vv` 超出 `remote_vv` 的文档，就是「有改动只在这台电脑上」。
 - 资源文件带 `uploaded_ms`：`assets_pending_upload`、`mark_asset_uploaded`。
@@ -400,9 +427,11 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 - `purge_doc` 删掉一篇文档的全部行，同一个事务里在 `purged_doc` 记一笔（文档、种类、所属的书、时间）。
 - **一本书什么时候算删了**：这本书的最后一篇文档被彻底删除以后，也就是「有删除记录写着这本书，又没有一篇存着的文档属于它」。不靠文档 id 的格式认书目文档。这时这本书的本机小状态也一起删。
 - **拒绝再建**：删过的文档再用 `CreateIfMissing` 打开、再 `register`，或者往删光的书里建任何文档，都报 `StoreError::Purged`，什么都不写。用 `Existing` 打开删过的文档照旧报 `NotFound`（确实什么都没存），F3 的 `book.get` 之类不用改；要分清「从来没有」和「删过」，用 `lib.purged(id)`。同步拉来的远端更新要先打开（创建）文档才能导入，所以进不来；检查放在建文档的那个事务里，和删除排在同一把写锁后面。
-- **记录一直留着**（每条几十字节）。有意让它回来时先忘掉记录：作者重新导入同一个 0.1 库（M10），或者同步服务说别的设备恢复了这本书（M36），用 `forget_purged` / `forget_purged_book`。
+- **整本删**（`purge_book`，2026-12-25）：以前工作区逐篇清，再逐个删附件，中途断了会剩半本。现在文档、附件行、本机状态和一条 `purged_book` 在同一个事务里，之后再删附件目录（删不掉只占地方，记日志）。书里有一篇文档开着就整个不动，报 `AlreadyOpen`。每篇文档照旧各留一条 `purged_doc`；上传时整书一条就够，不再逐篇列。
+- **附件的删除记录**（`purged_asset`）：只有作者在素材库里永久删除（`asset.purge`，删文件夹带走的也算）才记，字节没到过这台设备也要记，别的设备才知道。扔进最近删除不记（能撤销）；导入失败回滚、整书清除带走的附件不记；`asset.put` 发现同样的字节已经有了、收回调用方那一份时，传上去过才记。删过的附件再导入是 `StoreError::Purged`。同一个 id 存着别的书的字节时不删也不记。
+- **记录一直留着**（每条几十字节）。有意让它回来时先忘掉记录：作者重新导入同一个 0.1 库（M10），或者同步服务说别的设备恢复了这本书（M36），用 `forget_purged` / `forget_purged_book`（书的这一个连附件和整书的记录一起忘）。
 - **帮手的日志和结算**（第七轮）：清除一篇文档时，以它为对话的会话连同事件一起删（按会话记的对话 id 认，不看种类名）。一本书删光时，这本书的会话、以及这本书各篇文档上的 Agent 结算记录也删：书没了，撤销不了，摘要里可能还引着原文。只删一篇、书还在时，结算照旧留着，会话还要显示它。
-- 删除怎么同步到服务器和别的设备是 M36 的事；它要的「这台删过什么」是 `purged_docs`。恢复整库备份时删除记录跟着备份走（备份里的书回来了，就是作者要的）。
+- 删除怎么同步到服务器和别的设备是 M36 的事；它要的是 `purges_to_upload`（还没上传的书、文档、附件），收到别的设备的删除用 `apply_remote_*`，记下时就算已上传。恢复整库备份时删除记录跟着备份走（备份里的书回来了，就是作者要的）。
 
 ### 整库备份与恢复
 

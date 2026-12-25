@@ -281,6 +281,10 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "0009_purge_scope",
         sql: include_str!("../migrations/0009_purge_scope.sql"),
     },
+    Migration {
+        name: "0010_sync_records",
+        sql: include_str!("../migrations/0010_sync_records.sql"),
+    },
 ];
 
 // Which migrations are published (and so frozen) is tracked in one place:

@@ -10,6 +10,17 @@
 
 **交回状态**：第四十批已接收 `handback/track4` → `8275c95f`；第三十七批路径问题修复、永久回归及全套整合检查通过。接收范围为传输层与状态接口，生产调度边界见本文末尾。
 
+## 同步 v2 要的本地能力（2026-12-25，r1225）
+
+引擎按新协议重写时，这几件事改由书库提供；形状和取舍见 [f2-store.md](../foundations/f2-store.md) 的「同步状态」「彻底删除」「资源文件」。
+
+- 一篇文档的多条更新一次应用：`dr_workspace::sync::apply_remote_updates`，逐条给结果，坏的一条不影响别的。
+- 上传的字节：`export_for_upload` / `export_since` / `export_history`；没有操作的文档 `docs_to_register`。
+- 没上传的删除：`purges_to_upload`（整书一条顶下面所有文档和附件）；别的设备的删除：`Library::apply_remote_purge`、`apply_remote_asset_purge`、`dr_workspace::sync::apply_remote_book_purge`。
+- 用不了的记录：`quarantine`，不拦后面的。
+- 每天对账和服务器从备份恢复以后：`adopt_inventory`。
+- 传不了的附件：`assets_held_back`，不拦别的附件。
+
 ## 跟着系统代理走（NP，2026-11-24）
 
 同步的客户端（`SyncHttpClient`）加了 `dr_platform::proxy::system()`：系统设了代理（macOS 网络设置、Windows Internet 选项，或代理环境变量）就走代理，开发用的假服务在本机（`127.0.0.1`、`localhost`、`*.localhost`）或局域网时直连。以前只读环境变量，从访达或开始菜单打开的 App 开着系统代理也直连，直连线路不好时就是「登录正常、同步失败」（0.1 同一个缺口 2026-11-23 修了，`d57fb838a`）。规则、读不到的几种写法和测试在 [F7「第六轮」](../foundations/f7-platform.md#第六轮联网跟着系统代理走np2026-11-24)；同步这边的回归是 `dr-sync/tests/system_proxy.rs`。超时和重试没改。

@@ -63,6 +63,10 @@ pub enum StoreError {
     /// have, and its import guard takes only what it can judge at once.
     #[error("the update depends on operations {0} does not have yet")]
     MissingDependencies(String),
+    /// A document's complete history, imported into an empty document, does
+    /// not give the document back. Nothing left the device.
+    #[error("the exported history of {0} is not the document")]
+    IncompleteExport(String),
     #[error("asset: {0}")]
     Asset(String),
     /// The library's asset gate ([`crate::asset::AssetGate`]) turned a new
@@ -142,6 +146,7 @@ impl StoreError {
             Self::Invalid { what, .. } => format!("invalid:{}", kebab(what)),
             Self::OtherDocument(_) => "other-document".into(),
             Self::MissingDependencies(_) => "missing-dependencies".into(),
+            Self::IncompleteExport(_) => "incomplete-export".into(),
             Self::Asset(_) => "asset".into(),
             Self::QuotaExceeded { .. } => "quota-exceeded".into(),
             Self::Backup { code, .. } => format!("backup:{code}"),

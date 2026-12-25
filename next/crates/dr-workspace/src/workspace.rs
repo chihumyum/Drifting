@@ -897,7 +897,7 @@ impl Workspace {
         let pending_purges = self
             .inner
             .lib
-            .purged_docs(None)
+            .purges_to_upload()
             .map(|p| p.len())
             .unwrap_or(0);
         SyncStatusSnapshot {
@@ -1450,11 +1450,10 @@ impl Workspace {
     /// Close every open document of `book` and delete everything stored for
     /// it on this device: its documents (updates, snapshots, history,
     /// derived rows), its assets and its journal rows (they can no longer be
-    /// undone). Returns (documents, assets) deleted. Refused while one of
+    /// undone); the book is recorded as purged. Returns (documents, assets) deleted. Refused while one of
     /// its documents is in use (an editor holds it). The caller holds the
     /// book's lease.
     pub(crate) fn purge_book(&self, book: &BookId) -> Result<(usize, usize)> {
-        let book_doc = DocId::Book(book.clone()).to_string();
         if lock(&self.inner.books)
             .get(book)
             .is_some_and(|s| s.handle.has_unpersisted())
@@ -1493,40 +1492,15 @@ impl Workspace {
         for h in handles {
             h.close();
         }
-        let lib = &self.inner.lib;
-        let mut docs: Vec<String> = lib
-            .docs(Some(book.as_str()), None)?
-            .into_iter()
-            .map(|d| d.doc_id)
-            .filter(|d| *d != book_doc)
-            .collect();
-        // The book's own document last: until it goes, the book is still in
-        // Recently Deleted and a second purge finishes the job.
-        docs.push(book_doc);
-        let mut purged = 0;
-        for d in &docs {
-            match lib.purge_doc(d) {
-                Ok(()) => purged += 1,
-                Err(StoreError::NotFound(_)) => {}
-                Err(StoreError::AlreadyOpen(_)) => {
-                    return Err(WsError::Conflict(format!("{d} is in use; close it first")));
-                }
-                Err(e) => return Err(e.into()),
+        let purged = match self.inner.lib.purge_book(book.as_str()) {
+            Err(StoreError::AlreadyOpen(d)) => {
+                return Err(WsError::Conflict(format!("{d} is in use; close it first")));
             }
-        }
-        let mut assets: Vec<String> = lib
-            .assets_of_book(book.as_str())?
-            .into_iter()
-            .map(|a| a.asset_id)
-            .collect();
-        assets.sort();
-        assets.dedup();
-        for a in &assets {
-            lib.remove_asset(a)?;
-        }
+            other => other?,
+        };
         self.inner.journal.forget_book(book.as_str())?;
         lock(&self.inner.gates).remove(book);
-        Ok((purged, assets.len()))
+        Ok((purged.documents, purged.assets))
     }
 
     /// Close this workspace's slots of the prose documents `docs`, about to

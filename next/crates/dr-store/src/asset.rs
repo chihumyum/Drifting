@@ -54,7 +54,7 @@ pub const MAX_DISPLAY_BYTES: usize = 8 * 1024 * 1024;
 /// Largest thumbnail the pipeline may produce (0.1: 1 MiB).
 pub const MAX_THUMBNAIL_BYTES: usize = 1024 * 1024;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Variant {
     Source,
     Display,
@@ -70,7 +70,7 @@ impl Variant {
         }
     }
 
-    pub(crate) fn parse(s: &str) -> Option<Self> {
+    pub fn parse(s: &str) -> Option<Self> {
         Some(match s {
             "source" => Self::Source,
             "display" => Self::Display,
@@ -752,6 +752,7 @@ impl Library {
         let book = sanitized_segment(book_id)?;
         let asset = sanitized_segment(asset_id)?;
         reject_symlinks(root, &book, &asset, None)?;
+        crate::purge::check_asset_creatable(&self.reader(), asset_id, book_id)?;
         let dir = root.join(&book).join(&asset);
         if dir.exists() || self.asset(asset_id, Variant::Source)?.is_some() {
             return Err(StoreError::Asset(format!(
@@ -981,8 +982,8 @@ impl Library {
 
     /// Remove `book_id`'s asset: rows first, then its directory, durably.
     /// Bytes stored for another book under the same id are left alone
-    /// (`false`), so purging a record that arrived from elsewhere never
-    /// deletes a different book's file.
+    /// (`false`). No deletion is recorded: the author deleting the asset for
+    /// good is [`Library::purge_asset`].
     pub fn remove_book_asset(&self, book_id: &str, asset_id: &str) -> Result<bool> {
         let owner: Option<String> = self
             .reader()
@@ -998,7 +999,8 @@ impl Library {
         self.remove_asset(asset_id)
     }
 
-    /// Remove an asset: rows first, then its directory, durably.
+    /// Remove an asset's bytes from this device: rows first, then its
+    /// directory, durably.
     pub fn remove_asset(&self, asset_id: &str) -> Result<bool> {
         let book: Option<String> = self
             .reader()
@@ -1013,13 +1015,20 @@ impl Library {
         };
         self.writer()
             .execute("DELETE FROM asset WHERE asset_id = ?1", [asset_id])?;
+        self.delete_asset_files(&book, asset_id)?;
+        Ok(true)
+    }
+
+    /// Delete the directory of an attachment whose rows are gone, and
+    /// announce that it is.
+    pub(crate) fn delete_asset_files(&self, book_id: &str, asset_id: &str) -> Result<()> {
         let root = &self.paths().assets;
         let dir = root
-            .join(sanitized_segment(&book)?)
+            .join(sanitized_segment(book_id)?)
             .join(sanitized_segment(asset_id)?);
-        durable_delete(root, &dir)?;
+        let deleted = durable_delete(root, &dir);
         self.notify_local(LocalChange::new("asset", asset_id, LocalChangeKind::Delete));
-        Ok(true)
+        Ok(deleted?)
     }
 
     /// Collect abandoned imports: clear markers of directories with rows,

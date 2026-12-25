@@ -114,7 +114,8 @@ fn lazy_prose(info: &dr_store::DocInfo) -> Option<dr_model::DocId> {
 /// for the version when the document is still not here (nothing could be
 /// applied: it is not created for that).
 ///
-/// An empty update carries no operations: it only makes the document known.
+/// An empty update carries no operations: the service has the document
+/// registered, and now this device does.
 ///
 /// `Err` is about the document or this library: [`Purged`] when it was
 /// deleted for good here, [`OtherDocument`] when it is another kind of
@@ -135,6 +136,7 @@ pub fn apply_remote_updates(
         let updates: Vec<Vec<u8>> = updates.into_iter().filter(|u| !u.is_empty()).collect();
         if empty.contains(&true) {
             lib.register(doc_id, &doc.kind, doc.book_id.as_deref())?;
+            lib.mark_uploaded(doc_id, &loro::VersionVector::default())?;
         }
         if updates.is_empty() {
             return Ok(AppliedUpdates {
@@ -192,6 +194,39 @@ pub fn apply_remote_updates(
     };
     match workspace {
         Some(ws) => ws.with_remote_write(doc_id, doc.book_id.as_deref(), apply),
+        None => apply(),
+    }
+}
+
+/// Apply another device's deletion of a whole book: whatever this workspace
+/// only keeps cached of it is let go first. `Err` is
+/// [`AlreadyOpen`](dr_store::StoreError::AlreadyOpen), with nothing
+/// deleted, while the book is on screen or one of its documents is in use.
+pub fn apply_remote_book_purge(
+    workspace: Option<&crate::Workspace>,
+    lib: &dr_store::Library,
+    book: &dr_store::purge::PurgedBook,
+) -> dr_store::Result<dr_store::purge::BookPurge> {
+    let book_id = book.book_id.as_str();
+    let book_doc = format!("{}:{book_id}", dr_model::DocKind::Book.prefix());
+    let apply = || {
+        if let Some(ws) = workspace {
+            // The book's own document last: its slot is what says the book
+            // is in use.
+            let docs = lib.docs(Some(book_id), None)?;
+            for doc in docs.iter().filter(|d| d.doc_id != book_doc) {
+                ws.release_idle_doc_for_remote_purge(&doc.doc_id);
+            }
+            ws.release_idle_doc_for_remote_purge(&book_doc);
+        }
+        let purged = lib.apply_remote_book_purge(book)?;
+        if let Some(ws) = workspace {
+            ws.cleanup_purged_book(book_id);
+        }
+        Ok(purged)
+    };
+    match workspace {
+        Some(ws) => ws.with_remote_write(&book_doc, Some(book_id), apply),
         None => apply(),
     }
 }

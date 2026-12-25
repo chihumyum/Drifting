@@ -281,15 +281,6 @@ pub struct DocHead {
     pub ts: i64,
 }
 
-/// What a document's upload carries: the updates after what the sync
-/// service has, and the version they bring it to.
-#[derive(Clone, Debug)]
-pub struct UploadBatch {
-    pub doc_id: String,
-    pub bytes: Vec<u8>,
-    pub vv: VersionVector,
-}
-
 /// Recent changes to one document, read from its Loro changes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct DocActivity {
@@ -1836,39 +1827,6 @@ impl Library {
         Ok(out)
     }
 
-    /// The updates the sync service does not have yet, exported from the
-    /// document (not from rows: compaction may have folded them into the
-    /// snapshot). Makes everything durable on disk first, and raises the
-    /// device watermark, because these bytes are about to leave the device.
-    /// `None` when there is nothing to upload, or the document belongs to a
-    /// book kept on this device.
-    pub fn export_for_upload(&self, doc_id: &str) -> Result<Option<UploadBatch>> {
-        if self.is_local_doc(doc_id)? {
-            return Ok(None);
-        }
-        self.sync_to_disk()?;
-        let remote = self.remote_vv(doc_id)?;
-        let export = move |doc: &LoroDoc| -> Result<Option<(Vec<u8>, VersionVector)>> {
-            let vv = doc.oplog_vv();
-            if vv
-                .iter()
-                .all(|(peer, end)| remote.get(peer).copied().unwrap_or(0) >= *end)
-            {
-                return Ok(None);
-            }
-            Ok(Some((doc.export(ExportMode::updates(&remote))?, vv)))
-        };
-        let exported = match self.open_handle(doc_id) {
-            Some(h) => h.read(export)??,
-            None => export(&self.load_copy(doc_id)?)?,
-        };
-        Ok(exported.map(|(bytes, vv)| UploadBatch {
-            doc_id: doc_id.into(),
-            bytes,
-            vv,
-        }))
-    }
-
     /// Documents with a stored change at or after `since_ms`, newest first.
     pub fn docs_changed_since(&self, since_ms: i64) -> Result<Vec<String>> {
         Ok(self
@@ -1990,23 +1948,9 @@ impl Library {
         doc_id: &str,
         remote: Option<(&crate::purge::PurgedDoc, bool)>,
     ) -> Result<()> {
+        use crate::purge::{self, PurgedDoc};
         let changes = {
-            let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
-            loop {
-                match docs.get(doc_id) {
-                    None => break,
-                    Some(slot) if slot.is_live() => {
-                        return Err(StoreError::AlreadyOpen(doc_id.into()));
-                    }
-                    Some(_) => {
-                        docs = self
-                            .inner
-                            .docs_changed
-                            .wait(docs)
-                            .unwrap_or_else(|e| e.into_inner());
-                    }
-                }
-            }
+            let _closed = self.wait_until_closed(|_| Ok(vec![doc_id.to_owned()]))?;
             let conn = self.inner.writer();
             let tx = conn.unchecked_transaction()?;
             let info: Option<(String, Option<String>)> = tx
@@ -2016,7 +1960,7 @@ impl Library {
                     |r| Ok((r.get(0)?, r.get(1)?)),
                 )
                 .optional()?;
-            let (kind, book, timestamp, closes_book) = if let Some((record, catalog)) = remote {
+            let (record, closes_book, uploaded_ms) = if let Some((record, catalog)) = remote {
                 let identity = (record.kind.clone(), record.book_id.clone());
                 let previous: Option<(String, Option<String>)> = tx
                     .query_row(
@@ -2030,31 +1974,35 @@ impl Library {
                     .or(previous.as_ref())
                     .is_some_and(|stored| *stored != identity)
                 {
-                    return Err(StoreError::invalid("remote purge identity", doc_id));
+                    return Err(StoreError::OtherDocument(doc_id.into()));
                 }
                 if previous.is_some() {
+                    tx.execute(
+                        "UPDATE purged_doc SET uploaded_ms = COALESCE(uploaded_ms, ?2)
+                         WHERE doc_id = ?1",
+                        params![doc_id, now_ms()],
+                    )?;
+                    tx.commit()?;
                     return Ok(());
                 }
-                (identity.0, identity.1, record.purged_ms, catalog)
-            } else if let Some((kind, book)) = info {
-                (kind, book, now_ms(), true)
+                (record.clone(), catalog, Some(now_ms()))
+            } else if let Some((kind, book_id)) = info {
+                let record = PurgedDoc {
+                    doc_id: doc_id.into(),
+                    kind,
+                    book_id,
+                    purged_ms: now_ms(),
+                };
+                (record, true, None)
             } else {
                 return Ok(());
             };
-            for table in [
-                "loro_update",
-                "loro_snapshot",
-                "loro_head",
-                "loro_peer",
-                "sync_doc",
-                "history_label",
-                "loro_doc",
-            ] {
-                tx.execute(&format!("DELETE FROM {table} WHERE doc_id = ?1"), [doc_id])?;
+            let mut changes = purge::purge_doc_rows(&tx, &record, closes_book, uploaded_ms)?;
+            if let Some(book) = record.book_id.as_deref()
+                && purge::book_purged(&tx, book)?
+            {
+                changes.extend(purge::forget_book_rows(&tx, book)?);
             }
-            crate::index::delete_index(&tx, doc_id)?;
-            let changes =
-                crate::purge::record(&tx, doc_id, &kind, book.as_deref(), timestamp, closes_book)?;
             tx.commit()?;
             changes
         };
@@ -2063,6 +2011,37 @@ impl Library {
             self.notify_local(change);
         }
         Ok(())
+    }
+
+    /// Wait for the holders of `docs` to finish closing. While the guard is
+    /// held, no document can be opened. [`StoreError::AlreadyOpen`] when one
+    /// of them is in use.
+    pub(crate) fn wait_until_closed(
+        &self,
+        docs: impl Fn(&Connection) -> Result<Vec<String>>,
+    ) -> Result<impl Sized + '_> {
+        let mut slots = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            let wanted = docs(&self.inner.reader())?;
+            let mut closing = false;
+            for doc_id in wanted {
+                match slots.get(&doc_id) {
+                    None => {}
+                    Some(slot) if slot.is_live() => {
+                        return Err(StoreError::AlreadyOpen(doc_id));
+                    }
+                    Some(_) => closing = true,
+                }
+            }
+            if !closing {
+                return Ok(slots);
+            }
+            slots = self
+                .inner
+                .docs_changed
+                .wait(slots)
+                .unwrap_or_else(|e| e.into_inner());
+        }
     }
 
     /// Derive and store the index of a document that is not open, from a

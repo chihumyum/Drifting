@@ -325,6 +325,9 @@ fn has_content(lib: &Library) -> Result<bool, String> {
     if !stored.is_empty() {
         return Ok(true);
     }
+    if !lib.purged_books().map_err(|e| e.to_string())?.is_empty() {
+        return Ok(true);
+    }
     let purged = lib.purged_docs(None).map_err(|e| e.to_string())?;
     Ok(purged.iter().any(|d| d.kind == "book"))
 }
