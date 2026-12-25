@@ -45,7 +45,7 @@ pub use overlay::{Align, Dialog, Layer, Place, float, place};
 pub use pill_row::{PillRow, reveal_pill};
 pub use range::{NumberField, Range};
 pub use reflow::{Placed, Reflow, ReflowAnchor, on_second_click};
-pub use scroll::{scroll_both, scroll_x, scroll_y};
+pub use scroll::{scroll_both, scroll_within, scroll_x, scroll_y};
 pub use select::{Choice, Select};
 pub use sheet::{
     CANVAS_MIN_WIDTH, DEFAULT_WIDTH_RATIO, OnSheetResize, REVIEW_SHEET_MIN_WIDTH, SHEET_MIN_WIDTH,

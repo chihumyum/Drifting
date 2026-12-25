@@ -27,7 +27,8 @@ use dr_shell::{
 use dr_ui::{
     Theme,
     components::{
-        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_y,
+        Button, CardAction, CardBody, Dialog, HoverCard, color::parse_hex, paper, scroll_within,
+        scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Kind as GlassKind, Mode, Spec, Tone},
@@ -397,10 +398,15 @@ impl NewProjectModal {
             .child(div().flex_1().min_w_0().truncate().child(builtin_name))
         };
 
-        let mut pane = scroll_y("shelf-new-left-pane")
+        let mut pane = scroll_within("shelf-new-left-pane", PICK_PANE_HEIGHT, cx)
             .debug_selector(|| "shelf-new-left-pane".into())
-            .w(px(PICK_PANE_WIDTH))
-            .h(px(PICK_PANE_HEIGHT))
+            .map(|el| {
+                if dr_ui::touch::is_phone(cx) {
+                    el.w_full()
+                } else {
+                    el.w(px(PICK_PANE_WIDTH)).h(px(PICK_PANE_HEIGHT))
+                }
+            })
             .flex_none()
             .p(px(6.0))
             .border(px(surface::HAIRLINE))
@@ -589,10 +595,9 @@ impl NewProjectModal {
         let desc = (!val.description.trim().is_empty()).then(|| val.description.clone());
 
         let tree_rows = build_preview_tree_rows(val, &theme);
-        let tree_box = scroll_y("shelf-new-preview-tree")
+        let tree_box = scroll_within("shelf-new-preview-tree", STRUCTURE_MAX_HEIGHT, cx)
             .debug_selector(|| "shelf-new-preview-tree".into())
             .w_full()
-            .max_h(px(STRUCTURE_MAX_HEIGHT))
             .px(px(10.0))
             .py(px(8.0))
             .border(px(surface::HAIRLINE))
@@ -668,11 +673,10 @@ impl NewProjectModal {
             t(cx, keys::project_templates::BOOK_OFF)
         };
 
-        scroll_y("shelf-new-right-pane")
+        scroll_within("shelf-new-right-pane", PICK_PANE_HEIGHT, cx)
             .debug_selector(|| "shelf-new-right-pane".into())
-            .flex_1()
+            .when(!dr_ui::touch::is_phone(cx), |el| el.flex_1())
             .min_w_0()
-            .max_h(px(PICK_PANE_HEIGHT))
             .pr(px(4.0))
             .flex()
             .flex_col()
@@ -768,8 +772,14 @@ impl Render for NewProjectModal {
         let grid = div()
             .w_full()
             .flex()
-            .flex_row()
-            .items_start()
+            // On a phone the picked one's preview stands under the list.
+            .map(|el| {
+                if dr_ui::touch::is_phone(cx) {
+                    el.flex_col()
+                } else {
+                    el.flex_row().items_start()
+                }
+            })
             .gap(px(20.0))
             .child(left)
             .child(right);

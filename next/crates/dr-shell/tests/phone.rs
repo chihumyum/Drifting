@@ -421,3 +421,78 @@ fn open_desktop<'a>(
     pump(cx);
     (view, cx)
 }
+
+#[gpui::test]
+fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    let row = bounds(cx, "rail-editor").center();
+    assert!(seen(cx, "rail-keys").is_none(), "a phone has no shortcuts");
+    tap(cx, row);
+    assert!(seen(cx, "rail-editor").is_none());
+    // A name stands over its control; a switch at its line's end.
+    let at = |cx: &mut VisualTestContext, s: &'static str| bounds(cx, s);
+    let name = at(cx, "settings-row-editor.font_size-name");
+    let control = at(cx, "settings-row-editor.font_size-control");
+    assert!(name.bottom() <= control.top());
+    assert!(control.right() <= px(W));
+    assert!(seen(cx, "settings-row-editor.page_width").is_none());
+    let back = bounds(cx, "settings-close").center();
+    tap(cx, back);
+    bounds(cx, "rail-editor");
+    tap(cx, back);
+    assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
+}
+
+#[gpui::test]
+fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(1);
+    let title = view.read_with(cx, |ws, _| {
+        let Target::Entry { id, .. } = &chapter else {
+            unreachable!()
+        };
+        ws.book
+            .v3()
+            .unwrap()
+            .entry(&id.to_string())
+            .unwrap()
+            .title
+            .clone()
+    });
+    swipe(cx, (100.0, 400.0), (120.0, 0.0));
+    let search = bounds(cx, "phone-search").center();
+    tap(cx, search);
+    // The page covers the window, its field at the foot.
+    let page = bounds(cx, "search-page");
+    assert_eq!(page.size, size(px(W), px(H)));
+    let panel = view.read_with(cx, |ws, _| ws.search.clone().unwrap());
+    panel.update(cx, |p, cx| p.set_query(&title, cx));
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while seen(cx, "search-line-0").is_none() {
+        assert!(Instant::now() < deadline, "timed out waiting for the hits");
+        std::thread::sleep(Duration::from_millis(5));
+        pump(cx);
+    }
+    let first = bounds(cx, "search-line-0").center();
+    tap(cx, first);
+    assert!(view.read_with(cx, |ws, _| ws.search.is_none()));
+    assert_eq!(stand(&view, cx), Stand::Paper);
+    assert_eq!(front(&view, cx), Some(chapter.key()));
+}
+
+#[gpui::test]
+fn a_lifted_finger_hovers_on_nothing(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    let at = cx.update(|window, _| window.mouse_position());
+    assert!(at.x < px(0.0) && at.y < px(0.0), "{at:?}");
+}

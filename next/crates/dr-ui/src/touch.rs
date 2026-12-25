@@ -72,12 +72,15 @@ pub fn is_phone(cx: &App) -> bool {
 struct Room {
     head: f32,
     foot: f32,
+    edge: f32,
 }
 
 impl Global for Room {}
 
-pub fn set_room(head: f32, foot: f32, cx: &mut App) {
-    let room = Room { head, foot };
+/// `foot` is what lies over the page's foot, `edge` what of it is the
+/// system's own: the home indicator's room, or the keyboard.
+pub fn set_room(head: f32, foot: f32, edge: f32, cx: &mut App) {
+    let room = Room { head, foot, edge };
     if cx.try_global::<Room>() != Some(&room) {
         cx.set_global(room);
     }
@@ -91,6 +94,12 @@ pub fn head(cx: &App) -> f32 {
 /// The room at the window's foot (0 off a phone).
 pub fn foot(cx: &App) -> f32 {
     cx.try_global::<Room>().map_or(0.0, |r| r.foot)
+}
+
+/// The system's own room at the window's foot, for what covers the shell's
+/// foot row as well (a dialog).
+pub fn edge(cx: &App) -> f32 {
+    cx.try_global::<Room>().map_or(0.0, |r| r.edge)
 }
 
 /// A sideways pan that began over a thing which moves sideways itself.
@@ -145,6 +154,32 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
             window.dispatch_event(PlatformInput::Touch(touch), cx);
         }
     });
+}
+
+/// Laid once in the window's root on a phone: a lifted finger is nowhere.
+/// GPUI leaves its pointer where the last tap was, and what comes to lie
+/// there (a row of the card that tap opened) would look hovered.
+pub fn lifts() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && window.last_input_was_touch() {
+                    window.defer(cx, |window, cx| {
+                        let away = MouseMoveEvent {
+                            position: gpui::point(px(-1.0), px(-1.0)),
+                            ..Default::default()
+                        };
+                        window.dispatch_event(PlatformInput::MouseMove(away), cx);
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
 }
 
 /// The pan's own movement, in px.

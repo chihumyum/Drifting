@@ -78,6 +78,7 @@ impl Workspace {
         });
         self.shelf_open = false;
         self.exit_fill(window, cx);
+        self.show_paper();
         self.nav.open_at(target.clone(), lines);
         self.visited_on_open_page(&target, cx);
         self.changed(cx);
