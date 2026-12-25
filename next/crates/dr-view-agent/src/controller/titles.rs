@@ -24,7 +24,8 @@ pub(super) const MADE_SCOPE: &str = "agent.conversation_made_title";
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Made {
     pub title: String,
-    /// It is the title of the conversation this one was begun from.
+    /// It is not its own: the title of the conversation this one was begun
+    /// from, or a side chat's first question.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inherited: bool,
 }

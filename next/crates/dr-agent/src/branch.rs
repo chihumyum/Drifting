@@ -10,6 +10,10 @@
 //!   history. After them stands one entry of kind [`ORIGIN_ENTRY_KIND`]
 //!   ([`BranchOrigin`]): everything before it was copied, everything after
 //!   it is the conversation's own. The copy and that entry are one write.
+//! - **A side chat can be made an ordinary conversation** (「转为正式对话」,
+//!   [`promote`]): a second origin entry at its end says so. The last such
+//!   entry says what the conversation is, the first one where its own part
+//!   begins.
 //! - **A build that does not know the entry** keeps it, shows nothing for it
 //!   and shows the conversation whole.
 //! - **What stays behind**: journals, receipts and settlements of the copied
@@ -43,17 +47,32 @@ pub struct BranchOrigin {
     pub turn: u32,
     /// A side chat; a branch otherwise.
     pub side: bool,
+    /// A side chat once, an ordinary conversation since ([`promote`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub promoted: bool,
+    /// When this was written.
     pub created_ms: i64,
 }
 
-/// The origin entry of `entries` and where it stands among them.
+impl BranchOrigin {
+    /// Whether the author began it to go on from another conversation's
+    /// turn: neither a side chat nor one that was.
+    pub fn is_branch(&self) -> bool {
+        !self.side && !self.promoted
+    }
+}
+
+/// What `entries` say of where their conversation was begun, and where the
+/// part that is its own begins: at the entry after this place.
 pub fn origin_of(entries: &[ConversationEntry]) -> Option<(usize, BranchOrigin)> {
-    entries.iter().enumerate().find_map(|(index, entry)| {
+    let mut origins = entries.iter().enumerate().filter_map(|(index, entry)| {
         (entry.kind.as_str() == ORIGIN_ENTRY_KIND && entry.payload["version"] == 1)
             .then(|| serde_json::from_value(entry.payload.clone()).ok())
             .flatten()
             .map(|origin| (index, origin))
-    })
+    });
+    let (at, first) = origins.next()?;
+    Some((at, origins.next_back().map_or(first, |(_, last)| last)))
 }
 
 /// The entries a conversation begun at `at` (the whole of it when `None`)
@@ -61,6 +80,9 @@ pub fn origin_of(entries: &[ConversationEntry]) -> Option<(usize, BranchOrigin)>
 /// still going) stays out with what came of it: no provider takes a call
 /// without its result.
 fn copied(entries: Vec<ConversationEntry>, at: Option<(&str, u32)>) -> Vec<ConversationEntry> {
+    // The other's own origin says nothing about this one.
+    let mut entries = entries;
+    entries.retain(|e| e.kind.as_str() != ORIGIN_ENTRY_KIND);
     let end = match at {
         Some((session, turn)) => entries
             .iter()
@@ -68,10 +90,7 @@ fn copied(entries: Vec<ConversationEntry>, at: Option<(&str, u32)>) -> Vec<Conve
             .map_or(0, |last| last + 1),
         None => entries.len(),
     };
-    let mut entries = entries;
     entries.truncate(end);
-    // The other's own origin says nothing about this one.
-    entries.retain(|e| e.kind.as_str() != ORIGIN_ENTRY_KIND);
     if let Some(last) = entries
         .iter()
         .rposition(|e| e.kind == ConversationEntryKind::Assistant)
@@ -112,7 +131,7 @@ pub fn begin(
             "the conversation to begin from is not in this book".into(),
         ));
     }
-    let entries = copied(crate::conversation(lib, from)?, at);
+    let entries = copied(crate::rewind::conversation(lib, from)?, at);
     let Some(last) = entries.last() else {
         return Err(Error::Protocol("there is nothing to begin from yet".into()));
     };
@@ -123,6 +142,7 @@ pub fn begin(
         session: last.session.clone(),
         turn: last.turn,
         side,
+        promoted: false,
         created_ms: dr_store::now_ms(),
     };
     let marker = ConversationEntry {
@@ -166,6 +186,44 @@ pub fn begin(
     })?;
     written?;
     Ok(id)
+}
+
+/// Makes the side chat `id` an ordinary conversation: the same one, with
+/// what was said in it and what it was given of the other. The other does
+/// not change. Nothing is written when it is no side chat (any more).
+/// It may run meanwhile; the model is told so from its next request on.
+pub fn promote(lib: &Library, id: &ConversationId) -> Result<()> {
+    let handle = lib.open_doc(
+        &DocId::Conversation(id.clone()).to_string(),
+        OpenDoc::Existing,
+    )?;
+    let own = id.clone();
+    let (written, _) = handle.write(Origin::User, move |doc| {
+        let conversation = BorrowedConversation::new(doc, &own)?;
+        let entries = conversation.entries()?;
+        let (Some((_, origin)), Some(last)) = (origin_of(&entries), entries.last()) else {
+            return Ok(());
+        };
+        if !origin.side {
+            return Ok(());
+        }
+        let origin = BranchOrigin {
+            side: false,
+            promoted: true,
+            created_ms: dr_store::now_ms(),
+            ..origin
+        };
+        conversation.append(&ConversationEntry {
+            id: format!("{ORIGIN_ENTRY_KIND}:{own}:promoted"),
+            session: last.session.clone(),
+            turn: last.turn,
+            kind: ConversationEntryKind::Other(ORIGIN_ENTRY_KIND.into()),
+            payload: serde_json::to_value(&origin).expect("an origin is plain data"),
+        })?;
+        Ok::<_, dr_doc::DocError>(())
+    })?;
+    written?;
+    Ok(())
 }
 
 /// Whether `session` runs in a side chat.

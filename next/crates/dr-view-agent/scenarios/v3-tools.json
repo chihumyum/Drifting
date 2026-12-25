@@ -70,7 +70,7 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "结果 · level-off",
+        "contains": "entry.set_level",
         "role": "Button",
         "timeout_ms": 30000
       }
@@ -78,16 +78,19 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "comment.create",
+        "contains": "comment.create",
         "role": "Button"
       }
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "entry.set_level",
-        "role": "Button"
-      }
+        "label": "发送",
+        "role": "Button",
+        "count": 1,
+        "timeout_ms": 20000
+      },
+      "note": "The turn has finished."
     },
     {
       "app": "state.get",

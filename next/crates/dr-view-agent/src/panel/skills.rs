@@ -292,25 +292,27 @@ impl AgentPanel {
             .and_then(|s| s.library.clone())
     }
 
-    /// Whether `call` is a `read_skill` call of this conversation (its
-    /// result then has no line of its own).
-    pub(super) fn is_read_skill(&self, call: &str) -> bool {
+    /// Whether `call` is in the conversation shown (what came of it then
+    /// stands on its line).
+    pub(super) fn has_call(&self, call: &str) -> bool {
         self.snapshot.iter().flat_map(|s| &s.messages).any(|m| {
             matches!(&m.content, MessageContent::Assistant { message } if message.blocks.iter().any(|b| {
-                matches!(b, dr_agent::ContentBlock::ToolCall { call: c } if c.id == call && c.name == READ_TOOL)
+                matches!(b, dr_agent::ContentBlock::ToolCall { call: c } if c.id == call)
             }))
         })
     }
 
-    /// What `call` answered, once it has.
-    pub(super) fn tool_output(&self, call: &str) -> Option<&Value> {
+    /// What came of `call`, once anything has.
+    pub(super) fn tool_result(&self, call: &str) -> Option<(&dr_agent::ToolStatus, &Value)> {
         self.snapshot
             .iter()
             .flat_map(|s| &s.messages)
             .find_map(|m| match &m.content {
                 MessageContent::ToolResult {
-                    call: c, output, ..
-                } if c == call => Some(output),
+                    call: c,
+                    status,
+                    output,
+                } if c == call => Some((status, output)),
                 _ => None,
             })
     }

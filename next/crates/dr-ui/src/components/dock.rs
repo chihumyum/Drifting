@@ -10,9 +10,9 @@
 //! away under the glass. Leaving, the dock waits [`dwell::DOCK_COLLAPSE`]
 //! and the pills give way to marks that arrive like sand. The lock and the
 //! `+` (the owner's) stand either side of the pills and only the pills
-//! scroll. The open tab's pill is brought into view when the dock opens
-//! (kept in view while the pills grow) and whenever another tab becomes the
-//! open one, a preview replaced in its place too (the author, 2026-12-06:
+//! scroll, on under the two ([`PillRow`]). The open tab's pill is brought
+//! into view when the dock opens (kept in view while the pills grow) and
+//! whenever another tab becomes the open one, a preview replaced in its place too (the author, 2026-12-06:
 //! 「现在打开某个编辑器，药丸行也不会定位露出当前编辑器所在的药丸」).
 //!
 //! A press on the dock is the dock's (the author, 2026-12-06: 「双击顶部药丸
@@ -30,14 +30,14 @@ use std::time::Instant;
 use gpui::{
     AnyElement, App, Context, ElementId, InteractiveElement, IntoElement, MouseButton,
     ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Task, Window, div,
-    prelude::FluentBuilder as _, px,
+    px,
 };
 use smallvec::SmallVec;
 
 use super::{
-    Build, Pill, PillGroup,
-    choice::reveal_x,
+    Build, Pill, PillGroup, PillRow,
     reorder::{self, MARK_WIDTH},
+    reveal_pill,
 };
 use crate::{
     glass::{self, Kind, Mode, Spec, Tone},
@@ -322,7 +322,6 @@ impl RenderOnce for TabDock {
             .flex_row()
             .items_center()
             .justify_center()
-            .gap(px(4.0))
             .on_hover(move |hovered, _, cx| hover.update(cx, |s, cx| s.hover(*hovered, cx)))
             // The wheel over the dock is the dock's: its pills scroll (the
             // inner row's own listener runs first), and nothing under it
@@ -344,6 +343,7 @@ impl RenderOnce for TabDock {
         }
         let n = self.tabs.len();
         let active_idx = self.active;
+        let (leads, trails) = (self.leading.is_some(), self.trailing.is_some());
         let pills: Vec<Pill> = self.tabs.into_iter().map(|t| t.pill).collect();
         let holding = state.clone();
         let reveal_state = state.clone();
@@ -381,7 +381,7 @@ impl RenderOnce for TabDock {
                 el.child(
                     gpui::canvas(
                         move |bounds, window, cx| {
-                            if reveal_x(&sc, bounds) {
+                            if reveal_pill(&sc, bounds, leads, trails) {
                                 window.request_animation_frame();
                             }
                             if sc.bounds().size.width > px(0.0) && !growing {
@@ -401,24 +401,13 @@ impl RenderOnce for TabDock {
         for shape in self.shape {
             group = shape(group);
         }
-        root.when_some(self.leading, |el, build| el.child(build(window, cx)))
-            .child(
-                div()
-                    .id(child_id(&self.id, "scroll"))
-                    // `<id>-scroll`: where the pills show (tests).
-                    .debug_selector({
-                        let id = child_id(&self.id, "scroll");
-                        move || id.to_string()
-                    })
-                    .track_scroll(&scroll_handle)
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .min_w_0()
-                    .overflow_x_scroll()
-                    .child(group),
-            )
-            .when_some(self.trailing, |el, build| el.child(build(window, cx)))
+        let leading = self.leading.map(|build| build(window, cx));
+        let trailing = self.trailing.map(|build| build(window, cx));
+        root.child(
+            PillRow::new(self.id.clone(), &scroll_handle, group)
+                .leading(leading)
+                .trailing(trailing),
+        )
     }
 }
 

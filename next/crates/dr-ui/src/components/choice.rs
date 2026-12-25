@@ -317,11 +317,22 @@ pub(crate) fn reveal_x_offset(
 /// if it moved: the new offset shows from the next frame on. Nothing happens
 /// before the box has been laid out.
 pub fn reveal_x(scroll: &gpui::ScrollHandle, item: Bounds<Pixels>) -> bool {
+    reveal_x_between(scroll, item, 0.0, 0.0)
+}
+
+/// [`reveal_x`] in a box whose ends lie under something: clear of the first
+/// `before` and the last `after` of it.
+pub(super) fn reveal_x_between(
+    scroll: &gpui::ScrollHandle,
+    item: Bounds<Pixels>,
+    before: f32,
+    after: f32,
+) -> bool {
     let view = scroll.bounds();
     let off = scroll.offset();
     let Some(x) = reveal_x_offset(
-        f32::from(view.left()),
-        f32::from(view.right()),
+        f32::from(view.left()) + before,
+        f32::from(view.right()) - after,
         f32::from(item.left()),
         f32::from(item.right()),
         f32::from(off.x),
@@ -840,6 +851,8 @@ pub struct Pill {
     /// What the pill holds instead of its mark and name (a split tab's two
     /// halves); the name still names it and its copy in the hand.
     pub content: Option<super::Build>,
+    /// The round button it opens out of, and how far it has.
+    opened: Option<(sand::Icon, f32)>,
 }
 
 impl std::fmt::Debug for Pill {
@@ -865,7 +878,16 @@ impl Pill {
             preview: false,
             loading: false,
             content: None,
+            opened: None,
         }
+    }
+
+    /// The pill opens out of a round button with `icon` (a row's `+`): at
+    /// `t` 0 it is as wide as the button and shows its icon, at 1 it is
+    /// itself.
+    pub fn out_of(mut self, icon: sand::Icon, t: f32) -> Pill {
+        self.opened = (t < 1.0).then_some((icon, t.max(0.0)));
+        self
     }
 
     pub fn key(mut self, key: impl Into<SharedString>) -> Pill {
@@ -1384,14 +1406,20 @@ impl RenderOnce for PillGroup {
             };
             // Growing: the words at their own width, measured, fading in
             // behind the glass as it widens; the mark it grew from spreading
-            // away where the pill's own mark leads.
-            let (face, width, spread) = match grow {
-                Some(elapsed) => {
+            // away where the pill's own mark leads. Out of a round button the
+            // same way, the button's icon going.
+            let opacity = match (pill.opened, grow) {
+                (Some((_, t)), _) => Some(t),
+                (None, Some(elapsed)) => Some(reorder::content_opacity(elapsed)),
+                (None, None) => None,
+            };
+            let (face, width, spread) = match opacity {
+                Some(opacity) => {
                     let measured = state.clone();
                     let words = div()
                         .flex_none()
                         .relative()
-                        .opacity(reorder::content_opacity(elapsed))
+                        .opacity(opacity)
                         .child(face)
                         .child(
                             canvas(
@@ -1409,17 +1437,37 @@ impl RenderOnce for PillGroup {
                             .left_0()
                             .size_full(),
                         );
-                    let own = natural[i].map_or(reorder::MARK_WIDTH, |w| w + 2.0 * PILL_PAD);
-                    let sp = reorder::spread(elapsed);
-                    let spread = pill
-                        .mark
-                        .filter(|_| sp < 1.0)
-                        .map(|(kind, color)| spreading_mark(kind, color, sp, p));
-                    (
-                        words.into_any_element(),
-                        Some(reorder::grown_width(own, elapsed)),
-                        spread,
-                    )
+                    let own = natural[i].map(|w| w + 2.0 * PILL_PAD);
+                    let (width, over) = match (pill.opened, grow) {
+                        (Some((icon, t)), _) => {
+                            let own = own.unwrap_or(g::ROUND);
+                            let button = div()
+                                .absolute()
+                                .top_0()
+                                .left_0()
+                                .size(px(g::ROUND))
+                                .flex()
+                                .items_center()
+                                .justify_center()
+                                .opacity(1.0 - t)
+                                .child(sand::icon(icon, g::ROUND_ICON, p.ink(2).solid()));
+                            (
+                                g::ROUND + (own - g::ROUND) * t,
+                                Some(button.into_any_element()),
+                            )
+                        }
+                        (None, elapsed) => {
+                            let elapsed = elapsed.unwrap_or_default();
+                            let sp = reorder::spread(elapsed);
+                            (
+                                reorder::grown_width(own.unwrap_or(reorder::MARK_WIDTH), elapsed),
+                                pill.mark.filter(|_| sp < 1.0).map(|(kind, color)| {
+                                    spreading_mark(kind, color, sp, p).into_any_element()
+                                }),
+                            )
+                        }
+                    };
+                    (words.into_any_element(), Some(width), over)
                 }
                 None => (face, None, None),
             };

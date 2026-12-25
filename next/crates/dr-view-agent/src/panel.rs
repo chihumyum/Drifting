@@ -60,15 +60,19 @@ use crate::{
 };
 
 mod aside;
+mod calls;
 mod config;
 mod continuity;
 mod draft;
 mod head;
+mod middle;
 mod old;
 mod opened;
 mod plus;
+mod reply;
 mod rewind;
 pub mod skills;
+mod turn;
 
 pub use aside::Tab as AsideTab;
 pub use head::PanelHead;
@@ -102,6 +106,8 @@ enum TranscriptRow {
     Message {
         msg_ix: usize,
         id: String,
+        /// The end of a turn no run of this device's shows.
+        ends: bool,
     },
     Run {
         run_ix: usize,
@@ -153,8 +159,12 @@ pub struct AgentPanel {
     /// its end then.
     transcript_size: gpui::Size<gpui::Pixels>,
     transcript_at_end: bool,
-    /// The filled panel's conversations over the transcript.
+    /// The filled panel's conversations in its head.
     pills: head::Pills,
+    /// What was written for a new conversation, while another is shown.
+    unsent: Option<head::Unsent>,
+    /// The way from one conversation to another.
+    turning: turn::Turning,
     /// How many of the conversation's items stand above the rows shown.
     transcript_skip: usize,
     /// The turn (session, turn) to bring to the top at the next draw.
@@ -199,6 +209,11 @@ pub struct AgentPanel {
     /// The conversation the one begun here is a side chat of, in the narrow
     /// panel, which has no column for it.
     side_of: Option<ConversationId>,
+    /// The turn a side chat not begun yet is asked about; the last one
+    /// without it.
+    side_at: Option<(String, u32)>,
+    /// What 「撤回到这里」 put into the composer.
+    asked_again: Option<String>,
     /// What a side chat was opened with, until it follows its book.
     asked: Option<String>,
 }
@@ -252,7 +267,7 @@ impl AgentPanel {
         let side = beside.is_some();
         let on_skills = skills::OnSkills::default();
         let side_offer = skills::SideOffer::default();
-        let placeholder = t(cx, k::composer::PLACEHOLDER);
+        let placeholder = t(cx, dr_i18n::keys::agent_aside::ASK);
         let linked = cx.new(|cx| {
             LinkedArea::new(
                 if side {
@@ -302,13 +317,15 @@ impl AgentPanel {
             generation: 0,
             error: None,
             scroll: ScrollHandle::new(),
-            transcript_list: ListState::new(0, ListAlignment::Top, px(180.0)),
+            transcript_list: turn::transcript_list(),
             transcript_conv: None,
             transcript_count: 0,
             transcript_pin_bottom: true,
             transcript_size: gpui::Size::default(),
             transcript_at_end: true,
             pills: Default::default(),
+            unsent: None,
+            turning: Default::default(),
             transcript_skip: 0,
             transcript_goto: None,
             _run_subscription: None,
@@ -331,6 +348,8 @@ impl AgentPanel {
             aside: aside::Aside::new(cx),
             beside,
             side_of: None,
+            side_at: None,
+            asked_again: None,
             asked: None,
         };
         panel._subs.push(
@@ -480,8 +499,12 @@ impl AgentPanel {
             // the book for the first time; another book has other ones.
             self.selected.take().filter(|_| self.book.is_none())
         };
+        // So is the turn one not begun yet is asked about.
+        let side_at = self.side_at.take().filter(|_| self.book.is_none());
         self.close_memory(cx);
         self.continuity = Default::default();
+        self.forget_pages();
+        self.unsent = None;
         self.book = book;
         self.name = name;
         self.selected = selected;
@@ -490,6 +513,8 @@ impl AgentPanel {
         self.snapshot = None;
         self.conversations.clear();
         self.side_of = None;
+        self.side_at = side_at;
+        self.asked_again = None;
         self.aside.leave();
         self.drop_tabs(true, cx);
         self.starters = None;
@@ -543,14 +568,19 @@ impl AgentPanel {
             return;
         }
         let (Some(controller), Some(book)) = (self.controller.clone(), self.book.clone()) else {
+            // Nothing will be read.
+            self.turning.waiting = false;
             cx.notify();
             return;
         };
         if controller.is_closed() {
+            self.turning.waiting = false;
             return;
         }
         let selected = self.selected.clone();
         let generation = self.generation;
+        // A conversation comes in with its 「引用」.
+        let with_rows = self.turning.waiting && self.columns(cx).is_some();
         let need_starters = self.beside.is_none()
             && self.starters.is_none()
             && self.snapshot.as_ref().is_none_or(|s| s.messages.is_empty());
@@ -574,6 +604,11 @@ impl AgentPanel {
                         .as_ref()
                         .map(|s| dr_agent::drafts::of(&s.entries))
                         .unwrap_or_default();
+                    let rows = snapshot.as_ref().filter(|_| with_rows).and_then(|s| {
+                        controller
+                            .with_workspace_read(|ws| crate::references::read(ws, book.as_str(), s))
+                            .ok()
+                    });
                     let starters = if need_starters {
                         controller
                             .with_workspace_read(|lib| data::starters(lib, book.as_str()))
@@ -587,7 +622,7 @@ impl AgentPanel {
                         .map(|r| controller.task_view(&r.session))
                         .transpose()?
                         .flatten();
-                    Ok::<_, String>((list, snapshot, drafts, starters, task))
+                    Ok::<_, String>((list, snapshot, drafts, rows, starters, task))
                 })
                 .await;
             let _ = this.update(cx, |panel, cx| {
@@ -596,7 +631,7 @@ impl AgentPanel {
                 }
                 panel.loading = false;
                 match result {
-                    Ok((list, snapshot, drafts, starters, task)) => {
+                    Ok((list, snapshot, drafts, rows, starters, task)) => {
                         panel.continuity.task = task;
                         if let Some(ws) = panel
                             .ws
@@ -612,16 +647,18 @@ impl AgentPanel {
                         }
                         // Only the transcript's own list says where the author
                         // is reading: `scroll` belongs to the panel's other
-                        // pages and is always at its end here.
+                        // pages, 「历史」 among them, and stays where it is.
                         let follow = panel.snapshot.is_none() || panel.transcript_is_near_bottom();
                         panel.conversations = list;
                         panel.snapshot = snapshot;
                         if *panel.aside.drafts != drafts {
                             panel.aside.drafts = Rc::new(drafts);
                         }
+                        if let Some((rows, from)) = rows.zip(panel.read_from()) {
+                            panel.aside.keep_rows(from, rows);
+                        }
                         if follow {
                             panel.transcript_pin_bottom = true;
-                            panel.scroll.scroll_to_bottom();
                         }
                         if let Some(starters) = starters {
                             panel.starters = Some(starters);
@@ -635,9 +672,14 @@ impl AgentPanel {
                         {
                             panel.selected = Some(first.id.clone());
                             panel.again = true;
+                        } else {
+                            panel.turning.waiting = false;
                         }
                     }
-                    Err(error) => panel.error = Some(error),
+                    Err(error) => {
+                        panel.turning.waiting = false;
+                        panel.error = Some(error);
+                    }
                 }
                 if std::mem::take(&mut panel.again) {
                     panel.refresh(cx);
@@ -662,6 +704,7 @@ impl AgentPanel {
     }
 
     pub fn new_conversation(&mut self, cx: &mut Context<Self>) {
+        self.leave_page();
         self.selected = None;
         self.return_to_review = None;
         self.fresh = true;
@@ -675,11 +718,14 @@ impl AgentPanel {
         self.error = None;
         self.expanded.clear();
         self.side_of = None;
+        self.side_at = None;
+        self.asked_again = None;
         self.aside.leave();
         self.drop_tabs(false, cx);
         self.invalidate();
         self.linked.update(cx, |field, cx| field.set_text("", cx));
         self.clear_attached();
+        self.restore_unsent(cx);
         self.refresh(cx);
         cx.notify();
     }
@@ -690,6 +736,8 @@ impl AgentPanel {
     }
 
     fn select_conversation_keep_return(&mut self, id: ConversationId, cx: &mut Context<Self>) {
+        self.keep_unsent(cx);
+        self.leave_page();
         self.selected = Some(id);
         self.fresh = false;
         self.show_list = false;
@@ -701,6 +749,8 @@ impl AgentPanel {
         self.error = None;
         self.expanded.clear();
         self.side_of = None;
+        self.side_at = None;
+        self.asked_again = None;
         self.aside.leave();
         self.drop_tabs(false, cx);
         self.invalidate();
@@ -817,7 +867,9 @@ impl AgentPanel {
     }
 
     pub(super) fn context_metrics(&self) -> Option<(u64, u64, u64, u64, u64)> {
-        if let Some(cp) = self.snapshot.as_ref().and_then(|s| s.context.as_ref()) {
+        // Its own until the next conversation is read.
+        let snapshot = self.front_snapshot()?;
+        if let Some(cp) = snapshot.context.as_ref() {
             let bd = &cp.breakdown;
             let window = if bd.window > 0 {
                 bd.window
@@ -829,7 +881,7 @@ impl AgentPanel {
             let percent = ((used.saturating_mul(100)) / limit).min(100);
             return Some((used, limit, percent, bd.output_reserve, bd.safety_margin));
         }
-        let last = self.snapshot.as_ref()?.runs.last()?;
+        let last = snapshot.runs.last()?;
         let used = last.usage.input_tokens.saturating_add(
             if last
                 .config
@@ -1038,6 +1090,28 @@ impl AgentPanel {
     fn clear_attached(&mut self) {
         self.attached.clear();
         self.tray_generation += 1;
+    }
+
+    /// The message being written, with its links.
+    fn composer_draft(&self, cx: &App) -> Draft {
+        let field = self.linked.read(cx);
+        let mut draft = field.draft().clone();
+        // The field's own words are the source.
+        draft.changed(&field.area().read(cx).text());
+        draft
+    }
+
+    /// Images attached to a message not sent yet, from another composer.
+    fn add_attached(&mut self, items: Vec<images::Attached>, cx: &mut Context<Self>) {
+        for item in items {
+            let known = |a: &images::Attached| a.image.sha256 == item.image.sha256;
+            if self.attached.len() < dr_agent::images::MAX_IMAGES_PER_MESSAGE
+                && !self.attached.iter().any(known)
+            {
+                self.attached.push(item);
+            }
+        }
+        cx.notify();
     }
 
     /// Attach image bytes (pasted) to the next message.
@@ -1306,11 +1380,15 @@ impl AgentPanel {
             _ => None,
         };
         let conversation = self.selected.clone().unwrap_or_else(ConversationId::new_v7);
+        // Said before it starts: the panel may read it, and turn to it,
+        // before the start is answered.
+        if self.selected.is_none() {
+            self.pills.begun = Some(conversation.clone());
+        }
         let generation = self.generation;
         // The Skills its 「/名字」 links still name (a link edited inside
         // is words again).
-        let mut draft = self.linked.read(cx).draft().clone();
-        draft.changed(&text);
+        let draft = self.composer_draft(cx);
         let mut start = Start {
             config,
             book,
@@ -1324,12 +1402,16 @@ impl AgentPanel {
             images: attached.into_iter().map(|a| a.bytes).collect(),
             unseen_reply: t(cx, dr_i18n::keys::agent_images::UNSEEN).to_string(),
         };
+        let at = self.side_at.clone();
         cx.spawn(async move |this, cx| {
             if let Some(from) = begun_from {
                 let (owner, book) = (controller.clone(), start.book.clone());
                 let begun = cx
                     .background_executor()
-                    .spawn(async move { owner.begin_branch(&book, &from, None, true) })
+                    .spawn(async move {
+                        let at = at.as_ref().map(|(session, turn)| (session.as_str(), *turn));
+                        owner.begin_branch(&book, &from, at, true)
+                    })
                     .await;
                 let begun = this.update(cx, |panel, cx| {
                     if panel.generation != generation {
@@ -1689,6 +1771,7 @@ impl AgentPanel {
 use futures::FutureExt as _;
 
 impl AgentPanel {
+    /// What the author said: at the right, as wide as its words.
     pub(super) fn user_bubble(
         &self,
         id: impl Into<ElementId>,
@@ -1698,7 +1781,15 @@ impl AgentPanel {
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, r) = (theme.palette, theme.density.rail());
-        glass::glass_box(
+        // At most half of a filled panel's transcript, most of a narrow one.
+        let most = if self.beside.is_none() && self.fill_width.is_some() {
+            0.5
+        } else {
+            0.9
+        };
+        let id = id.into();
+        let selector = id.to_string();
+        let bubble = glass::glass_box(
             id,
             glass::Kind::Still,
             glass::Mode::default(),
@@ -1707,14 +1798,20 @@ impl AgentPanel {
             window,
             cx,
         )
-        .w_full()
+        .debug_selector(move || selector)
+        .max_w(gpui::relative(most))
         .min_w_0()
         .px(px(r.card_pad_x + 2.0))
         .py(px(r.card_pad_y + 2.0))
         .rounded(px(radius::SHEET))
         .bg(p.page.solid())
-        .child(glass::surface(glass::Ground::flat(p.page), inner))
-        .into_any_element()
+        .child(glass::surface(glass::Ground::flat(p.page), inner));
+        div()
+            .w_full()
+            .flex()
+            .justify_end()
+            .child(bubble)
+            .into_any_element()
     }
 
     pub(super) fn panel_card(
@@ -1879,7 +1976,12 @@ impl AgentPanel {
         // numbered on (a live reply and the stored one share the id).
         let mut pieces = Pieces::new(&self.selection, id.to_owned());
         let mut column = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
+        // Calls one after another stand together.
+        let mut calls: Option<gpui::Div> = None;
         for block in &message.blocks {
+            if !matches!(block, ContentBlock::ToolCall { .. }) {
+                column = column.children(calls.take());
+            }
             match block {
                 ContentBlock::Text { index, text } => {
                     column = column.child(crate::markdown::render_markdown(
@@ -1914,6 +2016,7 @@ impl AgentPanel {
                         div()
                             .flex()
                             .flex_col()
+                            .ml(px(-4.0))
                             .gap(px(r.row_gap))
                             .child(
                                 self.disclosure(key.clone(), label.clone(), window, cx)
@@ -1965,52 +2068,84 @@ impl AgentPanel {
                     let label: SharedString = if read_skill {
                         skills::read_label(&call.arguments).into()
                     } else {
-                        match tool_call_summary(call) {
+                        match self.call_line(call) {
                             (title, Some(d)) => format!("{title} · {d}").into(),
                             (title, None) => title.into(),
                         }
                     };
+                    // One line for the call and what came of it.
+                    let answer = self.tool_result(&call.id);
+                    let failed = !read_skill
+                        && answer.is_some_and(|(s, _)| *s == dr_agent::ToolStatus::Error);
                     let content = if read_skill {
-                        self.tool_output(&call.id).map(skills::read_text)
+                        answer.map(|(_, output)| skills::read_text(output))
                     } else {
                         Some(data::result_text(&call.arguments))
                     };
+                    let answer = answer
+                        .filter(|_| open && !read_skill)
+                        .map(|(_, output)| data::result_text(output));
                     let label_selector = format!("agent-tool-label-{}", call.id);
-                    column = column.child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .min_w_0()
-                            .gap(px(r.row_gap))
-                            .child(
-                                self.disclosure(key.clone(), label.clone(), window, cx)
-                                    .font_role(Role::Index)
-                                    .type_px(s.caption, s.line_caption)
-                                    .text_color(p.ink(3).solid())
-                                    // One line that ends in an ellipsis at the
-                                    // panel's edge, as the thinking preview above.
-                                    .child(
+                    let group = calls
+                        .take()
+                        .unwrap_or_else(|| div().flex().flex_col().min_w_0().ml(px(-4.0)));
+                    calls = Some(
+                        group.child(
+                            div()
+                                .flex()
+                                .flex_col()
+                                .min_w_0()
+                                .gap(px(r.row_gap))
+                                .child(
+                                    self.disclosure(key.clone(), label.clone(), window, cx)
+                                        .font_role(Role::Index)
+                                        .type_px(s.caption, s.line_caption)
+                                        .text_color(if failed {
+                                            p.danger.solid()
+                                        } else {
+                                            p.ink(3).solid()
+                                        })
+                                        // One line that ends in an ellipsis at the
+                                        // panel's edge, as the thinking preview above.
+                                        .child(
+                                            div()
+                                                .debug_selector(move || label_selector)
+                                                .flex_1()
+                                                .min_w_0()
+                                                .truncate()
+                                                .child(label),
+                                        ),
+                                )
+                                .when_some(content.filter(|_| open), |el, content| {
+                                    el.child(self.code_payload(
+                                        Some(format!("{key}:content")),
+                                        content,
+                                        window,
+                                        cx,
+                                    ))
+                                })
+                                .when_some(answer, |el, answer| {
+                                    el.child(
                                         div()
-                                            .debug_selector(move || label_selector)
-                                            .flex_1()
-                                            .min_w_0()
-                                            .truncate()
-                                            .child(label),
-                                    ),
-                            )
-                            .when_some(content.filter(|_| open), |el, content| {
-                                el.child(self.code_payload(
-                                    Some(format!("{key}:content")),
-                                    content,
-                                    window,
-                                    cx,
-                                ))
-                            }),
+                                            .pl(px(8.0))
+                                            .font_role(Role::Index)
+                                            .type_px(s.caption, s.line_caption)
+                                            .text_color(p.ink(3).solid())
+                                            .child(t(cx, k::tool::RESULT)),
+                                    )
+                                    .child(self.code_payload(
+                                        Some(format!("{key}:result")),
+                                        answer,
+                                        window,
+                                        cx,
+                                    ))
+                                }),
+                        ),
                     );
                 }
             }
         }
-        column.into_any_element()
+        column.children(calls).into_any_element()
     }
 
     fn message(
@@ -2103,50 +2238,57 @@ impl AgentPanel {
                 ));
             }
             MessageContent::Assistant { message: assistant } => {
-                row = row
-                    .child(self.assistant(assistant_id, assistant, false, window, cx))
-                    .children(self.use_reply(&message.id, assistant, cx));
+                row = row.child(self.assistant(assistant_id, assistant, false, window, cx));
             }
-            // A Skill read shows on its call's line.
-            MessageContent::ToolResult { call, .. } if self.is_read_skill(call) => return None,
+            // What came of a call shows on the call's line; here only the
+            // cards of what it made: the modules it made, changed or put
+            // into a template (CM4b's `custom_modules`), 「打开工作台」 (CM3)
+            // on each, and a draft it wrote.
             MessageContent::ToolResult {
                 call,
                 status,
                 output,
             } => {
-                let key = format!("result:{}", message.id);
-                let open = self.expanded.contains(&key);
-                let label = format!("{} · {}", t(cx, k::tool::RESULT), call);
-                row = row
-                    .flex()
-                    .flex_col()
-                    .gap(px(r.row_gap))
-                    .text_color(if *status == dr_agent::ToolStatus::Error {
-                        p.danger.solid()
-                    } else {
-                        p.ink(3).solid()
-                    })
-                    .child(
-                        self.disclosure(key.clone(), label.clone().into(), window, cx)
-                            .font_role(Role::Index)
-                            .type_px(s.caption, s.line_caption)
-                            .child(div().flex_1().min_w_0().truncate().child(label)),
-                    )
-                    .when(open, |el| {
-                        el.child(self.code_payload(
-                            Some(format!("{key}:content")),
-                            data::result_text(output),
-                            window,
-                            cx,
-                        ))
-                    });
-                // The modules it made, changed or put into a template
-                // (CM4b's `custom_modules`): a card each, 「打开工作台」 (CM3).
-                if *status != dr_agent::ToolStatus::Error {
-                    row = row
-                        .children(self.module_cards(&message.id, output, window, cx))
-                        .children(self.draft_card(&message.id, output, window, cx));
+                let cards: Vec<AnyElement> = if *status == dr_agent::ToolStatus::Error {
+                    Vec::new()
+                } else {
+                    self.module_cards(&message.id, output, window, cx)
+                        .into_iter()
+                        .chain(self.draft_card(&message.id, output, window, cx))
+                        .collect()
+                };
+                let known = self.has_call(call);
+                if known && cards.is_empty() {
+                    return None;
                 }
+                row = row.flex().flex_col().gap(px(r.row_gap));
+                // Its call is not in what this device has of the record.
+                if !known {
+                    let key = format!("result:{}", message.id);
+                    let open = self.expanded.contains(&key);
+                    let label = t(cx, k::tool::RESULT);
+                    row = row
+                        .text_color(if *status == dr_agent::ToolStatus::Error {
+                            p.danger.solid()
+                        } else {
+                            p.ink(3).solid()
+                        })
+                        .child(
+                            self.disclosure(key.clone(), label.clone(), window, cx)
+                                .font_role(Role::Index)
+                                .type_px(s.caption, s.line_caption)
+                                .child(div().flex_1().min_w_0().truncate().child(label)),
+                        )
+                        .when(open, |el| {
+                            el.child(self.code_payload(
+                                Some(format!("{key}:content")),
+                                data::result_text(output),
+                                window,
+                                cx,
+                            ))
+                        });
+                }
+                row = row.children(cards);
             }
             MessageContent::Other { payload, .. } => {
                 let text = payload["text"]
@@ -2156,44 +2298,6 @@ impl AgentPanel {
             }
         }
         Some(row.into_any_element())
-    }
-
-    /// 「放进输入框」 under a side chat's answer.
-    fn use_reply(
-        &self,
-        message: &str,
-        reply: &AssistantMessage,
-        cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
-        let main = self.beside.clone()?;
-        let mut words = Vec::new();
-        for block in &reply.blocks {
-            match block {
-                ContentBlock::Text { text, .. } if !text.trim().is_empty() => {
-                    words.push(text.trim().to_owned());
-                }
-                // On its way to an answer.
-                ContentBlock::ToolCall { .. } => return None,
-                _ => {}
-            }
-        }
-        let words = words.join("\n\n");
-        (!words.is_empty()).then(|| {
-            div()
-                .flex()
-                .child(
-                    Button::new(
-                        SharedString::from(format!("side-use-reply-{message}")),
-                        t(cx, dr_i18n::keys::agent_aside::USE_REPLY),
-                    )
-                    .text()
-                    .small()
-                    .on_click(move |_, _, cx| {
-                        let _ = main.update(cx, |main, cx| main.put_in_composer(&words, cx));
-                    }),
-                )
-                .into_any_element()
-        })
     }
 
     /// One card for each module a tool result names (`custom_modules`):
@@ -2444,7 +2548,7 @@ impl AgentPanel {
                 && permission.call.name == "mcp_call";
             let (session_request, project_request) = (request.clone(), request.clone());
             let (session_call, project_call) = (permission.call.clone(), permission.call.clone());
-            let (tool_label, tool_preview) = tool_call_summary(&permission.call);
+            let (tool_label, tool_preview) = self.call_line(&permission.call);
             let inner = div()
                 .flex()
                 .flex_col()
@@ -2672,6 +2776,16 @@ impl AgentPanel {
                     }),
             );
         }
+        if self.said_nothing(run, turn) {
+            column = column.child(
+                div()
+                    .debug_selector(|| "agent-no-reply".into())
+                    .type_px(s.secondary, s.line_body)
+                    .text_color(p.ink(3).solid())
+                    .child(t(cx, dr_i18n::keys::agent_aside::NO_REPLY)),
+            );
+        }
+        let mut took = None;
         if turn == run.turn && run.state.is_terminal() {
             let u = run.usage;
             let total_in = u.input_tokens.saturating_add(
@@ -2695,7 +2809,6 @@ impl AgentPanel {
                 || duration_label.is_some()
                 || !run.tools.is_empty();
             if has_stats {
-                let theme = Theme::of(window, cx);
                 let mut parts: Vec<String> = Vec::new();
                 if let Some(dur) = duration_label {
                     parts.push(tf(cx, k::usage::WORKED_FOR, &[("duration", &dur)]).to_string());
@@ -2705,6 +2818,10 @@ impl AgentPanel {
                         tf(cx, k::usage::TOOLS_COUNT, &[("count", &run.tools.len())]).to_string(),
                     );
                 }
+                // The tokens stand on the line where it has room for them, in
+                // the filled panel; elsewhere under the pointer.
+                let brief = parts.join(" · ");
+                let roomy = self.beside.is_none() && self.columns(cx).is_some();
                 if total_in > 0 || u.output_tokens > 0 {
                     let net = total_in.saturating_sub(u.cached_input_tokens);
                     parts.push(
@@ -2732,15 +2849,22 @@ impl AgentPanel {
                         .to_string(),
                     );
                 }
-                column = column.child(
-                    div()
-                        .font_role(Role::Index)
-                        .tabular_nums()
-                        .type_px(theme.scale.caption, theme.scale.line_caption)
-                        .text_color(p.ink(4).solid())
-                        .child(parts.join(" · ")),
-                );
+                let full = parts.join(" · ");
+                took = Some(if roomy || brief.is_empty() || brief == full {
+                    reply::Took {
+                        line: full,
+                        more: None,
+                    }
+                } else {
+                    reply::Took {
+                        line: brief,
+                        more: Some(full),
+                    }
+                });
             }
+        }
+        if turn != run.turn || run.state.is_terminal() {
+            column = column.child(self.reply_foot(&run.session, turn, took, window, cx));
         }
         column.into_any_element()
     }
@@ -2849,13 +2973,8 @@ impl AgentPanel {
     /// The transcript is about to be laid out in `size`. One read at its end
     /// stays there when its lines break anew in another width, or when a
     /// longer message being written leaves it less height.
-    fn size_transcript(&mut self, size: gpui::Size<gpui::Pixels>, cx: &mut Context<Self>) {
+    fn size_transcript(&mut self, size: gpui::Size<gpui::Pixels>) {
         let was = std::mem::replace(&mut self.transcript_size, size);
-        if was.width != size.width && self.fill_width.is_some() {
-            // The pills over it have another width too.
-            self.pills.revealed = None;
-            cx.notify();
-        }
         if was != size && self.transcript_at_end {
             self.transcript_list.scroll_to(ListOffset {
                 item_ix: self.transcript_count,
@@ -2925,6 +3044,10 @@ impl AgentPanel {
             .enumerate()
             .map(|(i, r)| (r as *const RunSnapshot, i))
             .collect();
+        let mut last: HashMap<(&str, u32), *const ChatMessage> = HashMap::new();
+        for message in &snapshot.messages {
+            last.insert((&message.session, message.turn), message);
+        }
         for (idx, item) in all_items.into_iter().enumerate() {
             match item {
                 TranscriptItem::Message(message) => {
@@ -2938,7 +3061,11 @@ impl AgentPanel {
                     if idx >= skip
                         && let Some(&msg_ix) = msg_ptrs.get(&(message as *const ChatMessage))
                     {
-                        rows.push(TranscriptRow::Message { msg_ix, id });
+                        let ends = !matches!(message.content, MessageContent::User { .. })
+                            && last.get(&(message.session.as_str(), message.turn))
+                                == Some(&(message as *const ChatMessage))
+                            && !snapshot.runs.iter().any(|r| r.session == message.session);
+                        rows.push(TranscriptRow::Message { msg_ix, id, ends });
                     }
                 }
                 TranscriptItem::Run { run, turn } => {
@@ -3024,28 +3151,44 @@ impl AgentPanel {
                 }
                 col.into_any_element()
             }
-            TranscriptRow::Message { msg_ix, id } => {
+            TranscriptRow::Message { msg_ix, id, ends } => {
                 let Some(message) = snapshot.and_then(|s| s.messages.get(*msg_ix)) else {
                     return div().into_any_element();
                 };
-                match self.message(message, id, window, cx) {
-                    Some(el) => div()
-                        .w_full()
-                        .px(px(r.pad_x))
-                        .pb(px(r.section_gap))
-                        .child(el)
-                        .into_any_element(),
-                    None => div().into_any_element(),
+                // One round of calls after another reads as one list.
+                let gap = match snapshot.is_some_and(|s| calls::go_on(&s.messages, *msg_ix)) {
+                    true => 0.0,
+                    false if *ends => r.row_gap,
+                    false => r.section_gap,
+                };
+                let foot =
+                    ends.then(|| self.reply_foot(&message.session, message.turn, None, window, cx));
+                let words = self.message(message, id, window, cx);
+                if words.is_none() && foot.is_none() {
+                    return div().into_any_element();
                 }
+                div()
+                    .w_full()
+                    .px(px(r.pad_x))
+                    .pb(px(gap))
+                    .children(words)
+                    .children(foot)
+                    .into_any_element()
             }
             TranscriptRow::Run { run_ix, turn, id } => {
                 let Some(run) = snapshot.and_then(|s| s.runs.get(*run_ix)) else {
                     return div().into_any_element();
                 };
+                // The room of what shows at a reply's end is the gap too.
+                let gap = if *turn != run.turn || run.state.is_terminal() {
+                    r.row_gap
+                } else {
+                    r.section_gap
+                };
                 div()
                     .w_full()
                     .px(px(r.pad_x))
-                    .pb(px(r.section_gap))
+                    .pb(px(gap))
                     .child(self.run(run, *turn, id, window, cx))
                     .into_any_element()
             }
@@ -3053,6 +3196,7 @@ impl AgentPanel {
                 .w_full()
                 .px(px(r.pad_x))
                 .pb(px(r.pad_y))
+                .children(self.withdrawn_line(window, cx))
                 .child(self.continuation_card(window, cx))
                 .into_any_element(),
         }
@@ -3429,193 +3573,9 @@ impl Render for AgentPanel {
                 panel.attach_paths(paths.paths().to_vec(), cx)
             }));
         let active = self.active().cloned();
-        let empty = self
-            .snapshot
-            .as_ref()
-            .is_none_or(|s| s.messages.is_empty() && s.runs.is_empty())
-            && !self.busy;
         let columns = self.columns(cx);
-        self.transcript_at_end = self.transcript_is_near_bottom();
-        // In the narrow panel a draft stands in the transcript's place.
-        let draft_page = match self.aside.draft.clone() {
-            Some(draft) => self.draft_page(&draft, true, window, cx),
-            None => None,
-        };
-        let use_virtual_transcript = draft_page.is_none() && !self.show_list && !empty;
-        let mut virtual_rows: Option<Rc<Vec<TranscriptRow>>> = None;
-        let mut content = div().flex().flex_col().gap(px(r.card_gap)).min_w_0();
-        if use_virtual_transcript {
-            let show_unavailable = self.connections.read(cx).usable() == Some(false);
-            let before = self.transcript_skip;
-            let rows = self.build_transcript_rows(show_unavailable, cx);
-            let count = rows.len();
-            let conv_changed = self.transcript_conv != self.selected;
-            if conv_changed {
-                self.transcript_conv = self.selected.clone();
-                self.transcript_list.reset(count);
-                self.transcript_count = count;
-                self.transcript_pin_bottom = true;
-            } else if count != self.transcript_count || before != self.transcript_skip {
-                let mut prev = self.transcript_count;
-                // Items leave and join at the front, behind the header, as
-                // the shown part of a long conversation moves; what is on
-                // screen stays where it is.
-                if prev >= 2 {
-                    let skip = self.transcript_skip;
-                    if skip > before {
-                        let gone = (skip - before).min(prev - 2);
-                        self.transcript_list.splice(1..1 + gone, 0);
-                        prev -= gone;
-                    } else if skip < before {
-                        self.transcript_list.splice(1..1, before - skip);
-                        prev += before - skip;
-                    }
-                }
-                if prev >= 2 && count >= prev {
-                    // Insert new items right before the trailing Continuation row.
-                    self.transcript_list
-                        .splice(prev - 1..prev - 1, count - prev);
-                } else {
-                    self.transcript_list.reset(count);
-                }
-                self.transcript_count = count;
-            }
-            let goto = self.transcript_goto.take().and_then(|(session, turn)| {
-                let snapshot = self.snapshot.as_ref()?;
-                rows.iter().position(|row| match row {
-                    TranscriptRow::Message { msg_ix, .. } => snapshot
-                        .messages
-                        .get(*msg_ix)
-                        .is_some_and(|m| m.session == session && m.turn == turn),
-                    TranscriptRow::Run {
-                        run_ix, turn: at, ..
-                    } => {
-                        *at == turn
-                            && snapshot
-                                .runs
-                                .get(*run_ix)
-                                .is_some_and(|run| run.session == session)
-                    }
-                    TranscriptRow::Header { .. } | TranscriptRow::Continuation => false,
-                })
-            });
-            if let Some(row) = goto {
-                self.transcript_pin_bottom = false;
-                self.transcript_at_end = false;
-                self.transcript_list.scroll_to(ListOffset {
-                    item_ix: row,
-                    offset_in_item: px(0.),
-                });
-            } else if std::mem::take(&mut self.transcript_pin_bottom) && count > 0 {
-                self.transcript_list.scroll_to(ListOffset {
-                    item_ix: count,
-                    offset_in_item: px(0.),
-                });
-            }
-            virtual_rows = Some(Rc::new(rows));
-        } else if draft_page.is_none() {
-            if self.show_list {
-                content = content.child(self.history(window, cx));
-            } else if self.beside.is_some() {
-                content = content.child(
-                    EmptyState::new("side-agent-empty", t(cx, k::empty::START))
-                        .icon(sand::Icon::Comment),
-                );
-            } else {
-                match onboarding::resolve_view(
-                    onboarding::step(cx),
-                    self.connections.read(cx).usable(),
-                    true,
-                ) {
-                    Some(onboarding::View::Connect) => {
-                        content = content.child(self.connect.clone())
-                    }
-                    Some(onboarding::View::Suggest) => {
-                        let prompts = self
-                            .starters
-                            .as_ref()
-                            .map(onboarding::build_starter_prompts)
-                            .unwrap_or_default();
-                        // The empty conversation's first line sits right under
-                        // the memory buttons: no cards and no switch there (HC).
-                        if prompts.is_empty() {
-                            content = content.child(
-                                div()
-                                    .debug_selector(|| "agent-empty".into())
-                                    .w_full()
-                                    .child(
-                                        EmptyState::new(
-                                            "agent-empty-state",
-                                            t(cx, k::empty::START),
-                                        )
-                                        .icon(sand::Icon::Thinking),
-                                    ),
-                            );
-                        } else {
-                            content = content.child(
-                                div()
-                                    .debug_selector(|| "agent-empty".into())
-                                    .font_role(Role::Ui)
-                                    .type_px(s.caption, s.line_caption)
-                                    .text_color(p.ink(3).solid())
-                                    .child(t(cx, k::onboarding::TRY)),
-                            );
-                            for (index, prompt) in prompts.iter().enumerate() {
-                                let args: Vec<Arg<'_>> = prompt
-                                    .values
-                                    .iter()
-                                    .map(|(key, value)| (*key, value as &dyn std::fmt::Display))
-                                    .collect();
-                                let label = tf(cx, prompt.key, &args);
-                                let send = label.to_string();
-                                content = content.child(
-                                    glass::glass_box(
-                                        ("agent-starter", index),
-                                        glass::Kind::Rest,
-                                        glass::Mode::default(),
-                                        false,
-                                        glass::Spec::new(glass::Tone::Clear, radius::MD),
-                                        window,
-                                        cx,
-                                    )
-                                    .w_full()
-                                    .min_w_0()
-                                    .role(gpui::Role::Button)
-                                    .aria_label(label.clone())
-                                    .px(px(r.card_pad_x))
-                                    .py(px(r.card_pad_y))
-                                    .rounded(px(radius::MD))
-                                    .cursor_pointer()
-                                    .type_px(s.secondary, s.line_body)
-                                    .text_color(p.ink(2).solid())
-                                    .hover(move |style| style.text_color(p.ink(1).solid()))
-                                    .child(text::wrapped(label))
-                                    .on_click(cx.listener(
-                                        move |panel, _, _, cx| {
-                                            panel.linked.update(cx, |field, cx| {
-                                                field.set_text(send.clone(), cx)
-                                            });
-                                            panel.send(cx);
-                                        },
-                                    )),
-                                );
-                            }
-                        }
-                    }
-                    None => {
-                        content = content.child(
-                            div()
-                                .debug_selector(|| "agent-empty".into())
-                                .w_full()
-                                .child(
-                                    EmptyState::new("agent-empty-state", t(cx, k::empty::START))
-                                        .icon(sand::Icon::Thinking),
-                                ),
-                        )
-                    }
-                }
-            }
-        }
+        let filled = columns.is_some();
+        self.let_pages_go();
         let error = self
             .error
             .as_ref()
@@ -3775,127 +3735,17 @@ impl Render for AgentPanel {
                     .child(self.linked.clone()),
             )
             .child(bar);
-        let scrolled_up = use_virtual_transcript
-            && self.transcript_count > 4
-            && !self.transcript_is_near_bottom();
         let context_modal = self.context_modal(window, cx);
         let memory = self.memory_float(window, cx);
-        let title = self
-            .beside
-            .is_none()
-            .then(|| self.title_row(columns.is_some(), window, cx));
-        let transcript_area = if let Some(page) = draft_page {
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                .w_full()
-                .flex()
-                .flex_col()
-                .child(page)
+        let title = if self.beside.is_some() {
+            self.side_header(window, cx)
+        } else if filled {
+            // It is in the head.
+            None
         } else {
-            let transcript_body: AnyElement = if let Some(rows_rc) = virtual_rows {
-                let panel_weak = cx.weak_entity();
-                let sized = cx.weak_entity();
-                let snapshot_rc = self.snapshot.clone().map(Rc::new);
-                div()
-                    .id("agent-transcript")
-                    .relative()
-                    .size_full()
-                    // Before the list, so that it is laid out where this says.
-                    .child(
-                        gpui::canvas(
-                            move |bounds, _, cx| {
-                                let _ =
-                                    sized.update(cx, |p, cx| p.size_transcript(bounds.size, cx));
-                            },
-                            |_, _, _, _| {},
-                        )
-                        .absolute()
-                        .size_full(),
-                    )
-                    .child(
-                        list(self.transcript_list.clone(), move |ix, window, cx| {
-                            let Some(entity) = panel_weak.upgrade() else {
-                                return div().into_any_element();
-                            };
-                            entity.update(cx, |panel, cx| {
-                                let row = panel.render_transcript_row(
-                                    &rows_rc[ix],
-                                    snapshot_rc.as_deref(),
-                                    window,
-                                    cx,
-                                );
-                                readable(row, columns.is_some())
-                            })
-                        })
-                        .size_full(),
-                    )
-                    .into_any_element()
-            } else {
-                scroll_y("agent-transcript")
-                    .size_full()
-                    .track_scroll(&self.scroll)
-                    .px(px(r.pad_x))
-                    .pt(px(r.pad_x))
-                    .pb(px(r.pad_y))
-                    .child(readable(content.into_any_element(), columns.is_some()))
-                    .into_any_element()
-            };
-            div()
-                .relative()
-                .flex_1()
-                .min_h_0()
-                // The words' selection: a press in the transcript takes this
-                // focus (as the workspace took it before), ⌘C copies the
-                // selection there; a press outside the words clears it.
-                .track_focus(self.selection.focus_handle())
-                .on_action(cx.listener(|panel, _: &dr_shell::actions::Copy, _, cx| {
-                    if !panel.selection.copy(cx) {
-                        cx.propagate();
-                    }
-                }))
-                .on_mouse_down(
-                    gpui::MouseButton::Left,
-                    cx.listener(|panel, _, _, cx| {
-                        if panel.selection.selected_text().is_some() {
-                            panel.selection.clear();
-                            cx.notify();
-                        }
-                    }),
-                )
-                .child(transcript_body)
-                .when(scrolled_up, |el| {
-                    el.child(
-                        div()
-                            .absolute()
-                            .bottom(px(r.pad_y))
-                            .left_0()
-                            .right_0()
-                            .flex()
-                            .justify_center()
-                            .child(
-                                dr_ui::components::IconButton::new(
-                                    SharedString::from(self.sel("agent-jump-latest")),
-                                    sand::Icon::ArrowDown,
-                                )
-                                .label(t(cx, k::JUMP_LATEST))
-                                .tooltip(t(cx, k::JUMP_LATEST))
-                                .on_click(cx.listener(
-                                    |panel, _, _, cx| {
-                                        let end = panel.transcript_count;
-                                        panel.transcript_list.scroll_to(ListOffset {
-                                            item_ix: end,
-                                            offset_in_item: px(0.),
-                                        });
-                                        panel.scroll.scroll_to_bottom();
-                                        cx.notify();
-                                    },
-                                )),
-                            ),
-                    )
-                })
+            Some(self.title_row(window, cx))
         };
+        let transcript_area = self.transcript_area(filled, window, cx);
 
         if let Some(columns) = columns {
             let rewind_col = columns
@@ -3995,37 +3845,6 @@ fn format_duration_ms(ms: u64) -> String {
         let secs = ms / 1_000;
         format!("{}m{}s", secs / 60, secs % 60)
     }
-}
-
-fn tool_call_summary(call: &dr_agent::ToolCall) -> (String, Option<String>) {
-    let name = data::tool_name(call).to_owned();
-    let args = if call.name == "call_tool" {
-        call.arguments.get("arguments").unwrap_or(&call.arguments)
-    } else {
-        &call.arguments
-    };
-    let preview = [
-        "title",
-        "name",
-        "query",
-        "find",
-        "prompt",
-        "objective",
-        "doc",
-        "id",
-    ]
-    .iter()
-    .find_map(|key| args.get(*key).and_then(|v| v.as_str()))
-    .map(str::trim)
-    .filter(|s| !s.is_empty())
-    .map(|s| {
-        let mut out: String = s.chars().take(36).collect();
-        if s.chars().count() > 36 {
-            out.push('…');
-        }
-        out
-    });
-    (name, preview)
 }
 
 fn paint_context_ring(percent: u64, track: gpui::Hsla, fill: gpui::Hsla) -> AnyElement {

@@ -229,6 +229,60 @@ fn a_side_chat_can_be_asked_while_the_other_still_runs_and_shows_only_its_own() 
     block_on(f.controller.close()).unwrap();
 }
 
+/// 「转为正式对话」: the same conversation, called as it was, whole, and no
+/// longer told it is a side chat; also while it answers.
+#[test]
+fn a_side_chat_is_made_an_ordinary_conversation_while_it_answers() {
+    let (release, blocked) = futures::channel::oneshot::channel();
+    let f = Fixture::new(vec![
+        reply("答一"),
+        vec![
+            Step::Wait(blocked),
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "旁答".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+        reply("接着答"),
+    ]);
+    let main = ConversationId::new_v7();
+    f.say(&main, "问一");
+    let side = f
+        .controller
+        .begin_branch(&f.book, &main, None, true)
+        .unwrap();
+    f.start(&side, "这个词什么意思");
+    wait(|| f.driver.requests().len() == 2);
+    assert!(f.asked().contains("SIDE_CHAT"));
+    f.controller.promote_side_chat(&f.book, &side).unwrap();
+    assert!(f.controller.is_conversation_active(&side), "it goes on");
+    release.send(()).unwrap();
+    wait(|| f.controller.active_count() == 0);
+    let snapshot = f.snapshot(&side);
+    assert_eq!(said(&snapshot), ["问一", "这个词什么意思"]);
+    assert_eq!(snapshot.messages.len(), 4, "the answer came too");
+    let list = f.controller.list(&f.book).unwrap();
+    let line = list.iter().find(|line| line.id == side).unwrap();
+    assert_eq!(line.title, "这个词什么意思", "not its first message now");
+    assert!(!line.branch, "nor called a branch");
+    assert!(line.origin.as_ref().is_some_and(|o| o.promoted && !o.side));
+
+    f.say(&side, "那就照这个改");
+    let asked = f.asked();
+    assert!(!asked.contains("SIDE_CHAT"));
+    assert!(asked.contains("答一") && asked.contains("旁答"));
+    assert_eq!(said(&f.snapshot(&main)), ["问一"]);
+    // The author's own name for it stays as well.
+    f.controller
+        .rename_conversation(&f.book, &side, "词义")
+        .unwrap();
+    f.controller.promote_side_chat(&f.book, &side).unwrap();
+    let list = f.controller.list(&f.book).unwrap();
+    assert_eq!(list.iter().find(|l| l.id == side).unwrap().title, "词义");
+    block_on(f.controller.close()).unwrap();
+}
+
 #[test]
 fn drafts_are_kept_with_the_conversation_and_go_with_a_branch() {
     let f = Fixture::new(vec![

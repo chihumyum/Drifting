@@ -168,3 +168,46 @@ fn a_branch_of_a_branch_carries_one_origin_and_nothing_begins_from_nothing() {
     assert!(begin(&f.lib, &f.other_book, &f.source, None, false).is_err());
     assert!(begin(&f.lib, &f.book, &ConversationId::new_v7(), None, true).is_err());
 }
+
+#[test]
+fn a_side_chat_becomes_an_ordinary_conversation_where_it_is() {
+    let f = fixture();
+    let side = begin(&f.lib, &f.book, &f.source, Some(("s1", 2)), true).unwrap();
+    write(
+        &f.lib,
+        &f.book,
+        &side,
+        &[entry("s3", 3, 1, "user", json!({"text":"旁问"}))],
+    );
+    let before = crate::conversation(&f.lib, &side).unwrap();
+    promote(&f.lib, &side).unwrap();
+    let entries = crate::conversation(&f.lib, &side).unwrap();
+    assert_eq!(entries[..before.len()], before[..], "only added to");
+    assert_eq!(entries.len(), before.len() + 1);
+    let (at, origin) = origin_of(&entries).unwrap();
+    assert_eq!(at, 4, "its own part begins where it did");
+    assert_eq!(origin.conversation, f.source);
+    assert_eq!((origin.session.as_str(), origin.turn), ("s1", 2));
+    assert!(origin.promoted && !origin.side && !origin.is_branch());
+    // Once; and nothing else is one to make so.
+    promote(&f.lib, &side).unwrap();
+    assert_eq!(crate::conversation(&f.lib, &side).unwrap(), entries);
+    let branch = begin(&f.lib, &f.book, &f.source, None, false).unwrap();
+    for other in [&branch, &f.source] {
+        let was = crate::conversation(&f.lib, other).unwrap();
+        promote(&f.lib, other).unwrap();
+        assert_eq!(crate::conversation(&f.lib, other).unwrap(), was);
+    }
+    assert!(promote(&f.lib, &ConversationId::new_v7()).is_err());
+    // A branch from one of its turns ends at that turn.
+    let from = |session: &str, turn| {
+        let id = begin(&f.lib, &f.book, &side, Some((session, turn)), false).unwrap();
+        crate::conversation(&f.lib, &id).unwrap()
+    };
+    let early = from("s1", 1);
+    assert_eq!(early[..3], f.entries[..3]);
+    assert_eq!(early.len(), 4);
+    let late = from("s3", 1);
+    assert_eq!(late.len(), 6, "all of it and one origin");
+    assert!(origin_of(&late).unwrap().1.is_branch());
+}

@@ -222,7 +222,7 @@ fn current(lib: &Library, session: &str) -> Result<Vec<Draft>> {
         .agent_session(session)?
         .ok_or_else(|| Error::Tool("drafts belong to a conversation".into()))?;
     match DocId::parse(&session.conversation) {
-        Ok(DocId::Conversation(id)) => Ok(of(&crate::conversation(lib, &id)?)),
+        Ok(DocId::Conversation(id)) => Ok(of(&crate::rewind::conversation(lib, &id)?)),
         _ => Err(Error::Tool("drafts belong to a conversation".into())),
     }
 }

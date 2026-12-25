@@ -438,11 +438,14 @@ impl Journal {
         self.entries.parsed()
     }
 
+    /// The conversation as it is now: without what was taken back
+    /// ([`crate::rewind`]).
     pub fn transcript(&self) -> Result<Vec<ConversationEntry>> {
         let id = self.id.clone();
-        Ok(self
+        let entries = self
             .handle
-            .read(move |doc| BorrowedConversation::new(doc, &id)?.entries())??)
+            .read(move |doc| BorrowedConversation::new(doc, &id)?.entries())??;
+        Ok(crate::rewind::shown(entries).entries)
     }
 }
 
