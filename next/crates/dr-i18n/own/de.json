@@ -999,6 +999,7 @@
     "pairs_one": "{{count}} Paar",
     "pairs_other": "{{count}} Paare",
     "removeEntry": "„{{name}}“ entfernen",
+    "swapSides": "Beide Seiten tauschen",
     "tab": "Beziehungen"
   },
   "v5RelationsProse": {

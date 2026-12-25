@@ -2372,6 +2372,7 @@
     "newRelation": "새 관계",
     "pairs_other": "{{count}}쌍",
     "removeEntry": "‘{{name}}’ 빼기",
+    "swapSides": "양쪽 바꾸기",
     "tab": "관계"
   },
   "v5RelationsProse": {

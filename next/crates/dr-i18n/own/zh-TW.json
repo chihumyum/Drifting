@@ -980,6 +980,7 @@
     "newRelation": "新的關係",
     "pairs_other": "{{count}} 對",
     "removeEntry": "移出「{{name}}」",
+    "swapSides": "左右對調",
     "tab": "關係"
   },
   "v5RelationsProse": {
