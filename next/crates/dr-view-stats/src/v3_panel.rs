@@ -167,7 +167,17 @@ impl View {
         }
     }
 
+    /// Whether what a chart says stays as it is when the pointer comes to a
+    /// bar or goes. A phone asks with a tap: the finger lifted, it stays, and
+    /// a chart scrolled under where a finger came down is not asked.
+    fn stays(came: bool, cx: &gpui::App) -> bool {
+        dr_ui::touch::is_phone(cx) && (!came || dr_ui::scroll_activity::is_scrolling(cx))
+    }
+
     pub(crate) fn set_hovered_rhythm(&mut self, idx: usize, hovered: bool, cx: &mut Context<Self>) {
+        if Self::stays(hovered, cx) {
+            return;
+        }
         let next = if hovered {
             Some(idx)
         } else if self.hovered_rhythm == Some(idx) {
@@ -182,6 +192,9 @@ impl View {
     }
 
     pub(crate) fn set_hovered_heatmap(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if Self::stays(idx.is_some(), cx) {
+            return;
+        }
         if self.hovered_heatmap != idx {
             self.hovered_heatmap = idx;
             cx.notify();
@@ -189,6 +202,9 @@ impl View {
     }
 
     pub(crate) fn set_hovered_daily(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if Self::stays(idx.is_some(), cx) {
+            return;
+        }
         if self.hovered_daily != idx {
             self.hovered_daily = idx;
             cx.notify();
@@ -196,6 +212,9 @@ impl View {
     }
 
     pub(crate) fn set_hovered_cumulative(&mut self, idx: Option<usize>, cx: &mut Context<Self>) {
+        if Self::stays(idx.is_some(), cx) {
+            return;
+        }
         if self.hovered_cumulative != idx {
             self.hovered_cumulative = idx;
             cx.notify();
@@ -203,6 +222,9 @@ impl View {
     }
 
     pub(crate) fn set_hovered_hist(&mut self, idx: usize, hovered: bool, cx: &mut Context<Self>) {
+        if Self::stays(hovered, cx) {
+            return;
+        }
         let next = if hovered {
             Some(idx)
         } else if self.hovered_hist == Some(idx) {
@@ -222,6 +244,9 @@ impl View {
         hovered: bool,
         cx: &mut Context<Self>,
     ) {
+        if Self::stays(hovered, cx) {
+            return;
+        }
         let next = if hovered {
             Some(idx)
         } else if self.hovered_weekday == Some(idx) {
