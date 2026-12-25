@@ -7,6 +7,7 @@
 - [progress.md](progress.md)：**现状页**。现在跑的是什么、每个模块到哪一步、等作者的事、东西在哪。先读这一页
 - [kernel-v5.md](kernel-v5.md) 记录现行的书目格式 5。项目定义、成书开关和起点、条目层级与收录、左栏 Tab 都从这里查。各功能的完成情况见现状页。
 - [恢复与同步](recovery-and-sync.md) 说明中断导入、写盘失败、远端合并与删除、书架只读查询的实现和回归测试。
+- [version-vector-format.md](version-vector-format.md) 是客户端和 Hosted 服务端共用的版本向量编码和测试向量。
 - [project-templates.md](project-templates.md) 说明项目模板如何保存、新建、同步和交换。
 - [custom-modules.md](custom-modules.md) 说明「我的模块」、项目里的抄本和自动跟随。
 - [skills.md](skills.md) 说明 Skill 导入：只收文字、跟着账号走、Agent 用得上时才翻开。存储、`skill.*` 命令、Agent 一侧、设置页、「/」点名和对话里那一行都已做（第 9 节）。

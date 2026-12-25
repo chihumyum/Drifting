@@ -1,0 +1,280 @@
+{
+  "about": "Canonical version vectors (docs/rust-rewrite/version-vector-format.md): u32 LE count, then per entry u64 LE peer and i32 LE counter, strictly ascending by unsigned peer, counters > 0. Peers are decimal strings: a JavaScript number cannot hold them. missingFromA lists [peer, from, to): operations b has and a lacks.",
+  "encode": [
+    {
+      "name": "empty",
+      "entries": [],
+      "hex": "00000000",
+      "base64url": "AAAAAA"
+    },
+    {
+      "name": "one peer",
+      "entries": [
+        ["1", 5]
+      ],
+      "hex": "01000000010000000000000005000000",
+      "base64url": "AQAAAAEAAAAAAAAABQAAAA"
+    },
+    {
+      "name": "peers given out of order",
+      "entries": [
+        ["300", 7],
+        ["2", 1],
+        ["256", 9]
+      ],
+      "hex": "030000000200000000000000010000000001000000000000090000002c0100000000000007000000",
+      "base64url": "AwAAAAIAAAAAAAAAAQAAAAABAAAAAAAACQAAACwBAAAAAAAABwAAAA"
+    },
+    {
+      "name": "ascending by number, not by bytes or text",
+      "entries": [
+        ["256", 1],
+        ["255", 2],
+        ["4294967296", 3],
+        ["9", 4],
+        ["10", 5]
+      ],
+      "hex": "050000000900000000000000040000000a0000000000000005000000ff0000000000000002000000000100000000000001000000000000000100000003000000",
+      "base64url": "BQAAAAkAAAAAAAAABAAAAAoAAAAAAAAABQAAAP8AAAAAAAAAAgAAAAABAAAAAAAAAQAAAAAAAAABAAAAAwAAAA"
+    },
+    {
+      "name": "a peer with the top bit is after one without (unsigned)",
+      "entries": [
+        ["9223372036854800109", 1],
+        ["9223372036854775807", 2],
+        ["3", 3]
+      ],
+      "hex": "03000000030000000000000003000000ffffffffffffff7f02000000ed5e00000000008001000000",
+      "base64url": "AwAAAAMAAAAAAAAAAwAAAP________9_AgAAAO1eAAAAAACAAQAAAA"
+    },
+    {
+      "name": "the largest peer and counter",
+      "entries": [
+        ["18446744073709551615", 2147483647],
+        ["18446744073709551614", 1]
+      ],
+      "hex": "02000000feffffffffffffff01000000ffffffffffffffffffffff7f",
+      "base64url": "AgAAAP7_________AQAAAP______________fw"
+    },
+    {
+      "name": "a peer at zero is left out",
+      "entries": [
+        ["4", 0],
+        ["5", 6],
+        ["6", 0]
+      ],
+      "hex": "01000000050000000000000006000000",
+      "base64url": "AQAAAAUAAAAAAAAABgAAAA"
+    },
+    {
+      "name": "beyond 2^53 (a JavaScript number would round these together)",
+      "entries": [
+        ["9007199254740993", 11],
+        ["9007199254740992", 12]
+      ],
+      "hex": "0200000000000000000020000c00000001000000000020000b000000",
+      "base64url": "AgAAAAAAAAAAACAADAAAAAEAAAAAACAACwAAAA"
+    }
+  ],
+  "invalid": [
+    {
+      "name": "no bytes",
+      "hex": "",
+      "base64url": ""
+    },
+    {
+      "name": "shorter than the count",
+      "hex": "010000",
+      "base64url": "AQAA"
+    },
+    {
+      "name": "an entry is missing",
+      "hex": "02000000010000000000000001000000",
+      "base64url": "AgAAAAEAAAAAAAAAAQAAAA"
+    },
+    {
+      "name": "an entry is cut short",
+      "hex": "010000000100000000000000010000",
+      "base64url": "AQAAAAEAAAAAAAAAAQAA"
+    },
+    {
+      "name": "bytes after the last entry",
+      "hex": "0100000001000000000000000100000000",
+      "base64url": "AQAAAAEAAAAAAAAAAQAAAAA"
+    },
+    {
+      "name": "one entry too many",
+      "hex": "01000000010000000000000001000000020000000000000001000000",
+      "base64url": "AQAAAAEAAAAAAAAAAQAAAAIAAAAAAAAAAQAAAA"
+    },
+    {
+      "name": "a count far beyond the bytes",
+      "hex": "ffffffff",
+      "base64url": "_____w"
+    },
+    {
+      "name": "peers out of order",
+      "hex": "02000000020000000000000001000000010000000000000001000000",
+      "base64url": "AgAAAAIAAAAAAAAAAQAAAAEAAAAAAAAAAQAAAA"
+    },
+    {
+      "name": "peers in signed order",
+      "hex": "02000000000000000000008001000000010000000000000001000000",
+      "base64url": "AgAAAAAAAAAAAACAAQAAAAEAAAAAAAAAAQAAAA"
+    },
+    {
+      "name": "a repeated peer",
+      "hex": "02000000010000000000000001000000010000000000000002000000",
+      "base64url": "AgAAAAEAAAAAAAAAAQAAAAEAAAAAAAAAAgAAAA"
+    },
+    {
+      "name": "a zero counter",
+      "hex": "01000000010000000000000000000000",
+      "base64url": "AQAAAAEAAAAAAAAAAAAAAA"
+    },
+    {
+      "name": "a negative counter",
+      "hex": "010000000100000000000000ffffffff",
+      "base64url": "AQAAAAEAAAAAAAAA_____w"
+    }
+  ],
+  "relations": [
+    {
+      "name": "both empty",
+      "a": [],
+      "b": [],
+      "union": [],
+      "aCoversB": true,
+      "bCoversA": true,
+      "missingFromA": []
+    },
+    {
+      "name": "empty and something",
+      "a": [],
+      "b": [
+        ["1", 3]
+      ],
+      "union": [
+        ["1", 3]
+      ],
+      "aCoversB": false,
+      "bCoversA": true,
+      "missingFromA": [
+        ["1", 0, 3]
+      ]
+    },
+    {
+      "name": "something and empty",
+      "a": [
+        ["1", 3]
+      ],
+      "b": [],
+      "union": [
+        ["1", 3]
+      ],
+      "aCoversB": true,
+      "bCoversA": false,
+      "missingFromA": []
+    },
+    {
+      "name": "equal",
+      "a": [
+        ["1", 3],
+        ["2", 4]
+      ],
+      "b": [
+        ["2", 4],
+        ["1", 3]
+      ],
+      "union": [
+        ["1", 3],
+        ["2", 4]
+      ],
+      "aCoversB": true,
+      "bCoversA": true,
+      "missingFromA": []
+    },
+    {
+      "name": "ahead on one peer",
+      "a": [
+        ["1", 5],
+        ["2", 4]
+      ],
+      "b": [
+        ["1", 3],
+        ["2", 4]
+      ],
+      "union": [
+        ["1", 5],
+        ["2", 4]
+      ],
+      "aCoversB": true,
+      "bCoversA": false,
+      "missingFromA": []
+    },
+    {
+      "name": "behind on one peer",
+      "a": [
+        ["1", 3],
+        ["2", 4]
+      ],
+      "b": [
+        ["1", 5],
+        ["2", 4]
+      ],
+      "union": [
+        ["1", 5],
+        ["2", 4]
+      ],
+      "aCoversB": false,
+      "bCoversA": true,
+      "missingFromA": [
+        ["1", 3, 5]
+      ]
+    },
+    {
+      "name": "a peer the other lacks",
+      "a": [
+        ["1", 3]
+      ],
+      "b": [
+        ["1", 3],
+        ["9223372036854800109", 1]
+      ],
+      "union": [
+        ["1", 3],
+        ["9223372036854800109", 1]
+      ],
+      "aCoversB": false,
+      "bCoversA": true,
+      "missingFromA": [
+        ["9223372036854800109", 0, 1]
+      ]
+    },
+    {
+      "name": "each has what the other lacks",
+      "a": [
+        ["1", 5],
+        ["2", 4],
+        ["7", 1]
+      ],
+      "b": [
+        ["1", 3],
+        ["2", 9],
+        ["9223372036854800109", 2]
+      ],
+      "union": [
+        ["1", 5],
+        ["2", 9],
+        ["7", 1],
+        ["9223372036854800109", 2]
+      ],
+      "aCoversB": false,
+      "bCoversA": false,
+      "missingFromA": [
+        ["2", 4, 9],
+        ["9223372036854800109", 0, 2]
+      ]
+    }
+  ]
+}
