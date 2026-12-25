@@ -457,14 +457,6 @@ fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
 fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
     let mut phone = Phone::open(cx);
     let from = phone.lane_middle(1) + point(px(200.0), px(0.0));
-    phone.touch(TouchPhase::Started, from);
-    for i in 1..=4 {
-        phone.touch(
-            TouchPhase::Moved,
-            from - point(px(12.0 * i as f32), px(0.0)),
-        );
-    }
-    phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
     let track = format!("v3-track-{}", phone.lanes[0]);
     let step = |phone: &mut Phone| {
         std::thread::sleep(Duration::from_millis(8));
@@ -472,8 +464,27 @@ fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
         phone.frame();
         phone.bounds(track.clone()).left()
     };
-    let (first, then) = (step(&mut phone), step(&mut phone));
-    assert!(then < first, "still coasting: {first} {then}");
+    // GPUI takes a pan's speed from when its moves arrive: on a machine that
+    // is busy it may see no flick in it, or one the other way.
+    let mut coasts = false;
+    for _ in 0..20 {
+        phone.touch(TouchPhase::Started, from);
+        for i in 1..=4 {
+            phone.touch(
+                TouchPhase::Moved,
+                from - point(px(12.0 * i as f32), px(0.0)),
+            );
+        }
+        phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
+        let (first, then) = (step(&mut phone), step(&mut phone));
+        coasts = then < first;
+        if coasts {
+            break;
+        }
+        phone.cx.update(dr_ui::touch::stop_coasting);
+        phone.swipe(from, (150.0, 0.0));
+    }
+    assert!(coasts, "the lanes coast");
     let plus = phone.bounds("v3-timeline-place".into()).center();
     phone.tap(plus);
     assert!(phone.seen("v3-place-new-pin".into()).is_some());
