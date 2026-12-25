@@ -458,7 +458,7 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
         ws.book
             .v3()
             .unwrap()
-            .entry(&id.to_string())
+            .entry(id.as_ref())
             .unwrap()
             .title
             .clone()
