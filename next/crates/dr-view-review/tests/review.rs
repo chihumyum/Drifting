@@ -528,6 +528,26 @@ fn material_comment_sources_are_named_opened_and_refreshed(cx: &mut TestAppConte
         .is_some_and(|s| s.0.as_ref() == format!("{renamed} · 附件")))));
 }
 
+/// The filled review's two buttons beside each other, one for the order and
+/// one for the groups, never say the same (both said 「按位置」).
+#[gpui::test]
+fn the_grouping_is_called_after_the_entry_not_the_place(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    let label = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.group_label());
+    assert_eq!(label(cx), "按条目");
+    for locale in Locale::ALL {
+        let i18n = dr_i18n::I18n::new(locale, Platform::Mac);
+        let group = i18n.t(dr_i18n::keys::v3_review::GROUP_ENTRY);
+        let sort = i18n.t(dr_i18n::keys::v3_review::SORT_POSITION);
+        assert_ne!(group, sort, "{locale:?}");
+    }
+    view.update(cx, |v, cx| {
+        v.set_group_mode(dr_view_review::GroupMode::Flat, cx)
+    });
+    assert_eq!(label(cx), "不分组");
+}
+
 #[gpui::test]
 fn entry_only_grouping_merges_all_modules_and_formats_each_where_label(cx: &mut TestAppContext) {
     let e = env();

@@ -1286,8 +1286,7 @@
       "all": "全部"
     },
     "groupBy": {
-      "flat": "不分组",
-      "target": "按位置"
+      "flat": "不分组"
     },
     "groups": {
       "deleted": "已删除",
@@ -2133,6 +2132,7 @@
     "commentFromHeader": "批注 · {{where}}",
     "commentFromSimple": "批注",
     "drawRegionComment": "框一块写批注",
+    "groupEntry": "按条目",
     "handToAgent": "交给 Agent",
     "jumpToPlace": "去那一处",
     "noteForAgent": "写给 Agent…",

@@ -2246,6 +2246,16 @@ impl ReviewView {
         self.group_mode
     }
 
+    /// What the button that groups the list says: one group an entry (a file
+    /// of the library, what was deleted and what hangs on nothing have
+    /// their own), or none.
+    pub fn group_label(&self) -> &'static str {
+        self.i18n.t(match self.group_mode {
+            GroupMode::ByTarget => keys::v3_review::GROUP_ENTRY,
+            GroupMode::Flat => keys::review_panel::group_by::FLAT,
+        })
+    }
+
     pub fn set_group_mode(&mut self, mode: GroupMode, cx: &mut Context<Self>) {
         self.group_mode = mode;
         self.save_prefs();
@@ -5114,10 +5124,7 @@ impl ReviewView {
             SortOrder::Oldest => self.i18n.t(keys::v3_review::SORT_OLDEST).into(),
             SortOrder::Updated => self.i18n.t(keys::left_sidebar::sort::UPDATED_AT).into(),
         };
-        let group_label: SharedString = match self.group_mode {
-            GroupMode::ByTarget => self.i18n.t(keys::review_panel::group_by::TARGET).into(),
-            GroupMode::Flat => self.i18n.t(keys::review_panel::group_by::FLAT).into(),
-        };
+        let group_label: SharedString = self.group_label().into();
         let narrow = self.effective_list_width(self.panel_width.get()) < 260.0;
         let sort_btn = {
             let entity = entity.clone();

@@ -1303,8 +1303,7 @@
       "all": "Both"
     },
     "groupBy": {
-      "flat": "None",
-      "target": "By location"
+      "flat": "None"
     },
     "groups": {
       "deleted": "Deleted",
@@ -2150,6 +2149,7 @@
     "commentFromHeader": "Comment · {{where}}",
     "commentFromSimple": "Comment",
     "drawRegionComment": "Select region to comment",
+    "groupEntry": "By entry",
     "handToAgent": "Hand to Agent",
     "jumpToPlace": "Go to source",
     "noteForAgent": "Note for Agent…",

@@ -750,6 +750,7 @@
     "commentFromHeader": "コメント · {{where}}",
     "commentFromSimple": "コメント",
     "drawRegionComment": "範囲を囲んでコメント",
+    "groupEntry": "項目別",
     "handToAgent": "Agent に渡す",
     "jumpToPlace": "元の場所へ",
     "noteForAgent": "Agent へのメモ…",

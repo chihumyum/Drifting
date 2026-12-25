@@ -1315,8 +1315,7 @@
       "all": "Ambos"
     },
     "groupBy": {
-      "flat": "Ninguna",
-      "target": "Por ubicación"
+      "flat": "Ninguna"
     },
     "groups": {
       "deleted": "Eliminados",
@@ -2162,6 +2161,7 @@
     "commentFromHeader": "Comentario · {{where}}",
     "commentFromSimple": "Comentario",
     "drawRegionComment": "Seleccionar zona y comentar",
+    "groupEntry": "Por entrada",
     "handToAgent": "Pasar a Agent",
     "jumpToPlace": "Ir al lugar",
     "noteForAgent": "Nota para Agent…",

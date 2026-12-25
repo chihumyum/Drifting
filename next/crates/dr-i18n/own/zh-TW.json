@@ -750,6 +750,7 @@
     "commentFromHeader": "批註 · {{where}}",
     "commentFromSimple": "批註",
     "drawRegionComment": "框一塊寫批註",
+    "groupEntry": "依條目",
     "handToAgent": "交給 Agent",
     "jumpToPlace": "去那一處",
     "noteForAgent": "寫給 Agent…",
