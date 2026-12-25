@@ -503,8 +503,10 @@ pub(super) fn phone_left(
                 .flex_row()
                 .items_center()
                 .gap(px(10.0))
+                .relative()
                 .child(cluster)
-                .child(search),
+                .child(search)
+                .child(dr_ui::touch::fixed()),
         )
         .child(div().flex_1().min_h_0().child(body))
         .into_any_element()

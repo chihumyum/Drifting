@@ -94,6 +94,7 @@ fn round(
             .on_click(move |_, window, cx| on_click(window, cx))
             .child(sand::icon(icon, 22.0, p.ink(2).solid())),
         )
+        .child(touch::fixed())
         .into_any_element()
 }
 
