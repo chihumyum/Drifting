@@ -526,11 +526,14 @@ impl FolderSource for DeviceFolder {
 }
 
 /// Adds the Markdown folder step: asked while this device has neither
-/// chosen a folder nor turned the folders off.
+/// chosen a folder nor turned the folders off. A phone has no Markdown
+/// folders and is not asked.
 pub fn add_folder_step(cx: &mut App) {
     add_step(cx, |_, cx| {
-        (dr_shell::mirror::folder(cx).is_none() && dr_shell::mirror::is_on(cx))
-            .then(|| Rc::new(FolderStep::new(Rc::new(DeviceFolder))) as Rc<dyn Step>)
+        (!dr_ui::touch::is_phone(cx)
+            && dr_shell::mirror::folder(cx).is_none()
+            && dr_shell::mirror::is_on(cx))
+        .then(|| Rc::new(FolderStep::new(Rc::new(DeviceFolder))) as Rc<dyn Step>)
     });
 }
 

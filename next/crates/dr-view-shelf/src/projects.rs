@@ -1008,15 +1008,20 @@ fn import_menu(projects: &Projects, window: &mut Window, cx: &mut Context<Projec
                 t(cx, keys::all_projects::IMPORT_FILE),
             )
             .on_click(pick(false)),
-        )
-        .item(
+        );
+    // A phone never had the 0.1 client.
+    let menu = if dr_ui::touch::is_phone(cx) {
+        menu
+    } else {
+        menu.item(
             MenuItem::new(
                 "projects-import-legacy",
                 Icon::GateIn,
                 t(cx, keys::all_projects::IMPORT_LEGACY),
             )
             .on_click(pick(true)),
-        );
+        )
+    };
     let place = match anchor {
         Some(rect) => Place::Rect {
             rect,

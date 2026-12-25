@@ -59,6 +59,7 @@ impl Workspace {
                         && ws.book.exists(&target)
                     {
                         ws.exit_fill(window, cx);
+                        ws.show_paper();
                         ws.nav.open_at(
                             target,
                             jump.line.map(|start| nav::Lines { start, end: None }),

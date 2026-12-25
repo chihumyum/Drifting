@@ -2,7 +2,8 @@
 //! scrollers never bleed into outer pages, sidebars, or sheets.
 
 use gpui::{
-    Div, ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _, div,
+    App, Div, ElementId, InteractiveElement as _, Stateful, StatefulInteractiveElement as _,
+    Styled as _, div, px,
 };
 
 /// Vertical scroll container that stops wheel propagation.
@@ -11,6 +12,17 @@ pub fn scroll_y(id: impl Into<ElementId>) -> Stateful<Div> {
         .id(id.into())
         .overflow_y_scroll()
         .on_scroll(|_, _, cx| cx.stop_propagation())
+}
+
+/// A [`scroll_y`] no higher than `most` inside something that scrolls. On a
+/// phone it keeps its whole height and the one around it scrolls: under a
+/// finger the inner of two would take every push.
+pub fn scroll_within(id: impl Into<ElementId>, most: f32, cx: &App) -> Stateful<Div> {
+    if crate::touch::is_phone(cx) {
+        div().id(id.into()).flex_none()
+    } else {
+        scroll_y(id).max_h(px(most))
+    }
 }
 
 /// Horizontal scroll container that stops wheel propagation. Under a

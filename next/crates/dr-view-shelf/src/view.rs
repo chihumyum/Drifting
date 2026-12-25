@@ -11,7 +11,7 @@ use dr_shell::{Services, Settings, Workspace, t};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, Dialog, IconButton, PanelIconButton, Select,
+        Button, Choice, Dialog, IconButton, MenuItem, PanelIconButton, Select,
         overlay::{self},
         scroll_y,
     },
@@ -24,6 +24,7 @@ use dr_ui::{
     sand::{Icon, Readout},
     style::DrStyled,
     tokens::radius,
+    touch,
 };
 use dr_workspace::{
     Actor, Workspace as Library, WsEvent,
@@ -168,6 +169,9 @@ pub struct Shelf {
     art_task: Option<Task<()>>,
     /// The book whose card the pointer is on: the heat map shows it alone.
     pub pointed: Option<String>,
+    /// The book held on a phone: its card at the foot has what the pointer
+    /// finds on the book's card on the desktop.
+    held: Option<String>,
     /// A press this frame landed on something of the desk's (a card, the
     /// map, a button), not the bare desk: no ring of its own (M24).
     press_taken: Rc<Cell<bool>>,
@@ -218,6 +222,7 @@ impl Shelf {
             dialog: None,
             busy: false,
             error: None,
+            held: None,
             menu_open: false,
             bell: cx.new(|_| None),
             account: cx.new(|_| None),
@@ -1108,10 +1113,14 @@ impl Render for Shelf {
         // On the sea of characters (M24) the shelf leaves its ground clear.
         let on_sea = Sea::of(window, cx).is_on();
         let wide = f32::from(window.viewport_size().width) >= ONE_COLUMN_BELOW;
-        let rail = rail(self, window, cx);
-        let books = books(self, wide, window, cx);
+        // A phone has one column: the heading, the books, then the rail's
+        // cells under them.
+        let phone = touch::is_phone(cx);
+        let (rail, cells) = rail(self, phone, window, cx);
+        let books = books(self, wide, phone, window, cx);
         let dialog = self.dialog.is_some().then(|| dialog(self, window, cx));
         let menu = self.menu_open.then(|| account_menu(self, window, cx));
+        let held = held_card(self, window, cx);
         let root = div()
             .id("shelf")
             .key_context("Shelf")
@@ -1125,8 +1134,7 @@ impl Render for Shelf {
                 cx.listener(|shelf, _: &SubmitDialog, window, cx| shelf.submit_form(window, cx)),
             )
             .on_action(cx.listener(|shelf, _: &Dismiss, window, cx| {
-                if shelf.menu_open {
-                    shelf.menu_open = false;
+                if shelf.held.take().is_some() || std::mem::take(&mut shelf.menu_open) {
                     cx.notify();
                 } else if shelf.dialog.is_some() {
                     shelf.step_back(window, cx);
@@ -1134,10 +1142,21 @@ impl Render for Shelf {
                     cx.propagate();
                 }
             }))
-            .child(rail)
-            .child(books)
+            .map(|el| match cells {
+                None => el.child(rail).child(books),
+                Some(cells) => el.child(
+                    scroll_y("shelf-phone")
+                        .size_full()
+                        .pt(px(touch::head(cx)))
+                        .pb(px(touch::foot(cx)))
+                        .child(rail)
+                        .child(books)
+                        .child(cells),
+                ),
+            })
             .children(dialog)
-            .children(menu);
+            .children(menu)
+            .children(held);
         if on_sea {
             glass::surface(Ground::Uneven, root)
         } else {
@@ -1148,7 +1167,14 @@ impl Render for Shelf {
 
 // The rail.
 
-fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyElement {
+/// The rail; on a phone its heading, and apart from it the cells that go
+/// under the books.
+fn rail(
+    shelf: &mut Shelf,
+    phone: bool,
+    window: &mut Window,
+    cx: &mut Context<Shelf>,
+) -> (AnyElement, Option<AnyElement>) {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let s = theme.scale;
@@ -1227,18 +1253,11 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
             entity.update(cx, |shelf, cx| shelf.open_deleted(window, cx))
         }
     };
-    div()
-        .id("shelf-rail")
+    let heading = div()
         .flex_none()
-        .w(px(RAIL_W))
-        .h_full()
-        .pt(px(if can_return { 46.0 } else { 52.0 }))
-        .pr(px(12.0))
-        .pb(px(14.0))
-        .pl(px(16.0))
         .flex()
         .flex_col()
-        .children(back_btn)
+        .children(back_btn.map(|b| b.flex().flex_row()))
         .child(
             div()
                 .px(px(10.0))
@@ -1257,10 +1276,11 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
                 .type_px(s.caption, s.caption * 1.4)
                 .text_color(p.muted().solid())
                 .child(library),
-        )
-        .children(my_templates)
-        .children(my_modules)
-        .child(div().flex_1())
+        );
+    let cells = div()
+        .flex_none()
+        .flex()
+        .flex_col()
         .child(rail_cell(
             "shelf-import-book",
             Icon::ArrowIn,
@@ -1301,16 +1321,19 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
                     )),
             )
         })
-        .child(rail_cell(
-            "shelf-import-library",
-            Icon::GateIn,
-            t(cx, keys::user_menu::IMPORT),
-            RailMeta::Subtitle("Drifting 0.1"),
-            t(cx, keys::user_menu::IMPORT),
-            |_, window, cx| window.dispatch_action(Box::new(ImportLegacyLibrary), cx),
-            window,
-            cx,
-        ))
+        // 0.1 never ran on a phone.
+        .when(!phone, |el| {
+            el.child(rail_cell(
+                "shelf-import-library",
+                Icon::GateIn,
+                t(cx, keys::user_menu::IMPORT),
+                RailMeta::Subtitle("Drifting 0.1"),
+                t(cx, keys::user_menu::IMPORT),
+                |_, window, cx| window.dispatch_action(Box::new(ImportLegacyLibrary), cx),
+                window,
+                cx,
+            ))
+        })
         .child(rail_cell(
             "shelf-deleted",
             Icon::Trash,
@@ -1322,8 +1345,41 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
             cx,
         ))
         .child(rail_language(window, cx))
-        .child(rail_foot(shelf, window, cx))
-        .into_any_element()
+        .child(rail_foot(shelf, window, cx));
+    if phone {
+        return (
+            heading.px(px(8.0)).pt(px(14.0)).into_any_element(),
+            Some(
+                div()
+                    .px(px(8.0))
+                    .pb(px(14.0))
+                    .flex()
+                    .flex_col()
+                    .children(my_templates)
+                    .children(my_modules)
+                    .child(cells)
+                    .into_any_element(),
+            ),
+        );
+    }
+    let rail = div()
+        .id("shelf-rail")
+        .flex_none()
+        .w(px(RAIL_W))
+        .h_full()
+        .pt(px(if can_return { 46.0 } else { 52.0 }))
+        .pr(px(12.0))
+        .pb(px(14.0))
+        .pl(px(16.0))
+        .flex()
+        .flex_col()
+        .child(heading)
+        .children(my_templates)
+        .children(my_modules)
+        .child(div().flex_1())
+        .child(cells)
+        .into_any_element();
+    (rail, None)
 }
 
 /// Smoke #2: standalone interface language selector in the All Projects rail
@@ -1559,6 +1615,7 @@ fn account_menu(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>)
 fn books(
     shelf: &mut Shelf,
     wide: bool,
+    phone: bool,
     window: &mut Window,
     cx: &mut Context<Shelf>,
 ) -> AnyElement {
@@ -1667,6 +1724,68 @@ fn books(
         })
     };
     let taken = shelf.press_taken.clone();
+    let list = div()
+        .w_full()
+        .when(!phone, |el| el.min_h_full())
+        .max_w(px(BOOKS_MAX_W))
+        .pt(px(if phone { 18.0 } else { 44.0 }))
+        .pr(px(theme.density.page().page_inset))
+        .pb(px(32.0))
+        .pl(px(16.0))
+        .flex()
+        .flex_col()
+        .children(restore)
+        .children(heat)
+        .when(ready, |el| {
+            let empty_preparing = preparing_samples && cards.is_empty();
+            el.when(empty_preparing, |el| {
+                el.child(
+                    div()
+                        .id("shelf-preparing-samples")
+                        .py(px(24.0))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(10.0))
+                        .font_role(Role::Ui)
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.muted().solid())
+                        .child(dr_ui::sand::icon(Icon::Rotate, 15.0, p.accent.solid()))
+                        .child(t(cx, keys::shell_ui::PREPARING_SAMPLES)),
+                )
+            })
+            .child(
+                div()
+                    .grid()
+                    .grid_cols(if wide { 2 } else { 1 })
+                    .gap(px(theme.density.page().card_gap))
+                    .children(cards)
+                    .child(new_card(
+                        shelf.press_taken.clone(),
+                        preparing_samples,
+                        window,
+                        cx,
+                    )),
+            )
+            // At the foot, below the books however many: the round
+            // button that turns every cover to the next style.
+            .child(
+                div().mt_auto().pt(px(28.0)).flex().justify_center().child(
+                    div()
+                        .id("shelf-cover-style")
+                        .debug_selector(|| "shelf-cover-style".into())
+                        .on_mouse_down(gpui::MouseButton::Left, {
+                            let taken = shelf.press_taken.clone();
+                            move |_, _, _| taken.set(true)
+                        })
+                        .on_click(|_, _, cx| cx.stop_propagation())
+                        .child(turn),
+                ),
+            )
+        });
+    if phone {
+        return list.into_any_element();
+    }
     scroll_y("shelf-books")
         .flex_1()
         .min_w_0()
@@ -1687,68 +1806,82 @@ fn books(
                 entity.update(cx, |shelf, cx| shelf.start_create(window, cx));
             }
         })
+        .child(list)
+        .into_any_element()
+}
+
+/// The card of the book held on a phone: edit, export, Recently Deleted.
+fn held_card(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Option<AnyElement> {
+    let id = shelf.held.as_ref()?;
+    let book = shelf.data.as_ref()?.books.iter().find(|b| b.id == *id)?;
+    let theme = Theme::of(window, cx);
+    let name: SharedString = if book.name.trim().is_empty() {
+        t(cx, keys::project_picker::desk::UNTITLED)
+    } else {
+        book.name.clone().into()
+    };
+    let entity = cx.entity();
+    let act = |f: Box<dyn Fn(&mut Shelf, ShelfBook, &mut Window, &mut Context<Shelf>)>| {
+        let (entity, book) = (entity.clone(), book.clone());
+        move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
+            entity.update(cx, |shelf, cx| {
+                shelf.held = None;
+                f(shelf, book.clone(), window, cx);
+                cx.notify();
+            })
+        }
+    };
+    let rows = div()
+        .px(px(8.0))
+        .pb(px(8.0))
+        .child(
+            MenuItem::new("shelf-held-edit", Icon::Edit, t(cx, keys::common::EDIT)).on_click(act(
+                Box::new(|shelf, book, window, cx| shelf.start_edit(book, window, cx)),
+            )),
+        )
+        .child(
+            MenuItem::new(
+                "shelf-held-export",
+                Icon::ArrowOut,
+                t(cx, keys::all_projects::EXPORT),
+            )
+            .on_click(act(Box::new(|_, book, window, cx| {
+                window.dispatch_action(Box::new(ExportBook { book: book.id }), cx)
+            }))),
+        )
+        .child(
+            MenuItem::new(
+                "shelf-held-trash",
+                Icon::Trash,
+                t(cx, keys::project_picker::desk::MOVE_TO_TRASH),
+            )
+            .danger()
+            .on_click(act(Box::new(|shelf, book, window, cx| {
+                shelf.ask_trash(book, window, cx)
+            }))),
+        );
+    let content = div()
+        .flex()
+        .flex_col()
         .child(
             div()
-                .w_full()
-                .min_h_full()
-                .max_w(px(BOOKS_MAX_W))
-                .pt(px(44.0))
-                .pr(px(theme.density.page().page_inset))
-                .pb(px(32.0))
-                .pl(px(16.0))
-                .flex()
-                .flex_col()
-                .children(restore)
-                .children(heat)
-                .when(ready, |el| {
-                    let empty_preparing = preparing_samples && cards.is_empty();
-                    el.when(empty_preparing, |el| {
-                        el.child(
-                            div()
-                                .id("shelf-preparing-samples")
-                                .py(px(24.0))
-                                .flex()
-                                .flex_row()
-                                .items_center()
-                                .gap(px(10.0))
-                                .font_role(Role::Ui)
-                                .type_px(s.secondary, s.line_body)
-                                .text_color(p.muted().solid())
-                                .child(dr_ui::sand::icon(Icon::Rotate, 15.0, p.accent.solid()))
-                                .child(t(cx, keys::shell_ui::PREPARING_SAMPLES)),
-                        )
-                    })
-                    .child(
-                        div()
-                            .grid()
-                            .grid_cols(if wide { 2 } else { 1 })
-                            .gap(px(theme.density.page().card_gap))
-                            .children(cards)
-                            .child(new_card(
-                                shelf.press_taken.clone(),
-                                preparing_samples,
-                                window,
-                                cx,
-                            )),
-                    )
-                    // At the foot, below the books however many: the round
-                    // button that turns every cover to the next style.
-                    .child(
-                        div().mt_auto().pt(px(28.0)).flex().justify_center().child(
-                            div()
-                                .id("shelf-cover-style")
-                                .debug_selector(|| "shelf-cover-style".into())
-                                .on_mouse_down(gpui::MouseButton::Left, {
-                                    let taken = shelf.press_taken.clone();
-                                    move |_, _, _| taken.set(true)
-                                })
-                                .on_click(|_, _, cx| cx.stop_propagation())
-                                .child(turn),
-                        ),
-                    )
-                }),
+                .px(px(20.0))
+                .pt(px(16.0))
+                .pb(px(8.0))
+                .truncate()
+                .font_role(Role::Structure)
+                .type_px(20.0, 28.0)
+                .text_color(theme.palette.ink(1).solid())
+                .child(name),
         )
-        .into_any_element()
+        .child(rows);
+    let close: touch::Close = Rc::new(move |_, cx| {
+        entity.update(cx, |shelf, cx| {
+            shelf.held = None;
+            cx.notify();
+        })
+    });
+    Some(touch::sheet("shelf-held", content, close, window, cx))
 }
 
 /// One book: a card with only a resting line of glass. The whole card opens
@@ -2140,7 +2273,16 @@ fn card(
                     )
                 }),
         )
-        .child(acts);
+        .when(!touch::is_phone(cx), |el| el.child(acts));
+    let hold = touch::is_phone(cx).then(|| {
+        let (entity, id) = (entity.clone(), book.id.clone());
+        touch::on_hold(move |_, _, cx| {
+            entity.update(cx, |shelf, cx| {
+                shelf.held = Some(id.clone());
+                cx.notify();
+            })
+        })
+    });
     // The cover: a slip of paper until its picture is drawn (M25).
     let cover = div()
         .flex_none()
@@ -2212,6 +2354,8 @@ fn card(
     ))
     .on_click(open)
     .on_mouse_down(gpui::MouseButton::Left, move |_, _, _| taken.set(true))
+    .relative()
+    .children(hold)
     .child(cover)
     .child(
         div()
