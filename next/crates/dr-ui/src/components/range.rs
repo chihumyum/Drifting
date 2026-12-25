@@ -9,7 +9,9 @@
 //!   and drifts, and held down it deepens like any glass. Click anywhere on
 //!   the track to jump there, drag to slide; the arrow keys step it, Page
 //!   Up / Page Down a tenth of the range, Home / End to either end. Screen
-//!   readers see a slider with its value and bounds.
+//!   readers see a slider with its value and bounds. On a phone it is
+//!   [`TOUCH_HEIGHT`] high, a finger that goes sideways anywhere on it takes
+//!   the knob along, and one that goes up or down scrolls the page.
 //! - [`NumberField`]: the number beside it, a small single-line field in
 //!   index type with the unit read at its end and two flat strokes to step
 //!   it. Typing a valid number in range previews it at once; Enter or
@@ -20,13 +22,18 @@
 //! `.on_change(|value, window, cx| …)`, `.disabled(bool)`, like every
 //! control the settings registry generates.
 
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
 
 use gpui::{
-    App, AppContext as _, Bounds, ElementId, Entity, FocusHandle, Focusable as _,
-    InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseMoveEvent, MouseUpEvent,
-    ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement, Styled,
-    Subscription, Window, canvas, div, prelude::FluentBuilder as _, px,
+    App, AppContext as _, Bounds, DispatchPhase, ElementId, Entity, FocusHandle, Focusable as _,
+    Hitbox, HitboxBehavior, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, RenderOnce, ScrollEvent, ScrollSource,
+    SharedString, StatefulInteractiveElement, Styled, Subscription, TouchPhase, Window, canvas,
+    div, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
@@ -36,6 +43,7 @@ use crate::{
     sand::{self, Icon},
     style::child_id,
     theme::Theme,
+    touch,
 };
 
 pub type OnValue = Rc<dyn Fn(f64, &mut Window, &mut App)>;
@@ -43,6 +51,8 @@ pub type OnValue = Rc<dyn Fn(f64, &mut Window, &mut App)>;
 /// The track's size: 150 x 22, the knob 14, its halo 24.
 pub const WIDTH: f32 = 150.0;
 pub const HEIGHT: f32 = 22.0;
+/// Its height on a phone: all of it takes a finger.
+pub const TOUCH_HEIGHT: f32 = 44.0;
 pub const KNOB: f32 = 14.0;
 pub const HALO: f32 = 24.0;
 /// The number field's width.
@@ -150,6 +160,99 @@ pub struct RangeState {
     bounds: Option<Bounds<Pixels>>,
     dragging: bool,
     pointer: bool,
+    hand: Hand,
+}
+
+/// A page that moves on by itself slower than this, px a second, looks
+/// still.
+const STILL: f32 = 120.0;
+
+/// A finger on a phone's slider. One that goes sideways takes the knob along;
+/// one that goes up or down scrolls what the slider is on. While a flick of
+/// the page still coasts, GPUI takes the next touch for the one that stops
+/// it: sideways it moves the knob all the same, and without a move it is a
+/// tap once the page looked still.
+#[derive(Default)]
+struct Hand {
+    /// It came down on the slider: where it is, across the window.
+    x: Option<f32>,
+    /// It has gone sideways: the knob is its.
+    ours: bool,
+    /// It only stops a page that looked still.
+    taps: bool,
+    /// When the page was last scrolled, and how fast, px a second.
+    page: Option<(Instant, f32)>,
+}
+
+/// What a step of the finger does to the slider.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Did {
+    Nothing,
+    /// The knob goes to it (`x` across the window).
+    Moves(f32),
+    /// It lifted from the knob.
+    LetsGo,
+    /// It tapped at `x`.
+    Taps(f32),
+}
+
+impl Hand {
+    /// `start` is where the finger came down, `d` how far it has gone since
+    /// the last step.
+    fn step(
+        &mut self,
+        phase: TouchPhase,
+        start: f32,
+        d: (f32, f32),
+        over: bool,
+        now: Instant,
+    ) -> Did {
+        if phase == TouchPhase::Started {
+            let still = self.page.is_none_or(|(at, speed)| {
+                speed < STILL || now.duration_since(at) > Duration::from_millis(100)
+            });
+            self.x = over.then_some(start);
+            self.ours = false;
+            self.taps = still;
+        }
+        let Some(x) = self.x else {
+            if phase == TouchPhase::Moved {
+                let since = self
+                    .page
+                    .map_or(0.0, |(at, _)| now.duration_since(at).as_secs_f32());
+                self.page = Some((now, d.0.hypot(d.1) / since.max(0.001)));
+            }
+            return Did::Nothing;
+        };
+        if !self.ours && d != (0.0, 0.0) {
+            if d.0.abs() <= d.1.abs() {
+                self.x = None;
+                self.page = Some((now, f32::INFINITY));
+                return Did::Nothing;
+            }
+            self.ours = true;
+        }
+        let x = x + d.0;
+        self.x = Some(x);
+        match phase {
+            TouchPhase::Ended if self.ours => {
+                *self = Hand::default();
+                Did::LetsGo
+            }
+            TouchPhase::Ended => {
+                let taps = self.taps;
+                *self = Hand::default();
+                if taps { Did::Taps(x) } else { Did::Nothing }
+            }
+            TouchPhase::Cancelled => {
+                let ours = self.ours;
+                *self = Hand::default();
+                if ours { Did::LetsGo } else { Did::Nothing }
+            }
+            _ if self.ours => Did::Moves(x),
+            _ => Did::Nothing,
+        }
+    }
 }
 
 #[derive(IntoElement)]
@@ -216,9 +319,55 @@ fn offer(value: f64, next: f64, f: &Option<OnValue>, window: &mut Window, cx: &m
     }
 }
 
+/// Listens for a finger on the slider under `hitbox`, before the page it is
+/// on hears of it.
+fn follow_finger(
+    hitbox: Hitbox,
+    state: Entity<RangeState>,
+    value: f64,
+    range: Bounds1,
+    change: Option<OnValue>,
+    window: &mut Window,
+) {
+    window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+        if phase != DispatchPhase::Capture || e.source != ScrollSource::Touch {
+            return;
+        }
+        let over = hitbox.should_handle_scroll(window);
+        let d = touch::pan_delta(e);
+        let (did, bounds) = state.update(cx, |s, cx| {
+            let did = s.hand.step(
+                e.touch_phase,
+                f32::from(e.position.x),
+                (f32::from(d.x), f32::from(d.y)),
+                over,
+                Instant::now(),
+            );
+            let held = s.hand.ours;
+            if s.dragging != held && did != Did::Nothing {
+                s.dragging = held;
+                cx.notify();
+            }
+            (did, s.bounds)
+        });
+        if let (Did::Moves(x) | Did::Taps(x), Some(b)) = (did, bounds) {
+            let x = x - f32::from(b.origin.x);
+            let next = range.at(progress_at(x, f32::from(b.size.width)));
+            offer(value, next, &change, window, cx);
+        }
+        if did != Did::Nothing {
+            cx.stop_propagation();
+        }
+        if did == Did::LetsGo {
+            touch::stop_coasting(window, cx);
+        }
+    });
+}
+
 impl RenderOnce for Range {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = Theme::of(window, cx);
+        let phone = theme.touch();
         let p = theme.palette;
         let id = self.id.clone();
         let interactive = !self.disabled;
@@ -263,10 +412,16 @@ impl RenderOnce for Range {
         let paint_halo = halo.clone();
         let paint_change = on_change.clone();
         let track = canvas(
-            |_, _, _| (),
-            move |bounds, _, window, cx| {
+            move |bounds, window, _| {
+                (phone && interactive).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
+            },
+            move |bounds, hitbox, window, cx| {
                 let now = anim::now();
                 paint_state.update(cx, |s, _| s.bounds = Some(bounds));
+                if let Some(hitbox) = hitbox {
+                    let change = paint_change.clone();
+                    follow_finger(hitbox, paint_state.clone(), value, range, change, window);
+                }
                 // Disabled fades everything toward what the slider lies on.
                 let under = match glass::current_ground() {
                     Some(glass::Ground::Flat { inside, .. }) => inside,
@@ -359,7 +514,7 @@ impl RenderOnce for Range {
         div()
             .id(id)
             .relative()
-            .h(px(HEIGHT))
+            .h(px(if phone { TOUCH_HEIGHT } else { HEIGHT }))
             .flex_none()
             .map(|el| {
                 if self.wide {
@@ -369,6 +524,7 @@ impl RenderOnce for Range {
                 }
             })
             .child(track)
+            .when(phone && interactive, |el| el.child(touch::pans_sideways()))
             .role(gpui::Role::Slider)
             .when_some(self.label, |el, label| el.aria_label(label))
             .aria_numeric_value(value)
@@ -390,7 +546,9 @@ impl RenderOnce for Range {
                     .on_mouse_down(MouseButton::Left, move |e, window, cx| {
                         window.focus(&down_focus, cx);
                         let b = down_state.update(cx, |s, cx| {
-                            s.dragging = true;
+                            // A finger's tap is down and up at once, and one
+                            // that moves is no press (`Hand`).
+                            s.dragging = !phone;
                             cx.notify();
                             s.bounds
                         });
@@ -795,6 +953,25 @@ impl RenderOnce for StrokeGlyph {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Of a page that still coasts, the finger that stops it taps only once
+    /// the page looked still.
+    #[test]
+    fn a_touch_that_stops_the_page_taps_only_a_slow_one() {
+        let start = Instant::now();
+        let at = |ms: u64| start + Duration::from_millis(ms);
+        // The last two steps of the coasting are `d` px apart, 16 ms.
+        let after = |d: f32, lands: u64| {
+            let mut hand = Hand::default();
+            hand.step(TouchPhase::Moved, 0.0, (0.0, 40.0), false, at(0));
+            hand.step(TouchPhase::Moved, 0.0, (0.0, d), false, at(16));
+            hand.step(TouchPhase::Started, 80.0, (0.0, 0.0), true, at(lands));
+            hand.step(TouchPhase::Ended, 80.0, (0.0, 0.0), true, at(lands + 60))
+        };
+        assert_eq!(after(12.0, 20), Did::Nothing);
+        assert_eq!(after(1.0, 20), Did::Taps(80.0));
+        assert_eq!(after(12.0, 400), Did::Taps(80.0), "it stands still");
+    }
 
     #[test]
     fn snapping_lands_on_the_grain_inside_the_range() {
