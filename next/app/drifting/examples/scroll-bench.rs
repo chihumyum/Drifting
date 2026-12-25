@@ -88,6 +88,7 @@ impl BenchHarness {
     fn open(lib: LibraryWorkspace, book_id: &str) -> Self {
         let provider = ProviderDriver::with_endpoints(
             HttpClient::new().expect("http client"),
+            dr_agent_providers::consent::Consents::everyone(),
             Credentials::new(Arc::new(dr_platform::secrets::SecretStore::in_memory())),
             Endpoints {
                 deepseek: "http://127.0.0.1:9/chat/completions".into(),

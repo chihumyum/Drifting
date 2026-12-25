@@ -9,22 +9,25 @@ use std::{
 };
 
 use dr_agent::{
-    Cancellation, Driver, DriverEvent, DriverRequest, FinishReason, LocalRoute, ModelCapabilities,
-    ModelErrorCategory, ModelRoute, Provider, RunConfig, ThinkingLevel,
+    Cancellation, DriverEvent, FinishReason, LocalRoute, ModelCapabilities, ModelErrorCategory,
+    ModelRoute, Provider, RunConfig, ThinkingLevel,
 };
 use dr_agent_providers::{
     ProviderDriver,
     catalog::{self, Catalog, CatalogCache, CatalogSource, ModelInfo},
+    consent::Recipient,
     credentials::Credentials,
     oauth::{AccountSummary, DeviceCode, OAuthCancellation},
 };
-use dr_model::conversation::{ConversationEntry, ConversationEntryKind};
 use dr_shell::{Settings, settings::registry};
 use futures::{FutureExt, StreamExt, future::BoxFuture, future::Shared};
 use gpui::{App, Context, Task};
 use serde::{Deserialize, Serialize};
 
-use crate::local::{self, LocalFailure, LocalServer, LocalServerModel};
+use crate::{
+    consent,
+    local::{self, LocalFailure, LocalServer, LocalServerModel},
+};
 
 pub const PROVIDERS: [Provider; 4] = [
     Provider::Chatgpt,
@@ -289,32 +292,14 @@ fn local_config(server: &LocalServer, model: &LocalServerModel) -> RunConfig {
 
 /// One short exchange: the model must answer 「OK」 in text and finish. The
 /// caller decides how long to wait (dropping the future cancels the request).
+/// What it says is the driver's own and holds nothing of the author's, so it
+/// goes out before the author agrees to anything.
 pub(crate) async fn say_ok(
     driver: &ProviderDriver,
-    mut config: RunConfig,
+    config: RunConfig,
     max_output_tokens: u32,
 ) -> Result<(), Failure> {
-    config.system_prompt = "Return exactly OK.".into();
-    config.web_search = false;
-    config.max_model_rounds = Some(1);
-    config.max_output_tokens = Some(max_output_tokens);
-    let request = DriverRequest {
-        purpose: dr_agent::RequestPurpose::Chat,
-        config: Arc::new(config),
-        session: "connectivity-check".into(),
-        turn: 1,
-        round: 1,
-        conversation: vec![ConversationEntry {
-            id: "connectivity-check:1".into(),
-            session: "connectivity-check".into(),
-            turn: 1,
-            kind: ConversationEntryKind::User,
-            payload: serde_json::json!({"text":"Return exactly OK."}),
-        }],
-        tools: Vec::new(),
-        images: Default::default(),
-    };
-    let mut stream = driver.stream(request, Cancellation::default());
+    let mut stream = driver.check(config, max_output_tokens, Cancellation::default());
     let mut text = false;
     let mut finish = false;
     while let Some(event) = stream.next().await {
@@ -442,6 +427,11 @@ impl Connections {
 
     pub fn with_service(service: ConnectionService, cx: &mut Context<Self>) -> Self {
         let preferences = Preferences::read(cx);
+        for id in consent::read(cx).keys() {
+            if let Some(recipient) = Recipient::from_id(id) {
+                service.driver.consents().agree(recipient);
+            }
+        }
         let mut connections = Self {
             service,
             preferences,
@@ -600,6 +590,52 @@ impl Connections {
             };
             dr_shell::strings::t(cx, key).to_string()
         })
+    }
+
+    /// [`Self::run_config`], for what runs without the author asking (the
+    /// look for suggestions): none before they agree to the model's
+    /// provider.
+    pub fn agreed_run_config(&self) -> Option<RunConfig> {
+        self.run_config()
+            .ok()
+            .filter(|config| self.service.driver.consents().allow(&config.route).is_ok())
+    }
+
+    /// Whom sending with the model selected now waits for the author to
+    /// agree to ([`crate::consent`]).
+    pub fn consent_wanted(&self) -> Option<Recipient> {
+        let recipient = Recipient::of(&self.run_config().ok()?.route).ok()??;
+        (!self.consented(&recipient)).then_some(recipient)
+    }
+
+    /// Whether the author agreed to send content to `recipient`.
+    pub fn consented(&self, recipient: &Recipient) -> bool {
+        self.service.driver.consents().has(recipient)
+    }
+
+    /// 「同意」: remembered on this device, and requests may leave.
+    pub fn agree(&mut self, recipient: Recipient, cx: &mut Context<Self>) {
+        let mut kept = consent::read(cx);
+        kept.insert(
+            recipient.id(),
+            consent::Agreed {
+                at: chrono::Utc::now().timestamp_millis(),
+                version: consent::VERSION,
+            },
+        );
+        consent::write(&kept, cx);
+        self.service.driver.consents().agree(recipient);
+        cx.notify();
+    }
+
+    /// 「撤回同意」, and a connection that is gone: nothing more is sent.
+    /// What is under way ends, and the next thing sent asks again.
+    pub fn withdraw(&mut self, recipient: &Recipient, cx: &mut Context<Self>) {
+        self.service.driver.consents().withdraw(recipient);
+        let mut kept = consent::read(cx);
+        kept.remove(&recipient.id());
+        consent::write(&kept, cx);
+        cx.notify();
     }
 
     fn save(&self, cx: &mut App) {
@@ -944,6 +980,7 @@ impl Connections {
                 this.operation = None;
                 this.failure = result.err();
                 if this.failure.is_none() {
+                    this.withdraw(&Recipient::Provider(provider), cx);
                     this.readiness.insert(provider, Readiness::Missing);
                     this.service.catalog.clear();
                 }
@@ -1025,6 +1062,8 @@ impl Connections {
                     }
                     Ok(Err(error)) => {
                         if error.category == ModelErrorCategory::Cancelled {
+                            // Cancelling a sign-in signs out.
+                            this.withdraw(&Recipient::Provider(Provider::Chatgpt), cx);
                             this.account = None;
                             this.readiness.insert(Provider::Chatgpt, Readiness::Missing);
                             this.service.catalog.clear();
@@ -1096,6 +1135,7 @@ impl Connections {
                 this.operation = None;
                 match result {
                     Ok(Ok(())) => {
+                        this.withdraw(&Recipient::Provider(Provider::Chatgpt), cx);
                         this.account = None;
                         this.readiness.insert(Provider::Chatgpt, Readiness::Missing);
                         this.service.catalog.clear();
@@ -1145,10 +1185,14 @@ impl Connections {
     pub fn put_local(&mut self, server: LocalServer, select: bool, cx: &mut Context<Self>) {
         let id = server.id.clone();
         let first = server.models.first().map(|model| model.id.clone());
-        match self.local.iter_mut().find(|old| old.id == server.id) {
-            Some(old) => *old = server,
-            None => self.local.push(server),
-        }
+        let before = match self.local.iter_mut().find(|old| old.id == server.id) {
+            Some(old) => Some(std::mem::replace(old, server)),
+            None => {
+                self.local.push(server);
+                None
+            }
+        };
+        self.forget_recipient(before.as_ref(), cx);
         self.local_listed
             .insert(id.clone(), std::time::Instant::now());
         self.local_failure = None;
@@ -1160,6 +1204,19 @@ impl Connections {
             && (select || (selected_here && self.selected_local().is_none()))
         {
             self.select_local(&id, &first, cx);
+        }
+    }
+
+    /// The consent to a custom service goes with the last connection to it:
+    /// `gone` was disconnected, or has another address now.
+    fn forget_recipient(&mut self, gone: Option<&LocalServer>, cx: &mut Context<Self>) {
+        if let Some(recipient) = gone.and_then(LocalServer::recipient)
+            && !self
+                .local
+                .iter()
+                .any(|server| server.recipient().as_ref() == Some(&recipient))
+        {
+            self.withdraw(&recipient, cx);
         }
     }
 
@@ -1205,7 +1262,9 @@ impl Connections {
                 }
                 match result {
                     Ok(()) => {
+                        let gone = this.local_server(&id).cloned();
                         this.local.retain(|server| server.id != id);
+                        this.forget_recipient(gone.as_ref(), cx);
                         this.local_listed.remove(&id);
                         if this
                             .local_test

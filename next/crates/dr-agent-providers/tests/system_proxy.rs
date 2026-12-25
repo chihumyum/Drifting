@@ -11,6 +11,7 @@ use std::sync::Arc;
 use dr_agent::{
     Cancellation, Driver, DriverRequest, LocalRoute, Provider, RequestPurpose, RunConfig,
 };
+use dr_agent_providers::consent::{Consents, Recipient};
 use dr_agent_providers::local::{self, DiscoverError, LocalAddress};
 use dr_agent_providers::{
     Endpoints, HttpClient, ProviderDriver, RetryPolicy, credentials::Credentials,
@@ -87,8 +88,11 @@ fn providers_take_the_system_proxy_and_a_local_model_server_never_does() {
         .unwrap();
         assert_eq!(listed, Err(DiscoverError::Unreachable));
         let nowhere = "http://127.0.0.1:9";
+        let consents = Consents::new();
+        consents.agree(Recipient::Service("api.example.com".into()));
         let driver = ProviderDriver::with_endpoints(
             http.clone(),
+            consents,
             Credentials::new(Arc::new(SecretStore::in_memory())),
             Endpoints {
                 deepseek: nowhere.into(),

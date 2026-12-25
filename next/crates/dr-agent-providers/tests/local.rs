@@ -16,6 +16,7 @@ use dr_agent::{
 };
 use dr_agent_providers::{
     Endpoints, HttpClient, ProviderDriver, RetryPolicy,
+    consent::Consents,
     credentials::Credentials,
     local::{self, DiscoverError, LocalAddress, Software},
     oauth::OAuthEndpoints,
@@ -489,6 +490,8 @@ fn driver(credentials: Credentials) -> ProviderDriver {
     let nowhere = "http://127.0.0.1:9";
     ProviderDriver::with_endpoints(
         HttpClient::new().unwrap(),
+        // Nothing here leaves this computer: nobody has to be agreed to.
+        Consents::new(),
         credentials,
         Endpoints {
             deepseek: nowhere.into(),

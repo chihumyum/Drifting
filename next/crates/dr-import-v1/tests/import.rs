@@ -1753,6 +1753,49 @@ fn changed_source_before_catalog() {
     assert_ne!(receipt.source_sha256, fresh_receipt.source_sha256);
 }
 
+/// 0.1 up to alpha.16 cannot vouch for a chapter edited and then deleted,
+/// however often it is opened: the library comes in without asking, and the
+/// receipt says that chapter came from its cache.
+#[test]
+fn a_chapter_edited_and_then_deleted_does_not_stop_the_import() {
+    let old = build_v3(true);
+    let new = new_library();
+    let doc = format!("node-content:{CHAPTER}");
+    let db = rusqlite::Connection::open(&old.db).unwrap();
+    db.execute(
+        "UPDATE yjs_document_revision SET revision=revision+1 WHERE document_id=?1",
+        [&doc],
+    )
+    .unwrap();
+    let blocked = run::import(&old.db, &new.root, &options(&old, &new, Accept::NOTHING)).unwrap();
+    assert!(matches!(blocked.0, Outcome::Blocked(_)));
+    db.execute(
+        "UPDATE book_node SET deleted_at='2026-12-01T00:00:00.000Z' WHERE id=?1",
+        [CHAPTER],
+    )
+    .unwrap();
+    drop(db);
+    let receipt = imported(
+        run::import(&old.db, &new.root, &options(&old, &new, Accept::NOTHING))
+            .unwrap()
+            .0,
+    );
+    assert_eq!(receipt.books[0].status, "imported");
+    assert!(receipt.gate.clear() && receipt.gate.doubtful.is_empty());
+    let [trashed] = receipt.gate.trashed.as_slice() else {
+        panic!("{:?}", receipt.gate.trashed);
+    };
+    assert_eq!(trashed.doc, doc);
+    assert!(trashed.title.is_some() && trashed.book_name.is_some());
+    let from_cache: Vec<_> = receipt
+        .docs
+        .iter()
+        .filter(|d| !d.freshness.proven_fresh())
+        .map(|d| d.old_doc_id.as_str())
+        .collect();
+    assert_eq!(from_cache, [doc.as_str()]);
+}
+
 #[test]
 fn same_source_cannot_certify_a_different_stored_body() {
     let old = build_v3(true);

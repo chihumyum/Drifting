@@ -189,6 +189,18 @@
       "updated": "{{time}} · mis à jour par {{by}}"
     }
   },
+  "aiConsent": {
+    "agree": "Accepter",
+    "agreed": "Vous avez accepté l’envoi de contenu",
+    "ask": "Accepter…",
+    "body": "Quand vous utilisez l’Agent, la conversation, les images jointes et ce qu’il lit dans le projet (texte, entrées, commentaires, fichiers de la documentation, mémoire du projet, etc.) vont directement de cet appareil à {{company}}, sans passer par les serveurs de Drifting.",
+    "notAgreed": "Vous n’avez pas encore accepté l’envoi de contenu",
+    "notNow": "Pas maintenant",
+    "suggestions": "Si les suggestions proactives sont activées, ce qui a changé récemment est aussi envoyé.",
+    "terms": "{{company}} les traite selon ses propres conditions et sa politique de confidentialité.",
+    "title": "Envoyer votre contenu à {{provider}} ?",
+    "withdraw": "Retirer le consentement"
+  },
   "allProjects": {
     "export": "Exporter ce projet (.driftingproject)",
     "import": "Importer un projet",

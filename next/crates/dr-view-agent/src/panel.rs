@@ -1352,6 +1352,18 @@ impl AgentPanel {
         self.send_after_list(false, cx);
     }
 
+    /// [`crate::consent::agreed_or_ask`]; `then` once the author agrees.
+    fn agreed_or_ask(
+        &mut self,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) -> bool {
+        let panel = cx.weak_entity();
+        crate::consent::agreed_or_ask(&self.connections.clone(), cx, move |cx| {
+            let _ = panel.update(cx, then);
+        })
+    }
+
     /// `waited`: the selected provider's live list was already fetched for
     /// this message's images (see [`Connections::live_catalog`]).
     fn send_after_list(&mut self, waited: bool, cx: &mut Context<Self>) {
@@ -1424,6 +1436,10 @@ impl AgentPanel {
                 return;
             }
         };
+        // Asked over what is written, which stays there until it is sent.
+        if !self.agreed_or_ask(cx, move |panel, cx| panel.send_after_list(waited, cx)) {
+            return;
+        }
         config.system_prompt = crate::prompt::system_prompt(book.as_str(), &self.name);
         // A side chat begins with its first message, from the conversation
         // as it stands then.
@@ -2752,10 +2768,20 @@ impl AgentPanel {
         if turn == run.turn
             && let Some(error) = &run.error
         {
+            // The consent was taken back while it ran.
+            let refused = run
+                .model_failure
+                .as_ref()
+                .is_some_and(|f| f.category == dr_agent::ModelErrorCategory::Consent);
+            let said = if refused {
+                t(cx, dr_i18n::keys::ai_consent::NOT_AGREED)
+            } else {
+                error.clone().into()
+            };
             column = column.child(
                 div()
                     .text_color(p.danger.solid())
-                    .child(text::wrapped(error.clone())),
+                    .child(text::wrapped(said)),
             );
         }
         let targets = data::change_targets(run, turn);

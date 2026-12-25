@@ -187,6 +187,18 @@
       "updated": "{{time}}・更新者{{by}}"
     }
   },
+  "aiConsent": {
+    "agree": "同意する",
+    "agreed": "内容の送信に同意済み",
+    "ask": "同意…",
+    "body": "Agentを使うと、会話、添付した画像、Agentが読んだ作品の内容（本文、項目、コメント、資料庫のファイル、作品の記憶など）が、この端末から{{company}}へ直接送られます。Driftingのサーバーは経由しません。",
+    "notAgreed": "内容の送信にまだ同意していません",
+    "notNow": "今はしない",
+    "suggestions": "プロアクティブな提案がオンのときは、最近変更した内容も送られます。",
+    "terms": "{{company}}は自社の規約とプライバシーポリシーに従って扱います。",
+    "title": "{{provider}}に内容を送りますか？",
+    "withdraw": "同意を取り消す"
+  },
   "allProjects": {
     "export": "このプロジェクトを書き出す（.driftingproject）",
     "import": "プロジェクトを読み込む",

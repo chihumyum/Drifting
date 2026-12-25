@@ -219,6 +219,7 @@ fn provider(connected: bool) -> ProviderDriver {
     };
     ProviderDriver::with_endpoints(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         credentials,
         Endpoints {
             deepseek: local.into(),

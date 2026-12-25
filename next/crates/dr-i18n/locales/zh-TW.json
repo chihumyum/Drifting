@@ -187,6 +187,18 @@
       "updated": "{{time}} · 由 {{by}} 更新"
     }
   },
+  "aiConsent": {
+    "agree": "同意",
+    "agreed": "已同意傳送內容",
+    "ask": "同意…",
+    "body": "使用 Agent 時，對話、附上的圖片和它讀到的作品內容（正文、條目、批註、素材庫檔案、作品記憶等）會從這部裝置直接傳給 {{company}}，不經過 Drifting 的伺服器。",
+    "notAgreed": "還沒同意傳送內容",
+    "notNow": "暫不",
+    "suggestions": "開著主動建議時，最近改過的內容也會傳去。",
+    "terms": "{{company}} 依自己的條款和隱私權政策處理這些內容。",
+    "title": "把內容傳給 {{provider}}？",
+    "withdraw": "撤回同意"
+  },
   "allProjects": {
     "export": "匯出這個專案（.driftingproject）",
     "import": "匯入專案",

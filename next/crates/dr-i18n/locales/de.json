@@ -187,6 +187,18 @@
       "updated": "{{time}} · aktualisiert von {{by}}"
     }
   },
+  "aiConsent": {
+    "agree": "Zustimmen",
+    "agreed": "Du hast dem Senden von Inhalten zugestimmt",
+    "ask": "Zustimmen…",
+    "body": "Wenn du den Agent nutzt, gehen das Gespräch, angehängte Bilder und was er im Projekt liest (Text, Einträge, Kommentare, Dateien der Materialsammlung, Projektgedächtnis usw.) von diesem Gerät direkt an {{company}}, nicht über die Server von Drifting.",
+    "notAgreed": "Du hast dem Senden von Inhalten noch nicht zugestimmt",
+    "notNow": "Nicht jetzt",
+    "suggestions": "Sind proaktive Vorschläge an, wird auch gesendet, was sich zuletzt geändert hat.",
+    "terms": "{{company}} verarbeitet das nach eigenen Bedingungen und eigener Datenschutzerklärung.",
+    "title": "Inhalte an {{provider}} senden?",
+    "withdraw": "Zustimmung widerrufen"
+  },
   "allProjects": {
     "export": "Dieses Projekt exportieren (.driftingproject)",
     "import": "Projekt importieren",

@@ -253,6 +253,29 @@ describe('v2 handoff', () => {
     }
   });
 
+  it('vouches for a chapter edited and then deleted, and leaves it in the trash', async () => {
+    const lib = await sampleLibrary();
+    await runV2Handoff({ liveDocuments: 'skip' }, lib.dependencies());
+    const chapter = lib.docOf('book_node', 'node-content', '第四章 恋爱的悲剧', 'title');
+    const id = chapter.slice('node-content:'.length);
+    await lib.typeWithoutProjection(chapter, '〔删掉之前打的字〕');
+    lib.sql.prepare("UPDATE book_node SET deleted_at = '2026-12-01T00:00:00.000Z' WHERE id = ?").run(id);
+    const node = () => lib.one('SELECT * FROM book_node WHERE id = ?', id);
+    const before = node();
+
+    expect(await runV2Handoff({ liveDocuments: 'skip' }, lib.dependencies()))
+      .toMatchObject({ candidates: 1, refreshed: 1, stamped: 1, failed: 0 });
+    const cached = lib.cache(chapter)!;
+    expect(cached).toContain('〔删掉之前打的字〕');
+    expect(cached).toBe(renderPersistedProse(await lib.persisted(chapter)));
+    expect((await readV2HandoffState(lib.library.client))!.documents[chapter]).toEqual({
+      revision: lib.yjsDocuments().find((d) => d.docId === chapter)!.revision,
+      sha256: await sha256Hex(cached),
+    });
+    // The word-count basis stays behind, so a restored chapter is measured again.
+    expect(node()).toEqual(before);
+  });
+
   it('leaves a document open in an editor to the quit pass', async () => {
     const lib = await sampleLibrary();
     const storyline = lib.docOf('storylines', 'storyline', '优胜记');

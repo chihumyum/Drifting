@@ -10,6 +10,8 @@
 #   every 0.1 release);
 # - docs/releases/<version>.md exists and starts with `# Drifting <version>`
 #   (its body becomes the update notes in update.json);
+# - the import's "download the last 0.1 release" opens that release's own page
+#   (once this client is published, `releases/latest` is this client);
 # - the release workflow (default: .github/workflows/release-next.yml, else
 #   the draft next/script/release-next.draft.yml) pins every action to a full
 #   commit SHA, builds the release identity with precompiled shaders on both
@@ -57,6 +59,10 @@ if [[ -f $notes ]]; then
 else
   fail "no docs/releases/$version.md"
 fi
+
+last_release=$(sed -n 's/^pub const LAST_RELEASE_URL: &str = "\(.*\)";$/\1/p' "$next_dir/crates/dr-import-v1/src/gate.rs")
+[[ $last_release == */releases/tag/v0.1.* ]] ||
+  fail "dr-import-v1's LAST_RELEASE_URL is not the last 0.1 release's page: ${last_release:-none}"
 
 while IFS= read -r line; do
   ref=${line##*@}

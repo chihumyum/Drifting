@@ -161,6 +161,7 @@ fn main() -> anyhow::Result<()> {
     let local = "http://127.0.0.1:9";
     let provider = ProviderDriver::with_endpoints(
         HttpClient::new()?,
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::candidate(Provider::Deepseek, "synthetic-hc-window-key")
             .map_err(|e| anyhow::anyhow!("{e}"))?,
         Endpoints {

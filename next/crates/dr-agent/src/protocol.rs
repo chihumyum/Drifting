@@ -14,6 +14,9 @@ pub enum ModelErrorCategory {
     Unsupported,
     InvalidResponse,
     Cancelled,
+    /// The author has not agreed to send their writing to this provider, or
+    /// took it back: nothing (more) was sent.
+    Consent,
 }
 
 /// Safe, stable classification. Never persist raw HTTP bodies or credentials.

@@ -727,3 +727,38 @@ fn the_loss_detector_names_a_history_row_without_its_checkpoint() {
     let t = &recorded.tables["entity_snapshot_history (checkpoint)"];
     assert_eq!((t.source, t.carried, t.dropped), (11, 9, 2));
 }
+
+/// Every 0.1 history row is replayed into the book document, which every open
+/// loads and every device syncs: a row adds what it changed, not a second
+/// copy of the catalogue.
+#[test]
+fn a_history_row_adds_only_what_it_changed_to_the_book() {
+    let ops = |rows: usize| {
+        let old = fixture::build_history();
+        let c = rusqlite::Connection::open(&old.db).unwrap();
+        for i in 0..rows {
+            c.execute(
+                "INSERT INTO entity_snapshot_history (id, project_id, entity_kind, entity_id, state_blob, content_json, meta_json, created_at) \
+                 SELECT 'more-' || ?1, project_id, entity_kind, entity_id, state_blob, content_json, json_set(meta_json, '$.summary', ?2), created_at \
+                 FROM entity_snapshot_history WHERE id = 'h-idea-1'",
+                rusqlite::params![format!("{i:03}"), format!("第 {} 稿", i % 2)],
+            )
+            .unwrap();
+        }
+        drop(c);
+        let new = tempfile::tempdir().unwrap();
+        let receipt = import(&old, new.path());
+        let replayed = receipt.books[0].history_meta_replayed;
+        let ws = workspace(new.path());
+        let book = ws.library().load_copy(&format!("book:{BOOK}")).unwrap();
+        (replayed, book.len_ops())
+    };
+    let ((few, base), (many, grown)) = (ops(0), ops(40));
+    assert_eq!(many, few + 40);
+    // The idea's summary, and the values a row beside it puts back.
+    assert!(
+        grown - base <= 40 * 8,
+        "40 rows of one changed field added {} operations to {base}",
+        grown - base
+    );
+}

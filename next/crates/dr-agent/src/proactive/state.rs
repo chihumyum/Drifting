@@ -45,6 +45,10 @@ pub enum CheckinFailure {
     Connection,
     ContextCapacity,
     InvalidResponse,
+    /// The author has not agreed to send content to this provider, or took
+    /// it back while it looked. Never kept: the attempt is given back, as
+    /// if it had not begun.
+    NotAgreed,
     Other,
 }
 

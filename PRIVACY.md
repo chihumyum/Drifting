@@ -1,6 +1,6 @@
 # Drifting client privacy boundary
 
-Last updated: 2026-10-31
+Last updated: 2026-12-25
 
 This document describes what the open-source Drifting client stores and what
 it sends over the network. It is a technical description of the client, not a
@@ -148,6 +148,14 @@ until you connect one in **Settings → Models & API**.
   check-in and auto-organize send recently changed prose to your selected
   provider without a separate request each time. Both can be turned off in
   Project Home settings.
+- **The Rust client (`next/`) asks first.** Before anything of yours goes to a
+  provider for the first time, it names the provider, says what is sent and
+  asks. Until you agree nothing of yours is sent, background work included;
+  only the check that a key works goes out, with fixed text. A custom service
+  on the internet is asked about in the same way; a model server on your own
+  computer or local network is not. Your answer is kept on the device, for
+  each provider, and can be withdrawn in **Settings → Models & API**. Removing
+  the connection withdraws it too.
 
 What a provider keeps, and whether it trains on your data, depends on that
 provider and your account with it. Read its terms before sending private
@@ -161,10 +169,10 @@ version history.
   HTTP URLs. The Agent sends them the arguments of tools you allow, which can
   include project content.
 - **External agent access** lets Codex, Claude Code, Antigravity or another MCP
-  client read, and if you allow it change, the open project through a private
-  local socket. What such a client reads goes to its own model provider under
-  its own terms. You choose the permission per client and can revoke it in
-  Settings. See [local MCP access](docs/agent-runtime/local-mcp.md).
+  client that you connect in Settings read and change the open project through
+  a private local socket. What such a client reads goes to its own model
+  provider under its own terms. You can revoke each connection in Settings. See
+  [local MCP access](docs/agent-runtime/local-mcp.md).
 
 ## Update checks
 

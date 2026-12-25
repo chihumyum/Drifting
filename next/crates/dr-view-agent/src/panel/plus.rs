@@ -172,6 +172,10 @@ impl AgentPanel {
                 return;
             }
         };
+        let again = card.clone();
+        if !self.agreed_or_ask(cx, move |panel, cx| panel.start_card(serial, again, cx)) {
+            return;
+        }
         match self.new_tab(serial) {
             Some(new) if !new.starting => new.starting = true,
             _ => return,

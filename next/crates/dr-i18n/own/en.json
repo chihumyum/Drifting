@@ -41,6 +41,18 @@
     "unseen": "The model in use can’t look at images. Switch to a model that can, then send again.",
     "unsupported": "Only PNG, JPEG or WebP images can be sent."
   },
+  "aiConsent": {
+    "agree": "Agree",
+    "agreed": "You agreed to send content",
+    "ask": "Agree…",
+    "body": "When you use the Agent, the conversation, attached images and what it reads in the project (text, entries, comments, library files, project memory and so on) go from this device straight to {{company}}, not through Drifting’s servers.",
+    "notAgreed": "You haven’t agreed to send content",
+    "notNow": "Not now",
+    "suggestions": "With proactive suggestions on, what changed recently is sent too.",
+    "terms": "{{company}} handles it under its own terms and privacy policy.",
+    "title": "Send your content to {{provider}}?",
+    "withdraw": "Withdraw consent"
+  },
   "allProjects": {
     "export": "Export this project (.driftingproject)",
     "import": "Import project",

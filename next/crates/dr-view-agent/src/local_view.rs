@@ -425,10 +425,12 @@ impl LocalConnectionView {
                 }
                 match result {
                     Ok(()) => {
+                        let recipient = server.recipient();
                         view.connections.update(cx, |connections, cx| {
                             connections.put_local(server, select, cx)
                         });
                         view.close(window, cx);
+                        crate::consent::connected(&view.connections, recipient, window, cx);
                         cx.emit(ConnectionEvent::Connected);
                     }
                     Err(error) => {
@@ -884,6 +886,14 @@ impl LocalConnectionView {
                     })),
                 ),
         );
+        if let Some(recipient) = server.recipient() {
+            col = col.child(crate::consent::settings_row(
+                &self.connections,
+                recipient,
+                window,
+                cx,
+            ));
+        }
         let note = match (testing, failure) {
             (_, Some(failure)) => Some(failure_text(failure, cx)),
             (Some(Some(Ok(()))), None) => Some(t(cx, keys::settings::byok_provider::AVAILABLE)),

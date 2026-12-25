@@ -5,6 +5,7 @@
 //! account preference, 作者 2026-11-16 and 2026-11-23). Keys stay in the
 //! credential store, one per server.
 
+use dr_agent_providers::consent::Recipient;
 use dr_agent_providers::local::{
     self, AddressError, DiscoverError, Discovery, LocalAddress, LocalModel, Reach, Software,
 };
@@ -90,6 +91,12 @@ impl LocalServer {
     /// A service on the internet: its model list is never offered.
     pub fn on_the_internet(&self) -> bool {
         LocalAddress::parse(&self.base_url).is_ok_and(|address| address.reach == Reach::Internet)
+    }
+
+    /// The third party what is sent to it goes to; `None` on this computer
+    /// or the local network.
+    pub fn recipient(&self) -> Option<Recipient> {
+        Recipient::of_address(&LocalAddress::parse(&self.base_url).ok()?)
     }
 
     fn valid(&self) -> bool {
