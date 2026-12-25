@@ -308,7 +308,7 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 | `payload` | LoroMap | `record`：一整个值 `{info: {name, description, origin, revision, created_at?, updated_at?}, value: <规范化 JSON 字符串>}`，`value` 是 `drifting.project-template` 版本 `1` 的规范化 UTF-8 JSON（`to_canonical_json`）。2026-11-15 以前存的模板只有键 `value`（那份 JSON），读的时候没有 `record` 才读它 |
 
 - **整个换，不逐项合并**：`project_template.save` 校验通过后把名字、描述、来源、`revision`、时间和整份规范化 JSON 作为一个值写进 `payload.record` 这一个寄存器；`project_template.update`（改名、改描述）读出整份、改了再整份写回。两台设备同时重存或改名，按 LWW 收敛到其中一整份：名字、描述永远和它们一起存下的内容在一起。原来名字在 `info`、内容在 `payload.value`，两个寄存器各自 LWW，一边说明没改（写入没留下操作）时两边的操作数不同，就会出现「甲的名字、乙的内容」（2026-11-15 合并 PT1 后测出来，`dr-doc` 的 `concurrent_saves_keep_the_name_with_its_own_content` 复现并守住）。
-- **导入校验**：`project_template::validate_import` 检查 `meta.v == 1`、`meta.doc` 与文档身份一致，且合并后的模板内容（`payload.record` 里的 `value`，没有时读 `payload.value`）若存在必须通过统一的封闭校验器 `parse_project_template_json`。
+- **导入校验**：`project_template::validate_updates` 检查 `meta.v == 1`、`meta.doc` 与文档身份一致，且合并后的模板内容（`payload.record` 里的 `value`，没有时读 `payload.value`）若存在必须通过统一的封闭校验器 `parse_project_template_json`。
 - **直接清除，不进回收站**：`project_template.remove` 直接调用 `purge_doc`，清除记录随书库同步传到其他设备。
 - **不干扰任何书**：没有编辑配置（`DocKind::profile()` 为空），不是书的正文（`is_book_text() == false`），发 `WsEvent::ProjectTemplate`，不计字数、不进搜索索引、不进成书导出与书文件、不进 Markdown 文件夹、不参加任何书的写入守卫。
 
@@ -316,7 +316,7 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 
 [custom-modules.md](custom-modules.md) 第 7 节，结论在 [modules/m44-custom-modules.md](modules/m44-custom-modules.md)。书目格式号不变（仍是 5）。
 
-- **`module:<模块 id>`**（`DocId::Module`，存储种类 `module`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {origin: "own" | "file", created_at?, updated_at?}, value: <drifting.module 规范化 JSON>}`；名字在 `value` 里。导入校验（`custom_module::validate_import`）查 `meta` 和合并后的模块过模块校验器。删除直接 `purge_doc`。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件）。
+- **`module:<模块 id>`**（`DocId::Module`，存储种类 `module`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {origin: "own" | "file", created_at?, updated_at?}, value: <drifting.module 规范化 JSON>}`；名字在 `value` 里。导入校验（`custom_module::validate_updates`）查 `meta` 和合并后的模块过模块校验器。删除直接 `purge_doc`。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件）。
 - **书目文档的 `modules` 根**：见上面「根容器与身份」。抄本的 id 在「我的模块」里有，就跟着它换（打开书时、我的模块在这台设备上改了时、从别的设备同步来时），值不动；没有就不动。
 - **条目里的值** `module:<模板模块 id>`（条目节点 meta 下的可合并映射）：积木 id → 值（布尔、数、字符串、字符串列表）；一串在 `list:<积木 id>`，是可合并的可移动列表，每项一个映射，`id` 是项的 id，其余键同上（串里套串照样）。读的时候按抄本当前的积木读，读不成的不显示也不改；换抄本不碰值。单个条目的撤销照 id 把项对回去，空了的一串保留键（可合并列表删键会带着旧项回来）。书文件导入时，值整个等于要换 id 的条目、文件的 id 才跟着换。
 
@@ -324,7 +324,7 @@ H1、H2、H3 三级同等对待，只叫 H1/H2/H3。
 
 [skills.md](skills.md) 第 3、7 节。书目格式号不变（仍是 5）。
 
-- **`skill:<Skill id>`**（`DocId::Skill`，存储种类 `skill`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {created_at, updated_at, removed_at?}, value: <Skill 的 JSON：name、description、body、files?、left_out?>}`。删除是软删：写进 `removed_at`，撤销删除就整份写回不带它；不 `purge_doc`。导入校验（`skill::validate_import`）查 `meta` 和合并后的 Skill 过 `dr_model::skill::validate_skill_value`（名字一行非空、说明非空、路径在文件夹里且不重复、大小上限）。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件），不进书文件、分享和项目模板。
+- **`skill:<Skill id>`**（`DocId::Skill`，存储种类 `skill`）：书库级文档，`book_id` 为空，跟着书库同步。创世 `meta.v = 1`、`meta.doc`（创世版本 `1`，时间戳 `0`）。`payload.record` 一个值整个换：`{info: {created_at, updated_at, removed_at?}, value: <Skill 的 JSON：name、description、body、files?、left_out?>}`。删除是软删：写进 `removed_at`，撤销删除就整份写回不带它；不 `purge_doc`。导入校验（`skill::validate_updates`）查 `meta` 和合并后的 Skill 过 `dr_model::skill::validate_skill_value`（名字一行非空、说明非空、路径在文件夹里且不重复、大小上限）。不是书的正文，没有编辑配置，没有 `WsEvent`（听存储事件），不进书文件、分享和项目模板。
 - **书目文档的 `project.skills_off`**：见上面「根容器与身份」。
 
 ## 书目文档（v2.2）
@@ -438,7 +438,7 @@ v2.1 起，设备自己投出的待办写成种子变更（`BookTxn::project_tod
 
 ### 导入校验
 
-导入别处来的更新之前先过 `conversation::validate_update`（F3 的 `library_options` 把它装进 F2 的导入校验，`ConversationDoc::import` 自己也调）。它只看这份更新自己带来的操作，所以同一份字节在每台设备上得到同一个答案，老实的设备之间不会因为各自见过的东西不同而分叉。拒绝的情况：
+导入别处来的更新之前先过 `conversation::validate_updates`（F3 的 `library_options` 把它装进 F2 的导入校验，`ConversationDoc::import` 自己也调）。一次收几条，整批一起看；这台还没有这篇对话时，创世跟着更新一起来，另查它的身份在不在、对不对。它只看这些更新自己带来的操作，所以同一份字节在每台设备上得到同一个答案，老实的设备之间不会因为各自见过的东西不同而分叉。拒绝的情况：
 
 - 从 `entries` 删东西（改一条、挪一条在 Loro 列表里就是删了再插，也算）；
 - 创世以外的人改 `meta.v`、`meta.doc`（改了身份，或者是另一个对话的字节）；

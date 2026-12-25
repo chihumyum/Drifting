@@ -1,25 +1,25 @@
 //! Remote updates that arrive before the updates they build on (M36): never
-//! acknowledged, healed by one in-order replay of the feed, for a document
-//! that is closed and for one an editor holds open; and the engine's progress
-//! kept in the library database, one row per fact.
+//! acknowledged, set aside by themselves while everything else goes on, and
+//! applied once what they lack arrives, for a document that is closed and for
+//! one an editor holds open; and the engine's progress kept in the library
+//! database, one row per fact.
 //!
 //! Loopback `FakeSyncServer`, temporary libraries, a synthetic token, and
 //! canonical v3 data from `dr_testkit::seed` only. The fake server's
 //! `withhold` breaks the in-order contract on purpose, so the second of two
 //! updates is listed before the first.
 
-use std::fs;
+mod common;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use common::{count, covers};
 use dr_doc::prose::ProseReader;
 use dr_model::id::DocId;
 use dr_store::{Library, OpenDoc, StoreEvent, local_state};
-use dr_sync::{
-    FakeSyncServer, RemoteObjectPayload, RemoteObjectRecord, SYNC_STATE_SCOPE, SyncEngine,
-    SyncError,
-};
+use dr_sync::protocol::{FeedRecord, decode_vv};
+use dr_sync::{FakeSyncServer, SYNC_STATE_SCOPE, SyncEngine};
 use dr_testkit::seed::{self, DEFAULT_SEED, Preset};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions};
 use loro::{LoroDoc, VersionVector};
@@ -106,16 +106,8 @@ fn stored_paragraphs(lib: &Library, doc_id: &str) -> Vec<String> {
     paragraphs(doc_id, &lib.load_copy(doc_id).unwrap())
 }
 
-fn record_vv(record: &RemoteObjectRecord) -> VersionVector {
-    let RemoteObjectPayload::LoroUpdate { vv_base64, .. } = &record.payload else {
-        panic!("not a Loro update: {record:?}");
-    };
-    VersionVector::decode(&URL_SAFE_NO_PAD.decode(vv_base64).unwrap()).unwrap()
-}
-
-fn covers(have: &VersionVector, want: &VersionVector) -> bool {
-    want.iter()
-        .all(|(peer, end)| have.get(peer).copied().unwrap_or(0) >= *end)
+fn record_vv(record: &FeedRecord) -> VersionVector {
+    decode_vv(record.text("endVv").expect("an update")).unwrap()
 }
 
 fn latest_seq(server: &FakeSyncServer) -> u64 {
@@ -134,8 +126,8 @@ struct Scenario {
     before: Vec<String>,
     /// The body after both edits.
     after: Vec<String>,
-    first: RemoteObjectRecord,
-    second: RemoteObjectRecord,
+    first: FeedRecord,
+    second: FeedRecord,
 }
 
 fn scenario() -> Scenario {
@@ -163,14 +155,10 @@ fn scenario() -> Scenario {
     let after = stored_paragraphs(author.lib(), &author.body);
     assert_eq!(after, edits[1]);
     assert_ne!(after, before);
-    let mut body_records: Vec<RemoteObjectRecord> = server
+    let mut body_records: Vec<FeedRecord> = server
         .records()
         .into_iter()
-        .filter(|r| {
-            r.seq > base
-                && matches!(&r.payload, RemoteObjectPayload::LoroUpdate { doc_id, .. }
-                    if *doc_id == author.body)
-        })
+        .filter(|r| r.seq > base && r.text("docId") == Some(&author.body))
         .collect();
     assert_eq!(body_records.len(), 2, "one record per edit");
     let second = body_records.pop().unwrap();
@@ -191,32 +179,28 @@ fn scenario() -> Scenario {
 }
 
 impl Scenario {
-    /// The early update was refused: named, not stored, not marked as on the
-    /// server, the reader's body as before.
-    fn assert_not_acknowledged(&self, error: &SyncError, confirmed: &VersionVector) {
+    /// One cycle in which only the second edit was listed: it is set aside,
+    /// not stored, not marked as on the server, the reader's body is as
+    /// before, and the feed went on past it.
+    fn sync_with_the_second_only(&mut self) {
         let body = &self.author.body;
-        assert!(
-            matches!(error, SyncError::MissingDependencies { doc_id, seq }
-                if doc_id == body && *seq == self.second.seq),
-            "{error:?}"
+        let confirmed = self.reader.remote_vv(body).unwrap();
+        self.engine_b.sync_once(&self.reader, TOKEN).unwrap();
+        assert_eq!(
+            self.engine_b.set_aside_counts(&self.reader).unwrap(),
+            (1, 0)
         );
-        assert_eq!(&self.reader.remote_vv(body).unwrap(), confirmed);
-        assert!(!covers(
-            &self.reader.remote_vv(body).unwrap(),
-            &record_vv(&self.second)
-        ));
+        assert_eq!(self.reader.remote_vv(body).unwrap(), confirmed);
         assert!(!covers(
             &self.reader.head(body).unwrap().unwrap().vv,
             &record_vv(&self.first)
         ));
         assert_eq!(stored_paragraphs(&self.reader, body), self.before);
-        assert!(self.engine_b.cursor() < self.second.seq);
-        // What the database says, as a restarted app would read it.
+        assert!(self.engine_b.cursor() >= self.second.seq);
         assert_eq!(
-            SyncEngine::new(self.server.base_url(), &self.reader)
-                .unwrap()
-                .cursor(),
-            self.engine_b.cursor()
+            self.engine_b.health_snapshot().library_failed_cycles,
+            0,
+            "one update that waits is no failure of the library"
         );
     }
 
@@ -233,115 +217,104 @@ impl Scenario {
             &record_vv(&self.second)
         ));
         assert_eq!(self.engine_b.cursor(), latest_seq(&self.server));
+        assert_eq!(
+            self.engine_b.set_aside_counts(&self.reader).unwrap(),
+            (0, 0)
+        );
         let again = self.engine_b.sync_once(&self.reader, TOKEN).unwrap();
         assert_eq!((again.downloaded_docs, again.uploaded_docs), (0, 0));
+    }
+
+    fn reopened_text(self) -> Vec<String> {
+        self.reader.close().unwrap();
+        let path = self.root.path().join("reader");
+        let reader = Library::open(path, seed::library_options(VERSION)).unwrap();
+        let text = stored_paragraphs(&reader, &self.author.body);
+        reader.close().unwrap();
+        text
     }
 }
 
 #[test]
-fn an_update_ahead_of_its_dependency_is_refused_and_one_replay_heals_a_closed_doc() {
+fn an_update_ahead_of_its_dependency_waits_and_applies_once_that_arrives() {
     let mut s = scenario();
-    let body = s.author.body.clone();
-    let confirmed = s.reader.remote_vv(&body).unwrap();
     s.server.withhold(s.first.seq);
+    s.sync_with_the_second_only();
 
-    let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-    s.assert_not_acknowledged(&error, &confirmed);
-    // The replay: the cursor went back to the start of the feed, stored.
-    assert_eq!(s.engine_b.cursor(), 0);
-
-    // The update it builds on is listed again: the replay applies both.
+    // What it builds on is listed: both apply in one go.
     s.server.release_withheld();
     let report = s.engine_b.sync_once(&s.reader, TOKEN).unwrap();
-    assert!(report.downloaded_docs >= 2, "{report:?}");
+    assert_eq!(report.downloaded_docs, 2, "{report:?}");
     s.assert_healed();
     // Stored complete: reopening loads it (dr-store refuses stored updates
     // with missing dependencies).
-    s.reader.close().unwrap();
-    let reader =
-        Library::open(s.root.path().join("reader"), seed::library_options(VERSION)).unwrap();
-    assert_eq!(stored_paragraphs(&reader, &body), s.after);
-    reader.close().unwrap();
+    let after = s.after.clone();
+    assert_eq!(s.reopened_text(), after);
 }
 
 #[test]
-fn a_doc_held_open_parks_the_early_update_and_ends_acknowledged_after_the_replay() {
+fn a_doc_held_open_never_shows_the_early_update_and_ends_with_both() {
     let mut s = scenario();
     let body = s.author.body.clone();
-    let confirmed = s.reader.remote_vv(&body).unwrap();
     let held = s.reader.open_doc(&body, OpenDoc::Existing).unwrap();
     let read_held = |held: &dr_store::DocHandle| {
         let id = body.clone();
         held.read(move |doc| paragraphs(&id, doc)).unwrap()
     };
     s.server.withhold(s.first.seq);
-
-    let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-    s.assert_not_acknowledged(&error, &confirmed);
-    assert_eq!(s.engine_b.cursor(), 0);
-    // Loro keeps the early update waiting in the open document, invisible.
+    s.sync_with_the_second_only();
     assert_eq!(read_held(&held), s.before);
 
-    // Its dependency applies it and the update waiting with it; the early
-    // update's own record then finds itself covered and is acknowledged.
     s.server.release_withheld();
     s.engine_b.sync_once(&s.reader, TOKEN).unwrap();
     assert_eq!(read_held(&held), s.after);
     s.assert_healed();
     held.close();
-    s.reader.close().unwrap();
-    let reader =
-        Library::open(s.root.path().join("reader"), seed::library_options(VERSION)).unwrap();
-    assert_eq!(stored_paragraphs(&reader, &body), s.after);
-    reader.close().unwrap();
+    let after = s.after.clone();
+    assert_eq!(s.reopened_text(), after);
 }
 
 #[test]
-fn a_dependency_still_missing_after_the_replay_keeps_failing_without_another_reset() {
+fn an_update_that_goes_on_waiting_holds_up_nothing_and_is_not_fetched_every_time() {
     let mut s = scenario();
-    let body = s.author.body.clone();
-    let confirmed = s.reader.remote_vv(&body).unwrap();
     s.server.withhold(s.first.seq);
+    s.sync_with_the_second_only();
 
-    let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-    s.assert_not_acknowledged(&error, &confirmed);
-    assert_eq!(s.engine_b.cursor(), 0, "the one replay");
-
-    // The replay passes everything listed before the early update and stops
-    // there again; no second reset, however often it is tried.
-    let stuck = s
-        .server
-        .records()
-        .iter()
-        .map(|r| r.seq)
-        .filter(|seq| *seq < s.second.seq && *seq != s.first.seq)
-        .max()
-        .unwrap();
-    // The two edits were uploaded one after the other: nothing lies between
-    // them, so the stopping place is before the withheld record.
-    assert!(stuck < s.first.seq);
-    for _ in 0..2 {
-        let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-        s.assert_not_acknowledged(&error, &confirmed);
-        assert_eq!(s.engine_b.cursor(), stuck);
+    // Other documents keep arriving, and the waiting update is fetched again
+    // only after a while.
+    let mut engine_a = SyncEngine::new(s.server.base_url(), s.author.lib()).unwrap();
+    let book = format!("book:{}", s.author.book);
+    for name in ["改名一", "改名二"] {
+        s.author
+            .ws
+            .call(
+                &Actor::User,
+                "book.update",
+                json!({"book": s.author.book, "name": name}),
+            )
+            .unwrap();
+        engine_a.sync_once(s.author.lib(), TOKEN).unwrap();
+        s.server.forget_requests();
+        s.sync_with_the_second_only();
+        assert_eq!(count(&s.server, "fetch"), 1, "only the news");
+        assert_eq!(
+            s.reader.head(&book).unwrap().unwrap().vv,
+            s.author.lib().head(&book).unwrap().unwrap().vv
+        );
     }
-    // Every cycle failed, so the health tracker escalates it.
-    assert!(s.engine_b.health_snapshot().library_failed_cycles >= 3);
 
-    // A new engine (the app started again) has one replay of its own.
+    // The app starts again: it still knows, and still does not hurry.
     s.engine_b = SyncEngine::new(s.server.base_url(), &s.reader).unwrap();
-    assert_eq!(s.engine_b.cursor(), stuck);
-    let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-    s.assert_not_acknowledged(&error, &confirmed);
-    assert_eq!(s.engine_b.cursor(), 0);
-    let error = s.engine_b.sync_once(&s.reader, TOKEN).unwrap_err();
-    s.assert_not_acknowledged(&error, &confirmed);
-    assert_eq!(s.engine_b.cursor(), stuck);
+    s.server.forget_requests();
+    s.sync_with_the_second_only();
+    assert_eq!(count(&s.server, "fetch"), 0);
+    let later = u64::try_from(dr_store::now_ms()).unwrap() + 2 * 60_000;
+    s.engine_b.sync_once_at(&s.reader, TOKEN, later).unwrap();
+    assert_eq!(count(&s.server, "fetch"), 1, "in case it is whole now");
+    assert_eq!(s.engine_b.set_aside_counts(&s.reader).unwrap(), (1, 0));
 
-    // Once the update it builds on is listed, the next cycle applies both.
     s.server.release_withheld();
-    let report = s.engine_b.sync_once(&s.reader, TOKEN).unwrap();
-    assert!(report.downloaded_docs >= 2, "{report:?}");
+    s.engine_b.sync_once(&s.reader, TOKEN).unwrap();
     s.assert_healed();
 }
 
@@ -353,18 +326,9 @@ fn sync_progress_lives_in_the_library_one_row_per_fact() {
     let mut engine_a = SyncEngine::new(server.base_url(), author.lib()).unwrap();
     engine_a.sync_once(author.lib(), TOKEN).unwrap();
 
-    // A state file from before the move is neither read nor kept.
-    let reader_path = root.path().join("reader");
-    let reader = Library::open(&reader_path, seed::library_options(VERSION)).unwrap();
-    let old_file = reader_path.join("sync-cursor-v2.json");
-    fs::write(
-        &old_file,
-        br#"{"cursor":99999,"registered_docs":["body:synthetic/stale"],"uploaded_purges":[]}"#,
-    )
-    .unwrap();
+    let reader = Library::open(root.path().join("reader"), seed::library_options(VERSION)).unwrap();
     let mut engine_b = SyncEngine::new(server.base_url(), &reader).unwrap();
     assert_eq!(engine_b.cursor(), 0);
-    assert!(!old_file.exists());
 
     let changes = Arc::new(Mutex::new(Vec::<String>::new()));
     let _subscription = reader.subscribe({
@@ -379,41 +343,23 @@ fn sync_progress_lives_in_the_library_one_row_per_fact() {
             }
         }
     });
-    let cursor_key = format!("{SYNC_STATE_SCOPE}/cursor");
-    let registered = |lib: &Library| {
-        lib.local_entries(SYNC_STATE_SCOPE, None)
-            .unwrap()
-            .into_iter()
-            .filter(|e| e.key.starts_with("doc/"))
-            .collect::<Vec<_>>()
-    };
+    let value = |key: &str| reader.local_get(SYNC_STATE_SCOPE, key).unwrap();
 
-    // First pull: each document gets a row of its own, written once.
+    // First pull: what the documents have is kept beside them, so a hundred
+    // of them cost no more rows here than one.
     engine_b.sync_once(&reader, TOKEN).unwrap();
-    let docs: Vec<String> = reader
-        .docs(None, None)
-        .unwrap()
-        .into_iter()
-        .map(|d| d.doc_id)
-        .collect();
-    assert!(docs.len() > 1);
-    let rows = registered(&reader);
+    assert!(reader.docs(None, None).unwrap().len() > 1);
+    let rows = reader.local_entries(SYNC_STATE_SCOPE, None).unwrap();
+    let keys: Vec<&str> = rows.iter().map(|e| e.key.as_str()).collect();
     assert_eq!(
-        rows.iter().map(|e| e.key.clone()).collect::<Vec<_>>(),
-        docs.iter().map(|d| format!("doc/{d}")).collect::<Vec<_>>()
+        keys,
+        ["audited", "cursor/assets", "cursor/docs", "seq", "stream"]
     );
-    let seen = std::mem::take(&mut *changes.lock().unwrap());
-    for doc_id in &docs {
-        let key = format!("{SYNC_STATE_SCOPE}/doc/{doc_id}");
-        assert_eq!(seen.iter().filter(|k| **k == key).count(), 1, "{key}");
-    }
-    assert_eq!(
-        reader.local_get(SYNC_STATE_SCOPE, "cursor").unwrap(),
-        Some(latest_seq(&server).to_string())
-    );
+    assert_eq!(value("seq"), Some(latest_seq(&server).to_string()));
+    changes.lock().unwrap().clear();
 
-    // More records, all for a document already known: each moves the cursor
-    // row and nothing else is written; the document rows stay as they were.
+    // More records, all for a document already known: the cursors and the
+    // number move once, whatever their count.
     for texts in [
         [author.corpus[3].as_str()],
         [author.corpus[2].as_str()],
@@ -422,16 +368,13 @@ fn sync_progress_lives_in_the_library_one_row_per_fact() {
         author.set_body(&texts);
         engine_a.sync_once(author.lib(), TOKEN).unwrap();
     }
-    let from = engine_b.cursor();
-    let pulled = usize::try_from(latest_seq(&server) - from).unwrap();
-    assert!(pulled >= 3);
+    assert!(latest_seq(&server) >= engine_b.cursor() + 3);
     engine_b.sync_once(&reader, TOKEN).unwrap();
-    assert_eq!(*changes.lock().unwrap(), vec![cursor_key; pulled]);
-    assert_eq!(registered(&reader), rows);
     assert_eq!(
-        reader.local_get(SYNC_STATE_SCOPE, "cursor").unwrap(),
-        Some(engine_b.cursor().to_string())
+        *changes.lock().unwrap(),
+        ["cursor/docs", "seq", "cursor/assets"].map(|key| format!("{SYNC_STATE_SCOPE}/{key}"))
     );
+    assert_eq!(value("seq"), Some(engine_b.cursor().to_string()));
 
     // A new engine on the same library resumes from these rows.
     drop(engine_b);

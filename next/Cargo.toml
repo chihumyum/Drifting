@@ -334,6 +334,9 @@ toml_edit = "0.25"
 process-wrap = { version = "10.0", features = ["tokio1"] }
 sse-stream = "0.2"
 bytes = "1.12"
+# M36: Hosted Sync's updates in transit. C, built with the `cc` SQLite's
+# bundled build already needs; the Rust decoder (ruzstd) has no level 3.
+zstd = { version = "0.14", default-features = false }
 
 icu_plurals = { version = "2.4", default-features = false, features = ["compiled_data"] }
 # M40 names files as 0.1 did (NFKC first); already in the tree through url.

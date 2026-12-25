@@ -388,7 +388,7 @@ pub const INVARIANTS: &[Invariant] = &[
         "ASSET-LIBRARY-KEEPS-UNREFERENCED",
         "素材库里的文件不因为没人引用而被清掉；只有从素材库删掉、又从最近删除清掉的文件才删字节",
         [Structure, Command, Read],
-        "assets 就是素材库的清单；删除只写 deleted_at（进最近删除，用到它的媒体模块、正文嵌入、批注读作占位或隐藏），asset.restore 清掉 deleted_at 后恢复，只有 asset.purge 删键并清本机资源字节，collect_asset_garbage 只清未完成导入的临时目录",
+        "assets 就是素材库的清单；删除只写 deleted_at（进最近删除，用到它的媒体模块、正文嵌入、批注读作占位或隐藏），asset.restore 清掉 deleted_at 后恢复，只有 asset.purge 删键、清本机资源字节并留一条删除记录（purged_asset，随同步走），collect_asset_garbage 只清未完成导入的临时目录",
         ["asset_library_keeps_unreferenced_and_tracks_usages_trash_restore_purge"]
     ),
     inv!(
@@ -678,7 +678,7 @@ pub const INVARIANTS: &[Invariant] = &[
         "CONVERSATION-HISTORY",
         "已有的对话条目不删、不改、不挪，对话的身份不变",
         [Command],
-        "导入前 conversation::validate_update 只看这份更新自己的操作：删条目（改和挪也是删加插）、创世以外的人改 meta.v / meta.doc、依赖本机还没有的变更，一律拒；同一份字节在每台设备上得到同一个答案，老实设备之间不会因为各自见过的不同而分叉。F3 的 library_options 把它装进 F2 的导入校验。被拒的更新会挡住同一设备之后的更新，所以同步要按因果顺序送，提前到的等依赖到了再送一次",
+        "导入前 conversation::validate_updates 只看这批更新自己的操作：删条目（改和挪也是删加插）、创世以外的人改 meta.v / meta.doc、依赖本机还没有的变更，一律拒；同一份字节在每台设备上得到同一个答案，老实设备之间不会因为各自见过的不同而分叉。F3 的 library_options 把它装进 F2 的导入校验。被拒的更新会挡住同一设备之后的更新，所以同步要按因果顺序送，提前到的等依赖到了再送一次",
         [
             "conversation_import_rejects_deletion_and_reads_a_conflict_alike",
             "a_deletion_is_refused_whatever_the_receiver_has_seen",
@@ -1000,7 +1000,7 @@ pub const INVARIANTS: &[Invariant] = &[
         "WORKING-COPY-LOCAL",
         "编辑模板的工作区是一个只在这台设备上的临时项目：不进项目列表（全部项目、项目卡片、切项目的下拉、启动时打开的上次的项目），不记写作日；它的文档、文件字节和清除记录都不同步；它的每一次写入都照另存提取、覆盖它在编辑的那一份模板，模板自己的来历照原来的",
         [Command, Read],
-        "dr_store::Library::keep_local 在写第一篇文档之前给书打标记，同步的几张单子（docs_with_local_changes、export_for_upload、syncable_docs、purged_docs、assets_pending_upload）都不列它；book.list、book.shelf 不列它，writing_day.record 跳过它；工作区的保存器听书库事件，把写入合并以后调 project_template.save 的同一条提取覆盖模板",
+        "dr_store::Library::keep_local 在写第一篇文档之前给书打标记，同步的几张单子（docs_with_local_changes、export_for_upload、syncable_docs、docs_to_register、purged_docs、purges_to_upload、assets_pending_upload）都不列它；book.list、book.shelf 不列它，writing_day.record 跳过它；工作区的保存器听书库事件，把写入合并以后调 project_template.save 的同一条提取覆盖模板",
         [
             "a_working_copy_is_made_like_a_project_and_kept_out_of_the_lists",
             "a_working_copy_records_no_writing_day",

@@ -62,59 +62,56 @@ impl Default for WorkspaceOptions {
 pub fn library_options(app_version: &str) -> LibraryOptions {
     let mut o = LibraryOptions::new(app_version);
     dr_index::attach(&mut o);
-    o.validate_import = Some(Arc::new(|id, doc, bytes| {
-        if let Ok(DocId::Book(book)) = DocId::parse(id) {
-            validate_book_header(&book, bytes)?;
-            let merged = loro::LoroDoc::new();
-            dr_doc::schema::configure(&merged);
-            merged.import(&doc.export(loro::ExportMode::Snapshot)?)?;
-            // A snapshot leaves out updates that still wait for a dependency.
-            // One of them may change the marker once `bytes` brings what it
-            // waits for.
-            if let Some(waiting) = doc.export_pending_updates()? {
-                merged.import(&waiting)?;
+    o.validate_import = Some(Arc::new(|id, doc, updates| {
+        let content =
+            |what: &'static str| move |refusal: dr_doc::UpdateRefusal| refused(what, id, refusal);
+        match DocId::parse(id) {
+            Ok(DocId::Book(book)) => {
+                for bytes in updates {
+                    validate_book_header(&book, bytes)?;
+                }
+                let merged =
+                    dr_doc::incoming::merged_copy(doc, updates).map_err(content("book import"))?;
+                // Nothing yet: every update waits for something.
+                if !merged.oplog_vv().is_empty() && !dr_doc::v3::is_book_doc(&merged) {
+                    return Err(StoreError::Invalid {
+                        what: "book import",
+                        value: "a current-format book is required".into(),
+                    });
+                }
+                Ok(())
             }
-            merged.import(bytes)?;
-            if !dr_doc::v3::is_book_doc(&merged) {
-                return Err(StoreError::Invalid {
-                    what: "book import",
-                    value: "a current-format book is required".into(),
-                });
+            Ok(DocId::Conversation(conversation)) => {
+                dr_doc::conversation::validate_updates(&conversation, doc, updates)
+                    .map_err(content("conversation import"))
             }
+            Ok(DocId::ProjectTemplate(template)) => {
+                dr_doc::project_template::validate_updates(&template, doc, updates)
+                    .map_err(content("project-template import"))
+            }
+            Ok(DocId::Module(module)) => {
+                dr_doc::custom_module::validate_updates(&module, doc, updates)
+                    .map_err(content("module import"))
+            }
+            Ok(DocId::Skill(skill)) => dr_doc::skill::validate_updates(&skill, doc, updates)
+                .map_err(content("skill import")),
+            _ => Ok(()),
         }
-        if matches!(DocId::parse(id), Ok(DocId::Conversation(_))) {
-            dr_doc::conversation::validate_update(doc, bytes).map_err(|e| StoreError::Invalid {
-                what: "conversation import",
-                value: e.to_string(),
-            })?;
-        }
-        if let Ok(DocId::ProjectTemplate(pt_id)) = DocId::parse(id) {
-            dr_doc::project_template::validate_import(&pt_id, doc, bytes).map_err(|e| {
-                StoreError::Invalid {
-                    what: "project-template import",
-                    value: e.to_string(),
-                }
-            })?;
-        }
-        if let Ok(DocId::Module(module)) = DocId::parse(id) {
-            dr_doc::custom_module::validate_import(&module, doc, bytes).map_err(|e| {
-                StoreError::Invalid {
-                    what: "module import",
-                    value: e.to_string(),
-                }
-            })?;
-        }
-        if let Ok(DocId::Skill(skill)) = DocId::parse(id) {
-            dr_doc::skill::validate_import(&skill, doc, bytes).map_err(|e| {
-                StoreError::Invalid {
-                    what: "skill import",
-                    value: e.to_string(),
-                }
-            })?;
-        }
-        Ok(())
     }));
     o
+}
+
+/// dr-doc's refusal of incoming updates to `doc_id` as the store tells it.
+fn refused(what: &'static str, doc_id: &str, refusal: dr_doc::UpdateRefusal) -> StoreError {
+    use dr_doc::UpdateRefusal;
+    match refusal {
+        UpdateRefusal::Unreadable(e) => StoreError::Loro(e),
+        UpdateRefusal::OtherDocument(found) => {
+            StoreError::OtherDocument(format!("{found}, not {doc_id}"))
+        }
+        UpdateRefusal::MissingDependencies => StoreError::MissingDependencies(doc_id.into()),
+        UpdateRefusal::Content(value) => StoreError::Invalid { what, value },
+    }
 }
 
 /// A complete old-format payload must be rejected before registration, even
@@ -134,10 +131,9 @@ fn validate_book_header(book: &BookId, bytes: &[u8]) -> dr_store::Result<()> {
     if let Some(identity) = meta.get("book")
         && !matches!(identity, loro::ValueOrContainer::Value(loro::LoroValue::String(ref id)) if id.as_str()==book.as_str())
     {
-        return Err(StoreError::Invalid {
-            what: "book import",
-            value: "book identity mismatch".into(),
-        });
+        return Err(StoreError::OtherDocument(format!(
+            "another book, not {book}"
+        )));
     }
     Ok(())
 }
@@ -901,7 +897,7 @@ impl Workspace {
         let pending_purges = self
             .inner
             .lib
-            .purged_docs(None)
+            .purges_to_upload()
             .map(|p| p.len())
             .unwrap_or(0);
         SyncStatusSnapshot {
@@ -1464,11 +1460,10 @@ impl Workspace {
     /// Close every open document of `book` and delete everything stored for
     /// it on this device: its documents (updates, snapshots, history,
     /// derived rows), its assets and its journal rows (they can no longer be
-    /// undone). Returns (documents, assets) deleted. Refused while one of
+    /// undone); the book is recorded as purged. Returns (documents, assets) deleted. Refused while one of
     /// its documents is in use (an editor holds it). The caller holds the
     /// book's lease.
     pub(crate) fn purge_book(&self, book: &BookId) -> Result<(usize, usize)> {
-        let book_doc = DocId::Book(book.clone()).to_string();
         if lock(&self.inner.books)
             .get(book)
             .is_some_and(|s| s.handle.has_unpersisted())
@@ -1507,40 +1502,15 @@ impl Workspace {
         for h in handles {
             h.close();
         }
-        let lib = &self.inner.lib;
-        let mut docs: Vec<String> = lib
-            .docs(Some(book.as_str()), None)?
-            .into_iter()
-            .map(|d| d.doc_id)
-            .filter(|d| *d != book_doc)
-            .collect();
-        // The book's own document last: until it goes, the book is still in
-        // Recently Deleted and a second purge finishes the job.
-        docs.push(book_doc);
-        let mut purged = 0;
-        for d in &docs {
-            match lib.purge_doc(d) {
-                Ok(()) => purged += 1,
-                Err(StoreError::NotFound(_)) => {}
-                Err(StoreError::AlreadyOpen(_)) => {
-                    return Err(WsError::Conflict(format!("{d} is in use; close it first")));
-                }
-                Err(e) => return Err(e.into()),
+        let purged = match self.inner.lib.purge_book(book.as_str()) {
+            Err(StoreError::AlreadyOpen(d)) => {
+                return Err(WsError::Conflict(format!("{d} is in use; close it first")));
             }
-        }
-        let mut assets: Vec<String> = lib
-            .assets_of_book(book.as_str())?
-            .into_iter()
-            .map(|a| a.asset_id)
-            .collect();
-        assets.sort();
-        assets.dedup();
-        for a in &assets {
-            lib.remove_asset(a)?;
-        }
+            other => other?,
+        };
         self.inner.journal.forget_book(book.as_str())?;
         lock(&self.inner.gates).remove(book);
-        Ok((purged, assets.len()))
+        Ok((purged.documents, purged.assets))
     }
 
     /// Close this workspace's slots of the prose documents `docs`, about to

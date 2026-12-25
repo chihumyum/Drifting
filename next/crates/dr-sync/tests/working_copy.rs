@@ -9,7 +9,8 @@ use std::fs;
 
 use dr_store::Library;
 use dr_store::asset::{MAX_COPY_BYTES, SourceImport};
-use dr_sync::{FakeSyncServer, RemoteObjectPayload, SyncEngine};
+use dr_sync::protocol::FeedRecord;
+use dr_sync::{FakeSyncServer, SyncEngine};
 use dr_testkit::{media, seed};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions};
 use serde_json::{Value, json};
@@ -27,16 +28,8 @@ fn string(v: &Value) -> String {
 }
 
 /// Whether a stored object belongs to `book`.
-fn of_book(payload: &RemoteObjectPayload, book: &str) -> bool {
-    match payload {
-        RemoteObjectPayload::LoroUpdate {
-            doc_id, book_id, ..
-        }
-        | RemoteObjectPayload::DocPurge {
-            doc_id, book_id, ..
-        } => book_id.as_deref() == Some(book) || doc_id.contains(book),
-        RemoteObjectPayload::AssetBlob { book_id, .. } => book_id == book,
-    }
+fn of_book(record: &FeedRecord, book: &str) -> bool {
+    record.text("bookId") == Some(book) || record.text("docId").is_some_and(|d| d.contains(book))
 }
 
 #[test]
@@ -137,11 +130,11 @@ fn a_working_copy_uploads_no_document_asset_or_purge() {
     engine.sync_once(ws.library(), TOKEN).unwrap();
     let records = server.records();
     assert!(
-        records.iter().any(|r| of_book(&r.payload, &project)),
+        records.iter().any(|r| of_book(r, &project)),
         "the project next to it syncs"
     );
     assert!(
-        !records.iter().any(|r| of_book(&r.payload, &copy)),
+        !records.iter().any(|r| of_book(r, &copy)),
         "the working copy reached the server: {records:#?}"
     );
     assert_eq!(
@@ -153,10 +146,10 @@ fn a_working_copy_uploads_no_document_asset_or_purge() {
     ws.flush_working_copies().unwrap();
     engine.sync_once(ws.library(), TOKEN).unwrap();
     assert!(
-        server.records().iter().any(|r| matches!(
-            &r.payload,
-            RemoteObjectPayload::LoroUpdate { doc_id, .. } if doc_id == &format!("project-template:{template}")
-        )),
+        server
+            .records()
+            .iter()
+            .any(|r| { r.text("docId") == Some(&format!("project-template:{template}")) }),
         "the template syncs"
     );
 
@@ -172,7 +165,7 @@ fn a_working_copy_uploads_no_document_asset_or_purge() {
     }
     engine.sync_once(ws.library(), TOKEN).unwrap();
     assert!(
-        !server.records().iter().any(|r| of_book(&r.payload, &copy)),
+        !server.records().iter().any(|r| of_book(r, &copy)),
         "a purge of the working copy reached the server"
     );
     assert_eq!(

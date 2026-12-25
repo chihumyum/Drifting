@@ -41,6 +41,7 @@ mod core;
 pub mod custom_module;
 pub mod error;
 pub mod import_v1;
+pub mod incoming;
 pub mod peer;
 pub mod pos;
 pub mod project_template;
@@ -54,6 +55,7 @@ pub mod v3;
 pub use crate::core::{Committed, Imported};
 pub use anchor::{Anchor, AnchorCache, Resolved};
 pub use error::{DocError, Result};
+pub use incoming::UpdateRefusal;
 pub use pos::{PosError, TextPos, Unit};
 
 /// Loro types that appear in this crate's API (versions, subscriptions,

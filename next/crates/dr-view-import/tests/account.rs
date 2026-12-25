@@ -288,8 +288,9 @@ fn signed_in_the_import_becomes_the_accounts_library_and_a_second_device_syncs_i
             target
         );
     });
-    // Nothing went to the server while importing: only sync uploads.
-    assert_eq!(server.stored_object_count(), 0);
+    // The account is claimed with a first batch; sync uploads the rest.
+    let claimed = server.stored_object_count();
+    assert!(claimed > 0);
     assert_eq!(
         files(&old.root),
         source_before,
@@ -297,7 +298,6 @@ fn signed_in_the_import_becomes_the_accounts_library_and_a_second_device_syncs_i
     );
 
     sync(&imported, &server);
-    assert!(server.stored_object_count() > 0);
     let uploaded = doc_values(&imported);
     assert!(uploaded.contains_key(&format!("book:{}", common::BOOK)));
 
@@ -701,6 +701,8 @@ fn an_interrupted_account_import_keeps_the_accounts_library_and_carries_on() {
     };
     assert!(job.completed);
     assert_eq!(receipt.books[0].status, "imported");
+    let claimed = server.stored_object_count();
+    assert!(claimed > 0, "the account is claimed for it");
     let Device {
         data: dir,
         account,
@@ -760,8 +762,85 @@ fn an_interrupted_account_import_keeps_the_accounts_library_and_carries_on() {
         .find(|e| e.id == account_library_id(SUBJECT))
         .unwrap();
     assert_eq!(dir.path().join(&account_entry.path), target);
-    assert_eq!(server.stored_object_count(), 0, "no sync ran");
+    assert_eq!(
+        server.stored_object_count(),
+        claimed,
+        "nothing of the local library went to the account"
+    );
     assert_eq!(files(&old.root), source_before);
+}
+
+fn import_here(
+    device: &Device,
+    server: &FakeSyncServer,
+    old: &common::Old,
+    progress: &mut dyn FnMut(&dr_import_v1::progress::Progress),
+) -> ResultOfImport {
+    dr_view_import::reimport::import_for(
+        prepare(device, old),
+        VERSION,
+        Accept::NOTHING,
+        Cancel::default(),
+        Some(&device.check(server)),
+        progress,
+    )
+    .unwrap()
+}
+
+#[test]
+fn of_two_devices_that_import_at_once_one_takes_the_account() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (slow, quick) = (Device::signed_in(&server), Device::signed_in(&server));
+    let old = common::build_v3(true);
+    let registry_before = registry_bytes(slow.data.path());
+
+    // Both were told that the account is empty; the quick one is done while
+    // the slow one still writes.
+    let mut taken = None;
+    let refused = import_here(&slow, &server, &old, &mut |p| {
+        if p.step == Step::Bodies && taken.is_none() {
+            taken = Some(import_here(&quick, &server, &old, &mut |_| {}));
+        }
+    });
+    assert!(matches!(taken, Some(ResultOfImport::Imported { .. })));
+    assert!(matches!(
+        refused,
+        ResultOfImport::Refused(Refusal::AccountHasBooks)
+    ));
+    // Its library is complete and kept, but not taken up.
+    assert_eq!(registry_bytes(slow.data.path()), registry_before);
+    let kept = prepare(&slow, &old);
+    assert!(kept.completed && kept.target().is_dir());
+    let records = server.stored_object_count();
+    assert!(matches!(
+        import_here(&slow, &server, &old, &mut |_| {}),
+        ResultOfImport::Refused(Refusal::AccountHasBooks)
+    ));
+    assert_eq!(server.stored_object_count(), records);
+}
+
+#[test]
+fn a_claim_whose_answer_was_lost_is_still_this_devices() {
+    let server = FakeSyncServer::start(TOKEN);
+    let device = Device::signed_in(&server);
+    let old = common::build_v3(true);
+    server.lose_replies("commit", 1);
+    assert!(matches!(
+        import_here(&device, &server, &old, &mut |_| {}),
+        ResultOfImport::Refused(Refusal::Unasked { expired: false, .. })
+    ));
+    let claimed = server.stored_object_count();
+    assert!(claimed > 0);
+    // Tried again, and once more as if the App had quit before the library
+    // was taken up.
+    for _ in 0..2 {
+        let ResultOfImport::Imported { job, .. } = import_here(&device, &server, &old, &mut |_| {})
+        else {
+            panic!("the account is this import's")
+        };
+        assert!(job.completed);
+        assert_eq!(server.stored_object_count(), claimed);
+    }
 }
 
 /// 0.1 names an account's library `account-` + the first 16 bytes of

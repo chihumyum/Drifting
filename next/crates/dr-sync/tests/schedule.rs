@@ -1,0 +1,316 @@
+//! When the runtime syncs (M36): soon after the author pauses, as soon as
+//! another device commits, no more often than a failing service asks, and
+//! never in the way of leaving.
+
+mod common;
+
+use std::thread::sleep;
+use std::time::{Duration, Instant};
+
+use common::{Device, TOKEN, count};
+use dr_sync::{
+    FakeSyncServer, SyncProblem, SyncRuntime, SyncScheduleConfig, SyncSessionMode, SyncTarget,
+    sync_problems_of,
+};
+
+/// Nothing happens by the clock, so that whatever does has another reason.
+fn patient() -> SyncScheduleConfig {
+    SyncScheduleConfig {
+        periodic_interval: Duration::from_secs(3600),
+        background_interval: Duration::from_secs(3600),
+        edit_debounce: Duration::from_millis(50),
+        max_debounce_wait: Duration::from_millis(500),
+        initial_backoff: Duration::from_millis(20),
+        max_backoff: Duration::from_millis(100),
+        drain_timeout: Duration::from_secs(4),
+    }
+}
+
+struct Running {
+    device: Device,
+    runtime: SyncRuntime,
+}
+
+impl Running {
+    fn start(server: &FakeSyncServer, config: SyncScheduleConfig) -> Self {
+        let device = Device::new(server);
+        let runtime = SyncRuntime::start(config);
+        runtime.configure(Some(SyncTarget::new(device.lib.clone())), connected(server));
+        until("the first cycle", || {
+            runtime.snapshot().completed_cycles > 0
+        });
+        Self { device, runtime }
+    }
+}
+
+fn connected(server: &FakeSyncServer) -> SyncSessionMode {
+    SyncSessionMode::Connected {
+        base_url: server.base_url().into(),
+        user_id: "synthetic-user".into(),
+        access_token: TOKEN.into(),
+        library_root: "/Users/example/library".into(),
+    }
+}
+
+fn until(what: &str, mut done: impl FnMut() -> bool) -> Duration {
+    let start = Instant::now();
+    while !done() {
+        assert!(
+            start.elapsed() < Duration::from_secs(20),
+            "waiting for {what}"
+        );
+        sleep(Duration::from_millis(5));
+    }
+    start.elapsed()
+}
+
+/// The request held open for news has arrived.
+fn listening(server: &FakeSyncServer) {
+    until("the listener", || server.waiting() > 0);
+}
+
+#[test]
+fn another_device_sees_a_change_at_once() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    let b = Running::start(&server, patient());
+    until("both listeners", || server.waiting() == 2);
+    for i in 0..3 {
+        let id = format!("doc:{i}");
+        a.device.write(&id, "甲写的。");
+        let took = until("the change", || b.device.text(&id).is_some());
+        assert!(took < Duration::from_secs(2), "{took:?}");
+        until("both listeners again", || server.waiting() == 2);
+    }
+    // Its own uploads do not wake the writer.
+    until("the writer's cycles", || {
+        a.runtime.snapshot().completed_cycles >= 4
+    });
+    sleep(Duration::from_millis(300));
+    assert_eq!(a.runtime.snapshot().completed_cycles, 4);
+    assert_eq!(b.runtime.snapshot().completed_cycles, 4);
+}
+
+#[test]
+fn a_deletion_alone_goes_up_by_itself() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    let deleted = |kind: &str| {
+        let records = server.records();
+        records
+            .iter()
+            .filter(|r| r.text("type") == Some(kind))
+            .count()
+    };
+    // Nothing of these is on this device: the deletion is all there is.
+    a.device.lib.purge_asset("b2", "asset-elsewhere").unwrap();
+    until("the attachment's tombstone", || deleted("assetPurge") == 1);
+    a.device.lib.purge_book("b3").unwrap();
+    until("the book's tombstone", || deleted("bookPurge") == 1);
+
+    a.device.write("doc:one", "一。");
+    a.device.attach("asset-one", b"synthetic");
+    until("the uploads", || server.stored_object_count() == 2);
+    a.device.lib.purge_asset(common::BOOK, "asset-one").unwrap();
+    until("the attachment's tombstone", || deleted("assetPurge") == 2);
+    a.device.lib.purge_book(common::BOOK).unwrap();
+    until("the book's tombstone", || deleted("bookPurge") == 2);
+}
+
+#[test]
+fn in_the_background_it_uploads_at_once_and_then_keeps_still() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(
+        &server,
+        SyncScheduleConfig {
+            edit_debounce: Duration::from_secs(600),
+            max_debounce_wait: Duration::from_secs(600),
+            ..patient()
+        },
+    );
+    listening(&server);
+    a.device.write("doc:one", "一。");
+    a.runtime.set_foreground(false);
+    until("the upload", || server.stored_object_count() == 1);
+    until("the listener's end", || server.waiting() == 0);
+    // Another book closes while the App is behind: the same.
+    a.device.write("doc:one", "二。");
+    a.runtime.flush_edits();
+    until("the second upload", || server.stored_object_count() == 2);
+
+    let mut b = Device::new(&server);
+    b.sync();
+    b.write("doc:two", "乙写的。");
+    b.sync();
+    server.forget_requests();
+    sleep(Duration::from_millis(300));
+    assert_eq!(server.sync_request_count(), 0);
+    assert_eq!(a.device.text("doc:two"), None);
+
+    // In front again it looks at once, and listens.
+    a.runtime.set_foreground(true);
+    until("the change", || a.device.text("doc:two").is_some());
+    listening(&server);
+}
+
+#[test]
+fn leaving_does_not_wait_for_the_service_to_speak() {
+    let server = FakeSyncServer::start(TOKEN);
+    let quick = Duration::from_millis(700);
+    // Quitting.
+    let a = Running::start(&server, patient());
+    listening(&server);
+    let start = Instant::now();
+    a.runtime.drain_and_detach().unwrap();
+    drop(a.runtime);
+    assert!(start.elapsed() < quick, "{:?}", start.elapsed());
+    a.device.lib.close().expect("nothing holds the library");
+    until("the listener's end", || server.waiting() == 0);
+
+    // Changing accounts.
+    let b = Running::start(&server, patient());
+    listening(&server);
+    let start = Instant::now();
+    let next = Device::new(&server);
+    b.runtime.configure(
+        Some(SyncTarget::new(next.lib.clone())),
+        SyncSessionMode::Connected {
+            base_url: server.base_url().into(),
+            user_id: "synthetic-user-2".into(),
+            access_token: "synthetic-token-2".into(),
+            library_root: "/Users/example/library-2".into(),
+        },
+    );
+    assert!(start.elapsed() < quick, "{:?}", start.elapsed());
+    b.device.lib.close().expect("nothing holds the library");
+    until("the listener's end", || server.waiting() == 0);
+}
+
+#[test]
+fn leaving_during_a_large_upload_sends_the_words_and_goes() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    server.set_upload_rate(Some(1024 * 1024));
+    a.device.attach("asset-large", &vec![5; 40 * 1024 * 1024]);
+    until("the attachment under way", || {
+        a.runtime.snapshot().health.library_busy && count(&server, "usage") > 0
+    });
+    sleep(Duration::from_millis(300));
+    a.device.write("doc:last", "退出前的最后一句。");
+    let start = Instant::now();
+    let _ = a.runtime.drain_and_detach();
+    assert!(start.elapsed() < Duration::from_secs(6));
+    a.device.lib.close().expect("nothing holds the library");
+    let mut b = Device::new(&server);
+    b.sync();
+    assert_eq!(b.text("doc:last").as_deref(), Some("退出前的最后一句。"));
+}
+
+#[test]
+fn a_service_that_never_answers_does_not_keep_the_app_from_quitting() {
+    let server = FakeSyncServer::start(TOKEN);
+    let config = SyncScheduleConfig {
+        drain_timeout: Duration::from_millis(500),
+        ..patient()
+    };
+    let a = Running::start(&server, config);
+    server.set_request_delay(Duration::from_secs(30));
+    a.device.write("doc:one", "没传上去的一句。");
+    let start = Instant::now();
+    a.runtime.drain_and_detach().unwrap_err();
+    drop(a.runtime);
+    assert!(
+        start.elapsed() < Duration::from_secs(2),
+        "{:?}",
+        start.elapsed()
+    );
+    a.device.lib.close().expect("nothing holds the library");
+}
+
+#[test]
+fn a_day_of_typing_goes_up_in_pauses_not_in_keystrokes() {
+    let defaults = SyncScheduleConfig::default();
+    assert_eq!(defaults.edit_debounce, Duration::from_secs(5));
+    assert_eq!(defaults.max_debounce_wait, Duration::from_secs(30));
+
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(
+        &server,
+        SyncScheduleConfig {
+            edit_debounce: Duration::from_millis(250),
+            max_debounce_wait: Duration::from_millis(1500),
+            ..patient()
+        },
+    );
+    // Without a pause: only the longest wait sends anything.
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_millis(3300) {
+        a.device.write("doc:one", "字");
+        sleep(Duration::from_millis(30));
+    }
+    let sent = server.stored_object_count();
+    assert!((1..=3).contains(&sent), "{sent}");
+    let written = a.device.text("doc:one");
+    until("the last of it", || {
+        server.doc_vv("doc:one") == a.device.lib.head("doc:one").unwrap().unwrap().vv
+    });
+    assert!(written.unwrap().chars().count() > 20);
+    assert!(server.stored_object_count() <= sent + 1);
+}
+
+#[test]
+fn an_app_too_old_stops_asking_and_says_so() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    listening(&server);
+    server.set_protocol(2);
+    a.device.write("doc:one", "一。");
+    until("the answer", || a.runtime.snapshot().health.stopped);
+    assert_eq!(
+        sync_problems_of(&a.runtime.snapshot().health, a_moment_ago()),
+        [SyncProblem::NotStarted]
+    );
+    sleep(Duration::from_millis(200));
+    server.forget_requests();
+    a.device.write("doc:one", "二。");
+    sleep(Duration::from_millis(500));
+    assert_eq!(server.sync_request_count(), 0, "{:?}", server.requests());
+
+    // After the update (or for the author's Retry) it goes on.
+    server.set_protocol(1);
+    a.runtime.trigger_retry();
+    until("the upload", || server.stored_object_count() > 0);
+    assert!(!a.runtime.snapshot().health.stopped);
+}
+
+#[test]
+fn it_asks_again_when_the_service_says_and_not_before() {
+    let server = FakeSyncServer::start(TOKEN);
+    let a = Running::start(&server, patient());
+    server.set_retry_after(Some(2));
+    server.set_forced_status_error(Some(503));
+    a.device.write("doc:one", "一。");
+    until("the refusal", || {
+        a.runtime.snapshot().consecutive_backoff_failures > 0
+    });
+    let refused = Instant::now();
+    server.set_forced_status_error(None);
+    server.forget_requests();
+    a.device.write("doc:one", "二。");
+    until("the upload", || server.stored_object_count() > 0);
+    assert!(refused.elapsed() > Duration::from_millis(1700));
+
+    // Without word from the service it tries again by itself.
+    server.set_retry_after(None);
+    server.set_forced_status_error(Some(503));
+    a.device.write("doc:one", "三。");
+    until("a few tries", || {
+        a.runtime.snapshot().consecutive_backoff_failures >= 3
+    });
+    server.set_forced_status_error(None);
+    until("the upload", || server.stored_object_count() == 2);
+}
+
+fn a_moment_ago() -> u64 {
+    u64::try_from(dr_store::now_ms()).unwrap()
+}

@@ -7,7 +7,8 @@
 //! ([`dr_account::LibraryRegistry::adopt_for_account`]). An account is imported
 //! into only while it has nothing in the new format, on this device or on the
 //! server ([`AccountCheck`]): one device imports for an account, every other
-//! device syncs (`m10-import.md`, "登录状态下导入").
+//! device syncs (`m10-import.md`, "登录状态下导入"). Of two that import at the
+//! same time the server takes the first batch of one and refuses the other's.
 use std::path::{Path, PathBuf};
 
 use dr_account::{LIBRARIES_FILE, LibraryEntry, LibraryOwner, LibraryRegistry};
@@ -378,18 +379,41 @@ impl std::fmt::Debug for AccountCheck {
 }
 
 impl AccountCheck {
-    /// Asks the server once whether this account's `loro-v2` feed is empty.
+    /// Asks the server once whether this account has nothing yet.
     pub fn ask(&self) -> Result<(), Refusal> {
-        let unasked = |e: dr_sync::SyncError| Refusal::Unasked {
-            expired: e.is_unauthorized(),
-            why: e.to_string(),
-        };
         let client = dr_sync::SyncHttpClient::new(&self.base_url).map_err(unasked)?;
-        match client.feed_is_empty(&self.access_token) {
+        match client.stream_is_empty(&self.access_token) {
             Ok(true) => Ok(()),
             Ok(false) => Err(Refusal::AccountHasBooks),
             Err(e) => Err(unasked(e)),
         }
+    }
+
+    /// Makes the account the complete target's: its first batch goes up,
+    /// which the server takes only while the account has nothing. Asking and
+    /// taking are one step, so of two devices one wins. What went through is
+    /// remembered in the target, and doing it again is harmless.
+    fn claim(&self, target: &Path, options: dr_store::LibraryOptions) -> Result<(), Refusal> {
+        let failed = |why: String| Refusal::Unasked {
+            expired: false,
+            why,
+        };
+        let library =
+            dr_store::Library::open(target, options).map_err(|e| failed(e.to_string()))?;
+        let claimed = dr_sync::SyncEngine::new(&self.base_url, &library)
+            .and_then(|mut engine| engine.claim_account(&library, &self.access_token));
+        library.close().map_err(|e| failed(e.to_string()))?;
+        claimed.map_err(|e| match e {
+            dr_sync::SyncError::StreamNotEmpty => Refusal::AccountHasBooks,
+            e => unasked(e),
+        })
+    }
+}
+
+fn unasked(e: dr_sync::SyncError) -> Refusal {
+    Refusal::Unasked {
+        expired: e.is_unauthorized(),
+        why: e.to_string(),
     }
 }
 
@@ -416,8 +440,10 @@ pub fn import(
 }
 
 /// Imports `job`. When the library it began from is an account's, `account`
-/// must be that account's: the server is asked before anything is written
-/// and again once the target is complete, and any answer but "empty" refuses.
+/// must be that account's: the server is asked before anything is written,
+/// any answer but "empty" refuses, and once the target is complete the account
+/// is claimed for it ([`AccountCheck`]). A target that was complete before may
+/// have been claimed then: it is not asked about first.
 pub fn import_for(
     mut job: Destination,
     version: &str,
@@ -441,7 +467,9 @@ pub fn import_for(
     };
     // The account is empty on the server, or nothing is written (not even
     // the staging copy below).
-    if let Some(check) = account
+    let complete = job.completed && job.target().is_dir();
+    if !complete
+        && let Some(check) = account
         && let Err(refusal) = check.ask()
     {
         return Ok(ResultOfImport::Refused(refusal));
@@ -463,6 +491,12 @@ pub fn import_for(
     // A path can point at a later handoff. Leave the partial target
     // intact and move the pending pointer only after validation succeeds.
     if job.target().exists() && job.source_sha256.as_ref() != Some(&staged.source.sha256) {
+        if complete
+            && let Some(check) = account
+            && let Err(refusal) = check.ask()
+        {
+            return Ok(ResultOfImport::Refused(refusal));
+        }
         job.id = format!("{PREFIX}{}", dr_model::id::new_uuid_v7());
         job.completed = false;
         job.validate().map_err(ImportError::Invalid)?;
@@ -494,13 +528,20 @@ pub fn import_for(
                     .iter()
                     .all(|b| matches!(b.status.as_str(), "imported" | "already-imported"));
             job.save().map_err(ImportError::Invalid)?;
-            // Another device may have begun meanwhile: still empty, or the
-            // complete target is kept and not taken up.
+            // Another device may have begun meanwhile: then the complete
+            // target is kept and not taken up.
             if job.completed
                 && let Some(check) = account
-                && let Err(refusal) = check.ask()
             {
-                return Ok(ResultOfImport::Refused(refusal));
+                let mut options = dr_store::LibraryOptions::new(version);
+                options.configure_doc = Some(std::sync::Arc::new(dr_doc::schema::configure));
+                options.device = Some(
+                    dr_store::Device::open(&job.data)
+                        .map_err(|e| ImportError::Invalid(e.to_string()))?,
+                );
+                if let Err(refusal) = check.claim(&job.target(), options) {
+                    return Ok(ResultOfImport::Refused(refusal));
+                }
             }
             Ok(ResultOfImport::Imported {
                 job: Box::new(job),

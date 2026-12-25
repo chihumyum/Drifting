@@ -337,6 +337,7 @@ fn an_older_backup_is_upgraded_while_staged() {
         conn.execute_batch(
             "DROP TABLE agent_event; DROP TABLE agent_session; DROP TABLE local_book;
              DROP TABLE local_state; DROP TABLE purged_doc; DROP INDEX reference_by_book;
+             DROP TABLE sync_quarantine; DROP TABLE purged_book; DROP TABLE purged_asset;
              INSERT INTO library_meta (key, value) VALUES ('ws.recent', '[7]');",
         )
         .unwrap();
