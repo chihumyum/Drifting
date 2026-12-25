@@ -620,7 +620,7 @@ impl Render for CommentComposer {
                                         .flex_1()
                                         .min_w_0()
                                         .font_role(Role::Structure)
-                                        .type_px(16.0, 26.0)
+                                        .type_px(theme.scale.body, theme.scale.line_body)
                                         .text_color(p.ink(3).solid())
                                         .line_clamp(3)
                                         .child(self.quote.clone()),

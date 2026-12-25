@@ -377,7 +377,7 @@ impl Assist {
                             .min_w_0()
                             .truncate()
                             .font_role(Role::Structure)
-                            .type_px(20., 28.)
+                            .type_px(s.title, s.line_title)
                             .text_color(p.ink(1).solid())
                             .child(facts.title.clone()),
                     )
@@ -386,7 +386,7 @@ impl Assist {
                             .max_w(gpui::relative(0.45))
                             .truncate()
                             .font_role(Role::Ui)
-                            .type_px(14., 20.)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(4).solid())
                             .child(facts.tags.join(" · ")),
                     ),
@@ -427,7 +427,7 @@ impl Assist {
                             .w(px(72.))
                             .flex_none()
                             .font_role(Role::Ui)
-                            .type_px(14., 26.)
+                            .type_px(s.caption, 26.)
                             .text_color(p.ink(4).solid())
                             .child(dr_ui::text::wrapped(key.clone())),
                     )
@@ -538,7 +538,7 @@ pub fn card_button(
         .flex_1()
         .min_w_0()
         .h(px(46.))
-        .rounded(px(12.))
+        .rounded_full()
         .flex()
         .flex_row()
         .items_center()
