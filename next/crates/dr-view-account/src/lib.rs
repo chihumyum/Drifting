@@ -110,7 +110,8 @@ impl Service {
             .unwrap_or_else(std::env::temp_dir);
         let secrets = Arc::new(SecretStore::for_identity(identity));
         let inner = Arc::new(
-            AccountService::new(config, dir, identity.url_scheme, secrets).unwrap_or_else(|_| {
+            AccountService::new(config, dir, identity.url_scheme, secrets).unwrap_or_else(|err| {
+                log::warn!("the account service did not start, this run is local only: {err}");
                 AccountService::new(
                     HostedConfig::local_only(),
                     std::env::temp_dir(),
