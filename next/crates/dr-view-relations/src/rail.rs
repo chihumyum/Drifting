@@ -196,6 +196,9 @@ pub struct RelationsRail {
     pub(crate) fill_width: Option<f32>,
     /// The force-directed graph shown beside the cards in Fill mode.
     pub(crate) graph: Entity<crate::graph_fill::RelationGraph>,
+    /// The accent the graph was last handed these cards in, until anything
+    /// here changes: its own frames read nothing again.
+    pub(crate) graph_has: Option<dr_ui::tokens::Rgb>,
     /// The detail card a click on a name in the graph opens (r1206).
     pub(crate) peek: Option<peek::RailPeek>,
     _subs: Vec<Subscription>,
@@ -375,10 +378,12 @@ impl RelationsRail {
             filter_query: String::new(),
             fill_width: None,
             graph: cx.new(|_| crate::graph_fill::RelationGraph::new()),
+            graph_has: None,
             peek: None,
             _subs: subs,
         };
         rail.peek = rail.make_peek(cx);
+        cx.observe_self(|rail, _| rail.graph_has = None).detach();
         if !book.id.is_empty() {
             rail.set_book(book, cx);
         }
@@ -442,15 +447,21 @@ impl RelationsRail {
             return;
         }
         self.fill_width = width;
-        if !self.shows_graph() {
+        if !self.shows_graph(cx) {
             self.close_peek(cx);
         }
         cx.notify();
     }
 
-    /// Whether the rail fills wide enough to show the graph beside the cards.
-    pub(crate) fn shows_graph(&self) -> bool {
-        self.fill_width.is_some_and(|w| w >= 620.0)
+    /// Whether the rail fills wide enough to show the graph beside the
+    /// cards; on a phone the graph has the window to itself.
+    pub(crate) fn shows_graph(&self, cx: &App) -> bool {
+        self.fill_width.is_some_and(|w| w >= 620.0) || self.graph_alone(cx)
+    }
+
+    /// The graph over a phone's window: the cards are at the half panel.
+    pub(crate) fn graph_alone(&self, cx: &App) -> bool {
+        self.fill_width.is_some() && dr_ui::touch::is_phone(cx)
     }
 
     pub fn fill_width(&self) -> Option<f32> {
@@ -1011,12 +1022,19 @@ impl RelationsRail {
         .detach();
     }
 
-    /// ＋ in the head: a new card, the caret in its name.
+    /// ＋ in the head: a new card, the caret in its name. Over a phone's
+    /// window there are no cards to write it among: back to the half panel.
     pub fn new_card(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.rename.as_ref().is_some_and(|r| r.pending)
             || self.describe.as_ref().is_some_and(|d| d.pending)
         {
             return;
+        }
+        if self.graph_alone(cx) {
+            let shell = self.shell.clone();
+            window.defer(cx, move |window, cx| {
+                shell.update(cx, |ws, cx| ws.exit_fill(window, cx)).ok();
+            });
         }
         self.drafts.retain(|d| d.relation.is_some());
         self.describe = None;

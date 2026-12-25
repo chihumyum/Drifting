@@ -1166,8 +1166,8 @@ impl ElementOverview {
         ))
     }
 
-    /// How near the canvas is looked at, on a phone: until GPUI tells two
-    /// fingers apart these stand for a pinch.
+    /// How near the canvas is looked at, on a phone, for one finger; two do
+    /// the same where they are ([`Self::pinched`]).
     fn render_zoom_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
         let at = |id: &'static str, icon, label, f: fn(&mut Self, &mut Context<Self>)| {
             IconButton::new(id, icon)
@@ -1210,9 +1210,27 @@ impl ElementOverview {
     /// Nearer or further, about the middle of the canvas.
     fn zoom_step(&mut self, factor: f32, cx: &mut Context<Self>) {
         if let Some(bounds) = self.viewport_bounds {
-            self.zoom_at(factor, bounds.center(), cx);
+            self.scale_about(factor, bounds.center());
             self.keep_in_sight();
+            self.persist_overview_memory(cx);
+            cx.notify();
         }
+    }
+
+    /// Two fingers on the canvas: nearer or further about what is between
+    /// them, which goes along with them. Kept once they are off.
+    fn pinched(&mut self, e: dr_ui::touch::Pinch, cx: &mut Context<Self>) {
+        self.scale_about(e.by, e.from);
+        let along = e.to - e.from;
+        self.pan = point(
+            self.pan.x + f32::from(along.x),
+            self.pan.y + f32::from(along.y),
+        );
+        self.keep_in_sight();
+        if e.over {
+            self.persist_overview_memory(cx);
+        }
+        cx.notify();
     }
 
     /// The sheet opened, grew or turned to another card: once the canvas has
@@ -1273,10 +1291,19 @@ impl ElementOverview {
     }
 
     pub fn zoom_at(&mut self, factor: f32, anchor: Point<Pixels>, cx: &mut Context<Self>) {
+        if self.scale_about(factor, anchor) {
+            self.persist_overview_memory(cx);
+            cx.notify();
+        }
+    }
+
+    /// Drawn `factor` times as large, what is at `anchor` in the window
+    /// staying there. Whether it changed: it does not past its range.
+    fn scale_about(&mut self, factor: f32, anchor: Point<Pixels>) -> bool {
         let old_zoom = self.zoom;
         let new_zoom = (old_zoom * factor).clamp(ZOOM_MIN, ZOOM_MAX);
         if (new_zoom - old_zoom).abs() <= f32::EPSILON {
-            return;
+            return false;
         }
         if let Some(bounds) = self.viewport_bounds {
             let lx = f32::from(anchor.x - bounds.origin.x);
@@ -1286,8 +1313,7 @@ impl ElementOverview {
             self.pan = point(lx - wx * new_zoom, ly - wy * new_zoom);
         }
         self.zoom = new_zoom;
-        self.persist_overview_memory(cx);
-        cx.notify();
+        true
     }
 
     pub fn start_relation_from(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -2798,11 +2824,14 @@ impl Render for ElementOverview {
                     }
                 }),
             )
-            .on_pinch(cx.listener(|this, event: &PinchEvent, _window, cx| {
-                let factor = (1.0 + event.delta).clamp(0.7, 1.4);
-                this.zoom_at(factor, event.position, cx);
-                cx.stop_propagation();
-            }))
+            // On a phone `pinches` hears of two fingers.
+            .when(!theme.touch(), |el| {
+                el.on_pinch(cx.listener(|this, event: &PinchEvent, _window, cx| {
+                    let factor = (1.0 + event.delta).clamp(0.7, 1.4);
+                    this.zoom_at(factor, event.position, cx);
+                    cx.stop_propagation();
+                }))
+            })
             .on_scroll(cx.listener(|this, event: &ScrollEvent, _window, cx| {
                 let delta = match event.delta {
                     ScrollDelta::Pixels(p) => point(f32::from(p.x), f32::from(p.y)),
@@ -2820,6 +2849,7 @@ impl Render for ElementOverview {
             }))
             .when(theme.touch(), |el| {
                 let weak = cx.entity().downgrade();
+                let two = weak.clone();
                 el.child(dr_ui::touch::moves_freely(move |by, over, _, cx| {
                     let _ = weak.update(cx, |this, cx| {
                         this.pan =
@@ -2830,6 +2860,9 @@ impl Render for ElementOverview {
                         }
                         cx.notify();
                     });
+                }))
+                .child(dr_ui::touch::pinches("se-viewport", move |e, _, cx| {
+                    let _ = two.update(cx, |this, cx| this.pinched(e, cx));
                 }))
             })
             .child(div().absolute().inset_0().child(bounds_probe))

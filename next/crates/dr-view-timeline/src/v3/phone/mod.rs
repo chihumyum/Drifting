@@ -351,7 +351,8 @@ impl Timeline {
         .into_any_element()
     }
 
-    /// The head's zoom: around the middle of what shows.
+    /// The head's zoom: around the middle of what shows (two fingers do it
+    /// round what is between them, [`Self::pinched`]).
     fn zoom_press(&mut self, by: f32, cx: &mut Context<Self>) {
         let (room, _) = self.sheet_room(self.run());
         self.zoom_sheet(by, room * 0.5);
@@ -484,7 +485,7 @@ impl Timeline {
                     ),
             );
         let (body, follow) = (self.bounds.clone(), cx.weak_entity());
-        let hand = cx.weak_entity();
+        let (hand, two) = (cx.weak_entity(), cx.weak_entity());
         div()
             .relative()
             .flex_1()
@@ -494,11 +495,10 @@ impl Timeline {
             .border_t(px(surface::HAIRLINE))
             .border_color(edge)
             .on_scroll(cx.listener(|this, e, w, cx| this.wheel(e, w, cx)))
-            .on_pinch(cx.listener(|this, e: &PinchEvent, _, cx| {
-                cx.stop_propagation();
-                this.zoom_under(e.position, 1.0 + e.delta, cx);
-            }))
             .child(touch::pans_sideways())
+            .child(touch::pinches("v3-timeline", move |e, _, cx| {
+                two.update(cx, |this, cx| this.pinched(e, cx)).ok();
+            }))
             .child(rail)
             .child(grid)
             .children(self.phone_held(theme))

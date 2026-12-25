@@ -12,6 +12,7 @@ use super::super::{
 };
 use super::sheet::{Run, Sheet, Slab};
 use crate::spring::{Row, SlabSpring};
+use dr_ui::touch;
 
 /// How far a finger that holds something goes before it is moving it.
 const SLOP: f64 = 6.0;
@@ -130,8 +131,8 @@ impl Timeline {
     }
 
     /// The scale times `by`, what is `anchor` px into the window along the
-    /// story staying there.
-    pub(in super::super) fn zoom_sheet(&mut self, by: f32, anchor: f32) {
+    /// story staying there, and then `pushed` px further along and across.
+    fn scale_sheet(&mut self, by: f32, anchor: f32, pushed: (f32, f32)) {
         let Some(sheet) = self.sheet else {
             return;
         };
@@ -144,11 +145,26 @@ impl Timeline {
         }
         .clamped();
         let after = self.active().unit();
+        // No further than the sheet goes at the new scale: what is drawn is
+        // chosen by where it stands, before the window holds it back itself.
+        let room = self.sheet_room(sheet.run);
+        let whole = Sheet {
+            unit: after,
+            ..sheet
+        }
+        .content(sheet.run.turn(room));
+        let end = sheet.run.turn(whole);
+        let to = (along + anchor) / before * after - anchor - pushed.0;
         self.scroll_sheet_to(
             sheet.run,
-            (along + anchor) / before * after - anchor,
-            across,
+            to.min(end.0 - room.0),
+            (across - pushed.1).min(end.1 - room.1),
         );
+    }
+
+    /// The scale times `by` round what is `anchor` px into the window.
+    pub(in super::super) fn zoom_sheet(&mut self, by: f32, anchor: f32) {
+        self.scale_sheet(by, anchor, (0.0, 0.0));
     }
 
     /// The scale times `by`, what is under `at` in the window staying there.
@@ -163,6 +179,24 @@ impl Timeline {
             self.remember(cx);
             cx.notify();
         }
+    }
+
+    /// Two fingers on the sheet: the story closer together or further apart
+    /// round what is between them, which goes along with them. Kept once they
+    /// are off.
+    pub(super) fn pinched(&mut self, e: touch::Pinch, cx: &mut Context<Self>) {
+        let Some((sheet, (along, _))) = self.sheet_point(e.from) else {
+            return;
+        };
+        // Over the lanes' names it is the story's edge beside them.
+        let anchor = (along - self.gone_by(sheet.run).0).max(0.0);
+        let went = e.to - e.from;
+        let went = sheet.run.turn((f32::from(went.x), f32::from(went.y)));
+        self.scale_sheet(e.by, anchor, went);
+        if e.over {
+            self.remember(cx);
+        }
+        cx.notify();
     }
 
     /// A finger was held on card `drag`, drawn at `slab` on lane `lane`.

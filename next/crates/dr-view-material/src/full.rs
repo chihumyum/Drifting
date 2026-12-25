@@ -14,9 +14,8 @@
 //!   rendered. Going back leaves the page under it at the page last read.
 //! - Everywhere on it a finger moves the picture, so only one from the left
 //!   edge takes the page away.
-//! - GPUI 0.3.0 tells of no pinch on a touch screen (its recogniser follows
-//!   one finger); [`Full::zoom_by`] is what one will call, and what a
-//!   trackpad's calls now.
+//! - Two fingers make it larger or smaller where they are, never smaller than
+//!   fitted, and take it along ([`touch::pinches`]).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -32,8 +31,8 @@ use dr_ui::tokens::{glass as g, motion};
 use dr_ui::touch;
 use gpui::{
     AnyElement, App, AppContext, BoxShadow, Context, DispatchPhase, FocusHandle, Focusable,
-    HitboxBehavior, InteractiveElement, IntoElement, ParentElement, PinchEvent, Pixels, Point,
-    Render, ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Task, TouchDragEvent,
+    HitboxBehavior, InteractiveElement, IntoElement, ParentElement, Pixels, Point, Render,
+    ScrollEvent, SharedString, StatefulInteractiveElement, Styled, Task, TouchDragEvent,
     TouchPhase, WeakEntity, Window, canvas, div, img, point, prelude::FluentBuilder, px,
 };
 
@@ -344,20 +343,23 @@ impl Full {
         (natural / fitted).clamp(LARGER, viewport::MAX_ZOOM)
     }
 
-    /// Larger or smaller by `factor` about `at`, never smaller than fitted.
-    pub fn zoom_by(
-        &mut self,
-        factor: f32,
-        at: Point<Pixels>,
-        window: &Window,
-        cx: &mut Context<Self>,
-    ) {
+    /// Two fingers on it: larger or smaller about what is between them, never
+    /// smaller than fitted, and along with them.
+    fn pinched(&mut self, e: touch::Pinch, window: &Window, cx: &mut Context<Self>) {
         let room = room(window, cx);
         let sheets = self.sheets(room);
         let look = self.look(&sheets, room);
-        let zoom = (look.zoom * factor).clamp(1.0, viewport::MAX_ZOOM);
+        let zoom = (look.zoom * e.by).clamp(1.0, viewport::MAX_ZOOM);
         self.glide = None;
-        self.put(look.zoomed(zoom, xy(at)), &sheets, room, cx);
+        self.tapped = None;
+        let look = look.zoomed(zoom, xy(e.from));
+        let along = e.to - e.from;
+        let look = Look {
+            x: look.x + f32::from(along.x),
+            y: look.y + f32::from(along.y),
+            ..look
+        };
+        self.put(look, &sheets, room, cx);
     }
 
     /// One tap: the bars go or come, unless a second one follows.
@@ -679,7 +681,7 @@ impl Render for Full {
             .collect();
 
         let this = cx.entity();
-        let drags = this.clone();
+        let (drags, two) = (this.clone(), cx.weak_entity());
         let stage = div()
             .id("full-stage")
             .absolute()
@@ -693,9 +695,8 @@ impl Render for Full {
                 full.tap(e.position(), window, cx);
             }))
             .on_scroll(cx.listener(Self::scroll))
-            .on_pinch(cx.listener(|full, e: &PinchEvent, window, cx| {
-                full.zoom_by(1.0 + e.delta, e.position, window, cx);
-                cx.stop_propagation();
+            .child(touch::pinches("material-full", move |e, window, cx| {
+                two.update(cx, |full, cx| full.pinched(e, window, cx)).ok();
             }))
             .children(drawn)
             .child(

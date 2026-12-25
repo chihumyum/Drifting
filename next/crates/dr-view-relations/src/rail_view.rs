@@ -65,13 +65,22 @@ enum RelListItem {
 
 pub struct RailHead {
     rail: Entity<RelationsRail>,
+    /// How many cards the rail shows, counted once until it changes.
+    shown: Option<usize>,
     _sub: Subscription,
 }
 
 impl RailHead {
     pub fn new(rail: Entity<RelationsRail>, cx: &mut Context<Self>) -> RailHead {
-        let sub = cx.observe(&rail, |_, _, cx| cx.notify());
-        RailHead { rail, _sub: sub }
+        let sub = cx.observe(&rail, |head, _, cx| {
+            head.shown = None;
+            cx.notify();
+        });
+        RailHead {
+            rail,
+            shown: None,
+            _sub: sub,
+        }
     }
 }
 
@@ -82,7 +91,8 @@ impl Render for RailHead {
         let rail = theme.density.rail();
         let (shown, current, filter_field) = {
             let r = self.rail.read(cx);
-            (r.cards().len(), r.current_only(), r.filter_field.clone())
+            let shown = *self.shown.get_or_insert_with(|| r.cards().len());
+            (shown, r.current_only(), r.filter_field.clone())
         };
         let count = tp(
             cx,
@@ -209,10 +219,14 @@ impl Render for RelationsRail {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        if self.graph_alone(cx) {
+            return self.render_graph_alone(window, cx);
+        }
         let cards_data = self.cards();
-        let graph_fill = self
-            .shows_graph()
-            .then(|| self.render_graph_fill(&cards_data, window, cx));
+        let graph_fill = self.shows_graph(cx).then(|| {
+            self.hand_to_graph(&cards_data, window, cx);
+            self.render_graph_fill()
+        });
 
         let visible_row_ids: HashSet<&str> = cards_data
             .iter()
@@ -380,10 +394,32 @@ impl Render for RelationsRail {
                 .children(picker),
             rename_focus,
         )
+        .into_any_element()
     }
 }
 
 impl RelationsRail {
+    /// The graph over a phone's window. What it shows is read again only
+    /// when something here changed: it draws a frame for every step of a
+    /// finger.
+    fn render_graph_alone(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let accent = Theme::of(window, cx).palette.accent;
+        if self.graph_has != Some(accent) {
+            let cards = self.cards();
+            self.hand_to_graph(&cards, window, cx);
+            self.graph_has = Some(accent);
+        }
+        div()
+            .id("relations-rail")
+            .track_focus(&self.focus)
+            .size_full()
+            .relative()
+            .role(gpui::Role::Group)
+            .aria_label(t(cx, keys::v5_relations::TAB))
+            .child(self.render_graph_fill())
+            .into_any_element()
+    }
+
     fn is_card_hovered(&self, card: &Card, key: &str) -> bool {
         if self.hover_card.as_deref() == Some(key) {
             return true;

@@ -156,7 +156,8 @@ pub fn flat_surface<E: Styled + IntoElement>(ground: Rgb, el: E) -> GroundScope 
 }
 
 /// A flat paper-slip card with optional bold structure heading and trailing
-/// control, wrapped in `glass::surface(Ground::flat(p.paper), ...)`.
+/// control, wrapped in `glass::surface(Ground::flat(p.paper), ...)`. On a
+/// phone a control the heading leaves no room for stands under it.
 pub fn slip_card(
     id: impl Into<ElementId>,
     selector: Option<&'static str>,
@@ -190,12 +191,13 @@ pub fn slip_card(
             .flex()
             .items_center()
             .justify_between()
+            .when(theme.touch(), |el| el.flex_wrap())
             .gap(px(space::S3));
         if let Some(t) = title {
             head = head.child(
                 div()
                     .min_w_0()
-                    .truncate()
+                    .when(!theme.touch(), |el| el.truncate())
                     .font_role(Role::Structure)
                     .weight(weight::BOLD)
                     .type_px(s.secondary, s.line_body)

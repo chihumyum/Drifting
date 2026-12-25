@@ -11,8 +11,8 @@ use dr_view_material::MediaPage;
 use dr_view_material::full::Full;
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
-    Bounds, Entity, Pixels, PlatformInput, TestAppContext, TouchEvent, TouchId, TouchPhase,
-    VisualTestContext, point, px, size,
+    Bounds, Entity, PinchEvent, Pixels, PlatformInput, Point, TestAppContext, TouchEvent, TouchId,
+    TouchPhase, VisualTestContext, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -183,6 +183,34 @@ fn tap_on(cx: &mut VisualTestContext, selector: &'static str) {
     tap(cx, to.x.into(), to.y.into());
 }
 
+/// Two fingers whose middle goes from `from` to `to`, what is between them
+/// getting `times` as large.
+fn pinch(cx: &mut VisualTestContext, from: Point<Pixels>, to: Point<Pixels>, times: f32) {
+    let mut send = |phase, position, delta| {
+        cx.simulate_event(PinchEvent {
+            position,
+            delta,
+            phase,
+            ..Default::default()
+        });
+        draw(cx);
+    };
+    send(TouchPhase::Started, from, 0.0);
+    for i in 1..=8 {
+        let at = from + (to - from) * (i as f32 / 8.0);
+        send(TouchPhase::Moved, at, times.powf(1.0 / 8.0) - 1.0);
+    }
+    send(TouchPhase::Ended, to, 0.0);
+}
+
+/// Where `at` is in `sheet`, as shares of its width and height.
+fn part_of(sheet: Bounds<Pixels>, at: Point<Pixels>) -> (f32, f32) {
+    (
+        (at.x - sheet.left()) / sheet.size.width,
+        (at.y - sheet.top()) / sheet.size.height,
+    )
+}
+
 /// Taps the picture on its page, and gives what then lies over the window.
 fn opened(
     shell: &Entity<dr_shell::Workspace>,
@@ -335,4 +363,65 @@ fn a_pdf_scrolls_page_by_page_and_leaves_its_page_where_it_was_read(cx: &mut Tes
     tap_on(cx, "material-full-back");
     assert!(full(&shell, cx).is_none());
     assert_eq!(page.read_with(cx, |p, _| p.page()), Some(3));
+}
+
+/// Two fingers make the picture larger where they are and take it along;
+/// back to fitted and no smaller.
+#[gpui::test]
+fn two_fingers_enlarge_what_is_between_them(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dr_testkit::media::png(2000, 2000);
+    let (shell, page, cx) = page(cx, &dir, "海岸图", png);
+    let view = opened(&shell, &page, cx);
+    alone(cx);
+    let fitted = at(cx, "full-sheet-0");
+    // Lower than the window it stands in the middle; from there on it is
+    // larger than the window both ways and nothing holds it back.
+    pinch(cx, fitted.center(), fitted.center(), 3.0);
+    let large = at(cx, "full-sheet-0");
+    assert!((large.size.width / fitted.size.width - 3.0).abs() < 0.01);
+    let from = point(px(230.0), px(380.0));
+    let to = from + point(px(-25.0), px(20.0));
+    let spot = part_of(large, from);
+    pinch(cx, from, to, 1.5);
+    let larger = at(cx, "full-sheet-0");
+    assert!((larger.size.width / large.size.width - 1.5).abs() < 0.01);
+    let now = part_of(larger, to);
+    assert!((spot.0 - now.0).abs() < 1e-3 && (spot.1 - now.1).abs() < 1e-3);
+    alone(cx);
+    assert!(
+        view.read_with(cx, |f, _| f.has_bars()),
+        "nothing was tapped"
+    );
+
+    pinch(cx, to, to, 0.05);
+    assert_eq!(view.read_with(cx, |f, _| f.zoom()), 1.0);
+    assert_eq!(at(cx, "full-sheet-0"), fitted);
+    assert!(full(&shell, cx).is_some());
+}
+
+/// The same on the page itself, where the shell's paper is under it.
+#[gpui::test]
+fn two_fingers_enlarge_a_picture_on_its_page(cx: &mut TestAppContext) {
+    let dir = tempfile::tempdir().unwrap();
+    let png = dr_testkit::media::png(1200, 1200);
+    let (shell, page, cx) = page(cx, &dir, "海岸图", png);
+    let shown = |cx: &mut VisualTestContext| {
+        page.read_with(cx, |p, _| {
+            let (stage, frame) = (p.stage_origin().unwrap(), p.frame().unwrap());
+            Bounds::new(
+                point(px(stage.0 + frame.x), px(stage.1 + frame.y)),
+                size(px(frame.w), px(frame.h)),
+            )
+        })
+    };
+    let fitted = shown(cx);
+    let spot = fitted.center() + point(px(30.0), px(20.0));
+    let part = part_of(fitted, spot);
+    pinch(cx, spot, spot, 2.0);
+    let large = shown(cx);
+    assert!((large.size.width / fitted.size.width - 2.0).abs() < 0.01);
+    let now = part_of(large, spot);
+    assert!((part.0 - now.0).abs() < 5e-3 && (part.1 - now.1).abs() < 5e-3);
+    assert!(full(&shell, cx).is_none(), "it was not tapped");
 }

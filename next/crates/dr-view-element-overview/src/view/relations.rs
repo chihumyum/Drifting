@@ -186,8 +186,15 @@ impl ElementOverview {
             .absolute()
             .flex()
             .flex_col()
-            // On a phone beside the buttons, off the first island's name.
-            .when(phone, |el| el.bottom(px(12.0)).left(px(12.0)).items_start())
+            // On a phone beside the buttons, off the first island's name. A
+            // finger or two put down on it move nothing under it.
+            .when(phone, |el| {
+                el.bottom(px(12.0))
+                    .left(px(12.0))
+                    .items_start()
+                    .occlude()
+                    .child(dr_ui::touch::pans_sideways())
+            })
             .when(!phone, |el| {
                 el.top(px(16.0)).right(right_offset).items_end()
             })
