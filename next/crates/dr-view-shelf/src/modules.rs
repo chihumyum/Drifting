@@ -136,7 +136,7 @@ pub(crate) fn render_rail_modules(
 
 /// A row's hover card: the name, the module's 一块 with its sample, then
 /// 编辑 and 导出, then 删除.
-fn module_card(
+pub(crate) fn module_card(
     summary: &ModuleSummary,
     value: Option<&ModuleValue>,
     shelf: &gpui::Entity<Shelf>,

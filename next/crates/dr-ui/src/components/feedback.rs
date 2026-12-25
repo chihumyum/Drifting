@@ -396,7 +396,19 @@ impl RenderOnce for NotificationPill {
         .top(px(rise))
         .bg(p.page.alpha(level))
         .rounded(px(radius::SM))
-        .h(px(s.control_height + 6.0))
+        // On a phone a long notice goes on on a second line.
+        .map(|el| {
+            let height = px(s.control_height + 6.0);
+            if theme.touch() {
+                el.min_h(height)
+                    .max_w_full()
+                    .py(px(6.0))
+                    .flex()
+                    .items_center()
+            } else {
+                el.h(height)
+            }
+        })
         .pl(px(12.0))
         .pr(px(if self.action.is_some() { 6.0 } else { 14.0 }))
         .font_role(Role::Ui)
@@ -416,7 +428,11 @@ impl RenderOnce for NotificationPill {
                     .when_some(self.icon, |el, icon| {
                         el.child(sand::icon(icon, 16.0, mark_ink.solid()))
                     })
-                    .child(self.text)
+                    .child(
+                        div()
+                            .when(theme.touch(), |el| el.min_w_0())
+                            .child(self.text),
+                    )
                     .children(self.action),
             ),
         )

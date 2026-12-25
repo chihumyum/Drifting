@@ -48,7 +48,6 @@ impl Timeline {
             .type_px(s.menu_text, s.menu_line)
             .child(section_label(title, theme))
             .child(rows);
-        let content = settled("v3-timeline-rows", content, window, cx);
         Some(touch::sheet(
             "v3-timeline-menu",
             content,

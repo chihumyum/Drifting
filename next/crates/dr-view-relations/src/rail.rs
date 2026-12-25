@@ -167,6 +167,8 @@ pub struct RelationsRail {
     next_draft: u64,
     pub(crate) picker: Option<Picker>,
     pub(crate) hover_card: Option<String>,
+    /// What a finger is held on (a phone): its card is open.
+    pub(crate) held: Option<crate::rail_phone::Held>,
     pub(crate) hover: Option<RowKey>,
     /// How far each row's controls (＋, ×, the bin) have faded in: the row
     /// under the pointer towards 1, the one it left towards 0.
@@ -356,6 +358,7 @@ impl RelationsRail {
             next_draft: 0,
             picker: None,
             hover_card: None,
+            held: None,
             hover: None,
             row_fades: Vec::new(),
             flash: None,

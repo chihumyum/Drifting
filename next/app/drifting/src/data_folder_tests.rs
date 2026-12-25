@@ -28,13 +28,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use dr_account::{AccountService, HostedConfig, LibraryRegistry};
+use dr_app::library;
 use dr_platform::AppDirs;
 use dr_platform::identity::RELEASE;
 use dr_platform::paths::Layout;
 use dr_platform::secrets::SecretStore;
 use sha2::Digest as _;
-
-use crate::library;
 
 const VERSION: &str = "0.2.0-test";
 /// A Hosted account that had a library in 0.1.

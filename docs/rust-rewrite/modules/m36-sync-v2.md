@@ -254,7 +254,7 @@ cargo test -p dr-sync --lib --locked
    - 保持 F2 持有者边界：远端 `DocPurge` 遇到当前打开的文档先释放非活跃书槽位，若仍被编辑器持有则维持 `StoreError::AlreadyOpen` 阻塞且不推进游标，待标签页／书切换释放持有者后自动唤醒重跑；拉取更新后自动刷新 `Workspace` 派生缓存与脏全文索引，并在 [`dr-workspace`](../../../next/crates/dr-workspace/src/sync.rs) 提供 `"sync.status"`、`"sync.now"` 与 `check_book_revision_freshness`（防止外壳异步旧快照回退覆盖同步新版本）。
    - 新增独立回环假服务示例 `cargo run -p dr-sync --example fake_sync_server` 及 `FakeSyncServer::set_fail_all` 断网注入接口。
 2. **桌面 App 生命周期监督器与排空屏障（`app/drifting`）**：
-   - 新增 [`app/drifting/src/sync.rs`](../../../next/app/drifting/src/sync.rs) 生产监督器并在 `main.rs` 挂载：监听 `AccountUiService` 与 `LibraryRegistry` 状态切换账号库／本机库（含首次启动 `first_run::write_samples` 短暂持有 `Workspace` 克隆时的非阻塞重试切换），仅在已登录且当前打开目标账号库时启动 `SyncRuntime`。
+   - 新增 [`crates/dr-app/src/sync.rs`](../../../next/crates/dr-app/src/sync.rs) 生产监督器并在 `main.rs` 挂载：监听 `AccountUiService` 与 `LibraryRegistry` 状态切换账号库／本机库（含首次启动 `first_run::write_samples` 短暂持有 `Workspace` 克隆时的非阻塞重试切换），仅在已登录且当前打开目标账号库时启动 `SyncRuntime`。
    - 接入两阶段释放屏障：阶段一 `release::before_release` 调用 `pause_for_release()` 冻结新周期并等待在途拉取落定；待 G1 `after_drain` 最终快照写入完成后，阶段二通过 `dr_shell::sync::register_final_drain` 调用 `drain_and_detach()` 将最终快照一并上传排空（离线时最佳努力限时返回，不卡死退出／换库，本地 SQLite 提交完整保留）；侧栏账号浮层退出登录前先经 `register_before_sign_out` 排空待传改动。
 3. **F6 稿纸左下角同步角标与通知中心联动（`dr-shell`）**：
    - 新增 [`dr_shell::sync`](../../../next/crates/dr-shell/src/sync.rs) 并接入主舞台首栏稿纸左下角（`left: 16px, bottom: 16px`，沉浸模式同步保留）：已同步／本机模式／暂停隐藏；同步中满 3s 显示呼吸云朵并保持至少 1.5s，打字时淡出、停笔 2s 恢复；重试满 30s 慢闪；离线显示散沙云朵；严重异常（`NotStarted`、`Reauth`、`Quota`、`Failing`）一律显示朱砂「`!`」，悬停 220ms 浮出卡片支持重试、重新登录与直达「偏好设置 → 账号」。

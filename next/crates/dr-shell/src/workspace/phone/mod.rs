@@ -28,19 +28,21 @@ use dr_ui::{
     Theme,
     anim::{self, Tween},
     glass::{self, Ground},
-    tokens::{motion, surface},
+    tokens::{Palette, Rgb, motion, surface},
     touch,
 };
 use gpui::{
     AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
-    InteractiveElement as _, IntoElement as _, MouseDownEvent, ParentElement as _, Pixels, Point,
+    InteractiveElement as _, IntoElement, MouseDownEvent, ParentElement as _, Pixels, Point,
     ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _,
-    TouchDragEvent, TouchPhase, Window, canvas, div, prelude::FluentBuilder as _, px,
+    TouchDragEvent, TouchPhase, Window, canvas, div, linear_color_stop, linear_gradient,
+    prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
 use super::sidebar::{self, LeftTab, RightTab, Side};
 use super::{Workspace, stage};
+use crate::nav::{Page, Target};
 use stand::Stand;
 
 /// The switch that draws the app for a phone on a computer (development).
@@ -55,6 +57,8 @@ const STAND_IN_INSETS: (f32, f32) = (47.0, 34.0);
 pub const FOOT_ROW: f32 = 52.0;
 /// The timeline's round top corners, lying over the paper's foot.
 const FOOT_RADIUS: f32 = 14.0;
+/// How far a page fades out under the system's line at the top.
+const CLOCK_FADE: f32 = 12.0;
 /// The strip at the timeline's top a finger takes it by.
 const GRAB: f32 = 22.0;
 
@@ -317,9 +321,9 @@ impl Workspace {
 
     /// The keyboard is up over a page's text.
     pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
-        let _ = cx;
         self.phone.room.keyboard > 0.0
             || (!cfg!(target_os = "ios") && self.text_focused(window, cx))
+            || self.phone_selecting(cx)
     }
 
     /// A pan anywhere in the window, before whatever lies under it hears of
@@ -542,9 +546,11 @@ pub(super) fn desk(
         cx,
     );
 
-    // The panels lie under the paper, at the window's edges.
-    let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, foot_h, window, cx));
-    let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, foot_h, window, cx));
+    // The panels lie under the paper, at the window's edges; what is typed at
+    // the foot of one (the Agent's box) stands on the keyboard.
+    let panel_foot = room.keyboard.max(foot_h);
+    let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, panel_foot, window, cx));
+    let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, panel_foot, window, cx));
 
     let foot_view = (foot_top < h)
         .then(|| foot::timeline(ws, foot_top, h, foot_h, window, cx))
@@ -558,7 +564,12 @@ pub(super) fn desk(
     let gone = x.abs() >= w || (foot_view.is_some() && foot_top <= 0.0);
     let paper = (!gone).then(|| paper(ws, x, w, paper_h, stand, window, cx));
 
-    let row = (!bare).then(|| foot::row(ws, stand, room, window, cx));
+    let row = if bare {
+        super::phone_keys::row(ws, (room.foot, room.keyboard), window, cx)
+    } else {
+        super::phone_keys::cleared(room.foot, ws, window, cx);
+        Some(foot::row(ws, stand, room, window, cx))
+    };
     let entity = cx.entity();
     let desk = div()
         .absolute()
@@ -647,6 +658,36 @@ fn side_panel(
         .into_any_element()
 }
 
+/// What the paper in front is drawn on: an entry, a whole book and Project
+/// Home are white pages, anything else lies on the desk.
+fn paper_ground(ws: &Workspace, p: &Palette) -> Rgb {
+    let white = match ws.nav.page() {
+        Page::Home => true,
+        Page::New => false,
+        Page::Target(target) => target.is_book() || matches!(target, Target::Entry { .. }),
+    };
+    if white { p.page } else { p.desk }
+}
+
+/// The system's own line over the paper: a page scrolls away under it, not
+/// through the clock.
+fn under_the_clock(top: f32, ground: Rgb) -> Option<impl IntoElement> {
+    (top > 0.0).then(|| {
+        div()
+            .debug_selector(|| "phone-clock".into())
+            .absolute()
+            .top_0()
+            .left_0()
+            .right_0()
+            .child(div().h(px(top - CLOCK_FADE / 2.0)).bg(ground.solid()))
+            .child(div().h(px(CLOCK_FADE)).bg(linear_gradient(
+                180.0,
+                linear_color_stop(ground.solid(), 0.0),
+                linear_color_stop(ground.alpha(0.0), 1.0),
+            )))
+    })
+}
+
 /// The paper and what lies on it: pushed `x` aside, `height` tall.
 #[allow(clippy::too_many_arguments)]
 fn paper(
@@ -672,6 +713,7 @@ fn paper(
         .flatten();
     let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();
     let leave = ws.immersive.then(|| cards::leave_immersion(ws, window, cx));
+    let head = under_the_clock(ws.phone.room.top, paper_ground(ws, p));
     let sheet = div()
         .id("phone-paper")
         .debug_selector(|| "phone-paper".into())
@@ -684,6 +726,7 @@ fn paper(
         .occlude()
         .bg(p.desk.solid())
         .child(page)
+        .children(head)
         .children(edge)
         .children(more)
         .children(leave)

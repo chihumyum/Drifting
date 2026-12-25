@@ -2031,3 +2031,241 @@ fn a_turn_without_an_answer_says_so(cx: &mut TestAppContext) {
     wait(cx, |cx| cx.debug_bounds("agent-no-reply").is_none());
     close(&views, &fixture, cx);
 }
+
+// ----- a phone's panel (docs/rust-rewrite/phone.md) -----------------------
+
+const PHONE: (f32, f32) = (393., 760.);
+
+/// The panel beside the paper of a phone.
+fn open_on_a_phone<'a>(
+    cx: &'a mut TestAppContext,
+    fixture: &Fixture,
+    driver: Arc<ScriptedDriver>,
+) -> (Views, &'a mut VisualTestContext) {
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    let (views, cx) = open(cx, fixture, driver);
+    assert!(cx.update(|_, cx| dr_ui::touch::is_phone(cx)));
+    cx.simulate_resize(gpui::size(px(341.), px(PHONE.1)));
+    draw(cx);
+    (views, cx)
+}
+
+fn finger(cx: &mut VisualTestContext, phase: gpui::TouchPhase, at: gpui::Point<gpui::Pixels>) {
+    let touch = gpui::TouchEvent {
+        id: gpui::TouchId(1),
+        phase,
+        position: at,
+        ..Default::default()
+    };
+    cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+    draw(cx);
+}
+
+fn tap(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = cx
+        .debug_bounds(selector)
+        .unwrap_or_else(|| panic!("{selector} is not drawn"))
+        .center();
+    finger(cx, gpui::TouchPhase::Started, at);
+    finger(cx, gpui::TouchPhase::Ended, at);
+}
+
+fn hold(cx: &mut VisualTestContext, at: gpui::Point<gpui::Pixels>) {
+    finger(cx, gpui::TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    draw(cx);
+    finger(cx, gpui::TouchPhase::Ended, at);
+}
+
+/// The conversations stand over the one shown beside the paper and filled
+/// alike, and what a desktop has beside it is in the ring's card: every row
+/// opens its page, and every page goes back to the rows.
+#[gpui::test]
+fn on_a_phone_the_rings_card_has_what_stands_beside_the_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (id, title) = an_entry(&fixture);
+    let answer = format!("[{title}](drifting:entry/{id})");
+    let driver = Arc::new(ScriptedDriver::new(vec![reply(&answer), reply("旁答")]));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, &fixture.text[0], 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    let window = |cx: &mut VisualTestContext| {
+        cx.update(|window, _| gpui::Bounds::new(Default::default(), window.viewport_size()))
+    };
+    for filled in [false, true] {
+        let width = if filled { PHONE.0 } else { 341. };
+        cx.simulate_resize(gpui::size(px(width), px(PHONE.1)));
+        views.panel.update(cx, |panel, cx| {
+            panel.set_fill_width(filled.then_some(width), cx)
+        });
+        draw(cx);
+        assert!(cx.debug_bounds("agent-conversations").is_some());
+        for gone in ["agent-aside", "agent-title-row", "agent-composer-config"] {
+            assert!(cx.debug_bounds(gone).is_none(), "{gone} on a phone");
+        }
+        let ring = cx.debug_bounds("agent-context-ring").unwrap();
+        // Its mark ends on the line of what is under it (the head the shell
+        // gives it keeps 14 at each side).
+        assert!(ring.size.width >= px(44.) && ring.right() <= px(width + 14.));
+
+        tap(cx, "agent-context-ring");
+        for name in [
+            "context",
+            "references",
+            "side",
+            // 「项目记忆」 is a page over the window (`home_cards.rs`).
+            "working",
+            "history",
+        ] {
+            let row = leak(format!("agent-card-{name}"));
+            assert!(cx.debug_bounds(row).unwrap().size.height >= px(44.));
+            tap(cx, row);
+            let page = leak(format!("agent-card-{name}-page"));
+            wait(cx, |cx| cx.debug_bounds(page).is_some());
+            let card = cx.debug_bounds("agent-card-card").unwrap();
+            let window = window(cx);
+            assert!(
+                card.left() >= window.left()
+                    && card.right() <= window.right()
+                    && card.top() >= window.top()
+                    && card.bottom() <= window.bottom(),
+                "{name}: {card:?}"
+            );
+            tap(cx, "agent-card-back");
+            assert!(cx.debug_bounds(page).is_none(), "{name} goes back");
+            assert!(cx.debug_bounds(row).is_some());
+        }
+        // A press off the card puts it away.
+        let off = gpui::point(px(20.), px(60.));
+        finger(cx, gpui::TouchPhase::Started, off);
+        finger(cx, gpui::TouchPhase::Ended, off);
+        assert!(cx.debug_bounds("agent-card-card").is_none());
+    }
+
+    // A question on the side is begun there, and found there again.
+    tap(cx, "agent-context-ring");
+    tap(cx, "agent-card-side");
+    tap(cx, "agent-card-new-side");
+    assert!(cx.debug_bounds("agent-card-card").is_none());
+    assert!(cx.debug_bounds("agent-back-to-main").is_some());
+    send(&views.panel, "旁问", cx);
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(&views.panel, cx)
+                .is_some_and(|s| s.conversation != main && s.messages.len() == 2)
+    });
+    let side = snapshot(&views.panel, cx).unwrap().conversation;
+    tap(cx, "agent-back-to-main");
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+            && snapshot(&views.panel, cx).is_some_and(|s| s.conversation == main)
+    });
+    tap(cx, "agent-context-ring");
+    tap(cx, "agent-card-side");
+    tap(cx, leak(format!("agent-card-side-{side}")));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == side)
+    });
+    assert!(cx.debug_bounds("agent-card-card").is_none());
+    // The head keeps its room for the pills: a conversation of its own is
+    // made of it in the card.
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    tap(cx, "agent-context-ring");
+    tap(cx, "agent-card-promote");
+    wait(cx, |cx| cx.debug_bounds("agent-back-to-main").is_none());
+    assert_eq!(snapshot(&views.panel, cx).unwrap().conversation, side);
+    close(&views, &fixture, cx);
+}
+
+/// No pointer comes near a reply's end: a finger held on the turn opens a
+/// card with the ways on from it.
+#[gpui::test]
+fn on_a_phone_a_held_message_opens_the_ways_on_from_it(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(["答一", "答二"].map(reply).into()));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    say(&views.panel, "问二", 2, cx);
+    let shown = snapshot(&views.panel, cx).unwrap();
+    let end = leak(format!("agent-reply-end-{}-1", shown.runs[0].session));
+    assert!(cx.debug_bounds(end).is_none(), "no row under a pointer");
+    let words = |i: usize| leak(format!("agent-message-{}", shown.messages[i].id));
+
+    let last = cx.debug_bounds(words(2)).unwrap();
+    hold(cx, last.center());
+    assert!(cx.debug_bounds("agent-held-branch").is_some());
+    assert!(cx.debug_bounds("agent-held-side").is_some());
+    assert!(
+        cx.debug_bounds("agent-held-rewind").is_none(),
+        "nothing after the last"
+    );
+    let off = gpui::point(px(20.), px(60.));
+    finger(cx, gpui::TouchPhase::Started, off);
+    finger(cx, gpui::TouchPhase::Ended, off);
+    assert!(cx.debug_bounds("agent-held-card").is_none());
+
+    let first = cx.debug_bounds(words(0)).unwrap();
+    hold(cx, first.center());
+    tap(cx, "agent-held-rewind");
+    assert!(cx.debug_bounds("agent-held-card").is_none());
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 2)
+    });
+    assert_eq!(text(&views.panel, cx), "问二");
+    close(&views, &fixture, cx);
+}
+
+/// The field and its buttons are one row, over the keyboard when it is up;
+/// so is the `/` list, whole in the window.
+#[gpui::test]
+fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一")]));
+    let (views, cx) = open_on_a_phone(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    for keyboard in [0., 336.] {
+        cx.update(|_, cx| dr_ui::touch::set_room(0., keyboard, keyboard, cx));
+        draw(cx);
+        draw(cx);
+        let foot = px(PHONE.1 - keyboard);
+        let field = cx.debug_bounds("agent-composer-field").unwrap();
+        let send = cx.debug_bounds("agent-send").unwrap();
+        assert!(field.bottom() <= foot && send.bottom() <= foot);
+        assert!(send.left() >= field.right() && send.size.width >= px(40.));
+        assert!((send.bottom() - field.bottom()).abs() <= px(4.));
+
+        let input = views.panel.read_with(cx, |panel, _| panel.composer());
+        cx.update(|window, cx| input.focus_handle(cx).focus(window, cx));
+        cx.simulate_input("/");
+        wait(cx, |cx| cx.debug_bounds("agent-composer-at-0").is_some());
+        let row = cx.debug_bounds("agent-composer-at-0").unwrap();
+        let field = cx.debug_bounds("agent-composer-field").unwrap();
+        assert!(row.top() >= px(0.) && row.bottom() <= field.top());
+        assert!(row.left() >= px(0.) && row.right() <= px(341.));
+
+        // One row while it is short; a long one scrolls in it, the caret
+        // in sight.
+        composer(&views.panel, "问", cx);
+        draw(cx);
+        let one = cx.debug_bounds("agent-composer-field").unwrap();
+        assert!(one.size.height >= px(40.) && one.size.height <= px(48.));
+        composer(&views.panel, &"问一句\n".repeat(20), cx);
+        cx.simulate_keystrokes("end");
+        cx.simulate_input("完");
+        draw(cx);
+        draw(cx);
+        let long = cx.debug_bounds("agent-composer-field").unwrap();
+        assert!(long.size.height > one.size.height * 2. && long.size.height <= px(140.));
+        assert!(long.bottom() <= foot);
+        let caret = input.read_with(cx, |field, _| {
+            field.offset_bounds(field.composer().cursor()).unwrap()
+        });
+        assert!(caret.top() >= long.top() && caret.bottom() <= long.bottom());
+        composer(&views.panel, "", cx);
+        draw(cx);
+    }
+    close(&views, &fixture, cx);
+}

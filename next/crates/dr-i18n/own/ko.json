@@ -459,8 +459,14 @@
     "wide": "넓게"
   },
   "phone": {
+    "cannotChooseFiles": "휴대폰 버전에서는 아직 파일을 선택할 수 없습니다",
+    "cannotExportFiles": "휴대폰 버전에서는 아직 파일을 내보낼 수 없습니다",
+    "format": "서식",
+    "hideKeyboard": "키보드 숨기기",
     "links": "링크",
-    "search": "검색"
+    "search": "검색",
+    "yesterday": "어제",
+    "noteMemory": "기억할 내용 작성…"
   },
   "positionLink": {
     "copied": "위치 링크를 복사했습니다"
@@ -981,6 +987,7 @@
     "newRelation": "새 관계",
     "pairs_other": "{{count}}쌍",
     "removeEntry": "‘{{name}}’ 빼기",
+    "swapSides": "양쪽 바꾸기",
     "tab": "관계"
   },
   "v5RelationsProse": {

@@ -156,6 +156,12 @@ pub fn init_with_service(
             panel.update(cx, |panel, cx| panel.take_images(images, cx));
         }
     });
+    // Words a phone's page hands over (a selection, a name) wait there too.
+    dr_shell::pages::set_agent_words(cx, |body, words, cx| {
+        if let Ok(panel) = body.clone().downcast::<AgentPanel>() {
+            panel.update(cx, |panel, cx| panel.take_words(words, cx));
+        }
+    });
     // Esc takes the sheet beside the filled panel's conversation first; a
     // library being replaced takes it too.
     dr_shell::pages::set_companion_close_panel(cx, |body, cx| {

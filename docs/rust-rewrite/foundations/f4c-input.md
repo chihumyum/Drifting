@@ -244,7 +244,31 @@ cargo clippy -p gpui-prose -p gpui-ime --target x86_64-pc-windows-msvc --all-tar
 
 本机 2026-11-08 跑过，通过（含 IMM32 那段代码、测试和例子）；第四轮加了 `GetFocus` 以后再跑一次，通过。
 
-aarch64（Windows on ARM）是同一条命令，把三处 `x86_64` 换成 `aarch64`（`CFLAGS_aarch64_pc_windows_msvc`、`AR_aarch64_pc_windows_msvc`、`--target aarch64-pc-windows-msvc`）。`psm` 在不是 Windows 的机器上改用 GAS 写法的汇编（`aarch_aapcs64.s`），用 LLVM 编，不需要微软的 `armasm64`。要先有这个 target 的标准库：`rustup target add aarch64-pc-windows-msvc --toolchain 1.98.1`。本机 2026-11-08 没装；监管会话定了这一轮不装，留给作者定，见「下一步」第 1 条。
+aarch64（Windows on ARM）是同一条命令，把三处 `x86_64` 换成 `aarch64`（`CFLAGS_aarch64_pc_windows_msvc`、`AR_aarch64_pc_windows_msvc`、`--target aarch64-pc-windows-msvc`）。`psm` 在不是 Windows 的机器上改用 GAS 写法的汇编（`aarch_aapcs64.s`），用 LLVM 编，不需要微软的 `armasm64`。要先有这个 target 的标准库：在 `next/` 里 `rustup target add aarch64-pc-windows-msvc`。本机 2026-12-25 起装了（工具链 1.100.0），当天这条过了。
+
+整个工作区也能这样查（2026-12-25 起）：别的 crate 还带着 `ring`、SQLite 这些要微软头文件的 C 代码，而 Clippy 只检查 Rust、不链接，所以给 `cc` 一个假编译器，要什么目标文件都给一个空的：
+
+```bash
+cat > /tmp/fakecc <<'EOF'
+#!/bin/zsh
+out=; compile=; prev=
+for a in "$@"; do
+  [[ $prev == -o ]] && out=$a
+  [[ $a == -c ]] && compile=1
+  prev=$a
+done
+clang=/opt/homebrew/opt/llvm/bin/clang
+[[ -n $compile && -n $out ]] && exec $clang --target=aarch64-pc-windows-msvc -c -x c /dev/null -o "$out"
+exec $clang "$@"
+EOF
+chmod +x /tmp/fakecc
+PATH="$PATH:/opt/homebrew/opt/llvm/bin" \
+CC_aarch64_pc_windows_msvc=/tmp/fakecc CXX_aarch64_pc_windows_msvc=/tmp/fakecc \
+AR_aarch64_pc_windows_msvc=/opt/homebrew/opt/llvm/bin/llvm-lib \
+cargo clippy --workspace --all-targets --target aarch64-pc-windows-msvc --locked --keep-going -- -D warnings
+```
+
+第一次跑就查出一处只在 Windows 上报的 Clippy（`dr-mirror` 的 `rename_unsupported`，已改）。这只说明 Windows 那份 Rust 代码编得过、没有警告；链接、测试和真窗口仍然要在 Windows 上跑。
 
 ## 要作者手测的
 
@@ -286,7 +310,7 @@ aarch64（Windows on ARM）是同一条命令，把三处 `x86_64` 换成 `aarch
 
 2026-11-08 停在提交 296f60ca 之后。按先后：
 
-1. **aarch64 交叉检查（作者定装不装）。** 本机工具链没有这个 target，要先装：在 `next/` 里 `rustup target add aarch64-pc-windows-msvc`（跟着 `rust-toolchain.toml` 走）。装好后跑「检查」里那条 x86_64 命令，把三处 `x86_64` 换成 `aarch64`（`CFLAGS_aarch64_pc_windows_msvc`、`AR_aarch64_pc_windows_msvc`、`--target aarch64-pc-windows-msvc`）。`psm` 的 armasm64：监管会话的消息里说要用桩顶过去，但读 `psm-0.1.32/build.rs` 的结果是不用——它只在主机是 Windows 时才用 MASM（`masm = msvc && HOST 含 windows`），在 Mac 上改编 GAS 写法的 `src/arch/aarch_aapcs64.s`，用 LLVM 就能编。真报了 `armasm64` 找不到，再在 scratchpad 放一个同名脚本，用 `llvm-mc -filetype=obj -triple aarch64-pc-windows-msvc` 出一个空的目标文件顶过去，不进仓库。`stacker` 那个 `windows.h` 桩照旧。
+1. ~~**aarch64 交叉检查（作者定装不装）。**~~ 2026-12-25 装了 target，连整个工作区一起过了，命令见「检查」。
 2. **微软拼音真机验收**（作者在虚拟机里做，手测第 5 条）。看「组字中切走整个窗口」那一步的日志：
    - 出现 `late: …` 且记事本、正文里都没有拼音：这条路走通了。
    - 只有 `blur: …` 且没有拼音残留：输入法把组字留着，也对。

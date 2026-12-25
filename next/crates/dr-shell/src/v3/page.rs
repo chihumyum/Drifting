@@ -36,7 +36,10 @@ use dr_ui::{
 use dr_workspace::{Actor, WritePreconditions, commands::v3::types::ModuleSpec};
 use gpui::{prelude::*, *};
 use serde_json::{Value, json};
-use std::{collections::BTreeMap, rc::Rc};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 /// The composition state is also the debug bridge's contract. It describes
 /// the parts actually mounted by this view, in the same order as the window.
@@ -122,6 +125,19 @@ pub const SHEET_MIN: f32 = 140.0;
 pub const DESK_TOP: f32 = 64.0;
 pub const DESK_BOTTOM: f32 = 120.0;
 
+/// A phone's page (the phone prototype's `.doc`): the room under the status
+/// bar, and over the foot row or the keyboard, so that the last line comes
+/// up over the ⋯ button.
+pub const PHONE_TOP: f32 = 16.0;
+pub const PHONE_BOTTOM: f32 = 78.0;
+/// Between what follows what down a phone's page, and a folded module's line
+/// (`.fold1`: 44 px high, 14 on 20).
+const PHONE_STACK: f32 = 12.0;
+const FOLD_LINE: f32 = 44.0;
+/// A module's comment button there: a finger's square, its mark at the
+/// column's edge.
+const PHONE_TOOL: f32 = 40.0;
+
 pub struct EntryPage {
     full_editor: Option<crate::pages::RunRow>,
     host: PageViewHost,
@@ -149,6 +165,9 @@ pub struct EntryPage {
     /// The scroll's child that is the first section (after the head and
     /// what is drawn under it), at the last render.
     first_section: usize,
+    /// A phone's page: the modules before the text that the author opened
+    /// from their line ([`Self::folds`]).
+    unfolded: BTreeSet<String>,
     _review_focus: Subscription,
     _module_fill: Subscription,
 }
@@ -191,6 +210,7 @@ impl EntryPage {
             author_scrolled: Rc::default(),
             asked: None,
             first_section: 0,
+            unfolded: BTreeSet::new(),
             _review_focus: review_focus,
             _module_fill: module_fill,
         }
@@ -254,6 +274,7 @@ impl EntryPage {
     /// Brings `module`'s section into view, as when the page opens at it:
     /// the entry's page was already open under another of its targets.
     pub fn show_module(&mut self, module: String, cx: &mut Context<Self>) {
+        self.unfolded.insert(module.clone());
         self.asked = Some(module.clone());
         self.pinned = Some(module);
         cx.notify();
@@ -450,9 +471,55 @@ impl EntryPage {
             display: None,
         });
     }
-    fn render_module(&self, module: &Section, window: &Window, cx: &App) -> AnyElement {
+    /// Whether a phone's page shows `module` as one line until it is pressed
+    /// (the phone prototype's `.fold1`): the fields and values that stand
+    /// before the page's text, so that the page opens on the text.
+    pub fn folds(&self, module: &Section) -> bool {
+        matches!(module.kind.as_str(), "fields" | "kv")
+            && self
+                .sections
+                .iter()
+                .skip_while(|s| s.id != module.id)
+                .any(|s| s.kind == "prose")
+    }
+
+    /// Opens or folds `module`'s line on a phone's page.
+    pub fn toggle_fold(&mut self, module: &str, cx: &mut Context<Self>) {
+        if !self.unfolded.remove(module) {
+            self.unfolded.insert(module.to_owned());
+        }
+        cx.notify();
+    }
+
+    /// The first words of what a folded module holds: the entry's summary,
+    /// on the line of the module it is written in.
+    fn fold_words(&self, module: &str) -> Option<SharedString> {
+        let Target::Entry { id, .. } = &self.target else {
+            return None;
+        };
+        let v3 = self.host.book.v3()?;
+        let entry = v3.entry(id.as_str())?;
+        let spec = v3
+            .template_of(id.as_str())?
+            .modules
+            .iter()
+            .find(|m| m.id == module)?;
+        let field = spec.config.summary_field.as_deref()?;
+        let dr_workspace::commands::v3::types::FieldValue::Text(text) =
+            entry.fields.get(module)?.get(field)?
+        else {
+            return None;
+        };
+        let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
+        (!line.is_empty()).then(|| line.into())
+    }
+
+    fn render_module(&self, module: &Section, window: &Window, cx: &Context<Self>) -> AnyElement {
         let key = format!("module:{}", module.id);
         let theme = Theme::of(window, cx);
+        let phone = theme.touch();
+        let folds = phone && self.folds(module);
+        let folded = folds && !self.unfolded.contains(&module.id);
         let selector = format!("v3-section-{}", module.id);
         let entry_id = match &self.target {
             Target::Entry { id, .. } => Some(id.as_str()),
@@ -480,7 +547,11 @@ impl EntryPage {
             let label = t(cx, keys::v3_review::WRITE_COMMENT);
             div()
                 .id(SharedString::from(format!("v3-mod-comment-{}", module.id)))
-                .size(px(22.0))
+                .debug_selector({
+                    let id = module.id.clone();
+                    move || format!("v3-mod-comment-{id}")
+                })
+                .size(px(if phone { PHONE_TOOL } else { 22.0 }))
                 .flex_none()
                 .flex()
                 .items_center()
@@ -489,9 +560,16 @@ impl EntryPage {
                 .cursor_pointer()
                 .role(gpui::Role::Button)
                 .aria_label(label)
-                .invisible()
-                .group_hover(head_group.clone(), |st| st.visible())
-                .hover(|st| st.bg(theme.palette.wash_hover()))
+                // No pointer rests on a phone's page: always there, faint.
+                .map(|el| {
+                    if phone {
+                        el.mr(px(-11.0))
+                    } else {
+                        el.invisible()
+                            .group_hover(head_group.clone(), |st| st.visible())
+                            .hover(|st| st.bg(theme.palette.wash_hover()))
+                    }
+                })
                 .on_click(move |e, window, cx| {
                     cx.stop_propagation();
                     if let Some(ws) = ws.upgrade() {
@@ -505,7 +583,7 @@ impl EntryPage {
                 })
                 .child(dr_ui::sand::icon(
                     Icon::CommentPlus,
-                    15.0,
+                    if phone { 18.0 } else { 15.0 },
                     theme.palette.ink(4).solid(),
                 ))
         });
@@ -531,23 +609,27 @@ impl EntryPage {
         };
         // The module's name on the desk above its paper; its comment and its
         // own action at the right, shown while the pointer is on the module.
-        let label = div()
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .min_h(px(22.0))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_col()
-                    .child(paper::label(module.name.clone(), &theme))
-                    .children(mod_ul),
-            )
-            .children(comment_btn)
-            .children(head_action);
+        let label = if folds {
+            self.fold_line(module, folded, mod_ul, comment_btn, head_action, &theme, cx)
+        } else {
+            div()
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(8.0))
+                .min_h(px(if phone { PHONE_TOOL } else { 22.0 }))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .child(paper::label(module.name.clone(), &theme))
+                        .children(mod_ul),
+                )
+                .children(comment_btn)
+                .children(head_action)
+        };
         let paper_id = |what: &str| SharedString::from(format!("v3-{what}-{}", module.id));
         let (what, body): (&str, AnyElement) = match surface {
             Surface::Sheet => {
@@ -592,16 +674,95 @@ impl EntryPage {
             .group(head_group)
             .flex()
             .flex_col()
-            .gap(px(paper::LABEL_GAP))
-            .child(label)
+            .gap(px(if phone { 0.0 } else { paper::LABEL_GAP }))
+            // The text is as wide as the phone's page and brings its own
+            // room at the sides; its name stands over it.
+            .child(if surface == Surface::Sheet {
+                div()
+                    .when(phone, |el| el.px(px(paper::PHONE_INSET)))
+                    .child(label)
+            } else {
+                label
+            })
+            .when(!folded, |el| {
+                el.child(
+                    div()
+                        .debug_selector(move || paper_selector.to_string())
+                        .w_full()
+                        .min_w_0()
+                        .child(body),
+                )
+            })
+            .into_any_element()
+    }
+
+    /// A module's line before the text on a phone's page: its name, what it
+    /// says first, and the arrow that opens it.
+    #[allow(clippy::too_many_arguments)]
+    fn fold_line(
+        &self,
+        module: &Section,
+        folded: bool,
+        underline: Option<AnyElement>,
+        comment: Option<Stateful<Div>>,
+        action: Option<AnyElement>,
+        theme: &Theme,
+        cx: &Context<Self>,
+    ) -> Div {
+        let (p, s) = (theme.palette, theme.scale);
+        let words = folded.then(|| self.fold_words(&module.id)).flatten();
+        let id = module.id.clone();
+        let selector = format!("v3-fold-{}", module.id);
+        let press = div()
+            .id(SharedString::from(selector.clone()))
+            .debug_selector(move || selector.clone())
+            .flex_1()
+            .min_w_0()
+            .min_h(px(FOLD_LINE))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .cursor_pointer()
+            .role(gpui::Role::Button)
+            .aria_label(module.name.clone())
+            .aria_expanded(!folded)
+            .font_role(FontRole::Ui)
+            .type_px(s.label, s.line_body)
+            .text_color(p.ink(3).solid())
+            .on_click(cx.listener(move |page, _, _, cx| page.toggle_fold(&id, cx)))
             .child(
                 div()
-                    .debug_selector(move || paper_selector.to_string())
-                    .w_full()
-                    .min_w_0()
-                    .child(body),
+                    .flex_none()
+                    .max_w(relative(0.6))
+                    .flex()
+                    .flex_col()
+                    .child(
+                        div()
+                            .truncate()
+                            .weight(dr_ui::fonts::weight::MEDIUM)
+                            .text_color(p.ink(2).solid())
+                            .child(module.name.clone()),
+                    )
+                    .children(underline),
             )
-            .into_any_element()
+            .child(div().flex_1().min_w_0().truncate().children(words))
+            .child(sand::icon(
+                if folded {
+                    Icon::ChevronDown
+                } else {
+                    Icon::ChevronUp
+                },
+                16.0,
+                p.ink(3).solid(),
+            ));
+        div()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(press)
+            .when(!folded, |el| el.children(comment).children(action))
     }
     /// Mounts `block`'s list while its switch is on, and notes its section
     /// (a block is on the page whether its switch is on or off).
@@ -955,8 +1116,15 @@ impl EntryPage {
                     .child(label),
             )
             .children(view_tag)
-            .child(div().flex_1())
-            .children(create)
+            .map(|head| {
+                if theme.touch() {
+                    // Too much for one row on a phone.
+                    head.flex_wrap()
+                        .children(create.map(|create| div().ml_auto().child(create)))
+                } else {
+                    head.child(div().flex_1()).children(create)
+                }
+            })
             .into_any_element()
     }
 
@@ -1338,7 +1506,9 @@ impl Render for EntryPage {
         let book = self.host.book.clone();
         let on_desk = matches!(self.target, Target::Entry { .. });
         let mut content = div().flex().flex_col().map(|el| {
-            if on_desk {
+            if theme.touch() {
+                el.gap(px(PHONE_STACK))
+            } else if on_desk {
                 el.gap(px(paper::STACK_GAP))
             } else {
                 el.gap(px(16.0))
@@ -1382,7 +1552,7 @@ impl Render for EntryPage {
                     // switches under them take the slip's share of the
                     // column, centred; the prose sheet takes all of it.
                     let mut children: Vec<AnyElement> = vec![
-                        paper::narrow(
+                        paper::aside(
                             div()
                                 .debug_selector(|| "v3-entry-head".into())
                                 .flex()
@@ -1393,13 +1563,15 @@ impl Render for EntryPage {
                                 .mb(px(6.0))
                                 .child(div().flex_1().min_w_0().child(head))
                                 .child(div().flex_none().children(open_book)),
+                            &theme,
                         )
                         .into_any_element(),
                     ];
                     for (key, (_, part)) in &self.parts {
                         if key.starts_with("head-part:") {
                             children.push(
-                                paper::narrow(div().child(part.view.clone())).into_any_element(),
+                                paper::aside(div().child(part.view.clone()), &theme)
+                                    .into_any_element(),
                             );
                         }
                     }
@@ -1463,7 +1635,7 @@ impl Render for EntryPage {
                         children.push(if whole {
                             element
                         } else {
-                            paper::narrow(div().child(element)).into_any_element()
+                            paper::aside(div().child(element), &theme).into_any_element()
                         });
                     }
                     content = content.children(children);
@@ -1537,8 +1709,16 @@ impl Render for EntryPage {
                 page.capture_any_mouse_down(cx.listener(|this, _, _, cx| this.release_pin(cx)))
                     .capture_key_down(cx.listener(|this, _, _, cx| this.release_pin(cx)))
             })
-            .pt(px(DESK_TOP))
-            .pb(px(if on_desk { DESK_BOTTOM } else { 96.0 }))
+            .map(|page| {
+                if theme.touch() {
+                    page.pt(px(dr_ui::touch::head(cx) + PHONE_TOP))
+                        .pb(px(dr_ui::touch::foot(cx) + PHONE_BOTTOM))
+                        .bg(theme.palette.page.solid())
+                } else {
+                    page.pt(px(DESK_TOP))
+                        .pb(px(if on_desk { DESK_BOTTOM } else { 96.0 }))
+                }
+            })
             // An entry's page lies on the desk (the stage draws no sheet
             // under it), with room at the sides for its sheet's shadow,
             // which the scrolling page would otherwise cut off; anything

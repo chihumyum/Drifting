@@ -686,6 +686,22 @@ fn a_tap_on_the_foot_row_counts_while_the_page_still_coasts(cx: &mut TestAppCont
     assert!(seen(cx, "phone-page-card-card").is_some(), "⋯ opened");
 }
 
+#[gpui::test]
+fn a_second_tap_on_the_more_button_never_deletes_the_page(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    // The card is up for a while: this is no double tap.
+    std::thread::sleep(Duration::from_millis(600));
+    pump(cx);
+    tap(cx, more);
+    assert_eq!(chapters(&view, cx).first(), Some(&chapter));
+}
+
 /// Time stands still but for what a test lets pass.
 fn wait(cx: &mut VisualTestContext, ms: u64) {
     dr_ui::anim::freeze(Some(dr_ui::anim::now() + Duration::from_millis(ms)));

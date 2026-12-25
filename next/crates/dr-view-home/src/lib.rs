@@ -1,6 +1,8 @@
 //! Canonical Project Home (`kernel-v5.md` §2 & §3).
 mod agent_cards;
 mod desk;
+mod phone;
+mod phone_pages;
 mod project_template;
 pub mod save_template;
 mod structure_thumbnail;
@@ -9,6 +11,8 @@ pub mod v3;
 pub use agent_cards::{
     AgentCards, AgentCardsHost, clear_agent_cards, has_agent_cards, set_agent_cards,
 };
+pub use phone::HomeCard;
+pub use phone_pages::HomePages;
 pub use project_template::Field;
 
 use std::rc::Rc;

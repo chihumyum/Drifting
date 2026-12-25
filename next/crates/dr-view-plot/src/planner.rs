@@ -10,7 +10,7 @@ use dr_i18n::keys::plot_grid as k;
 use dr_model::id::{PlotColId, PlotRowId};
 use dr_shell::strings::{t, tf};
 use dr_ui::components::overlay::{self, Align, Layer, Place};
-use dr_ui::components::{BarHeader, Button, Menu, MenuItem, paper, scroll_both};
+use dr_ui::components::{BarHeader, Button, Menu, MenuItem, paper, scroll_both, scroll_x};
 use dr_ui::fonts::{Role, weight};
 use dr_ui::glass::{self, Kind as GlassKind, Mode, Spec, Tone};
 use dr_ui::input::{FieldEvent, TextArea};
@@ -1430,6 +1430,7 @@ impl Render for PlotPlanner {
         }
         let menu = self.menu_float(window, cx);
         let dragging = self.drag.is_some();
+        let phone = theme.touch();
         paper::flat_surface(
             p.desk,
             div()
@@ -1441,12 +1442,16 @@ impl Render for PlotPlanner {
                     p.comment_selected_cell(None, window, cx);
                 }))
                 .relative()
-                .size_full()
+                .map(|el| if phone { el.w_full() } else { el.size_full() })
                 .flex()
                 .flex_col()
                 .overflow_hidden()
                 .font_role(Role::Ui)
-                .child(self.bar(window, cx))
+                .child(if phone {
+                    self.phone_bar(window, cx).into_any_element()
+                } else {
+                    self.bar(window, cx).into_any_element()
+                })
                 .when(self.save_failed || self.ratio_failed, |el| {
                     el.child(
                         div()
@@ -1520,57 +1525,76 @@ impl PlotPlanner {
                     )
                     .child(div().flex_none().child(t(cx, k::TITLE))),
             )
-            .trailing(
-                div()
-                    .flex_none()
+            .trailing(self.tools(window, cx))
+    }
+
+    /// On a phone the page's own head names the grid: its tools alone, in a
+    /// row that goes on sideways.
+    fn phone_bar(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .relative()
+            .w_full()
+            .h(px(44.0))
+            .flex_none()
+            .child(
+                scroll_x("plot-bar")
+                    .debug_selector(|| "plot-bar".into())
+                    .restrict_scroll_to_axis()
+                    .size_full()
+                    .px(px(space::S1))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(space::S0))
-                    .child(
-                        Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
-                            .text()
-                            .small()
-                            .icon(Icon::CommentPlus)
-                            .disabled(self.resolved_selected_cell(window, cx).is_none())
-                            .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
-                                p.comment_selected_cell(Some(e.position()), window, cx)
-                            })),
-                    )
-                    .child(
-                        Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
-                            .text()
-                            .small()
-                            .icon(Icon::Plus)
-                            .on_click(
-                                cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx)),
-                            ),
-                    )
-                    .child(
-                        Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
-                            .text()
-                            .small()
-                            .icon(Icon::Plus)
-                            .on_click(
-                                cx.listener(|p, _, window, cx| {
-                                    p.add_line(Axis::Column, window, cx)
-                                }),
-                            ),
-                    )
-                    .child(
-                        Button::new("plot-fit", t(cx, k::FIT))
-                            .text()
-                            .small()
-                            .icon(Icon::Fullscreen)
-                            .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
-                    )
-                    .child(
-                        Button::new("plot-clear", t(cx, k::CLEAR))
-                            .text()
-                            .small()
-                            .icon(Icon::Eraser)
-                            .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
-                    ),
+                    .child(self.tools(window, cx)),
+            )
+            .child(dr_ui::touch::pans_sideways())
+    }
+
+    /// What is done to the grid.
+    fn tools(&self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+        div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(space::S0))
+            .child(
+                Button::new("plot-comment", t(cx, keys::v3_review::COMMENT_BUTTON))
+                    .text()
+                    .small()
+                    .icon(Icon::CommentPlus)
+                    .disabled(self.resolved_selected_cell(window, cx).is_none())
+                    .on_click(cx.listener(|p, e: &gpui::ClickEvent, window, cx| {
+                        p.comment_selected_cell(Some(e.position()), window, cx)
+                    })),
+            )
+            .child(
+                Button::new("plot-add-row", t(cx, k::ADD_ROW_SHORT))
+                    .text()
+                    .small()
+                    .icon(Icon::Plus)
+                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Row, window, cx))),
+            )
+            .child(
+                Button::new("plot-add-column", t(cx, k::ADD_COLUMN_SHORT))
+                    .text()
+                    .small()
+                    .icon(Icon::Plus)
+                    .on_click(cx.listener(|p, _, window, cx| p.add_line(Axis::Column, window, cx))),
+            )
+            .child(
+                Button::new("plot-fit", t(cx, k::FIT))
+                    .text()
+                    .small()
+                    .icon(Icon::Fullscreen)
+                    .on_click(cx.listener(|p, _, window, cx| p.fit(window, cx))),
+            )
+            .child(
+                Button::new("plot-clear", t(cx, k::CLEAR))
+                    .text()
+                    .small()
+                    .icon(Icon::Eraser)
+                    .on_click(cx.listener(|p, _, window, cx| p.ask_clear(window, cx))),
             )
     }
 
@@ -1582,7 +1606,7 @@ impl PlotPlanner {
         head_w: f32,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> impl IntoElement {
+    ) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
         let display = CellSize {
@@ -1621,7 +1645,10 @@ impl PlotPlanner {
             }
             table = table.child(row);
         }
-        table = table.child(self.grip(window, cx));
+        let phone = theme.touch();
+        if !phone {
+            table = table.child(self.grip(window, cx));
+        }
         // The live size, in the table's empty corner.
         let badge = self.live.map(|live| {
             div()
@@ -1657,6 +1684,26 @@ impl PlotPlanner {
         )
         .absolute()
         .size_0();
+        if phone {
+            // The page carries it up and down; it goes sideways itself.
+            return div()
+                .id("plot-body")
+                .relative()
+                .w_full()
+                .flex_none()
+                .child(overlay::probe(self.body.clone()))
+                .child(
+                    scroll_x("plot-scroll")
+                        .debug_selector(|| "plot-scroll".into())
+                        .restrict_scroll_to_axis()
+                        .w_full()
+                        .track_scroll(&self.scroll)
+                        .child(table),
+                )
+                .child(dr_ui::touch::pans_sideways())
+                .child(fitted_at)
+                .into_any_element();
+        }
         div()
             .id("plot-body")
             .group("plot-body")
@@ -1682,6 +1729,7 @@ impl PlotPlanner {
             )
             .child(fitted_at)
             .children(badge)
+            .into_any_element()
     }
 
     fn col_head(
@@ -1786,14 +1834,14 @@ impl PlotPlanner {
             .bottom_0()
             .flex()
             .items_center()
-            .when(!open, |el| {
+            .when(!open && !theme.touch(), |el| {
                 el.invisible().group_hover(group, |s| s.visible())
             })
             .child(
                 div()
                     .id(SharedString::from(format!("plot-menu-{id}")))
                     .relative()
-                    .size(px(18.0))
+                    .size(px(if theme.touch() { 28.0 } else { 18.0 }))
                     .flex()
                     .items_center()
                     .justify_center()

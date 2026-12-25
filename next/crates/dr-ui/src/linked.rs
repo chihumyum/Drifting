@@ -36,6 +36,7 @@ use prose_linebreak as linebreak;
 use crate::{
     components::{
         Align, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, float,
+        menu::room_by,
         overlay::{probe, use_bounds},
     },
     input::{
@@ -977,9 +978,17 @@ impl Render for LinkedArea {
                 .read(cx)
                 .offset_bounds(at.range.start)
                 .unwrap_or_default();
+            let most = Theme::of(window, cx).scale.menu_row * AT_ROWS as f32;
+            // On a phone it stands over the field, or under it where there is
+            // more room.
+            let phone = (*bounds.read(cx)).and_then(|field| {
+                let (over, room) = room_by(field, window, cx)?;
+                Some((field, over, room))
+            });
+            let most = phone.map_or(most, |(_, _, room)| most.min(room));
             let mut rows = div()
                 .id(crate::style::child_id(&self.id, "at-scroll"))
-                .max_h(px(Theme::of(window, cx).scale.menu_row * AT_ROWS as f32))
+                .max_h(px(most))
                 .overflow_y_scroll()
                 .on_scroll(|_, _, cx| cx.stop_propagation())
                 .track_scroll(&at.scroll);
@@ -1005,9 +1014,9 @@ impl Render for LinkedArea {
             }
             let menu = Menu::new(crate::style::child_id(&self.id, "at"));
             let menu = match self.trigger {
-                Trigger::At => menu.exactly(220.0),
+                Trigger::At if phone.is_none() => menu.exactly(220.0),
                 // As wide as the field it stands on, up to a wide menu.
-                Trigger::Slash => {
+                _ => {
                     let field = bounds.read(cx).map(|b| f32::from(b.size.width));
                     let wide = MenuWidth::Wide.px();
                     menu.exactly(field.map_or(wide, |w| w.clamp(220.0, wide)))
@@ -1015,6 +1024,21 @@ impl Render for LinkedArea {
             }
             .child(rows);
             let place = match (self.trigger, *bounds.read(cx)) {
+                _ if let Some((field, over, _)) = phone => {
+                    let (align, gap) = (Align::Start, 6.0);
+                    match over {
+                        true => Place::Above {
+                            rect: field,
+                            align,
+                            gap,
+                        },
+                        false => Place::Rect {
+                            rect: field,
+                            align,
+                            gap,
+                        },
+                    }
+                }
                 (Trigger::Slash, Some(field)) => Place::Above {
                     rect: field,
                     align: Align::Start,

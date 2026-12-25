@@ -1051,8 +1051,14 @@
     "signIn": "Erneut anmelden"
   },
   "phone": {
+    "cannotChooseFiles": "Die Telefonversion kann noch keine Dateien auswählen",
+    "cannotExportFiles": "Die Telefonversion kann noch keine Dateien exportieren",
+    "format": "Format",
+    "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
-    "search": "Suchen"
+    "noteMemory": "Etwas zum Merken schreiben…",
+    "search": "Suchen",
+    "yesterday": "Gestern"
   },
   "plotGrid": {
     "addColumnShort": "Spalte",
@@ -2392,6 +2398,7 @@
     "pairs_one": "{{count}} Paar",
     "pairs_other": "{{count}} Paare",
     "removeEntry": "„{{name}}“ entfernen",
+    "swapSides": "Beide Seiten tauschen",
     "tab": "Beziehungen"
   },
   "v5RelationsProse": {

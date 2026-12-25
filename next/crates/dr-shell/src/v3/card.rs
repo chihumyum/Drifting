@@ -18,6 +18,8 @@ use dr_workspace::commands::v3::types::FieldValue;
 use gpui::{prelude::*, *};
 use std::rc::Rc;
 
+mod phone;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum EntryAction {
     /// A new entry living under the entry (or beside it, when nothing can
@@ -302,6 +304,69 @@ fn render_card_action(
     }
 }
 
+/// How many fields a card shows of its entry.
+const PREVIEW_ROWS: usize = 4;
+
+/// A field's value on a card.
+enum PreviewVal {
+    Text(String),
+    Bool(bool),
+}
+
+/// The fields a card shows of an entry, the first `most` that say anything:
+/// not its summary, its status or its colour, which the card shows itself.
+fn preview_rows(v: &crate::book::v3::BookV3, eid: &str, most: usize) -> Vec<(String, PreviewVal)> {
+    let mut out: Vec<(String, PreviewVal)> = Vec::new();
+    let Some(entry) = v.entry(eid) else {
+        return out;
+    };
+    if let Some(tpl) = v.template_of(eid) {
+        for m in &tpl.modules {
+            if m.kind == "fields"
+                && let Some(vals) = entry.fields.get(&m.id)
+            {
+                for def in &m.config.defs {
+                    if out.len() >= most {
+                        break;
+                    }
+                    if matches!(def.field_type.as_str(), "aliases" | "image")
+                        || m.config.summary_field.as_deref() == Some(def.id.as_str())
+                        || m.config.status_field.as_deref() == Some(def.id.as_str())
+                        || m.config.color_field.as_deref() == Some(def.id.as_str())
+                    {
+                        continue;
+                    }
+                    let Some(val) = vals.get(&def.id) else {
+                        continue;
+                    };
+                    let rendered = match val {
+                        FieldValue::Text(t) if !t.trim().is_empty() => {
+                            PreviewVal::Text(t.trim().to_owned())
+                        }
+                        FieldValue::Number(n) => PreviewVal::Text(n.to_string()),
+                        FieldValue::Bool(b) => PreviewVal::Bool(*b),
+                        FieldValue::List(xs) if !xs.is_empty() => PreviewVal::Text(xs.join(" · ")),
+                        _ => continue,
+                    };
+                    out.push((def.name.clone(), rendered));
+                }
+            } else if m.kind == "kv"
+                && let Some(rows) = entry.kv.get(&m.id)
+            {
+                for row in rows {
+                    if out.len() >= most {
+                        break;
+                    }
+                    if !row.key.trim().is_empty() && !row.value.trim().is_empty() {
+                        out.push((row.key.clone(), PreviewVal::Text(row.value.clone())));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
 pub fn body_keyed(
     id: &str,
     target: &Target,
@@ -311,6 +376,9 @@ pub fn body_keyed(
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {
+    if Theme::of(window, cx).touch() {
+        return phone::body(id, target, host, extra, window, cx);
+    }
     let (mark, color) = host.book.mark(target);
     let mut body = CardBody::new(
         SharedString::from(format!("{id}-body")),
@@ -396,7 +464,7 @@ pub fn body_keyed(
     }
     if let Target::Entry { id: entry_id, .. } = target
         && let Some(v) = host.book.v3()
-        && let Some(entry) = v.entry(entry_id.as_str())
+        && v.entry(entry_id.as_str()).is_some()
     {
         let eid = entry_id.as_str();
         let theme = Theme::of(window, cx);
@@ -419,59 +487,7 @@ pub fn body_keyed(
                     .into_any_element(),
             );
         }
-        enum PreviewVal {
-            Text(String),
-            Bool(bool),
-        }
-        let mut preview_rows: Vec<(String, PreviewVal)> = Vec::new();
-        if let Some(tpl) = v.template_of(eid) {
-            for m in &tpl.modules {
-                if m.kind == "fields"
-                    && let Some(vals) = entry.fields.get(&m.id)
-                {
-                    for def in &m.config.defs {
-                        if preview_rows.len() >= 4 {
-                            break;
-                        }
-                        if matches!(def.field_type.as_str(), "aliases" | "image")
-                            || m.config.summary_field.as_deref() == Some(def.id.as_str())
-                            || m.config.status_field.as_deref() == Some(def.id.as_str())
-                            || m.config.color_field.as_deref() == Some(def.id.as_str())
-                        {
-                            continue;
-                        }
-                        let Some(val) = vals.get(&def.id) else {
-                            continue;
-                        };
-                        let rendered = match val {
-                            FieldValue::Text(t) if !t.trim().is_empty() => {
-                                PreviewVal::Text(t.trim().to_owned())
-                            }
-                            FieldValue::Number(n) => PreviewVal::Text(n.to_string()),
-                            FieldValue::Bool(b) => PreviewVal::Bool(*b),
-                            FieldValue::List(xs) if !xs.is_empty() => {
-                                PreviewVal::Text(xs.join(" · "))
-                            }
-                            _ => continue,
-                        };
-                        preview_rows.push((def.name.clone(), rendered));
-                    }
-                } else if m.kind == "kv"
-                    && let Some(rows) = entry.kv.get(&m.id)
-                {
-                    for row in rows {
-                        if preview_rows.len() >= 4 {
-                            break;
-                        }
-                        if !row.key.trim().is_empty() && !row.value.trim().is_empty() {
-                            preview_rows
-                                .push((row.key.clone(), PreviewVal::Text(row.value.clone())));
-                        }
-                    }
-                }
-            }
-        }
-        for (k, val) in preview_rows {
+        for (k, val) in preview_rows(v, eid, PREVIEW_ROWS) {
             let value_el = match val {
                 PreviewVal::Text(text) => div()
                     .flex_1()

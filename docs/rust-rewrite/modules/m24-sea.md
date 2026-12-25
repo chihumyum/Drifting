@@ -106,7 +106,7 @@ cargo run -p dr-view-sea --features capture --example tour-capture -- ../docs/ru
 **应用（`app/drifting`）**
 
 - 打开库以后、在后台线程里调 `dr_samples::ensure_built_in(&workspace)`，得到的书 id 交给 `first_run::note_samples_created`。只在本机库做（以后的账户库从云端来，不写样书）。
-- `dr_shell::mirror::init` 之后调 `first_run::add_folder_step(cx)` 把 Markdown 文件夹那一步加进首次运行（`app/drifting/src/markdown_folder.rs`）；M35 用 `first_run::add_step` 加欢迎和登录，排在它前面。
+- `dr_shell::mirror::init` 之后调 `first_run::add_folder_step(cx)` 把 Markdown 文件夹那一步加进首次运行（`crates/dr-app/src/markdown_folder.rs`）；M35 用 `first_run::add_step` 加欢迎和登录，排在它前面。
 
 ## 测试
 

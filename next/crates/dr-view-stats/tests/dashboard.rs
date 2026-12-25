@@ -468,3 +468,60 @@ fn filled_dashboard_supports_bookless_markdown_vault(cx: &mut gpui::TestAppConte
     cx.update(|_, cx| dr_view_stats::release(cx));
     ws.close();
 }
+
+/// A bar is a pointer's to read and to open. A finger opens it with a tap
+/// and reads it held, and what it says stays when the finger is gone.
+#[gpui::test]
+fn on_a_phone_a_held_bar_is_read_and_a_tapped_one_opens(cx: &mut gpui::TestAppContext) {
+    const TAB: &str = "stats-rhythm-phone";
+    let (_dir, ws, book) = fixture();
+    let clicked: Rc<RefCell<Option<Scope>>> = Rc::new(RefCell::new(None));
+    let clicked_cb = clicked.clone();
+    let open: Open = Rc::new(move |scope, _, _| *clicked_cb.borrow_mut() = Some(scope));
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_view_stats::init(Some(ws.clone()), cx);
+    });
+    let (_root, cx) = cx.add_window_view(move |_, _| Root {
+        id: TAB,
+        book,
+        scope: Scope::Book,
+        fill_width: None,
+        open: Some(open),
+    });
+    cx.simulate_resize(size(px(341.0), px(1400.0)));
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let view = cx.update(|_, cx| v3_panel::view(TAB, cx)).unwrap();
+    wait(cx, "stats view loads book data", |cx| {
+        view.read_with(cx, |v, _| v.loaded().is_some())
+    });
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    let bar = cx.debug_bounds(rhythm_bar_selector(1)).unwrap();
+    assert!(bar.right() <= px(341.0));
+
+    let finger = |cx: &mut gpui::VisualTestContext, phase, at| {
+        let touch = gpui::TouchEvent {
+            id: gpui::TouchId(1),
+            phase,
+            position: at,
+            ..Default::default()
+        };
+        cx.update(|window, cx| window.dispatch_event(gpui::PlatformInput::Touch(touch), cx));
+        cx.run_until_parked();
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+    };
+    let read = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |v, _| v.hovered_rhythm());
+    finger(cx, gpui::TouchPhase::Started, bar.center());
+    cx.executor().advance_clock(Duration::from_millis(700));
+    cx.run_until_parked();
+    finger(cx, gpui::TouchPhase::Ended, bar.center());
+    let away = point(px(-1.0), px(-1.0));
+    cx.simulate_mouse_move(away, None, Modifiers::none());
+    assert_eq!(read(cx), Some(1), "it stays when the finger is gone");
+    assert!(clicked.borrow().is_none(), "a held bar does not open");
+
+    finger(cx, gpui::TouchPhase::Started, bar.center());
+    finger(cx, gpui::TouchPhase::Ended, bar.center());
+    assert!(clicked.borrow().is_some());
+}

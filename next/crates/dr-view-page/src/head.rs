@@ -5,7 +5,7 @@ use dr_editor::page::{self, PageInfo, PageKind};
 use dr_i18n::keys;
 use dr_shell::pages::PageHost;
 use dr_shell::strings::{t, tf};
-use dr_shell::workspace::editors::{PAGE_GUTTER, editor_settings};
+use dr_shell::workspace::editors::{editor_settings, page_gutter, phone_title};
 use dr_ui::{
     Theme,
     fonts::Role,
@@ -31,7 +31,11 @@ use drafts::HeadDrafts;
 pub(crate) fn column(cx: &gpui::App) -> (Div, Div) {
     let width = editor_settings(cx).page_width;
     (
-        div().w_full().px(px(PAGE_GUTTER)).flex().justify_center(),
+        div()
+            .w_full()
+            .px(px(page_gutter(cx)))
+            .flex()
+            .justify_center(),
         div().w_full().max_w(px(width)).flex().flex_col(),
     )
 }
@@ -628,6 +632,11 @@ impl Render for PageHead {
                 .left_0()
                 .size_full()
             });
+        let (title_size, title_line) = if theme.touch() {
+            phone_title(&theme)
+        } else {
+            (tk::TITLE_SIZE, tk::TITLE_SIZE * tk::TITLE_LINE)
+        };
         let text = inner
             .pt(px(tk::TOP))
             .child(folio)
@@ -637,7 +646,7 @@ impl Render for PageHead {
                         .relative()
                         .mb(px(tk::TITLE_GAP))
                         .font_role(Role::Prose)
-                        .type_px(tk::TITLE_SIZE, tk::TITLE_SIZE * tk::TITLE_LINE)
+                        .type_px(title_size, title_line)
                         .text_color(p.ink(1).solid())
                         .children(title_probe)
                         .child(self.title.clone())

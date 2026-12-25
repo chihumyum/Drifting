@@ -394,7 +394,7 @@ impl ManuscriptState {
         let (options, labels) = self.options(cx);
         let format = self.format;
         let filename = dr_export::manuscript_filename(&options.title, format);
-        let path = cx.prompt_for_new_path(&crate::start_dir(), Some(&filename));
+        let path = dr_ui::files::choose_new(&crate::start_dir(), Some(&filename), cx);
         let (book, locale, preferred_font) = (
             self.book.clone(),
             self.i18n.locale().code().to_owned(),
@@ -452,12 +452,15 @@ impl ManuscriptState {
         if self.is_busy() {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: None,
+            },
+            cx,
+        );
         self.busy = Some(Busy::Cover);
         self.feedback = None;
         self.task = Some(cx.spawn(async move |this, cx| {

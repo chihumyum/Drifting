@@ -13,6 +13,9 @@
 //! [`Facts`]; this crate owns the card, the sheet, the sheet's width and the
 //! page in it, and tells the canvas what the author did ([`PeekEvent`]).
 //! See `docs/rust-rewrite/modules/m22-element-overview.md` 「共用详情卡」.
+//!
+//! On a phone the same tap brings up the entry's own card at the window's
+//! foot, the one a held name has, and no page opens beside the canvas.
 
 mod facts;
 mod render;
@@ -173,8 +176,19 @@ impl EntryPeek {
         cx.notify();
     }
 
+    /// Whether the entry's card comes up at a phone's foot instead: there is
+    /// no room for a page beside the canvas.
+    fn at_foot(&self, cx: &App) -> bool {
+        !self.in_tab && dr_ui::touch::is_phone(cx)
+    }
+
     /// Opens straight into the sheet on `facts`.
     pub fn show_sheet(&mut self, facts: Facts, cx: &mut Context<Self>) {
+        if self.at_foot(cx) {
+            self.facts = Some(facts);
+            cx.notify();
+            return;
+        }
         let moved = self.sheet.as_ref().is_none_or(|s| s.entry != facts.id);
         self.facts = Some(facts);
         if self.mode != PeekMode::Sheet {
@@ -227,7 +241,7 @@ impl EntryPeek {
 
     /// Grows the card into the sheet with the entry's page.
     pub fn grow(&mut self, cx: &mut Context<Self>) {
-        if dr_shell::release::is_releasing(cx) || self.facts.is_none() {
+        if dr_shell::release::is_releasing(cx) || self.facts.is_none() || self.at_foot(cx) {
             return;
         }
         if self.mode != PeekMode::Sheet {

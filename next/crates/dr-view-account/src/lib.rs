@@ -291,7 +291,7 @@ pub fn init(mut service: Service, cx: &mut App) {
     }
 
     // M35: a library swap that failed and was retried later (the sync
-    // supervisor's, `app/drifting/src/sync.rs`) brings the account bar to
+    // supervisor's, `crates/dr-app/src/sync.rs`) brings the account bar to
     // the account once its library is open.
     dr_shell::release::after_release(cx, reconcile_shown_account);
 

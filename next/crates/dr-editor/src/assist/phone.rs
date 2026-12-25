@@ -1,0 +1,598 @@
+//! The assist under a finger (docs/rust-rewrite/phone.md).
+//!
+//! - A tap on a linked name, while the text does not have the keyboard,
+//!   opens the name's card at the window's foot: what it is, and 打开,
+//!   批注, 交给 Agent. Once the author writes, a tap there is a tap in the
+//!   text. A name held opens it at any time.
+//! - A finger held on the text selects the sentence
+//!   ([`gpui_prose::input::touch`]).
+//! - The selection bar does not float: the shell's row over the keyboard
+//!   draws its buttons ([`Assist::keys`], [`Assist::format_keys`]).
+
+use std::rc::Rc;
+
+use dr_ui::fonts::Role;
+use dr_ui::sand::{self, Icon, KindMark};
+use dr_ui::style::DrStyled as _;
+use dr_ui::theme::Theme;
+use dr_ui::tokens::surface;
+use dr_ui::touch;
+use gpui::{
+    AnyElement, App, Context, DispatchPhase, Entity, Global, HitboxBehavior,
+    InteractiveElement as _, IntoElement, LongPressEvent, MouseDownEvent, ObjectFit,
+    ParentElement as _, Pixels, Point, SharedString, StatefulInteractiveElement as _, Styled as _,
+    StyledImage as _, TouchPhase, Window, canvas, div, img, prelude::FluentBuilder as _, px,
+};
+use gpui_prose::schema::{block, inline};
+use gpui_prose::text::{BlockKind, ORIGIN_USER};
+use gpui_prose::{HostStep, ProseEditor};
+use loro::LoroValue;
+
+use super::{Assist, BlockChoice, NoteChoice, OpenCard};
+
+/// What only the phone keeps.
+#[derive(Default)]
+pub(super) struct PhoneState {
+    /// A held finger is choosing words.
+    holding: bool,
+    /// The row's buttons are the formats.
+    formats: bool,
+    /// What the row showed last: it is drawn again when that changes.
+    shown: Option<(Keys, Vec<bool>)>,
+}
+
+/// What the row over the keyboard is for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Keys {
+    /// The caret is in the text.
+    Writing,
+    /// Words are selected.
+    Selected,
+    /// The formats, for the caret's paragraph or the words selected.
+    Formats,
+}
+
+/// A format of the row.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Format {
+    Block(BlockChoice),
+    Mark(&'static str),
+    List,
+}
+
+/// One of the row's formats, as it is where the author is.
+#[derive(Clone, Debug)]
+pub struct FormatKey {
+    pub format: Format,
+    pub icon: Icon,
+    pub label: SharedString,
+    pub on: bool,
+}
+
+type Comment = Rc<dyn Fn(&str, &mut Window, &mut App)>;
+type HandOver = Rc<dyn Fn(String, &mut Window, &mut App)>;
+
+/// What a name's card asks of the shell.
+struct Host {
+    comment: Comment,
+    agent: HandOver,
+}
+
+impl Global for Host {}
+
+/// Registers what a name's card does besides opening it: a comment on the
+/// entry, and its name handed to the Agent.
+pub fn set_host(
+    cx: &mut App,
+    comment: impl Fn(&str, &mut Window, &mut App) + 'static,
+    agent: impl Fn(String, &mut Window, &mut App) + 'static,
+) {
+    cx.set_global(Host {
+        comment: Rc::new(comment),
+        agent: Rc::new(agent),
+    });
+}
+
+impl Assist {
+    pub fn prose(&self) -> &Entity<ProseEditor> {
+        &self.editor
+    }
+
+    /// What the row over the keyboard is for now; `None` when the text has
+    /// neither the caret nor a held selection.
+    pub fn keys(&self, window: &Window, cx: &App) -> Option<Keys> {
+        let e = self.editor.read(cx);
+        let writing = gpui::Focusable::focus_handle(e, cx).is_focused(window);
+        if !writing && !e.holds_selection() {
+            None
+        } else if self.phone.formats {
+            Some(Keys::Formats)
+        } else if e.selection().is_empty() {
+            Some(Keys::Writing)
+        } else {
+            Some(Keys::Selected)
+        }
+    }
+
+    /// Whether the text holds a selection without the keyboard.
+    pub fn holds_selection(&self, cx: &App) -> bool {
+        self.editor.read(cx).holds_selection()
+    }
+
+    /// Shows the row's formats, or goes back.
+    pub fn show_formats(&mut self, on: bool, cx: &mut Context<Self>) {
+        self.phone.formats = on;
+        cx.notify();
+    }
+
+    /// The row's formats, in its order.
+    pub fn format_keys(&self, cx: &mut Context<Self>) -> Vec<FormatKey> {
+        let (marks, blocks) = self.active_formats(cx);
+        let strings = crate::file_host::strings(cx);
+        let block = |choice: BlockChoice, on: bool| FormatKey {
+            format: Format::Block(choice),
+            icon: choice.icon(),
+            label: self.block_label(choice),
+            on,
+        };
+        vec![
+            block(BlockChoice::H1, blocks.h1),
+            block(BlockChoice::H2, blocks.h2),
+            block(BlockChoice::H3, blocks.h3),
+            FormatKey {
+                format: Format::Mark(inline::BOLD),
+                icon: Icon::FmtBold,
+                label: strings.fmt_bold,
+                on: marks[0],
+            },
+            FormatKey {
+                format: Format::Mark(inline::ITALIC),
+                icon: Icon::FmtItalic,
+                label: strings.fmt_italic,
+                on: marks[1],
+            },
+            block(BlockChoice::Quote, blocks.quote),
+            FormatKey {
+                format: Format::List,
+                icon: NoteChoice::Bullet.icon(),
+                label: strings.slash_bullet_list,
+                on: blocks.list,
+            },
+        ]
+    }
+
+    /// Puts `format` on the selected words (or the caret's paragraph), or
+    /// takes it off where they have it. The words stay selected.
+    pub fn apply_format(&mut self, format: Format, window: &mut Window, cx: &mut Context<Self>) {
+        let held = self.editor.read(cx).holds_selection();
+        let on = self
+            .format_keys(cx)
+            .iter()
+            .any(|key| key.format == format && key.on);
+        match format {
+            Format::Mark(key) => self.bar_mark(key, window, cx),
+            Format::Block(BlockChoice::Quote) => {
+                self.take_bar(cx);
+                self.bar_block(BlockChoice::Quote, window, cx);
+            }
+            Format::Block(choice) => {
+                let kind = match choice {
+                    _ if on => BlockKind::Body,
+                    BlockChoice::H1 => BlockKind::H1,
+                    BlockChoice::H2 => BlockKind::H2,
+                    BlockChoice::H3 => BlockKind::H3,
+                    _ => BlockKind::Body,
+                };
+                self.editor
+                    .update(cx, |e, cx| e.set_paragraphs(kind, window, cx));
+            }
+            Format::List => {
+                let sel = self.editor.read(cx).selection();
+                if sel.spans_chapters() {
+                    return;
+                }
+                let range = sel.range();
+                self.write(sel.chapter, HostStep::Own, window, cx, move |doc| {
+                    for ix in doc.line_of(range.start)..=doc.line_of(range.end) {
+                        let list = (!on).then(|| LoroValue::from("bullet"));
+                        doc.set_block_attr(ix, block::LIST, list, ORIGIN_USER);
+                        if on {
+                            doc.set_block_attr(ix, block::LIST_LEVEL, None, ORIGIN_USER);
+                        }
+                    }
+                    None
+                });
+            }
+        }
+        if held {
+            self.editor.update(cx, |e, _| e.keep_held());
+        }
+        self.phone_changed(window, cx);
+    }
+
+    /// Copies the selected words (with their format, as the copy command)
+    /// and lets them go.
+    pub fn copy_selection(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let editor = self.editor.clone();
+        let copied = crate::clipboard::copy(&editor, false, window, cx);
+        editor.update(cx, |e, cx| {
+            if !copied {
+                e.copy_selection(window, cx);
+            }
+            e.drop_selection(cx);
+        });
+    }
+
+    /// Asks for a comment on the selected words; whether there were any.
+    pub fn comment_selection(&mut self, cx: &mut Context<Self>) -> bool {
+        self.take_bar(cx);
+        let words = !self.bar_across && self.selected_words(cx).is_some();
+        if words {
+            self.bar_comment(cx);
+        }
+        words
+    }
+
+    pub fn selected_words(&self, cx: &App) -> Option<String> {
+        let words = self.editor.read(cx).selected_text();
+        (!words.trim().is_empty()).then(|| words.trim().to_owned())
+    }
+
+    /// The entry the caret is in.
+    pub fn entry(&self, cx: &App) -> Option<String> {
+        let chapter = self.editor.read(cx).selection().chapter;
+        self.own_id(chapter).map(str::to_owned)
+    }
+
+    /// The selection is what the bar's commands are for, settled or not.
+    fn take_bar(&mut self, cx: &App) {
+        let sel = self.editor.read(cx).selection();
+        self.bar = Some((sel.chapter, sel.range()));
+        self.bar_across = sel.spans_chapters();
+    }
+
+    /// The row is drawn again when what it shows changes.
+    pub(super) fn phone_changed(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !touch::is_phone(cx) {
+            return;
+        }
+        let keys = self.keys(window, cx);
+        if keys.is_none() {
+            self.phone.formats = false;
+        }
+        let shown = keys.map(|keys| {
+            let on = match keys {
+                Keys::Formats => self.format_keys(cx).iter().map(|key| key.on).collect(),
+                _ => Vec::new(),
+            };
+            (keys, on)
+        });
+        if shown != self.phone.shown {
+            self.phone.shown = shown;
+            window.refresh();
+        }
+    }
+
+    // ----- a finger ------------------------------------------------------------------
+
+    /// The link painted at a window position.
+    fn link_under(&self, at: Point<Pixels>, cx: &App) -> Option<(usize, SharedString)> {
+        if self.relate.composing() || !self.entity_link_interactive {
+            return None;
+        }
+        let (chapter, id) = self
+            .editor
+            .read(cx)
+            .painted_group("links")
+            .into_iter()
+            .find(|link| link.boxes.iter().any(|b| b.contains(&at)))
+            .map(|link| (link.chapter, link.key.id.clone()))?;
+        self.link_target(chapter, &id, cx)?;
+        Some((chapter, id))
+    }
+
+    /// A tap at `event`, before the text hears of it: on a name, or a web
+    /// link, of a text the author is only reading. Whether it was taken.
+    pub(super) fn phone_tap(
+        &mut self,
+        event: &MouseDownEvent,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let e = self.editor.read(cx);
+        if event.click_count != 1
+            || gpui::Focusable::focus_handle(e, cx).is_focused(window)
+            || e.holds_selection()
+        {
+            return false;
+        }
+        if let Some((chapter, id)) = self.link_under(event.position, cx) {
+            return self.show_card(chapter, id, cx);
+        }
+        let url = self.editor.update(cx, |e, _| {
+            let at = e.text_at(event.position)?;
+            let doc = &e.book().chapters.get(at.chapter)?.doc;
+            (at.offset < doc.max_cursor())
+                .then(|| doc.marks_before(at.offset + 1).link().map(str::to_owned))?
+        });
+        match url.filter(|u| u.starts_with("https://") || u.starts_with("http://")) {
+            Some(url) => {
+                cx.open_url(&url);
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// A finger held at `at`: a name's card, or the sentence there. Whether
+    /// it was taken.
+    fn phone_hold(
+        &mut self,
+        at: Point<Pixels>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        if let Some((chapter, id)) = self.link_under(at, cx)
+            && self.show_card(chapter, id, cx)
+        {
+            return true;
+        }
+        self.phone.formats = false;
+        self.phone.holding = self.editor.update(cx, |e, cx| e.hold_at(at, window, cx));
+        self.phone.holding
+    }
+
+    // ----- a name's card ---------------------------------------------------------------
+
+    /// The open name's card, at the window's foot.
+    pub(super) fn phone_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let OpenCard { chapter, id, facts } = self.card.clone()?;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let mut about = div()
+            .px(px(20.))
+            .pt(px(16.))
+            .pb(px(14.))
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .gap(px(8.))
+                    .child(
+                        KindMark::new("dr-editor-phone-card-mark", facts.mark).when_some(
+                            facts.color.as_deref().and_then(crate::link_card::rgb),
+                            |mark, color| mark.color(color),
+                        ),
+                    )
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .truncate()
+                            .font_role(Role::Structure)
+                            .type_px(s.title, s.line_title)
+                            .text_color(p.ink(1).solid())
+                            .child(facts.title.clone()),
+                    )
+                    .child(
+                        div()
+                            .max_w(gpui::relative(0.45))
+                            .truncate()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, s.line_caption)
+                            .text_color(p.ink(4).solid())
+                            .child(facts.tags.join(" · ")),
+                    ),
+            );
+        if let Some(path) = facts.asset.as_ref().and_then(|a| a.picture.clone()) {
+            about = about.child(
+                div()
+                    .w_full()
+                    .h(px(200.))
+                    .mt(px(10.))
+                    .child(img(path).size_full().object_fit(ObjectFit::Contain)),
+            );
+        }
+        let line = || {
+            div()
+                .font_role(Role::Structure)
+                .type_px(s.body, 26.)
+                .text_color(p.ink(2).solid())
+        };
+        if !facts.summary.is_empty() {
+            about = about.child(
+                line()
+                    .debug_selector(|| "dr-editor-phone-card-summary".into())
+                    .mt(px(8.))
+                    .child(dr_ui::text::wrapped(facts.summary.clone())),
+            );
+        }
+        for (key, value) in &facts.facts {
+            about = about.child(
+                div()
+                    .flex()
+                    .flex_row()
+                    .items_start()
+                    .gap(px(12.))
+                    .mt(px(8.))
+                    .child(
+                        div()
+                            .w(px(72.))
+                            .flex_none()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption, 26.)
+                            .text_color(p.ink(4).solid())
+                            .child(dr_ui::text::wrapped(key.clone())),
+                    )
+                    .child(
+                        line()
+                            .flex_1()
+                            .min_w_0()
+                            .child(dr_ui::text::wrapped(value.clone())),
+                    ),
+            );
+        }
+        for module in &facts.lines {
+            about = about.child(div().mt(px(8.)).child(dr_view_module_look::Line::new(
+                SharedString::from(format!("dr-editor-phone-card-line-{}", module.module)),
+                module.value.clone(),
+                module.values.clone(),
+            )));
+        }
+        let strings = crate::file_host::strings(cx);
+        let open = cx.entity();
+        let mut buttons = div()
+            .px(px(8.))
+            .py(px(6.))
+            .flex()
+            .flex_row()
+            .child(card_button(
+                "dr-editor-phone-card-open",
+                Icon::OpenBook,
+                strings.open,
+                &theme,
+                move |_, cx| {
+                    open.update(cx, |a, cx| {
+                        a.pointed_link = Some((chapter, id.clone()));
+                        a.link_clicked(cx);
+                        a.pointed_link = None;
+                        cx.notify();
+                    })
+                },
+            ));
+        if facts.target.kind == dr_model::kind::EntityKind::Entry
+            && let Some(host) = cx.try_global::<Host>()
+        {
+            let (comment, agent) = (host.comment.clone(), host.agent.clone());
+            let entry = facts.target.id.clone();
+            let title = facts.title.clone();
+            let (first, second) = (cx.entity(), cx.entity());
+            buttons = buttons
+                .child(card_button(
+                    "dr-editor-phone-card-comment",
+                    Icon::Comment,
+                    strings.slash_comment,
+                    &theme,
+                    move |window, cx| {
+                        first.update(cx, |a, cx| a.put_card_away(cx));
+                        comment(&entry, window, cx);
+                    },
+                ))
+                .child(card_button(
+                    "dr-editor-phone-card-agent",
+                    Icon::Shikigami,
+                    strings.hand_to_agent,
+                    &theme,
+                    move |window, cx| {
+                        second.update(cx, |a, cx| a.put_card_away(cx));
+                        agent(title.clone(), window, cx);
+                    },
+                ));
+        }
+        let content = div()
+            .flex()
+            .flex_col()
+            .child(about)
+            .child(
+                div()
+                    .mx(px(16.))
+                    .h(px(surface::HAIRLINE))
+                    .bg(p.local_hairline()),
+            )
+            .child(buttons);
+        let close = cx.entity();
+        Some(touch::sheet(
+            "dr-editor-phone-card",
+            content,
+            Rc::new(move |_, cx| close.update(cx, |a, cx| a.put_card_away(cx))),
+            window,
+            cx,
+        ))
+    }
+
+    fn put_card_away(&mut self, cx: &mut Context<Self>) {
+        self.close_card();
+        cx.notify();
+    }
+}
+
+/// One of the equal buttons along a phone card's foot.
+pub fn card_button(
+    id: &'static str,
+    icon: Icon,
+    label: SharedString,
+    theme: &Theme,
+    press: impl Fn(&mut Window, &mut App) + 'static,
+) -> impl IntoElement {
+    let (p, s) = (theme.palette, theme.scale);
+    div()
+        .id(id)
+        .debug_selector(move || id.into())
+        .flex_1()
+        .min_w_0()
+        .h(px(46.))
+        .rounded_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_center()
+        .gap(px(6.))
+        .active(|el| el.bg(p.wash_hover()))
+        .role(gpui::Role::Button)
+        .aria_label(label.clone())
+        .font_role(Role::Ui)
+        .type_px(s.label, 22.)
+        .text_color(p.ink(1).solid())
+        .on_click(move |_, window, cx| press(window, cx))
+        .child(sand::icon(icon, 18., p.ink(2).solid()))
+        .child(div().truncate().child(label))
+}
+
+/// Laid under the text: a finger held on it.
+pub(super) fn finger(assist: Entity<Assist>) -> impl IntoElement {
+    canvas(
+        |bounds, window, cx| {
+            touch::is_phone(cx).then(|| window.insert_hitbox(bounds, HitboxBehavior::Normal))
+        },
+        move |_, hitbox, window, _| {
+            let Some(hitbox) = hitbox else { return };
+            window.on_mouse_event(move |e: &LongPressEvent, phase, window, cx| {
+                if phase != DispatchPhase::Bubble {
+                    return;
+                }
+                if e.phase == TouchPhase::Started {
+                    if hitbox.is_hovered(window)
+                        && assist.update(cx, |a, cx| a.phone_hold(e.start_position, window, cx))
+                    {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                } else if assist.read(cx).phone.holding {
+                    assist.update(cx, |a, cx| {
+                        let ended = e.phase != TouchPhase::Moved;
+                        a.phone.holding = !ended;
+                        a.editor.update(cx, |p, cx| {
+                            if ended {
+                                p.hold_ended();
+                            } else {
+                                p.hold_moved(e.position, cx);
+                            }
+                        });
+                    });
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .top_0()
+    .left_0()
+    .size_full()
+}

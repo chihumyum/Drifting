@@ -99,7 +99,16 @@ impl ProseEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.tap_drops_selection(window, cx) {
+            window.prevent_default();
+            return;
+        }
         window.focus(&self.focus, cx);
+        if self.touch() {
+            // The author may have put the keyboard away with the caret still
+            // here: no focus changes then to bring it back.
+            window.request_virtual_keyboard();
+        }
         if self.composition.is_some() && self.hits_marked_text(event.position) {
             // The input method's own ground (on macOS GPUI has already
             // handed it the event): the composition and the caret stay.

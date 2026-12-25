@@ -927,6 +927,8 @@ impl ReviewView {
             .type_px(text_size, s.line_caption)
             .weight(weight::REGULAR)
             .text_color(p.accent.solid())
+            // A finger's link takes the room over and under its words.
+            .when(theme.touch(), |el| el.py(px(12.0)).my(px(-12.0)))
             .when(ctx.interactive, |el| {
                 el.cursor_pointer()
                     .hover(|st| st.underline())

@@ -1038,8 +1038,14 @@
     "signIn": "重新登录"
   },
   "phone": {
+    "cannotChooseFiles": "手机版还不能选文件",
+    "cannotExportFiles": "手机版还不能导出文件",
+    "format": "格式",
+    "hideKeyboard": "收起键盘",
     "links": "链接",
-    "search": "搜索"
+    "noteMemory": "记下一条……",
+    "search": "搜索",
+    "yesterday": "昨天"
   },
   "plotGrid": {
     "addColumnShort": "列",
@@ -2364,6 +2370,7 @@
     "newRelation": "新的关系",
     "pairs_other": "{{count}} 对",
     "removeEntry": "移出「{{name}}」",
+    "swapSides": "左右对调",
     "tab": "关系"
   },
   "v5RelationsProse": {

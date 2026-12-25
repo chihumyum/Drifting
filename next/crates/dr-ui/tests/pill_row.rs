@@ -102,6 +102,16 @@ fn the_plus_follows_the_last_pill(cx: &mut TestAppContext) {
     assert_eq!(plus.left() - last.right(), px(PILL_GAP));
 }
 
+/// A finger's round button is larger, and no nearer to the pills.
+#[gpui::test]
+fn on_a_phone_the_plus_follows_the_last_pill(cx: &mut TestAppContext) {
+    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
+    let (_view, cx) = host(cx, 2);
+    let (last, plus) = (bounds(cx, "pill-1"), bounds(cx, "plus"));
+    assert_eq!(plus.size.width, px(40.0));
+    assert_eq!(plus.left() - last.right(), px(PILL_GAP));
+}
+
 #[gpui::test]
 fn pills_pass_under_the_buttons(cx: &mut TestAppContext) {
     let (view, cx) = host(cx, 10);
@@ -140,7 +150,7 @@ fn a_revealed_pill_is_clear_of_the_buttons(cx: &mut TestAppContext) {
     for i in [9, 0, 5] {
         let pill = bounds(cx, &format!("pill-{i}"));
         view.update(cx, |h, cx| {
-            reveal_pill(&h.scroll, pill, true, true);
+            reveal_pill(&h.scroll, pill, true, true, cx);
             cx.notify();
         });
         frame(cx);

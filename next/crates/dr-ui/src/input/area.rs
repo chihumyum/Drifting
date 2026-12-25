@@ -39,7 +39,7 @@ use gpui::{
     UTF16Selection, UnderlineStyle, Window, actions, fill, point, prelude::FluentBuilder as _, px,
     relative, size,
 };
-use gpui_ime::{Change, LineComposer};
+use gpui_ime::{Change, LineComposer, Told};
 
 use super::{
     field::{
@@ -79,7 +79,7 @@ pub const KEY_CONTEXT: &str = "DrTextArea";
 /// The multi-line input's key bindings (part of [`super::bindings`]).
 pub fn bindings() -> Vec<KeyBinding> {
     let c = Some(KEY_CONTEXT);
-    let mac = cfg!(target_os = "macos");
+    let mac = cfg!(target_vendor = "apple");
     let k = |mac_key: &'static str, other: &'static str| if mac { mac_key } else { other };
     let mut keys = vec![
         KeyBinding::new("backspace", Backspace, c),
@@ -158,6 +158,8 @@ pub enum AreaEvent {
 pub struct TextArea {
     focus: FocusHandle,
     composer: LineComposer,
+    /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
+    told: Told<LineComposer>,
     history: EditHistory,
     placeholder: SharedString,
     disabled: bool,
@@ -217,6 +219,7 @@ impl TextArea {
             overflow: prose_linebreak::Overflow::Hang,
             layout: None,
             pressed_out: None,
+            told: Told::default(),
             upstream: false,
             goal_x: None,
             selecting: false,
@@ -295,7 +298,14 @@ impl TextArea {
         cx.notify();
     }
 
-    /// The composer, for tests.
+    /// How often the system's keyboard was told of a change that was not its
+    /// own (iOS, [`gpui_ime::told`]), for tests.
+    #[doc(hidden)]
+    pub fn keyboard_news(&self) -> usize {
+        self.told.news()
+    }
+
+    /// The composer: the text, its selection and its caret.
     pub fn composer(&self) -> &LineComposer {
         &self.composer
     }
@@ -1117,7 +1127,9 @@ impl EntityInputHandler for TextArea {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.unmark();
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Insert, true);
         }
@@ -1144,11 +1156,16 @@ impl EntityInputHandler for TextArea {
             }
             return;
         }
+        if ime::return_as_a_key(range16.as_ref(), text, &self.composer, window, cx) {
+            return;
+        }
         let before = self.snapshot();
         let was_composing = self.composer.is_composing();
         let had_sel = !self.composer.selection().is_empty();
         let text = self.clean(text);
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace(range16, &text);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             let kind = if text.is_empty() {
                 EditKind::Delete
@@ -1174,7 +1191,9 @@ impl EntityInputHandler for TextArea {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace_and_mark(range16, text, selected16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Other, true);
         }
@@ -1225,7 +1244,9 @@ impl EntityInputHandler for TextArea {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let typed_over = ime::typed_over(&self.composer);
         self.composer.set_selected_utf16(range16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         self.moved(window, cx);
     }
 }
@@ -1309,7 +1330,8 @@ impl Render for TextArea {
                     .child(area),
                 Some(rows) => el
                     .px(px(12.0))
-                    .py(px(8.0))
+                    // One row is as high as a finger's button.
+                    .py(px(if theme.touch() { 10.0 } else { 8.0 }))
                     .rounded(px(radius::SHEET))
                     .bg(if self.disabled {
                         p.page.alpha(0.45)
@@ -1658,6 +1680,9 @@ impl gpui::Element for AreaElement {
             ElementInputHandler::new(bounds, self.area.clone()),
             cx,
         );
+        self.area.update(cx, |area, _| {
+            ime::tell_the_keyboard(&mut area.told, &area.composer, &focus, window);
+        });
         for quad in prepaint.selection.drain(..) {
             window.paint_quad(quad);
         }

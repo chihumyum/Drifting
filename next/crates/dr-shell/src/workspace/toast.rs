@@ -30,8 +30,10 @@ pub const SHOWN: Duration = Duration::from_millis(1600);
 pub const OFFERED: Duration = Duration::from_secs(6);
 /// How long its fade takes before it is gone.
 const FADE: Duration = Duration::from_millis(400);
-/// Above the bottom of the window.
+/// Above the bottom of the window; on a phone, above the foot row, and its
+/// room at the window's sides.
 const BOTTOM: f32 = 28.0;
+const PHONE_GAP: f32 = 8.0;
 
 /// The notice on screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -203,13 +205,19 @@ impl Workspace {
                 .on_click(cx.listener(|ws, _, _, cx| ws.press_toast_offer(cx))),
             );
         }
+        let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
+            (dr_ui::touch::foot(cx) + PHONE_GAP, PHONE_GAP)
+        } else {
+            (BOTTOM, 0.0)
+        };
         Some(
             deferred(
                 div()
                     .absolute()
                     .left_0()
                     .right_0()
-                    .bottom(px(BOTTOM))
+                    .bottom(px(bottom))
+                    .px(px(sides))
                     .flex()
                     .justify_center()
                     .child(pill),
@@ -218,6 +226,26 @@ impl Workspace {
             .into_any_element(),
         )
     }
+}
+
+/// For an app on a platform with no file panels (iOS): choosing a file, or
+/// where one goes, says it cannot be done, and does nothing else
+/// ([`dr_ui::files`]).
+pub fn tell_of_missing_file_panels(cx: &mut App) {
+    use dr_ui::files::{Panel, set_missing};
+    set_missing(
+        |panel, cx| {
+            let text = crate::t(
+                cx,
+                match panel {
+                    Panel::Open => keys::phone::CANNOT_CHOOSE_FILES,
+                    Panel::Save => keys::phone::CANNOT_EXPORT_FILES,
+                },
+            );
+            super::with_workspace(cx, move |ws, _, cx| ws.toast_error(text, cx));
+        },
+        cx,
+    );
 }
 
 /// `label · name` for a notice, or the label alone without a name.

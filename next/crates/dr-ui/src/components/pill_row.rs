@@ -19,10 +19,18 @@ use super::{
     choice::{PILL_GAP, reveal_x_between},
     scroll_x,
 };
-use crate::{style::child_id, theme::Theme, tokens::glass as g};
+use crate::{style::child_id, theme::Theme, tokens::Density};
 
 /// How far the scrolled box reaches under a round button: to its middle.
-const UNDER: f32 = g::ROUND / 2.0;
+fn under(cx: &App) -> f32 {
+    let density = if crate::touch::is_phone(cx) {
+        Density::Touch
+    } else {
+        Density::Standard
+    };
+    density.controls().round / 2.0
+}
+
 /// How long the pills take to fade out at an end without a button.
 const FADE: f32 = 20.0;
 
@@ -80,8 +88,9 @@ pub fn reveal_pill(
     pill: Bounds<Pixels>,
     leading: bool,
     trailing: bool,
+    cx: &App,
 ) -> bool {
-    let under = |button: bool| if button { UNDER } else { 0.0 };
+    let under = |button: bool| if button { under(cx) } else { 0.0 };
     reveal_x_between(scroll, pill, under(leading), under(trailing))
 }
 
@@ -91,7 +100,8 @@ impl RenderOnce for PillRow {
         let covers = covered(&self.scroll);
         let buttons = [self.leading, self.trailing];
         let [before, after] = [0, 1].map(|end| buttons[end].is_some());
-        let room = |button: bool| if button { UNDER + PILL_GAP } else { 0.0 };
+        let under = under(cx);
+        let room = |button: bool| if button { under + PILL_GAP } else { 0.0 };
         let scrolled = child_id(&self.id, "scroll");
         let selector = scrolled.to_string();
         let mut row = div()
@@ -100,8 +110,8 @@ impl RenderOnce for PillRow {
             .flex()
             .flex_row()
             .items_center()
-            .when(before, |el| el.pl(px(UNDER)))
-            .when(after, |el| el.pr(px(UNDER)))
+            .when(before, |el| el.pl(px(under)))
+            .when(after, |el| el.pr(px(under)))
             .child(
                 scroll_x(scrolled)
                     // Where the pills show (tests).
@@ -121,7 +131,7 @@ impl RenderOnce for PillRow {
                                 .into_any_element(),
                         ),
                         scroll: self.scroll.clone(),
-                        inset: [before, after].map(|button| if button { UNDER } else { 0.0 }),
+                        inset: [before, after].map(|button| if button { under } else { 0.0 }),
                         covers,
                     }),
             );

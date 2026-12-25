@@ -410,20 +410,23 @@ impl DocumentsDialog {
         if self.running {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: !folder,
-            directories: folder,
-            multiple: !folder,
-            prompt: Some(
-                self.i18n
-                    .t(if folder {
-                        k::CHOOSE_FOLDER
-                    } else {
-                        k::CHOOSE_FILES
-                    })
-                    .into(),
-            ),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: !folder,
+                directories: folder,
+                multiple: !folder,
+                prompt: Some(
+                    self.i18n
+                        .t(if folder {
+                            k::CHOOSE_FOLDER
+                        } else {
+                            k::CHOOSE_FILES
+                        })
+                        .into(),
+                ),
+            },
+            cx,
+        );
         self.tasks.push(cx.spawn_in(window, async move |this, cx| {
             let picked = match paths.await {
                 Ok(Ok(Some(paths))) => paths,

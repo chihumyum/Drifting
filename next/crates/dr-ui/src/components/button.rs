@@ -214,7 +214,12 @@ impl RenderOnce for Button {
             (Variant::Secondary, _) => p.ink(2).solid(),
             (Variant::Text, _) => p.ink(3).solid(),
         };
-        let corner = if self.wide { WIDE / 2.0 } else { radius::SM };
+        // Under a finger a button is a pill (the phone prototype's).
+        let round = if self.wide || theme.touch() {
+            height / 2.0
+        } else {
+            radius::SM
+        };
         let interactive = !self.disabled;
         let text_small = self.variant == Variant::Text && self.size == Size::Small;
         let text_group = (self.variant == Variant::Text && interactive)
@@ -243,7 +248,7 @@ impl RenderOnce for Button {
                 .items_center()
                 .justify_center()
                 .gap(px(if text_small { 5.0 } else { 6.0 }))
-                .rounded(px(corner))
+                .rounded(px(round))
                 .font_role(Role::Ui)
                 .type_px(font_px, line_px)
                 .weight(weight::MEDIUM)
@@ -289,7 +294,7 @@ impl RenderOnce for Button {
                 Kind::Rest,
                 mode,
                 false,
-                Spec::new(tone, corner),
+                Spec::new(tone, round),
                 window,
                 cx,
             );
@@ -338,10 +343,18 @@ pub struct IconButton {
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
     suppress_tooltip: bool,
+    across: Option<f32>,
     on_click: Option<OnClick>,
 }
 
 impl IconButton {
+    /// As wide as `px` instead of the round buttons' own size: under a
+    /// finger, beside a field as high.
+    pub fn across(mut self, px: f32) -> Self {
+        self.across = Some(px);
+        self
+    }
+
     pub fn new(id: impl Into<ElementId>, icon: Icon) -> IconButton {
         IconButton {
             id: id.into(),
@@ -354,6 +367,7 @@ impl IconButton {
             tooltip: None,
             shortcut: None,
             suppress_tooltip: false,
+            across: None,
             on_click: None,
         }
     }
@@ -443,7 +457,8 @@ impl RenderOnce for IconButton {
             primary: self.tone == Tone::Accent,
             ..Mode::default()
         };
-        let size = theme.density.controls();
+        let mut size = theme.density.controls();
+        size.round = self.across.unwrap_or(size.round);
         let spec = round_spec(self.seat, self.tone, size.round);
         let ink = if self.disabled {
             p.ink(4).solid()

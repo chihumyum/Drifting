@@ -11,7 +11,7 @@ use dr_ui::{
     glass::{self, Ground, Kind, Mode, Spec, Tone},
     sand::{self, Icon},
     style::DrStyled,
-    tokens::surface,
+    tokens::{Rgb, surface},
     touch,
 };
 use gpui::{
@@ -56,10 +56,12 @@ fn has_actions(target: Option<&Target>, cx: &App) -> bool {
     })
 }
 
+#[allow(clippy::too_many_arguments)]
 fn round(
     id: &'static str,
     icon: Icon,
     dim: bool,
+    ground: Rgb,
     label: SharedString,
     on_click: impl Fn(&mut Window, &mut App) + 'static,
     window: &mut Window,
@@ -70,8 +72,11 @@ fn round(
         .absolute()
         .right(px(ROUND_RIGHT))
         .bottom(px(touch::foot(cx) + 4.0))
-        // The press is the button's, not the text's under it.
+        // The press is the button's, not the text's under it, and the text
+        // does not show through it.
         .occlude()
+        .rounded_full()
+        .bg(ground.solid())
         .when(dim, |el| el.opacity(super::super::chrome::MOON_DIM))
         .child(
             glass::glass_box(
@@ -110,6 +115,7 @@ pub(super) fn more_button(
             "phone-more",
             Icon::More,
             false,
+            super::paper_ground(ws, Theme::of(window, cx).palette),
             t(cx, keys::editor_top_bar::actions::MORE),
             move |_, cx| entity.update(cx, |ws, cx| ws.show_card(Some(Card::Page), cx)),
             window,
@@ -120,7 +126,7 @@ pub(super) fn more_button(
 
 /// The way out of immersive writing, where ⋯ stood.
 pub(super) fn leave_immersion(
-    _: &Workspace,
+    ws: &Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
 ) -> AnyElement {
@@ -128,6 +134,7 @@ pub(super) fn leave_immersion(
         "phone-leave-immersion",
         Icon::Incense,
         true,
+        super::paper_ground(ws, Theme::of(window, cx).palette),
         t(cx, keys::immersive_writing::LEAVE),
         |window, cx| window.dispatch_action(Box::new(ToggleImmersiveWriting), cx),
         window,
@@ -306,10 +313,12 @@ fn page_card(
         book_id: ws.book_id.clone(),
         book: ws.book.clone(),
     };
-    for section in page_actions::page_actions(&entity, &host, &target, cx) {
-        if section.items.is_empty() {
-            continue;
-        }
+    let mut sections = page_actions::page_actions(&entity, &host, &target, cx);
+    sections.retain(|section| !section.items.is_empty());
+    // The card's foot comes up where ⋯ was tapped: a second tap there must
+    // not delete the page, so what deletes stands at the far end.
+    sections.sort_by_key(|section| !section.items.iter().any(|item| item.danger));
+    for section in sections {
         card = card.child(hairline(&theme));
         let mut rows = div().px(px(8.0)).py(px(4.0)).flex().flex_col();
         if let Some(name) = section.title {

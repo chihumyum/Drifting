@@ -1,0 +1,376 @@
+//! The Review tab on a phone (docs/rust-rewrite/phone.md), under a finger:
+//! beside the paper a card tapped goes to its passage and a held one opens
+//! its actions; filled, one open comment a page, turned by a finger.
+//!
+//! On GPUI's test platform, with raw touches its own recognizer reads.
+use std::{
+    cell::RefCell,
+    rc::Rc,
+    time::{Duration, Instant},
+};
+
+use dr_model::kind::CommentStatus;
+use dr_view_review::{ReviewView, v3::Target, v3_panel};
+use dr_workspace::{Actor, Workspace};
+use gpui::{
+    Bounds, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels, PlatformInput,
+    Point, Render, Styled, TestAppContext, TouchEvent, TouchId, TouchPhase, VisualTestContext,
+    Window, div, point, px, size,
+};
+use serde_json::{Value, json};
+
+const HALF: (f32, f32) = (341.0, 700.0);
+const FULL: (f32, f32) = (393.0, 700.0);
+const ID: &str = "phone-review";
+
+fn call(ws: &Workspace, name: &str, input: Value) -> Value {
+    ws.call(&Actor::User, name, input).unwrap()["output"].clone()
+}
+
+struct Root {
+    book: String,
+    target: Option<Target>,
+    opened: Rc<RefCell<Vec<Target>>>,
+}
+
+impl Render for Root {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let opened = self.opened.clone();
+        div().id("root").size_full().child(v3_panel::panel(
+            ID,
+            &self.book,
+            self.target.clone(),
+            dr_i18n::Locale::En,
+            dr_i18n::Platform::Mac,
+            Rc::new(move |t, _, _| opened.borrow_mut().push(t)),
+            Rc::new(|_| Some(dr_ui::sand::Kind::Element)),
+            cx,
+        ))
+    }
+}
+
+struct Fixture {
+    _dir: tempfile::TempDir,
+    ws: Workspace,
+    book: String,
+    /// The entry on the paper, and its two comments; then one elsewhere
+    /// and one of no place.
+    entry: String,
+    own: [String; 2],
+    other: String,
+    floating: String,
+}
+
+fn fixture() -> Fixture {
+    let dir = tempfile::tempdir().unwrap();
+    let ws = Workspace::open_dir(dir.path(), "0.2.0-dev").unwrap();
+    let seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Tiny,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    let book = seed.books[0].book_id().to_string();
+    seed.write_to(ws.library()).unwrap();
+    for c in call(&ws, "comment.list", json!({"book":book}))
+        .as_array()
+        .unwrap()
+    {
+        // A checklist item's comment is its item's: ticked, it is resolved.
+        let (name, input) = if c["origin"] == "task" {
+            let input = json!({"book":book,"id":c["id"],"status":"resolved"});
+            ("comment.update", input)
+        } else {
+            ("comment.delete", json!({"book":book,"id":c["id"]}))
+        };
+        call(&ws, name, input);
+    }
+    let chapters: Vec<String> = call(&ws, "entry.list", json!({"book":book,"all":true}))
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|e| e["template"] == "tpl-chapter")
+        .map(|e| e["id"].as_str().unwrap().to_owned())
+        .collect();
+    let make = |input: Value| {
+        call(&ws, "comment.create", input)["id"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let on = |chapter: &str, body: &str| {
+        make(
+            json!({"book":book,"body":body,"target":{"kind":"entry","id":chapter},"module":"mod-prose","range":[2,8]}),
+        )
+    };
+    let floating = make(json!({"book":book,"body":"floating"}));
+    let other = on(&chapters[0], "elsewhere");
+    let own = [on(&chapters[1], "first"), on(&chapters[1], "second")];
+    Fixture {
+        _dir: dir,
+        ws,
+        book: book.clone(),
+        entry: chapters[1].clone(),
+        own,
+        other,
+        floating,
+    }
+}
+
+fn pump(cx: &mut VisualTestContext) {
+    cx.run_until_parked();
+    cx.update(|window, cx| window.draw(cx).clear(cx));
+    cx.run_until_parked();
+}
+
+fn until(cx: &mut VisualTestContext, mut done: impl FnMut(&mut VisualTestContext) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        cx.executor().advance_clock(Duration::from_millis(30));
+        pump(cx);
+        if done(cx) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}
+
+fn touch(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<Pixels>) {
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::Touch(TouchEvent {
+                id: TouchId(1),
+                phase,
+                position: at,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    pump(cx);
+}
+
+fn swipe(cx: &mut VisualTestContext, from: (f32, f32), by: (f32, f32)) {
+    let at = |t: f32| point(px(from.0 + by.0 * t), px(from.1 + by.1 * t));
+    touch(cx, TouchPhase::Started, at(0.0));
+    for i in 1..=8 {
+        touch(cx, TouchPhase::Moved, at(i as f32 / 8.0));
+    }
+    // It rests before it leaves: a push, not a flick.
+    std::thread::sleep(Duration::from_millis(90));
+    touch(cx, TouchPhase::Ended, at(1.0));
+}
+
+fn tap(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    touch(cx, TouchPhase::Started, at);
+    touch(cx, TouchPhase::Ended, at);
+}
+
+fn hold(cx: &mut VisualTestContext, at: Point<Pixels>) {
+    touch(cx, TouchPhase::Started, at);
+    cx.executor().advance_clock(Duration::from_millis(700));
+    pump(cx);
+    touch(cx, TouchPhase::Ended, at);
+}
+
+fn bounds(cx: &mut VisualTestContext, selector: String) -> Option<Bounds<Pixels>> {
+    cx.debug_bounds(Box::leak(selector.into_boxed_str()))
+}
+
+fn body(cx: &mut VisualTestContext, id: &str) -> Option<Bounds<Pixels>> {
+    bounds(cx, format!("{ID}-card-body-{id}"))
+}
+
+type Opened = Rc<RefCell<Vec<Target>>>;
+
+fn open<'a>(
+    cx: &'a mut TestAppContext,
+    f: &Fixture,
+) -> (Entity<ReviewView>, Opened, &'a mut VisualTestContext) {
+    cx.executor().allow_parking();
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+        dr_view_review::init(Some(f.ws.clone()), cx);
+    });
+    let opened: Opened = Rc::default();
+    let root = {
+        let (book, opened) = (f.book.clone(), opened.clone());
+        let target = Some(Target::Entry {
+            id: f.entry.clone(),
+            module: Some("mod-prose".into()),
+        });
+        move |_: &mut Window, _: &mut Context<Root>| Root {
+            book,
+            target,
+            opened,
+        }
+    };
+    let (_root, cx) = cx.add_window_view(root);
+    cx.update(|window, _| window.activate_window());
+    cx.simulate_resize(size(px(HALF.0), px(HALF.1)));
+    let view = cx.update(|window, cx| {
+        window.draw(cx).clear(cx);
+        dr_view_review::view(ID, cx).unwrap()
+    });
+    until(cx, |cx| {
+        view.read_with(cx, |v, _| !v.listing().open.is_empty())
+    });
+    (view, opened, cx)
+}
+
+fn fill(cx: &mut VisualTestContext, on: bool) {
+    let (w, h) = if on { FULL } else { HALF };
+    cx.simulate_resize(size(px(w), px(h)));
+    cx.update(|_, cx| v3_panel::set_fill_width(ID, on.then_some(w), cx));
+    pump(cx);
+    pump(cx);
+}
+
+fn page(view: &Entity<ReviewView>, cx: &mut VisualTestContext) -> Option<String> {
+    view.read_with(cx, |v, _| v.page_in_sight().map(str::to_owned))
+}
+
+#[gpui::test]
+fn a_card_tapped_goes_to_its_place_and_a_held_one_opens_its_actions(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, opened, cx) = open(cx, &f);
+    view.update(cx, |v, cx| v.set_current_only(true, cx));
+    pump(cx);
+    let at = body(cx, &f.own[0]).expect("the current entry's comment is listed");
+    assert!(body(cx, &f.other).is_none(), "another entry's is not");
+    assert!(at.right() <= px(HALF.0));
+
+    tap(cx, at.center());
+    assert_eq!(opened.borrow().len(), 1);
+
+    // Held: what can be done about it, and the lift taps nothing.
+    hold(cx, at.center());
+    assert!(cx.debug_bounds("review-hover-card").is_some());
+    assert_eq!(opened.borrow().len(), 1);
+    tap(cx, point(px(20.0), px(4.0)));
+    pump(cx);
+
+    // The ring resolves it, from beside it too.
+    let ring = bounds(cx, format!("{ID}-card-check-{}", f.own[0]));
+    let ring = ring.expect("the ring");
+    tap(cx, point(ring.right() + px(8.0), ring.center().y));
+    until(cx, |cx| {
+        view.read_with(cx, |v, _| v.listing().resolved_count == 1)
+    });
+    assert_eq!(opened.borrow().len(), 1);
+    f.ws.close();
+}
+
+#[gpui::test]
+fn the_row_over_the_list_holds_the_filters_in_a_card(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    assert_eq!(
+        view.read_with(cx, |v, _| v.status_filter()),
+        dr_view_review::StatusFilter::Open,
+        "what is settled is out of the way"
+    );
+    let filters = cx.debug_bounds("review-phone-filters").expect("the row");
+    assert!(filters.right() <= px(HALF.0));
+    assert!(filters.size.height >= px(44.0));
+    tap(cx, filters.center());
+    let row = bounds(cx, format!("{ID}-filter-sort-oldest")).expect("the card of filters");
+    assert!(row.size.height >= px(44.0));
+    tap(cx, row.center());
+    pump(cx);
+    assert!(bounds(cx, format!("{ID}-filter-sort-oldest")).is_none());
+    assert_eq!(
+        view.read_with(cx, |v, _| v.sort_order()),
+        dr_view_review::SortOrder::Oldest
+    );
+    view.update(cx, |v, cx| v.set_current_only(false, cx));
+    pump(cx);
+    assert!(body(cx, &f.other).is_some());
+
+    // A new comment is written at the list's head: wherever the list is,
+    // its field comes into sight.
+    swipe(cx, (200.0, 600.0), (0.0, -300.0));
+    let plus = point(px(HALF.0) - px(30.0), filters.center().y);
+    tap(cx, plus);
+    pump(cx);
+    let field = cx
+        .debug_bounds("review-new-comment")
+        .expect("the field is in sight");
+    assert!(field.top() >= filters.bottom() && field.bottom() <= px(HALF.1));
+
+    // The names 「@」 offers stand clear of the line and of the keyboard, and
+    // scroll there.
+    cx.update(|_, cx| dr_ui::touch::set_room(47.0, 336.0, 336.0, cx));
+    pump(cx);
+    cx.simulate_input("@");
+    until(cx, |cx| cx.debug_bounds("dr-editor-picker-rows").is_some());
+    let names = cx.debug_bounds("dr-editor-picker-rows").unwrap();
+    assert!(names.size.height >= px(44.0));
+    assert!(names.top() > field.top() && names.bottom() <= px(HALF.1 - 336.0));
+    f.ws.close();
+}
+
+#[gpui::test]
+fn filled_it_is_one_open_comment_a_page_turned_by_a_finger(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, opened, cx) = open(cx, &f);
+    assert_eq!(page(&view, cx), None);
+    fill(cx, true);
+    // The entry on the paper first, then the others.
+    let first = page(&view, cx).expect("a page");
+    assert!(f.own.contains(&first));
+    assert!(body(cx, &first).is_some());
+    let shown = cx.debug_bounds("review-page").unwrap();
+    assert_eq!(shown.size, size(px(FULL.0), px(FULL.1)));
+
+    // A small push springs back; past half it goes to the next.
+    swipe(cx, (200.0, 400.0), (0.0, -120.0));
+    assert_eq!(page(&view, cx), Some(first.clone()));
+    swipe(cx, (200.0, 600.0), (0.0, -400.0));
+    let second = page(&view, cx).unwrap();
+    assert!(f.own.contains(&second) && second != first);
+    // A tap right after a turn counts.
+    let locate = cx.debug_bounds("review-page-original").unwrap();
+    assert!(locate.size.height >= px(44.0) && locate.right() <= px(FULL.0));
+    tap(cx, locate.center());
+    assert_eq!(opened.borrow().len(), 1);
+
+    swipe(cx, (200.0, 200.0), (0.0, 400.0));
+    assert_eq!(page(&view, cx), Some(first));
+    // Nothing before the first.
+    swipe(cx, (200.0, 200.0), (0.0, 400.0));
+    assert!(page(&view, cx).is_some_and(|id| f.own.contains(&id)));
+    for _ in 0..3 {
+        swipe(cx, (200.0, 600.0), (0.0, -400.0));
+    }
+    let last = page(&view, cx).unwrap();
+    assert!(last == f.other || last == f.floating);
+    fill(cx, false);
+    assert_eq!(page(&view, cx), None);
+    f.ws.close();
+}
+
+#[gpui::test]
+fn a_comment_resolved_from_its_page_gives_way_to_the_next(cx: &mut TestAppContext) {
+    let f = fixture();
+    let (view, _, cx) = open(cx, &f);
+    fill(cx, true);
+    for left in (0..4).rev() {
+        let at = page(&view, cx).unwrap();
+        let resolve = cx.debug_bounds("review-page-resolve").unwrap();
+        assert!(resolve.size.height >= px(44.0));
+        tap(cx, resolve.center());
+        until(cx, |cx| page(&view, cx).as_deref() != Some(at.as_str()));
+        until(cx, |cx| {
+            view.read_with(cx, |v, _| {
+                let open = v.v3_snapshot().unwrap().items.iter();
+                open.filter(|i| i.comment.status == CommentStatus::Open)
+                    .count()
+                    == left
+            })
+        });
+    }
+    assert_eq!(page(&view, cx), None);
+    f.ws.close();
+}
