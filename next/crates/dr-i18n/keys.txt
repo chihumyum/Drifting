@@ -550,7 +550,6 @@ rightSidebar.stats.paragraphSentence
 rightSidebar.stats.paragraphSentenceValue
 rightSidebar.stats.recent
 rightSidebar.stats.references
-rightSidebar.stats.snapshotButton
 rightSidebar.stats.storyline
 rightSidebar.stats.updated
 rightSidebar.stats.wordsValue

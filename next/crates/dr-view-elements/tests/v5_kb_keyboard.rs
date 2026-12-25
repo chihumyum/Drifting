@@ -2229,7 +2229,7 @@ fn enter_in_the_card_runs_the_row_by_its_id(cx: &mut TestAppContext) {
 }
 
 /// Where the keyboard goes from the card's other rows: 「写批注」 into the
-/// comment box, 「编辑模板」 into the template's page, 「快照历史」 into the
+/// comment box, 「编辑模板」 into the template's page, 「历史快照」 into the
 /// history, and back to the row when the history closes.
 #[gpui::test]
 fn the_keyboard_follows_the_cards_rows(cx: &mut TestAppContext) {
