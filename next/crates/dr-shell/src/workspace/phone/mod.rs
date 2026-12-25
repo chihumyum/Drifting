@@ -31,10 +31,10 @@ use dr_ui::{
     touch,
 };
 use gpui::{
-    AnyElement, App, Context, DispatchPhase, Focusable as _, InteractiveElement as _,
-    IntoElement as _, ParentElement as _, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
-    StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, canvas, div,
-    prelude::FluentBuilder as _, px,
+    AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
+    InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Point, ScrollDelta,
+    ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _, TouchPhase, Window,
+    canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
@@ -319,8 +319,15 @@ impl Workspace {
     }
 
     /// A pan anywhere in the window, before whatever lies under it hears of
-    /// it (capture). Whether the shell took it.
-    fn phone_pan(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+    /// it (capture); `covered` when something over the workspace was under
+    /// the finger. Whether the shell took it.
+    fn phone_pan(
+        &mut self,
+        e: &ScrollEvent,
+        covered: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
         // A wheel's notches push nothing.
         if matches!(e.delta, ScrollDelta::Lines(_)) {
             return false;
@@ -336,7 +343,7 @@ impl Workspace {
                 } else {
                     Pan::Waiting { at: e.position }
                 };
-                self.phone.pan = (!self.phone_held(window, cx)).then_some(Panning {
+                self.phone.pan = (!covered && !self.phone_held(window, cx)).then_some(Panning {
                     kind,
                     moved: (0.0, 0.0),
                 });
@@ -545,7 +552,7 @@ pub(super) fn desk(
 
     let row = (!bare).then(|| foot::row(ws, stand, room, window, cx));
     let entity = cx.entity();
-    div()
+    let desk = div()
         .absolute()
         .inset_0()
         .overflow_hidden()
@@ -560,22 +567,24 @@ pub(super) fn desk(
         // themselves have said so, and before anything scrolls.
         .child(
             canvas(
-                |_, _, _| (),
-                move |_, _, window, _| {
+                |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+                move |_, hitbox, window, _| {
                     window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
-                        if phase == DispatchPhase::Capture
-                            && entity.update(cx, |ws, cx| ws.phone_pan(e, window, cx))
-                        {
+                        if phase != DispatchPhase::Capture {
+                            return;
+                        }
+                        let covered = !hitbox.should_handle_scroll(window);
+                        if entity.update(cx, |ws, cx| ws.phone_pan(e, covered, window, cx)) {
                             cx.stop_propagation();
                         }
                     });
                 },
             )
             .absolute()
-            .size_0(),
+            .inset_0(),
         )
-        .bg(p.desk.solid())
-        .into_any_element()
+        .bg(p.desk.solid());
+    touch::in_workspace(desk).into_any_element()
 }
 
 fn side_panel(

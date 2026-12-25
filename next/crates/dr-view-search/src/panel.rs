@@ -755,7 +755,7 @@ impl Render for SearchPanel {
         };
 
         if phone {
-            return self.page(body, &theme, cx);
+            return self.page(body, window, cx);
         }
 
         let close = entity.clone();
@@ -800,53 +800,19 @@ impl Render for SearchPanel {
 impl SearchPanel {
     /// On a phone the search is a page of its own: what was found above, and
     /// the field at the foot, over the keyboard.
-    fn page(&self, body: AnyElement, theme: &Theme, cx: &mut Context<Self>) -> AnyElement {
-        let p = theme.palette;
+    fn page(&self, body: AnyElement, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let entity = cx.entity();
         let clear = entity.clone();
-        let sheet = div()
+        let body = div()
             .id("search-panel")
-            .debug_selector(|| "search-page".into())
             .key_context(KEY_CONTEXT)
-            .absolute()
-            .inset_0()
-            .occlude()
-            .bg(p.desk.solid())
+            .size_full()
             .on_action(cx.listener(|panel, _: &SelectPrevious, _, cx| panel.step(-1, cx)))
             .on_action(cx.listener(|panel, _: &SelectNext, _, cx| panel.step(1, cx)))
-            .pt(px(touch::head(cx)))
+            .pt(px(8.0))
             .pb(px(touch::edge(cx) + 8.0))
             .flex()
             .flex_col()
-            .child(
-                div()
-                    .relative()
-                    .flex_none()
-                    .px(px(12.0))
-                    .pb(px(8.0))
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(8.0))
-                    .child(
-                        div().debug_selector(|| "search-back".into()).child(
-                            IconButton::new("search-back", Icon::ArrowBack)
-                                .label(self.i18n.t(keys::shell_ui::BACK_PLAIN))
-                                .on_click(move |_, _, cx| {
-                                    entity.update(cx, |_, cx| cx.emit(SearchEvent::Close))
-                                }),
-                        ),
-                    )
-                    .child(
-                        div()
-                            .font_role(Role::Structure)
-                            .weight(weight::BOLD)
-                            .type_px(20.0, 28.0)
-                            .text_color(p.ink(1).solid())
-                            .child(self.i18n.t(keys::phone::SEARCH)),
-                    )
-                    .child(touch::fixed()),
-            )
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 div()
@@ -870,6 +836,12 @@ impl SearchPanel {
                     })
                     .child(touch::fixed()),
             );
-        glass::surface(Ground::flat(p.desk), sheet).into_any_element()
+        touch::Page::new(
+            "search-page",
+            self.i18n.t(keys::phone::SEARCH),
+            self.i18n.t(keys::shell_ui::BACK_PLAIN),
+            move |_, cx| entity.update(cx, |_, cx| cx.emit(SearchEvent::Close)),
+        )
+        .render(body, window, cx)
     }
 }
