@@ -1573,7 +1573,14 @@ impl AccountService {
         subject: &str,
         tell: bool,
     ) -> Result<AccountState, String> {
-        let dir = self.close_in_registry(subject, tell)?;
+        let dir = {
+            let _held = registry_lock();
+            LibraryRegistry::load_or_init(&self.data_dir)?.close_account(
+                &self.data_dir,
+                subject,
+                tell,
+            )?
+        };
         end_session(
             origin,
             &self.token_store,
@@ -1586,37 +1593,6 @@ impl AccountService {
         guard.active_library_dir = dir;
         guard.is_account_library = false;
         Ok(guard.clone())
-    }
-
-    fn close_in_registry(&self, subject: &str, tell: bool) -> Result<PathBuf, String> {
-        let _held = registry_lock();
-        LibraryRegistry::load_or_init(&self.data_dir)?.close_account(&self.data_dir, subject, tell)
-    }
-
-    /// Accounts signed out of on this device earlier may have been deleted since;
-    /// their books would stay out of reach in a library nobody can sign in to. Asked
-    /// when another account signs in, the only time the service is being talked to
-    /// anyway.
-    fn close_deleted_accounts_but(&self, origin: &HostedOrigin, signed_in: &str) {
-        let subjects = {
-            let _held = registry_lock();
-            match LibraryRegistry::load_or_init(&self.data_dir) {
-                Ok(registry) => registry.account_subjects(),
-                Err(_) => return,
-            }
-        };
-        for subject in subjects.iter().filter(|s| s.as_str() != signed_in) {
-            match self.client.is_account_deleted(origin, subject) {
-                Ok(true) => {
-                    if let Err(error) = self.close_in_registry(subject, true) {
-                        log::error!("a deleted account's library stays as it is: {error}");
-                    }
-                }
-                Ok(false) => {}
-                // No answer for one is none for the others.
-                Err(_) => return,
-            }
-        }
     }
 
     fn require_origin(&self) -> Result<&HostedOrigin, AccountError> {
@@ -1643,7 +1619,6 @@ impl AccountService {
         user: HostedUser,
         token: &str,
     ) -> Result<AccountState, AccountError> {
-        self.close_deleted_accounts_but(origin, &user.id);
         self.token_store
             .write(origin, token)
             .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;

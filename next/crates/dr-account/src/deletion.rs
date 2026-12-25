@@ -170,7 +170,7 @@ mod tests {
             registry.local_library_dir(device.data.path()),
             before.active_library_dir
         );
-        assert!(registry.account_subjects().is_empty());
+        assert_eq!(registry.entries.len(), 1);
         assert!(registry.is_closed(&id(before)));
         assert_eq!(registry.settling.forget, [path]);
         assert_eq!(
@@ -453,41 +453,60 @@ mod tests {
         );
     }
 
-    /// An account signed out of here and deleted elsewhere: nobody can sign in to its
-    /// library again, so its books are moved in once the service is asked.
+    /// Accounts on one device stay apart: somebody else signing in never brings out the
+    /// books of an account signed out of here, deleted elsewhere since or not.
     #[test]
-    fn a_signed_out_accounts_books_come_back_when_another_account_signs_in() {
+    fn a_signed_out_accounts_library_is_left_alone_when_it_was_deleted_elsewhere() {
         let server = server();
         let device = Device::new();
         let (service, lin) = signed_up(&device, &server, LIN, "mine");
         service.sign_out().unwrap();
-        let (_, other) = signed_up(&device, &server, "zhou@example.test", "hers");
-        assert!(device.registry().settling.is_done(), "the account is there");
-        service.sign_out().unwrap();
+        let entry = |id: &str| {
+            let id = crate::account_library_id(id);
+            device.registry().entries.into_iter().find(|e| e.id == id)
+        };
+        let before = entry(&id(&lin)).unwrap();
         server.delete_account(LIN);
 
-        let state = service
-            .sign_in_email("zhou@example.test", PASSWORD)
+        let (_, zhou) = signed_up(&device, &server, "zhou@example.test", "hers");
+        assert_eq!(server.requests_to("POST", DELETION_STATUS_PATH), 0);
+        let untouched = || {
+            assert_eq!(entry(&id(&lin)).unwrap(), before);
+            assert_eq!(books(&lin.active_library_dir), ["mine"]);
+            assert_eq!(books(&zhou.active_library_dir), ["hers"]);
+            assert_eq!(books(&device.local_dir()), ["before"]);
+            assert_eq!(
+                device.registry().local_library_dir(device.data.path()),
+                device.local_dir()
+            );
+            assert!(device.registry().settling.is_done());
+            assert!(!device.registry().tell_closed);
+        };
+        untouched();
+
+        // Nor does a leftover session of that account, once its library is not open.
+        service.sign_out().unwrap();
+        let mut registry = device.registry();
+        let dir = registry
+            .close_account(device.data.path(), &id(&lin), true)
             .unwrap();
-        assert_eq!(state.active_library_dir, other.active_library_dir);
-        let registry = device.registry();
-        assert_eq!(registry.account_subjects(), [id(&other)]);
-        assert_eq!(
-            registry.local_library_dir(device.data.path()),
-            device.local_dir()
-        );
-        assert!(registry.tell_closed);
-        assert_eq!(
-            registry.settling,
-            crate::Settling {
-                forget: Vec::new(),
-                move_in: vec![MoveIn {
-                    path: account_library_rel_path(&id(&lin)),
-                    ..MoveIn::default()
-                }],
-            }
-        );
-        assert_eq!(books(&lin.active_library_dir), ["mine"]);
+        assert_eq!(dir, device.local_dir());
+        untouched();
+
+        // The same address again is another account, with a library of its own.
+        service.sign_up_email("Lin", LIN, PASSWORD).unwrap();
+        let again = service.state();
+        assert_ne!(again.active_library_dir, lin.active_library_dir);
+        assert!(books(&again.active_library_dir).is_empty());
+        untouched();
+
+        // Only that very account opens it again, should the service still have it.
+        let mut registry = device.registry();
+        let dir = registry
+            .activate_account(device.data.path(), &id(&lin))
+            .unwrap();
+        assert_eq!(dir, lin.active_library_dir);
+        assert!(!registry.is_closed(&id(&lin)));
     }
 
     /// An id that was said to be deleted and can be signed in to after all never gets

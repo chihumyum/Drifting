@@ -15,8 +15,9 @@
 //! pointed at it ([`LibraryRegistry::adopt_for_account`]). The entry keeps its id;
 //! the previous (empty) directory stays on disk.
 //!
-//! When an account was deleted ([`LibraryRegistry::close_account`]) its library
-//! becomes the local library where it is: the local entry takes the account
+//! When the account whose library is open was deleted
+//! ([`LibraryRegistry::close_account`]), that library becomes the local library
+//! where it is: the local entry takes the account
 //! library's path, in one write of this file, so there is no moment at which the
 //! books are nobody's. What is left to do afterwards (clear what the library
 //! remembers of the service, bring in the books of the local library there was
@@ -298,26 +299,17 @@ impl LibraryRegistry {
         self.closed_accounts.contains(&account_library_id(subject))
     }
 
-    /// The accounts with a library here.
-    #[must_use]
-    pub fn account_subjects(&self) -> Vec<String> {
-        self.entries
-            .iter()
-            .filter_map(|e| match &e.owner {
-                LibraryOwner::Account { subject } => Some(subject.clone()),
-                LibraryOwner::Local => None,
-            })
-            .collect()
-    }
-
-    /// The account of `subject` is gone from the service: its library here stays,
-    /// as part of what is local.
+    /// The account of `subject` is gone from the service: its library, the open one,
+    /// stays here as the local library.
     ///
-    /// While it is the open one, the local entry takes its path and the library
-    /// there was before is noted to be moved in ([`Settling::move_in`]); an account
-    /// signed out of earlier is itself noted to be moved in. One write of
-    /// `<data>/libraries.json`: before it everything is as it was, after it the
-    /// books are in the local library. Calling it again changes nothing.
+    /// The local entry takes its path, and the library there was before is noted to be
+    /// moved in ([`Settling::move_in`]). One write of `<data>/libraries.json`: before it
+    /// everything is as it was, after it the books are in the local library. Calling it
+    /// again changes nothing.
+    ///
+    /// An account whose library is not the open one was signed out of here: it is only
+    /// remembered as deleted. Its library stays where it is and out of sight, as signing
+    /// out left it, because whoever uses the device now may be somebody else.
     ///
     /// `tell`: the author did not do this here and has to be told.
     pub fn close_account(
@@ -332,29 +324,25 @@ impl LibraryRegistry {
         }
         self.ensure_local_entry();
         let id = account_library_id(subject);
-        if let Some(at) = self.entries.iter().position(|e| e.id == id) {
-            let was_open = self.active_id == id;
+        if self.active_id == id
+            && let Some(at) = self.entries.iter().position(|e| e.id == id)
+        {
             let account = self.entries.remove(at);
-            let moves = if was_open {
-                let local = self
-                    .entries
-                    .iter_mut()
-                    .find(|e| matches!(e.owner, LibraryOwner::Local))
-                    .expect("LibraryRegistry always contains at least one local entry");
-                self.active_id = local.id.clone();
-                self.settling.forget.push(account.path.clone());
-                std::mem::replace(&mut local.path, account.path)
-            } else {
-                account.path
-            };
+            let local = self
+                .entries
+                .iter_mut()
+                .find(|e| matches!(e.owner, LibraryOwner::Local))
+                .expect("LibraryRegistry always contains at least one local entry");
+            self.active_id = local.id.clone();
+            self.settling.forget.push(account.path.clone());
             self.settling.move_in.push(MoveIn {
-                path: moves,
+                path: std::mem::replace(&mut local.path, account.path),
                 ..MoveIn::default()
             });
+            self.tell_closed |= tell;
         }
         if !self.closed_accounts.contains(&id) {
             self.closed_accounts.push(id);
-            self.tell_closed |= tell;
         }
         self.save(data_dir)?;
         Ok(self.active_library_dir(data_dir))
@@ -387,7 +375,6 @@ impl LibraryRegistry {
         let id = account_library_id(subject);
         if !self.entries.iter().any(|e| e.id == id) {
             let rel_path = self.unused_account_path(data_dir, subject);
-            self.closed_accounts.retain(|closed| closed != &id);
             self.entries.push(LibraryEntry {
                 id: id.clone(),
                 path: rel_path,
@@ -397,6 +384,7 @@ impl LibraryRegistry {
                 created_at: now_ms(),
             });
         }
+        self.closed_accounts.retain(|closed| closed != &id);
         self.active_id = id;
         let dir = self.active_library_dir(data_dir);
         fs::create_dir_all(&dir).map_err(|e| format!("create {}: {e}", dir.display()))?;
