@@ -272,22 +272,61 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
     let window_w = f32::from(window.viewport_size().width);
     let (inner_w, visible) = ws.sidebar_drawn_widths(Side::Left, window_w);
     let can_resize = !ws.is_filled(FillPlace::Left) || ws.can_drag_fill_edge(Side::Left);
+    let body = left_body(ws, TITLEBAR_HEIGHT, window, cx);
+    // The column's Tabs lie under the title bar's band (v5), which the
+    // buttons by the traffic lights and the moons share with nothing else:
+    // its bare stretch moves the window as the rest of the band does
+    // (2026-12-06; before, it did nothing). Drawn first, under the column:
+    // whatever the column draws there keeps its presses.
+    let body = div()
+        .relative()
+        .size_full()
+        .child(chrome::drag_region(
+            div()
+                .id("left-drag-strip")
+                .debug_selector(|| "left-drag-strip".into())
+                .absolute()
+                .top_0()
+                .left_0()
+                .right_0()
+                .h(px(TITLEBAR_HEIGHT)),
+            cx,
+        ))
+        .child(body);
+
+    column(
+        Side::Left,
+        inner_w,
+        visible,
+        ws.sidebar_room(Side::Left),
+        can_resize,
+        ws.is_filled(FillPlace::Left),
+        ws.left.shown(),
+        ws.fill.animating(),
+        body,
+        window,
+        cx,
+    )
+}
+
+/// The left column's content, `head` px under its top.
+fn left_body(
+    ws: &mut Workspace,
+    head: f32,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> gpui::Div {
     // The page in front brings its own left column (the module workbench's
     // 「装什么」, CM3, `page_panels.rs`).
-    let body = if let Some(panels) = ws.page_panels() {
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .pt(px(TITLEBAR_HEIGHT))
-            .child(
-                div()
-                    .id("left-page-panel")
-                    .debug_selector(|| "left-page-panel".into())
-                    .flex_1()
-                    .min_h_0()
-                    .child(panels.left.clone()),
-            )
+    if let Some(panels) = ws.page_panels() {
+        div().size_full().flex().flex_col().pt(px(head)).child(
+            div()
+                .id("left-page-panel")
+                .debug_selector(|| "left-page-panel".into())
+                .flex_1()
+                .min_h_0()
+                .child(panels.left.clone()),
+        )
     } else if ws.book.v3().is_some()
         && let Some(library) = ws.library.clone()
     {
@@ -363,21 +402,16 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .h_full()
                 .overflow_hidden()
                 .child(secondary);
-            div()
-                .size_full()
-                .flex()
-                .flex_col()
-                .pt(px(TITLEBAR_HEIGHT))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_h_0()
-                        .flex()
-                        .flex_row()
-                        .child(outer_pane)
-                        .child(divider)
-                        .child(inner_pane),
-                )
+            div().size_full().flex().flex_col().pt(px(head)).child(
+                div()
+                    .flex_1()
+                    .min_h_0()
+                    .flex()
+                    .flex_row()
+                    .child(outer_pane)
+                    .child(divider)
+                    .child(inner_pane),
+            )
         } else {
             primary.update(cx, |panel, cx| {
                 panel.sync(host, cx);
@@ -403,46 +437,166 @@ pub fn left(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>
                 .size_full()
                 .flex()
                 .flex_col()
-                .pt(px(TITLEBAR_HEIGHT))
+                .pt(px(head))
                 .child(div().flex_1().min_h_0().child(primary))
         }
     } else {
         div().size_full().flex().flex_col()
-    };
-    // The column's Tabs lie under the title bar's band (v5), which the
-    // buttons by the traffic lights and the moons share with nothing else:
-    // its bare stretch moves the window as the rest of the band does
-    // (2026-12-06; before, it did nothing). Drawn first, under the column:
-    // whatever the column draws there keeps its presses.
-    let body = div()
-        .relative()
-        .size_full()
-        .child(chrome::drag_region(
-            div()
-                .id("left-drag-strip")
-                .debug_selector(|| "left-drag-strip".into())
-                .absolute()
-                .top_0()
-                .left_0()
-                .right_0()
-                .h(px(TITLEBAR_HEIGHT)),
-            cx,
-        ))
-        .child(body);
+    }
+}
 
-    column(
-        Side::Left,
-        inner_w,
-        visible,
-        ws.sidebar_room(Side::Left),
-        can_resize,
-        ws.is_filled(FillPlace::Left),
-        ws.left.shown(),
-        ws.fill.animating(),
-        body,
+/// How tall the first row of a phone's side panel is, and its row of Tabs.
+const PHONE_HEAD: f32 = 48.0;
+const PHONE_TABS: f32 = 44.0;
+
+/// The left panel on a phone: the window's own buttons and the search along
+/// its top, then the column as it is.
+pub(super) fn phone_left(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let (p, s) = (theme.palette, theme.scale);
+    let cluster = chrome::cluster(ws, window, cx);
+    let search = glass::glass_box(
+        "phone-search",
+        glass::Kind::Rest,
+        glass::Mode::default(),
+        false,
+        glass::Spec::new(glass::Tone::Clear, 20.0).ground(glass::Ground::Uneven),
         window,
         cx,
     )
+    .debug_selector(|| "phone-search".into())
+    .flex_1()
+    .min_w_0()
+    .h(px(40.0))
+    .rounded_full()
+    .px(px(14.0))
+    .flex()
+    .items_center()
+    .gap(px(8.0))
+    .role(gpui::Role::Button)
+    .aria_label(t(cx, keys::settings::keys::actions::global_search::LABEL))
+    .on_click(|_, window, cx| window.dispatch_action(Box::new(crate::actions::GlobalSearch), cx))
+    .child(dr_ui::sand::icon(Icon::Search, 18.0, p.ink(3).solid()))
+    .child(
+        div()
+            .truncate()
+            .font_role(Role::Ui)
+            .type_px(s.secondary, s.line_body)
+            .text_color(p.ink(3).solid())
+            .child(t(cx, keys::phone::SEARCH)),
+    );
+    let body = left_body(ws, 0.0, window, cx);
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .flex_none()
+                .h(px(PHONE_HEAD))
+                .px(px(12.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(cluster)
+                .child(search),
+        )
+        .child(div().flex_1().min_h_0().child(body))
+        .into_any_element()
+}
+
+/// The right panel on a phone: its Tabs in a row that slides, then the
+/// Tab's own head and body.
+pub(super) fn phone_right(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    if let Some(panels) = ws.page_panels().cloned() {
+        return page_panes(ws, &panels, window, cx).into_any_element();
+    }
+    let tab = ws.right.panes.focused_tab();
+    let pane = ws.right.panes.focused;
+    let labels: Vec<SharedString> = RightTab::ORDER.iter().map(|tab| t(cx, tab.key())).collect();
+    let selected = RightTab::ORDER.iter().position(|t| *t == tab).unwrap_or(0);
+    let scroll = window.use_keyed_state("phone-right-tabs", cx, |_, _| gpui::ScrollHandle::new());
+    let scroll = scroll.read(cx).clone();
+    let entity = cx.entity();
+    let tabs = Segmented::new("phone-right-tabs", labels, selected)
+        .panel_tabs()
+        .text_size(theme.scale.body)
+        .reveal_in(scroll.clone())
+        .on_change(move |i, window, cx| {
+            let tab = RightTab::ORDER[i];
+            entity.update(cx, |ws, cx| {
+                if ws.right.panes.focused_tab() == tab {
+                    return;
+                }
+                if tab == RightTab::Stats && ws.is_filled(FillPlace::Right) {
+                    ws.exit_fill(window, cx);
+                }
+                RightTab::click(ws, pane, tab, window, cx);
+            });
+        });
+    let r = theme.density.rail();
+    let header_h = r.header_height(theme.scale);
+    let header = right_header(tab, ws, pane, window, cx).map(|head| {
+        div()
+            .flex_none()
+            .h(px(header_h))
+            .px(px(r.pad_x))
+            .border_t(px(surface::HAIRLINE))
+            .border_color(p.local_hairline())
+            .flex()
+            .items_center()
+            .child(head)
+    });
+    let body = right_body(tab, ws, pane, window, cx);
+    let has_header = header.is_some();
+    div()
+        .size_full()
+        .flex()
+        .flex_col()
+        .child(
+            div()
+                .relative()
+                .flex_none()
+                .h(px(PHONE_TABS))
+                .w_full()
+                .child(
+                    div()
+                        .id("phone-right-tab-row")
+                        .debug_selector(|| "phone-right-tab-row".into())
+                        .size_full()
+                        .overflow_x_scroll()
+                        .track_scroll(&scroll)
+                        .px(px(10.0))
+                        .flex()
+                        .items_center()
+                        .child(div().flex_none().child(tabs)),
+                )
+                .child(dr_ui::touch::pans_sideways()),
+        )
+        .children(header)
+        .child(
+            div()
+                .flex_1()
+                .min_h_0()
+                .overflow_hidden()
+                .when(!has_header, |el| {
+                    el.border_t(px(surface::HAIRLINE))
+                        .border_color(p.local_hairline())
+                })
+                .child(body),
+        )
+        .into_any_element()
 }
 
 pub fn right(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {

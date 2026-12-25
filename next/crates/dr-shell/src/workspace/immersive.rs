@@ -134,6 +134,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // A phone's own row holds them (`phone/foot.rs`).
+        if self.is_phone() {
+            return None;
+        }
         let shown = self.immersion.controls.shown();
         anim::keep_going(self.immersion.controls.moving(), window);
         if shown <= 0.0 {

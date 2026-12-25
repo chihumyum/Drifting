@@ -195,6 +195,9 @@ pub fn open_workspace(
     let opening = match cx.try_global::<Opening>() {
         Some(opening) => opening.0.clone(),
         None => {
+            if workspace::phone::wanted() {
+                dr_ui::touch::set_phone(true, cx);
+            }
             let options = workspace::window_options(cx);
             let window = cx.open_window(options, |window, cx| {
                 let view = cx.new(|cx| Workspace::new(window, cx));

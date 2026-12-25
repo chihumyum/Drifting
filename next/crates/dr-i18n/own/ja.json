@@ -458,6 +458,10 @@
     "usedIn_other": "マイモジュール · {{count}}件のプロジェクトで使用",
     "wide": "広い"
   },
+  "phone": {
+    "links": "リンク",
+    "search": "検索"
+  },
   "positionLink": {
     "copied": "位置リンクをコピーしました"
   },

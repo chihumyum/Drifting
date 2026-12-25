@@ -1042,6 +1042,10 @@
     "retryingDetail": "원고는 이 기기에 저장되어 있습니다. 자동으로 다시 시도합니다.",
     "signIn": "다시 로그인"
   },
+  "phone": {
+    "links": "링크",
+    "search": "검색"
+  },
   "plotGrid": {
     "addColumnShort": "열",
     "addRowShort": "행",

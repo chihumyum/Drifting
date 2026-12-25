@@ -1042,6 +1042,10 @@
     "retryingDetail": "書稿已存於此裝置，正在自動重試。",
     "signIn": "重新登入"
   },
+  "phone": {
+    "links": "連結",
+    "search": "搜尋"
+  },
   "plotGrid": {
     "addColumnShort": "欄",
     "addRowShort": "列",

@@ -1,0 +1,648 @@
+//! The workspace on a phone (`docs/rust-rewrite/phone.md`): the same
+//! [`Workspace`], drawn for one hand and one paper.
+//!
+//! - **One paper** fills the window. A sideways pan pushes it aside and
+//!   shows the panel under it (the left column from the left, the right one
+//!   from the right), 52 px of paper left in the window; a further pan fills
+//!   the window with the panel (铺满), a pan back undoes one step.
+//! - **The foot row** is where the hand is: the moons at its ends, the open
+//!   papers' pills between them, the timeline's button. A pan up from it
+//!   lifts the timeline over the paper's lower half, then over the window.
+//! - What the desktop opens beside a thing opens as one card across the
+//!   window's foot ([`dr_ui::touch::sheet`]).
+//!
+//! Which panel is open, filled or put away is the desktop's own state
+//! (`left.open`, `right.open`, `fill`, `bottom.layout`), changed through the
+//! desktop's own ways, so every view hears of it as it always did; what is
+//! only the phone's (where the paper is now, the pan under the finger, the
+//! card that is open) is [`Phone`]. The rules of where a pan leads are
+//! [`stand`]'s.
+
+mod cards;
+mod foot;
+mod fore_edge;
+pub mod stand;
+
+use dr_ui::{
+    Theme,
+    anim::{self, Tween},
+    glass::{self, Ground},
+    tokens::{motion, surface},
+    touch,
+};
+use gpui::{
+    AnyElement, App, Context, DispatchPhase, Focusable as _, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Pixels, Point, ScrollDelta, ScrollEvent, ScrollSource,
+    StatefulInteractiveElement as _, Styled as _, TouchPhase, Window, canvas, div,
+    prelude::FluentBuilder as _, px,
+};
+
+use super::fill::FillPlace;
+use super::sidebar::{self, LeftTab, RightTab, Side};
+use super::{Workspace, stage};
+use stand::Stand;
+
+/// The switch that draws the app for a phone on a computer (development).
+pub const PHONE_ENV: &str = "DRIFTING_PHONE";
+/// The window a phone's drawing opens in on a computer.
+pub const WINDOW: (f32, f32) = (393.0, 852.0);
+/// The room a phone's own window keeps at its top and foot, for a window on
+/// a computer to stand in for one.
+const STAND_IN_INSETS: (f32, f32) = (47.0, 34.0);
+
+/// The foot row's height, without the home indicator's room under it.
+pub const FOOT_ROW: f32 = 52.0;
+/// The timeline's round top corners, lying over the paper's foot.
+const FOOT_RADIUS: f32 = 14.0;
+/// The strip at the timeline's top a finger takes it by.
+const GRAB: f32 = 22.0;
+
+/// Whether this program draws for a phone: always on iOS, and on a computer
+/// when [`PHONE_ENV`] asks.
+pub fn wanted() -> bool {
+    cfg!(target_os = "ios") || std::env::var(PHONE_ENV).is_ok_and(|v| v == "1")
+}
+
+/// The room the window keeps clear: the status bar's at the top, the home
+/// indicator's (or the keyboard's) at the foot.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Room {
+    pub top: f32,
+    pub foot: f32,
+    pub keyboard: f32,
+}
+
+pub fn room(window: &Window) -> Room {
+    let insets = window.insets();
+    let (top, foot) = (
+        f32::from(insets.safe_area.top),
+        f32::from(insets.safe_area.bottom),
+    );
+    if !cfg!(target_os = "ios") && top == 0.0 && foot == 0.0 {
+        return Room {
+            top: STAND_IN_INSETS.0,
+            foot: STAND_IN_INSETS.1,
+            keyboard: 0.0,
+        };
+    }
+    Room {
+        top,
+        foot,
+        keyboard: f32::from(insets.ime.bottom),
+    }
+}
+
+impl Room {
+    /// The foot row's whole height: the row, and what of the home
+    /// indicator's room the row does not already clear.
+    pub fn foot_height(self) -> f32 {
+        FOOT_ROW + (self.foot - 14.0).max(8.0)
+    }
+}
+
+/// A pan the shell has taken (or may yet).
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Pan {
+    /// It has no direction yet (a trackpad's first steps).
+    Waiting { at: Point<Pixels> },
+    /// Pushing the paper aside.
+    Paper,
+    /// From the foot row or the timeline's top edge.
+    Foot,
+    /// Over the pills, with nothing open.
+    Pills,
+    /// Someone else's (a scroll, a timeline's lanes).
+    Elsewhere,
+}
+
+#[derive(Clone, Copy, Debug)]
+struct Panning {
+    kind: Pan,
+    moved: (f32, f32),
+}
+
+/// What only the phone keeps.
+pub struct Phone {
+    /// The workspace is drawn for a phone.
+    pub on: bool,
+    /// How far right of its place the paper is, px.
+    paper: Tween,
+    /// Where the timeline's top is, as a share of the window's height.
+    foot: Tween,
+    pan: Option<Panning>,
+    /// What is left of a pan the shell took: the fling after the finger went.
+    coasting: bool,
+    card: Option<cards::Card>,
+    fore_edge: fore_edge::ForeEdge,
+    /// The room the window keeps clear, as last drawn.
+    room: Room,
+}
+
+impl Phone {
+    pub fn new(on: bool) -> Phone {
+        Phone {
+            on,
+            paper: Tween::still(0.0),
+            foot: Tween::still(1.0),
+            pan: None,
+            coasting: false,
+            card: None,
+            fore_edge: fore_edge::ForeEdge::default(),
+            room: Room::default(),
+        }
+    }
+
+    /// How far right of its place the paper is now.
+    pub fn paper_x(&self) -> f32 {
+        self.paper.value(anim::now())
+    }
+
+    /// Where the timeline's top is now, as a share of the window's height.
+    pub fn foot_top(&self) -> f32 {
+        self.foot.value(anim::now())
+    }
+}
+
+impl Workspace {
+    /// Whether the workspace is drawn for a phone.
+    pub fn is_phone(&self) -> bool {
+        self.phone.on
+    }
+
+    /// What lies over the phone's paper now.
+    pub fn stand(&self, cx: &App) -> Stand {
+        match self.filled() {
+            Some(FillPlace::Left) => return Stand::SideFull(Side::Left),
+            Some(FillPlace::Right) => return Stand::SideFull(Side::Right),
+            Some(FillPlace::Bottom) => return Stand::FootFull,
+            None => {}
+        }
+        if self.left.open {
+            Stand::Side(Side::Left)
+        } else if self.right.open {
+            Stand::Side(Side::Right)
+        } else if self.bottom_open(cx) {
+            Stand::Foot
+        } else {
+            Stand::Paper
+        }
+    }
+
+    /// Whether the panel at `side` can fill the window (the statistics have
+    /// nothing more to show; a page's own columns do not).
+    pub(super) fn phone_fills(&self, side: Side) -> bool {
+        !self.page_panels_shown()
+            && (side == Side::Left || self.right.panes.focused_tab() != RightTab::Stats)
+    }
+
+    fn stand_fills(&self, stand: Stand) -> bool {
+        stand.side().is_none_or(|side| self.phone_fills(side))
+    }
+
+    /// Brings the workspace to `to`, one thing over the paper at a time.
+    pub fn stand_at(&mut self, to: Stand, window: &mut Window, cx: &mut Context<Self>) {
+        if self.stand(cx) == to {
+            cx.notify();
+            return;
+        }
+        self.phone.card = None;
+        // What is over the paper goes first, unless it is what stays.
+        if self.left.open && to.side() != Some(Side::Left) {
+            self.click_crescent(Side::Left, window, cx);
+        }
+        if self.right.open && to.side() != Some(Side::Right) {
+            self.click_crescent(Side::Right, window, cx);
+        }
+        let foot = matches!(to, Stand::Foot | Stand::FootFull);
+        if foot == self.bottom.layout.timeline_hidden {
+            self.toggle_timeline(cx);
+        }
+        match to {
+            Stand::Paper => {}
+            Stand::Side(side) => {
+                let open = match side {
+                    Side::Left => self.left.open,
+                    Side::Right => self.right.open,
+                };
+                if open {
+                    self.exit_fill(window, cx);
+                } else {
+                    self.click_crescent(side, window, cx);
+                }
+            }
+            Stand::SideFull(Side::Left) => {
+                self.enter_fill(FillPlace::Left, window, cx);
+            }
+            Stand::SideFull(Side::Right) => {
+                self.enter_fill(FillPlace::Right, window, cx);
+            }
+            Stand::Foot => {
+                self.exit_fill(window, cx);
+            }
+            Stand::FootFull => {
+                self.enter_fill(FillPlace::Bottom, window, cx);
+            }
+        }
+        cx.notify();
+    }
+
+    /// A book's saved layout was read: a phone starts on its paper.
+    pub(super) fn phone_restored(&mut self) {
+        if !self.phone.on {
+            return;
+        }
+        self.left.set_open(false, true);
+        self.right.set_open(false, true);
+        self.bottom.layout.timeline_hidden = true;
+        self.phone.paper = Tween::still(0.0);
+        self.phone.foot = Tween::still(1.0);
+        self.phone.card = None;
+    }
+
+    /// The panels' widths in a phone's window: all of it but the paper's
+    /// strip, one half each.
+    pub(super) fn fit_phone(&mut self, window_w: f32) {
+        let width = (window_w - stand::STRIP).max(200.0);
+        self.left.width = width;
+        self.right.width = width;
+        self.left.panes.resize(false, &LeftTab::ORDER);
+        self.right.panes.resize(false, &RightTab::ORDER);
+    }
+
+    /// The width a side panel is laid out at and how much of it shows.
+    pub(super) fn phone_side_widths(&self, side: Side, window_w: f32) -> (f32, f32) {
+        let x = self.phone.paper_x();
+        let shown = match side {
+            Side::Left => x.max(0.0),
+            Side::Right => (-x).max(0.0),
+        };
+        let half = (window_w - stand::STRIP).max(200.0);
+        (shown.max(half).round(), shown.round())
+    }
+
+    /// The papers do not take the finger: something is over them, or the
+    /// author is writing.
+    fn phone_held(&self, window: &Window, cx: &App) -> bool {
+        self.covered()
+            || self.immersive
+            || self.projects_open
+            || self.phone.card.is_some()
+            || self.corner_menu.is_some()
+            || self.search.is_some()
+            || self.notifications_open
+            || self.account_open
+            || self.phone_writing(window, cx)
+    }
+
+    /// The keyboard is up over a page's text.
+    pub(super) fn phone_writing(&self, window: &Window, cx: &App) -> bool {
+        let _ = cx;
+        self.phone.room.keyboard > 0.0
+            || (!cfg!(target_os = "ios") && self.text_focused(window, cx))
+    }
+
+    /// A pan anywhere in the window, before whatever lies under it hears of
+    /// it (capture). Whether the shell took it.
+    fn phone_pan(&mut self, e: &ScrollEvent, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        // A wheel's notches push nothing.
+        if matches!(e.delta, ScrollDelta::Lines(_)) {
+            return false;
+        }
+        let d = touch::pan_delta(e);
+        let d = (f32::from(d.x), f32::from(d.y));
+        let theirs = e.touch_phase == TouchPhase::Started && touch::take_sideways(cx);
+        match e.touch_phase {
+            TouchPhase::Started => {
+                self.phone.coasting = false;
+                let kind = if theirs && !self.at_foot(e.position, window) {
+                    Pan::Elsewhere
+                } else {
+                    Pan::Waiting { at: e.position }
+                };
+                self.phone.pan = (!self.phone_held(window, cx)).then_some(Panning {
+                    kind,
+                    moved: (0.0, 0.0),
+                });
+            }
+            _ if self.phone.coasting => return true,
+            _ => {}
+        }
+        let Some(mut pan) = self.phone.pan else {
+            return false;
+        };
+        pan.moved.0 += d.0;
+        pan.moved.1 += d.1;
+        if let Pan::Waiting { at } = pan.kind {
+            let slop = if matches!(e.source, ScrollSource::Touch) {
+                0.0
+            } else {
+                stand::SLOP
+            };
+            if pan.moved.0.hypot(pan.moved.1) > slop {
+                pan.kind = self.pan_kind(at, pan.moved, window, cx);
+            }
+        }
+        let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Pills);
+        if e.touch_phase == TouchPhase::Ended {
+            self.phone.pan = None;
+            if taken {
+                self.phone.coasting = true;
+                self.pan_ended(pan, window, cx);
+            }
+            return taken;
+        }
+        self.phone.pan = Some(pan);
+        if taken {
+            self.pan_moved(pan, window, cx);
+        }
+        taken
+    }
+
+    /// Whether `at` is on the foot row, or on the open timeline's top edge.
+    fn at_foot(&self, at: Point<Pixels>, window: &Window) -> bool {
+        let h = f32::from(window.viewport_size().height);
+        let y = f32::from(at.y);
+        let row = y >= h - self.phone.room.foot_height();
+        let top = self.phone.foot_top() * h + self.foot_head();
+        row || (self.phone.foot_top() < 0.99 && y >= top - 10.0 && y <= top + GRAB + 24.0)
+    }
+
+    /// The room the filled timeline keeps at its top (the status bar's),
+    /// growing as it fills.
+    fn foot_head(&self) -> f32 {
+        let t = 1.0 - (self.phone.foot_top() / stand::PAPER_SHARE).clamp(0.0, 1.0);
+        self.phone.room.top * t
+    }
+
+    fn pan_kind(&self, at: Point<Pixels>, moved: (f32, f32), window: &Window, cx: &App) -> Pan {
+        let stand = self.stand(cx);
+        let foot = self.at_foot(at, window);
+        if moved.0.abs() > moved.1.abs() {
+            if foot && stand == Stand::Paper && self.on_pills(at, window) {
+                Pan::Pills
+            } else if matches!(stand, Stand::Foot | Stand::FootFull) {
+                Pan::Elsewhere
+            } else {
+                Pan::Paper
+            }
+        } else if foot {
+            Pan::Foot
+        } else {
+            Pan::Elsewhere
+        }
+    }
+
+    fn pan_moved(&mut self, pan: Panning, window: &Window, cx: &mut Context<Self>) {
+        let stand = self.stand(cx);
+        let size = window.viewport_size();
+        match pan.kind {
+            Pan::Paper => {
+                let w = f32::from(size.width);
+                let fills = self.stand_fills(stand);
+                self.phone.paper = Tween::still(stand.follow_x(pan.moved.0, w, fills));
+            }
+            Pan::Foot if stand.side().is_none() && self.has_bottom_view(cx) => {
+                self.phone.foot = Tween::still(stand.follow_y(pan.moved.1, f32::from(size.height)));
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    fn pan_ended(&mut self, pan: Panning, window: &mut Window, cx: &mut Context<Self>) {
+        let stand = self.stand(cx);
+        let fills = self.stand_fills(stand);
+        match pan.kind {
+            Pan::Paper => self.stand_at(stand.after_x(pan.moved.0, fills), window, cx),
+            Pan::Foot => {
+                let to = stand.after_y(pan.moved.1, fills);
+                if !matches!(to, Stand::Foot | Stand::FootFull) || self.has_bottom_view(cx) {
+                    self.stand_at(to, window, cx);
+                }
+            }
+            Pan::Pills => {
+                let papers = self.nav.tabs().len();
+                if let Some(at) = self.nav.active_index()
+                    && let Some(to) = stand::paper_beside(at, papers, pan.moved.0)
+                {
+                    self.nav.activate(to);
+                    self.changed(cx);
+                }
+            }
+            _ => {}
+        }
+        cx.notify();
+    }
+
+    /// A page's own text has the keyboard.
+    fn text_focused(&self, window: &Window, cx: &App) -> bool {
+        self.all_prose(cx)
+            .iter()
+            .any(|p| p.focus_handle(cx).is_focused(window))
+    }
+
+    fn has_bottom_view(&self, cx: &App) -> bool {
+        !self.book_id.is_empty() && crate::pages::has_bottom_panel_for(&self.book, cx)
+    }
+}
+
+/// Everything between the desk's ground and the layers over the workspace:
+/// the panels, the paper, the timeline, the foot row.
+pub(super) fn desk(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    let size = window.viewport_size();
+    let (w, h) = (f32::from(size.width), f32::from(size.height));
+    let room = room(window);
+    ws.phone.room = room;
+    let now = anim::now();
+    let stand = ws.stand(cx);
+    if ws.phone.pan.is_none() {
+        let rest = |tween: &mut Tween, to: f32| {
+            if tween.to != to {
+                tween.retarget_motion(to, now, motion::STRUCTURAL, theme.reduce_motion);
+            }
+        };
+        rest(&mut ws.phone.paper, stand.paper_x(w));
+        rest(&mut ws.phone.foot, stand.foot_top());
+    }
+    anim::keep_going(
+        !ws.phone.paper.settled(now) || !ws.phone.foot.settled(now),
+        window,
+    );
+    let x = ws.phone.paper.value(now).round();
+    let foot_top = (ws.phone.foot.value(now) * h).round();
+
+    let writing = ws.phone_writing(window, cx);
+    let foot_h = room.foot_height();
+    let bare = ws.immersive || writing;
+    touch::set_room(
+        room.top,
+        if room.keyboard > 0.0 {
+            room.keyboard
+        } else if bare {
+            room.foot
+        } else {
+            foot_h
+        },
+        cx,
+    );
+
+    // The panels lie under the paper, at the window's edges.
+    let left = (x > 0.0).then(|| side_panel(ws, Side::Left, w, room, foot_h, window, cx));
+    let right = (x < 0.0).then(|| side_panel(ws, Side::Right, w, room, foot_h, window, cx));
+
+    let foot_view = (foot_top < h)
+        .then(|| foot::timeline(ws, foot_top, h, foot_h, window, cx))
+        .flatten();
+    let paper_h = if foot_view.is_some() {
+        (foot_top + FOOT_RADIUS).max((h * stand::PAPER_SHARE).round())
+    } else {
+        h
+    };
+    // Off the window, or all under the timeline: nothing of it to draw.
+    let gone = x.abs() >= w || (foot_view.is_some() && foot_top <= 0.0);
+    let paper = (!gone).then(|| paper(ws, x, w, paper_h, stand, window, cx));
+
+    let row = (!bare).then(|| foot::row(ws, stand, room, window, cx));
+    let entity = cx.entity();
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .children(Workspace::backdrop(window, cx))
+        .children(left)
+        .children(right)
+        .children(paper)
+        .children(foot_view)
+        .children(row)
+        .children(cards::layer(ws, window, cx))
+        // Last, so it hears of a pan after the things that move sideways
+        // themselves have said so, and before anything scrolls.
+        .child(
+            canvas(
+                |_, _, _| (),
+                move |_, _, window, _| {
+                    window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                        if phase == DispatchPhase::Capture
+                            && entity.update(cx, |ws, cx| ws.phone_pan(e, window, cx))
+                        {
+                            cx.stop_propagation();
+                        }
+                    });
+                },
+            )
+            .absolute()
+            .size_0(),
+        )
+        .bg(p.desk.solid())
+        .into_any_element()
+}
+
+fn side_panel(
+    ws: &mut Workspace,
+    side: Side,
+    window_w: f32,
+    room: Room,
+    foot_h: f32,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let (width, _) = ws.phone_side_widths(side, window_w);
+    let body = match side {
+        Side::Left => sidebar::phone_left(ws, window, cx),
+        Side::Right => sidebar::phone_right(ws, window, cx),
+    };
+    div()
+        .id(match side {
+            Side::Left => "phone-left",
+            Side::Right => "phone-right",
+        })
+        .debug_selector(move || {
+            match side {
+                Side::Left => "phone-left",
+                Side::Right => "phone-right",
+            }
+            .into()
+        })
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .when(side == Side::Left, |el| el.left_0())
+        .when(side == Side::Right, |el| el.right_0())
+        .w(px(width))
+        .pt(px(room.top))
+        .pb(px(foot_h))
+        .overflow_hidden()
+        .child(body)
+        .into_any_element()
+}
+
+/// The paper and what lies on it: pushed `x` aside, `height` tall.
+#[allow(clippy::too_many_arguments)]
+fn paper(
+    ws: &mut Workspace,
+    x: f32,
+    window_w: f32,
+    height: f32,
+    stand: Stand,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    let page = stage::phone_page(ws, window_w, window, cx);
+    let aside = x != 0.0;
+    let entity = cx.entity();
+    let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
+    let edge = quiet
+        .then(|| fore_edge::strip(ws, height, window, cx))
+        .flatten();
+    let more = quiet.then(|| cards::more_button(ws, window, cx)).flatten();
+    let leave = ws.immersive.then(|| cards::leave_immersion(ws, window, cx));
+    let sheet = div()
+        .id("phone-paper")
+        .debug_selector(|| "phone-paper".into())
+        .absolute()
+        .top_0()
+        .left(px(x))
+        .w(px(window_w))
+        .h(px(height))
+        .overflow_hidden()
+        .occlude()
+        .bg(p.desk.solid())
+        .child(page)
+        .children(edge)
+        .children(more)
+        .children(leave)
+        // Pushed aside, the paper has its own edge, and a tap on what is
+        // left of it brings it back.
+        .when(aside, |el| {
+            el.child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .bottom_0()
+                    .when(x > 0.0, |el| el.left_0())
+                    .when(x < 0.0, |el| el.right_0())
+                    .w(px(surface::HAIRLINE))
+                    .bg(p.local_hairline()),
+            )
+            .child(
+                div()
+                    .id("phone-paper-back")
+                    .debug_selector(|| "phone-paper-back".into())
+                    .absolute()
+                    .inset_0()
+                    .occlude()
+                    .on_click(move |_, window, cx| {
+                        entity.update(cx, |ws, cx| ws.stand_at(Stand::Paper, window, cx))
+                    }),
+            )
+        });
+    glass::surface(Ground::flat(p.desk), sheet).into_any_element()
+}

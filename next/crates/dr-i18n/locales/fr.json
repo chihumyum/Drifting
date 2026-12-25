@@ -1057,6 +1057,10 @@
     "retryingDetail": "Vos écrits sont enregistrés sur cet appareil. Nouvelle tentative automatique.",
     "signIn": "Se reconnecter"
   },
+  "phone": {
+    "links": "Liens",
+    "search": "Rechercher"
+  },
   "plotGrid": {
     "addColumnShort": "Colonne",
     "addRowShort": "Ligne",

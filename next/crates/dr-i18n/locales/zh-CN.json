@@ -1037,6 +1037,10 @@
     "retryingDetail": "正文已保存在本机，会自动重试。",
     "signIn": "重新登录"
   },
+  "phone": {
+    "links": "链接",
+    "search": "搜索"
+  },
   "plotGrid": {
     "addColumnShort": "列",
     "addRowShort": "行",

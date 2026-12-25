@@ -458,6 +458,10 @@
     "usedIn_other": "我的模組 · 用在 {{count}} 個專案",
     "wide": "寬"
   },
+  "phone": {
+    "links": "連結",
+    "search": "搜尋"
+  },
   "positionLink": {
     "copied": "已複製位置連結"
   },

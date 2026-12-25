@@ -466,6 +466,10 @@
     "usedIn_other": "Mein Modul · in {{count}} Projekten",
     "wide": "Breit"
   },
+  "phone": {
+    "links": "Links",
+    "search": "Suchen"
+  },
   "positionLink": {
     "copied": "Positionslink kopiert"
   },

@@ -98,6 +98,10 @@ pub const METHODS: &[(&str, &str)] = &[
         "{x, y, dy, dx?, cmd?}: scroll at a window position by pixels (positive dy scrolls the content up, towards the end), as a trackpad would; `cmd: true` holds ⌘ (a canvas zooms)",
     ),
     (
+        "input.touch",
+        "{x, y | id/name/role (as ui.press), to_x?, to_y?, dx?, dy?, ms?, hold_ms?, rest_ms?, lift?}: one finger on the window as a touch screen reports it: down, held hold_ms, moved to a point (or by dx, dy) over ms, held rest_ms, lifted. A tap, a long press or a pan, as GPUI reads it. lift: false leaves the finger down (a picture of a pan under way); the next touch lifts it first, lift: true only lifts it",
+    ),
+    (
         "ui.find",
         "{label?, contains?, role?, within?, count?, absent?, timeout_ms?}: the window's accessibility nodes (role, label, value, bounds, centre) that match: label exactly, contains in the label, value or help, role without its AX prefix (Button, RadioButton, Slider, Group …), within (the same keys) inside the first node that matches it; waits until one does (with count, until exactly that many do; with absent, until none does); macOS",
     ),
@@ -315,6 +319,7 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             })?;
             Ok(json!({ "scrolled": [dx, dy] }))
         }),
+        "input.touch" => touch(&p, cx).await,
         "ui.find" => find(&p, cx).await,
         "ui.press" => press_node(&p, cx).await,
         "ui.hover" => {
@@ -1728,6 +1733,83 @@ fn press_point(node: &a11y::Node, p: &Value, size: (f32, f32)) -> Result<(f32, f
             at.1,
         ),
     ))
+}
+
+/// One finger on the window, as a touch screen reports it: down at a point
+/// (`x`, `y`, or the middle of the node asked for as `ui.press` asks), held
+/// there `hold_ms`, moved to `to_x`, `to_y` (or by `dx`, `dy`) over `ms`,
+/// held again `rest_ms`, lifted. GPUI makes of it what it would of a real
+/// one: a tap, a long press, a pan. `lift: false` leaves the finger down,
+/// for a picture of a pan under way; the next touch lifts it first.
+async fn touch(p: &Value, cx: &mut AsyncApp) -> Out {
+    use std::cell::Cell;
+    thread_local! {
+        static DOWN: Cell<Option<(u64, f32, f32)>> = const { Cell::new(None) };
+        static NEXT: Cell<u64> = const { Cell::new(1) };
+    }
+    fn send(
+        id: u64,
+        phase: gpui::TouchPhase,
+        at: (f32, f32),
+        cx: &mut App,
+    ) -> Result<(), BridgeError> {
+        in_window(cx, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::Touch(gpui::TouchEvent {
+                    id: gpui::TouchId(id),
+                    phase,
+                    position: point(px(at.0), px(at.1)),
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+    }
+    if let Some((id, x, y)) = DOWN.take() {
+        cx.update(|cx| send(id, gpui::TouchPhase::Ended, (x, y), cx))?;
+        if p.get("lift").and_then(Value::as_bool) == Some(true) {
+            return Ok(json!({ "lifted": [x, y] }));
+        }
+    }
+    let from = if p.get("x").is_some() {
+        (coord(p, "x")?, coord(p, "y")?)
+    } else {
+        offset(wait_for_node(p, cx).await?.center(), p)
+    };
+    let number = |k: &str| p.get(k).and_then(Value::as_f64).map(|v| v as f32);
+    let to = (
+        number("to_x").unwrap_or(from.0 + number("dx").unwrap_or(0.0)),
+        number("to_y").unwrap_or(from.1 + number("dy").unwrap_or(0.0)),
+    );
+    let ms = p.get("ms").and_then(Value::as_u64).unwrap_or(160);
+    let wait = |k: &str| p.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let id = NEXT.get();
+    NEXT.set(id + 1);
+    cx.update(|cx| {
+        pump(cx)?;
+        send(id, gpui::TouchPhase::Started, from, cx)
+    })?;
+    if wait("hold_ms") > 0 {
+        pause(wait("hold_ms"), cx).await;
+    }
+    if to != from {
+        let steps = (ms / 12).max(4);
+        for i in 1..=steps {
+            pause(ms / steps, cx).await;
+            let t = i as f32 / steps as f32;
+            let at = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            cx.update(|cx| send(id, gpui::TouchPhase::Moved, at, cx))?;
+        }
+    }
+    if wait("rest_ms") > 0 {
+        pause(wait("rest_ms"), cx).await;
+    }
+    if p.get("lift").and_then(Value::as_bool) == Some(false) {
+        DOWN.set(Some((id, to.0, to.1)));
+        return Ok(json!({ "down": [to.0, to.1] }));
+    }
+    cx.update(|cx| send(id, gpui::TouchPhase::Ended, to, cx))?;
+    Ok(json!({ "touched": [from.0, from.1], "to": [to.0, to.1] }))
 }
 
 async fn press_node(p: &Value, cx: &mut AsyncApp) -> Out {

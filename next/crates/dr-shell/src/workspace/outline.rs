@@ -162,6 +162,16 @@ pub struct Rows {
 }
 
 impl Rows {
+    /// Going where row `i` points.
+    pub(super) fn way(&self, i: usize) -> impl Fn(&mut Window, &mut App) + 'static {
+        let jump = self.jumps.get(i).cloned();
+        move |window, cx| {
+            if let Some(jump) = &jump {
+                go(jump, window, cx);
+            }
+        }
+    }
+
     /// The row being read.
     pub fn active(&self) -> Option<usize> {
         active(&self.entries, self.scroll)

@@ -1050,6 +1050,10 @@
     "retryingDetail": "Deine Texte sind auf diesem Gerät gespeichert. Automatischer Neuversuch.",
     "signIn": "Erneut anmelden"
   },
+  "phone": {
+    "links": "Links",
+    "search": "Suchen"
+  },
   "plotGrid": {
     "addColumnShort": "Spalte",
     "addRowShort": "Zeile",

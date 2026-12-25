@@ -458,6 +458,10 @@
     "usedIn_other": "내 모듈 · 프로젝트 {{count}}개에서 사용",
     "wide": "넓게"
   },
+  "phone": {
+    "links": "링크",
+    "search": "검색"
+  },
   "positionLink": {
     "copied": "위치 링크를 복사했습니다"
   },

@@ -60,21 +60,32 @@ pub fn is_phone(cx: &App) -> bool {
     cx.try_global::<ThemeSettings>().is_some_and(|s| s.phone)
 }
 
-/// How much of the window's foot a card keeps clear of: the shell's foot
-/// row, or the keyboard. Written by the shell every frame.
-#[derive(Clone, Copy, Default)]
-struct Foot(f32);
+/// What of the window the page keeps clear of: the status bar at its head,
+/// the shell's foot row (or the keyboard) at its foot. Written by the shell
+/// as it draws.
+#[derive(Clone, Copy, Default, PartialEq)]
+struct Room {
+    head: f32,
+    foot: f32,
+}
 
-impl Global for Foot {}
+impl Global for Room {}
 
-pub fn set_foot(height: f32, cx: &mut App) {
-    if foot(cx) != height {
-        cx.set_global(Foot(height));
+pub fn set_room(head: f32, foot: f32, cx: &mut App) {
+    let room = Room { head, foot };
+    if cx.try_global::<Room>() != Some(&room) {
+        cx.set_global(room);
     }
 }
 
+/// The room at the window's head (0 off a phone).
+pub fn head(cx: &App) -> f32 {
+    cx.try_global::<Room>().map_or(0.0, |r| r.head)
+}
+
+/// The room at the window's foot (0 off a phone).
 pub fn foot(cx: &App) -> f32 {
-    cx.try_global::<Foot>().map_or(0.0, |f| f.0)
+    cx.try_global::<Room>().map_or(0.0, |r| r.foot)
 }
 
 /// A sideways pan that began over a thing which moves sideways itself.
