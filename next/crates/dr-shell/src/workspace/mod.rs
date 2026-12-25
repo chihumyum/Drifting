@@ -2598,7 +2598,7 @@ impl Workspace {
         let sheet_h = (PROJECTS_H * reveal).round();
         // On a phone the sheet goes up as it came down, under a finger too;
         // on the desktop its view brings it down and the layer cuts it off.
-        let up = dr_ui::touch::is_phone(cx).then(|| sheet_h - PROJECTS_H);
+        let up = dr_ui::touch::is_phone(cx).then_some(sheet_h - PROJECTS_H);
         Some(
             div()
                 .absolute()
