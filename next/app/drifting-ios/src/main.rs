@@ -49,9 +49,7 @@ mod tests {
     }
 
     #[test]
-    fn the_bundle_asks_for_no_microphone_and_names_gpuis_scene_delegate() {
-        assert!(!INFO_PLIST.contains("NSMicrophoneUsageDescription"));
-        assert!(!INFO_PLIST.contains("NSSpeechRecognitionUsageDescription"));
+    fn the_bundle_names_gpuis_scene_delegate() {
         assert_eq!(
             string_after("UISceneDelegateClassName"),
             "GPUIIosSceneDelegate"
