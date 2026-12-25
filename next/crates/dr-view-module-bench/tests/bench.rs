@@ -929,19 +929,11 @@ impl gpui::Render for Conversation {
     }
 }
 
-fn phone<'a>(
-    cx: &'a mut TestAppContext,
-    e: &Env,
-    wrote: &str,
-) -> (
-    Entity<dr_shell::Workspace>,
-    Composer,
-    &'a mut VisualTestContext,
-) {
+/// Puts that stand-in in the app, with `wrote` in its composer.
+fn stand_in_agent(cx: &mut TestAppContext, wrote: &str) -> Composer {
     let composer: Composer = std::rc::Rc::new(std::cell::RefCell::new(wrote.to_owned()));
     let held = composer.clone();
     cx.update(|cx| {
-        dr_ui::touch::set_phone(true, cx);
         dr_shell::pages::set_companion(cx, |_, _, cx| dr_shell::pages::LeftPanel {
             head: cx.new(|_| Blank).into(),
             body: cx.new(|_| Conversation).into(),
@@ -955,6 +947,20 @@ fn phone<'a>(
             }
         });
     });
+    composer
+}
+
+fn phone<'a>(
+    cx: &'a mut TestAppContext,
+    e: &Env,
+    wrote: &str,
+) -> (
+    Entity<dr_shell::Workspace>,
+    Composer,
+    &'a mut VisualTestContext,
+) {
+    let composer = stand_in_agent(cx, wrote);
+    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
     let (view, cx) = window(cx, e, size(px(390.0), px(844.0)));
     (view, composer, cx)
 }
@@ -1065,4 +1071,120 @@ fn a_phone_saves_a_copy_and_shows_it(cx: &mut TestAppContext) {
             pages.len() == 1 && pages[0] != old
         })
     });
+}
+
+/// On the desktop too, for the workbench in front: another pill in front, a
+/// fill over the paper or the pill closed, and the name goes; another
+/// workbench in front, and it is that one's; the module renamed, and so is
+/// it.
+#[gpui::test]
+fn the_workbench_in_front_names_its_module_in_an_empty_composer(cx: &mut TestAppContext) {
+    let e = env();
+    let composer = stand_in_agent(cx, "");
+    let (view, cx) = workspace(cx, &e);
+    let named = |name: &str| format!("「{name}」 ");
+    let bench = open_bench(&view, &e, cx);
+    let first = named(&mine(&e).name);
+    until(cx, "the name", |_| *composer.borrow() == first);
+
+    let front = |cx: &mut VisualTestContext, target: Target| {
+        view.update(cx, |ws, cx| ws.open(target, Open::KEEP, cx));
+    };
+    let entry = Target::Entry {
+        id: e.entry.parse().unwrap(),
+        module: None,
+    };
+    front(cx, entry.clone());
+    until(cx, "it goes with the workbench", |_| {
+        composer.borrow().is_empty()
+    });
+    front(cx, module_target(&e));
+    until(cx, "and comes back with it", |_| {
+        *composer.borrow() == first
+    });
+    view.update(cx, |ws, cx| {
+        assert!(ws.enter_fill_with_motion(FillPlace::Bottom, true, cx))
+    });
+    until(cx, "a fill covers it", |_| composer.borrow().is_empty());
+    view.update(cx, |ws, cx| ws.exit_fill_with_motion(true, cx));
+    until(cx, "and gives it back", |_| *composer.borrow() == first);
+
+    bench.update(cx, |b, cx| {
+        b.change(|v| dr_view_module_bench::edit::rename(v, "旧物"), cx)
+    });
+    let first = named("旧物");
+    until(cx, "its new name", |_| *composer.borrow() == first);
+
+    // Between two workbenches, whichever was opened first.
+    let other = call(
+        &e.ws,
+        "custom_module.create",
+        json!({"value": serde_json::from_str::<Value>(include_str!(
+            "../../dr-testkit/fixtures/modules/magic-rule.driftingmodule"
+        )).unwrap()}),
+    );
+    let name = other["name"]
+        .as_str()
+        .map(str::to_owned)
+        .unwrap_or_else(|| {
+            let id = other["id"].as_str().unwrap();
+            let value = call(&e.ws, "custom_module.get", json!({"id": id}));
+            value["value"]["name"].as_str().unwrap().to_owned()
+        });
+    let other = Target::Module(other["id"].as_str().unwrap().parse().unwrap());
+    for _ in 0..2 {
+        front(cx, other.clone());
+        until(cx, "the other's name", |_| {
+            *composer.borrow() == named(&name)
+        });
+        front(cx, module_target(&e));
+        until(cx, "the first's name", |_| *composer.borrow() == first);
+    }
+
+    // Closed, with the other one still open behind.
+    front(cx, entry);
+    until(cx, "no workbench", |_| composer.borrow().is_empty());
+    front(cx, module_target(&e));
+    until(cx, "the first's name", |_| *composer.borrow() == first);
+    view.update(cx, |ws, cx| {
+        ws.nav.forget(&module_target(&e));
+        ws.nav.forget(&other);
+        cx.notify();
+    });
+    until(cx, "closed", |_| composer.borrow().is_empty());
+}
+
+/// What the author has in the composer is the author's: no name goes in
+/// before it, after it or in its place, and one that was added to stays.
+#[gpui::test]
+fn on_the_desktop_too_a_draft_is_never_written_over(cx: &mut TestAppContext) {
+    let e = env();
+    let composer = stand_in_agent(cx, "先看看第三章");
+    let (view, cx) = workspace(cx, &e);
+    let entry = Target::Entry {
+        id: e.entry.parse().unwrap(),
+        module: None,
+    };
+    let away_and_back = |cx: &mut VisualTestContext| {
+        view.update(cx, |ws, cx| ws.open(entry.clone(), Open::KEEP, cx));
+        until(cx, "the entry", |cx| !shown(cx, "module-bench"));
+        view.update(cx, |ws, cx| ws.open(module_target(&e), Open::KEEP, cx));
+        until(cx, "the workbench", |cx| shown(cx, "module-bench"));
+    };
+    let bench = open_bench(&view, &e, cx);
+    away_and_back(cx);
+    assert_eq!(*composer.borrow(), "先看看第三章");
+
+    composer.borrow_mut().clear();
+    away_and_back(cx);
+    let named = format!("「{}」 ", mine(&e).name);
+    until(cx, "the name", |_| *composer.borrow() == named);
+    composer.borrow_mut().push_str("每条一行");
+    let wrote = composer.borrow().clone();
+    bench.update(cx, |b, cx| {
+        b.change(|v| dr_view_module_bench::edit::rename(v, "旧物"), cx)
+    });
+    settle(&bench, cx);
+    away_and_back(cx);
+    assert_eq!(*composer.borrow(), wrote);
 }
