@@ -270,7 +270,7 @@ pub struct LibraryPanel {
     pub(crate) pending_reveal: Option<String>,
     /// Key whose hover card has `移到素材夹` unfolded.
     pub(crate) move_open_for: Option<String>,
-    /// A row whose hover card is held open (captures, tests).
+    /// A row whose hover card is held open (captures).
     pub(crate) card_open: Option<String>,
     pub(crate) sheet_asset: Option<String>,
     pub(crate) sheet_page: Option<Entity<MediaPage>>,
@@ -1235,7 +1235,8 @@ impl LibraryPanel {
         cx.notify();
     }
 
-    /// Holds row `key`'s hover card open (`None`: back to the pointer).
+    /// Holds row `key`'s hover card open whatever the pointer does (captures);
+    /// `None` holds none.
     pub fn show_card(&mut self, key: Option<String>, cx: &mut Context<Self>) {
         self.card_open = key;
         cx.notify();

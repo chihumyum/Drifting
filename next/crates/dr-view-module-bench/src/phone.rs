@@ -29,7 +29,10 @@ use gpui::{
 };
 use std::rc::Rc;
 
-use crate::state::{Bench, Content};
+use crate::{
+    naming,
+    state::{Bench, Content},
+};
 
 /// The most of the window's room the preview takes: the conversation has the
 /// rest, over the keyboard too.
@@ -77,10 +80,9 @@ impl PhoneBench {
             return;
         }
         let bench = self.bench.read(cx);
-        let Some(name) = bench.name().filter(|n| !n.trim().is_empty()) else {
+        let Some(words) = bench.name().and_then(naming::words) else {
             return;
         };
-        let words = format!("「{}」 ", name.trim());
         let ws = bench.ws.clone();
         self.named = true;
         ws.update(cx, |ws, cx| ws.offer_agent_words(words, window, cx))

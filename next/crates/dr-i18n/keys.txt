@@ -523,7 +523,6 @@ reviewPanel.commentPlaceholder
 reviewPanel.empty
 reviewPanel.filters.all
 reviewPanel.groupBy.flat
-reviewPanel.groupBy.target
 reviewPanel.groups.deleted
 reviewPanel.groups.floating
 reviewPanel.newComment

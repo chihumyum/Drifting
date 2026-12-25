@@ -1295,8 +1295,7 @@
       "all": "両方"
     },
     "groupBy": {
-      "flat": "なし",
-      "target": "場所別"
+      "flat": "なし"
     },
     "groups": {
       "deleted": "削除済み",
@@ -2142,6 +2141,7 @@
     "commentFromHeader": "コメント · {{where}}",
     "commentFromSimple": "コメント",
     "drawRegionComment": "範囲を囲んでコメント",
+    "groupEntry": "項目別",
     "handToAgent": "Agent に渡す",
     "jumpToPlace": "元の場所へ",
     "noteForAgent": "Agent へのメモ…",

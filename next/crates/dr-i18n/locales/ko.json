@@ -1295,8 +1295,7 @@
       "all": "둘 다"
     },
     "groupBy": {
-      "flat": "없음",
-      "target": "위치별"
+      "flat": "없음"
     },
     "groups": {
       "deleted": "삭제됨",
@@ -2142,6 +2141,7 @@
     "commentFromHeader": "메모 · {{where}}",
     "commentFromSimple": "메모",
     "drawRegionComment": "영역을 지정해 메모",
+    "groupEntry": "항목별",
     "handToAgent": "Agent에게 넘기기",
     "jumpToPlace": "해당 위치로 이동",
     "noteForAgent": "Agent에게 남길 말…",

@@ -745,6 +745,7 @@
     "commentFromHeader": "批注 · {{where}}",
     "commentFromSimple": "批注",
     "drawRegionComment": "框一块写批注",
+    "groupEntry": "按条目",
     "handToAgent": "交给 Agent",
     "jumpToPlace": "去那一处",
     "noteForAgent": "写给 Agent…",

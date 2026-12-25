@@ -339,6 +339,8 @@ pub struct ReviewView {
     auto_scroll_id: Option<String>,
     last_prose_focus: Vec<String>,
     floating_composer: Option<(Entity<CommentEditor>, Subscription)>,
+    /// It was asked for: the list goes to its head, where it is.
+    composer_due: bool,
     pub(crate) retarget_for: Option<String>,
     snapshot_modal: Option<String>,
     toolbar_menu_open: bool,
@@ -492,6 +494,7 @@ impl ReviewView {
             auto_scroll_id: None,
             last_prose_focus: Vec::new(),
             floating_composer: None,
+            composer_due: false,
             retarget_for: None,
             snapshot_modal: None,
             toolbar_menu_open: false,
@@ -2243,6 +2246,16 @@ impl ReviewView {
         self.group_mode
     }
 
+    /// What the button that groups the list says: one group an entry (a file
+    /// of the library, what was deleted and what hangs on nothing have
+    /// their own), or none.
+    pub fn group_label(&self) -> &'static str {
+        self.i18n.t(match self.group_mode {
+            GroupMode::ByTarget => keys::v3_review::GROUP_ENTRY,
+            GroupMode::Flat => keys::review_panel::group_by::FLAT,
+        })
+    }
+
     pub fn set_group_mode(&mut self, mode: GroupMode, cx: &mut Context<Self>) {
         self.group_mode = mode;
         self.save_prefs();
@@ -2266,7 +2279,10 @@ impl ReviewView {
     }
 
     pub fn open_floating_composer(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.floating_composer.is_some() {
+        self.composer_due = true;
+        cx.notify();
+        if let Some((field, _)) = &self.floating_composer {
+            field.update(cx, |field, cx| field.focus(window, cx));
             return;
         }
         let ph: SharedString = self
@@ -2314,7 +2330,6 @@ impl ReviewView {
         );
         field.update(cx, |f, cx| f.focus(window, cx));
         self.floating_composer = Some((field, sub));
-        cx.notify();
     }
 
     pub fn submit_floating_rich_comment(&mut self, rich: RichText, cx: &mut Context<Self>) {
@@ -5109,10 +5124,7 @@ impl ReviewView {
             SortOrder::Oldest => self.i18n.t(keys::v3_review::SORT_OLDEST).into(),
             SortOrder::Updated => self.i18n.t(keys::left_sidebar::sort::UPDATED_AT).into(),
         };
-        let group_label: SharedString = match self.group_mode {
-            GroupMode::ByTarget => self.i18n.t(keys::review_panel::group_by::TARGET).into(),
-            GroupMode::Flat => self.i18n.t(keys::review_panel::group_by::FLAT).into(),
-        };
+        let group_label: SharedString = self.group_label().into();
         let narrow = self.effective_list_width(self.panel_width.get()) < 260.0;
         let sort_btn = {
             let entity = entity.clone();
@@ -5175,14 +5187,18 @@ impl ReviewView {
         });
         let new_comment_btn = {
             let entity = entity.clone();
-            PanelIconButton::new(
-                ElementId::Name(format!("{}-new-floating", self.id).into()),
-                Icon::Plus,
-            )
-            .label(self.i18n.t(keys::review_panel::NEW_COMMENT))
-            .on_click(move |_, window, cx| {
-                entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
-            })
+            let id = SharedString::from(format!("{}-new-floating", self.id));
+            let selector = id.clone();
+            div()
+                .debug_selector(move || selector.to_string())
+                .flex_none()
+                .child(
+                    PanelIconButton::new(ElementId::Name(id), Icon::Plus)
+                        .label(self.i18n.t(keys::review_panel::NEW_COMMENT))
+                        .on_click(move |_, window, cx| {
+                            entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
+                        }),
+                )
         };
         let scope_sel = format!("{}-scope", self.id);
         let mut row1_right = div()
@@ -5549,21 +5565,16 @@ impl ReviewView {
             {
                 top = held;
             }
-            // A phone's new comment is written over the list's first row,
-            // whichever row was at the top.
-            let writes = |keys: &[ReviewRowKey]| {
-                matches!(keys.first(), Some(ReviewRowKey::FloatingComposer))
-            };
-            if dr_ui::touch::is_phone(cx) && writes(&next_keys) && !writes(&self.list_keys) {
-                top = ListOffset::default();
-            }
             self.list.reset(row_specs.len());
             self.list.scroll_to(top);
             self.list_keys = next_keys;
         }
         self.list_columns = self.columns;
         self.list_subject = self.sheet_id.clone();
-        if let Some(index) = reveal_index.or(reveal_tile) {
+        let composer_due = std::mem::take(&mut self.composer_due);
+        if composer_due && self.floating_composer.is_some() {
+            self.list.scroll_to(ListOffset::default());
+        } else if let Some(index) = reveal_index.or(reveal_tile) {
             self.list.scroll_to(ListOffset {
                 item_ix: index,
                 offset_in_item: px(0.0),

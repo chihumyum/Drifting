@@ -946,6 +946,65 @@ fn fill_and_unfill_flip_animation_has_zero_end_snap_including_from_beside_the_sh
     }
 }
 
+/// A file's hover card opens as every other: the pointer resting on its row
+/// (or its picture) brings it, it stays while the pointer is on it and its
+/// folders unfold, and it goes once the pointer has left both.
+#[gpui::test]
+fn a_file_has_its_card_under_a_resting_pointer(cx: &mut TestAppContext) {
+    use dr_view_material::library::ViewMode;
+    use gpui::{Modifiers, point};
+
+    let e = env();
+    let id = dr_view_material::import::import_bytes(
+        &e.ws,
+        &e.book,
+        None,
+        dr_testkit::media::png(300, 300),
+        "方图草稿",
+    )
+    .unwrap()
+    .material;
+    let (panel, mut cx) = open(cx, &e);
+    let cx = &mut cx;
+    // The card floats beside the column.
+    cx.simulate_resize(size(px(900.), px(700.)));
+    let row: &'static str = Box::leak(format!("library-card-{id}").into_boxed_str());
+    let rest = |cx: &mut VisualTestContext, at, ms| {
+        cx.simulate_mouse_move(at, None, Modifiers::none());
+        draw(cx);
+        cx.executor().advance_clock(Duration::from_millis(ms));
+        draw(cx);
+        draw(cx);
+    };
+    let away = point(px(890.), px(690.));
+    let folders = "library-hc-move-toggle";
+    for mode in [ViewMode::List, ViewMode::Masonry] {
+        panel.update(cx, |p, cx| p.set_view_mode(mode, cx));
+        wait_for(cx, |cx| cx.debug_bounds(row).is_some());
+        rest(cx, away, 400);
+        assert!(cx.debug_bounds(folders).is_none());
+        let at = cx.debug_bounds(row).unwrap().center();
+        rest(cx, at, 100);
+        assert!(
+            cx.debug_bounds(folders).is_none(),
+            "not in passing, {mode:?}"
+        );
+        rest(cx, at, 200);
+        let toggle = cx.debug_bounds(folders);
+        let toggle = toggle.unwrap_or_else(|| panic!("no card, {mode:?}"));
+
+        rest(cx, toggle.center(), 600);
+        assert!(cx.debug_bounds(folders).is_some(), "it stays, {mode:?}");
+        cx.simulate_click(toggle.center(), Modifiers::none());
+        draw(cx);
+        rest(cx, toggle.center(), 600);
+        assert!(cx.debug_bounds(folders).is_some(), "and unfolds, {mode:?}");
+        cx.simulate_click(toggle.center(), Modifiers::none());
+        rest(cx, away, 400);
+        assert!(cx.debug_bounds(folders).is_none(), "it goes, {mode:?}");
+    }
+}
+
 /// A phone's filled library is the same column, wider: two columns of cards
 /// inside the window, and a tap opens the file on the paper, no sheet beside
 /// (docs/rust-rewrite/phone.md).

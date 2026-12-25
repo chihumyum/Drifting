@@ -763,6 +763,7 @@
     "commentFromHeader": "Commentaire · {{where}}",
     "commentFromSimple": "Commentaire",
     "drawRegionComment": "Encadrer une zone et commenter",
+    "groupEntry": "Par entrée",
     "handToAgent": "Confier à Agent",
     "jumpToPlace": "Aller à l’emplacement",
     "noteForAgent": "Note pour Agent…",

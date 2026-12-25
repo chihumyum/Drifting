@@ -10,6 +10,7 @@
 //! - [`page`]: the paper (name, what it is, the preview's four rows, the
 //!   preview); [`panels`]: the side columns.
 //! - [`phone`]: the whole of it on a phone, the preview over the Agent.
+//! - `naming`: the module's name in the Agent's empty composer.
 //!
 //! Three ways in, one workbench: 「新建模块…」 and a module row's 「改」 in
 //! the entry template editor (`dr-view-templates`), the Agent's
@@ -17,6 +18,7 @@
 //! (`dr-view-shelf`): each opens `Target::Module` ([`open`]).
 
 pub mod edit;
+mod naming;
 pub mod page;
 pub mod panels;
 pub mod phone;
@@ -57,6 +59,7 @@ impl Global for Names {}
 pub fn init(cx: &mut App) {
     cx.set_global(Benches::default());
     cx.set_global(Names::default());
+    cx.set_global(naming::Named::default());
     dr_shell::pages::add_page_view(cx, |target, host, window, cx| {
         let Target::Module(id) = target else {
             return None;

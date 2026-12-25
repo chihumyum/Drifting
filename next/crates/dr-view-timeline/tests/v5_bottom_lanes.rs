@@ -572,6 +572,122 @@ fn a_lanes_buttons_are_on_its_hover_card(cx: &mut TestAppContext) {
     );
 }
 
+/// Opens lane `lane`'s list of entries from its hover card.
+fn open_entries_of(host: &Entity<Host>, lane: &str, cx: &mut VisualTestContext) {
+    use dr_shell::{nav::Target, pages::PageMenuHost};
+
+    let (ws, tl) = host.read_with(cx, |h, _| (h.workspace.clone(), h.timeline.clone()));
+    let extra = tl.update(cx, |t, cx| t.lane_card_rows(lane, cx));
+    let target = Target::Entry {
+        id: lane.parse().unwrap(),
+        module: None,
+    };
+    cx.update(|window, cx| {
+        let row = dr_shell::v3::card::rows(&target, &PageMenuHost::of(&ws, cx), &extra, cx)
+            .into_iter()
+            .find(|row| row.id.as_ref() == format!("v3-lane-hc-entries-{lane}"))
+            .expect("the lane's card lists the entries");
+        (row.run.expect("it opens"))(window, cx);
+    });
+    frame(cx);
+}
+
+/// Clicks `entry` in the open list, scrolled to.
+fn pick(entry: &str, cx: &mut VisualTestContext) {
+    let row = leak(format!("v3-entry-picker-{entry}"));
+    let first = bounds(cx, "v3-lane-new-entry");
+    // The list shows 360 of its rows at once (`popup`).
+    let foot = (first.top() + px(340.)).min(px(710.));
+    for _ in 0..200 {
+        let at = bounds(cx, row);
+        if at.center().y < foot && at.center().y > first.top() {
+            cx.simulate_click(at.center(), Modifiers::none());
+            frame(cx);
+            return;
+        }
+        cx.simulate_event(ScrollEvent {
+            position: first.center(),
+            delta: ScrollDelta::Pixels(point(px(0.), px(-40.))),
+            ..Default::default()
+        });
+        frame(cx);
+    }
+    panic!("{entry} is not in the list");
+}
+
+/// 2026-12-25 作者同意：an entry already on the timeline, picked from another
+/// lane's list, keeps its place and its length on every lane and is only
+/// hung on that one more, in one undo step. Picked for a lane it is on,
+/// nothing is written. One not on the timeline yet goes after the last card.
+#[gpui::test]
+fn an_entry_picked_for_another_lane_keeps_its_place(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let home = lanes_home(&lib, &id);
+    let lines = lines_in(&lib, &id, &home, &["甲线", "乙线", "丙线"]);
+    view_on(&lib, &id, &home);
+    let shelf = root_of(&lib, &id, TPL_GROUP);
+    let (card, far, new) = (
+        create(&lib, &id, Some(&shelf), TPL_CHAPTER, "雨夜"),
+        create(&lib, &id, Some(&shelf), TPL_CHAPTER, "码头"),
+        create(&lib, &id, Some(&shelf), TPL_CHAPTER, "天亮"),
+    );
+    for (entry, at, span) in [(&card, 5., 3.), (&far, 40., 2.)] {
+        call(
+            &lib,
+            "timeline_view.place",
+            json!({"book": id, "view": VIEW, "entry": entry, "lane": lines[0], "at": at, "span": span}),
+        );
+    }
+    let (host, cx) = visual(cx, &lib, &id);
+    open_view(&host, &lib, &id, cx);
+    let tl = host.read_with(cx, |h, _| h.timeline.clone());
+    // Where `entry` stands on each of the three lanes.
+    let stands = |entry: &str, cx: &mut VisualTestContext| {
+        tl.read_with(cx, |t, _| t.lanes())
+            .iter()
+            .map(|lane| {
+                let on = lane.clips.iter().find(|c| c.entry == entry);
+                on.map(|c| (c.at, c.span))
+            })
+            .collect::<Vec<_>>()
+    };
+    let there = Some((5., Some(3.)));
+    assert_eq!(stands(&card, cx), [there, None, None]);
+
+    open_entries_of(&host, &lines[1], cx);
+    pick(&card, cx);
+    // At once, and as the library has it.
+    assert_eq!(stands(&card, cx), [there, there, None]);
+    wait(cx, |_| {
+        call(&lib, "membership.list", json!({"book": id}))
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|m| m["member"] == json!(card) && m["host"] == json!(lines[1]))
+    });
+    sync(&host, &lib, &id, cx);
+    assert_eq!(stands(&card, cx), [there, there, None]);
+
+    // Again for the same lane: the list closes and nothing is written.
+    let revision = |lib: &Library| Book::load(lib, &id).unwrap().v3().unwrap().revision.clone();
+    let before = revision(&lib);
+    open_entries_of(&host, &lines[1], cx);
+    pick(&card, cx);
+    assert!(cx.debug_bounds("v3-lane-new-entry").is_none());
+    std::thread::sleep(Duration::from_millis(200));
+    frame(cx);
+    assert_eq!(revision(&lib), before);
+
+    // So the one step there is to undo is the hanging.
+    lib.undo(&Actor::User).unwrap().expect("undoable");
+    sync(&host, &lib, &id, cx);
+    assert_eq!(stands(&card, cx), [there, None, None]);
+
+    open_entries_of(&host, &lines[2], cx);
+    pick(&new, cx);
+    assert_eq!(stands(&new, cx), [None, None, Some((43., None))]);
+}
+
 #[gpui::test]
 fn removing_a_lane_from_view_hides_only_in_active_view_restores_and_undoes(
     cx: &mut TestAppContext,
