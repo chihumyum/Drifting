@@ -115,7 +115,7 @@ pub(super) fn strip(
                     return;
                 }
                 if e.phase == TouchPhase::Started {
-                    if !bounds.contains(&e.start_position) || !window.is_window_active() {
+                    if !bounds.contains(&e.start_position) {
                         return;
                     }
                     window.prevent_default();
