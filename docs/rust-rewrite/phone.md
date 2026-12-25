@@ -71,7 +71,7 @@
 
 时间线在 `next/crates/dr-view-timeline/src/v3/phone/`：`sheet.rs`（横竖换算）、`hand.rs`（滚、按住、挪）、`menus.rs`（几张卡）、`mod.rs`（画）。数据、落点和写入都是桌面那一套。
 
-触摸测试在 `next/crates/dr-shell/tests/phone.rs`，读与写的在 `next/crates/dr-view-page/tests/v5_phone.rs`，时间线的在 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
+触摸测试在 `next/crates/dr-shell/tests/phone.rs`、`next/crates/dr-view-page/tests/v5_phone.rs`（读与写）和 `next/crates/dr-view-timeline/tests/phone.rs`：真的触摸事件走 GPUI 的识别器。
 
 ## 在 Mac 上看
 
