@@ -44,6 +44,14 @@ fn open(cx: &mut TestAppContext) -> (WindowHandle<AuthDialog>, VisualTestContext
     cx.update(|cx| {
         touch::set_phone(true, cx);
         touch::set_room(47.0, 34.0, 34.0, cx);
+        dr_shell::Settings::update(cx, |f| {
+            f.set(
+                dr_shell::settings::registry::REDUCE_MOTION,
+                true.into(),
+                None,
+            )
+        })
+        .unwrap();
     });
     let closed = Rc::new(Cell::new(false));
     let close: Close = Rc::new({
@@ -58,11 +66,14 @@ fn open(cx: &mut TestAppContext) -> (WindowHandle<AuthDialog>, VisualTestContext
 }
 
 fn draw(cx: &mut VisualTestContext) {
-    cx.run_until_parked();
-    cx.update(|window, cx| {
-        window.refresh();
-        window.draw(cx).clear(cx);
-    });
+    // A page that leaves runs its way back after the next frame.
+    for _ in 0..2 {
+        cx.run_until_parked();
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+        });
+    }
     cx.run_until_parked();
 }
 

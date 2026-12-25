@@ -392,6 +392,7 @@ fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) 
         touch::set_room(47.0, 34.0, 34.0, cx);
     });
     let (view, cx) = setup(cx, lib);
+    cx.update(|_, cx| dr_ui::theme::set_reduce_motion(Some(true), cx));
     cx.simulate_resize(size(px(W), px(H)));
     cx.update(|window, cx| {
         window.dispatch_action(Box::new(dr_shell::actions::ImportDocuments), cx)
@@ -425,5 +426,8 @@ fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) 
     assert!(start.size.height >= px(44.0) && start.bottom() <= px(H - 34.0));
     let back = at(cx, "import-documents-back");
     cx.simulate_click(back.center(), Modifiers::none());
-    wait(cx, |cx| dialog(&view, cx).is_none());
+    wait(cx, |cx| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        dialog(&view, cx).is_none()
+    });
 }

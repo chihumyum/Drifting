@@ -547,6 +547,7 @@ fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) 
     cx.update(|cx| {
         touch::set_phone(true, cx);
         touch::set_room(47.0, 34.0, 34.0, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
     });
     let (dialog, cx) = open(cx, &e, Request::Manuscript);
     cx.simulate_resize(size(px(W), px(H)));
@@ -592,6 +593,7 @@ fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) 
     });
     let back = at(cx, "manuscript-export-back");
     cx.simulate_click(back.center(), Modifiers::none());
-    cx.run_until_parked();
+    draw(cx);
+    draw(cx);
     assert!(closed.get());
 }

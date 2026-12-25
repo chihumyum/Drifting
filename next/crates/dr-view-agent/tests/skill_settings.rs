@@ -281,3 +281,66 @@ fn the_open_skill_saves_as_it_is_edited_but_not_a_name_another_skill_has(cx: &mu
             && cx.debug_bounds("skill-name-taken").is_none()
     });
 }
+
+/// On a phone the opened Skill is a page over the settings: its three words
+/// one under another at a finger's size, 「导出」 and 「删除」 under them, and
+/// the way back saves it and shows the list again.
+#[gpui::test]
+fn on_a_phone_a_skill_opens_as_a_page_over_the_list(cx: &mut TestAppContext) {
+    use dr_ui::touch;
+    use gpui::{px, size};
+    let f = Fixture::new();
+    let path = f.folder("talk", "对话节奏", "检查对话。");
+    f.call("skill.import", json!({"path": path}));
+    let (_, _) = open(cx, &f, true);
+    cx.update(|cx| {
+        dr_view_agent::skill_settings::init(cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+        touch::set_phone(true, cx);
+    });
+    let (_shell, cx) = cx.add_window_view(dr_shell::Workspace::new);
+    cx.simulate_resize(size(px(393.0), px(852.0)));
+    cx.update(|window, cx| {
+        window.activate_window();
+        dr_shell::settings::open_section(dr_shell::settings::registry::Section::Skill, window, cx);
+    });
+    let id = f.call("skill.list", json!({}))[0]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let row = format!("skill-open-{id}");
+    wait(cx, |cx| bounds(cx, &row).is_some());
+    assert!(bounds(cx, &format!("skill-delete-{id}")).is_none());
+    click(cx, &row);
+    wait(cx, |cx| cx.debug_bounds("skill-page").is_some());
+    let page = cx.debug_bounds("skill-page").unwrap();
+    assert_eq!((page.right(), page.bottom()), (px(393.0), px(852.0)));
+    assert!(cx.debug_bounds("skill-back").is_none(), "one way back");
+    for selector in ["skill-name", "skill-description", "skill-body-box"] {
+        let at = cx
+            .debug_bounds(selector)
+            .unwrap_or_else(|| panic!("{selector} is drawn"));
+        assert!(at.size.height >= px(44.0), "{selector} {at:?}");
+        assert!(
+            at.left() >= px(0.0) && at.right() <= px(393.0),
+            "{selector} {at:?}"
+        );
+    }
+    click(cx, "skill-name");
+    cx.simulate_keystrokes("secondary-a");
+    cx.simulate_input("对话的节奏");
+    click(cx, "skill-page-back");
+    wait(cx, |cx| cx.debug_bounds("skill-page").is_none());
+    assert!(cx.debug_bounds("settings-skill-page").is_some());
+    wait(cx, |_| {
+        f.call("skill.list", json!({}))[0]["name"] == "对话的节奏"
+    });
+
+    // 「删除」 on its page: gone, and the list says so where it was.
+    wait(cx, |cx| bounds(cx, &row).is_some());
+    click(cx, &row);
+    wait(cx, |cx| cx.debug_bounds("skill-detail-delete").is_some());
+    click(cx, "skill-detail-delete");
+    wait(cx, |cx| cx.debug_bounds("skill-page").is_none());
+    assert!(cx.debug_bounds("skill-note-removed").is_some());
+}

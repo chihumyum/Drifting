@@ -613,7 +613,7 @@ impl SettingsPanel {
                             .truncate()
                             .font_role(Role::Structure)
                             .weight(weight::MEDIUM)
-                            .type_px(18.0, 26.0)
+                            .type_px(theme.scale.title - 2.0, theme.scale.line_title - 2.0)
                             .text_color(p.ink(1).solid())
                             .child(crate::account::display_name(cx)),
                     )

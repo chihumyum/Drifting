@@ -628,6 +628,8 @@ impl Render for FeedbackDialog {
         let message = self.message.clone();
         if theme.touch() {
             return div()
+                .absolute()
+                .inset_0()
                 .key_context(KEY_CONTEXT)
                 .child(self.on_phone(title, by_email, can_send, window, cx));
         }

@@ -685,25 +685,34 @@ fn on_a_phone_it_is_a_page_with_its_button_over_the_keyboard(cx: &mut TestAppCon
     use dr_ui::touch;
     use gpui::size;
     const W: f32 = 393.0;
-    const H: f32 = 852.0;
     const KEYBOARD: f32 = 336.0;
+    let fake = FakeService::start(&[]);
     cx.update(|cx| {
+        dr_shell::init(info(), Services::default(), SettingsFile::in_memory(), cx);
+        dr_view_feedback::init(hosted(&fake), cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
         touch::set_phone(true, cx);
         touch::set_room(47.0, 34.0, KEYBOARD, cx);
     });
-    let fake = FakeService::start(&[]);
-    let (ws, cx) = setup(cx, hosted(&fake));
-    for height in [H, 667.0] {
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    let (d, cx) = cx.add_window_view(move |window, cx| {
+        FeedbackDialog::new(
+            None,
+            std::rc::Rc::new(move |_, _| seen.set(true)),
+            window,
+            cx,
+        )
+    });
+    write(&d, "写到一半的话。", "writer@example.test", cx);
+    cx.update(|_, cx| d.update(cx, |d, cx| d.toggle_preview(cx)));
+    let at = |cx: &mut VisualTestContext, s: &'static str| {
+        cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"))
+    };
+    for height in [852.0, 667.0] {
         cx.simulate_resize(size(px(W), px(height)));
-        cx.dispatch_action(SendFeedback);
         cx.run_until_parked();
-        let d = dialog(&ws, cx).expect("the page");
-        write(&d, "写到一半的话。", "writer@example.test", cx);
-        cx.update(|_, cx| d.update(cx, |d, cx| d.toggle_preview(cx)));
         draw(cx);
-        let at = |cx: &mut VisualTestContext, s: &'static str| {
-            cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"))
-        };
         let page = at(cx, "feedback-dialog");
         assert_eq!((page.right(), page.bottom()), (px(W), px(height)));
         let send = at(cx, "feedback-send");
@@ -711,9 +720,12 @@ fn on_a_phone_it_is_a_page_with_its_button_over_the_keyboard(cx: &mut TestAppCon
         assert!(send.bottom() <= px(height - KEYBOARD), "{send:?}");
         let preview = at(cx, "feedback-preview-card");
         assert!(preview.left() >= px(0.0) && preview.right() <= px(W));
-        assert_eq!(d.read_with(cx, |d, _| d.phase()), Phase::Editing);
-        let back = at(cx, "feedback-dialog-back").center();
-        click(back, cx);
-        assert!(dialog(&ws, cx).is_none());
     }
+    assert_eq!(d.read_with(cx, |d, _| d.phase()), Phase::Editing);
+    let back = at(cx, "feedback-dialog-back").center();
+    click(back, cx);
+    // The page is out of the window, then it is closed.
+    draw(cx);
+    cx.run_until_parked();
+    assert!(closed.get());
 }

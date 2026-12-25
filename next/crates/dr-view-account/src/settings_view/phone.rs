@@ -145,7 +145,7 @@ impl AccountSettingsView {
                             .truncate()
                             .font_role(Role::Structure)
                             .weight(dr_ui::fonts::weight::MEDIUM)
-                            .type_px(18.0, 26.0)
+                            .type_px(theme.scale.title - 2.0, theme.scale.line_title - 2.0)
                             .text_color(p.ink(1).solid())
                             .child(dr_shell::account::display_name(cx)),
                     )

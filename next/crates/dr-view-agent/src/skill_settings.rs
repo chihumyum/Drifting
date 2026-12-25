@@ -12,6 +12,9 @@
 //!   「名字」。」 (where the removed Skill was). It goes with its 「好」, or
 //!   when the page is left.
 //! - A Skill just imported is lit for a moment at the top.
+//! - On a phone the opened Skill is a page over the list
+//!   (`docs/rust-rewrite/phone.md`); it carries 「导出」 and 「删除」, a row has
+//!   none.
 
 use std::{
     cell::RefCell,
@@ -29,12 +32,14 @@ use dr_shell::{
 };
 use dr_ui::{
     Theme,
-    components::{Button, paper, toggles::Switch},
+    components::{Button, paper, scroll_y, toggles::Switch},
     fonts::Role,
+    form,
     input::{FieldEvent, TextArea, TextField},
     sand::{self, Icon},
     style::DrStyled as _,
     tokens::radius,
+    touch,
 };
 use dr_workspace::{
     Actor, Workspace,
@@ -112,9 +117,8 @@ pub fn init(cx: &mut App) {
             .borrow()
             .get(&window.window_handle().window_id())
             .cloned()?;
-        view.read(cx)
-            .detail
-            .is_some()
+        // A phone's page has its own way back.
+        (view.read(cx).detail.is_some() && !touch::is_phone(cx))
             .then(|| back_link(view, window, cx))
     });
     settings::set_module_row_when(cx, ROW, move |window, cx| {
@@ -594,14 +598,15 @@ impl SkillsView {
             this.update_in(cx, |view, window, cx| {
                 view.close_detail(cx);
                 let value = detail.value;
+                let phone = touch::is_phone(cx);
+                let dress = move |field: TextField| {
+                    if phone { field.tall() } else { field.bare() }
+                };
                 let name = cx.new(|cx| {
-                    TextField::new("skill-name", window, cx)
-                        .bare()
-                        .with_text(value.name)
+                    dress(TextField::new("skill-name", window, cx)).with_text(value.name)
                 });
                 let description = cx.new(|cx| {
-                    TextField::new("skill-description", window, cx)
-                        .bare()
+                    dress(TextField::new("skill-description", window, cx))
                         .with_text(value.description)
                 });
                 let body =
@@ -623,8 +628,12 @@ impl SkillsView {
                     edits: 0,
                     _fields: fields,
                 });
-                // In place of the list: its head (「‹ Skill」) in view.
-                dr_shell::settings::reveal_section(Section::Skill, window, cx);
+                if phone {
+                    view.show_page(window, cx);
+                } else {
+                    // In place of the list: its head (「‹ Skill」) in view.
+                    dr_shell::settings::reveal_section(Section::Skill, window, cx);
+                }
                 cx.notify();
             })
             .ok();
@@ -743,6 +752,25 @@ impl SkillsView {
         self.detail = None;
     }
 
+    /// On a phone: the open Skill as a page over the settings, gone once no
+    /// Skill is open.
+    fn show_page(&self, window: &mut Window, cx: &mut Context<Self>) {
+        let (skills, handle) = (cx.entity(), window.window_handle());
+        cx.defer(move |cx| {
+            let page = cx.new(|cx| {
+                let _skills = cx.observe(&skills, |_: &mut SkillPage, skills, cx| {
+                    if skills.read(cx).detail.is_none() {
+                        let id = cx.entity_id();
+                        cx.defer(move |cx| dr_shell::dialogs::hide(cx, id));
+                    }
+                    cx.notify();
+                });
+                SkillPage { skills, _skills }
+            });
+            dr_shell::dialogs::show_in(handle, cx, page.into());
+        });
+    }
+
     /// 「‹ Skill」: back to the list.
     fn back(&mut self, cx: &mut Context<Self>) {
         if self.detail.is_some() {
@@ -769,8 +797,8 @@ impl Render for SkillsView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.set_book(crate::settings::active_book(window, cx), cx);
         let el = match &self.detail {
-            Some(_) => self.render_detail(window, cx),
-            None => self.render_list(window, cx),
+            Some(_) if !touch::is_phone(cx) => self.render_detail(window, cx),
+            _ => self.render_list(window, cx),
         };
         div()
             .id("skill-settings")
@@ -780,6 +808,52 @@ impl Render for SkillsView {
     }
 }
 
+/// The open Skill on a phone.
+struct SkillPage {
+    skills: Entity<SkillsView>,
+    _skills: Subscription,
+}
+
+impl Render for SkillPage {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let body = self
+            .skills
+            .update(cx, |view, cx| view.render_detail(window, cx));
+        let name = self
+            .skills
+            .read(cx)
+            .detail
+            .as_ref()
+            .map(|detail| detail.name.read(cx).text())
+            .unwrap_or_default();
+        let skills = self.skills.clone();
+        touch::Page::new(
+            "skill-page",
+            name,
+            t(cx, keys::shell_ui::BACK_PLAIN),
+            move |window, cx| {
+                window.blur(cx);
+                skills.update(cx, |view, cx| view.back(cx))
+            },
+        )
+        .render(
+            scroll_y("skill-page-body")
+                .size_full()
+                .px(px(form::INSET))
+                .pt(px(8.0))
+                .pb(px(touch::edge(cx) + 24.0))
+                .child(body),
+            window,
+            cx,
+        )
+    }
+}
+
+/// How far a row's words stand in: on a phone its slip's own inset does.
+fn row_inset(theme: &Theme) -> f32 {
+    if theme.touch() { 0.0 } else { ROW_PAD_X }
+}
+
 impl SkillsView {
     fn render_list(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
@@ -787,7 +861,7 @@ impl SkillsView {
         let book = self.book.is_some();
         let mut column = div().w_full().flex().flex_col().child(
             // Sized to its words, as 「管理 API Key」 on the Agent page.
-            div().flex().px(px(ROW_PAD_X)).py(px(4.0)).child(
+            div().flex().px(px(row_inset(&theme))).py(px(4.0)).child(
                 Button::new("skill-import", t(cx, k::IMPORT))
                     .on_click(cx.listener(|view, _, _, cx| view.import(cx))),
             ),
@@ -816,7 +890,7 @@ impl SkillsView {
             column = column.child(
                 div()
                     .mt(px(14.0))
-                    .px(px(ROW_PAD_X))
+                    .px(px(row_inset(&theme)))
                     .flex()
                     .justify_end()
                     .font_role(Role::Ui)
@@ -971,7 +1045,7 @@ impl SkillsView {
             .aria_label(SharedString::from(skill.name.clone()))
             .relative()
             .w_full()
-            .px(px(ROW_PAD_X))
+            .px(px(row_inset(&theme)))
             .py(px(theme.density.page().row_pad_y))
             .rounded(px(radius::MD))
             .when(rule && !lit, |el| {
@@ -993,7 +1067,7 @@ impl SkillsView {
                     .children(switch),
             )
             .children(same_name)
-            .child(actions)
+            .when(!theme.touch(), |el| el.child(actions))
             .into_any_element()
     }
 
@@ -1084,7 +1158,11 @@ impl SkillsView {
                 .text_color(p.ink(3).solid())
                 .child(t(cx, key))
         };
+        let stacked = theme.touch();
         let line = |key: Key, value: AnyElement, cx: &App| {
+            if stacked {
+                return form::field(t(cx, key), value, &theme);
+            }
             div()
                 .w_full()
                 .flex()
@@ -1171,7 +1249,7 @@ impl SkillsView {
             });
         div()
             .w_full()
-            .px(px(ROW_PAD_X))
+            .px(px(row_inset(&theme)))
             .py(px(4.0))
             .flex()
             .flex_col()
@@ -1201,7 +1279,7 @@ impl SkillsView {
                 div()
                     .flex()
                     .flex_row()
-                    .justify_end()
+                    .when(!stacked, |el| el.justify_end())
                     .gap(px(4.0))
                     .child(
                         Button::new("skill-detail-export", t(cx, k::EXPORT))

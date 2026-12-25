@@ -29,7 +29,8 @@ use dr_ui::{Theme, fonts::Role, form, touch};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement,
-    PathPromptOptions, Render, SharedString, Styled, Task, Window, div, px,
+    PathPromptOptions, Render, SharedString, Styled, Task, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use keys::import_dialog as k;
@@ -735,6 +736,7 @@ impl Render for DocumentsDialog {
             }
         };
         div()
+            .when(theme.touch(), |el| el.absolute().inset_0())
             .track_focus(&focus)
             .key_context("ImportDocumentsDialog")
             // Esc closes it as 「关闭」 does (not while it writes).

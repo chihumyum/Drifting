@@ -446,7 +446,7 @@ impl AuthDialog {
                             .pb(px(8.0))
                             .text_center()
                             .font_role(Role::Ui)
-                            .type_px(14.0, 20.0)
+                            .type_px(theme.scale.caption + 1.0, theme.scale.line_caption + 2.0)
                             .text_color(theme.palette.muted().solid())
                             .child(t(cx, soc::OR)),
                     )
@@ -550,7 +550,7 @@ impl AuthDialog {
                     .items_center()
                     .justify_center()
                     .font_role(Role::Structure)
-                    .type_px(24.0, 30.0)
+                    .type_px(theme.scale.title + 4.0, theme.scale.line_title + 2.0)
                     .text_color(p.ink(1).solid())
                     .children(typed.get(i).map(|c| c.to_string()))
             }))
@@ -600,7 +600,7 @@ impl AuthDialog {
             .child(
                 div()
                     .font_role(Role::Structure)
-                    .type_px(24.0, 34.0)
+                    .type_px(theme.scale.title + 4.0, theme.scale.line_title + 6.0)
                     .text_color(p.ink(1).solid())
                     .child(t(
                         cx,
@@ -621,7 +621,7 @@ impl AuthDialog {
                         div()
                             .pt(px(8.0))
                             .font_role(Role::Ui)
-                            .type_px(14.0, 20.0)
+                            .type_px(theme.scale.caption + 1.0, theme.scale.line_caption + 2.0)
                             .text_color(p.ink(3).solid())
                             .child(progress.line(cx)),
                     )
@@ -692,7 +692,7 @@ fn phone_legal(theme: &Theme, cx: &App) -> AnyElement {
         .items_center()
         .gap_x(px(4.0))
         .font_role(Role::Ui)
-        .type_px(14.0, 20.0)
+        .type_px(theme.scale.caption + 1.0, theme.scale.line_caption + 2.0)
         .text_color(theme.palette.muted().solid())
         .child(t(cx, legal::AGREE));
     if let Some(url) = registry::terms_url() {

@@ -1489,7 +1489,7 @@ fn phone_welcome(
             div()
                 .pb(px(6.0))
                 .font_role(Role::Structure)
-                .type_px(22.0, 30.0)
+                .type_px(theme.scale.title + 2.0, theme.scale.line_title + 2.0)
                 .weight(weight::MEDIUM)
                 .text_color(p.ink(1).solid())
                 .child(t(cx, keys::pre_alpha_guide::TITLE)),

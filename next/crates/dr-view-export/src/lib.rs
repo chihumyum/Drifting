@@ -121,6 +121,8 @@ impl Render for ExportDialog {
             Inner::Manuscript(_) => manuscript::render(self, window, cx),
         };
         div()
+            // A phone's page fills the window.
+            .when(dr_ui::touch::is_phone(cx), |el| el.absolute().inset_0())
             .track_focus(&self.focus)
             .on_key_down(cx.listener(|this, e: &gpui::KeyDownEvent, _, cx| {
                 if e.keystroke.key == "escape" {
