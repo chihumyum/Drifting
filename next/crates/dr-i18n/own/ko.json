@@ -78,6 +78,10 @@
   "auth": {
     "errors": {
       "rateLimited": "시도 횟수가 너무 많습니다. 나중에 다시 시도하세요."
+    },
+    "signOut": {
+      "devicePending": "이 기기에 클라우드에 없는 변경이 {{count}}개 있습니다. 지금 로그아웃하면 이 기기에 남고 같은 계정에 다시 로그인하면 업로드됩니다.",
+      "deviceUploading": "이 기기의 변경 업로드 중: {{count}}개 남음."
     }
   },
   "customModule": {
@@ -537,6 +541,8 @@
       "justify": "양쪽 맞춤"
     },
     "hosted": {
+      "device_disconnect_description": "이 기기에만 있는 변경을 업로드한 뒤 연결을 해제합니다. 로컬 작품과 클라우드 사본은 유지됩니다.",
+      "device_disconnect_unuploaded": "변경 {{count}}개가 업로드되지 않았습니다. 해제하면 이 기기에만 남습니다.",
       "library_switch_failed": "라이브러리를 전환하지 못했습니다"
     },
     "keys": {

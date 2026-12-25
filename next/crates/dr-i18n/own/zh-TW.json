@@ -78,6 +78,10 @@
   "auth": {
     "errors": {
       "rateLimited": "嘗試次數太多，請稍後再試。"
+    },
+    "signOut": {
+      "devicePending": "此裝置尚有 {{count}} 項變更未傳至雲端。現在登出會保留在此裝置，重新登入此帳號後上傳。",
+      "deviceUploading": "正在上傳此裝置的變更，剩 {{count}} 項。"
     }
   },
   "customModule": {
@@ -537,6 +541,8 @@
       "justify": "兩端對齊"
     },
     "hosted": {
+      "device_disconnect_description": "先上傳僅存於此裝置的變更，再中斷連線。本機作品與雲端副本都會保留。",
+      "device_disconnect_unuploaded": "尚有 {{count}} 項變更未上傳；中斷後僅留在此裝置。",
       "library_switch_failed": "沒能切換書庫"
     },
     "keys": {

@@ -78,6 +78,10 @@
   "auth": {
     "errors": {
       "rateLimited": "Zu viele Versuche. Versuche es später erneut."
+    },
+    "signOut": {
+      "devicePending": "{{count}} Änderungen auf diesem Gerät fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
+      "deviceUploading": "Änderungen dieses Geräts werden hochgeladen: {{count}} übrig."
     }
   },
   "customModule": {
@@ -545,6 +549,8 @@
       "justify": "Blocksatz"
     },
     "hosted": {
+      "device_disconnect_description": "Lädt nur auf diesem Gerät vorhandene Änderungen hoch und trennt dann. Lokale Projekte und Cloudkopien bleiben erhalten.",
+      "device_disconnect_unuploaded": "{{count}} Änderungen wurden nicht hochgeladen. Nach dem Trennen liegen sie nur auf diesem Gerät.",
       "library_switch_failed": "Bibliothek konnte nicht gewechselt werden"
     },
     "keys": {

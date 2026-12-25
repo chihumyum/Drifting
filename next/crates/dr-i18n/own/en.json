@@ -78,6 +78,10 @@
   "auth": {
     "errors": {
       "rateLimited": "Too many attempts. Try again later."
+    },
+    "signOut": {
+      "devicePending": "Changes on this device the cloud doesn't have yet: {{count}}. If you sign out now, they stay on this device and upload when you sign back in to this account.",
+      "deviceUploading": "Uploading this device's changes: {{count}} left."
     }
   },
   "customModule": {
@@ -545,6 +549,8 @@
       "justify": "Justify"
     },
     "hosted": {
+      "device_disconnect_description": "Uploads the changes only this device has, then disconnects. Local projects and cloud copies are retained.",
+      "device_disconnect_unuploaded": "{{count}} changes have not been uploaded. After disconnecting they stay on this device only.",
       "library_switch_failed": "Couldn't switch libraries"
     },
     "keys": {

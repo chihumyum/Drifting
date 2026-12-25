@@ -78,6 +78,10 @@
   "auth": {
     "errors": {
       "rateLimited": "試行回数が多すぎます。後ほど再試行してください。"
+    },
+    "signOut": {
+      "devicePending": "この端末の未送信変更は{{count}}件です。今ログアウトしても端末に残り、同じアカウントへ再ログインすると送信します。",
+      "deviceUploading": "この端末の変更を送信中、残り{{count}}件。"
     }
   },
   "customModule": {
@@ -537,6 +541,8 @@
       "justify": "両端揃え"
     },
     "hosted": {
+      "device_disconnect_description": "この端末だけにある変更を送信してから切断します。ローカル作品とクラウドのコピーは残ります。",
+      "device_disconnect_unuploaded": "{{count}}件が未送信です。切断するとこの端末だけに残ります。",
       "library_switch_failed": "ライブラリを切り替えられませんでした"
     },
     "keys": {

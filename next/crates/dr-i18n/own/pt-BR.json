@@ -82,6 +82,10 @@
   "auth": {
     "errors": {
       "rateLimited": "Muitas tentativas. Tente mais tarde."
+    },
+    "signOut": {
+      "devicePending": "Há {{count}} alterações deste dispositivo ausentes na nuvem. Se sair agora, ficam aqui e serão enviadas ao entrar novamente nesta conta.",
+      "deviceUploading": "Enviando alterações deste dispositivo: faltam {{count}}."
     }
   },
   "customModule": {
@@ -550,6 +554,8 @@
       "justify": "Justificar"
     },
     "hosted": {
+      "device_disconnect_description": "Envia as alterações que só existem neste dispositivo e então desconecta. Projetos locais e cópias na nuvem são mantidos.",
+      "device_disconnect_unuploaded": "{{count}} alterações não foram enviadas. Após desconectar, ficarão apenas neste dispositivo.",
       "library_switch_failed": "Não foi possível trocar de biblioteca"
     },
     "keys": {

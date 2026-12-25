@@ -82,6 +82,10 @@
   "auth": {
     "errors": {
       "rateLimited": "Demasiados intentos. Inténtalo más tarde."
+    },
+    "signOut": {
+      "devicePending": "Hay {{count}} cambios de este dispositivo que la nube no tiene. Si sales ahora, quedarán aquí y se subirán cuando vuelvas a esta cuenta.",
+      "deviceUploading": "Subiendo cambios de este dispositivo: quedan {{count}}."
     }
   },
   "customModule": {
@@ -550,6 +554,8 @@
       "justify": "Justificar"
     },
     "hosted": {
+      "device_disconnect_description": "Sube los cambios exclusivos de este dispositivo y después desconecta. Conserva proyectos locales y copias en la nube.",
+      "device_disconnect_unuploaded": "Hay {{count}} cambios sin subir. Al desconectar quedarán solo en este dispositivo.",
       "library_switch_failed": "No se pudo cambiar de biblioteca"
     },
     "keys": {

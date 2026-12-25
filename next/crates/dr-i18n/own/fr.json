@@ -82,6 +82,10 @@
   "auth": {
     "errors": {
       "rateLimited": "Trop de tentatives. Réessayez plus tard."
+    },
+    "signOut": {
+      "devicePending": "{{count}} modifications de cet appareil manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
+      "deviceUploading": "Envoi des modifications de cet appareil : {{count}} restantes."
     }
   },
   "customModule": {
@@ -550,6 +554,8 @@
       "justify": "Justifier"
     },
     "hosted": {
+      "device_disconnect_description": "Téléverse les modifications présentes uniquement sur cet appareil, puis déconnecte. Les projets locaux et copies cloud sont conservés.",
+      "device_disconnect_unuploaded": "{{count}} modifications non téléversées. Après déconnexion, elles resteront uniquement sur cet appareil.",
       "library_switch_failed": "Impossible de changer de bibliothèque"
     },
     "keys": {

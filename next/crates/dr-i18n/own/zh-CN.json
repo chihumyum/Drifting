@@ -74,6 +74,10 @@
   "auth": {
     "errors": {
       "rateLimited": "尝试次数太多，请稍后再试。"
+    },
+    "signOut": {
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。"
     }
   },
   "customModule": {
@@ -532,6 +536,8 @@
       "justify": "两端对齐"
     },
     "hosted": {
+      "device_disconnect_description": "先把这台设备上还没上传的改动传完，再断开。本地项目和云端副本都会保留。",
+      "device_disconnect_unuploaded": "还有 {{count}} 条改动没传上去，断开后它们只留在这台设备上。",
       "library_switch_failed": "没能切换书库"
     },
     "keys": {
