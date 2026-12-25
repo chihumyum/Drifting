@@ -16,15 +16,17 @@ use std::time::{Duration, Instant};
 use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
     nav::{Open, Tab, Target},
+    pages::LeftPanel,
     settings::registry,
     v3::{self, Rendered, sidebar::Sidebar},
-    workspace::{CaptionLog, DOCK_NEW, DOCK_ROW},
+    workspace::{CaptionLog, DOCK_NEW, DOCK_ROW, RightTab},
 };
 use dr_workspace::{Actor, Workspace};
 use gpui::{
-    App, AppContext as _, Bounds, Context, Entity, IntoElement, Modifiers, MouseButton,
-    MouseDownEvent, MouseUpEvent, Pixels, PlatformInput, Point, Render, ScrollDelta, ScrollEvent,
-    ScrollSource, TestAppContext, TouchPhase, VisualTestContext, Window, div, point, px, size,
+    App, AppContext as _, Bounds, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseUpEvent, Pixels, PlatformInput,
+    Point, Render, ScrollDelta, ScrollEvent, ScrollSource, Styled as _, TestAppContext, TouchPhase,
+    VisualTestContext, Window, div, point, px, size,
 };
 use serde_json::json;
 
@@ -637,4 +639,103 @@ fn manage_tabs_button_stays_right_of_tabs_when_filled(cx: &mut TestAppContext) {
         (filled_manage.left() - unfilled_manage.left()).abs() < px(4.0),
         "manage button stays at the same position when filled: {unfilled_manage:?} vs {filled_manage:?}"
     );
+}
+
+/// A panel the shell keeps while it is not shown, with a field in it.
+struct KeptPart(FocusHandle);
+impl Render for KeptPart {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .debug_selector(|| "kept-part".into())
+            .track_focus(&self.0)
+            .size_full()
+    }
+}
+
+/// The keyboard in the right column when the column closes, shows another
+/// Tab or lets go of the field that had it does not go with it: the
+/// window's buttons and shortcuts still answer. Whether the panel is made
+/// again each time (审阅) or kept (素材库).
+#[gpui::test]
+fn the_keyboard_is_not_lost_with_the_right_column(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|_, cx| {
+        dr_shell::pages::set_projects(cx, |_, _, cx| cx.new(|_| DummyPart).into());
+        dr_shell::pages::set_library(cx, |_, _, cx| LeftPanel {
+            head: cx.new(|_| DummyPart).into(),
+            body: cx.new(|cx| KeptPart(cx.focus_handle())).into(),
+        });
+    });
+    let still = |cx: &mut VisualTestContext| (0..4).for_each(|_| pump(cx));
+    let open_column = |cx: &mut VisualTestContext, open: bool| {
+        cx.update(|window, cx| {
+            view.update(cx, |ws, cx| {
+                if ws.right.open != open {
+                    ws.toggle_right(window, cx)
+                }
+            })
+        });
+        still(cx);
+    };
+    // As a press on the column's Tab does it.
+    let show = |cx: &mut VisualTestContext, tab: RightTab| {
+        if view.read_with(cx, |ws, _| ws.right.panes.focused_tab()) == tab {
+            return;
+        }
+        let nth = RightTab::ORDER.iter().position(|t| *t == tab).unwrap();
+        let tabs = bounds(cx, "right-primary-tabs");
+        let width = tabs.size.width / RightTab::ORDER.len() as f32;
+        let at = point(tabs.left() + width * (nth as f32 + 0.5), tabs.center().y);
+        press(cx, at, 1);
+        release(cx, at, 1);
+        still(cx);
+        let shown = view.read_with(cx, |ws, _| ws.right.panes.focused_tab());
+        assert_eq!(shown, tab);
+    };
+    let answers = |cx: &mut VisualTestContext| {
+        let books = bounds(cx, "projects").center();
+        cx.simulate_mouse_move(books, None, Modifiers::none());
+        press(cx, books, 1);
+        release(cx, books, 1);
+        still(cx);
+        let open = view.read_with(cx, |ws, _| ws.projects_open);
+        cx.update(|window, cx| view.update(cx, |ws, cx| ws.set_projects_open(false, window, cx)));
+        still(cx);
+        open
+    };
+    let home = view.read_with(cx, |ws, _| ws.focus_handle().clone());
+    assert!(answers(cx), "to begin with");
+    let mut out = vec![];
+    for (tab, field) in [
+        (RightTab::Review, "review-primary-new-floating"),
+        (RightTab::Library, "kept-part"),
+    ] {
+        for how in ["closed", "another Tab", "immersed", "let go"] {
+            open_column(cx, true);
+            show(cx, tab);
+            let at = bounds(cx, field).center();
+            cx.simulate_click(at, Modifiers::none());
+            still(cx);
+            let held = cx.update(|window, cx| window.focused(cx));
+            assert!(held.is_some_and(|held| held != home), "{tab:?}: held");
+            match how {
+                "closed" => open_column(cx, false),
+                "another Tab" => show(cx, RightTab::Stats),
+                "immersed" => {
+                    for on in [true, false] {
+                        view.update(cx, |ws, cx| ws.set_immersive(on, cx));
+                        still(cx);
+                    }
+                }
+                // The field goes, the column stays.
+                _ => cx.simulate_keystrokes("escape"),
+            }
+            out.push((tab, how, answers(cx)));
+            cx.update(|window, cx| home.focus(window, cx));
+            still(cx);
+        }
+    }
+    let lost: Vec<_> = out.iter().filter(|(.., answers)| !answers).collect();
+    assert!(lost.is_empty(), "{lost:?}");
 }

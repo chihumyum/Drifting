@@ -78,7 +78,14 @@
   "auth": {
     "errors": {
       "rateLimited": "試行回数が多すぎます。後ほど再試行してください。"
+    },
+    "signOut": {
+      "devicePending": "この端末の未送信変更は{{count}}件です。今ログアウトしても端末に残り、同じアカウントへ再ログインすると送信します。",
+      "deviceUploading": "この端末の変更を送信中、残り{{count}}件。"
     }
+  },
+  "consentCard": {
+    "crashReports": "問題の修正に役立てるため、原稿を含まない障害レポートを送信します。「設定 → ローカルデータ → データの利用」で無効にできます。"
   },
   "customModule": {
     "countOf": "{{name}} {{count}} 件"
@@ -124,8 +131,9 @@
   },
   "entrySnapshot": {
     "empty": "スナップショットはまだありません",
+    "open": "履歴スナップショット…",
     "save": "スナップショットを保存",
-    "title": "スナップショット履歴"
+    "title": "履歴スナップショット"
   },
   "findPanel": {
     "replace": "置換",
@@ -152,34 +160,34 @@
         "defaults": {
           "act_binding_not_an_idea": "章に結び付いた幕は、旧版と同じくアイデアに結び付いていないものとして扱いました",
           "act_without_boundary": "始点のない幕は、旧版と同じく全体の第一幕として扱いました",
-          "ambiguous_history_template_field": "スナップショット履歴で同じ名前のテンプレート項目は、最初のものだけを残しました",
+          "ambiguous_history_template_field": "履歴スナップショットで同じ名前のテンプレート項目は、最初のものだけを残しました",
           "ambiguous_template_field": "カテゴリのテンプレートで同じ名前の項目は、旧版で先に並んでいたものだけを残しました",
           "category_layout_incomplete": "配置の指定が不完全なカテゴリは、旧版と同じく自動配置として扱いました",
           "chapter_in_group_dropped": "章に付いていたアイデアのグループは旧版で使われていないため、持ってきていません",
           "chapter_without_book_order": "書籍順のない章は、旧版の読み方に合わせて先頭に置きました（書籍順 0）",
           "comment_target_missing": "対象が完全に削除されたコメントは残し、位置が見つからないものとして表示します",
           "duplicate_act_boundary": "始点が同じ幕は、旧版のとおりそのままインポートしました",
-          "duplicate_history_value_for_template_field": "スナップショット履歴で同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
+          "duplicate_history_value_for_template_field": "履歴スナップショットで同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
           "duplicate_value_for_template_field": "同じ名前の項目に値が複数あるときは、最初の値をその項目に入れ、残りはキーと値として残しました",
           "element_missing_category": "カテゴリのない（またはカテゴリが削除された）要素は、旧版と同じく「要素」の下の「未分类」に入れました",
           "entity_link_dropped": "どの項目も指さないリンクは外し、文字は残しました",
           "fallback": "そのままインポートし、インポート記録に残しました",
-          "history_preview_missing": "プレビューのないスナップショット履歴は取り出せないため、スキップしました",
-          "history_preview_unreadable": "プレビューを読み取れないスナップショット履歴は取り出せないため、スキップしました",
+          "history_preview_missing": "プレビューのない履歴スナップショットは取り出せないため、スキップしました",
+          "history_preview_unreadable": "プレビューを読み取れない履歴スナップショットは取り出せないため、スキップしました",
           "idea_group_missing": "グループがもうないアイデアは、旧版と同じくアイデアの最上位に置きました",
           "idea_has_legacy_book_order": "アイデアに付いていた書籍順は旧版で使われていないため、持ってきていません",
-          "incompatible_history_node_status": "スナップショット履歴で種類に合わない執筆状態は再現していません",
+          "incompatible_history_node_status": "履歴スナップショットで種類に合わない執筆状態は再現していません",
           "incompatible_source_node_status": "種類に合わない執筆状態は、その種類の既定の状態にしました（旧版の表示と同じです）",
           "membership_target_missing": "もうない章やストーリーラインを指す所属は付け先がないため、持ってきていません",
           "membership_target_trashed": "削除されたストーリーラインへの所属はそのまま残し、ストーリーラインを復元すると章も戻ります",
           "multiple_primary_memberships": "主ストーリーラインが複数あった場合は、旧版と同じく最後の一つを主にし、ほかは普通のストーリーラインのままです",
-          "orphan_history_source": "対象が完全に削除されたスナップショット履歴はスキップしました",
+          "orphan_history_source": "対象が完全に削除された履歴スナップショットはスキップしました",
           "pin_binding_missing_idea": "結び付いたアイデアがないか最近削除した項目にある目盛りピンは、結び付けを外して残しました",
           "plot_grid_position_key_regenerated": "プロットプランナーの壊れた位置キーは、旧版の順番どおりに作り直しました",
           "source_tree_cycle": "互いに親になっていたグループや資料フォルダーは、id が最も小さいもので切り離し、最上位に置きました",
           "source_tree_missing_parent": "親がもうないグループや資料フォルダーは、旧版と同じく最上位に置きました",
           "unknown_node_kind": "旧版が種類を認識できなかった章は、旧版と同じくアイデアとしてインポートしました",
-          "unreadable_history_metadata": "スナップショット履歴で読み取れないタイトルなどの項目は再現せず、本文の版は残しました",
+          "unreadable_history_metadata": "履歴スナップショットで読み取れないタイトルなどの項目は再現せず、本文の版は残しました",
           "unreadable_source_aliases": "読み取れない別名の一覧は、読める分だけ残しました",
           "unreadable_source_kv_projection": "読み取れない項目の並び順は、作成順に並べました",
           "unreadable_source_template": "読み取れない本文テンプレートはテンプレートにせず、元の内容は書誌に残しました",
@@ -290,6 +298,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "ライブラリのファイルが破損しています。フィードバックを送ってください。このフォルダーはまだ削除しないでください。",
+      "damagedOnPhone": "ライブラリのファイルが破損しています。フィードバックを送ってください。",
       "diskFull": "ディスクがいっぱいです。空き容量を確保してから Drifting を開き直してください。",
       "newer": "新しいバージョンの Drifting で開かれたライブラリです。先に Drifting を更新してください。",
       "noPermission": "Drifting はこのフォルダーを読み書きできません。アクセス権を確認してください。",
@@ -459,14 +468,18 @@
     "wide": "広い"
   },
   "phone": {
-    "cannotChooseFiles": "スマートフォン版ではまだファイルを選べません",
-    "cannotExportFiles": "スマートフォン版ではまだファイルを書き出せません",
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
+    "noteMemory": "覚えておくことを入力…",
     "search": "検索",
-    "yesterday": "昨日",
-    "noteMemory": "覚えておくことを入力…"
+    "yesterday": "昨日"
+  },
+  "phoneSettings": {
+    "autoImmersiveDesc": "本文を書き始めるとツールを収め、ページだけを残します。",
+    "entityLinkHighlightDesc": "色帯、文字色、または両方でリンクを強調します。",
+    "entityLinkStyleDesc": "所属先の色、種類別の色、または本文色と色帯を使います。",
+    "restoreConfirm": "「{{file}}」で現在のライブラリを置き換えます。\n\n作成日時：{{date}}\n内容：{{summary}}\n作品：{{projects}}\n\n現在のライブラリは復元前コピーとして保存します。完了後、Driftingを再読み込みします。"
   },
   "positionLink": {
     "copied": "位置リンクをコピーしました"
@@ -536,6 +549,8 @@
       "justify": "両端揃え"
     },
     "hosted": {
+      "device_disconnect_description": "この端末だけにある変更を送信してから切断します。ローカル作品とクラウドのコピーは残ります。",
+      "device_disconnect_unuploaded": "{{count}}件が未送信です。切断するとこの端末だけに残ります。",
       "library_switch_failed": "ライブラリを切り替えられませんでした"
     },
     "keys": {
@@ -615,29 +630,29 @@
     "words_short": "{{count}} 字"
   },
   "skills": {
-    "title": "Skill",
+    "body": "本文",
+    "description": "説明",
+    "export": "書き出す",
+    "files": "添付",
     "import": "読み込む…",
     "importPrompt": "読み込む",
-    "thisBook": "この本",
-    "export": "書き出す",
-    "undo": "元に戻す",
-    "ok": "OK",
-    "replace": "置き換える",
     "keepBoth": "両方残す",
-    "sameName": "同じ名前の Skill があります。",
-    "removed": "「{{name}}」を削除しました。",
-    "name": "名前",
-    "description": "説明",
-    "body": "本文",
-    "files": "添付",
     "leftOut": "取り込まなかったもの",
+    "name": "名前",
+    "ok": "OK",
     "refused": {
-      "noSkillMd": "{{source}} に SKILL.md がありません。",
       "noDescription": "{{source}} の SKILL.md の冒頭に説明（description）がありません。",
+      "noSkillMd": "{{source}} に SKILL.md がありません。",
       "notUtf8": "{{source}} の SKILL.md は UTF-8 のテキストではありません。",
       "tooLarge": "{{source}} は大きすぎます。",
       "unreadable": "{{source}} を開けません。"
-    }
+    },
+    "removed": "「{{name}}」を削除しました。",
+    "replace": "置き換える",
+    "sameName": "同じ名前の Skill があります。",
+    "thisBook": "この本",
+    "title": "Skill",
+    "undo": "元に戻す"
   },
   "templateEditor": {
     "accept": "ほかの場所の項目を受け入れる",
@@ -750,6 +765,7 @@
     "commentFromHeader": "コメント · {{where}}",
     "commentFromSimple": "コメント",
     "drawRegionComment": "範囲を囲んでコメント",
+    "groupEntry": "項目別",
     "handToAgent": "Agent に渡す",
     "jumpToPlace": "元の場所へ",
     "noteForAgent": "Agent へのメモ…",
@@ -1021,8 +1037,8 @@
     "lengthDistribution": "文字数分布",
     "longestStreak": "最長連続",
     "meanWords": "平均",
-    "membershipDistribution": "登場する場所",
     "medianWords": "中央値",
+    "membershipDistribution": "登場する場所",
     "outboundLinks": "参照先",
     "paragraphsCount": "段落数",
     "projectOverview": "プロジェクト概要",

@@ -2,7 +2,7 @@
 
 > 2026-11-10 切换实施更新：普通创建、严格打开、共享命令与原始历史恢复改用 canonical v3；旧固定域注册已退役。 当前范围、删除／保留边界和验收状态见 [canonical v3 切换](../v3-cutover.md)。下文历史交回记录保留其原语境。
 
-2026-11-07 两个里程碑，2026-11-08 第三轮（给编辑器的三样）、第四轮（各模块要的小命令、M09 快照历史）、第五轮（情节规划、补丁、模板的命令，别人写的字自动链人物，换上 F1 的按键读取）、第六轮（换上 F2 的作者命令来源和删书记录，提交事件只读改到的段落，M11 要的三样）、第七轮（换上 F1 的种子写法和模板文档，自动链人物补齐已有正文，换库失败交还工作区，`mention.list` 提速，要素带更新时间）、第八轮（时间线上一步放一章、打散，补链在 heavy 种子上提速，匹配器按书缓存）、第九轮（模板文档变了，书目快照跟着变）和第十轮（叙事时上一步建章，构想转成章节或要素）。计划见 [foundation.md 的 F3](../foundation.md#f3-dr-workspace)，代码在 `next/crates/dr-workspace/`。它建在 F1（[f1-model-doc.md](f1-model-doc.md)）、F2（[f2-store.md](f2-store.md)）和 dr-index（[dr-text-index.md](dr-text-index.md)）之上，不依赖 GPUI。
+2026-11-07 两个里程碑，2026-11-08 第三轮（给编辑器的三样）、第四轮（各模块要的小命令、M09 历史快照）、第五轮（情节规划、补丁、模板的命令，别人写的字自动链人物，换上 F1 的按键读取）、第六轮（换上 F2 的作者命令来源和删书记录，提交事件只读改到的段落，M11 要的三样）、第七轮（换上 F1 的种子写法和模板文档，自动链人物补齐已有正文，换库失败交还工作区，`mention.list` 提速，要素带更新时间）、第八轮（时间线上一步放一章、打散，补链在 heavy 种子上提速，匹配器按书缓存）、第九轮（模板文档变了，书目快照跟着变）和第十轮（叙事时上一步建章，构想转成章节或要素）。计划见 [foundation.md 的 F3](../foundation.md#f3-dr-workspace)，代码在 `next/crates/dr-workspace/`。它建在 F1（[f1-model-doc.md](f1-model-doc.md)）、F2（[f2-store.md](f2-store.md)）和 dr-index（[dr-text-index.md](dr-text-index.md)）之上，不依赖 GPUI。
 
 ## 做了什么（大白话）
 
@@ -213,9 +213,9 @@
 
 **性能**：这一轮机器的一分钟负载在 14 到 200 多之间（别的会话在编译），比要求的 3 高，没跑 `bench workspace --milestone f3-m3`。
 
-### 第四轮：各模块要的小命令，和 M09 快照历史
+### 第四轮：各模块要的小命令，和 M09 历史快照
 
-监管会话汇总了各模块交回时提的小命令，再加上 M09（快照历史）。都做了：
+监管会话汇总了各模块交回时提的小命令，再加上 M09（历史快照）。都做了：
 
 1. **`chapter.list` 每章带上字数、`created_at`、`updated_at`**（F6 的 M04 做排序菜单和格子里的字数、日期）。
    - 字数是派生索引里这一章正文的字数（dr-index 还没数到的算 0）。
@@ -247,7 +247,7 @@
    - 一个构想只绑一个钉，只能绑活着的构想；构想进了废纸篓读成没绑，彻底删除时标题写进钉的标签（第二个里程碑已经做了）。
    - 删除就是删掉（钉没有废纸篓），撤销用同一个 id 建回来。
    - 写作日不用做了：M07 已经加了 `book.word_counts`、`book.writing_days`、`writing_day.record`。
-6. **M09 快照历史：`history.points`、`history.preview`、`history.restore_point`**，界面在新 crate `dr-view-history`（见 [modules/m09-history.md](../modules/m09-history.md)）。
+6. **M09 历史快照：`history.points`、`history.preview`、`history.restore_point`**，界面在新 crate `dr-view-history`（见 [modules/m09-history.md](../modules/m09-history.md)）。
    - **历史点就是 F2 的历史标签**，F3 不另存：写作时最多每 15 分钟一个、关闭时一个、帮手每一轮动手前一个、恢复时一个；一小时内全留、一天内每小时留一个、再往前每天一个，30 天以前的删掉。这些 F2 都已经照旧版做好了（旧版的 Rust 移植里「一小时内全留」的修正也在）。
    - `history.points { doc }`：一篇正文的历史点，新的在前；每个点给出时间、为什么打的（`auto` / `close` / `restore` / `agent` / `import`）、当时的字数、当时这一页的标题、当时正文的前 120 个字（空白合成一个空格，和旧版列表一样）。都从 SQLite 另载的副本上读：正文副本按时间倒着逐个检出，书目副本每个不同的版本检出一次；不碰打开着的文档（P0-C：在它上面检出会把历史一直摊开）。
    - `history.preview { doc, point }`：那个点的正文（每段的 H1/H2/H3 级别和文字）、这一页当时的标题和梗概，和它是不是跟现在一样（一样就不用恢复）。
@@ -675,7 +675,7 @@ F8 的 `bench workspace`，heavy 种子（100 章，正文共约 360 万字，30
 | 4.3 | `book.purge`、`book.purge_expired`，书架能算还剩几天（30 天，向上取整） | 完成；只删本机，Hosted 那边等 M36 |
 | 4.4 | 「最近打开」（只在本机） | 完成；暂借 `library_meta`，见 F2-4；谁来记见 F6 |
 | 4.5 | 时间钉的命令 | 完成 |
-| 4.6 | M09 快照历史：列点、预览、按实体恢复；界面 `dr-view-history`，外壳 ⋯ 菜单一个入口 | 完成；见 [m09-history.md](../modules/m09-history.md) |
+| 4.6 | M09 历史快照：列点、预览、按实体恢复；界面 `dr-view-history`，外壳 ⋯ 菜单一个入口 | 完成；见 [m09-history.md](../modules/m09-history.md) |
 | 4.7 | `bench workspace --milestone f3-m3` | 没跑：机器负载 200 以上 |
 | 5.1 | 情节规划、补丁、模板的命令（照界面） | 完成；正文模板等 F1 的新文档种类 |
 | 5.2 | 帮手、导入、镜像写进来的字自动链人物 | F3 的命令完成；导入、镜像用公开函数（M10、镜像接） |
@@ -870,7 +870,7 @@ next/crates/dr-workspace/src/
   actor.rs dto.rs naming.rs error.rs
   autolink.rs      自动链人物：规划（给编辑器）、别人写的字、补链已有正文
   commands/        book（含书架、彻底删除）chapter storyline element relation idea comment（含锚点和 TODO 投影）
-                   material prose history points（M09 快照历史）recent（最近打开）time_pin stats（M07）
+                   material prose history points（M09 历史快照）recent（最近打开）time_pin stats（M07）
                    plot_grid patch template（第五轮）
                    v3/（通用条目、模板、模块、归属、时间线、对象历史）
 next/crates/dr-workspace/tests/

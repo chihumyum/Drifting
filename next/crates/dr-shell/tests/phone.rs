@@ -394,6 +394,157 @@ fn the_page_card_opens_at_the_foot(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-page-card-card").is_none());
 }
 
+/// Until the author's commands from outside the window have reached it.
+fn until(
+    view: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl Fn(&Shell) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        pump(cx);
+        if view.read_with(cx, |ws, _| done(ws)) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The entry `target` shows.
+fn entry_of(target: &Target) -> String {
+    let Target::Entry { id, .. } = target else {
+        panic!("{target:?} is an entry")
+    };
+    id.to_string()
+}
+
+fn command(lib: &Workspace, name: &str, input: serde_json::Value) {
+    lib.call(&dr_workspace::Actor::User, name, input).unwrap();
+}
+
+/// What the notice at the foot says, and whether it offers 「重做」.
+fn notice(ws: &Shell) -> Option<(String, bool)> {
+    let toast = ws.toast.as_ref()?;
+    Some((toast.text.to_string(), toast.offer.as_ref()?.redo))
+}
+
+/// Whether the notice's button is drawn, whichever notice it is by now.
+fn offer_drawn(cx: &mut VisualTestContext) -> bool {
+    [
+        "workspace-toast-offer-1",
+        "workspace-toast-offer-2",
+        "workspace-toast-offer-3",
+        "workspace-toast-offer-4",
+        "workspace-toast-offer-5",
+    ]
+    .into_iter()
+    .any(|selector| seen(cx, selector).is_some())
+}
+
+#[gpui::test]
+fn the_page_card_takes_back_the_last_step(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let before = chapters(&view, cx);
+    show(&view, cx, &before[0]);
+    let more = bounds(cx, "phone-more").center();
+    let away = point(px(200.0), px(60.0));
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    assert!(
+        seen(cx, "phone-page-undo").is_none(),
+        "nothing was done yet"
+    );
+    tap(cx, away);
+
+    // Two steps: the row takes back the newest, then the one before it.
+    let parent = view.read_with(cx, |ws, _| {
+        let v = ws.book.v3().unwrap();
+        v.entry(&entry_of(&before[0])).unwrap().parent.clone()
+    });
+    let moved = entry_of(&before[1]);
+    command(
+        &lib,
+        "entry.move",
+        json!({"book": id, "id": moved, "parent": parent, "index": 0}),
+    );
+    let first = before[1].clone();
+    until(&view, cx, "the move", |ws| {
+        ws.book.v3().unwrap().manuscript[0].entry == entry_of(&first)
+    });
+    command(
+        &lib,
+        "comment.create",
+        json!({"book": id, "target": {"kind": "entry", "id": moved}, "body": "这里要改"}),
+    );
+    until(&view, cx, "the comment", |ws| {
+        !ws.book.v3().unwrap().open_comments.is_empty()
+    });
+
+    tap(cx, more);
+    let row = bounds(cx, "phone-page-undo").center();
+    tap(cx, row);
+    assert!(
+        seen(cx, "phone-page-card-card").is_none(),
+        "the card is done"
+    );
+    until(&view, cx, "the comment gone", |ws| {
+        ws.book.v3().unwrap().open_comments.is_empty() && notice(ws).is_some_and(|n| n.1)
+    });
+    let said = view.read_with(cx, |ws, _| notice(ws));
+    assert_eq!(said, Some(("批注".into(), true)), "it can be done again");
+    assert_ne!(chapters(&view, cx), before, "the move stays");
+
+    tap(cx, more);
+    let row = bounds(cx, "phone-page-undo").center();
+    tap(cx, row);
+    let front = entry_of(&before[0]);
+    until(&view, cx, "the old order", |ws| {
+        ws.book.v3().unwrap().manuscript[0].entry == front
+    });
+    assert_eq!(chapters(&view, cx), before);
+    until(&view, cx, "the notice", |ws| {
+        notice(ws).is_some_and(|n| n.0.starts_with("移动 · ") && n.1)
+    });
+    assert!(offer_drawn(cx));
+
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    assert!(seen(cx, "phone-page-undo").is_none(), "nothing is left");
+    assert!(!offer_drawn(cx), "the notice is not over the card");
+    tap(cx, away);
+    assert!(offer_drawn(cx));
+}
+
+/// Deleting the last open paper leads to Project Home, which has no ⋯.
+#[gpui::test]
+fn deleting_an_entry_on_a_phone_can_be_taken_back(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let before = chapters(&view, cx);
+    show(&view, cx, &before[0]);
+    let gone = entry_of(&before[0]);
+    let title = view.read_with(cx, |ws, _| {
+        ws.book.v3().unwrap().entry(&gone).unwrap().title.clone()
+    });
+    command(&lib, "entry.trash", json!({"book": id, "id": gone}));
+    let deleted = gone.clone();
+    until(&view, cx, "the notice", |ws| {
+        ws.book.v3().unwrap().entry(&deleted).is_none() && notice(ws).is_some()
+    });
+    let said = view.read_with(cx, |ws, _| notice(ws));
+    assert_eq!(said, Some((format!("放进最近删除 · {title}"), false)));
+    assert!(seen(cx, "phone-more").is_none());
+    assert!(seen(cx, "workspace-toast").is_some());
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    until(&view, cx, "the entry", |ws| {
+        ws.book.v3().unwrap().entry(&gone).is_some()
+    });
+    assert_eq!(chapters(&view, cx), before);
+}
+
 #[gpui::test]
 fn a_held_pill_closes_its_paper(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
@@ -554,6 +705,53 @@ fn fill_settings(cx: &mut TestAppContext) {
     });
 }
 
+/// 编辑器 on a phone: no row for the Tab key, no 「仅 Hover」 among the link
+/// colours (and none of them on when a computer has picked it); the other rows
+/// stay. A window has them all.
+#[gpui::test]
+fn the_editor_settings_leave_out_what_needs_a_keyboard_or_a_pointer(cx: &mut TestAppContext) {
+    const TAB: &str = "settings-row-editor.tab_indent_width";
+    const HOVER: &str = "editor.entity_link_color_mode-仅 Hover";
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    let row = bounds(cx, "rail-editor").center();
+    tap(cx, row);
+    assert!(seen(cx, TAB).is_none(), "no Tab key");
+    assert!(seen(cx, HOVER).is_none(), "nothing hovers");
+    for kept in [
+        "settings-row-editor.paragraph_indent",
+        "settings-row-editor.auto_immersive-control",
+        "settings-row-editor.entity_link_color_mode-control",
+        "settings-row-editor.entity_link_highlight_mode-control",
+        "editor.entity_link_color_mode-随归属",
+        "editor.entity_link_color_mode-按类型",
+        "editor.entity_link_color_mode-正文",
+    ] {
+        bounds(cx, kept);
+    }
+    // Picked on a computer: it stays picked, and is drawn as none of these.
+    let stored = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| Settings::read(cx).str(registry::ENTITY_LINK_COLOR_MODE))
+    };
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| {
+            f.set(registry::ENTITY_LINK_COLOR_MODE, json!("hover"), None)
+        })
+        .unwrap();
+    });
+    pump(cx);
+    assert!(seen(cx, HOVER).is_none());
+    assert_eq!(stored(cx).as_deref(), Some("hover"));
+
+    let (view, cx) = open_desktop(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    bounds(cx, TAB);
+    bounds(cx, HOVER);
+}
+
 /// Every section a phone has: nothing it draws leaves the window's width.
 #[gpui::test]
 fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
@@ -592,6 +790,75 @@ fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
         let back = bounds(cx, leak(format!("settings-{slug}-page-back"))).center();
         tap(cx, back);
         assert!(seen(cx, leak(format!("settings-{slug}-page"))).is_none());
+    }
+}
+
+/// A control beside its words leaves them three fifths of the line; one that
+/// would leave them less stands under them, at the line's start. By measure,
+/// so in every language: 「导出 Markdown ZIP」 left its explanation a column
+/// four characters wide.
+#[gpui::test]
+fn a_button_that_squeezes_its_words_goes_under_them(cx: &mut TestAppContext) {
+    use dr_shell::settings::registry::{INFO_ROWS, Kind, Section};
+    const MARKDOWN: &str = "local.export_all_markdown";
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|window, cx| {
+            dr_shell::strings::Strings::install(locale, cx);
+            view.update(cx, |ws, cx| ws.open_settings(window, cx));
+        });
+        pump(cx);
+        for section in [Section::Appearance, Section::Editor, Section::LocalData] {
+            let slug = section.slug();
+            let row = bounds(cx, leak(format!("rail-{slug}"))).center();
+            tap(cx, row);
+            let switches = dr_shell::settings::registry::in_section(section)
+                .filter(|def| matches!(def.kind, Kind::Switch))
+                .map(|def| (def.key, true));
+            let buttons = INFO_ROWS
+                .iter()
+                .filter(|row| row.section == section)
+                .map(|row| (row.id, false));
+            let mut under = Vec::new();
+            for (key, switch) in switches.chain(buttons) {
+                let Some(line) = seen(cx, leak(format!("settings-row-{key}"))) else {
+                    continue;
+                };
+                let name = bounds(cx, leak(format!("settings-row-{key}-name")));
+                let control = bounds(cx, leak(format!("settings-row-{key}-control")));
+                let words = seen(cx, leak(format!("settings-row-{key}-description")));
+                let bottom = words.unwrap_or(name).bottom();
+                assert!(
+                    control.right() <= line.right() + px(0.5),
+                    "{locale:?} {key}"
+                );
+                if control.top() >= bottom {
+                    assert!(!switch, "{locale:?} {key}: a switch keeps its line's end");
+                    assert_eq!(control.left(), line.left(), "{locale:?} {key}");
+                    under.push(key);
+                } else {
+                    let left = control.left() - line.left();
+                    assert!(
+                        left >= line.size.width * 0.6,
+                        "{locale:?} {key}: {left} of {} is left to the words",
+                        line.size.width
+                    );
+                }
+            }
+            if section == Section::LocalData {
+                assert!(under.contains(&MARKDOWN), "{locale:?}: {under:?}");
+                if locale == dr_i18n::Locale::ZhCn {
+                    assert!(!under.contains(&"local.backup"), "a short one: {under:?}");
+                }
+            }
+            let back = bounds(cx, leak(format!("settings-{slug}-page-back"))).center();
+            tap(cx, back);
+        }
+        let back = bounds(cx, "settings-list-page-back").center();
+        tap(cx, back);
     }
 }
 

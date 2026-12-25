@@ -153,11 +153,9 @@ auth.resend
 auth.sendCode
 auth.signIn
 auth.signOut.now
-auth.signOut.pending
 auth.signOut.stopWaiting
 auth.signOut.title
 auth.signOut.uploadFirst
-auth.signOut.uploading
 auth.signUp
 auth.signingIn
 auth.social.continueWith
@@ -412,7 +410,6 @@ plotGrid.moveUp
 plotGrid.rename
 plotGrid.rowPlaceholder
 plotGrid.title
-preAlphaGuide.crashReports
 preAlphaGuide.title
 projectAgent.checkinFailed
 projectAgent.checkinRunning
@@ -523,7 +520,6 @@ reviewPanel.commentPlaceholder
 reviewPanel.empty
 reviewPanel.filters.all
 reviewPanel.groupBy.flat
-reviewPanel.groupBy.target
 reviewPanel.groups.deleted
 reviewPanel.groups.floating
 reviewPanel.newComment
@@ -550,7 +546,6 @@ rightSidebar.stats.paragraphSentence
 rightSidebar.stats.paragraphSentenceValue
 rightSidebar.stats.recent
 rightSidebar.stats.references
-rightSidebar.stats.snapshotButton
 rightSidebar.stats.storyline
 rightSidebar.stats.updated
 rightSidebar.stats.wordsValue
@@ -829,9 +824,7 @@ settings.hosted.current_password
 settings.hosted.description
 settings.hosted.disconnect
 settings.hosted.disconnect_anyway
-settings.hosted.disconnect_description
 settings.hosted.disconnect_now
-settings.hosted.disconnect_unuploaded
 settings.hosted.display_name
 settings.hosted.enabled
 settings.hosted.last_synced

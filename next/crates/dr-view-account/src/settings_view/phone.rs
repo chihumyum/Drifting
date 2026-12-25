@@ -3,6 +3,7 @@
 //! account does. The profile and a new password are pages of their own over
 //! the settings.
 
+use dr_shell::settings::panel::{UNDER_GAP, beside_or_under};
 use dr_ui::{components::paper, form, touch};
 use gpui::StatefulInteractiveElement as _;
 
@@ -10,6 +11,8 @@ use super::*;
 
 /// A line of the account's slip.
 const ROW: f32 = 54.0;
+/// Between what a line says and what stands at its end.
+const LINE_GAP: f32 = 12.0;
 
 /// What the lines open.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -32,8 +35,12 @@ impl AccountSettingsView {
             return slip
                 .child(note(t(cx, h::DESCRIPTION), theme).pt(px(12.0)).pb(px(4.0)))
                 .child(
+                    // Two short things: the button goes under the name where
+                    // the two do not fit on one line (German).
                     line(theme)
-                        .child(name(t(cx, h::NO_ACCOUNT), theme).flex_1().min_w_0())
+                        .flex_wrap()
+                        .gap_y(px(UNDER_GAP))
+                        .child(name(t(cx, h::NO_ACCOUNT), theme).flex_auto())
                         .when(state.hosted_configured, |el| {
                             el.child(
                                 Button::new("settings-account-signin", t(cx, h::SIGN_IN))
@@ -181,7 +188,7 @@ impl AccountSettingsView {
         let p = theme.palette;
         let st = dr_shell::sync::status(cx);
         let headline = sync_headline(&st, cx);
-        let mut said = div().flex_1().min_w_0().flex().flex_col().child(
+        let mut said = div().flex().flex_col().child(
             name(headline, theme).when(st.quota_blocked || st.init_failed, |el| {
                 el.text_color(p.danger.solid())
             }),
@@ -196,15 +203,16 @@ impl AccountSettingsView {
         let mut lines = vec![
             heading(t(cx, h::SYNC_TITLE), theme),
             line(theme)
-                .child(said)
-                .child(
+                .child(beside_or_under(
+                    said,
                     Button::new(
                         "account-sync-pause",
                         t(cx, if paused { h::RESUME } else { h::PAUSE }),
                     )
                     .disabled(!connected)
                     .on_click(move |_, _, cx| dr_shell::sync::set_paused(!paused, cx)),
-                )
+                    LINE_GAP,
+                ))
                 .into_any_element(),
         ];
         if let Some(progress) = st.restore {
@@ -286,7 +294,7 @@ fn line(theme: &Theme) -> gpui::Div {
         .flex()
         .flex_row()
         .items_center()
-        .gap(px(12.0))
+        .gap(px(LINE_GAP))
         .border_t(px(surface::HAIRLINE))
         .border_color(p.subtle_hairline())
 }

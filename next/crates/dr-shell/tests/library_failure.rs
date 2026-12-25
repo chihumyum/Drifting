@@ -215,6 +215,29 @@ fn expected_lines(cause: Cause) -> (Option<&'static str>, &'static str) {
     }
 }
 
+/// A phone shows no folder, so a damaged library's line does not ask to keep
+/// one; everything else is said in the same words.
+#[gpui::test]
+fn a_phone_asks_to_keep_no_folder(cx: &mut TestAppContext) {
+    setup(cx, Services::default());
+    let said = |cx: &mut TestAppContext| {
+        cx.update(|cx| Cause::ALL.map(|cause| (cause, page::lines(cause, cx))))
+    };
+    let window = said(cx);
+    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
+    for ((cause, on_a_window), (_, on_a_phone)) in window.into_iter().zip(said(cx)) {
+        if cause == Cause::Damaged {
+            assert_eq!(on_a_phone.what_to_do, "资料库文件已损坏，请提交反馈。");
+            assert_eq!(
+                on_a_window.what_to_do,
+                "资料库文件已损坏，请提交反馈，先别删这个文件夹。"
+            );
+        } else {
+            assert_eq!(on_a_phone, on_a_window, "{cause:?}");
+        }
+    }
+}
+
 #[gpui::test]
 fn the_page_replaces_the_bookshelf_for_every_cause_whether_or_not_the_first_run_was_done(
     cx: &mut TestAppContext,

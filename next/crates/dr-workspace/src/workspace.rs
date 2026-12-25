@@ -1178,6 +1178,16 @@ impl Workspace {
         }
     }
 
+    /// The command [`Workspace::undo_in`] would take back now, left as it
+    /// is. `None` when there is nothing in `book` to undo.
+    pub fn next_undo_in(&self, actor: &Actor, book: &str) -> Result<Option<JournalEntry>> {
+        let rows = self
+            .inner
+            .journal
+            .undoable_in(&actor.journal_key(), book, 1)?;
+        Ok(Self::book_own(rows).map(|(entry, _)| entry))
+    }
+
     /// [`Workspace::redo`] within one book, as [`Workspace::undo_in`].
     pub fn redo_in(&self, actor: &Actor, book: &str, only: Option<i64>) -> Result<Option<Undone>> {
         let key = actor.journal_key();

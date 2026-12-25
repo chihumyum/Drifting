@@ -145,7 +145,7 @@ cargo drifting app raw panel.answer --params '{"path":"/…/a.drifting"}'  # 下
 cargo build -p drifting --features debug-bridge
 cargo drifting workspace scenario crates/dr-cli/scenarios/writing-loop.json --app target/debug/drifting
                                                   # 阶段 2 写作闭环（打字、回车、⌘Z、换章、重开），在临时 profile 里跑完再删掉
-                                                  # 同一目录下还有 M03 章首章末、M09 快照历史、M10 导入、M11 要素页、
+                                                  # 同一目录下还有 M03 章首章末、M09 历史快照、M10 导入、M11 要素页、
                                                   # M18 批注、设置、M39 反馈对话框、M41 恢复备份和一本书导出再导入
 ```
 

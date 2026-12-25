@@ -287,12 +287,12 @@
     "sendCode": "Envoyer le code",
     "signIn": "Se connecter",
     "signOut": {
+      "devicePending": "{{count}} modifications de cet appareil manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
+      "deviceUploading": "Envoi des modifications de cet appareil : {{count}} restantes.",
       "now": "Se déconnecter maintenant",
-      "pending": "{{count}} modifications de ce Mac manquent dans le cloud. En vous déconnectant, elles restent ici et seront envoyées à votre retour sur ce compte.",
       "stopWaiting": "Se déconnecter sans attendre",
       "title": "Se déconnecter",
-      "uploadFirst": "Envoyer puis se déconnecter",
-      "uploading": "Envoi des modifications de ce Mac : {{count}} restantes."
+      "uploadFirst": "Envoyer puis se déconnecter"
     },
     "signUp": "S’inscrire",
     "signingIn": "Connexion…",
@@ -366,6 +366,9 @@
     "untitled": "Sans titre",
     "words": "mots",
     "wordsCount": "{{count}} mots"
+  },
+  "consentCard": {
+    "crashReports": "L’application envoie des rapports d’erreur sans texte du manuscrit pour corriger les problèmes. Désactivez-les dans Réglages → Données locales → Utilisation des données."
   },
   "customModule": {
     "countOf": "{{name}} : {{count}}"
@@ -446,8 +449,9 @@
   },
   "entrySnapshot": {
     "empty": "Aucun instantané pour le moment",
+    "open": "Instantanés historiques…",
     "save": "Enregistrer un instantané",
-    "title": "Historique des instantanés"
+    "title": "Instantanés historiques"
   },
   "feedback": {
     "attachDiagnostics": "Joindre les diagnostics expurgés",
@@ -540,34 +544,34 @@
         "defaults": {
           "act_binding_not_an_idea": "Les actes liés à un chapitre ont été traités comme liés à aucune idée, comme dans la version 0.1",
           "act_without_boundary": "Les actes sans point de départ ont été traités comme le premier acte du livre, comme dans la version 0.1",
-          "ambiguous_history_template_field": "Parmi les champs de modèle de même nom dans l’historique, seul le premier a été gardé",
+          "ambiguous_history_template_field": "Parmi les champs de modèle de même nom dans les instantanés historiques, seul le premier a été gardé",
           "ambiguous_template_field": "Parmi les champs de même nom d’un modèle de catégorie, seul celui que la version 0.1 listait en premier a été gardé",
           "category_layout_incomplete": "Les dispositions de catégorie incomplètes ont été traitées comme automatiques, comme dans la version 0.1",
           "chapter_in_group_dropped": "Les groupes d’idées des chapitres, inutilisés par la version 0.1, n’ont pas été repris",
           "chapter_without_book_order": "Les chapitres sans ordre dans le livre ont été placés en tête, comme les lit la version 0.1 (ordre 0)",
           "comment_target_missing": "Les commentaires sur des éléments supprimés définitivement ont été gardés et s’affichent sans emplacement",
           "duplicate_act_boundary": "Les actes ayant le même point de départ ont été importés tels quels, comme dans la version 0.1",
-          "duplicate_history_value_for_template_field": "Dans l’historique des instantanés, parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées en paires clé-valeur",
+          "duplicate_history_value_for_template_field": "Dans les instantanés historiques, parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées en paires clé-valeur",
           "duplicate_value_for_template_field": "Parmi plusieurs valeurs sous un même nom de champ, la première est allée dans le champ et les autres sont restées comme paires clé-valeur de l’entrée",
           "element_missing_category": "Les éléments sans catégorie (ou dont la catégorie a été supprimée) sont allés dans « 未分类 » sous « 要素 », comme dans la version 0.1",
           "entity_link_dropped": "Les liens qui ne mènent à aucune entrée ont été retirés ; les mots restent",
           "fallback": "Importé tel quel ; noté dans le journal d’importation",
-          "history_preview_missing": "Les instantanés sans aperçu ne pouvaient pas être récupérés et ont été ignorés",
-          "history_preview_unreadable": "Les instantanés à l’aperçu illisible ne pouvaient pas être récupérés et ont été ignorés",
+          "history_preview_missing": "Les instantanés historiques sans aperçu ne pouvaient pas être récupérés et ont été ignorés",
+          "history_preview_unreadable": "Les instantanés historiques à l’aperçu illisible ne pouvaient pas être récupérés et ont été ignorés",
           "idea_group_missing": "Les idées dont le groupe n’existe plus sont au premier niveau des idées, comme dans la version 0.1",
           "idea_has_legacy_book_order": "L’ordre dans le livre des idées, inutilisé par la version 0.1, n’a pas été repris",
-          "incompatible_history_node_status": "Les états d’écriture de l’historique qui ne correspondaient pas à leur type n’ont pas été rejoués",
+          "incompatible_history_node_status": "Les états d’écriture des instantanés historiques qui ne correspondaient pas à leur type n’ont pas été rejoués",
           "incompatible_source_node_status": "Les états d’écriture qui ne correspondaient pas à leur type ont pris l’état par défaut de ce type, comme les affichait la version 0.1",
           "membership_target_missing": "Les appartenances à un chapitre ou une intrigue qui n’existe plus n’avaient nulle part où aller et n’ont pas été reprises",
           "membership_target_trashed": "Les appartenances aux intrigues supprimées ont été gardées ; à la restauration de l’intrigue, les chapitres reviennent avec elle",
           "multiple_primary_memberships": "Quand il y avait plusieurs intrigues principales, la dernière a été gardée comme dans la version 0.1 ; les autres restent des intrigues",
-          "orphan_history_source": "Les instantanés d’éléments supprimés définitivement ont été ignorés",
+          "orphan_history_source": "Les instantanés historiques d’éléments supprimés définitivement ont été ignorés",
           "pin_binding_missing_idea": "Les repères d’échelle dont l’idée a disparu ou est dans les suppressions récentes ont été gardés, sans lien",
           "plot_grid_position_key_regenerated": "Les clés de position abîmées du planificateur d’intrigue ont été recréées dans l’ordre de la version 0.1",
           "source_tree_cycle": "Les groupes et dossiers de ressources parents l’un de l’autre ont été séparés à celui de plus petit id et placés au premier niveau",
           "source_tree_missing_parent": "Les groupes et dossiers de ressources dont le parent n’existe plus sont au premier niveau, comme dans la version 0.1",
           "unknown_node_kind": "Les chapitres d’un type inconnu de la version 0.1 ont été importés comme idées, comme dans la version 0.1",
-          "unreadable_history_metadata": "Les titres et autres champs illisibles de l’historique n’ont pas été rejoués ; les versions du texte ont été gardées",
+          "unreadable_history_metadata": "Les titres et autres champs illisibles des instantanés historiques n’ont pas été rejoués ; les versions du texte ont été gardées",
           "unreadable_source_aliases": "Des listes d’alias illisibles, seul ce qui était lisible a été gardé",
           "unreadable_source_kv_projection": "Les ordres de champs illisibles ont été triés par date de création",
           "unreadable_source_template": "Les modèles de texte illisibles n’ont pas été transformés en modèles ; l’original reste dans le catalogue du livre",
@@ -721,6 +725,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "Le fichier de la bibliothèque est endommagé. Envoyez un retour et ne supprimez pas encore ce dossier.",
+      "damagedOnPhone": "Le fichier de la bibliothèque est endommagé. Envoyez un retour.",
       "diskFull": "Le disque est plein. Libérez de l’espace, puis rouvrez Drifting.",
       "newer": "Une version plus récente de Drifting l’a ouverte. Mettez d’abord Drifting à jour.",
       "noPermission": "Drifting ne peut ni lire ni écrire dans ce dossier. Vérifiez ses autorisations.",
@@ -1058,14 +1063,18 @@
     "signIn": "Se reconnecter"
   },
   "phone": {
-    "cannotChooseFiles": "La version téléphone ne permet pas encore de choisir des fichiers",
-    "cannotExportFiles": "La version téléphone ne permet pas encore d’exporter des fichiers",
     "format": "Format",
     "hideKeyboard": "Masquer le clavier",
     "links": "Liens",
     "noteMemory": "Écrivez quelque chose à retenir…",
     "search": "Rechercher",
     "yesterday": "Hier"
+  },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Dès que vous écrivez dans le texte, les outils se retirent et il ne reste que la page.",
+    "entityLinkHighlightDesc": "Soulignez les liens par une bande, du texte coloré ou les deux.",
+    "entityLinkStyleDesc": "Utilisez les couleurs d’appartenance, une couleur par type d’entité ou la couleur du texte avec une bande.",
+    "restoreConfirm": "Remplacer la bibliothèque actuelle par « {{file}} ».\n\nCréation : {{date}}\nContenu : {{summary}}\nProjets : {{projects}}\n\nUne copie préalable de la bibliothèque actuelle est conservée. Drifting sera rechargé à la fin."
   },
   "plotGrid": {
     "addColumnShort": "Colonne",
@@ -1096,7 +1105,6 @@
     "copied": "Lien de position copié"
   },
   "preAlphaGuide": {
-    "crashReports": "L’application envoie des rapports d’erreur sans texte du manuscrit pour corriger les problèmes. Désactivez-les dans Réglages → Confidentialité.",
     "title": "Bienvenue dans Drifting Alpha"
   },
   "projectAgent": {
@@ -1315,8 +1323,7 @@
       "all": "Les deux"
     },
     "groupBy": {
-      "flat": "Aucun",
-      "target": "Par emplacement"
+      "flat": "Aucun"
     },
     "groups": {
       "deleted": "Supprimés",
@@ -1355,7 +1362,6 @@
       "paragraphSentenceValue": "{{paragraphs}} paragraphes · {{sentences}} phrases",
       "recent": "Récent",
       "references": "Références",
-      "snapshotButton": "Instantanés historiques…",
       "storyline": "Intrigue",
       "updated": "Mis à jour",
       "wordsValue": "{{count}} mots",
@@ -1685,11 +1691,11 @@
       "crop_zoom": "Zoom",
       "current_password": "Mot de passe actuel",
       "description": "Vos textes sont d’abord enregistrés sur cet appareil. Connectez un compte pour synchroniser vos projets entre vos appareils.",
+      "device_disconnect_description": "Téléverse les modifications présentes uniquement sur cet appareil, puis déconnecte. Les projets locaux et copies cloud sont conservés.",
+      "device_disconnect_unuploaded": "{{count}} modifications non téléversées. Après déconnexion, elles resteront uniquement sur cet appareil.",
       "disconnect": "Déconnecter la synchronisation",
       "disconnect_anyway": "Déconnecter quand même",
-      "disconnect_description": "Téléverse les modifications présentes uniquement sur ce Mac, puis déconnecte. Les projets locaux et copies cloud sont conservés.",
       "disconnect_now": "Déconnecter maintenant",
-      "disconnect_unuploaded": "{{count}} modifications non téléversées. Après déconnexion, elles resteront uniquement sur ce Mac.",
       "display_name": "Nom affiché",
       "enabled": "Synchronisation Hosted connectée",
       "last_synced": "Dernière synchronisation complète : {{time}}",
@@ -2162,6 +2168,7 @@
     "commentFromHeader": "Commentaire · {{where}}",
     "commentFromSimple": "Commentaire",
     "drawRegionComment": "Encadrer une zone et commenter",
+    "groupEntry": "Par entrée",
     "handToAgent": "Confier à Agent",
     "jumpToPlace": "Aller à l’emplacement",
     "noteForAgent": "Note pour Agent…",

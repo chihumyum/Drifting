@@ -3,6 +3,8 @@
 //! real, asks the 0.1 question, then hands the checked copy to the shell's
 //! replace step (a stand-in here: the shell's library swap is F6's).
 
+mod sheets;
+
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -148,6 +150,9 @@ fn a_backup_is_written_then_checked_asked_about_and_handed_over(cx: &mut TestApp
         panic!("{:?}", state(&d, cx))
     };
     assert!(text.contains("慢钟"), "the books by name: {text}");
+    let kept =
+        cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::settings::sync::backup::OPEN_SAFETY));
+    assert!(text.contains(kept.as_ref()), "where the copy is: {text}");
     assert!(
         inspect_states
             .borrow()
@@ -480,6 +485,19 @@ fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
         .cx
         .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
     wait(cx, |cx| matches!(state(&d, cx), State::Confirm { .. }));
+    // It asks all the same, and names no button a phone does not have.
+    let State::Confirm { text, .. } = state(&d, cx) else {
+        unreachable!()
+    };
+    let (said, button) = cx.update(|_, cx| {
+        use dr_i18n::keys::settings::sync::backup as k;
+        (
+            text.contains("慢钟") && text.contains("Drifting-2026-11-08.drifting"),
+            dr_shell::t(cx, k::OPEN_SAFETY),
+        )
+    });
+    assert!(said, "{text}");
+    assert!(!text.contains(button.as_ref()), "{text}");
     cx.update(|window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);
@@ -503,4 +521,45 @@ fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
     cx.simulate_click(point(px(W / 2.0), px(100.0)), Modifiers::none());
     wait(cx, |cx| !shown(&view, cx));
     assert!(seen.borrow().is_empty(), "nothing was replaced");
+}
+
+/// On a phone 「已保存」 waits until the author has put the backup somewhere,
+/// and says no path of ours; a sheet closed without that is a cancel.
+#[gpui::test]
+fn on_a_phone_a_backup_is_told_of_once_it_was_taken(cx: &mut TestAppContext) {
+    let (dir, lib) = library();
+    let (view, cx) = setup(cx, lib.clone());
+    let folder = dir.path().join("passing");
+    let phone = cx.update(|_, cx| sheets::Phone::new(&folder, cx));
+    let name = backup::backup_filename(chrono::Local::now());
+    let back_up = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            window.dispatch_action(Box::new(dr_shell::actions::BackupLibrary), cx)
+        });
+        wait(cx, |_| phone.shown.borrow().is_some());
+        let d = transfer_dialog(&view, cx).unwrap();
+        assert!(d.read_with(cx, |d, _| d.is_working()), "not saved yet");
+        d
+    };
+
+    back_up(cx);
+    phone.answer(false);
+    wait(cx, |cx| !shown(&view, cx));
+    assert_eq!(sheets::passing(&folder), 0);
+
+    let d = back_up(cx);
+    let handed = phone.shown.borrow().as_ref().unwrap().0.clone();
+    assert_eq!(handed.file_name().unwrap(), name.as_str());
+    // It is whole: the restore would take it.
+    let check = tempfile::tempdir().unwrap();
+    let staged = dr_store::backup::stage(check.path(), &handed, VERSION).unwrap();
+    assert_eq!(staged.summary().books.len(), 1);
+    phone.answer(true);
+    wait(cx, |cx| matches!(state(&d, cx), State::Done { .. }));
+    let State::Done { text, .. } = state(&d, cx) else {
+        unreachable!()
+    };
+    assert!(text.contains(&name), "{text}");
+    assert!(!text.contains(folder.to_str().unwrap()), "{text}");
+    assert_eq!(sheets::passing(&folder), 0);
 }

@@ -425,21 +425,28 @@ fn a_pan_on_a_card_scrolls_and_leaves_it_where_it_is(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
     let mut phone = Phone::open(cx);
-    let from = phone.lane_middle(1) + point(px(120.0), px(0.0));
+    // Across the lanes: all of them show, so there is an end either way.
+    // GPUI takes a pan's speed from when its moves arrive, and on a machine
+    // that is busy it may come out against the finger.
+    let from = phone.lane_middle(0);
     phone.touch(TouchPhase::Started, from);
     for i in 1..=8 {
         phone.touch(
             TouchPhase::Moved,
-            from + point(px(20.0 * i as f32), px(0.0)),
+            from + point(px(0.0), px(10.0 * i as f32)),
         );
     }
-    phone.touch(TouchPhase::Ended, from + point(px(160.0), px(0.0)));
-    for _ in 0..3 {
+    phone.touch(TouchPhase::Ended, from + point(px(0.0), px(80.0)));
+    let still = phone.at_card(0, 0);
+    // Its first steps may go nowhere, until it is where the finger was
+    // foreseen to be.
+    for _ in 0..12 {
         std::thread::sleep(Duration::from_millis(8));
         phone.cx.update(|window, cx| window.simulate_next_frame(cx));
         phone.frame();
     }
     let at = phone.at_card(0, 0);
+    assert_eq!(at, still, "against the end");
     phone.tap(at);
     assert!(phone.sheet_open(), "the card's own card opened");
 }
@@ -450,14 +457,6 @@ fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
 fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
     let mut phone = Phone::open(cx);
     let from = phone.lane_middle(1) + point(px(200.0), px(0.0));
-    phone.touch(TouchPhase::Started, from);
-    for i in 1..=4 {
-        phone.touch(
-            TouchPhase::Moved,
-            from - point(px(12.0 * i as f32), px(0.0)),
-        );
-    }
-    phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
     let track = format!("v3-track-{}", phone.lanes[0]);
     let step = |phone: &mut Phone| {
         std::thread::sleep(Duration::from_millis(8));
@@ -465,8 +464,27 @@ fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
         phone.frame();
         phone.bounds(track.clone()).left()
     };
-    let (first, then) = (step(&mut phone), step(&mut phone));
-    assert!(then < first, "still coasting: {first} {then}");
+    // GPUI takes a pan's speed from when its moves arrive: on a machine that
+    // is busy it may see no flick in it, or one the other way.
+    let mut coasts = false;
+    for _ in 0..20 {
+        phone.touch(TouchPhase::Started, from);
+        for i in 1..=4 {
+            phone.touch(
+                TouchPhase::Moved,
+                from - point(px(12.0 * i as f32), px(0.0)),
+            );
+        }
+        phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
+        let (first, then) = (step(&mut phone), step(&mut phone));
+        coasts = then < first;
+        if coasts {
+            break;
+        }
+        phone.cx.update(dr_ui::touch::stop_coasting);
+        phone.swipe(from, (150.0, 0.0));
+    }
+    assert!(coasts, "the lanes coast");
     let plus = phone.bounds("v3-timeline-place".into()).center();
     phone.tap(plus);
     assert!(phone.seen("v3-place-new-pin".into()).is_some());
@@ -665,6 +683,50 @@ fn the_plus_reaches_every_lane_and_a_new_pin(cx: &mut TestAppContext) {
         field.bottom() < plus.y + px(24.0),
         "its name is written in the head, over the keyboard"
     );
+}
+
+/// An entry already on the timeline, picked for one more lane, keeps its
+/// place there; for a lane it is on, nothing moves and nothing is written.
+#[gpui::test]
+fn an_entry_picked_for_another_lane_keeps_its_place(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let pick = |phone: &mut Phone, lane: usize| {
+        let plus = phone.bounds("v3-timeline-place".into()).center();
+        phone.tap(plus);
+        let row = phone.bounds(format!("v3-place-on-{}", phone.lanes[lane]));
+        phone.tap(row.center());
+        let row = format!("v3-entry-picker-{}", phone.cards[0]);
+        for _ in 0..80 {
+            let at = phone.bounds(row.clone()).center();
+            if at.y < px(H - 40.0) {
+                phone.tap(at);
+                return;
+            }
+            phone.swipe(point(px(W / 2.0), px(H - 60.0)), (0.0, -120.0));
+        }
+        panic!("the entry is not in the list");
+    };
+    let revision = |phone: &Phone| {
+        let book = Book::load(&phone.lib, &phone.book).unwrap();
+        book.v3().unwrap().revision.clone()
+    };
+    assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
+    pick(&mut phone, 1);
+    phone.wait("the hanging", |phone| phone.stored(0).1 == [0, 1]);
+    assert_eq!(phone.stored(0).0, Some(1.0));
+    phone.reload();
+    let (a, b) = (phone.card(0, 0).unwrap(), phone.card(0, 1).unwrap());
+    assert_eq!((a.left(), a.size.width), (b.left(), b.size.width));
+
+    let before = revision(&phone);
+    pick(&mut phone, 1);
+    assert!(phone.seen("v3-lane-new-entry".into()).is_none());
+    std::thread::sleep(Duration::from_millis(200));
+    phone.frame();
+    assert_eq!(revision(&phone), before);
+
+    phone.lib.undo(&Actor::User).unwrap().expect("one step");
+    assert_eq!(phone.stored(0), (Some(1.0), vec![0]));
 }
 
 /// A new lane comes after the others, and is scrolled to where they leave

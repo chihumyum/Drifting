@@ -1,5 +1,5 @@
 {
-  "about": "M10 + M09: a synthetic 0.1 library with snapshot history is imported through the ordinary import dialog; the imported chapter's 「快照历史」 (opened from its hover card) lists the two 0.1 snapshots at their 0.1 times, one is previewed and restored, and the chapter's text and title are the old ones, with the state before kept as a checkpoint. The element's one 0.1 snapshot had it in a 0.1 group the imported book does not have: restoring it from the same dialog brings back its text, name and facts, and it stays where it lives now (SR, 2026-11-24). Secondary display, the scenario's own synthetic profile. Screenshots are records, not visual acceptance.",
+  "about": "M10 + M09: a synthetic 0.1 library with snapshot history is imported through the ordinary import dialog; the imported chapter's 「历史快照」 (opened from its hover card) lists the two 0.1 snapshots at their 0.1 times, one is previewed and restored, and the chapter's text and title are the old ones, with the state before kept as a checkpoint. The element's one 0.1 snapshot had it in a 0.1 group the imported book does not have: restoring it from the same dialog brings back its text, name and facts, and it stays where it lives now (SR, 2026-11-24). Secondary display, the scenario's own synthetic profile. Screenshots are records, not visual acceptance.",
   "steps": [
     {
       "legacy": "sample-v3",
@@ -212,14 +212,14 @@
       "params": {
         "label": "第一章 序",
         "within": { "role": "Group", "label": "Entries" },
-        "role": "Button"
+        "role": "Group"
       },
-      "note": "2026-12-05 作者定（r1205 左栏）：没铺满的左栏只剩紧凑索引，章是名字小格（Button），它的悬停卡和原来的行一样；限在紧凑索引（Group「Entries」）里找，别处同名的 Button 不算。"
+      "note": "没铺满的左栏先出「列表」，章是一行（Group），也有「紧凑」（名字小格，Button）；限在左栏的「Entries」里找。"
     },
     {
       "app": "ui.find",
       "params": {
-        "label": "Snapshot history",
+        "label": "History snapshots",
         "role": "MenuItem",
         "timeout_ms": 6000
       }
@@ -227,7 +227,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Snapshot history",
+        "label": "History snapshots",
         "role": "MenuItem"
       }
     },
@@ -435,7 +435,7 @@
     {
       "app": "ui.find",
       "params": {
-        "label": "Snapshot history",
+        "label": "History snapshots",
         "role": "MenuItem",
         "timeout_ms": 6000
       }
@@ -443,7 +443,7 @@
     {
       "app": "ui.press",
       "params": {
-        "label": "Snapshot history",
+        "label": "History snapshots",
         "role": "MenuItem"
       }
     },

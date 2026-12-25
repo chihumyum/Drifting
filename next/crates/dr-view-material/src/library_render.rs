@@ -380,8 +380,8 @@ impl LibraryPanel {
             entity.update(cx, |p, cx| p.card(&card_key, window, cx))
         })
         .beside()
-        // Held shut it would not stay open under a held finger.
-        .when(open || !dr_ui::touch::is_phone(cx), |c| c.force_open(open))
+        // Otherwise the pointer's (`force_open(false)` would hold it shut).
+        .when(open, |c| c.force_open(true))
         .into_any_element()
     }
 

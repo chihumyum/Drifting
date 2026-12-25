@@ -1,4 +1,4 @@
-//! Snapshot history (M09, 快照历史): a prose document's history points, a
+//! Snapshot history (M09, 历史快照): a prose document's history points, a
 //! preview of one, and restoring it.
 //!
 //! - The points are dr-store's history labels, written by storage alone:

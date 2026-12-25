@@ -28,6 +28,7 @@ use std::rc::Rc;
 use dr_i18n::keys;
 use dr_store::StoreError;
 use dr_store::backup::{self as store_backup, BackupSummary, Progress, StagedBackup, Step};
+use dr_ui::files::{Chosen, Destination};
 use dr_workspace::commands::book::{BookList, ListBooksIn};
 use dr_workspace::{Actor, Workspace};
 use futures::StreamExt as _;
@@ -208,9 +209,9 @@ pub fn backup(cx: &mut App) {
             cx,
         );
         cx.spawn(async move |_, cx| {
-            if let Ok(Ok(Some(path))) = path.await {
+            if let Ok(Ok(Some(to))) = path.await {
                 cx.update(|cx| {
-                    backup_path(lib, path, cx);
+                    backup_path(lib, to, cx);
                 });
             }
         })
@@ -218,9 +219,15 @@ pub fn backup(cx: &mut App) {
     });
 }
 
-/// Writes a backup of `lib` to `path` (whole or not at all).
-pub fn backup_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<TransferDialog> {
-    let file = file_name(&path);
+/// Writes a backup of `lib` to `to` (whole or not at all). On a phone the
+/// author is then asked where it goes; not taken, the dialog just closes.
+pub fn backup_path(
+    lib: Workspace,
+    to: impl Into<Destination>,
+    cx: &mut App,
+) -> Entity<TransferDialog> {
+    let to = to.into();
+    let (file, path) = (to.name(), to.path().to_owned());
     let dialog = TransferDialog::show(
         State::Working {
             title: k::EXPORT_TITLE,
@@ -241,6 +248,10 @@ pub fn backup_path(lib: Workspace, path: PathBuf, cx: &mut App) -> Entity<Transf
     cx.spawn(async move |cx| {
         let result = job.await;
         updates.await;
+        if result.is_ok() && !cx.update(|cx| to.finish(cx)).await {
+            shown.update(cx, |d, cx| d.done(cx));
+            return;
+        }
         shown.update(cx, |d, cx| match result {
             Ok(summary) => {
                 let mut text = format!(
@@ -300,14 +311,11 @@ pub fn restore(replace: Replace, cx: &mut App) {
                 multiple: false,
                 prompt: Some(dr_shell::t(cx, k::RESTORE_BUTTON)),
             },
+            &[store_backup::EXTENSION],
             cx,
         );
         cx.spawn(async move |_, cx| {
-            let path = match paths.await {
-                Ok(Ok(Some(paths))) => paths.into_iter().next(),
-                _ => None,
-            };
-            if let Some(path) = path {
+            if let Ok(Ok(Some(path))) = paths.await {
                 cx.update(|cx| {
                     restore_path(lib, path, replace, cx);
                 });
@@ -321,11 +329,12 @@ pub fn restore(replace: Replace, cx: &mut App) {
 /// library through `replace`.
 pub fn restore_path(
     lib: Workspace,
-    path: PathBuf,
+    path: impl Into<Chosen>,
     replace: Replace,
     cx: &mut App,
 ) -> Entity<TransferDialog> {
-    let file = file_name(&path);
+    let chosen = path.into();
+    let file = chosen.first().map(|p| file_name(p)).unwrap_or_default();
     let dialog = TransferDialog::show(
         State::Working {
             title: k::RESTORE_TITLE,
@@ -340,10 +349,11 @@ pub fn restore_path(
     let legacy = cx.try_global::<LegacyImporter>().map(|i| i.0.clone());
     let can_import = legacy.is_some();
     let job = cx.background_executor().spawn(async move {
-        match store_backup::stage_with(&root, &path, &version, &mut report) {
+        let path = chosen.first().map_or(Path::new(""), PathBuf::as_path);
+        match store_backup::stage_with(&root, path, &version, &mut report) {
             // A 0.1 backup goes to the 0.1 import.
             Err(e) if is_legacy(&e) && can_import => {
-                extract_legacy(&root, &path, &mut report).map(Staged::Legacy)
+                extract_legacy(&root, path, &mut report).map(Staged::Legacy)
             }
             staged => staged.map(Staged::Backup),
         }
@@ -391,8 +401,15 @@ pub fn restore_path(
                             .to_string()
                     })
                     .unwrap_or_default();
+                // 「打开恢复前副本」 is not on a phone, so its question does
+                // not send anyone there.
+                let question = if dr_ui::touch::is_phone(cx) {
+                    keys::phone_settings::RESTORE_CONFIRM
+                } else {
+                    k::RESTORE_CONFIRM
+                };
                 let text = d.i18n.fmt(
-                    k::RESTORE_CONFIRM,
+                    question,
                     &[
                         ("file", &file),
                         ("date", &date),

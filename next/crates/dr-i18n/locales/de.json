@@ -283,12 +283,12 @@
     "sendCode": "Code senden",
     "signIn": "Anmelden",
     "signOut": {
+      "devicePending": "{{count}} Änderungen auf diesem Gerät fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
+      "deviceUploading": "Änderungen dieses Geräts werden hochgeladen: {{count}} übrig.",
       "now": "Jetzt abmelden",
-      "pending": "{{count}} Änderungen dieses Macs fehlen noch in der Cloud. Beim Abmelden bleiben sie hier und werden beim erneuten Anmelden in dieses Konto hochgeladen.",
       "stopWaiting": "Ohne Warten abmelden",
       "title": "Abmelden",
-      "uploadFirst": "Hochladen, dann abmelden",
-      "uploading": "Änderungen dieses Macs werden hochgeladen: {{count}} übrig."
+      "uploadFirst": "Hochladen, dann abmelden"
     },
     "signUp": "Registrieren",
     "signingIn": "Anmeldung läuft…",
@@ -362,6 +362,9 @@
     "untitled": "Unbenannt",
     "words": "Wörter",
     "wordsCount": "{{count}} Wörter"
+  },
+  "consentCard": {
+    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Lokale Daten → Datennutzung."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -441,9 +444,10 @@
     }
   },
   "entrySnapshot": {
-    "empty": "Noch keine Momentaufnahmen",
-    "save": "Momentaufnahme speichern",
-    "title": "Momentaufnahmen"
+    "empty": "Noch keine Schnappschüsse",
+    "open": "Verlaufsschnappschüsse…",
+    "save": "Schnappschuss speichern",
+    "title": "Verlaufsschnappschüsse"
   },
   "feedback": {
     "attachDiagnostics": "Bereinigte Diagnosedaten anhängen",
@@ -536,34 +540,34 @@
         "defaults": {
           "act_binding_not_an_idea": "An ein Kapitel gebundene Akte gelten wie in Version 0.1 als an keine Idee gebunden",
           "act_without_boundary": "Akte ohne Anfangspunkt gelten wie in Version 0.1 als erster Akt des Buchs",
-          "ambiguous_history_template_field": "Von gleichnamigen Vorlagenfeldern in Momentaufnahmen blieb nur das erste",
+          "ambiguous_history_template_field": "Von gleichnamigen Vorlagenfeldern in Verlaufsschnappschüssen blieb nur das erste",
           "ambiguous_template_field": "Von gleichnamigen Feldern einer Kategorievorlage blieb nur das, das Version 0.1 zuerst auflistete",
           "category_layout_incomplete": "Unvollständige Anordnungen von Kategorien gelten wie in Version 0.1 als automatisch",
           "chapter_in_group_dropped": "Ideengruppen an Kapiteln, die Version 0.1 nicht nutzte, wurden nicht übernommen",
           "chapter_without_book_order": "Kapitel ohne Buchreihenfolge kamen an den Anfang, wie Version 0.1 sie liest (Reihenfolge 0)",
           "comment_target_missing": "Kommentare zu endgültig Gelöschtem blieben erhalten und erscheinen ohne Ort",
           "duplicate_act_boundary": "Akte mit demselben Anfangspunkt wurden wie in Version 0.1 unverändert importiert",
-          "duplicate_history_value_for_template_field": "In den Momentaufnahmen kam von mehreren Werten unter einem Feldnamen der erste ins Feld, die übrigen blieben als Schlüssel-Wert-Paare",
+          "duplicate_history_value_for_template_field": "In den Verlaufsschnappschüssen kam von mehreren Werten unter einem Feldnamen der erste ins Feld, die übrigen blieben als Schlüssel-Wert-Paare",
           "duplicate_value_for_template_field": "Von mehreren Werten unter einem Feldnamen kam der erste ins Feld, die übrigen blieben als eigene Schlüssel-Wert-Paare des Eintrags",
           "element_missing_category": "Elemente ohne Kategorie (oder mit gelöschter Kategorie) kamen unter „要素“ in „未分类“, wie in Version 0.1",
           "entity_link_dropped": "Links, die auf keinen Eintrag zeigen, wurden entfernt; die Wörter bleiben",
           "fallback": "Unverändert importiert; im Importprotokoll festgehalten",
-          "history_preview_missing": "Momentaufnahmen ohne Vorschau ließen sich nicht abrufen und wurden übersprungen",
-          "history_preview_unreadable": "Momentaufnahmen mit unlesbarer Vorschau ließen sich nicht abrufen und wurden übersprungen",
+          "history_preview_missing": "Verlaufsschnappschüsse ohne Vorschau ließen sich nicht abrufen und wurden übersprungen",
+          "history_preview_unreadable": "Verlaufsschnappschüsse mit unlesbarer Vorschau ließen sich nicht abrufen und wurden übersprungen",
           "idea_group_missing": "Ideen, deren Gruppe nicht mehr existiert, kamen auf die oberste Ebene der Ideen, wie in Version 0.1",
           "idea_has_legacy_book_order": "Buchreihenfolgen an Ideen, die Version 0.1 nicht nutzte, wurden nicht übernommen",
-          "incompatible_history_node_status": "Schreibstatus in Momentaufnahmen, die nicht zu ihrer Art passten, wurden nicht übernommen",
+          "incompatible_history_node_status": "Schreibstatus in Verlaufsschnappschüssen, die nicht zu ihrer Art passten, wurden nicht übernommen",
           "incompatible_source_node_status": "Schreibstatus, die nicht zu ihrer Art passten, wurden zum Standardstatus dieser Art, wie Version 0.1 sie anzeigte",
           "membership_target_missing": "Zugehörigkeiten zu einem Kapitel oder Handlungsstrang, den es nicht mehr gibt, hatten keinen Platz und wurden nicht übernommen",
           "membership_target_trashed": "Zugehörigkeiten zu gelöschten Handlungssträngen blieben erhalten; wird der Strang wiederhergestellt, kommen die Kapitel mit",
           "multiple_primary_memberships": "Wo es mehrere Haupthandlungsstränge gab, blieb wie in Version 0.1 der letzte; die anderen bleiben Handlungsstränge",
-          "orphan_history_source": "Momentaufnahmen von endgültig Gelöschtem wurden übersprungen",
+          "orphan_history_source": "Verlaufsschnappschüsse von endgültig Gelöschtem wurden übersprungen",
           "pin_binding_missing_idea": "Skalenmarkierungen, deren Idee fehlt oder in „Kürzlich gelöscht“ liegt, blieben erhalten, aber ungebunden",
           "plot_grid_position_key_regenerated": "Defekte Positionsschlüssel im Handlungsplaner wurden in der Reihenfolge von Version 0.1 neu erzeugt",
           "source_tree_cycle": "Gruppen und Materialordner, die sich gegenseitig übergeordnet waren, wurden beim Element mit der kleinsten ID getrennt und auf die oberste Ebene gesetzt",
           "source_tree_missing_parent": "Gruppen und Materialordner, deren übergeordnetes Element fehlt, kamen auf die oberste Ebene, wie in Version 0.1",
           "unknown_node_kind": "Kapitel einer Art, die Version 0.1 nicht kannte, wurden wie in Version 0.1 als Ideen importiert",
-          "unreadable_history_metadata": "Nicht lesbare Titel und andere Felder in Momentaufnahmen wurden nicht übernommen; die Textfassungen blieben",
+          "unreadable_history_metadata": "Nicht lesbare Titel und andere Felder in Verlaufsschnappschüssen wurden nicht übernommen; die Textfassungen blieben",
           "unreadable_source_aliases": "Von nicht lesbaren Aliaslisten blieb nur das Lesbare",
           "unreadable_source_kv_projection": "Nicht lesbare Feldreihenfolgen wurden nach Erstellungszeit sortiert",
           "unreadable_source_template": "Nicht lesbare Textvorlagen wurden nicht zu Vorlagen; das Original bleibt im Katalog des Buchs",
@@ -716,6 +720,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "Die Bibliotheksdatei ist beschädigt. Sende Feedback und lösche diesen Ordner noch nicht.",
+      "damagedOnPhone": "Die Bibliotheksdatei ist beschädigt. Sende Feedback.",
       "diskFull": "Der Datenträger ist voll. Schaffe etwas Platz und öffne Drifting dann erneut.",
       "newer": "Eine neuere Version von Drifting hat sie geöffnet. Aktualisiere zuerst Drifting.",
       "noPermission": "Drifting kann diesen Ordner nicht lesen oder schreiben. Prüfe seine Berechtigungen.",
@@ -1051,14 +1056,18 @@
     "signIn": "Erneut anmelden"
   },
   "phone": {
-    "cannotChooseFiles": "Die Telefonversion kann noch keine Dateien auswählen",
-    "cannotExportFiles": "Die Telefonversion kann noch keine Dateien exportieren",
     "format": "Format",
     "hideKeyboard": "Tastatur ausblenden",
     "links": "Links",
     "noteMemory": "Etwas zum Merken schreiben…",
     "search": "Suchen",
     "yesterday": "Gestern"
+  },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Sobald du im Text schreibst, treten die Werkzeuge zurück und nur die Seite bleibt.",
+    "entityLinkHighlightDesc": "Entitätslinks mit Farbstreifen, Textfarbe oder beidem hervorheben.",
+    "entityLinkStyleDesc": "Verwende Zuordnungsfarben, eine eigene Farbe pro Entitätstyp oder Text in der normalen Schriftfarbe mit einem Farbstreifen.",
+    "restoreConfirm": "Aktuelle Bibliothek durch „{{file}}“ ersetzen.\n\nErstellt: {{date}}\nInhalt: {{summary}}\nProjekte: {{projects}}\n\nZuvor wird eine Kopie der aktuellen Bibliothek gespeichert. Danach wird Drifting neu geladen."
   },
   "plotGrid": {
     "addColumnShort": "Spalte",
@@ -1089,7 +1098,6 @@
     "copied": "Positionslink kopiert"
   },
   "preAlphaGuide": {
-    "crashReports": "Die App sendet Fehlerberichte ohne Manuskripttext, damit Probleme behoben werden können. Abschaltbar unter Einstellungen → Datenschutz.",
     "title": "Willkommen bei Drifting Alpha"
   },
   "projectAgent": {
@@ -1303,8 +1311,7 @@
       "all": "Beides"
     },
     "groupBy": {
-      "flat": "Keine",
-      "target": "Nach Position"
+      "flat": "Keine"
     },
     "groups": {
       "deleted": "Gelöscht",
@@ -1343,7 +1350,6 @@
       "paragraphSentenceValue": "{{paragraphs}} Absätze · {{sentences}} Sätze",
       "recent": "Zuletzt",
       "references": "Referenzen",
-      "snapshotButton": "Verlaufsschnappschüsse…",
       "storyline": "Handlungsstrang",
       "updated": "Aktualisiert",
       "wordsValue": "{{count}} Wörter",
@@ -1673,11 +1679,11 @@
       "crop_zoom": "Zoom",
       "current_password": "Aktuelles Passwort",
       "description": "Deine Texte werden zuerst auf diesem Gerät gespeichert. Verbinde ein Konto, um Projekte zwischen deinen Geräten zu synchronisieren.",
+      "device_disconnect_description": "Lädt nur auf diesem Gerät vorhandene Änderungen hoch und trennt dann. Lokale Projekte und Cloudkopien bleiben erhalten.",
+      "device_disconnect_unuploaded": "{{count}} Änderungen wurden nicht hochgeladen. Nach dem Trennen liegen sie nur auf diesem Gerät.",
       "disconnect": "Synchronisierung trennen",
       "disconnect_anyway": "Trotzdem trennen",
-      "disconnect_description": "Lädt nur auf diesem Mac vorhandene Änderungen hoch und trennt dann. Lokale Projekte und Cloudkopien bleiben erhalten.",
       "disconnect_now": "Jetzt trennen",
-      "disconnect_unuploaded": "{{count}} Änderungen wurden nicht hochgeladen. Nach dem Trennen liegen sie nur auf diesem Mac.",
       "display_name": "Anzeigename",
       "enabled": "Hosted-Synchronisierung verbunden",
       "last_synced": "Zuletzt vollständig synchronisiert: {{time}}",
@@ -2150,6 +2156,7 @@
     "commentFromHeader": "Kommentar · {{where}}",
     "commentFromSimple": "Kommentar",
     "drawRegionComment": "Bereich markieren und kommentieren",
+    "groupEntry": "Nach Eintrag",
     "handToAgent": "An Agent übergeben",
     "jumpToPlace": "Zur Stelle springen",
     "noteForAgent": "Notiz an Agent…",

@@ -302,6 +302,66 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-foot").is_some());
 }
 
+/// A notice lies over the text: a finger on its button is not one on the
+/// text, and while the author writes it stands over the keyboard's row.
+#[gpui::test]
+fn a_notice_over_the_text_takes_its_own_taps(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let made = |title: &str| {
+        id_of(&call_as(
+            &Actor::User,
+            &e.ws,
+            "entry.create",
+            json!({"book": e.book, "template": "tpl-chapter", "title": title}),
+        ))
+    };
+    let trash = |id: &str| {
+        call_as(
+            &Actor::User,
+            &e.ws,
+            "entry.trash",
+            json!({"book": e.book, "id": id}),
+        )
+    };
+    let (first, second) = (made("去掉的一章"), made("再去掉的一章"));
+    trash(&first);
+    until(cx, "the notice", |cx| {
+        seen(cx, "workspace-toast-offer-1").is_some()
+    });
+    press(cx, "workspace-toast-offer-1");
+    assert!(!writing(&view, cx), "the text was not tapped");
+    until(cx, "the entry", |cx| {
+        view.read_with(cx, |ws, _| {
+            ws.book.v3().unwrap().entry(&first).is_some()
+                && ws
+                    .toast
+                    .as_ref()
+                    .and_then(|t| t.offer.as_ref())
+                    .is_some_and(|o| o.redo)
+        })
+    });
+
+    let at = on_char(&view, cx, 2);
+    tap(cx, at);
+    assert!(writing(&view, cx));
+    trash(&second);
+    until(cx, "the second notice", |cx| {
+        view.read_with(cx, |ws, _| {
+            ws.toast
+                .as_ref()
+                .and_then(|t| t.offer.as_ref())
+                .is_some_and(|o| !o.redo)
+        })
+    });
+    let row = seen(cx, "phone-keys").expect("the row over the keyboard");
+    let button = ["workspace-toast-offer-1", "workspace-toast-offer-2"]
+        .into_iter()
+        .find_map(|s| seen(cx, s))
+        .expect("the notice's button");
+    assert!(button.bottom() < row.top(), "{button:?} {row:?}");
+}
+
 /// Every time, not only the first: with the keyboard away nothing of it
 /// covers the page any more.
 #[gpui::test]
@@ -608,4 +668,71 @@ fn nothing_on_the_page_is_wider_than_the_window(cx: &mut TestAppContext) {
             "{module}: {section:?}"
         );
     }
+}
+
+/// The only text's name says nothing the page does not show; two texts are
+/// told apart by theirs.
+#[gpui::test]
+fn the_only_text_of_a_page_stands_without_its_name(cx: &mut TestAppContext) {
+    let e = env();
+    let template = |id: &str, texts: &[&str]| {
+        let mut modules = vec![json!({"id": "m-media", "kind": "media", "name": "图"})];
+        modules.extend(
+            texts
+                .iter()
+                .map(|t| json!({"id": format!("m-{t}"), "kind": "prose", "name": t})),
+        );
+        call_as(
+            &Actor::User,
+            &e.ws,
+            "entry_template.put",
+            json!({"book": e.book, "template": {"id": id, "name": id, "modules": modules}}),
+        );
+        id_of(&call_as(
+            &Actor::User,
+            &e.ws,
+            "entry.create",
+            json!({"book": e.book, "template": id, "title": id}),
+        ))
+    };
+    let (one, two) = (
+        template("one", &["body"]),
+        template("two", &["body", "draft"]),
+    );
+    let (view, cx) = open(cx, &e);
+    show(&view, cx, &two);
+    until(cx, "both texts", |cx| {
+        seen(cx, "v3-section-m-draft").is_some()
+    });
+    assert!(seen(cx, "v3-mod-comment-m-body").is_some());
+    assert!(seen(cx, "v3-mod-comment-m-draft").is_some());
+
+    show(&view, cx, &one);
+    until(cx, "the one text", |cx| {
+        seen(cx, "v3-sheet-m-body").is_some()
+    });
+    until(cx, "its page alone", |cx| {
+        seen(cx, "v3-section-m-draft").is_none()
+    });
+    assert!(
+        seen(cx, "v3-mod-comment-m-body").is_none(),
+        "no line over the text"
+    );
+    assert_eq!(
+        seen(cx, "v3-sheet-m-body").unwrap().top(),
+        seen(cx, "v3-section-m-body").unwrap().top(),
+    );
+    assert!(seen(cx, "v3-mod-comment-m-media").is_some());
+
+    // A comment on the text as a whole is seen on its line.
+    call_as(
+        &Actor::User,
+        &e.ws,
+        "comment.create",
+        json!({"book": e.book, "body": "整段再写",
+            "target": {"kind": "entry", "id": one}, "module": "m-body"}),
+    );
+    until(cx, "the line with its comment", |cx| {
+        seen(cx, "v3-mod-comment-m-body").is_some()
+    });
 }

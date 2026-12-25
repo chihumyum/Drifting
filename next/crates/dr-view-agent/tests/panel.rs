@@ -81,8 +81,18 @@ struct Framed {
     panel: Entity<AgentPanel>,
 }
 
+/// How much of a phone the keyboard covers. As the shell does, the frame
+/// says so each time it is drawn: the shell's own window, open beside it in
+/// these tests, says that nothing is covered.
+struct Keyboard(f32);
+
+impl gpui::Global for Keyboard {}
+
 impl Render for Framed {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if let Some(&Keyboard(up)) = cx.try_global::<Keyboard>() {
+            dr_ui::touch::set_room(0., up, up, cx);
+        }
         div()
             .size_full()
             .flex()
@@ -2227,7 +2237,7 @@ fn on_a_phone_the_composer_stands_over_the_keyboard(cx: &mut TestAppContext) {
     let (views, cx) = open_on_a_phone(cx, &fixture, driver);
     say(&views.panel, "问一", 1, cx);
     for keyboard in [0., 336.] {
-        cx.update(|_, cx| dr_ui::touch::set_room(0., keyboard, keyboard, cx));
+        cx.update(|_, cx| cx.set_global(Keyboard(keyboard)));
         draw(cx);
         draw(cx);
         let foot = px(PHONE.1 - keyboard);

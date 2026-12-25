@@ -51,6 +51,12 @@ impl Control {
         *self.state.lock().expect("runtime state")
     }
 
+    /// Whether the run takes nothing more: its end is written, or about to
+    /// be. Its handle still finishes a moment later.
+    pub fn is_over(&self) -> bool {
+        self.sender.is_closed() || self.state().is_terminal()
+    }
+
     fn request(&self, action: Action) -> Result<oneshot::Receiver<Result<()>>> {
         let (tx, rx) = oneshot::channel();
         let aborting = matches!(action, Action::Abort);

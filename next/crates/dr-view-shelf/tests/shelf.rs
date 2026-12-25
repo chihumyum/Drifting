@@ -1345,11 +1345,25 @@ fn custom_templates_and_modules_ui_are_hidden_by_default_in_v1(cx: &mut TestAppC
         cx.update(|window, cx| window.draw(cx).clear(cx));
         cx.debug_bounds("shelf-back").is_some()
     });
+    // What it says begins where the lines under it do; the rest of it, what
+    // lights under the pointer, is only as wide as that. It keeps clear of
+    // the window controls (14 px round) in the narrowest window and a wide
+    // one alike.
+    let lights = dr_shell::workspace::TRAFFIC_LIGHT_POSITION.y + px(14.0);
+    for window in [
+        dr_shell::workspace::MIN_SIZE,
+        gpui::size(px(2200.0), px(1200.0)),
+    ] {
+        cx.simulate_resize(window);
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        let back = cx.debug_bounds("shelf-back").unwrap();
+        let words = cx.debug_bounds("shelf-rail-count").unwrap();
+        assert_eq!(back.left() + px(7.0), words.left(), "{back:?}");
+        assert!(back.right() < words.right(), "{back:?} {words:?}");
+        assert!(back.bottom() < words.top());
+        assert!(back.top() > lights, "{back:?}");
+    }
     let back = cx.debug_bounds("shelf-back").unwrap();
-    assert!(
-        back.left() < gpui::px(240.0),
-        "shelf back button on top-left: {back:?}"
-    );
     cx.simulate_click(back.center(), Modifiers::none());
     wait_for(cx, |cx| view.read_with(cx, |ws, _| !ws.shelf_open));
 }

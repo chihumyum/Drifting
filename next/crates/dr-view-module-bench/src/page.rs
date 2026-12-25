@@ -33,7 +33,10 @@ use gpui::{
     prelude::FluentBuilder as _, px,
 };
 
-use crate::state::{Bench, Breadth, Content};
+use crate::{
+    naming,
+    state::{Bench, Breadth, Content},
+};
 
 pub struct BenchPage {
     bench: Entity<Bench>,
@@ -50,8 +53,11 @@ impl BenchPage {
                 .bare()
                 .with_text(name)
         });
-        let subs = vec![
-            cx.observe(&bench, |_, _, cx| cx.notify()),
+        let mut subs = vec![
+            cx.observe_in(&bench, window, |page, _, window, cx| {
+                page.name_it(window, cx);
+                cx.notify();
+            }),
             cx.subscribe_in(
                 &title,
                 window,
@@ -75,6 +81,14 @@ impl BenchPage {
                 },
             ),
         ];
+        // Another pill comes to the front, a fill covers the paper, the pill
+        // closes: the name in the composer goes with the workbench.
+        if let Some(ws) = bench.read(cx).ws.upgrade() {
+            subs.push(cx.observe_in(&ws, window, |page, _, window, cx| page.name_it(window, cx)));
+        }
+        subs.push(cx.on_release_in(window, |page, window, cx| page.name_it(window, cx)));
+        // Not while the workspace makes the page.
+        cx.defer_in(window, |page, window, cx| page.name_it(window, cx));
         BenchPage {
             bench,
             title,
@@ -92,6 +106,12 @@ impl BenchPage {
     /// too (r1205 F2).
     pub(crate) fn scroll(&self) -> ScrollHandle {
         self.scroll.clone()
+    }
+
+    fn name_it(&self, window: &mut Window, cx: &mut App) {
+        if let Some(ws) = self.bench.read(cx).ws.upgrade() {
+            naming::follow(&ws, window, cx);
+        }
     }
 
     fn rename(&mut self, text: &str, cx: &mut Context<Self>) {

@@ -24,6 +24,7 @@ use dr_import_v1::{
 use dr_shell::notifications::{NoticeAction, Notifications, Source};
 use dr_shell::strings::tf;
 use dr_shell::{Services, Settings, ShellInfo, t};
+use dr_ui::files::Chosen;
 use futures::StreamExt as _;
 use gpui::{
     AnyWindowHandle, App, AppContext as _, Context, Entity, FocusHandle, PathPromptOptions, Task,
@@ -213,6 +214,9 @@ pub struct LegacyImport {
     /// kept when it stops short so it can carry on (2026-12-17 作者定). A
     /// folder the author chose is never one.
     extracted: Option<PathBuf>,
+    /// The folder the author chose, until the dialog closes: on a phone it
+    /// is a copy that goes with this ([`dr_ui::files`]).
+    chosen: Chosen,
 }
 
 impl LegacyImport {
@@ -234,6 +238,7 @@ impl LegacyImport {
             offer_waits: None,
             differences_open: false,
             extracted: None,
+            chosen: Chosen::default(),
         }
     }
 
@@ -425,6 +430,7 @@ impl LegacyImport {
                 multiple: false,
                 prompt: Some(t(cx, keys::import_dialog::CHOOSE_FOLDER)),
             },
+            &[],
             cx,
         );
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -434,8 +440,7 @@ impl LegacyImport {
             cx.update(|window, cx| {
                 this.update(cx, |import, cx| match answer {
                     Ok(Ok(Some(paths))) if !paths.is_empty() => {
-                        let folder = paths.into_iter().next().expect("one path");
-                        import.start(folder, window, cx);
+                        import.start(paths, window, cx);
                     }
                     Ok(Err(error)) => import.fail(None, error.to_string(), window, cx),
                     // Cancelled.
@@ -460,8 +465,13 @@ impl LegacyImport {
 
     /// Imports the 0.1 library `folder` stands for: what the folder panel
     /// gave (tests and captures call it directly).
-    pub fn start(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.start_from(folder, None, window, cx);
+    pub fn start(
+        &mut self,
+        folder: impl Into<Chosen>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.start_from(folder.into(), None, window, cx);
     }
 
     /// [`Self::start`] on the copy of a 0.1 backup extracted for this import
@@ -472,12 +482,12 @@ impl LegacyImport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.start_from(folder.clone(), Some(folder), window, cx);
+        self.start_from(folder.clone().into(), Some(folder), window, cx);
     }
 
     fn start_from(
         &mut self,
-        folder: PathBuf,
+        chosen: Chosen,
         extracted: Option<PathBuf>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -490,6 +500,8 @@ impl LegacyImport {
             return;
         }
         self.extracted = extracted;
+        let folder = chosen.first().cloned().unwrap_or_default();
+        self.chosen = chosen;
         let name = folder_name(&folder);
         match locate::resolve(&folder) {
             Ok(picked) => self.configure(name, picked, window, cx),
@@ -580,6 +592,7 @@ impl LegacyImport {
                 multiple: false,
                 prompt: None,
             },
+            &["json"],
             cx,
         );
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
@@ -744,6 +757,7 @@ impl LegacyImport {
         self.state = State::Idle;
         self.differences_open = false;
         self.task = None;
+        self.chosen = Chosen::default();
         if let Some(back) = self.restore.take() {
             window.focus(&back, cx);
         }

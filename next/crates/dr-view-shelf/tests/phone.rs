@@ -531,6 +531,23 @@ fn my_modules_have_a_page_that_leads_to_the_workbench(cx: &mut TestAppContext) {
     });
 }
 
+/// A notice stands over the page's own buttons; one that takes back a step
+/// of a project belongs to that project and is not shown here.
+#[gpui::test]
+fn a_notice_stands_over_the_buttons_at_the_foot(cx: &mut TestAppContext) {
+    let (_dir, lib, book) = library();
+    let (view, _shelf, cx) = open(cx, lib);
+    view.update(cx, |ws, cx| ws.toast("已导出", cx));
+    pump(cx);
+    let (notice, button) = (bounds(cx, "workspace-toast"), bounds(cx, "shelf-import"));
+    assert!(notice.bottom() <= button.top(), "{notice:?} {button:?}");
+    assert!(notice.bottom() >= button.top() - px(40.0), "near them");
+
+    view.update(cx, |ws, cx| ws.offer_undo("移动 · 第一章", &book, 1, cx));
+    pump(cx);
+    assert!(seen(cx, "workspace-toast").is_none());
+}
+
 #[gpui::test]
 fn import_is_a_card_at_the_foot(cx: &mut TestAppContext) {
     let (_dir, lib, _) = library();

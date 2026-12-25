@@ -571,6 +571,10 @@ pub struct Workspace {
     /// The prose editor last given the keyboard, and its handle.
     focused_editor: Option<gpui::EntityId>,
     gave_focus: Option<FocusHandle>,
+    /// The Tabs the right column shows in this frame and showed in the one
+    /// before ([`Workspace::right_tabs`]); nothing while it is not drawn.
+    right_drawn: Vec<gpui::SharedString>,
+    right_drawn_before: Vec<gpui::SharedString>,
     /// The pages on screen, and until when they are turning.
     shown_pages: Vec<String>,
     /// Reduced motion as the open editors have it.
@@ -757,11 +761,27 @@ impl Workspace {
                     Notifications::mark_read(cx);
                 }
             }),
-            // On a phone the keyboard goes away by letting the text's focus
-            // go. With no focus anywhere an action stops at the window's
-            // root and the foot row is dead, so the workspace takes it.
+            // With no focus anywhere an action stops at the window's root:
+            // its buttons and shortcuts are dead. On a phone the keyboard
+            // goes away by letting the text's focus go, so the workspace
+            // takes it. In a window what had it may be gone for good (a
+            // comment's field, once sent), or the right column closed or
+            // changed its Tab over it; the page takes it from a column that
+            // closed, as from the left one. A field that only scrolled out
+            // of sight keeps it.
             cx.on_focus_lost(window, |ws, window, cx| {
                 if ws.is_phone() {
+                    ws.focus.focus(window, cx);
+                } else if ws.right_drawn == ws.right_drawn_before {
+                    // Known once the frame before has let go of its handles.
+                    cx.defer_in(window, |ws, window, cx| {
+                        if window.focused(cx).is_none() {
+                            ws.focus.focus(window, cx);
+                        }
+                    });
+                } else if ws.right_drawn.is_empty() {
+                    ws.keyboard_to_page(window, cx);
+                } else {
                     ws.focus.focus(window, cx);
                 }
             }),
@@ -808,6 +828,8 @@ impl Workspace {
             caret_paragraph: None,
             focused_editor: None,
             gave_focus: None,
+            right_drawn: Vec::new(),
+            right_drawn_before: Vec::new(),
             shown_pages: Vec::new(),
             editor_reduce: Theme::of(window, cx).reduce_motion,
             dimmed: None,
@@ -2362,6 +2384,7 @@ impl Focusable for Workspace {
 
 impl Render for Workspace {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.right_drawn_before = std::mem::take(&mut self.right_drawn);
         if let Some(failure) = self.library_failure(cx) {
             return self.render_library_failure(failure, window, cx);
         }

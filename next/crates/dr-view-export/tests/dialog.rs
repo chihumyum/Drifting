@@ -3,6 +3,9 @@
 //! bookless projects opening with the whole tree ticked, `条目标题` persistence,
 //! cancellation, and written EPUB/Word files.
 
+use std::cell::RefCell;
+use std::path::PathBuf;
+use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 
 use dr_export::Format;
@@ -10,6 +13,7 @@ use dr_i18n::{Locale, Platform};
 use dr_store::Library;
 use dr_view_export::{ExportDialog, Request, prefs::Prefs};
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
+use futures::channel::oneshot;
 use gpui::{Entity, TestAppContext, VisualTestContext};
 use serde_json::{Value, json};
 
@@ -596,4 +600,63 @@ fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) 
     draw(cx);
     draw(cx);
     assert!(closed.get());
+}
+
+/// A phone's share sheet: takes or leaves what is handed over.
+#[derive(Clone, Default)]
+struct Sheet(Rc<RefCell<Option<Handed>>>);
+type Handed = (PathBuf, oneshot::Sender<bool>);
+
+impl dr_ui::files::Sheets for Sheet {
+    fn choose(
+        &self,
+        _: dr_ui::files::Ask,
+        _: PathBuf,
+        _: &mut gpui::App,
+    ) -> oneshot::Receiver<Vec<PathBuf>> {
+        unreachable!("nothing is chosen")
+    }
+
+    fn share(&self, file: PathBuf, _: &mut gpui::App) -> oneshot::Receiver<bool> {
+        let (tx, rx) = oneshot::channel();
+        self.0.replace(Some((file, tx)));
+        rx
+    }
+}
+
+/// On a phone the book is laid out and written first, then handed over under
+/// its own name; 「已导出」 is said once it was taken, and a sheet closed
+/// without that leaves the page as it was.
+#[gpui::test]
+fn on_a_phone_the_written_file_is_handed_over(cx: &mut TestAppContext) {
+    let e = env();
+    let (dialog, cx) = open(cx, &e, Request::Manuscript);
+    wait_for(cx, |cx| {
+        dialog.read_with(cx, |d, _| d.manuscript().unwrap().outline.is_some())
+    });
+    let sheet = Sheet::default();
+    let folder = e.dir.path().join("passing");
+    cx.update(|_, cx| dr_ui::files::set_sheets(Rc::new(sheet.clone()), folder.clone(), cx));
+    for taken in [false, true] {
+        dialog.update(cx, |d, cx| d.manuscript_mut().unwrap().export(cx));
+        wait_for(cx, |_| sheet.0.borrow().is_some());
+        let (file, answer) = sheet.0.take().unwrap();
+        assert_eq!(file.file_name().unwrap(), "慢钟.epub");
+        assert_eq!(&std::fs::read(&file).unwrap()[..2], b"PK");
+        dialog.read_with(cx, |d, _| {
+            assert!(d.manuscript().unwrap().is_busy());
+            assert_eq!(d.manuscript().unwrap().feedback, None);
+        });
+        answer.send(taken).unwrap();
+        wait_for(cx, |cx| {
+            dialog.read_with(cx, |d, _| !d.manuscript().unwrap().is_busy())
+        });
+        dialog.read_with(cx, |d, _| {
+            assert_eq!(
+                d.manuscript().unwrap().feedback,
+                taken.then_some(dr_view_export::ManuscriptFeedback::Saved)
+            )
+        });
+        assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 0);
+    }
 }

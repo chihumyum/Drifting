@@ -147,6 +147,8 @@ pub fn lines(cause: Cause, cx: &App) -> Lines {
     };
     let what_to_do = match cause {
         Cause::Newer => k::cause::NEWER,
+        // A phone shows no folder to delete.
+        Cause::Damaged if touch::is_phone(cx) => k::cause::DAMAGED_ON_PHONE,
         Cause::Damaged => k::cause::DAMAGED,
         Cause::UpgradeUnfinished => k::cause::UPGRADE_UNFINISHED,
         Cause::UpgradedUnopenable => k::cause::UPGRADED_UNOPENABLE,
@@ -440,10 +442,15 @@ pub fn export(cx: &mut App) {
                 return;
             }
         };
+        let path = to.path().to_owned();
         let written = cx
             .background_executor()
-            .spawn(async move { (recovery.export)(&id, &to) })
+            .spawn(async move { (recovery.export)(&id, &path) })
             .await;
+        if written.is_ok() && !cx.update(|cx| to.finish(cx)).await {
+            cx.update(|cx| set_progress(cx, None, None));
+            return;
+        }
         cx.update(|cx| {
             let said = match written {
                 Ok(()) => Said::Exported,

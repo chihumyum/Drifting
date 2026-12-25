@@ -1,8 +1,8 @@
 //! Drifting's platform services (foundation F7): the app's identity and
 //! folders, logs, crash reports, the keychain, deep links and the single
 //! running copy, automatic updates, and the feedback the author sends with
-//! its diagnostic summary (M39), and the clipboard's HTML for pasting with
-//! formatting (PF).
+//! its diagnostic summary (M39), the clipboard's HTML for pasting with
+//! formatting (PF), and iOS's sheets for picking and sharing files.
 //!
 //! None of it depends on GPUI, so every piece is tested without a window; the
 //! app (`app/drifting`) wires the few calls that need one, such as
@@ -33,6 +33,7 @@ pub mod crash;
 pub mod deep_link;
 pub mod diagnostics;
 pub mod feedback;
+pub mod file_sheets;
 pub mod fonts;
 pub mod identity;
 pub mod image_codec;

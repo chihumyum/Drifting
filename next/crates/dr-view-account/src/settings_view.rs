@@ -240,6 +240,7 @@ impl AccountSettingsView {
                 multiple: false,
                 prompt: None,
             },
+            &["jpg", "jpeg", "png", "webp"],
             cx,
         );
         let view_entity = cx.entity();
@@ -247,9 +248,9 @@ impl AccountSettingsView {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;
             };
-            let Some(path) = paths.into_iter().next() else {
+            if paths.is_empty() {
                 return;
-            };
+            }
             this.update(cx, |v, cx| {
                 v.profile_busy = true;
                 v.profile_saved = false;
@@ -260,7 +261,7 @@ impl AccountSettingsView {
             let decoded = cx
                 .background_executor()
                 .spawn(async move {
-                    let bytes = std::fs::read(&path).map_err(|e| {
+                    let bytes = std::fs::read(&paths[0]).map_err(|e| {
                         AccountError::new(AccountErrorCode::InvalidAvatar, e.to_string())
                     })?;
                     let source = decode_avatar_source(&bytes)
@@ -954,7 +955,10 @@ impl Render for DisconnectSyncDialog {
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(2).solid())
-                .child(dr_ui::text::wrapped(t(cx, h::DISCONNECT_DESCRIPTION))),
+                .child(dr_ui::text::wrapped(t(
+                    cx,
+                    h::DEVICE_DISCONNECT_DESCRIPTION,
+                ))),
         );
         if st.pending_count > 0 {
             body = body.child(
@@ -964,7 +968,7 @@ impl Render for DisconnectSyncDialog {
                     .text_color(p.danger.solid())
                     .child(dr_ui::text::wrapped(tf(
                         cx,
-                        h::DISCONNECT_UNUPLOADED,
+                        h::DEVICE_DISCONNECT_UNUPLOADED,
                         &[("count", &st.pending_count)],
                     ))),
             );

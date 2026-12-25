@@ -36,8 +36,8 @@
 | M06 | 搜索与查找 | 全局搜索 ⌘⇧F，结果按章节、故事线、要素、分类分组；章内查找 ⌘F；全书查找。只查找，不替换 | `components/search/*` 约 1.5k、`lib/all-chapters-find.ts` 347 | F2 的 FTS5、F4d | M |
 | M07 | 字数与写作日 | 两个读数：一个按选区 → 章 → 故事线 → 全书取最具体的那一级，一个是今天写的字数；每台设备每天每本书记一条写作日 | `components/workspaceChrome/WorkspaceWordTally.tsx`、`services/writing-days/*`、`packages/prose-metrics`（Apache-2.0 的字数规则，移到 Rust 后规则一字不改） | F2、F3 | S |
 | M08 | 设置（第一批） | 外观、编辑器、语言、快捷键、本机数据、关于；可以搜索设置项 | `features/settings/*` 约 5.9k、`store/settings-store.ts` 864、`src/styles/settings.css` 2522 | F6 | M |
-| M09 | 快照历史 | 每篇正文保留 30 天快照，每 15 分钟最多一份；可以预览和恢复 | `components/modals/EntitySnapshotHistoryModal.tsx` 220、`services/snapshot-*.ts` | F2、F3 | S |
-| M10 | 旧库导入 | 把 0.1.x 的库导入新库：结构化表、正文、批注与补丁的锚点、快照历史、资源文件、设置、钥匙串条目，以及只读的帮手对话；显示进度；原库只读、不动；没经过交接、无法证明最新的正文默认拦住，作者点「仍然导入」才照缓存导入 | 新写，规格来自 P0-E | F1、F2、F3 | L |
+| M09 | 历史快照 | 每篇正文保留 30 天快照，每 15 分钟最多一份；可以预览和恢复 | `components/modals/EntitySnapshotHistoryModal.tsx` 220、`services/snapshot-*.ts` | F2、F3 | S |
+| M10 | 旧库导入 | 把 0.1.x 的库导入新库：结构化表、正文、批注与补丁的锚点、历史快照、资源文件、设置、钥匙串条目，以及只读的帮手对话；显示进度；原库只读、不动；没经过交接、无法证明最新的正文默认拦住，作者点「仍然导入」才照缓存导入 | 新写，规格来自 P0-E | F1、F2、F3 | L |
 
 ### M10 要读的旧数据
 
@@ -47,7 +47,7 @@
   - 节点和标记的完整清单见 `src/renderer/lib/editor-schema-profile.ts`。
   - 人物链接在 Yjs 里的标记键是 `entityLink--<6 字节哈希>`；缓存 `content_json` 里是普通的 `entityLink` 加属性。导入读缓存，不碰哈希。
 - **锚点**：`comment.anchor_json` 有 v1–v4 四版，`element_patch.text_anchor_json` 也是这个形状。它们都是「块 ID + 偏移量」，不是 Yjs 的相对位置。
-- **快照历史**：`entity_snapshot_history` 每行除了 `state_blob`（完整的 Yjs 状态），还有捕获时渲染好的 `content_json`，导入用它回放，不读 Yjs。
+- **历史快照**：`entity_snapshot_history` 每行除了 `state_blob`（完整的 Yjs 状态），还有捕获时渲染好的 `content_json`，导入用它回放，不读 Yjs。
 - **规格草稿**：逐表映射、缓存新鲜度的判断、交接设计见 [P0-E 结论](spikes/p0-e-import.md)。
 - **其他格式**：
   - `.driftingbook`：CBOR，`drifting.book` v1；

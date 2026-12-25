@@ -5,7 +5,7 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "Drifting's platform services: logs, crash reports, keychain, deep links and single instance, updates, feedback, the system's image codecs, the clipboard's HTML"
+description = "Drifting's platform services: logs, crash reports, keychain, deep links and single instance, updates, feedback, the system's image codecs, the clipboard's HTML, iOS's file sheets"
 
 [features]
 default = ["network"]
@@ -70,8 +70,14 @@ objc2-security.workspace = true
 objc2-app-kit = { workspace = true, features = ["NSAttributedString", "NSPasteboard"] }
 
 [target.'cfg(target_os = "ios")'.dependencies]
-# `clipboard` on iOS: the pasteboard's HTML (what GPUI's iOS backend builds).
-objc2-ui-kit = { workspace = true, features = ["UIPasteboard"] }
+# `clipboard` on iOS: the pasteboard's HTML. `file_sheets`: the document
+# picker and the share sheet, a picked file read through its provider. All
+# what GPUI's iOS backend builds; the features add declarations, and
+# `objc2-uniform-type-identifiers` is its sibling binding (file types).
+block2.workspace = true
+objc2-foundation = { workspace = true, features = ["NSEnumerator", "NSError", "NSFileCoordinator", "NSSet", "NSURL", "block2"] }
+objc2-ui-kit = { workspace = true, features = ["UIActivity", "UIActivityViewController", "UIApplication", "UIDocumentPickerViewController", "UIPasteboard", "UIResponder", "UIScene", "UIView", "UIViewController", "UIWindow", "UIWindowScene", "block2", "objc2-uniform-type-identifiers"] }
+objc2-uniform-type-identifiers.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 # `image_codec`: HEIC, HEIF and AVIF through WIC; `clipboard`: the

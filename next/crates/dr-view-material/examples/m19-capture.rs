@@ -595,6 +595,8 @@ fn run(modules: PathBuf) -> Result<()> {
                 p.clear_selection(cx);
             })
         });
+        // No pointer is on the card to leave it: it goes with the column.
+        h.set(layout);
         h.still()?;
     }
 

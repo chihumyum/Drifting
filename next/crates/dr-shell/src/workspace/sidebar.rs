@@ -605,6 +605,9 @@ pub(super) fn phone_right(
 pub fn right(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
     let window_w = f32::from(window.viewport_size().width);
     let (inner_w, visible) = ws.sidebar_drawn_widths(Side::Right, window_w);
+    if visible > 0.0 {
+        ws.right_drawn = ws.right_tabs();
+    }
     let can_resize = !ws.is_filled(FillPlace::Right) || ws.can_drag_fill_edge(Side::Right);
     // The page in front brings its own right tabs, then the Agent (CM3).
     if let Some(panels) = ws.page_panels().cloned() {
@@ -1037,6 +1040,19 @@ pub(super) fn pane_slug(pane: PaneId) -> &'static str {
 }
 
 impl Workspace {
+    /// The Tab each half of the right column is on, or the one of the page
+    /// in front that brings its own.
+    fn right_tabs(&self) -> Vec<SharedString> {
+        if self.page_panels_shown() {
+            return self.page_tab().into_iter().collect();
+        }
+        let panes = &self.right.panes.panes;
+        panes
+            .iter()
+            .map(|pane| format!("{}-{}", pane_slug(pane.id), pane.tab.slug()).into())
+            .collect()
+    }
+
     /// Whether this exact Review pane still owns a visible destination.
     /// Requests may wait for its first render; hiding or replacing the pane
     /// cancels that wait without depending on the cached body rendering again.

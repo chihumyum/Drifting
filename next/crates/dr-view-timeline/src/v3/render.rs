@@ -450,8 +450,10 @@ impl Timeline {
                         appearance.color.as_deref().and_then(color_of),
                         |mark, color| mark.color(color),
                     );
+                    let picker = SharedString::from(format!("v3-entry-picker-{id}"));
                     let row = div()
-                        .id(SharedString::from(format!("v3-entry-picker-{id}")))
+                        .id(picker.clone())
+                        .debug_selector(move || picker.to_string())
                         .role(gpui::Role::Button)
                         .aria_label(e.title.clone())
                         .cursor_grab()
@@ -467,19 +469,7 @@ impl Timeline {
                             if bind {
                                 this.edit_pin(target.clone(), PinEdit::Bind(Some(id.clone())), cx);
                             } else {
-                                let end = this
-                                    .view()
-                                    .map(|v| {
-                                        v.placements
-                                            .iter()
-                                            .map(|p| p.at + p.span.unwrap_or(model::DEFAULT_SPAN))
-                                            .fold(0., f64::max)
-                                    })
-                                    .unwrap_or(0.);
-                                this.place(id.clone(), Some(target.clone()), end + 1., None, cx);
-                                if this.phone {
-                                    this.show_at(end + 1.);
-                                }
+                                this.place_picked(id.clone(), target.clone(), cx);
                             }
                         }))
                         .when_some(drag, |row, drag| {

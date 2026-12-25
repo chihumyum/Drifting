@@ -17,8 +17,9 @@
 use std::{rc::Rc, time::Instant};
 
 use gpui::{
-    AnyElement, App, ElementId, Entity, IntoElement, ParentElement, RenderOnce, SharedString,
-    Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px, size,
+    AnyElement, App, ElementId, Entity, InteractiveElement as _, IntoElement, ParentElement,
+    RenderOnce, SharedString, Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px,
+    size,
 };
 
 use crate::{
@@ -392,6 +393,9 @@ impl RenderOnce for NotificationPill {
             window,
             cx,
         )
+        // A press on it is not one on the text it lies over; what lies
+        // there still scrolls.
+        .block_mouse_except_scroll()
         .relative()
         .top(px(rise))
         .bg(p.page.alpha(level))

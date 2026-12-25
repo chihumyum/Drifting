@@ -115,7 +115,7 @@
     {
       "app": "state.get",
       "expect": { "/v3Sidebar/keyboard/tree/cardRow": 7 },
-      "note": "↓ 走到「层级」（写批注、打开、新建、编辑模板、换模板、归属到、快照历史、层级）"
+      "note": "↓ 走到「层级」（写批注、打开、新建、编辑模板、换模板、归属到、历史快照、层级）"
     },
     { "app": "input.key", "params": { "keys": "enter" } },
     {
