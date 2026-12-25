@@ -28,11 +28,18 @@ mod tests {
     /// `cargo xtask ios`.
     const INFO_PLIST: &str = include_str!("../Info.plist");
 
+    /// Who the app is for a simulator's keychain (`build.rs`).
+    const ENTITLEMENTS: &str = include_str!("../Simulator.entitlements");
+
     fn string_after(key: &str) -> String {
-        let at = INFO_PLIST
+        string_in(INFO_PLIST, key)
+    }
+
+    fn string_in(plist: &str, key: &str) -> String {
+        let at = plist
             .find(&format!("<key>{key}</key>"))
-            .unwrap_or_else(|| panic!("no {key} in Info.plist"));
-        let rest = &INFO_PLIST[at..];
+            .unwrap_or_else(|| panic!("no {key} in the property list"));
+        let rest = &plist[at..];
         let start = rest.find("<string>").expect("a string") + "<string>".len();
         let end = rest.find("</string>").expect("a closed string");
         rest[start..end].to_owned()
@@ -46,6 +53,16 @@ mod tests {
         assert_eq!(string_after("CFBundleDisplayName"), id.product_name);
         assert_eq!(string_after("CFBundleURLSchemes"), id.url_scheme);
         assert_eq!(string_after("CFBundleExecutable"), env!("CARGO_PKG_NAME"));
+    }
+
+    /// Without these the simulator gives the app no keychain: no account
+    /// service, and no keys kept for the Agent.
+    #[test]
+    fn the_keychain_knows_the_development_identity() {
+        let id = Identity::current();
+        for key in ["application-identifier", "keychain-access-groups"] {
+            assert_eq!(string_in(ENTITLEMENTS, key), id.bundle_id, "{key}");
+        }
     }
 
     #[test]
