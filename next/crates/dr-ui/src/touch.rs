@@ -13,14 +13,18 @@
 //!   moves sideways (a timeline, a row of Tabs). Such a thing says so.
 //! - **A held finger** ([`on_hold`]): what the pointer's resting hover is to
 //!   a card.
+//! - **A held thing carried off** ([`carried`]): the finger that held it
+//!   moves on, and the thing goes with it as under a pointer's drag.
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::time::Duration;
 
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
-    IntoElement, LongPressEvent, MouseButton, ParentElement, Pixels, ScrollDelta, ScrollEvent,
-    StatefulInteractiveElement as _, Styled, TouchPhase, Window, canvas, div, px,
+    IntoElement, LongPressEvent, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent,
+    MouseUpEvent, ParentElement, Pixels, PlatformInput, Point, ScrollDelta, ScrollEvent,
+    StatefulInteractiveElement as _, Styled, TouchPhase, Window, canvas, div, point, px,
 };
 
 use crate::{
@@ -152,6 +156,220 @@ pub fn on_hold(f: impl Fn(&LongPressEvent, &mut Window, &mut App) + 'static) -> 
     )
     .absolute()
     .inset_0()
+}
+
+/// How far a held finger moves before what it holds comes along.
+const CARRY_SLOP: f32 = 10.0;
+/// How near the edge of [`scrolls_under_carry`] a carried thing scrolls it.
+const CARRY_EDGE: f32 = 56.0;
+/// How far that scrolls at most at a time, and how often.
+const CARRY_STEP: f32 = 9.0;
+const CARRY_TICK: Duration = Duration::from_millis(16);
+/// How far above the finger the copy it carries floats: clear of the finger.
+pub const CARRY_LIFT: f32 = 40.0;
+
+/// The held thing a finger may carry off, and whether it has.
+#[derive(Clone, Copy)]
+struct Carry {
+    from: Point<Pixels>,
+    at: Point<Pixels>,
+    away: bool,
+    /// What scrolls under it ([`scrolls_under_carry`]).
+    scrolls: Option<Bounds<Pixels>>,
+}
+
+#[derive(Default)]
+struct Carrying(Option<Carry>);
+
+impl Global for Carrying {}
+
+/// Laid in a thing with GPUI's `on_drag` (`relative`): a finger held on it
+/// that then moves drags it, as a pointer does, over the same drop targets.
+/// The finger's hold is handed on as the pointer's press, its moves as the
+/// pointer's, so nothing of the drag is written twice. Its card, open while
+/// the finger only held it, closes as it goes
+/// ([`crate::components::HoverCard`]).
+pub fn carried() -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        |_, hitbox, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            window.on_mouse_event(move |e: &LongPressEvent, phase, window, cx| {
+                match (phase, e.phase) {
+                    (DispatchPhase::Bubble, TouchPhase::Started) => {
+                        if !hitbox.is_hovered(window) {
+                            return;
+                        }
+                        window.prevent_default();
+                        cx.default_global::<Carrying>().0 = Some(Carry {
+                            from: e.start_position,
+                            at: e.start_position,
+                            away: false,
+                            scrolls: None,
+                        });
+                        hand_on(pressed(e.start_position), window, cx);
+                    }
+                    (DispatchPhase::Capture, TouchPhase::Started) | (DispatchPhase::Bubble, _) => {}
+                    // Whichever thing hears it first: the one held may have
+                    // been scrolled out from under the finger.
+                    (DispatchPhase::Capture, _) => carry_on(e, window, cx),
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn pressed(at: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseDown(MouseDownEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+        first_mouse: false,
+    })
+}
+
+fn moved(at: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseMove(MouseMoveEvent {
+        position: at,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::default(),
+    })
+}
+
+fn released(at: Point<Pixels>) -> PlatformInput {
+    PlatformInput::MouseUp(MouseUpEvent {
+        button: MouseButton::Left,
+        position: at,
+        modifiers: Modifiers::default(),
+        click_count: 1,
+    })
+}
+
+/// Dispatches `event` once the one being dispatched is done: until then the
+/// window's listeners are out.
+fn hand_on(event: PlatformInput, window: &mut Window, cx: &mut App) {
+    window.defer(cx, move |window, cx| {
+        window.dispatch_event(event, cx);
+    });
+}
+
+/// The held finger moved, or was lifted.
+fn carry_on(e: &LongPressEvent, window: &mut Window, cx: &mut App) {
+    let Some(mut carry) = cx.default_global::<Carrying>().0 else {
+        return;
+    };
+    // Off the window, where nothing is: the press ends without a click.
+    let nowhere = point(px(-1.0), px(-1.0));
+    match e.phase {
+        TouchPhase::Started => {}
+        TouchPhase::Moved => {
+            let gone = e.position - carry.from;
+            if !carry.away && gone.magnitude() < f64::from(CARRY_SLOP) {
+                return;
+            }
+            if !carry.away {
+                scroll_under(window, cx);
+            }
+            carry.away = true;
+            carry.at = e.position;
+            cx.default_global::<Carrying>().0 = Some(carry);
+            cx.stop_propagation();
+            hand_on(moved(e.position), window, cx);
+        }
+        TouchPhase::Ended => {
+            cx.default_global::<Carrying>().0 = None;
+            if carry.away {
+                cx.stop_propagation();
+                hand_on(released(e.position), window, cx);
+            } else {
+                hand_on(released(nowhere), window, cx);
+            }
+        }
+        TouchPhase::Cancelled => {
+            cx.default_global::<Carrying>().0 = None;
+            cx.stop_active_drag(window);
+            hand_on(released(nowhere), window, cx);
+        }
+    }
+}
+
+/// Laid in what scrolls (`relative`, its own size): a thing carried off in
+/// it and held near its top or foot scrolls it that way.
+pub fn scrolls_under_carry() -> impl IntoElement {
+    canvas(
+        |_, _, _| {},
+        |bounds, _, _, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            if let Some(carry) = &mut cx.default_global::<Carrying>().0
+                && bounds.contains(&carry.from)
+            {
+                carry.scrolls = Some(bounds);
+            }
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// Scrolls what a thing is carried over, as long as it is carried.
+fn scroll_under(window: &mut Window, cx: &mut App) {
+    window
+        .spawn(cx, async move |cx| {
+            loop {
+                cx.background_executor().timer(CARRY_TICK).await;
+                let more = cx.update(|window, cx| {
+                    let Some(carry) = cx.default_global::<Carrying>().0 else {
+                        return false;
+                    };
+                    let step = carry.scrolls.map_or(0.0, |b| carry_step(b, carry.at));
+                    if step != 0.0 && cx.has_active_drag() {
+                        // Notches, not a pan's pixels: a pan is the shell's to
+                        // hear of first, and its beginning says whose it is.
+                        window.dispatch_event(
+                            PlatformInput::Scroll(ScrollEvent {
+                                position: carry.at,
+                                delta: ScrollDelta::Lines(point(
+                                    0.0,
+                                    step / f32::from(window.line_height()),
+                                )),
+                                touch_phase: TouchPhase::Moved,
+                                ..Default::default()
+                            }),
+                            cx,
+                        );
+                        window.refresh();
+                    }
+                    true
+                });
+                if !more.unwrap_or(false) {
+                    return;
+                }
+            }
+        })
+        .detach();
+}
+
+/// How far a thing carried at `at` scrolls `bounds` at a time: the nearer
+/// the edge the further, nothing away from it.
+fn carry_step(bounds: Bounds<Pixels>, at: Point<Pixels>) -> f32 {
+    if !bounds.contains(&at) {
+        return 0.0;
+    }
+    let from_top = f32::from(at.y - bounds.top());
+    let from_foot = f32::from(bounds.bottom() - at.y);
+    let near = |d: f32| (1.0 - d / CARRY_EDGE).clamp(0.0, 1.0) * CARRY_STEP;
+    if from_top <= from_foot {
+        near(from_top)
+    } else {
+        -near(from_foot)
+    }
 }
 
 /// How a card closes.

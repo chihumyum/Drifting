@@ -1188,6 +1188,11 @@ impl gpui::Render for DraggedPill {
         // flat line (nothing to cover its corners with); the paper under
         // its words is the copy's own rounded fill.
         let pill_h = theme.density.controls().round;
+        let lift = if theme.touch() {
+            crate::touch::CARRY_LIFT
+        } else {
+            0.0
+        };
         let spec = Spec::new(tone, pill_h / 2.0).ground(Ground::Uneven);
         let rim = glass::held_layer(
             glass::GlassState::new(Kind::Rest, Mode::default(), true),
@@ -1204,7 +1209,7 @@ impl gpui::Render for DraggedPill {
             div()
                 .relative()
                 .left(px(self.lag.x))
-                .top(px(self.lag.y))
+                .top(px(self.lag.y - lift))
                 .h(px(pill_h))
                 .px(px(10.0))
                 .flex()
