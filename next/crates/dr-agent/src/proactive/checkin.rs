@@ -206,7 +206,7 @@ pub async fn run_checkin_with_guidance(
     cancel: Cancellation,
     structure: Option<crate::context::Contribution>,
 ) -> std::result::Result<CheckinOutcome, CheckinFailure> {
-    use CheckinFailure::{Connection, ContextCapacity, InvalidResponse, Other};
+    use CheckinFailure::{Connection, ContextCapacity, InvalidResponse, NotAgreed, Other};
     if cancel.is_cancelled() {
         return Err(Other);
     }
@@ -276,6 +276,7 @@ pub async fn run_checkin_with_guidance(
             Err(Error::Provider(error)) => Err(match error.category {
                 ModelErrorCategory::Network => Connection,
                 ModelErrorCategory::InvalidResponse => InvalidResponse,
+                ModelErrorCategory::Consent => NotAgreed,
                 _ => Other,
             }),
             Err(Error::Json(_) | Error::Protocol(_)) => Err(InvalidResponse),

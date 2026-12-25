@@ -67,7 +67,7 @@ pub fn checkin_error(error: &CheckinError, cx: &App) -> SharedString {
             CheckinFailure::Connection => k::ERROR_CONNECTION,
             CheckinFailure::ContextCapacity => k::ERROR_CONTEXT_CAPACITY,
             CheckinFailure::InvalidResponse => k::ERROR_INVALID_RESPONSE,
-            CheckinFailure::Other => k::ERROR_OTHER,
+            CheckinFailure::NotAgreed | CheckinFailure::Other => k::ERROR_OTHER,
         },
         CheckinError::Legacy(_) => k::ERROR_OTHER,
     };
@@ -213,7 +213,9 @@ impl HomeCards {
             return;
         }
         self.wants_look = false;
-        let config = connections.read(cx).run_config().ok();
+        // It sends what was written without being asked to: not before the
+        // author has agreed to the provider, and it does not ask either.
+        let config = connections.read(cx).agreed_run_config();
         // The controller accepts and owns the operation before returning;
         // the cards only wait for it to finish.
         let task = controller.trigger_suggestions(
@@ -481,6 +483,14 @@ impl HomeCards {
                 return;
             }
         };
+        let (this, again, handle) = (cx.weak_entity(), card.clone(), window.window_handle());
+        if !crate::consent::agreed_or_ask(&connections, cx, move |cx| {
+            let _ = handle.update(cx, |_, window, cx| {
+                this.update(cx, |cards, cx| cards.start(again, window, cx))
+            });
+        }) {
+            return;
+        }
         let name = self
             .ws
             .upgrade()

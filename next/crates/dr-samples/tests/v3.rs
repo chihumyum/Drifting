@@ -499,3 +499,43 @@ fn sample_conversion_preserves_material_links_block_links_table_cell_links_and_f
         )])
     );
 }
+
+/// The import replays 0.1's history by syncing the whole catalogue again at
+/// every point. A point must cost what it changed, not the whole book: a sync
+/// that changes nothing writes nothing.
+#[test]
+fn syncing_the_same_catalogue_again_writes_nothing() {
+    for source in [
+        dr_samples::a_q().unwrap(),
+        dr_samples::pride_and_prejudice().unwrap(),
+    ] {
+        let mut doc = dr_doc::v3::BookDocV3::create(
+            source.book_id().clone(),
+            dr_doc::peer::random_device_peer(),
+        )
+        .unwrap();
+        let sync = |doc: &mut dr_doc::v3::BookDocV3| {
+            let before = doc.version();
+            doc.edit(dr_model::Origin::Import, |t| {
+                sync_catalog(
+                    t,
+                    &source.book.view(),
+                    &MappingChoices::default(),
+                    &ProjectedLines::default(),
+                )
+            })
+            .0
+            .unwrap();
+            doc.export_updates_since(&before).unwrap().len()
+        };
+        let first = sync(&mut doc);
+        let (version, frontiers) = (doc.version(), doc.frontiers());
+        let again = sync(&mut doc);
+        assert_eq!(
+            (doc.version(), doc.frontiers()),
+            (version, frontiers),
+            "{}: {again} bytes again after {first}",
+            source.book.view().meta().name
+        );
+    }
+}

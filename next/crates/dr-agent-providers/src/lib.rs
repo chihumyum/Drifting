@@ -3,6 +3,7 @@
 mod anthropic;
 pub mod catalog;
 mod chat;
+pub mod consent;
 mod conversation;
 pub mod credentials;
 mod deepseek;

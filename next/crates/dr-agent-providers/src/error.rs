@@ -27,6 +27,9 @@ impl ProviderError {
                 "The model returned an incomplete or invalid response."
             }
             ModelErrorCategory::Cancelled => "The model request was cancelled.",
+            ModelErrorCategory::Consent => {
+                "The author has not agreed to send content to this provider."
+            }
         };
         Self {
             category,

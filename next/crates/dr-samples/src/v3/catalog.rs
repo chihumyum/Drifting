@@ -1,10 +1,12 @@
 //! Replay a typed legacy catalog into a v3 writer. Used on each historical
 //! metadata version as well as the current state; no v2 catalog is stored.
 
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 use dr_doc::import_v1::BookView;
 use dr_doc::v3::novel::*;
+use dr_doc::v3::write::{EntriesTreeWriterV3, EntryWriterV3};
 use dr_doc::v3::{BookTxnV3, BookViewV3};
 use dr_doc::{Anchor, DocError, Result};
 use dr_model::id::*;
@@ -130,90 +132,202 @@ fn has_body(json: Option<&str>) -> bool {
         .is_some_and(|v| nonempty(&v))
 }
 
-/// Entry update clears stale fields and KV rows, so replaying an old
-/// metadata point and then restoring the current point is lossless.
+/// Puts the entries of one metadata version. Replaying an old point and then
+/// the current one is lossless, and a point writes only what it changed: a
+/// value the entry already holds is not written again ([`Put`]).
 struct Entries<'a, 'b> {
     txn: &'a mut BookTxnV3<'b>,
+    /// The one writer that makes and deletes entries here, so that it can keep
+    /// its index ([`EntriesTreeWriterV3::indexed`]).
+    tree: EntriesTreeWriterV3<'b>,
+    /// The entries as the last version left them.
+    old: BTreeMap<EntryId, dr_model::v3::Entry>,
+    /// The switch each template starts an entry with.
+    levels: BTreeMap<EntryTemplateId, bool>,
+    /// Chapters and ideas: their primary storyline is written after the
+    /// memberships.
+    nodes: BTreeSet<EntryId>,
     wanted: BTreeSet<EntryId>,
     sibling: BTreeMap<Option<EntryId>, usize>,
+    open: Option<Put>,
 }
 
-impl Entries<'_, '_> {
+/// One entry being put. What the entry held and this version did not write
+/// again is cleared when the next entry is put ([`Put::settle`]).
+struct Put {
+    w: EntryWriterV3,
+    old: Option<dr_model::v3::Entry>,
+    written: RefCell<Written>,
+}
+
+#[derive(Default)]
+struct Written {
+    fields: BTreeSet<(ModuleId, String)>,
+    kv: BTreeSet<(ModuleId, dr_model::id::KvEntryId)>,
+    auto_link: bool,
+    overrides: bool,
+    created_at: bool,
+    deleted_at: bool,
+}
+
+impl Put {
+    fn set_field(&self, module: &ModuleId, key: &str, value: &FieldValue) -> Result<&Self> {
+        self.w.set_field(module, key, Some(value))?;
+        let mut written = self.written.borrow_mut();
+        written.fields.insert((module.clone(), key.to_string()));
+        Ok(self)
+    }
+
+    fn put_kv(&self, module: &ModuleId, row: &dr_model::shared::KvEntry) -> Result<&Self> {
+        self.w.put_kv(module, row)?;
+        let mut written = self.written.borrow_mut();
+        written.kv.insert((module.clone(), row.id.clone()));
+        Ok(self)
+    }
+
+    fn auto_link(&self, on: bool) -> Result<&Self> {
+        self.w.auto_link(on)?;
+        self.written.borrow_mut().auto_link = true;
+        Ok(self)
+    }
+
+    fn overrides(&self, value: &LevelSettingsOverride) -> Result<&Self> {
+        self.w.overrides(Some(value))?;
+        self.written.borrow_mut().overrides = true;
+        Ok(self)
+    }
+
+    fn created_at(&self, at: Option<dr_model::Timestamp>) -> Result<&Self> {
+        self.w.created_at(at)?;
+        self.written.borrow_mut().created_at = true;
+        Ok(self)
+    }
+
+    fn deleted_at(&self, at: Option<dr_model::Timestamp>) -> Result<&Self> {
+        self.w.deleted_at(at)?;
+        self.written.borrow_mut().deleted_at = true;
+        Ok(self)
+    }
+
+    fn settle(self) -> Result<()> {
+        let Some(old) = self.old else {
+            return Ok(());
+        };
+        let (w, written) = (self.w, self.written.into_inner());
+        for (module, fields) in &old.fields {
+            for key in fields.keys() {
+                if !written.fields.contains(&(module.clone(), key.clone())) {
+                    w.set_field(module, key, None)?;
+                }
+            }
+        }
+        for (module, rows) in &old.kv {
+            for row in rows {
+                if !written.kv.contains(&(module.clone(), row.id.clone())) {
+                    w.remove_kv(module, &row.id)?;
+                }
+            }
+        }
+        for (module, items) in &old.media {
+            for item in items {
+                w.remove_media(module, &item.id)?;
+            }
+        }
+        if !written.auto_link {
+            w.auto_link(false)?;
+        }
+        if !written.overrides {
+            w.overrides(None)?;
+        }
+        if !written.created_at {
+            w.created_at(None)?;
+        }
+        if !written.deleted_at {
+            w.deleted_at(None)?;
+        }
+        Ok(())
+    }
+}
+
+impl<'a, 'b> Entries<'a, 'b> {
+    fn new(
+        txn: &'a mut BookTxnV3<'b>,
+        existing: &[dr_model::v3::Entry],
+        nodes: BTreeSet<EntryId>,
+    ) -> Self {
+        let tree = txn.entries().indexed();
+        let levels = txn.view().templates_map().into_iter();
+        Self {
+            txn,
+            tree,
+            old: existing.iter().map(|e| (e.id.clone(), e.clone())).collect(),
+            levels: levels.map(|(id, t)| (id, t.level)).collect(),
+            nodes,
+            wanted: BTreeSet::new(),
+            sibling: BTreeMap::new(),
+            open: None,
+        }
+    }
+
     fn put(
         &mut self,
         id: &EntryId,
         parent: Option<&EntryId>,
         title: &str,
         template: &EntryTemplateId,
-    ) -> Result<dr_doc::v3::write::EntryWriterV3> {
+    ) -> Result<&Put> {
+        if let Some(open) = self.open.take() {
+            open.settle()?;
+        }
         if !self.wanted.insert(id.clone()) {
             return Err(invalid(format!("entry id collision: {id}")));
         }
         let index = self.sibling.entry(parent.cloned()).or_default();
         // The switch starts from the template, as for a new entry.
-        let level = self.txn.view().template(template).is_some_and(|t| t.level);
-        let old = self.txn.view().entry_raw(id);
-        let w = if let Some(old) = old {
-            self.txn.entries().move_to_at(id, parent, *index)?;
-            let w = self.txn.entries().entry(id)?;
-            for (module, fields) in &old.fields {
-                for key in fields.keys() {
-                    w.set_field(module, key, None)?;
-                }
-            }
-            for (module, rows) in &old.kv {
-                for row in rows {
-                    w.remove_kv(module, &row.id)?;
-                }
-            }
-            for (module, items) in &old.media {
-                for item in items {
-                    w.remove_media(module, &item.id)?;
-                }
-            }
+        let level = self.levels.get(template).copied().unwrap_or_default();
+        let old = self.old.remove(id);
+        let w = if old.is_some() {
+            self.tree.move_to_at(id, parent, *index)?;
+            let w = self.tree.entry(id)?;
             w.title(title)?
                 .template(Some(template))?
                 .level(level)?
-                .auto_link(false)?
-                .overrides(None)?
-                .primary(None)?
                 .mark(None)?
-                .created_at(None)?
-                .updated_at(None)?
-                .deleted_at(None)?;
+                .updated_at(None)?;
+            if !self.nodes.contains(id) {
+                w.primary(None)?;
+            }
             w
         } else {
-            self.txn
-                .entries()
+            self.tree
                 .create_at(id, parent, *index, title, Some(template), level)?
         };
         *index += 1;
-        Ok(w)
+        Ok(self.open.insert(Put {
+            w,
+            old,
+            written: RefCell::default(),
+        }))
     }
 
-    fn finish(self) -> Result<()> {
+    fn finish(mut self) -> Result<()> {
+        if let Some(open) = self.open.take() {
+            open.settle()?;
+        }
         // Only this in-memory adapter owns this document. Remove derived
         // groups no longer used by the current metadata version, after all
         // surviving children have moved to their current homes.
-        let stale: Vec<_> = self
-            .txn
-            .view()
-            .entries_raw()
-            .into_iter()
-            .filter(|e| !self.wanted.contains(&e.id))
-            .map(|e| e.id)
-            .collect();
-        for id in stale {
+        for id in self.old.into_keys() {
             if self.txn.view().entry(&id).is_some() {
-                self.txn.entries().purge_subtree(&id)?;
+                self.tree.purge_subtree(&id)?;
             }
         }
         Ok(())
     }
 }
 
-fn text(w: &dr_doc::v3::write::EntryWriterV3, key: &str, value: &str) -> Result<()> {
-    w.set_field(&mid(MOD_FIELDS), key, Some(&FieldValue::Text(value.into())))?;
+fn text(w: &Put, key: &str, value: &str) -> Result<()> {
+    w.set_field(&mid(MOD_FIELDS), key, &FieldValue::Text(value.into()))?;
     Ok(())
 }
 
@@ -358,9 +472,11 @@ fn roots(txn: &mut BookTxnV3<'_>) -> Result<Roots> {
         });
     }
     let view = txn.view();
+    let top = view.children_of(None);
     let root = |template| {
-        view.root_entry_by_template(&tid(template))
-            .map(|e| e.id)
+        top.iter()
+            .find(|e| e.template.as_ref() == Some(&tid(template)))
+            .map(|e| e.id.clone())
             .ok_or_else(|| invalid(format!("missing imported root template {template}")))
     };
     let views = view.timeline_views_raw();
@@ -609,11 +725,8 @@ pub fn sync_catalog_with_relation_times(
             })
             .map_or_else(EntryId::new_v7, |e| e.id.clone())
     });
-    let mut entries = Entries {
-        txn,
-        wanted: BTreeSet::new(),
-        sibling: BTreeMap::new(),
-    };
+    let node_ids = nodes.iter().map(|n| eid(n.id.as_str())).collect();
+    let mut entries = Entries::new(txn, &existing, node_ids);
     entries.put(&roots.manuscript, None, "书稿", &tid(TPL_MANUSCRIPT))?;
     entries.put(&roots.ideas, None, "构想", &tid(TPL_IDEAS))?;
     entries.put(&roots.elements, None, "要素", &tid(TPL_ELEMENTS))?;
@@ -654,12 +767,12 @@ pub fn sync_catalog_with_relation_times(
                 &act.name,
                 &tid(TPL_GROUP),
             )?;
-            w.overrides(Some(&LevelSettingsOverride {
+            w.overrides(&LevelSettingsOverride {
                 default_template: Some(Some(tid(TPL_CHAPTER))),
                 ..Default::default()
-            }))?;
+            })?;
             if let Some(color) = &act.color {
-                text(&w, "color", color)?;
+                text(w, "color", color)?;
             }
         } else {
             let n = nodes.iter().find(|n| n.id.as_str() == id).unwrap();
@@ -672,7 +785,7 @@ pub fn sync_catalog_with_relation_times(
                 .map(|a| eid(a.id.as_str()))
                 .unwrap_or_else(|| roots.manuscript.clone());
             let w = entries.put(&eid(&id), Some(&parent), &n.title, &tid(TPL_CHAPTER))?;
-            node_fields(&w, n)?;
+            node_fields(w, n)?;
         }
     }
     // Source tree readers enumerate parents first.
@@ -689,7 +802,7 @@ pub fn sync_catalog_with_relation_times(
             &tid(TPL_IDEA_GROUP),
         )?;
         if let Some(color) = group.color {
-            text(&w, "color", &color)?;
+            text(w, "color", &color)?;
         }
     }
     for n in nodes.iter().filter(|n| n.is_drift()) {
@@ -699,7 +812,7 @@ pub fn sync_catalog_with_relation_times(
             .map(|p| eid(p.as_str()))
             .unwrap_or_else(|| roots.ideas.clone());
         let w = entries.put(&eid(n.id.as_str()), Some(&parent), &n.title, &tid(TPL_IDEA))?;
-        node_fields(&w, n)?;
+        node_fields(w, n)?;
     }
     let all_elements = source.elements();
     for category in &categories {
@@ -711,12 +824,12 @@ pub fn sync_catalog_with_relation_times(
             &category.name,
             &tid(TPL_CATEGORY),
         )?;
-        text(&w, "color", &category.color)?;
+        text(w, "color", &category.color)?;
         w.deleted_at(category.deleted_at)?
-            .overrides(Some(&LevelSettingsOverride {
+            .overrides(&LevelSettingsOverride {
                 default_template: Some(Some(template.clone())),
                 ..Default::default()
-            }))?;
+            })?;
         let members: Vec<_> = all_elements
             .iter()
             .filter(|e| e.category.as_ref() == Some(&category.id))
@@ -760,10 +873,10 @@ pub fn sync_catalog_with_relation_times(
             UNCATEGORIZED,
             &tid(TPL_CATEGORY),
         )?;
-        w.overrides(Some(&LevelSettingsOverride {
+        w.overrides(&LevelSettingsOverride {
             default_template: Some(Some(tid(TPL_ELEMENT))),
             ..Default::default()
-        }))?;
+        })?;
         let group_ids = element_groups(&mut entries, &existing, &id, &uncategorized)?;
         for element in uncategorized {
             let parent = element
@@ -781,15 +894,15 @@ pub fn sync_catalog_with_relation_times(
             &storyline.name,
             &tid(TPL_STORYLINE),
         )?;
-        text(&w, "color", &storyline.color)?;
-        text(&w, "summary", &storyline.summary)?;
+        text(w, "color", &storyline.color)?;
+        text(w, "summary", &storyline.summary)?;
         w.deleted_at(storyline.deleted_at)?;
         if has_body(storyline.chapter_template.as_deref()) {
             let default = storyline_template(storyline.id.as_str());
-            w.overrides(Some(&LevelSettingsOverride {
+            w.overrides(&LevelSettingsOverride {
                 default_template: Some(Some(default)),
                 ..Default::default()
-            }))?;
+            })?;
         }
         for kv in &storyline.facts {
             w.put_kv(&mid(MOD_KV), kv)?;
@@ -805,12 +918,12 @@ pub fn sync_catalog_with_relation_times(
     }
     if let Some(text_root) = &text_materials_root {
         let w = entries.put(text_root, None, "文本素材", &tid(TPL_GROUP))?;
-        w.overrides(Some(&LevelSettingsOverride {
+        w.overrides(&LevelSettingsOverride {
             default_template: Some(Some(tid(TPL_NOTE))),
             format_shortcuts: Some(FormatShortcuts::Notes),
             accept: Some(false),
             ..Default::default()
-        }))?;
+        })?;
         for folder in &source_folders {
             if !note_folders.contains(&folder.id) {
                 continue;
@@ -827,10 +940,10 @@ pub fn sync_catalog_with_relation_times(
                 &folder.name,
                 &tid(TPL_GROUP),
             )?;
-            fw.overrides(Some(&LevelSettingsOverride {
+            fw.overrides(&LevelSettingsOverride {
                 accept: Some(false),
                 ..Default::default()
-            }))?;
+            })?;
         }
         for material in &source_materials {
             if material.kind != MaterialKind::Text {
@@ -879,24 +992,19 @@ pub fn sync_catalog_with_relation_times(
         }
     }
 
-    for m in txn.view().memberships_raw() {
-        txn.remove_membership(&m.host, &m.member)?;
-    }
-    let view = txn.timeline_view(&roots.narrative_view)?;
-    view.name("叙事时间线")?.pos(Some(&PosKey::first()))?;
-    if let Some(old) = txn
+    let old_view = txn
         .view()
         .timeline_views_raw()
         .into_iter()
-        .find(|v| v.id == roots.narrative_view)
-    {
-        for p in old.placements {
-            view.remove_placement(&p.entry)?;
-        }
-        for pin in old.pins {
-            view.remove_pin(&pin.id)?;
-        }
-    }
+        .find(|v| v.id == roots.narrative_view);
+    let view = txn.timeline_view(&roots.narrative_view)?;
+    view.name("叙事时间线")?.pos(Some(&PosKey::first()))?;
+    // This version's memberships, places and pins; the ones the last version
+    // had and this one does not are removed below.
+    let mut members: BTreeSet<(EntryId, EntryId)> = BTreeSet::new();
+    let mut places: BTreeMap<EntryId, f64> = BTreeMap::new();
+    let mut pins: BTreeMap<TimePinId, TimelinePin> = BTreeMap::new();
+    let tree = txn.entries().indexed();
     // The view binds 故事线: its lanes are the storylines living there, in
     // the left column's order (2026-12-04 作者定：视图绑一个层级).
     view.level(Some(&roots.storylines))?;
@@ -906,11 +1014,11 @@ pub fn sync_catalog_with_relation_times(
         // 0.1 and as format 5's own trash keeps them: readers leave the
         // membership out until the entry comes back (`V3-MEMBERSHIP-RULES`).
         for host in &n.storylines {
-            txn.put_membership(&eid(host.as_str()), &id, None, None)?;
+            members.insert((eid(host.as_str()), id.clone()));
         }
         if !n.is_trashed() {
             if n.storylines.is_empty() && n.narrative_order.is_some() {
-                txn.put_membership(unaffiliated.as_ref().unwrap(), &id, None, None)?;
+                members.insert((unaffiliated.clone().unwrap(), id.clone()));
             }
             // A position only on a live lane: a chapter whose storylines are
             // all in Recently Deleted is on none (0.1 showed it under no
@@ -924,11 +1032,11 @@ pub fn sync_catalog_with_relation_times(
             if let Some(at) = n.narrative_order
                 && on_live_lane
             {
-                view.put_placement(&id, at, None)?;
+                places.insert(id.clone(), at);
             }
         }
         // Preserve None: a secondary membership never becomes primary.
-        txn.entries().entry(&id)?.primary(
+        tree.entry(&id)?.primary(
             n.primary_storyline
                 .as_ref()
                 .map(|s| eid(s.as_str()))
@@ -957,15 +1065,17 @@ pub fn sync_catalog_with_relation_times(
         }
     }
     for pin in source.time_pins() {
-        view.put_pin(&TimelinePin {
+        let entry = pin.drift.as_ref().map(|d| eid(d.as_str()));
+        let pin = TimelinePin {
             id: pin.id,
             at: pin.narrative_order,
             span: None,
             label: pin.label,
             color: None,
             row: None,
-            entry: pin.drift.as_ref().map(|d| eid(d.as_str())),
-        })?;
+            entry,
+        };
+        pins.insert(pin.id.clone(), pin);
     }
     // Every live member of every effective lane in the view gets a finite
     // placement (`VIEW-LANE-MEMBERS-PLACED`), ordered deterministically by
@@ -980,19 +1090,15 @@ pub fn sync_catalog_with_relation_times(
         if needs_unaffiliated && let Some(u) = &unaffiliated {
             live_lanes.insert(u.clone());
         }
-        let existing_placements = txn
-            .view()
-            .timeline_views_raw()
-            .into_iter()
-            .find(|v| v.id == roots.narrative_view)
-            .map(|v| v.placements)
-            .unwrap_or_default();
-        let mut placed: BTreeSet<EntryId> = existing_placements
+        let kept: Vec<_> = places
             .iter()
-            .map(|p| p.entry.clone())
+            .map(|(entry, at)| TimelinePlacement {
+                entry: entry.clone(),
+                at: *at,
+                span: None,
+            })
             .collect();
-        let mut next_at = dr_model::v3::timeline_scale_end(&existing_placements);
-        let w = txn.timeline_view(&roots.narrative_view)?;
+        let mut next_at = dr_model::v3::timeline_scale_end(&kept);
         for n in &nodes {
             if n.is_trashed() {
                 continue;
@@ -1003,8 +1109,8 @@ pub fn sync_catalog_with_relation_times(
                 .iter()
                 .any(|h| live_lanes.contains(&eid(h.as_str())))
                 || (n.storylines.is_empty() && n.narrative_order.is_some() && needs_unaffiliated);
-            if in_live_lane && placed.insert(id.clone()) {
-                w.put_placement(&id, next_at, None)?;
+            if in_live_lane && !places.contains_key(&id) {
+                places.insert(id, next_at);
                 next_at += dr_model::v3::PLACEMENT_STEP;
             }
         }
@@ -1020,7 +1126,7 @@ pub fn sync_catalog_with_relation_times(
                     at
                 }
             };
-            w.put_pin(&TimelinePin {
+            let pin = TimelinePin {
                 id: TimePinId::parse(act.id.as_str()).map_err(|e| invalid(e.to_string()))?,
                 at,
                 span: None,
@@ -1028,8 +1134,35 @@ pub fn sync_catalog_with_relation_times(
                 color: act.color.clone(),
                 row: None,
                 entry: act.idea.as_ref().map(|d| eid(d.as_str())),
-            })?;
+            };
+            pins.insert(pin.id.clone(), pin);
         }
+    }
+    for m in txn.view().memberships_raw() {
+        if !members.contains(&(m.host.clone(), m.member.clone())) {
+            txn.remove_membership(&m.host, &m.member)?;
+        }
+    }
+    for (host, member) in &members {
+        txn.put_membership(host, member, None, None)?;
+    }
+    if let Some(old) = old_view {
+        for p in old.placements {
+            if !places.contains_key(&p.entry) {
+                view.remove_placement(&p.entry)?;
+            }
+        }
+        for pin in old.pins {
+            if !pins.contains_key(&pin.id) {
+                view.remove_pin(&pin.id)?;
+            }
+        }
+    }
+    for (entry, at) in &places {
+        view.put_placement(entry, *at, None)?;
+    }
+    for pin in pins.values() {
+        view.put_pin(pin)?;
     }
     copy_rest(txn, source, choices, lines, relation_times)?;
     Ok(())
@@ -1088,20 +1221,20 @@ fn put_element(
     w.created_at(element.created_at)?
         .deleted_at(element.deleted_at)?
         .auto_link(true)?;
-    text(&w, "summary", &element.summary)?;
+    text(w, "summary", &element.summary)?;
     w.set_field(
         &mid(MOD_FIELDS),
         "aliases",
-        Some(&FieldValue::List(element.aliases.iter().cloned().collect())),
+        &FieldValue::List(element.aliases.iter().cloned().collect()),
     )?;
     if let Some(portrait) = &element.portrait {
-        text(&w, "portrait", portrait.as_str())?;
+        text(w, "portrait", portrait.as_str())?;
     }
     let mut filled = BTreeSet::new();
     for kv in &element.facts {
         match fields.iter().find(|f| f.key == kv.key) {
             Some(field) if filled.insert(field.id.clone()) => {
-                text(&w, field.id.as_str(), &kv.value)?;
+                text(w, field.id.as_str(), &kv.value)?;
             }
             _ => {
                 w.put_kv(&mid(MOD_KV), kv)?;
@@ -1111,10 +1244,7 @@ fn put_element(
     Ok(())
 }
 
-fn node_fields(
-    w: &dr_doc::v3::write::EntryWriterV3,
-    node: &dr_model::import_v1::Node,
-) -> Result<()> {
+fn node_fields(w: &Put, node: &dr_model::import_v1::Node) -> Result<()> {
     text(w, "summary", &node.summary)?;
     text(w, "status", node.status.as_str())?;
     // 0.1 linked every chapter's and idea's title by itself (its book

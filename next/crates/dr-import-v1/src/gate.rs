@@ -11,8 +11,9 @@ use serde::Serialize;
 
 use crate::legacy::{Freshness, ProseKind, ProseOwner, SyncBlockers};
 
-/// Where the last 0.1 release is published (`docs/releasing.md`). The page
-/// of the final 0.1 tag is filled in when that release exists (M42).
+/// Where the last 0.1 release is published (`docs/releasing.md`). Once this
+/// client is released, `releases/latest` is this client: the release puts the
+/// final 0.1 tag's page here (`script/check-release` asks for it).
 pub const LAST_RELEASE_URL: &str = "https://github.com/chihumyum/Drifting/releases/latest";
 
 /// Placeholder message keys of the gate and the receipt (dr-i18n is not
@@ -119,8 +120,14 @@ pub struct Gate {
     pub bodies: usize,
     /// Bodies by freshness.
     pub by_freshness: std::collections::BTreeMap<Freshness, usize>,
-    /// Every body that is not proven fresh, in a stable order.
+    /// Every body that is not proven fresh, in a stable order, but for
+    /// [`Self::trashed`].
     pub doubtful: Vec<BodyRef>,
+    /// Trashed chapters a handed-off library cannot prove. 0.1 up to alpha.16
+    /// fails to refresh them on every pass, so opening the library there once
+    /// more changes nothing: they come from their caches without asking, and
+    /// the receipt and the summary count them.
+    pub trashed: Vec<BodyRef>,
     pub sync: SyncBlockers,
     pub reasons: Vec<Reason>,
     /// Where to get the last 0.1 release.
@@ -135,11 +142,16 @@ impl Gate {
         sync: SyncBlockers,
     ) -> Self {
         let mut by_freshness = std::collections::BTreeMap::new();
-        let mut doubtful = Vec::new();
+        let (mut doubtful, mut trashed) = (Vec::new(), Vec::new());
         for o in owners {
             *by_freshness.entry(o.freshness).or_default() += 1;
             if !o.freshness.proven_fresh() {
-                doubtful.push(BodyRef {
+                let list = if handed_off && o.trashed_node {
+                    &mut trashed
+                } else {
+                    &mut doubtful
+                };
+                list.push(BodyRef {
                     book: o.project_id.clone(),
                     kind: o.kind,
                     doc: o.old_doc_id(),
@@ -150,7 +162,9 @@ impl Gate {
                 });
             }
         }
-        doubtful.sort_by(|a, b| (&a.book, a.kind, &a.doc).cmp(&(&b.book, b.kind, &b.doc)));
+        for list in [&mut doubtful, &mut trashed] {
+            list.sort_by(|a, b| (&a.book, a.kind, &a.doc).cmp(&(&b.book, b.kind, &b.doc)));
+        }
         let mut reasons = Vec::new();
         let has = |f: Freshness| doubtful.iter().any(|d| d.freshness == f);
         if has(Freshness::Unproven) {
@@ -174,6 +188,7 @@ impl Gate {
             bodies: owners.len(),
             by_freshness,
             doubtful,
+            trashed,
             sync,
             reasons,
             release_url: LAST_RELEASE_URL,
@@ -211,6 +226,15 @@ mod tests {
             snapshot: false,
             revision: Some(2),
             freshness: f,
+            trashed_node: false,
+        }
+    }
+
+    fn trashed_chapter(f: Freshness) -> ProseOwner {
+        ProseOwner {
+            kind: ProseKind::NodeContent,
+            trashed_node: true,
+            ..owner(f)
         }
     }
 
@@ -242,6 +266,36 @@ mod tests {
         }));
         assert_eq!(g.doubtful.len(), 1);
         assert_eq!(g.release_url, LAST_RELEASE_URL);
+    }
+
+    /// No 0.1 release can vouch for a chapter edited and then deleted, so
+    /// "open it once more in 0.1" would never let the library through.
+    #[test]
+    fn a_trashed_chapter_does_not_stop_a_handed_off_library() {
+        for f in [
+            Freshness::NodeBasisBehind,
+            Freshness::Unproven,
+            Freshness::HandoffMismatch,
+        ] {
+            let owners = [owner(Freshness::Handoff), trashed_chapter(f)];
+            let g = Gate::decide(true, None, &owners, SyncBlockers::default());
+            assert!(g.clear() && g.allows(Accept::NOTHING), "{f:?}");
+            assert!(g.doubtful.is_empty());
+            assert_eq!(g.trashed.len(), 1);
+            assert_eq!(g.trashed[0].freshness, f);
+
+            // Without the handoff nothing was checked: ask, as for any other.
+            let g = Gate::decide(false, None, &owners, SyncBlockers::default());
+            assert!(!g.clear(), "{f:?}");
+            assert_eq!((g.doubtful.len(), g.trashed.len()), (1, 0));
+        }
+        // A chapter still in the book stops it either way.
+        let mut kept = trashed_chapter(Freshness::NodeBasisBehind);
+        kept.trashed_node = false;
+        let owners = [kept, trashed_chapter(Freshness::NodeBasisBehind)];
+        let g = Gate::decide(true, None, &owners, SyncBlockers::default());
+        assert_eq!(g.reasons, vec![Reason::Stale]);
+        assert_eq!((g.doubtful.len(), g.trashed.len()), (1, 1));
     }
 
     #[test]

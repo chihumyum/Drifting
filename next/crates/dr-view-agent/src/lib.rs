@@ -2,6 +2,7 @@
 
 pub mod connection;
 pub mod connection_view;
+pub mod consent;
 pub mod controller;
 mod data;
 pub mod home_cards;
@@ -26,7 +27,7 @@ pub mod view_asset;
 pub mod working_memory;
 
 use dr_agent::{Driver, ToolExecutor};
-use dr_agent_providers::{HttpClient, ProviderDriver, credentials::Credentials};
+use dr_agent_providers::{HttpClient, ProviderDriver, consent::Consents, credentials::Credentials};
 use futures::FutureExt as _;
 use gpui::{App, AppContext as _, Entity, Global, KeyBinding, WeakEntity};
 use std::sync::Arc;
@@ -67,7 +68,7 @@ pub fn init(identity: &dr_platform::Identity, cx: &mut App) {
     };
     let secrets = Arc::new(dr_platform::secrets::SecretStore::for_identity(identity));
     let credentials = Credentials::new(secrets);
-    let provider = ProviderDriver::new(http, credentials);
+    let provider = ProviderDriver::new(http, Consents::new(), credentials);
     // The MCP endpoint lists the catalog these same book tools resolve.
     let tools = cx
         .try_global::<mcp::McpGlobal>()

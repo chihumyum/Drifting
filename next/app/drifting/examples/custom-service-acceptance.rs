@@ -3,8 +3,12 @@
 //! library, an in-memory secret store, and a loopback stand-in that takes
 //! what is meant for `https://api.example.com` (dr-agent-providers'
 //! `HttpClient::with_stand_in`, as an injected name resolution would). The
-//! Agent's runs go through the real model transport to that stand-in. No
-//! real service, key or model. Never built as the release app.
+//! Agent's runs go through the real model transport to that stand-in, and
+//! nothing has been agreed to yet: as in the app, it asks first
+//! (`dr_view_agent::consent`). DeepSeek is the stand-in as well, for the
+//! question about a provider by name. `DRIFTING_APPEARANCE=dark` shows it
+//! dark, `DRIFTING_ACCEPTANCE_LOCALE=de` in another language. No real
+//! service, key or model. Never built as the release app.
 
 use std::{
     io::{Read, Write},
@@ -163,12 +167,13 @@ fn main() -> anyhow::Result<()> {
     let server = Service::new();
     let base = &server.base;
     let http = HttpClient::new()?.with_stand_in("https://api.example.com", base);
-    // The four providers stay unconnected; their addresses are loopback too.
+    // The four providers start unconnected; their addresses are loopback too.
     let provider = ProviderDriver::with_endpoints(
         http,
+        dr_agent_providers::consent::Consents::new(),
         Credentials::new(Arc::new(dr_platform::secrets::SecretStore::in_memory())),
         Endpoints {
-            deepseek: format!("{base}/chat/completions"),
+            deepseek: format!("{base}/v1/chat/completions"),
             anthropic: format!("{base}/messages"),
             openai: format!("{base}/responses"),
             chatgpt: format!("{base}/responses"),
@@ -183,26 +188,31 @@ fn main() -> anyhow::Result<()> {
         Provider::Openai,
         Provider::Chatgpt,
     ] {
-        connection = connection.with_catalog_endpoint(provider, format!("{base}/models"));
+        let models = match provider {
+            Provider::Deepseek => format!("{base}/v1/models"),
+            _ => format!("{base}/models"),
+        };
+        connection = connection.with_catalog_endpoint(provider, models);
     }
+    let locale = std::env::var("DRIFTING_ACCEPTANCE_LOCALE").unwrap_or_else(|_| "zh-CN".into());
+    let appearance = match std::env::var("DRIFTING_APPEARANCE").as_deref() {
+        Ok("dark") => dr_ui::Appearance::Dark,
+        _ => dr_ui::Appearance::Light,
+    };
     gpui_platform::application()
         .with_assets(dr_ui::Assets::new())
         .run(move |cx: &mut App| {
             dr_ui::init(cx).expect("pinned fonts");
             let mut file = SettingsFile::in_memory();
-            file.set(
-                dr_shell::settings::registry::UI_LOCALE,
-                json!("zh-CN"),
-                None,
-            )
-            .unwrap();
+            file.set(dr_shell::settings::registry::UI_LOCALE, json!(locale), None)
+                .unwrap();
             dr_shell::init(
                 ShellInfo {
                     app_name: "Drifting Next",
                     bundle_id: "cc.drifting.next.dev",
                     version: "ca-window-fixture",
                     url_scheme: "drifting-next-dev",
-                    forced_appearance: Some(dr_ui::Appearance::Light),
+                    forced_appearance: Some(appearance),
                 },
                 Services {
                     library: Some(ws),

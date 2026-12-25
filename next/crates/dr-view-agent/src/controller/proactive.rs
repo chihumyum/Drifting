@@ -398,7 +398,9 @@ impl AgentController {
                     ProactiveStore::complete_checkin(lib, book, &ticket, &outcome)
                         .map_err(string)?;
                 }
-                Ok(_) => {
+                // Nothing was sent, or what was sent was cut off, because
+                // the author does not agree to the provider: no failure.
+                Ok(_) | Err(CheckinFailure::NotAgreed) => {
                     ProactiveStore::cancel_checkin(lib, book, &ticket, state.last_attempt_ms)
                         .map_err(string)?;
                 }

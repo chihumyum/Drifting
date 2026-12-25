@@ -52,6 +52,7 @@ impl Fixture {
             let local = "http://127.0.0.1:9";
             let provider = ProviderDriver::with_endpoints(
                 HttpClient::new().unwrap(),
+                dr_agent_providers::consent::Consents::everyone(),
                 Credentials::new(Arc::new(dr_platform::SecretStore::in_memory())),
                 Endpoints {
                     deepseek: local.into(),

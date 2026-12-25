@@ -222,7 +222,7 @@ fn analyse_reporting(
 }
 
 fn fill_titles(legacy: &Legacy, gate: &mut Gate) -> Result<()> {
-    for d in &mut gate.doubtful {
+    for d in gate.doubtful.iter_mut().chain(&mut gate.trashed) {
         d.book_name = legacy
             .conn
             .query_row("SELECT name FROM project WHERE id = ?1", [&d.book], |r| {

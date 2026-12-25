@@ -135,6 +135,7 @@ fn provider(keys: &[Provider]) -> ProviderDriver {
     }
     ProviderDriver::with_endpoints(
         HttpClient::new().unwrap(),
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(store),
         Endpoints {
             deepseek: nowhere.into(),

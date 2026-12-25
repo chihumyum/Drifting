@@ -13,6 +13,7 @@ use dr_agent::{
 };
 use dr_agent_providers::{
     Endpoints, HttpClient, ProviderDriver, RetryPolicy,
+    consent::{Consents, Recipient},
     credentials::{Credentials, StoredTokens},
     oauth::OAuthEndpoints,
 };
@@ -127,6 +128,21 @@ impl Service {
     }
 }
 
+/// All four are agreed to; what happens without is at the end of this file.
+fn agreed() -> Consents {
+    let consents = Consents::new();
+    for provider in PROVIDERS {
+        consents.agree(Recipient::Provider(provider));
+    }
+    consents
+}
+const PROVIDERS: [Provider; 4] = [
+    Provider::Chatgpt,
+    Provider::Deepseek,
+    Provider::Anthropic,
+    Provider::Openai,
+];
+
 fn read_request(socket: &mut TcpStream) -> (String, Value) {
     socket.set_nonblocking(false).unwrap();
     socket
@@ -208,6 +224,9 @@ fn request(provider: Provider, tools: bool) -> DriverRequest {
     }
 }
 fn driver(service: &Service) -> ProviderDriver {
+    driver_for(service, agreed())
+}
+fn driver_for(service: &Service, consents: Consents) -> ProviderDriver {
     let store = Arc::new(SecretStore::in_memory());
     for p in [Provider::Anthropic, Provider::Openai, Provider::Deepseek] {
         store
@@ -228,6 +247,7 @@ fn driver(service: &Service) -> ProviderDriver {
         .unwrap();
     ProviderDriver::with_endpoints(
         HttpClient::new().unwrap(),
+        consents,
         Credentials::new(store),
         Endpoints {
             deepseek: service.url.clone(),
@@ -1048,5 +1068,119 @@ fn a_look_carries_its_pictures_on_every_route_that_sees() {
                 }
             }
         }
+    }
+}
+
+fn is_consent(event: &dr_agent::Result<DriverEvent>) -> bool {
+    matches!(
+        event,
+        Err(dr_agent::Error::Provider(failure)) if failure.category == ModelErrorCategory::Consent
+    )
+}
+
+/// The gate below every caller: whatever kind of request it is (a turn, a
+/// turn with tools, a title or a check-in), a provider the author has not
+/// agreed to gets no request at all, and agreeing to one is not agreeing to
+/// another.
+#[test]
+fn a_provider_the_author_has_not_agreed_to_gets_no_request() {
+    for provider in PROVIDERS {
+        let mut service = Service::repeat(Reply {
+            status: 200,
+            body: String::new(),
+        });
+        let consents = agreed();
+        consents.withdraw(&Recipient::Provider(provider));
+        let driver = driver_for(&service, consents.clone());
+        for (tools, purpose) in [
+            (false, dr_agent::RequestPurpose::Chat),
+            (true, dr_agent::RequestPurpose::Chat),
+            (false, dr_agent::RequestPurpose::SingleRequest),
+        ] {
+            let mut asked = request(provider, tools);
+            asked.purpose = purpose;
+            let events = collect(&driver, asked);
+            assert_eq!(events.len(), 1, "{provider:?}: {events:?}");
+            assert!(is_consent(&events[0]), "{provider:?}: {events:?}");
+        }
+        assert_eq!(service.requests.lock().unwrap().len(), 0, "{provider:?}");
+        // Agreed to, the same request goes out.
+        consents.agree(Recipient::Provider(provider));
+        collect(&driver, request(provider, false));
+        service.join();
+        assert_eq!(service.requests.lock().unwrap().len(), 1, "{provider:?}");
+    }
+}
+
+/// Taken back while an answer is coming in: it ends there, and what would
+/// have asked again does not.
+#[test]
+fn consent_taken_back_ends_the_request_under_way() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let (began, begun) = mpsc::channel();
+    let posts = Arc::new(Mutex::new(0));
+    let count = posts.clone();
+    std::thread::spawn(move || {
+        for socket in listener.incoming() {
+            let mut socket = socket.unwrap();
+            read_request(&mut socket);
+            *count.lock().unwrap() += 1;
+            // Longer than the test: the answer never finishes by itself.
+            let head = "HTTP/1.1 200 Test\r\nContent-Type: text/event-stream\r\nContent-Length: 100000\r\n\r\n";
+            socket.write_all(head.as_bytes()).unwrap();
+            began.send(socket).unwrap();
+        }
+    });
+    let service = Service {
+        url,
+        requests: Arc::default(),
+        thread: None,
+        stop: None,
+    };
+    let consents = agreed();
+    let driver = driver_for(&service, consents.clone());
+    let stream = driver.stream(request(Provider::Openai, true), Cancellation::default());
+    let _socket = begun.recv_timeout(Duration::from_secs(10)).unwrap();
+    consents.withdraw(&Recipient::Provider(Provider::Openai));
+    let (done, ended) = mpsc::channel();
+    std::thread::spawn(move || {
+        let events: Vec<_> = futures::executor::block_on(stream.collect());
+        let _ = done.send(events);
+    });
+    let events = ended
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the request goes on after the consent was withdrawn");
+    assert_eq!(events.len(), 1, "{events:?}");
+    assert!(is_consent(&events[0]), "{events:?}");
+    assert_eq!(*posts.lock().unwrap(), 1);
+}
+
+/// The connection check goes out before anything is agreed to, so it can
+/// hold nothing of the author's, whatever it is handed.
+#[test]
+fn the_connection_check_needs_no_consent_and_carries_nothing() {
+    let secret = "a line of the manuscript";
+    for provider in PROVIDERS {
+        let mut service = Service::repeat(Reply {
+            status: 200,
+            body: String::new(),
+        });
+        let driver = driver_for(&service, Consents::new());
+        let mut config = (*request(provider, true).config).clone();
+        config.system_prompt = secret.into();
+        config.web_search = true;
+        let _: Vec<_> = futures::executor::block_on(
+            driver
+                .check(config, 32, Cancellation::default())
+                .collect::<Vec<_>>(),
+        );
+        service.join();
+        let requests = service.requests.lock().unwrap();
+        assert_eq!(requests.len(), 1, "{provider:?}");
+        let body = requests[0].1.to_string();
+        assert!(body.contains("Return exactly OK."), "{body}");
+        assert!(!body.contains(secret), "{body}");
+        assert!(!body.contains("web_search"), "{body}");
     }
 }

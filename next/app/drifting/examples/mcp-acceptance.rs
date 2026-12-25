@@ -49,6 +49,7 @@ fn main() -> anyhow::Result<()> {
     let base = "http://127.0.0.1:9";
     let provider = ProviderDriver::with_endpoints(
         HttpClient::new()?,
+        dr_agent_providers::consent::Consents::everyone(),
         Credentials::new(secrets.clone()),
         Endpoints {
             deepseek: format!("{base}/chat/completions"),

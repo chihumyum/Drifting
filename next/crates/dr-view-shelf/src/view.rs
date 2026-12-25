@@ -1534,10 +1534,11 @@ fn rail_cell(
             .type_px(s.caption, s.caption)
             .text_color(p.muted().solid());
         match meta {
+            // The suffix clips to its line (`truncate`): the line must hold
+            // its descenders.
             RailMeta::Subtitle(suffix) => row
                 .flex()
                 .flex_col()
-                .gap(px(2.0))
                 .child(
                     label
                         .truncate()
@@ -1545,6 +1546,7 @@ fn rail_cell(
                 )
                 .child(
                     detail
+                        .type_px(s.caption, s.line_caption)
                         .truncate()
                         .debug_selector(move || format!("{id}-suffix"))
                         .child(suffix),

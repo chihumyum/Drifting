@@ -1007,8 +1007,11 @@ mod tests {
         // Readiness must still reach this already-created settings service.
         cx.run_until_parked();
         cx.update(|cx| {
-            let provider =
-                ProviderDriver::new(HttpClient::new().unwrap(), Credentials::new(secrets));
+            let provider = ProviderDriver::new(
+                HttpClient::new().unwrap(),
+                dr_agent_providers::consent::Consents::everyone(),
+                Credentials::new(secrets),
+            );
             let global = cx.global::<crate::mcp::McpGlobal>();
             let tools = Arc::new(crate::tools::CompanionTools::shared(
                 global.tools.clone(),
@@ -1175,8 +1178,11 @@ mod tests {
         });
         cx.run_until_parked();
         cx.update(|cx| {
-            let provider =
-                ProviderDriver::new(HttpClient::new().unwrap(), Credentials::new(secrets));
+            let provider = ProviderDriver::new(
+                HttpClient::new().unwrap(),
+                dr_agent_providers::consent::Consents::everyone(),
+                Credentials::new(secrets),
+            );
             let global = cx.global::<crate::mcp::McpGlobal>();
             let tools = Arc::new(crate::tools::CompanionTools::shared(
                 global.tools.clone(),

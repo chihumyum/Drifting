@@ -125,6 +125,8 @@ interface Owner {
   entityId: string;
   projectId: string;
   cache: string | null;
+  /** A chapter or idea in the trash: the node projection refuses it. */
+  trashedNode: boolean;
 }
 
 function emptyState(): V2HandoffState {
@@ -192,14 +194,20 @@ async function readOwners(tx: DbExecutor, docIds: readonly string[]): Promise<Ma
     byKind.set(parsed.kind, [...(byKind.get(parsed.kind) ?? []), parsed.entityId]);
   }
   const owners = new Map<string, Owner>();
-  const add = (kind: DocKind, rows: { id: string; projectId: string; cache: string | null }[]) => {
-    for (const row of rows) owners.set(`${kind}:${row.id}`, { kind, entityId: row.id, projectId: row.projectId, cache: row.cache });
+  const add = (kind: DocKind, rows: { id: string; projectId: string; cache: string | null; deletedAt?: string | null }[]) => {
+    for (const row of rows) {
+      owners.set(`${kind}:${row.id}`, {
+        kind, entityId: row.id, projectId: row.projectId, cache: row.cache, trashedNode: row.deletedAt != null,
+      });
+    }
   };
   for (const [kind, ids] of byKind) {
     switch (kind) {
       case 'node-content':
         add(kind, await tx
-          .select({ id: BookNodeTable.id, projectId: BookNodeTable.projectId, cache: NodeContentTable.contentJson })
+          .select({
+            id: BookNodeTable.id, projectId: BookNodeTable.projectId, cache: NodeContentTable.contentJson, deletedAt: BookNodeTable.deletedAt,
+          })
           .from(BookNodeTable)
           .leftJoin(NodeContentTable, eq(NodeContentTable.nodeId, BookNodeTable.id))
           .where(inArray(BookNodeTable.id, ids)));
@@ -234,9 +242,12 @@ async function readOwners(tx: DbExecutor, docIds: readonly string[]): Promise<Ma
 }
 
 /** Only the cache column: the owner's updated_at stays the author's. */
-async function writeCache(owner: Owner & { kind: OwnerKind }, json: string): Promise<void> {
+async function writeCache(owner: Owner, json: string): Promise<void> {
   await runDerivedTransaction('prose.v2-handoff-projection', async (tx) => {
     switch (owner.kind) {
+      case 'node-content':
+        await tx.update(NodeContentTable).set({ contentJson: json }).where(eq(NodeContentTable.nodeId, owner.entityId));
+        return;
       case 'element':
         await tx.update(BookElementTable).set({ contentJson: json })
           .where(and(eq(BookElementTable.id, owner.entityId), eq(BookElementTable.projectId, owner.projectId)));
@@ -364,12 +375,15 @@ export async function runV2Handoff(
         const json = renderPersistedProse(state);
         rendered.set(docId, { revision: state.revision, json });
         if (owner.cache === json) continue;
-        if (owner.kind === 'node-content') {
-          await dependencies.refreshNode(owner.projectId, owner.entityId);
+        if (owner.kind !== 'node-content') {
+          await writeCache(owner, json);
+          dependencies.publish(owner.kind, owner.entityId, json);
+        } else if (owner.trashedNode) {
+          // Its outline and word count are measured again when it is restored:
+          // their basis still names the older revision.
+          await writeCache(owner, json);
         } else {
-          const kind = owner.kind;
-          await writeCache({ ...owner, kind }, json);
-          dependencies.publish(kind, owner.entityId, json);
+          await dependencies.refreshNode(owner.projectId, owner.entityId);
         }
         result.refreshed += 1;
       } catch {
