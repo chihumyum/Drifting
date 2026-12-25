@@ -1,0 +1,90 @@
+# iPhone 应用
+
+2026-12-25 起。手机版长什么样、手势怎么算在 [phone.md](phone.md)；这一页讲它怎么在 iOS 上跑起来：怎么构建、哪些东西在手机上关着和为什么、键盘怎么接、量过的数、还缺什么。
+
+`next/app/drifting-ios` 是第二个可执行程序，和桌面的 `next/app/drifting` 用同一套库、同步、编辑器和界面。两边一样的装配（开库、同步、挂界面）在 `next/crates/dr-app`；只有一边有的留在各自的程序里。
+
+现在只有开发身份（`cc.drifting.next.dev`，链接 `drifting-next-dev:`），没有发布版：`release-identity` 一开就编不过。
+
+## 在模拟器里跑
+
+```bash
+cd next
+cargo xtask ios                         # 构建、装进 iPhone 17 Pro 的模拟器、启动
+cargo xtask ios --seed showcase         # 先放一份示例库进去（tiny / lite / heavy / showcase）；已经有库就不动它
+cargo xtask ios --device "iPhone 18 Pro"  # 换一台（名字或 UDID）
+cargo xtask ios --instance two          # 同一台里另一份数据
+cargo xtask ios --debug-bridge          # 带上调试桥；命令最后一行打印怎么连
+cargo xtask ios --release --build-only  # 只构建
+cargo xtask ios --print-config          # 只打印这一套配置
+```
+
+- 要 Xcode（给 SDK 和模拟器）和一次 `rustup target add aarch64-apple-ios-sim`。不要 Xcode 工程，不要开发者账号：程序由 `cargo build` 编，`.app` 由 xtask 拼（`app/drifting-ios/Info.plist` 加字体），签名是临时签名。
+- xtask 直接调系统目录里的 `simctl`，不走 `xcrun simctl`：Xcode 升级以后，头一次 `xcrun simctl`、`xcodebuild` 会装组件，弹管理员密码框。
+- 数据在模拟器给应用的容器里：`Library/Application Support/cc.drifting.next.dev/`，不碰这台 Mac 的库。同一台模拟器只有一份应用，两个 worktree 同时跑要各用一台（`--device`）。
+- 本机环境里以 `DRIFTING_` 开头的开发开关会带给应用（`DRIFTING_BOOK`、`DRIFTING_APPEARANCE` 等）。
+- 截图用 `simctl io <UDID> screenshot <文件>`；命令会把整行打印出来。桥自己的截图在 iOS 上没有。
+- 真机：代码过了 `cargo check --target aarch64-apple-ios`。装到真机要开发者账号的证书和描述文件，没做过。
+
+### 用桥操作
+
+连接方式和桌面一样，多一个环境变量 `DRIFTING_DEBUG_BRIDGE_DIR`（xtask 会打印）。手机上多用两样，写法见 [f8-testkit.md](foundations/f8-testkit.md)：
+
+- `input.touch`：一根手指，走 GPUI 的触摸识别。
+- `keyboard.*`：直接给系统键盘面对的那个视图发 UIKit 发的消息，答键盘这时看到的文字、选区和组字。它不经过屏幕上的键盘，所以证明不了键盘自己的反应。
+
+`ui.find`、`ui.press` 靠 macOS 的无障碍树，iOS 上没有。
+
+## 键盘
+
+iOS 的软键盘不发按键事件，它改的是一段文字。三处为它做了事，macOS 和 Windows 上都不起作用：
+
+- **回车和删除**是当文字送来的（`"\n"`，和「把光标前一个字换成空」）。输入框先问 `gpui_ime::keys::key_behind`，认出来就当按键走自己的快捷键表，所以分段、并段、列表续号、提交输入框都和桌面一样。
+- **键盘自己记着一份文字。** 不是它打的改动要告诉它，否则拼音打到一半点到别处，下一个字母会把丢掉的那几个字母带到新光标处。正文和输入框经 `gpui_ime::Told` 比对，变了就调 GPUI 的 `notify_text_input_changed`。
+- **光标那一行不被盖住。** 键盘升起来、长高（候选字）时，正文把光标行让到键盘上面，留一行余地；左右栏的底边也站到键盘上（Agent 的输入框）。量的是 `Window::insets()`，规则在 `gpui_prose::render::flow::uncovered`。
+
+状态栏的字跟着应用自己的深浅走（作者可以选和系统相反的），不跟系统。
+
+## 在手机上关着的
+
+每一处都在代码里用 `target_os = "ios"` 关，或者干脆没装进 `drifting-ios`。
+
+| 什么 | 为什么 | 手机上怎样 |
+| --- | --- | --- |
+| Markdown 文件夹 | iOS 不给应用看作者的文件夹，GPUI 在那里没有选择框，应用收起来以后也盯不了 | 首次打开没有这一步，设置里没有 |
+| MCP 服务和 `drifting mcp` | 手机上没有别的程序来连 | 没装 |
+| 自动更新、只开一份、托盘、⌘Q | 归系统和 App Store | 没装 |
+| 崩溃时的 minidump | 要另起一个进程来写，iOS 不许 | Rust 的 panic 照常记下、下次启动照作者的选择上报；原生崩溃不记 |
+| 系统字体 | GPUI 0.3.0 在 iOS 上读不了（见下） | 字体列表只有自带的几种 |
+| 剪贴板里的富文本 | GPUI 在 iOS 上只收纯文本 | 复制正文到别处是纯文本；应用内粘贴不带格式 |
+
+退出时才做的事换了时机：iOS 不通知就能结束一个收起来的应用，所以打开着的页和设置在应用收到后台时写（`save_when_put_away`）。正文不等这一步，每次改动当场已经在库里。试过：换一章、立刻去别的应用、结束进程，再开还是那一章，字也在。
+
+## GPUI 在 iOS 上的问题
+
+- **系统字体一个都读不出来，而且会崩。** iOS 26.5 的 CoreText 把等于 0 的字体特征给成布尔值，`gpui_platform_apple` 0.3.0 只认数字，于是每个系统字体都算坏的；GPUI 给找不到的字体找替补，一个也找不到就 panic。绕法：Drifting Sans 在 iOS 上多登记一个名字，占住替补名单里的一格（`dr-ui/src/fonts.rs` 的 `last_resort`）。升级 GPUI 时先看上游修了没有。
+- **光标在最前面时，删除键到不了应用。** 它的 `deleteBackward` 在开头直接返回，所以一章第一段的标题级别、列表不能用删除键去掉。
+- 文件选择、在访达里显示、用别的应用打开、系统对话框，在 iOS 上是空的或者直接报错。
+
+## 量过的
+
+2026-12-25，发布配置（`cargo xtask ios --release`），iPhone 17 Pro 模拟器（iOS 26.5），这台 Mac 上，示例库 showcase，打开着「夜车」的一章。模拟器用的是 Mac 的处理器，数字只能用来跟以后的自己比，不能当真机的数。
+
+| 量什么 | 结果 | 怎么量的 |
+| --- | --- | --- |
+| 冷启动到首帧 | 从程序开始算中位 250 ms（231–269）；从敲下启动命令算中位 821 ms（728–881），里面有 `simctl` 自己的时间 | 连着 10 次：结束应用、等 2 秒、`simctl launch`，读 `DRIFTING_DEV_PROBE` 的 `first_frame` |
+| 可执行文件 | 149 MB，去掉符号 114 MB，gzip 以后 47 MB；另有字体 73 MB | `ls`、`strip`、`gzip -c` |
+| 打开一章以后的内存 | 33 MB；左右栏和时间线都开过一遍以后 35 MB | `footprint -p <进程号>`；显存不在里面 |
+| 推稿纸（左右各推开、推回，时间线推起） | 每帧中位 16.7 ms，95% 在 21.7 ms 以内。启动后头一次推开左栏有一帧 77–110 ms，之后没有超过 25 ms 的 | `simctl io recordVideo`，用 `ffprobe` 读相邻两帧的间隔 |
+| 甩正文 | 每帧中位 16.7 ms，最长 25 ms | 同上 |
+
+## 还没有
+
+- **要选文件的都不行**：导入、导出成稿、书的导入导出、备份、附件和图片。等 GPUI 有选择框，或者自己接系统的那一个。{{PICKER}}
+- 收到后台时不等同步传完，也不做桌面退出时的那次历史留底；回到前台照常接着传。
+- 选中文字没有系统的两个小把手和放大镜，也没有系统的「拷贝 / 粘贴」浮条。
+- 接上实体键盘时快捷键不起作用（GPUI 在 iOS 上不发按键）。
+- 日志只到标准错误，手机上看不到；要文件就在模拟器里带 `DRIFTING_LOG_FILE=1`。
+- 没有应用图标、启动画面是系统底色。
+- 只有竖屏。横过来排得开（试过），但左右两边的刘海没有让开，也没人设计过，所以先在 `Info.plist` 里关了。只装 iPhone 形态，iPad 上是放大的手机窗口。
+- 同步、登录、Agent 的网络请求没有在手机上用真账号试过。
