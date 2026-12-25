@@ -47,7 +47,7 @@ const REFUSED: Duration = Duration::from_millis(120);
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Lift {
     Anywhere,
-    /// Within this many px of its left edge.
+    /// Within this many px of its left edge, whatever is there.
     Edge(f32),
     Never,
 }
@@ -68,10 +68,10 @@ pub(super) fn taken_along(lift: Lift, state: WeakEntity<Moving>, back: Close) ->
                 if e.touch_phase == TouchPhase::Started {
                     // Under another page or a card: not this one's.
                     let ours = hitbox.should_handle_scroll(window);
+                    let sideways = take_sideways(cx);
                     let free = ours
-                        && !take_sideways(cx)
                         && match lift {
-                            Lift::Anywhere => true,
+                            Lift::Anywhere => !sideways,
                             Lift::Edge(edge) => e.position.x - hitbox.bounds.left() <= px(edge),
                             Lift::Never => false,
                         };

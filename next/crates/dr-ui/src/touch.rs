@@ -23,8 +23,8 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, BoxShadow, DispatchPhase, Element, ElementId, Empty, Global,
     GlobalElementId, HitboxBehavior, InspectorElementId, InteractiveElement, IntoElement, LayoutId,
-    LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    PlatformInput, RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    LongPressEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement,
+    Pixels, PlatformInput, RenderOnce, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
     StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window, canvas, div,
     point, prelude::FluentBuilder as _, px,
 };
@@ -45,6 +45,9 @@ use crate::{
     theme::ThemeSettings,
     tokens::surface,
 };
+
+/// How far under a head that lies over its page's body the ground fades out.
+const PAGE_HEAD_FADE: f32 = 20.0;
 
 /// How far a card at the foot stands from the window's sides.
 pub const SHEET_INSET: f32 = 8.0;
@@ -451,7 +454,9 @@ pub type Close = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// One card across the window's foot, above the foot row (or, over a
 /// [`Page`], at the window's own foot), over a clear veil: a press off the
-/// card runs `close`. A card taller than the window scrolls.
+/// card runs `close`. A card taller than the window scrolls. The second of
+/// two quick taps whose first brought the card up is not for it: it does
+/// nothing, on the card or off it.
 pub fn sheet(
     id: impl Into<ElementId>,
     content: impl IntoElement,
@@ -485,11 +490,52 @@ impl RenderOnce for Sheet {
                 r.foot
             }
         });
-        sheet_at(foot, self, window, cx)
+        let ours = window
+            .use_keyed_state(crate::style::child_id(&self.id, "tapped"), cx, |_, _| {
+                Rc::new(Cell::new(false))
+            })
+            .read(cx)
+            .clone();
+        sheet_at(foot, ours, self, window, cx)
     }
 }
 
-fn sheet_at(foot: f32, sheet: Sheet, window: &Window, cx: &App) -> AnyElement {
+/// Laid over a card and its veil, last: a press that goes on from a tap
+/// elsewhere (`click_count` past 1, and the first was not `ours`) goes no
+/// further.
+fn begun_elsewhere(ours: Rc<Cell<bool>>) -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |_, hitbox, window, _| {
+            let tapped = ours.clone();
+            window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                if e.click_count <= 1 {
+                    tapped.set(hitbox.is_hovered(window));
+                } else if !tapped.get() {
+                    cx.stop_propagation();
+                }
+            });
+            window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
+                if phase == DispatchPhase::Capture && e.click_count > 1 && !ours.get() {
+                    cx.stop_propagation();
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+fn sheet_at(
+    foot: f32,
+    ours: Rc<Cell<bool>>,
+    sheet: Sheet,
+    window: &Window,
+    cx: &App,
+) -> AnyElement {
     let Sheet { id, content, close } = sheet;
     let theme = Theme::of(window, cx);
     let p = theme.palette;
@@ -541,7 +587,8 @@ fn sheet_at(foot: f32, sheet: Sheet, window: &Window, cx: &App) -> AnyElement {
                     .on_click(move |_, window, cx| close(window, cx))
                     .child(fixed()),
             )
-            .child(surface),
+            .child(surface)
+            .child(begun_elsewhere(ours)),
     )
     .into_any_element()
 }
@@ -564,6 +611,7 @@ pub struct Page {
     act: Option<AnyElement>,
     paper: bool,
     lift: Lift,
+    over: Option<f32>,
 }
 
 impl Page {
@@ -584,6 +632,7 @@ impl Page {
             act: None,
             paper: false,
             lift: Lift::Anywhere,
+            over: None,
         }
     }
 
@@ -614,6 +663,14 @@ impl Page {
         self
     }
 
+    /// The head lies over the body, which has the whole page (a picture):
+    /// `shown` is how much of the head is there, from 1 to 0, where it takes
+    /// no finger either.
+    pub fn over(mut self, shown: f32) -> Page {
+        self.over = Some(shown);
+        self
+    }
+
     pub fn render(self, body: impl IntoElement, window: &mut Window, cx: &mut App) -> AnyElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
@@ -625,6 +682,7 @@ impl Page {
             act,
             paper,
             lift,
+            over,
         } = self;
         let width = f32::from(window.viewport_size().width);
         let state = window.use_keyed_state(crate::style::child_id(&id, "moving"), cx, |_, _| {
@@ -653,6 +711,7 @@ impl Page {
                     .on_click(move |_, window, cx| leave(&state, &back, window, cx)),
             )
         });
+        let ground = if paper { p.page } else { p.desk };
         let head = div()
             .relative()
             .flex_none()
@@ -677,7 +736,7 @@ impl Page {
             .children(act.map(|act| div().flex_none().child(act)))
             .child(fixed());
         let page = paper::flat_surface(
-            if paper { p.page } else { p.desk },
+            ground,
             div()
                 .id(id)
                 .debug_selector(move || page)
@@ -705,10 +764,33 @@ impl Page {
                         },
                     ])
                 })
-                .flex()
-                .flex_col()
-                .child(head)
-                .child(div().flex_1().min_h_0().child(body)),
+                .map(|el| match over {
+                    None => el
+                        .flex()
+                        .flex_col()
+                        .child(head)
+                        .child(div().flex_1().min_h_0().child(body)),
+                    Some(shown) => {
+                        el.child(div().absolute().inset_0().child(body))
+                            .when(shown > 0.0, |el| {
+                                // The ground fades out under the head, so its name
+                                // is read over whatever has moved there.
+                                el.child(
+                                    head.absolute()
+                                        .top_0()
+                                        .left_0()
+                                        .right_0()
+                                        .pb(px(PAGE_HEAD_FADE))
+                                        .bg(gpui::linear_gradient(
+                                            180.0,
+                                            gpui::linear_color_stop(ground.alpha(0.92), 0.55),
+                                            gpui::linear_color_stop(ground.alpha(0.0), 1.0),
+                                        ))
+                                        .opacity(shown),
+                                )
+                            })
+                    }
+                }),
         );
         div()
             .absolute()
