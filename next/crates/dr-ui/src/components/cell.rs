@@ -289,6 +289,11 @@ pub fn with_ring(
             }
         })
         .on_mouse_move(move |_, _, cx| {
+            // A thing carried by a finger over the row: it lands there or
+            // does not (its drop's own wash), it is not pointed at.
+            if cx.has_active_drag() && crate::touch::is_phone(cx) {
+                return;
+            }
             if !*pointer_move.read(cx) && !crate::scroll_activity::is_scrolling(cx) {
                 pointer_move.update(cx, |p, _| *p = true);
                 let show = interactive && !selected;

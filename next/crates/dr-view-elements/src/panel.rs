@@ -2440,6 +2440,7 @@ pub mod v3 {
             let me = self.me.clone();
             let tree_focus = self.focus.clone();
             let row_key = key.clone();
+            let in_column = self.host.surface.is_sidebar();
             let on_click = move |event: &ClickEvent, window: &mut Window, cx: &mut App| {
                 let Some(ws) = weak.upgrade() else {
                     return;
@@ -2953,7 +2954,27 @@ pub mod v3 {
                 })
                 .child(overlay::probe(bounds))
                 .child(cell)
+                // A finger that holds the row and then moves carries it, as
+                // the pointer's drag does.
+                .when(in_column, |el| el.child(dr_ui::touch::carried()))
                 .into_any_element()
+        }
+        /// How many entries a level holds, at the end of its row.
+        fn count_of(&self, id: &str, theme: &Theme) -> Option<AnyElement> {
+            let level = self.host.page.book.v3()?.levels.get(id)?;
+            let count = level.children.len() + level.members.len();
+            let selector = format!("v3-level-count-{id}");
+            (count > 0).then(|| {
+                div()
+                    .debug_selector(move || selector)
+                    .flex_none()
+                    .font_role(Role::Index)
+                    .tabular_nums()
+                    .type_px(theme.scale.caption, theme.scale.line_caption)
+                    .text_color(theme.palette.ink(4).solid())
+                    .child(count.to_string())
+                    .into_any_element()
+            })
         }
         fn row(
             &self,
@@ -3095,39 +3116,47 @@ pub mod v3 {
                     // card, beside the cell, stands clear of it. A press on
                     // it is not the row's (no drag, no opening the entry)
                     // but closes the row's card, as a press on the row does.
-                    let quick_add = (self.host.surface.is_sidebar() && is_level_row)
-                        .then(|| {
-                            let run = self.quick_add(id, cx)?;
-                            let cards = self.sidebar_cards.clone();
-                            let add_selector = format!("g2-add-{scope}-{id}");
-                            Some(
-                                div()
-                                    .debug_selector(move || add_selector)
-                                    .flex_none()
-                                    .opacity(0.0)
-                                    .group_hover(row_group.clone(), |st| st.opacity(1.0))
-                                    .on_mouse_down(MouseButton::Left, move |_, window, cx| {
-                                        window.prevent_default();
-                                        cx.stop_propagation();
-                                        cards.dismiss(cx);
-                                    })
-                                    .child(
-                                        PanelIconButton::new(
-                                            SharedString::from(format!("g2-add-{scope}-{id}")),
-                                            Icon::Plus,
-                                        )
-                                        .label(t(cx, keys::v3_shell::NEW_ENTRY))
-                                        .on_click(
-                                            move |_, window, cx| {
-                                                cx.stop_propagation();
-                                                run(window, cx);
-                                            },
+                    // A finger has no hover to show it by: 「新建」 is on the
+                    // card it holds up, and the row says how many it holds.
+                    let quick_add =
+                        (self.host.surface.is_sidebar() && is_level_row && !theme.touch())
+                            .then(|| {
+                                let run = self.quick_add(id, cx)?;
+                                let cards = self.sidebar_cards.clone();
+                                let add_selector = format!("g2-add-{scope}-{id}");
+                                Some(
+                                    div()
+                                        .debug_selector(move || add_selector)
+                                        .flex_none()
+                                        .opacity(0.0)
+                                        .group_hover(row_group.clone(), |st| st.opacity(1.0))
+                                        .on_mouse_down(MouseButton::Left, move |_, window, cx| {
+                                            window.prevent_default();
+                                            cx.stop_propagation();
+                                            cards.dismiss(cx);
+                                        })
+                                        .child(
+                                            PanelIconButton::new(
+                                                SharedString::from(format!("g2-add-{scope}-{id}")),
+                                                Icon::Plus,
+                                            )
+                                            .label(t(cx, keys::v3_shell::NEW_ENTRY))
+                                            .on_click(
+                                                move |_, window, cx| {
+                                                    cx.stop_propagation();
+                                                    run(window, cx);
+                                                },
+                                            ),
                                         ),
-                                    ),
-                            )
-                        })
-                        .flatten()
-                        .map(IntoElement::into_any_element);
+                                )
+                            })
+                            .flatten()
+                            .map(IntoElement::into_any_element)
+                            .or_else(|| {
+                                (self.host.surface.is_sidebar() && is_level_row && theme.touch())
+                                    .then(|| self.count_of(id, &theme))
+                                    .flatten()
+                            });
                     let key = list_row.and_then(|i| self.stop_of(i, id));
                     let Some((i, look)) = look else {
                         // The row's depth stands between its arrow and its
@@ -3759,37 +3788,44 @@ pub mod v3 {
                             }),
                         )
                 });
-                let phone = dr_ui::touch::is_phone(cx);
-                root = root.child(
-                    scroll_x(SharedString::from(sort_sel.clone()))
-                        .debug_selector(move || sort_sel.clone())
-                        .restrict_scroll_to_axis()
-                        .flex_shrink_0()
-                        .flex()
-                        .flex_row()
-                        .gap(px(dr_ui::tokens::space::S2))
-                        .child(
-                            Segmented::new(
-                                SharedString::from(format!("g2-sort-{}", self.host.level)),
-                                [
-                                    t(cx, keys::v3_levels::SORT_MANUAL),
-                                    t(cx, keys::v3_levels::SORT_UPDATED),
-                                    t(cx, keys::v3_levels::SORT_CREATED),
-                                    t(cx, keys::v3_levels::SORT_NAME),
-                                ],
-                                self.sort.index(),
-                            )
-                            .on_change(move |index, _, cx| {
-                                let _ = weak.update(cx, |this, cx| {
-                                    this.set_sort(SortOrder::from_index(index), cx);
-                                });
-                            }),
+                let sorts = scroll_x(SharedString::from(sort_sel.clone()))
+                    .debug_selector(move || sort_sel.clone())
+                    .restrict_scroll_to_axis()
+                    .flex_shrink_0()
+                    .flex()
+                    .flex_row()
+                    .gap(px(dr_ui::tokens::space::S2))
+                    .child(
+                        Segmented::new(
+                            SharedString::from(format!("g2-sort-{}", self.host.level)),
+                            [
+                                t(cx, keys::v3_levels::SORT_MANUAL),
+                                t(cx, keys::v3_levels::SORT_UPDATED),
+                                t(cx, keys::v3_levels::SORT_CREATED),
+                                t(cx, keys::v3_levels::SORT_NAME),
+                            ],
+                            self.sort.index(),
                         )
-                        .children(filter)
-                        .when(phone, |el| {
-                            el.relative().child(dr_ui::touch::pans_sideways())
+                        .on_change(move |index, _, cx| {
+                            let _ = weak.update(cx, |this, cx| {
+                                this.set_sort(SortOrder::from_index(index), cx);
+                            });
                         }),
-                );
+                    )
+                    .children(filter);
+                // Its own under a finger: it does not push the paper.
+                root = root.child(if dr_ui::touch::is_phone(cx) {
+                    div()
+                        .relative()
+                        .flex_none()
+                        .px(px(8.0))
+                        .child(dr_ui::touch::pans_sideways())
+                        .child(sorts)
+                        .child(dr_ui::touch::fixed())
+                        .into_any_element()
+                } else {
+                    sorts.into_any_element()
+                });
             }
             let body = if self.display == Display::Board {
                 self.board(window, cx)
@@ -3890,7 +3926,10 @@ pub mod v3 {
                             .size_full(),
                         )
                     })
-                    .child(body),
+                    .child(body)
+                    .when(!embedded, |el| {
+                        el.child(dr_ui::touch::scrolls_under_carry())
+                    }),
             )
             .into_any_element()
         }

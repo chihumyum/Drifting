@@ -10,6 +10,7 @@ use dr_shell::strings::{t, tf};
 use dr_ui::{Theme, tokens::Rgb};
 use dr_view_peek::PeekMode;
 use dr_view_relations::legend::{Legend, Row as LegendRow, render as render_shared_legend};
+use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, Context, InteractiveElement, IntoElement, MouseButton, ParentElement, SharedString,
     Styled, Window, div, px,
@@ -178,15 +179,18 @@ impl ElementOverview {
             px(16.0)
         };
 
+        let phone = dr_ui::touch::is_phone(cx);
         div()
             .id("se-relation-legend-wrap")
             .debug_selector(|| "islands-legend".into())
             .absolute()
-            .top(px(16.0))
-            .right(right_offset)
             .flex()
             .flex_col()
-            .items_end()
+            // On a phone beside the buttons, off the first island's name.
+            .when(phone, |el| el.bottom(px(12.0)).left(px(12.0)).items_start())
+            .when(!phone, |el| {
+                el.top(px(16.0)).right(right_offset).items_end()
+            })
             .gap(px(6.0))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .child(shared)

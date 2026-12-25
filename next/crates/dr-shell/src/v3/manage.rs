@@ -264,7 +264,8 @@ impl Structure {
         let fold_id = id.clone();
         let lead = div()
             .id(lead_id)
-            .w(px(12.0))
+            .w(px(if theme.touch() { 30.0 } else { 12.0 }))
+            .when(theme.touch(), |el| el.h_full())
             .flex_none()
             .flex()
             .items_center()
@@ -294,8 +295,10 @@ impl Structure {
             // A row is read out by its name, like the rows of a level's list.
             .role(gpui::Role::Group)
             .aria_label(name.clone())
+            .relative()
             .pl(px(depth.min(8) as f32 * INDENT))
             .child(cell.lead(lead).disabled(!lit))
+            .when(lit, |el| el.child(dr_ui::touch::carried()))
             .when(!lit, |el| el.opacity(0.45))
             .when_some(mount.filter(|_| lit), |el, mount| {
                 el.cursor_grab().on_drag(

@@ -415,7 +415,7 @@ fn page_parts(v: &BookV3, e: &types::Entry, cx: &App) -> Vec<Part> {
                 paragraphs: Vec::new(),
                 waiting: false,
             }),
-            "fields" => parts.push(Part::Rows(field_rows(v, e, spec))),
+            "fields" => parts.push(Part::Rows(field_rows(v, e, spec, cx))),
             "kv" => parts.push(Part::Rows(
                 e.kv.get(&spec.id)
                     .into_iter()
@@ -474,8 +474,14 @@ fn page_parts(v: &BookV3, e: &types::Entry, cx: &App) -> Vec<Part> {
     parts
 }
 
-/// A fields module's rows with a value, in its fields' order.
-fn field_rows(v: &BookV3, e: &types::Entry, spec: &types::ModuleSpec) -> Vec<(String, Value)> {
+/// A fields module's rows with a value, in its fields' order; the entry's
+/// status by its name, as its page and its card have it, not as it is kept.
+fn field_rows(
+    v: &BookV3,
+    e: &types::Entry,
+    spec: &types::ModuleSpec,
+    cx: &App,
+) -> Vec<(String, Value)> {
     let Some(values) = e.fields.get(&spec.id) else {
         return Vec::new();
     };
@@ -506,6 +512,8 @@ fn field_rows(v: &BookV3, e: &types::Entry, spec: &types::ModuleSpec) -> Vec<(St
             };
             let shown = if spec.config.color_field.as_deref() == Some(def.id.as_str()) {
                 text().and_then(|t| parse_hex(&t)).map(Value::Swatch)
+            } else if spec.config.status_field.as_deref() == Some(def.id.as_str()) {
+                text().map(|s| Value::Text(dr_shell::v3::card::status_label(&s, cx).to_string()))
             } else {
                 match def.field_type.as_str() {
                     "toggle" => match value {
@@ -1029,7 +1037,11 @@ pub(super) fn preview(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let z = Sizes::of(&theme.scale);
+    let mut z = Sizes::of(&theme.scale);
+    if theme.touch() {
+        // Four characters, no more: a phone's card is half its window.
+        z.name_width = 4.0 * z.name.0 + 2.0;
+    }
     let mut col = div()
         .flex()
         .flex_col()

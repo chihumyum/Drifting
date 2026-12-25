@@ -1050,7 +1050,7 @@ impl Sidebar {
     /// manage button.
     fn tab_row(
         &mut self,
-        controls: Option<AnyElement>,
+        mut controls: Option<AnyElement>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
@@ -1107,135 +1107,168 @@ impl Sidebar {
                     });
                 })
         });
-        div()
-            .id(self.id_of("v3-tab-row"))
-            .debug_selector({
-                let sel = self.id_of("v3-tab-row");
-                move || sel.to_string()
-            })
-            .when(keyed, |el| {
-                el.track_focus(&self.tab_focus)
-                    .key_context(crate::keymap::LEFT_TABS)
-                    // A press on a Tab or the manage button leaves the
-                    // keyboard where it was (the prototype): no focus here.
-                    .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-                    .on_action(
-                        cx.listener(|this, _: &left::Left, window, cx| {
+        let touch = theme.touch();
+        // Under a finger the row is the Tabs' own, a finger high, and what a
+        // filled column is laid out by has the line below it.
+        let below = if touch { controls.take() } else { None };
+        // The paper is not pushed by a finger that slides the Tabs, as long
+        // as there are more of them than the row shows.
+        let slides = touch && self.tab_scroll.max_offset().x > px(0.0);
+        let row =
+            div()
+                .id(self.id_of("v3-tab-row"))
+                .debug_selector({
+                    let sel = self.id_of("v3-tab-row");
+                    move || sel.to_string()
+                })
+                .when(touch, |el| el.h(px(theme.scale.row_height)))
+                .when(keyed, |el| {
+                    el.track_focus(&self.tab_focus)
+                        .key_context(crate::keymap::LEFT_TABS)
+                        // A press on a Tab or the manage button leaves the
+                        // keyboard where it was (the prototype): no focus here.
+                        .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+                        .on_action(cx.listener(|this, _: &left::Left, window, cx| {
                             this.tab_key(-1, window, cx)
-                        }),
-                    )
-                    .on_action(
-                        cx.listener(|this, _: &left::Right, window, cx| {
+                        }))
+                        .on_action(cx.listener(|this, _: &left::Right, window, cx| {
                             this.tab_key(1, window, cx)
-                        }),
-                    )
-                    .on_action(cx.listener(|this, _: &left::Down, _, cx| {
-                        this.want_tree_keys = true;
-                        cx.notify();
-                    }))
-                    .on_action(cx.listener(|this, _: &left::Back, window, cx| {
-                        let ws = this.host.workspace.clone();
-                        let layer = ws
-                            .upgrade()
-                            .is_some_and(|ws| ws.read(cx).top_layer().is_some());
-                        if layer {
-                            cx.propagate();
-                            return;
-                        }
-                        let _ = ws.update(cx, |ws, cx| ws.keyboard_to_page(window, cx));
-                    }))
-            })
-            .flex_shrink_0()
-            .px(px(8.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(4.0))
-            .child(
-                // Keep the Tabs strip and its manage button paired on the left
-                // so filling the column leaves the manage button right beside
-                // the Tabs instead of jumping past the Board/Islands switch
-                // (2026-12-09).
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .flex()
-                    .flex_row()
-                    .items_center()
-                    .gap(px(4.0))
-                    .child(
-                        // A row, not a block: a block stretches the Tabs to the
-                        // strip's width, so nothing would be left over to scroll.
-                        scroll_x(self.id_of("v3-tab-strip"))
-                            .debug_selector({
-                                let sel = self.id_of("v3-tab-strip");
-                                move || sel.to_string()
-                            })
-                            .flex_initial()
-                            .min_w_0()
-                            .flex()
-                            .flex_row()
-                            .items_center()
-                            .track_scroll(&self.tab_scroll)
-                            .child(
-                                // Pushed over as the right column's Tabs are
-                                // (2026-12-04), not on the 520 ms spring. The
-                                // selected Tab scrolls into view when it changes
-                                // (a click, ← →, the 「新建」 page's new entry).
-                                Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
-                                    .panel_tabs()
-                                    // 界面紧凑度 (r1206).
-                                    .shorter(room.tab_less)
-                                    .pad_x(room.tab_pad)
-                                    .reveal_in(self.tab_scroll.clone())
-                                    .faint(faint)
-                                    .keyboard(on_row.then_some(selected))
-                                    .on_change(move |index, window, cx| {
-                                        let _ = weak.update(cx, |this, cx| {
-                                            if let Some(id) = ids.get(index) {
-                                                // The keyboard in the tree goes on
-                                                // into the new Tab's tree.
-                                                let in_tree = this.managing.is_none()
-                                                    && this.has_keyboard(window, cx)
-                                                    && !this.tab_focus.is_focused(window);
-                                                this.choose(id, cx);
-                                                if in_tree {
-                                                    this.want_tree_keys = true;
-                                                    this.want_tree_keys_quiet = true;
+                        }))
+                        .on_action(cx.listener(|this, _: &left::Down, _, cx| {
+                            this.want_tree_keys = true;
+                            cx.notify();
+                        }))
+                        .on_action(cx.listener(|this, _: &left::Back, window, cx| {
+                            let ws = this.host.workspace.clone();
+                            let layer = ws
+                                .upgrade()
+                                .is_some_and(|ws| ws.read(cx).top_layer().is_some());
+                            if layer {
+                                cx.propagate();
+                                return;
+                            }
+                            let _ = ws.update(cx, |ws, cx| ws.keyboard_to_page(window, cx));
+                        }))
+                })
+                .flex_shrink_0()
+                .px(px(8.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(4.0))
+                .child(
+                    // Keep the Tabs strip and its manage button paired on the left
+                    // so filling the column leaves the manage button right beside
+                    // the Tabs instead of jumping past the Board/Islands switch
+                    // (2026-12-09).
+                    div()
+                        .relative()
+                        .flex_1()
+                        .min_w_0()
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(4.0))
+                        .when(slides, |el| el.child(dr_ui::touch::pans_sideways()))
+                        .child(
+                            // A row, not a block: a block stretches the Tabs to the
+                            // strip's width, so nothing would be left over to scroll.
+                            scroll_x(self.id_of("v3-tab-strip"))
+                                .debug_selector({
+                                    let sel = self.id_of("v3-tab-strip");
+                                    move || sel.to_string()
+                                })
+                                .flex_initial()
+                                .min_w_0()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                // A finger that goes up or down slides nothing.
+                                .when(touch, |el| el.restrict_scroll_to_axis())
+                                .track_scroll(&self.tab_scroll)
+                                .child(
+                                    // Pushed over as the right column's Tabs are
+                                    // (2026-12-04), not on the 520 ms spring. The
+                                    // selected Tab scrolls into view when it changes
+                                    // (a click, ← →, the 「新建」 page's new entry).
+                                    Segmented::new(self.id_of("v3-level-tabs"), labels, selected)
+                                        .panel_tabs()
+                                        // 界面紧凑度 (r1206).
+                                        .shorter(room.tab_less)
+                                        .pad_x(room.tab_pad)
+                                        .reveal_in(self.tab_scroll.clone())
+                                        .faint(faint)
+                                        .keyboard(on_row.then_some(selected))
+                                        .on_change(move |index, window, cx| {
+                                            let _ = weak.update(cx, |this, cx| {
+                                                if let Some(id) = ids.get(index) {
+                                                    // The keyboard in the tree goes on
+                                                    // into the new Tab's tree.
+                                                    let in_tree = this.managing.is_none()
+                                                        && this.has_keyboard(window, cx)
+                                                        && !this.tab_focus.is_focused(window);
+                                                    this.choose(id, cx);
+                                                    if in_tree {
+                                                        this.want_tree_keys = true;
+                                                        this.want_tree_keys_quiet = true;
+                                                    }
                                                 }
-                                            }
-                                        });
-                                    }),
-                            ),
-                    )
-                    .child(self.manage_button(cx)),
-            )
-            // Smoke #6/#10: clearly separate fill layout switcher from project tabs.
-            .children(controls.map(|controls| {
-                let controls_sel = self.id_of("v5-left-fill-controls");
+                                            });
+                                        }),
+                                ),
+                        )
+                        .child(self.manage_button(cx)),
+                )
+                // Smoke #6/#10: clearly separate fill layout switcher from project tabs.
+                .children(controls.map(|controls| {
+                    let controls_sel = self.id_of("v5-left-fill-controls");
+                    div()
+                        .id(controls_sel.clone())
+                        .debug_selector(move || controls_sel.to_string())
+                        .flex_none()
+                        .max_w(relative(0.67))
+                        .flex()
+                        .flex_row()
+                        .items_center()
+                        .gap(px(6.0))
+                        .child(div().w(px(0.5)).h(px(16.0)).bg(p.local_hairline()))
+                        .child(
+                            scroll_x(self.id_of("v5-fill-layout-scroll"))
+                                .px(px(3.0))
+                                .py(px(1.0))
+                                .rounded(px(radius::SM))
+                                .bg(p.page.alpha(0.65))
+                                .border(px(0.5))
+                                .border_color(p.subtle_hairline())
+                                .child(controls),
+                        )
+                }))
+                .children(split_btn)
+                .children(close_pane_btn)
+                // What is below may still coast from a flick.
+                .when(touch, |el| el.relative().child(dr_ui::touch::fixed()));
+        let Some(below) = below else {
+            return row.into_any_element();
+        };
+        let controls_sel = self.id_of("v5-left-fill-controls");
+        div()
+            .flex_none()
+            .flex()
+            .flex_col()
+            .child(row)
+            .child(
                 div()
                     .id(controls_sel.clone())
                     .debug_selector(move || controls_sel.to_string())
-                    .flex_none()
-                    .max_w(relative(0.67))
+                    .h(px(theme.scale.row_height))
+                    .px(px(8.0))
                     .flex()
                     .flex_row()
                     .items_center()
-                    .gap(px(6.0))
-                    .child(div().w(px(0.5)).h(px(16.0)).bg(p.local_hairline()))
-                    .child(
-                        scroll_x(self.id_of("v5-fill-layout-scroll"))
-                            .px(px(3.0))
-                            .py(px(1.0))
-                            .rounded(px(radius::SM))
-                            .bg(p.page.alpha(0.65))
-                            .border(px(0.5))
-                            .border_color(p.subtle_hairline())
-                            .child(controls),
-                    )
-            }))
-            .children(split_btn)
-            .children(close_pane_btn)
+                    .relative()
+                    .child(below)
+                    .child(dr_ui::touch::fixed()),
+            )
             .into_any_element()
     }
 
@@ -1293,6 +1326,13 @@ impl Sidebar {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        // Under a finger a Tab and its 「×」 are big enough to hit.
+        let touch = theme.touch();
+        let (tab_h, badge_size, cross) = if touch {
+            (36.0, 24.0, 11.0)
+        } else {
+            (26.0, 15.0, 8.0)
+        };
         if !cx.has_active_drag()
             && let Some(drag) = self.row_drag.take()
             && let Some(tab) = drag.tab
@@ -1328,8 +1368,10 @@ impl Sidebar {
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap_x(px(4.0))
-            .gap_y(px(8.0));
+            .gap_x(px(if touch { 12.0 } else { 4.0 }))
+            .gap_y(px(if touch { 14.0 } else { 8.0 }))
+            // What its first line's 「×」 sticks out by.
+            .when(touch, |el| el.pt(px(8.0)));
         // The gap: as wide as what would land there, outlined in the colour
         // the column's other drops draw their line in.
         let slot_id = self.id_of("v3-tab-slot");
@@ -1340,7 +1382,7 @@ impl Sidebar {
                 .debug_selector(move || selector.to_string())
                 .flex_none()
                 .w(px(width))
-                .h(px(26.0))
+                .h(px(tab_h))
                 .rounded(px(radius::SM))
                 .border(px(surface::HAIRLINE))
                 .border_dashed()
@@ -1389,8 +1431,10 @@ impl Sidebar {
                 .relative()
                 .left(px(dx))
                 .top(px(dy))
-                .h(px(26.0))
+                .h(px(tab_h))
                 .px(px(10.0))
+                // Its 「×」 is not over its name.
+                .when(touch && !root, |el| el.pr(px(18.0)))
                 .flex()
                 .items_center()
                 .rounded(px(radius::SM))
@@ -1431,10 +1475,14 @@ impl Sidebar {
             let remove = tab.id.clone();
             let badge = div()
                 .id(self.id_of(&format!("v3-tab-remove-{}", tab.id)))
+                .debug_selector({
+                    let sel = self.id_of(&format!("v3-tab-remove-{}", tab.id));
+                    move || sel.to_string()
+                })
                 .absolute()
-                .top(px(-5.0))
-                .right(px(-5.0))
-                .size(px(15.0))
+                .top(px(-badge_size / 3.0))
+                .right(px(-badge_size / 3.0))
+                .size(px(badge_size))
                 .rounded_full()
                 .bg(p.desk.solid())
                 .border(px(0.5))
@@ -1445,7 +1493,7 @@ impl Sidebar {
                 .role(gpui::Role::Button)
                 .aria_label(t(cx, keys::v3_tabs::REMOVE))
                 .cursor_pointer()
-                .child(sand::icon(Icon::Close, 8.0, p.ink(2).solid()))
+                .child(sand::icon(Icon::Close, cross, p.ink(2).solid()))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -1467,6 +1515,7 @@ impl Sidebar {
                         .flex_none()
                         .child(overlay::probe(bounds))
                         .child(chip)
+                        .child(dr_ui::touch::carried())
                         .when(!root, |el| el.child(badge)),
                 )
                 .from(from),
@@ -1927,8 +1976,13 @@ impl Sidebar {
                     .on_click(cx.listener(move |this, _, window, cx| {
                         this.browsing_templates = false;
                         if in_structure {
-                            let _ = ws_back.update(cx, |ws, cx| {
-                                ws.exit_fill(window, cx);
+                            // Once this column is let go of: leaving the
+                            // fill reads and updates it.
+                            let ws = ws_back.clone();
+                            window.defer(cx, move |window, cx| {
+                                let _ = ws.update(cx, |ws, cx| {
+                                    ws.exit_fill(window, cx);
+                                });
                             });
                         }
                         cx.notify();
@@ -2149,6 +2203,9 @@ impl Render for Sidebar {
                                     .flex_none()
                                     .child(btn),
                             )
+                        })
+                        .when(Theme::of(window, cx).touch(), |el| {
+                            el.relative().child(dr_ui::touch::fixed())
                         })
                         .into_any_element(),
                 )

@@ -20,7 +20,7 @@ use dr_model::id::EntryId;
 use dr_shell::Workspace;
 use dr_shell::book::{Book, color_of};
 use dr_shell::nav::{Open, Target};
-use dr_shell::pages::{PageMenuHost, PageViewHost};
+use dr_shell::pages::{CardRows, PageMenuHost, PageViewHost};
 use dr_shell::strings::{t, tf};
 use dr_shell::v3::{
     card::EntryAction,
@@ -29,7 +29,7 @@ use dr_shell::v3::{
 };
 use dr_shell::workspace::FillPlace;
 use dr_ui::Theme;
-use dr_ui::components::{Button, CardBody, HoverCard, Switch, paper};
+use dr_ui::components::{Button, CardBody, HoverCard, IconButton, Switch, paper};
 use dr_ui::fonts::Role;
 use dr_ui::glass;
 use dr_ui::input::field::{FieldEvent, TextField};
@@ -66,6 +66,15 @@ pub use relations::RelationCurve;
 
 const CANVAS_FIT_LEFT: f32 = 24.0;
 const CANVAS_FIT_RIGHT: f32 = 180.0;
+/// A phone's canvas: the room it is first laid with at its edges, how near
+/// it is then looked at (a name is read and hit at either), and how much a
+/// press of its buttons changes that.
+const PHONE_MARGIN: f32 = 12.0;
+const PHONE_ZOOM: (f32, f32) = (1.1, 1.24);
+const PHONE_ZOOM_STEP: f32 = 1.25;
+/// How much of an island stays in a phone's canvas, however far a finger
+/// pushes them.
+const IN_SIGHT: f32 = 96.0;
 /// How far past the canvas's edge an island or a card is still built
 /// (r1206 P).
 const CULL_ROOM: f32 = 48.0;
@@ -337,6 +346,30 @@ impl Render for OverviewHeadEnd {
                     }),
             );
 
+        if theme.touch() {
+            // One line across a phone; the canvas has its own buttons for
+            // how near it is looked at.
+            return div()
+                .id("se-head-end")
+                .w_full()
+                .h(px(s.row_height))
+                .px(px(12.0))
+                .flex()
+                .flex_row()
+                .items_center()
+                .gap(px(10.0))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .debug_selector(|| "se-find".into())
+                        .child(self.search_field.clone()),
+                )
+                .child(thresh_control.flex_none())
+                .child(focus_control.flex_none())
+                .into_any_element();
+        }
+
         let weak_reset = self.overview.clone();
         let reset_btn = Button::new("se-reset-btn", t(cx, k_se::RESET))
             .text()
@@ -470,6 +503,12 @@ pub struct ElementOverview {
     pub(crate) isle_focus: Option<String>,
     pub(crate) isle_island: Option<String>,
     pub(crate) peek: Entity<EntryPeek>,
+    /// On a phone: the entry whose card is up at the window's foot, in the
+    /// place of `peek`.
+    foot_card: Option<String>,
+    /// On a phone the canvas opens fitted to its width, wherever it was
+    /// left: it has been, once its window was measured.
+    fitted: bool,
 
     // Canonical v3 relations, shared legend & linking
     pub(crate) relations: Vec<GraphRelation>,
@@ -567,6 +606,8 @@ impl ElementOverview {
             isle_focus: None,
             isle_island: None,
             peek,
+            foot_card: None,
+            fitted: false,
             relations: Vec::new(),
             relation_types: Vec::new(),
             hidden_relation_type_ids: HashSet::new(),
@@ -682,6 +723,8 @@ impl ElementOverview {
 
         if id_changed {
             self.cancel_relation(cx);
+            self.fitted = false;
+            self.foot_card = None;
             self.book_id = book_id;
             self.book = book;
             self.memory_loaded_for = None;
@@ -982,6 +1025,10 @@ impl ElementOverview {
     }
 
     pub fn reset_view(&mut self, cx: &mut Context<Self>) {
+        if dr_ui::touch::is_phone(cx) {
+            self.reset_phone_view(cx);
+            return;
+        }
         let (vw, vh) = self
             .viewport_bounds
             .map(|b| (f32::from(b.size.width), f32::from(b.size.height)))
@@ -1005,6 +1052,167 @@ impl ElementOverview {
         );
         self.persist_overview_memory(cx);
         cx.notify();
+    }
+
+    /// On a phone the whole of it would be too small to read or to hit: it
+    /// is looked at near enough for that, from its upper left on, and moved.
+    fn reset_phone_view(&mut self, cx: &mut Context<Self>) {
+        let width = self
+            .viewport_bounds
+            .map_or(393.0, |b| f32::from(b.size.width));
+        let b = self.layout_bounds;
+        let w = ((b.max_x - b.min_x).max(1) as f32) * CELL_W;
+        let zoom = ((width - 2.0 * PHONE_MARGIN) / w).clamp(PHONE_ZOOM.0, PHONE_ZOOM.1);
+        let left = ((width - w * zoom) / 2.0).max(PHONE_MARGIN);
+        self.zoom = zoom;
+        self.pan = point(
+            left - b.min_x as f32 * CELL_W * zoom,
+            PHONE_MARGIN - b.min_y as f32 * CELL_H * zoom,
+        );
+        self.persist_overview_memory(cx);
+        cx.notify();
+    }
+
+    /// However far a finger pushes, some of the nearest island stays in
+    /// sight: a phone shows too little round them to find the way back.
+    fn keep_in_sight(&mut self) {
+        let Some(view) = self.viewport_bounds else {
+            return;
+        };
+        let room = (f32::from(view.size.width), f32::from(view.size.height));
+        let held = |pan: f32, from: f32, long: f32, room: f32| {
+            let (from, long) = (from * self.zoom, long * self.zoom);
+            let seen = IN_SIGHT.min(long);
+            pan.clamp(seen - from - long, room - seen - from)
+        };
+        let near = self
+            .island_models
+            .iter()
+            .filter_map(|model| {
+                let at = self.placements.iter().find(|p| p.id == model.island_id)?;
+                let (w, h) = (model.width_cells as f32, model.height_cells as f32);
+                let to = point(
+                    held(self.pan.x, at.grid_x as f32 * CELL_W, w * CELL_W, room.0),
+                    held(self.pan.y, at.grid_y as f32 * CELL_H, h * CELL_H, room.1),
+                );
+                let far = (to.x - self.pan.x).hypot(to.y - self.pan.y);
+                Some((far, to))
+            })
+            .min_by(|a, b| a.0.total_cmp(&b.0));
+        if let Some((_, to)) = near {
+            self.pan = to;
+        }
+    }
+
+    /// A tap on an entry or on an island's name, on a phone: its card comes
+    /// up at the foot, over the lines it has.
+    fn show_foot_card(&mut self, id: Option<String>, cx: &mut Context<Self>) {
+        self.foot_card = id.filter(|id| self.book.v3().is_some_and(|v| v.entry(id).is_some()));
+        // The entries nothing holds are an island of no entry: no card.
+        if self.foot_card.is_none() {
+            self.isle_focus = None;
+            self.isle_island = None;
+        }
+        cx.notify();
+    }
+
+    fn close_foot_card(&mut self, cx: &mut Context<Self>) {
+        self.foot_card = None;
+        self.isle_focus = None;
+        self.isle_island = None;
+        cx.notify();
+    }
+
+    fn render_foot_card(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<AnyElement> {
+        let id = self.foot_card.clone()?;
+        let target = entry_target(&id)?;
+        let host = PageMenuHost {
+            workspace: self.ws.clone(),
+            library: self.lib.clone(),
+            book_id: self.book_id.clone(),
+            book: self.book.clone(),
+        };
+        let body = dr_shell::v3::card::body(
+            &format!("se-foot-card-{id}"),
+            &target,
+            &host,
+            &CardRows::default(),
+            window,
+            cx,
+        );
+        // A row that acts closes the card with it.
+        let done = cx.entity().downgrade();
+        let content = div()
+            .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                let done = done.clone();
+                window.defer(cx, move |_, cx| {
+                    let _ = done.update(cx, |this, cx| this.close_foot_card(cx));
+                });
+            })
+            .child(body);
+        let close = cx.entity().downgrade();
+        Some(dr_ui::touch::sheet(
+            "se-foot-card",
+            content,
+            Rc::new(move |_, cx| {
+                let _ = close.update(cx, |this, cx| this.close_foot_card(cx));
+            }),
+            window,
+            cx,
+        ))
+    }
+
+    /// How near the canvas is looked at, on a phone: until GPUI tells two
+    /// fingers apart these stand for a pinch.
+    fn render_zoom_buttons(&self, cx: &mut Context<Self>) -> AnyElement {
+        let at = |id: &'static str, icon, label, f: fn(&mut Self, &mut Context<Self>)| {
+            IconButton::new(id, icon)
+                .floating()
+                .no_tooltip()
+                .label(label)
+                .on_click(cx.listener(move |this, _, _, cx| f(this, cx)))
+        };
+        div()
+            .id("se-zoom")
+            .debug_selector(|| "se-zoom".into())
+            .absolute()
+            .right(px(12.0))
+            .bottom(px(12.0))
+            .occlude()
+            .flex()
+            .flex_row()
+            .gap(px(4.0))
+            .child(at(
+                "se-zoom-out",
+                Icon::Minus,
+                t(cx, keys::material_editor::ZOOM_OUT),
+                |this, cx| this.zoom_step(1.0 / PHONE_ZOOM_STEP, cx),
+            ))
+            .child(at(
+                "se-zoom-in",
+                Icon::Plus,
+                t(cx, keys::material_editor::ZOOM_IN),
+                |this, cx| this.zoom_step(PHONE_ZOOM_STEP, cx),
+            ))
+            .child(at(
+                "se-reset-btn",
+                Icon::Locate,
+                t(cx, k_se::RESET),
+                |this, cx| this.reset_view(cx),
+            ))
+            .into_any_element()
+    }
+
+    /// Nearer or further, about the middle of the canvas.
+    fn zoom_step(&mut self, factor: f32, cx: &mut Context<Self>) {
+        if let Some(bounds) = self.viewport_bounds {
+            self.zoom_at(factor, bounds.center(), cx);
+            self.keep_in_sight();
+        }
     }
 
     /// The sheet opened, grew or turned to another card: once the canvas has
@@ -1129,6 +1337,10 @@ impl ElementOverview {
     ) {
         self.isle_focus = id.clone();
         self.isle_island = None;
+        if dr_ui::touch::is_phone(cx) {
+            self.show_foot_card(id, cx);
+            return;
+        }
         let facts = id.as_deref().and_then(|id| self.element_facts(id, cx));
         match facts {
             Some(facts) => {
@@ -1148,6 +1360,10 @@ impl ElementOverview {
     ) {
         self.isle_island = id.clone();
         self.isle_focus = None;
+        if dr_ui::touch::is_phone(cx) {
+            self.show_foot_card(id, cx);
+            return;
+        }
         let direct_or_sheet = {
             let p = self.peek.read(cx);
             p.direct_sheet() || p.mode() == PeekMode::Sheet
@@ -1514,6 +1730,10 @@ impl ElementOverview {
         let Some(bounds) = self.viewport_bounds else {
             return;
         };
+        // Held and carried off: the card the hold brought goes.
+        if self.foot_card.is_some() {
+            self.close_foot_card(cx);
+        }
         let local_x = f32::from(event.event.position.x - bounds.origin.x);
         let local_y = f32::from(event.event.position.y - bounds.origin.y);
         let world_x = (local_x - self.pan.x) / self.zoom.max(0.1);
@@ -2005,6 +2225,8 @@ impl ElementOverview {
                     };
                     let hover_card_id = format!("se-isles-hc-{isl_id}-{g_idx}-{el_id}");
                     let card_hover = match (self.ws.upgrade(), el_id.parse::<EntryId>().ok()) {
+                        // Under a finger its card is the canvas's own.
+                        _ if theme.touch() => card_inner.into_any_element(),
                         (Some(ws), Some(entry_id)) => dr_shell::workspace::page_hover_card(
                             hover_card_id,
                             card_inner,
@@ -2082,6 +2304,10 @@ impl ElementOverview {
                             ))
                         })
                         .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                            // A finger points at nothing.
+                            if dr_ui::touch::is_phone(cx) {
+                                return;
+                            }
                             let glass_changed = glass_hover.update(cx, |s, _| s.set_hover(*over));
                             let mut changed = glass_changed;
                             if *over {
@@ -2115,6 +2341,15 @@ impl ElementOverview {
                             }),
                         )
                         .child(card_hover)
+                        .when(theme.touch(), |el| {
+                            let (weak, id) = (cx.entity().downgrade(), element.id.clone());
+                            el.child(dr_ui::touch::on_hold(move |_, window, cx| {
+                                let _ = weak.update(cx, |this, cx| {
+                                    this.focus_element(Some(id.clone()), window, cx)
+                                });
+                            }))
+                            .child(dr_ui::touch::carried())
+                        })
                         .into_any_element();
                     cards.push(card);
                 }
@@ -2424,12 +2659,24 @@ impl Render for ElementOverview {
         let legend = self.render_legend(window, cx);
         let island = self.render_floating_island(window, cx);
         let relation_composer = self.render_relation_composer(window, cx);
+        if cx.has_active_drag() {
+            self.foot_card = None;
+        }
+        let foot_card = self.render_foot_card(window, cx);
 
         let entity = cx.entity();
         let bounds_probe = canvas(
             move |bounds, _, cx| {
                 let moved = entity.update(cx, |this, cx| {
                     this.viewport_bounds = Some(bounds);
+                    if !this.fitted
+                        && this.memory_loaded_for.is_some()
+                        && dr_ui::touch::is_phone(cx)
+                    {
+                        this.fitted = true;
+                        this.reset_phone_view(cx);
+                        return true;
+                    }
                     let reveal = std::mem::take(&mut this.reveal_subject);
                     this.put_back(cx)
                         || reveal && this.keep_in_canvas(f32::from(bounds.size.width), cx)
@@ -2514,6 +2761,11 @@ impl Render for ElementOverview {
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(|this, event: &MouseDownEvent, _window, cx| {
+                    // A finger's press is a tap, or carries a card off: it
+                    // moves the canvas by `moves_freely` alone.
+                    if dr_ui::touch::is_phone(cx) {
+                        return;
+                    }
                     this.pan_drag = Some((event.position, this.pan));
                     cx.notify();
                 }),
@@ -2566,6 +2818,20 @@ impl Render for ElementOverview {
                 }
                 cx.stop_propagation();
             }))
+            .when(theme.touch(), |el| {
+                let weak = cx.entity().downgrade();
+                el.child(dr_ui::touch::moves_freely(move |by, over, _, cx| {
+                    let _ = weak.update(cx, |this, cx| {
+                        this.pan =
+                            point(this.pan.x + f32::from(by.x), this.pan.y + f32::from(by.y));
+                        this.keep_in_sight();
+                        if over {
+                            this.persist_overview_memory(cx);
+                        }
+                        cx.notify();
+                    });
+                }))
+            })
             .child(div().absolute().inset_0().child(bounds_probe))
             .child(div().absolute().inset_0().child(lines_canvas))
             .children(world_items)
@@ -2584,6 +2850,8 @@ impl Render for ElementOverview {
                 )
             })
             .child(legend)
+            .children(theme.touch().then(|| self.render_zoom_buttons(cx)))
+            .children(foot_card)
             .children(relation_banner)
             .children(island)
             .children(relation_composer);
