@@ -2,6 +2,7 @@
 //! and per-account library switching (M35, `dr-view-account`).
 
 pub mod consent;
+pub mod deletion;
 pub mod dialog;
 pub mod notices;
 pub mod settings_view;
@@ -43,6 +44,7 @@ use image::{Frame, RgbaImage};
 use smallvec::SmallVec;
 
 pub use consent::consent_line;
+pub use deletion::{DeletionDialog, DeletionStep, open_deletion, session_refused};
 pub use dialog::{AuthDialog, AuthMode};
 pub use settings_view::AccountSettingsView;
 pub use sync_mark::{
@@ -890,6 +892,7 @@ pub fn apply_account_state(state: AccountState, cx: &mut App) {
         });
     }
     notices::account_changed(cx);
+    deletion::tell(cx);
     cx.refresh_windows();
 }
 

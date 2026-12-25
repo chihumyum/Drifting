@@ -230,6 +230,18 @@
     "backToSignIn": "Voltar para entrar",
     "createAccount": "Criar conta",
     "creating": "Criando…",
+    "deletion": {
+      "done": "Conta excluída. Todos os projetos deste dispositivo continuam aqui, somente neste dispositivo.",
+      "here": "Os projetos deste dispositivo ficam aqui.",
+      "incomplete": "Pode haver conteúdo na nuvem que ainda não foi baixado para este dispositivo. Ele será perdido.",
+      "leftBehind": "Alguns projetos que já estavam neste dispositivo não puderam ser trazidos. O Drifting tenta de novo na próxima abertura. Todos continuam em {{path}}",
+      "open": "Excluir conta…",
+      "pending": "Há {{count}} alterações que a nuvem não tem. Elas também ficam aqui.",
+      "title": "Excluir conta",
+      "unavailable": "Não é possível excluir a conta agora. Tente mais tarde.",
+      "what": "A conta é excluída na hora, junto com os projetos, materiais, links de compartilhamento, comentários e feedbacks que estão na nuvem. Não é possível desfazer. Os backups do servidor são mantidos por até mais {{days}} dias.",
+      "wrongCode": "O código está errado ou expirou."
+    },
     "dialogLabel": "Conta",
     "errors": {
       "browserFailed": "Não foi possível abrir o navegador. Tente novamente.",

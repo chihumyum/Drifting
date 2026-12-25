@@ -226,6 +226,18 @@
     "backToSignIn": "Back to sign in",
     "createAccount": "Create account",
     "creating": "Creating…",
+    "deletion": {
+      "done": "Account deleted. All projects on this device are still here, on this device only.",
+      "here": "The projects on this device stay here.",
+      "incomplete": "The cloud may hold changes that have not been downloaded to this device. They will be gone.",
+      "leftBehind": "Some projects that were on this device before could not be brought in. Drifting tries again at the next start. They are all still in {{path}}",
+      "open": "Delete account…",
+      "pending": "Changes the cloud doesn’t have yet: {{count}}. They stay here too.",
+      "title": "Delete account",
+      "unavailable": "The account can’t be deleted right now. Try again later.",
+      "what": "Your account is deleted at once, with the projects, materials, share links, comments and feedback in the cloud. This cannot be undone. Server backups are kept for up to {{days}} more days.",
+      "wrongCode": "That code is wrong or has expired."
+    },
     "dialogLabel": "Account",
     "errors": {
       "browserFailed": "Could not open the browser. Please try again.",

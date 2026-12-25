@@ -76,6 +76,18 @@
     "trashSub": "Projekte bleiben hier 30 Tage und werden dann endgültig gelöscht."
   },
   "auth": {
+    "deletion": {
+      "done": "Konto gelöscht. Alle Projekte auf diesem Gerät sind noch da, nur auf diesem Gerät.",
+      "here": "Die Projekte auf diesem Gerät bleiben hier.",
+      "incomplete": "In der Cloud können Inhalte liegen, die noch nicht auf dieses Gerät geladen wurden. Sie gehen verloren.",
+      "leftBehind": "Einige Projekte, die vorher auf diesem Gerät lagen, konnten nicht übernommen werden. Beim nächsten Start wird es erneut versucht. Alle liegen noch in {{path}}",
+      "open": "Konto löschen…",
+      "pending": "{{count}} Änderungen fehlen noch in der Cloud. Auch sie bleiben hier.",
+      "title": "Konto löschen",
+      "unavailable": "Das Konto kann gerade nicht gelöscht werden. Versuche es später erneut.",
+      "what": "Das Konto wird sofort gelöscht, ebenso die Projekte, Materialien, Freigabelinks, Kommentare und Rückmeldungen in der Cloud. Das lässt sich nicht rückgängig machen. Server-Backups bleiben noch bis zu {{days}} Tage erhalten.",
+      "wrongCode": "Der Code ist falsch oder abgelaufen."
+    },
     "errors": {
       "rateLimited": "Zu viele Versuche. Versuche es später erneut."
     },

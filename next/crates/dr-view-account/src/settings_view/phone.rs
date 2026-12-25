@@ -105,6 +105,20 @@ impl AccountSettingsView {
                 el.on_click(|_, window, cx| request_sign_out(window, cx))
             }),
         )
+        .when(connected, |slip| {
+            slip.child(
+                press_line(
+                    "account-delete",
+                    t(cx, keys::auth::deletion::OPEN),
+                    theme.palette.ink(1).solid(),
+                    true,
+                    theme,
+                )
+                .when(!signing_out, |el| {
+                    el.on_click(|_, window, cx| open_deletion(window, cx))
+                }),
+            )
+        })
         .into_any_element()
     }
 
