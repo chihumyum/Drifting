@@ -549,6 +549,9 @@ fn read_request(
         !headers.contains_key("transfer-encoding"),
         "a request body without a Content-Length"
     );
+    // By the clock and not by the length of a nap, which is many times what was
+    // asked for on some machines.
+    let mut due = Instant::now();
     while buffered.len() < header_end + length {
         let rate = shared.state().upload_rate;
         let most = match rate {
@@ -564,13 +567,21 @@ fn read_request(
                 let most = usize::try_from(rate / 50)
                     .unwrap_or(1)
                     .clamp(1, chunk.len());
-                thread::sleep(Duration::from_secs_f64(most as f64 / rate as f64));
+                let now = Instant::now();
+                thread::sleep(due.saturating_duration_since(now));
+                // Time in which nothing came is not made up for.
+                due = due.max(now.checked_sub(Duration::from_millis(100)).unwrap_or(now));
                 most
             }
         };
         match stream.read(&mut chunk[..most])? {
             0 => return Ok(None),
-            n => buffered.extend_from_slice(&chunk[..n]),
+            n => {
+                buffered.extend_from_slice(&chunk[..n]);
+                if let Some(rate) = rate {
+                    due += Duration::from_secs_f64(n as f64 / rate as f64);
+                }
+            }
         }
     }
     let rest = buffered.split_off(header_end + length);
