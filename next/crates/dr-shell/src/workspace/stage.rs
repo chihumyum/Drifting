@@ -479,6 +479,60 @@ pub fn mid(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>)
         .into_any_element()
 }
 
+/// The page in front on a phone, filling a paper `width` wide: a split tab's
+/// focused half alone.
+pub(super) fn phone_page(
+    ws: &mut Workspace,
+    width: f32,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
+    let entity = cx.entity();
+    ws.prune_module_fill(cx);
+    let look = EditorLook {
+        page_width: width,
+        ..EditorLook::read(cx)
+    };
+    let target = ws.nav.active_tab().map(|t| t.focused().target.clone());
+    let creating = target.is_none() && ws.nav.creating();
+    let foot = dr_ui::touch::foot(cx);
+    let find = ws.find.clone().map(|bar| {
+        div()
+            .absolute()
+            .top(px(dr_ui::touch::head(cx) + 4.0))
+            .right(px(8.0))
+            .child(bar)
+    });
+    div()
+        .size_full()
+        .relative()
+        .capture_any_mouse_down(
+            cx.listener(|ws, _: &gpui::MouseDownEvent, window, cx| ws.pressing_paper(window, cx)),
+        )
+        .on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|ws, _: &gpui::MouseDownEvent, window, cx| ws.pressed_paper(window, cx)),
+        )
+        .child(page_turn(
+            "page-main",
+            target.as_ref(),
+            creating,
+            &entity,
+            look,
+        ))
+        .child(
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .bottom(px(foot))
+                .h(px(1.0))
+                .child(crate::sync::paper_corner(ws, "main", false, window, cx)),
+        )
+        .children(find)
+        .into_any_element()
+}
+
 /// While a pill is in the hand: the paper's halves, to split onto.
 fn drop_zones(window: &mut Window, cx: &mut Context<Workspace>) -> impl IntoElement {
     let theme = Theme::of(window, cx);

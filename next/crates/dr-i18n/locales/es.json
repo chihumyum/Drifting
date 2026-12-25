@@ -1057,6 +1057,10 @@
     "retryingDetail": "Tu texto está guardado en este dispositivo. Reintentando automáticamente.",
     "signIn": "Volver a iniciar sesión"
   },
+  "phone": {
+    "links": "Enlaces",
+    "search": "Buscar"
+  },
   "plotGrid": {
     "addColumnShort": "Columna",
     "addRowShort": "Fila",

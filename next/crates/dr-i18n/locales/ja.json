@@ -1042,6 +1042,10 @@
     "retryingDetail": "原稿は端末に保存済みです。自動再試行します。",
     "signIn": "再ログイン"
   },
+  "phone": {
+    "links": "リンク",
+    "search": "検索"
+  },
   "plotGrid": {
     "addColumnShort": "列",
     "addRowShort": "行",

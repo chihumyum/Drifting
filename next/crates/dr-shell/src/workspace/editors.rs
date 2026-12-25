@@ -1007,7 +1007,7 @@ impl Workspace {
             .collect()
     }
 
-    fn all_prose(&self, cx: &App) -> Vec<Entity<ProseEditor>> {
+    pub(super) fn all_prose(&self, cx: &App) -> Vec<Entity<ProseEditor>> {
         self.all_page_views().iter().map(|v| v.prose(cx)).collect()
     }
 
@@ -1137,6 +1137,19 @@ impl Workspace {
         if want.is_some() && key.is_some() && key == self.title_first {
             self.title_first = None;
             self.focused_editor = want;
+            return;
+        }
+        // On a phone a page opens to be read: the author's tap on its text
+        // is what brings the keyboard up.
+        if self.is_phone() {
+            self.focused_editor = want;
+            if in_editor
+                && front
+                    .as_ref()
+                    .is_none_or(|(_, handle)| !handle.contains_focused(window, cx))
+            {
+                self.focus.focus(window, cx);
+            }
             return;
         }
         // Opened with `Open::stay` (a preview from the left column's tree,

@@ -461,7 +461,7 @@ cargo drifting app quit
 | `input.key` | 按键，空格隔开可以连按：`secondary-z`、`enter escape`；`times` 把整串按几遍 |
 | `input.click` | 在窗口坐标（逻辑像素）上点一下，可以连点 |
 | `input.move` / `input.drag` / `input.scroll` | 指针移过去（悬停）；按住左键从一点拖到另一点再松开（用鼠标选字），`alt: true` 时一路按着 ⌥（只在事件里，不按系统的键；r1205 B 为看板的「按住 ⌥ 放下=挂上去」加）；在某处滚动若干像素，`cmd: true` 时滚轮带着 ⌘（同样只在事件里；画布上是缩放，r1206 P 为量群岛缩放加） |
-| `input.touch` | 一根手指：`from` 按下，停 `hold_ms`（默认 60，是一次轻点；600 是长按），给了 `to` 就在 `ms`（默认 200）里移过去，再抬起。走 GPUI 的触摸事件，轻点、长按、滚动、甩动由 GPUI 自己按时间认（手机版用） |
+| `input.touch` | 一根手指：`x`、`y`（或像 `ui.press` 那样按 `id` / `name` / `role` 找）按下，停 `hold_ms`，在 `ms`（默认 160）里移到 `to_x`、`to_y`（或挪 `dx`、`dy`），停 `rest_ms`，抬起。走 GPUI 的触摸事件，轻点、长按、滚动、甩动由 GPUI 自己认。`lift: false` 不抬手（拍一张推到一半的画面），下一次触摸先把它抬起来（手机版用） |
 | `keyboard.state` / `.insert` / `.delete` / `.mark` / `.unmark` / `.select` | 只在 iOS。直接给系统键盘面对的那个视图发 UIKit 发的消息（`insertText:`、`deleteBackward`、`setMarkedText:selectedRange:`、`unmarkText`、改选区），答系统这时看到的文字、选区、组字和光标的框。见 [phone-ios.md](../phone-ios.md) |
 | `ui.find` | 窗口无障碍树里的节点：角色、名字、值、位置、中心点。按 `label`（名字全等）、`contains`（名字、值、说明里含）、`role`（去掉 AX 前缀：Button、RadioButton、Slider、PopUpButton、MenuItem、TextArea…）挑；`within`（同样几个键）只要落在第一个符合它的节点里面的（中心点在它的框里）：比如某一张书卡上的导出箭头。等到有一个（`count` 等到正好几个，`absent` 等到一个都没有）。只在 macOS |
 | `ui.press` | 按第几个（`nth`）符合的节点：默认指针移到它中心（`dx`、`dy` 可以挪开一点），停 120 ms 再点，和手一样，只在悬停时才出现的按钮（别名的 ×）也点得到；中心在窗口外、但节点有一部分在窗口里（随页铺开的正文，几千像素高），点它在窗口里那部分的中心（2026-11-13 起；中心在窗口里的照旧点中心）；整个在窗口外就报错，叫先滚进来。`via: "a11y"` 改让 AccessKit 按，`increment` / `decrement` 拨滑杆 |

@@ -317,6 +317,9 @@ impl Workspace {
     /// Maximum width a filled `side` sidebar occupies when un-narrowed: the
     /// window minus the opposite open sidebar's visible width.
     pub fn max_fill_width(&self, side: Side, window_w: f32) -> f32 {
+        if self.is_phone() {
+            return window_w;
+        }
         let other = match side {
             Side::Left => (self.right.width * self.right.shown()).round(),
             Side::Right => (self.left.width * self.left.shown()).round(),
@@ -378,6 +381,9 @@ impl Workspace {
     /// how much of it shows from the window's edge; past the column's room
     /// ([`Self::sidebar_room`]) it lies over the paper.
     pub fn sidebar_drawn_widths(&self, side: Side, window_w: f32) -> (f32, f32) {
+        if self.is_phone() {
+            return self.phone_side_widths(side, window_w);
+        }
         let (base_w, shown, place) = match side {
             Side::Left => (self.left.width, self.left.shown(), FillPlace::Left),
             Side::Right => (self.right.width, self.right.shown(), FillPlace::Right),

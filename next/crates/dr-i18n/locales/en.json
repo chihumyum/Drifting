@@ -1050,6 +1050,10 @@
     "retryingDetail": "Your writing is saved on this device. Retrying automatically.",
     "signIn": "Sign in again"
   },
+  "phone": {
+    "links": "Links",
+    "search": "Search"
+  },
   "plotGrid": {
     "addColumnShort": "Column",
     "addRowShort": "Row",

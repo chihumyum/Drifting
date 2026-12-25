@@ -28,6 +28,7 @@ mod mounted;
 pub mod outline;
 pub mod page_actions;
 mod page_panels;
+pub mod phone;
 mod recent;
 pub mod review;
 mod sea;
@@ -268,14 +269,21 @@ pub fn window_options(cx: &App) -> WindowOptions {
     let display = display_id
         .and_then(|id| displays.iter().find(|d| d.id() == id).cloned())
         .or_else(|| cx.primary_display());
-    let mut window_size = DEFAULT_SIZE;
+    let phone = dr_ui::touch::is_phone(cx);
+    let (default_size, min_size) = if phone {
+        let (w, h) = phone::WINDOW;
+        (size(px(w), px(h)), size(px(320.0), px(480.0)))
+    } else {
+        (DEFAULT_SIZE, MIN_SIZE)
+    };
+    let mut window_size = default_size;
     if let Some(display) = display {
         let visible = display.bounds().size;
         window_size.width = window_size.width.min(visible.width * 0.9);
         window_size.height = window_size.height.min(visible.height * 0.9);
     }
-    window_size.width = window_size.width.max(MIN_SIZE.width);
-    window_size.height = window_size.height.max(MIN_SIZE.height);
+    window_size.width = window_size.width.max(min_size.width);
+    window_size.height = window_size.height.max(min_size.height);
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             display_id,
@@ -290,7 +298,7 @@ pub fn window_options(cx: &App) -> WindowOptions {
             traffic_light_position: Some(TRAFFIC_LIGHT_POSITION),
         }),
         app_owns_titlebar_drag: true,
-        window_min_size: Some(MIN_SIZE),
+        window_min_size: Some(min_size),
         app_id: info.map(|i| i.bundle_id.to_owned()),
         ..Default::default()
     }
@@ -521,6 +529,9 @@ pub struct Workspace {
     /// The page (its target key) opened with [`Open::stay`]: it comes to the
     /// front without the keyboard (a preview from the left column's tree).
     stay_keyboard: Option<String>,
+    /// The phone's own: where its paper is, the pan under the finger
+    /// (`phone/mod.rs`).
+    phone: phone::Phone,
     /// ⌘⇧L asked for the keyboard in the left column: the column takes it
     /// once it is drawn (KB).
     want_left_keyboard: bool,
@@ -810,6 +821,7 @@ impl Workspace {
             list_scroll: Default::default(),
             corner_menu: None,
             fill: Default::default(),
+            phone: phone::Phone::new(dr_ui::touch::is_phone(cx)),
             module_fill: None,
             tab_fill_layouts: BTreeMap::new(),
             tab_unfilled_layouts: BTreeMap::new(),
@@ -933,6 +945,7 @@ impl Workspace {
         self.focused_editor = None;
         self.touched = None;
         self.title_first = None;
+        self.phone_restored();
     }
 
     // The book, from F3.
@@ -1880,6 +1893,7 @@ impl Workspace {
 
     pub fn open(&mut self, target: Target, how: Open, cx: &mut Context<Self>) {
         self.exit_fill_in_cx(cx);
+        self.show_paper();
         self.open_page(target, how, cx);
     }
 
@@ -2260,6 +2274,7 @@ impl Workspace {
         }))
         .on_action(cx.listener(|ws, _: &ShowProjectHome, window, cx| {
             ws.exit_fill(window, cx);
+            ws.show_paper();
             ws.nav.go_home();
             ws.changed(cx);
         }))
@@ -2340,7 +2355,11 @@ impl Render for Workspace {
         }
         let viewport = window.viewport_size();
         let window_w = f32::from(viewport.width);
-        self.fit_sidebars(window_w, window, cx);
+        if self.phone.on {
+            self.fit_phone(window_w);
+        } else {
+            self.fit_sidebars(window_w, window, cx);
+        }
         if self.is_filled(FillPlace::Right) && !self.right_can_fill() {
             self.exit_fill(window, cx);
         }
@@ -2370,65 +2389,11 @@ impl Render for Workspace {
         let ebbing = self.ebbing;
         self.sea_guide(window, cx);
 
-        let immersive = self.immersive;
-        // The columns lie over the row (a fill reaches over the paper,
-        // `k4-panel-fill.md`); in the row each keeps only its room, so a
-        // fill coming or going never moves or rewraps the paper.
-        // Immersed, the columns slide out and their room closes as they
-        // would shut (2026-12-06); drawn until they are gone.
-        let left = (!immersive || self.left.shown() > 0.0)
-            .then(|| sidebar::left(self, window, cx))
-            .map(|el| Self::on_sea("sea-left", el, ebbing, cx));
-        let right = (!immersive || self.right.shown() > 0.0)
-            .then(|| sidebar::right(self, window, cx))
-            .map(|el| Self::on_sea("sea-right", el, ebbing, cx));
-        let mid = stage::mid(self, window, cx);
-        dr_ui::anim::keep_going(self.left.room_moving() || self.right.room_moving(), window);
-        let room = |w: f32| div().flex_none().h_full().w(px(w));
-        let left_room = room(self.sidebar_room(sidebar::Side::Left));
-        let right_room = room(self.sidebar_room(sidebar::Side::Right));
-        let row = div()
-            .size_full()
-            .flex()
-            .flex_row()
-            .child(left_room)
-            .child(mid)
-            .child(right_room);
-
-        let dock = (!immersive || self.immersion.top).then(|| dock::dock(self, window, cx));
-        // r1206 P: Settings lies over all of this, a side column's fill (at
-        // its full width, done moving) over the row of the paper; what lies
-        // under a cover is kept as last drawn (`frozen.rs`).
-        let (desk_layer, paper_layer) = self
-            .frozen
-            .get_or_insert_with(|| (frozen::Layer::new(cx), frozen::Layer::new(cx)));
-        let desk_covered = self.settings.is_some();
-        let paper_covered = desk_covered
-            || (matches!(self.fill.active(), Some(FillPlace::Left | FillPlace::Right))
-                && self.fill.custom_width().is_none()
-                && !self.fill.animating());
-        let row = paper_layer.hold(
-            row.into_any_element(),
-            paper_covered,
-            gpui::StyleRefinement::default().size_full(),
-            window,
-            cx,
-        );
-        let desk = desk_layer.hold(
-            div()
-                .absolute()
-                .inset_0()
-                .children(Self::backdrop(window, cx))
-                .child(row)
-                .children(left)
-                .children(right)
-                .children(dock)
-                .into_any_element(),
-            desk_covered,
-            gpui::StyleRefinement::default().absolute().inset_0(),
-            window,
-            cx,
-        );
+        let desk = if self.phone.on {
+            phone::desk(self, window, cx)
+        } else {
+            self.desktop(ebbing, window, cx)
+        };
         let root = div()
             .id("workspace")
             .key_context(keymap::WORKSPACE)
@@ -2488,6 +2453,74 @@ impl Render for Workspace {
 }
 
 impl Workspace {
+    /// The desktop's three columns, the pills over them.
+    fn desktop(
+        &mut self,
+        ebbing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let immersive = self.immersive;
+        // The columns lie over the row (a fill reaches over the paper,
+        // `k4-panel-fill.md`); in the row each keeps only its room, so a
+        // fill coming or going never moves or rewraps the paper.
+        // Immersed, the columns slide out and their room closes as they
+        // would shut (2026-12-06); drawn until they are gone.
+        let left = (!immersive || self.left.shown() > 0.0)
+            .then(|| sidebar::left(self, window, cx))
+            .map(|el| Self::on_sea("sea-left", el, ebbing, cx));
+        let right = (!immersive || self.right.shown() > 0.0)
+            .then(|| sidebar::right(self, window, cx))
+            .map(|el| Self::on_sea("sea-right", el, ebbing, cx));
+        let mid = stage::mid(self, window, cx);
+        dr_ui::anim::keep_going(self.left.room_moving() || self.right.room_moving(), window);
+        let room = |w: f32| div().flex_none().h_full().w(px(w));
+        let left_room = room(self.sidebar_room(sidebar::Side::Left));
+        let right_room = room(self.sidebar_room(sidebar::Side::Right));
+        let row = div()
+            .size_full()
+            .flex()
+            .flex_row()
+            .child(left_room)
+            .child(mid)
+            .child(right_room);
+
+        let dock = (!immersive || self.immersion.top).then(|| dock::dock(self, window, cx));
+        // r1206 P: Settings lies over all of this, a side column's fill (at
+        // its full width, done moving) over the row of the paper; what lies
+        // under a cover is kept as last drawn (`frozen.rs`).
+        let (desk_layer, paper_layer) = self
+            .frozen
+            .get_or_insert_with(|| (frozen::Layer::new(cx), frozen::Layer::new(cx)));
+        let desk_covered = self.settings.is_some();
+        let paper_covered = desk_covered
+            || (matches!(self.fill.active(), Some(FillPlace::Left | FillPlace::Right))
+                && self.fill.custom_width().is_none()
+                && !self.fill.animating());
+        let row = paper_layer.hold(
+            row.into_any_element(),
+            paper_covered,
+            gpui::StyleRefinement::default().size_full(),
+            window,
+            cx,
+        );
+        desk_layer.hold(
+            div()
+                .absolute()
+                .inset_0()
+                .children(Self::backdrop(window, cx))
+                .child(row)
+                .children(left)
+                .children(right)
+                .children(dock)
+                .into_any_element(),
+            desk_covered,
+            gpui::StyleRefinement::default().absolute().inset_0(),
+            window,
+            cx,
+        )
+    }
+
     /// 全部项目's row of projects: one sheet down from the window's top edge
     /// over the workspace (the title row too), under the traffic lights and
     /// the buttons beside them; a press anywhere below it puts it away.

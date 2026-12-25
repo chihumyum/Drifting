@@ -99,6 +99,24 @@ impl TypeScale {
             label: if k == 0.0 { 11.5 } else { 11.0 + k },
         }
     }
+
+    /// The same step under a finger ([`Density::Touch`]): the prototype's
+    /// 16 / 15 / 13 at the standard size, every row at least 44px and every
+    /// control 40px (docs/design-system/touch.md, 「尺寸」).
+    pub const fn touch(self) -> TypeScale {
+        let k = self.body - 16.0;
+        TypeScale {
+            caption: 13.0 + k,
+            line_caption: 18.0 + k,
+            line_body: 24.0 + k,
+            control_height: 40.0 + k,
+            row_height: 44.0 + k,
+            menu_row: 44.0 + k,
+            menu_line: 24.0 + k,
+            label: 15.0 + k,
+            ..self
+        }
+    }
 }
 
 /// The interface density setting (外观 → 界面紧凑度, r1206; the author:
@@ -112,15 +130,31 @@ pub enum Density {
     Standard,
     /// 「较密」.
     Dense,
+    /// Under a finger: the phone shell's, never a choice in Settings.
+    Touch,
 }
 
 impl Density {
+    /// The setting's choices.
     pub const ALL: [Density; 2] = [Density::Standard, Density::Dense];
+
+    /// Drawn for a finger (the phone shell).
+    pub const fn is_touch(self) -> bool {
+        matches!(self, Density::Touch)
+    }
+
+    /// The fixed sizes of glass controls and of a panel header's buttons.
+    pub const fn controls(self) -> ControlSize {
+        match self {
+            Density::Standard | Density::Dense => ControlSize::POINTER,
+            Density::Touch => ControlSize::TOUCH,
+        }
+    }
 
     /// The setting's value (`appearance.interface_density`).
     pub const fn value(self) -> &'static str {
         match self {
-            Density::Standard => "standard",
+            Density::Standard | Density::Touch => "standard",
             Density::Dense => "dense",
         }
     }
@@ -137,6 +171,7 @@ impl Density {
         match self {
             Density::Standard => ColumnSpace::STANDARD,
             Density::Dense => ColumnSpace::DENSE,
+            Density::Touch => ColumnSpace::TOUCH,
         }
     }
 
@@ -146,6 +181,7 @@ impl Density {
         match self {
             Density::Standard => PageSpace::STANDARD,
             Density::Dense => PageSpace::DENSE,
+            Density::Touch => PageSpace::TOUCH,
         }
     }
 
@@ -155,6 +191,7 @@ impl Density {
         match self {
             Density::Standard => RailSpace::STANDARD,
             Density::Dense => RailSpace::DENSE,
+            Density::Touch => RailSpace::TOUCH,
         }
     }
 
@@ -163,8 +200,38 @@ impl Density {
         match self {
             Density::Standard => DockSpace::STANDARD,
             Density::Dense => DockSpace::DENSE,
+            Density::Touch => DockSpace::TOUCH,
         }
     }
+}
+
+/// The fixed sizes of glass controls for a pointer or a finger
+/// ([`Density::controls`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ControlSize {
+    /// Every round glass icon button, and a pill in a row with them.
+    pub round: f32,
+    /// The brush icon inside it.
+    pub round_icon: f32,
+    /// A panel header's plain icon button, and its icon.
+    pub panel: f32,
+    pub panel_icon: f32,
+}
+
+impl ControlSize {
+    pub const POINTER: ControlSize = ControlSize {
+        round: glass::ROUND,
+        round_icon: glass::ROUND_ICON,
+        panel: 24.0,
+        panel_icon: 16.0,
+    };
+
+    pub const TOUCH: ControlSize = ControlSize {
+        round: 40.0,
+        round_icon: 20.0,
+        panel: 40.0,
+        panel_icon: 20.0,
+    };
 }
 
 /// Shared spacing scale for bottom dock panels (Timeline, plot grid) at one [`Density`].
@@ -201,6 +268,16 @@ impl DockSpace {
         fill_row_height: 64.0,
         cell_height: 30.0,
         gap: 4.0,
+    };
+
+    /// Under a finger ([`Density::Touch`]).
+    pub const TOUCH: DockSpace = DockSpace {
+        head_height: 44.0,
+        pad_x: 14.0,
+        row_height: 62.0,
+        fill_row_height: 116.0,
+        cell_height: 44.0,
+        gap: 8.0,
     };
 }
 
@@ -252,6 +329,19 @@ impl RailSpace {
         row_gap: 3.0,
     };
 
+    /// Under a finger ([`Density::Touch`]).
+    pub const TOUCH: RailSpace = RailSpace {
+        head_height: 48.0,
+        pad_x: 14.0,
+        pad_y: 12.0,
+        card_pad_x: 14.0,
+        card_pad_y: 12.0,
+        card_gap: 12.0,
+        item_gap: 8.0,
+        section_gap: 18.0,
+        row_gap: 6.0,
+    };
+
     /// Right-rail header height adjusted for larger interface text scales.
     pub fn header_height(self, scale: TypeScale) -> f32 {
         self.head_height + (scale.row_height - TypeScale::STANDARD.row_height).max(0.0)
@@ -300,6 +390,18 @@ impl PageSpace {
         slip_pad_top: 2.0,
         page_inset: 28.0,
         card_gap: 10.0,
+    };
+
+    /// Under a finger ([`Density::Touch`]).
+    pub const TOUCH: PageSpace = PageSpace {
+        row_pad_y: 12.0,
+        section_gap: 24.0,
+        sub_heading_top: 14.0,
+        rail_row_less: 0.0,
+        slip_pad_x: 16.0,
+        slip_pad_top: 4.0,
+        page_inset: 16.0,
+        card_gap: 14.0,
     };
 }
 
@@ -388,6 +490,29 @@ impl ColumnSpace {
         count_before: 0.0,
         tree_pad_x: 6.0,
         tree_pad_y: 4.0,
+    };
+
+    /// Under a finger ([`Density::Touch`]).
+    pub const TOUCH: ColumnSpace = ColumnSpace {
+        row_less: 0.0,
+        cell_pad: 10.0,
+        cell_gap: 10.0,
+        tile_pad_y: 9.0,
+        tile_pad_x: 12.0,
+        tile_gap: 8.0,
+        line_pad_y: 4.0,
+        step: 16.0,
+        guide_back: 8.0,
+        frame_gap: 8.0,
+        frame_inset: 10.0,
+        frame_bottom: 10.0,
+        frame_after: 14.0,
+        plate: 40.0,
+        tab_less: 0.0,
+        tab_pad: 14.0,
+        count_before: 4.0,
+        tree_pad_x: 8.0,
+        tree_pad_y: 8.0,
     };
 
     /// A row of the tree at text scale `s`.
@@ -538,6 +663,23 @@ mod tests {
         assert!(p_dense.section_gap < p_std.section_gap);
         assert!(p_dense.rail_row_less > p_std.rail_row_less);
         assert!(p_dense.card_gap < p_std.card_gap);
+    }
+
+    /// docs/design-system/touch.md, 「尺寸」, and the phone prototype.
+    #[test]
+    fn under_a_finger_rows_and_buttons_are_large_enough() {
+        for size in TextSize::ALL {
+            let s = TypeScale::at(size).touch();
+            assert!(s.row_height >= 42.0 && s.menu_row >= 42.0);
+        }
+        let s = TypeScale::STANDARD.touch();
+        assert_eq!((s.body, s.secondary, s.caption), (16.0, 15.0, 13.0));
+        assert_eq!((s.row_height, s.menu_row), (44.0, 44.0));
+        assert_eq!(Density::Touch.controls().round, 40.0);
+        assert_eq!(Density::Standard.controls().round, glass::ROUND);
+        // Never one of the setting's choices, nor written into it.
+        assert!(!Density::ALL.contains(&Density::Touch));
+        assert_eq!(Density::from_value("touch"), Density::Standard);
     }
 
     #[test]

@@ -674,7 +674,11 @@ pub fn place_traffic_lights(_: &Window) {}
 /// the column shut they stand on the desk as clear glass with a resting
 /// line, no fill of their own, as the paper's corner and the dock's pills
 /// (the author, 2026-12-03, in place of 11-14's opaque fill).
-fn cluster(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) -> AnyElement {
+pub(super) fn cluster(
+    ws: &Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let open = ws.left.open;
     let seat = |button: IconButton| if open { button.in_tray() } else { button };

@@ -20,7 +20,7 @@ use dr_workspace::Actor;
 use gpui::{
     AnyWindowHandle, App, AsyncApp, Context, Entity, EntityInputHandler as _, Focusable as _,
     Keystroke, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
-    TouchEvent, TouchId, TouchPhase, Window, WindowHandle, WindowVisibility, point, px,
+    Window, WindowHandle, WindowVisibility, point, px,
 };
 use serde_json::{Value, json};
 
@@ -99,7 +99,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ),
     (
         "input.touch",
-        "{from: [x, y], to?: [x, y], hold_ms?, ms?}: one finger, through GPUI's touch events as the iOS backend sends them: down at from, resting there hold_ms (default 60: a tap; 600 is a long press), moved to to over ms (default 200) when it is given, and up",
+        "{x, y | id/name/role (as ui.press), to_x?, to_y?, dx?, dy?, ms?, hold_ms?, rest_ms?, lift?}: one finger on the window as a touch screen reports it: down, held hold_ms, moved to a point (or by dx, dy) over ms, held rest_ms, lifted. A tap, a long press or a pan, as GPUI reads it. lift: false leaves the finger down (a picture of a pan under way); the next touch lifts it first, lift: true only lifts it",
     ),
     (
         "keyboard.state",
@@ -313,7 +313,6 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             pump(cx)?;
             drag(&p, cx)
         }),
-        "input.touch" => touch(&p, cx).await,
         "input.drop" => cx.update(|cx| {
             pump(cx)?;
             drop_files(&p, cx)
@@ -332,6 +331,7 @@ pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
             })?;
             Ok(json!({ "scrolled": [dx, dy] }))
         }),
+        "input.touch" => touch(&p, cx).await,
         "ui.find" => find(&p, cx).await,
         "ui.press" => press_node(&p, cx).await,
         "ui.hover" => {
@@ -760,55 +760,6 @@ fn pair(p: &Value, k: &str) -> Result<(f32, f32), BridgeError> {
             .ok_or_else(|| bad(format!("params.{k}: numbers")))
     };
     Ok((n(&a[0])?, n(&a[1])?))
-}
-
-/// One finger down, resting, moving and up, in real time: GPUI tells a tap,
-/// a long press, a scroll and a flick apart by when things happen.
-async fn touch(p: &Value, cx: &mut AsyncApp) -> Out {
-    // A frame's length: how often a finger that moves is reported.
-    const FRAME_MS: u64 = 8;
-    static LAST: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1 << 40);
-
-    let from = pair(p, "from")?;
-    let to = match p.get("to") {
-        None | Some(Value::Null) => None,
-        Some(_) => Some(pair(p, "to")?),
-    };
-    let ms = |key: &str, default: u64| {
-        p.get(key)
-            .and_then(Value::as_u64)
-            .unwrap_or(default)
-            .min(10_000)
-    };
-    let (hold, travel) = (ms("hold_ms", 60), ms("ms", 200));
-    let id = TouchId(LAST.fetch_add(1, std::sync::atomic::Ordering::Relaxed));
-    let send = |phase: TouchPhase, at: (f32, f32), cx: &mut AsyncApp| {
-        let event = PlatformInput::Touch(TouchEvent {
-            id,
-            phase,
-            position: point(px(at.0), px(at.1)),
-            ..TouchEvent::default()
-        });
-        cx.update(|cx| in_window(cx, |_, window, cx| window.dispatch_event(event, cx)))
-            .map(drop)
-    };
-    cx.update(pump)?;
-    send(TouchPhase::Started, from, cx)?;
-    pause(hold, cx).await;
-    if let Some(to) = to {
-        let steps = (travel / FRAME_MS).max(1);
-        for i in 1..=steps {
-            let t = i as f32 / steps as f32;
-            let at = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
-            send(TouchPhase::Moved, at, cx)?;
-            cx.background_executor()
-                .timer(Duration::from_millis(FRAME_MS))
-                .await;
-        }
-    }
-    let end = to.unwrap_or(from);
-    send(TouchPhase::Ended, end, cx)?;
-    Ok(json!({ "touched": [[from.0, from.1], [end.0, end.1]] }))
 }
 
 fn drag(p: &Value, cx: &mut App) -> Out {
@@ -1805,6 +1756,83 @@ fn press_point(node: &a11y::Node, p: &Value, size: (f32, f32)) -> Result<(f32, f
             at.1,
         ),
     ))
+}
+
+/// One finger on the window, as a touch screen reports it: down at a point
+/// (`x`, `y`, or the middle of the node asked for as `ui.press` asks), held
+/// there `hold_ms`, moved to `to_x`, `to_y` (or by `dx`, `dy`) over `ms`,
+/// held again `rest_ms`, lifted. GPUI makes of it what it would of a real
+/// one: a tap, a long press, a pan. `lift: false` leaves the finger down,
+/// for a picture of a pan under way; the next touch lifts it first.
+async fn touch(p: &Value, cx: &mut AsyncApp) -> Out {
+    use std::cell::Cell;
+    thread_local! {
+        static DOWN: Cell<Option<(u64, f32, f32)>> = const { Cell::new(None) };
+        static NEXT: Cell<u64> = const { Cell::new(1) };
+    }
+    fn send(
+        id: u64,
+        phase: gpui::TouchPhase,
+        at: (f32, f32),
+        cx: &mut App,
+    ) -> Result<(), BridgeError> {
+        in_window(cx, |_, window, cx| {
+            window.dispatch_event(
+                PlatformInput::Touch(gpui::TouchEvent {
+                    id: gpui::TouchId(id),
+                    phase,
+                    position: point(px(at.0), px(at.1)),
+                    ..Default::default()
+                }),
+                cx,
+            );
+        })
+    }
+    if let Some((id, x, y)) = DOWN.take() {
+        cx.update(|cx| send(id, gpui::TouchPhase::Ended, (x, y), cx))?;
+        if p.get("lift").and_then(Value::as_bool) == Some(true) {
+            return Ok(json!({ "lifted": [x, y] }));
+        }
+    }
+    let from = if p.get("x").is_some() {
+        (coord(p, "x")?, coord(p, "y")?)
+    } else {
+        offset(wait_for_node(p, cx).await?.center(), p)
+    };
+    let number = |k: &str| p.get(k).and_then(Value::as_f64).map(|v| v as f32);
+    let to = (
+        number("to_x").unwrap_or(from.0 + number("dx").unwrap_or(0.0)),
+        number("to_y").unwrap_or(from.1 + number("dy").unwrap_or(0.0)),
+    );
+    let ms = p.get("ms").and_then(Value::as_u64).unwrap_or(160);
+    let wait = |k: &str| p.get(k).and_then(Value::as_u64).unwrap_or(0);
+    let id = NEXT.get();
+    NEXT.set(id + 1);
+    cx.update(|cx| {
+        pump(cx)?;
+        send(id, gpui::TouchPhase::Started, from, cx)
+    })?;
+    if wait("hold_ms") > 0 {
+        pause(wait("hold_ms"), cx).await;
+    }
+    if to != from {
+        let steps = (ms / 12).max(4);
+        for i in 1..=steps {
+            pause(ms / steps, cx).await;
+            let t = i as f32 / steps as f32;
+            let at = (from.0 + (to.0 - from.0) * t, from.1 + (to.1 - from.1) * t);
+            cx.update(|cx| send(id, gpui::TouchPhase::Moved, at, cx))?;
+        }
+    }
+    if wait("rest_ms") > 0 {
+        pause(wait("rest_ms"), cx).await;
+    }
+    if p.get("lift").and_then(Value::as_bool) == Some(false) {
+        DOWN.set(Some((id, to.0, to.1)));
+        return Ok(json!({ "down": [to.0, to.1] }));
+    }
+    cx.update(|cx| send(id, gpui::TouchPhase::Ended, to, cx))?;
+    Ok(json!({ "touched": [from.0, from.1], "to": [to.0, to.1] }))
 }
 
 async fn press_node(p: &Value, cx: &mut AsyncApp) -> Out {

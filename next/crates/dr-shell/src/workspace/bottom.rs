@@ -327,3 +327,14 @@ pub(super) fn panel(
         visible,
     ))
 }
+
+/// The timeline's view for a phone, which draws its own edge and grip round
+/// it (`phone/foot.rs`).
+pub(super) fn phone_view(
+    ws: &mut Workspace,
+    window: &mut Window,
+    cx: &mut Context<Workspace>,
+) -> Option<gpui::AnyView> {
+    ws.refresh_bottom(cx);
+    Some(ws.bottom_panel(window, cx)?.view)
+}

@@ -453,6 +453,10 @@
     "usedIn": "我的模块 · 用在 {{count}} 个项目",
     "wide": "宽"
   },
+  "phone": {
+    "links": "链接",
+    "search": "搜索"
+  },
   "positionLink": {
     "copied": "已复制位置链接"
   },

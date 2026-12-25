@@ -57,6 +57,9 @@ pub struct ThemeSettings {
     pub accent: Option<Rgb>,
     /// Optional custom caret colour override (M08 `caretColor`).
     pub caret: Option<Rgb>,
+    /// Drawn for a phone ([`crate::touch::set_phone`]): a finger's sizes
+    /// ([`Density::Touch`]), whatever `density` says.
+    pub phone: bool,
 }
 
 impl Global for ThemeSettings {}
@@ -107,11 +110,20 @@ impl Theme {
         let appearance = settings
             .forced
             .unwrap_or_else(|| Appearance::from_window(window.appearance()));
+        let density = if settings.phone {
+            Density::Touch
+        } else {
+            settings.density
+        };
         Theme {
             appearance,
             palette: palette_with_accent(appearance, settings.accent),
-            scale: settings.text_size.scale(),
-            density: settings.density,
+            scale: if density.is_touch() {
+                settings.text_size.scale().touch()
+            } else {
+                settings.text_size.scale()
+            },
+            density,
             reduce_motion: settings.reduce_motion.unwrap_or_else(|| cx.reduce_motion()),
             caret: settings.caret,
         }
@@ -127,6 +139,11 @@ impl Theme {
             reduce_motion: false,
             caret: None,
         }
+    }
+
+    /// Drawn for a finger: the phone shell ([`Density::Touch`]).
+    pub fn touch(&self) -> bool {
+        self.density.is_touch()
     }
 
     pub fn dark(&self) -> bool {

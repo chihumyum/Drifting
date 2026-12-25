@@ -2135,7 +2135,7 @@ impl PlotPlanner {
 }
 
 fn display_cell_height(cell_h: f32, density: Density) -> f32 {
-    if density == Density::Standard {
+    if density != Density::Dense {
         cell_h
     } else {
         let dock = density.dock();
@@ -2146,7 +2146,7 @@ fn display_cell_height(cell_h: f32, density: Density) -> f32 {
 }
 
 fn display_col_header_height(density: Density) -> f32 {
-    if density == Density::Standard {
+    if density != Density::Dense {
         COL_HEADER_H
     } else {
         let dock = density.dock();

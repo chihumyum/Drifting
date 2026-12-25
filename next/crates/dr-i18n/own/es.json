@@ -471,6 +471,10 @@
     "usedIn_other": "Mi módulo · en {{count}} proyectos",
     "wide": "Ancho"
   },
+  "phone": {
+    "links": "Enlaces",
+    "search": "Buscar"
+  },
   "positionLink": {
     "copied": "Enlace de posición copiado"
   },

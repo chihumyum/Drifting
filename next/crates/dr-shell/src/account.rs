@@ -453,15 +453,15 @@ pub fn menu(
     .child(row(
         Icon::DharmaWheel,
         t(cx, keys::v3_shell::SETTINGS),
-        Some(
+        (!dr_ui::touch::is_phone(cx)).then(|| {
             div()
                 .flex_none()
                 .font_role(Role::Code)
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.muted().solid())
                 .child(settings_hint)
-                .into_any_element(),
-        ),
+                .into_any_element()
+        }),
     ));
     let account_action = info.action.map(|act| {
         let to_act = close.clone();
@@ -497,14 +497,27 @@ pub fn menu(
             ),
         )
     });
+    let theme_row = row(theme_icon, theme_label, Some(themes.into_any_element()));
+    // A phone has no shortcuts to look up, and opens it at its foot.
+    if dr_ui::touch::is_phone(cx) {
+        let rows = div()
+            .py(px(m::PAD_Y))
+            .flex()
+            .flex_col()
+            .child(header)
+            .child(theme_row)
+            .children(language_row)
+            .children(import)
+            .children(export)
+            .child(feedback)
+            .child(settings)
+            .children(account_action);
+        return dr_ui::touch::sheet(child("sheet"), rows, close, window, cx);
+    }
     let menu = Menu::new(child("menu"))
         .exactly(theme_width.ceil().max(MenuWidth::Wide.px()))
         .child(header)
-        .child(row(
-            theme_icon,
-            theme_label,
-            Some(themes.into_any_element()),
-        ))
+        .child(theme_row)
         .children(language_row)
         .children(import)
         .children(export)
