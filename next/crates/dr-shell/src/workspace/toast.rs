@@ -7,7 +7,7 @@
 //! says what was done and carries 「撤销」; once undone, it says what was
 //! undone and carries 「重做」 ([`super::undo`]). Such a notice stays
 //! [`OFFERED`], goes when a newer step of the author's in that book makes
-//! the offer stale, and offers nothing once another book is open.
+//! the offer stale, and is not shown over another book or All Projects.
 
 use std::time::Duration;
 
@@ -17,7 +17,8 @@ use dr_ui::{
     sand::Icon,
 };
 use gpui::{
-    AnyElement, App, Context, IntoElement, ParentElement, SharedString, Styled, deferred, div, px,
+    AnyElement, App, Context, InteractiveElement as _, IntoElement, ParentElement, SharedString,
+    Styled, deferred, div, px,
 };
 use serde_json::Value;
 
@@ -34,6 +35,9 @@ const FADE: Duration = Duration::from_millis(400);
 /// room at the window's sides.
 const BOTTOM: f32 = 28.0;
 const PHONE_GAP: f32 = 8.0;
+/// What All Projects' own buttons take of a phone's foot, over the system's
+/// room there (`dr-view-shelf`'s `phone.rs`).
+const SHELF_FOOT: f32 = 48.0;
 
 /// The notice on screen.
 #[derive(Clone, Debug, PartialEq)]
@@ -183,7 +187,10 @@ impl Workspace {
     /// comes up over the same place and goes before it: ⋯ has the step the
     /// notice offers.
     pub(super) fn toast_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let toast = self.toast.as_ref().filter(|_| !self.phone.card_up())?;
+        let toast = self.toast.as_ref().filter(|toast| {
+            let of_this_book = toast.offer.is_none() || self.live_offer().is_some();
+            of_this_book && !self.phone.card_up()
+        })?;
         let mut pill = NotificationPill::new(
             gpui::ElementId::Name(format!("workspace-toast-{}", toast.serial).into()),
             toast.text.clone(),
@@ -208,7 +215,12 @@ impl Workspace {
             );
         }
         let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
-            let foot = self.phone.keys_top.unwrap_or(dr_ui::touch::foot(cx));
+            let foot = dr_ui::touch::foot(cx);
+            let foot = if self.shelf_open {
+                foot + SHELF_FOOT
+            } else {
+                self.phone.keys_top.unwrap_or(foot)
+            };
             (foot + PHONE_GAP, PHONE_GAP)
         } else {
             (BOTTOM, 0.0)
@@ -216,6 +228,7 @@ impl Workspace {
         Some(
             deferred(
                 div()
+                    .debug_selector(|| "workspace-toast".into())
                     .absolute()
                     .left_0()
                     .right_0()

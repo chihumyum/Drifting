@@ -537,6 +537,7 @@ fn deleting_an_entry_on_a_phone_can_be_taken_back(cx: &mut TestAppContext) {
     let said = view.read_with(cx, |ws, _| notice(ws));
     assert_eq!(said, Some((format!("放进最近删除 · {title}"), false)));
     assert!(seen(cx, "phone-more").is_none());
+    assert!(seen(cx, "workspace-toast").is_some());
     view.update(cx, |ws, cx| ws.press_toast_offer(cx));
     until(&view, cx, "the entry", |ws| {
         ws.book.v3().unwrap().entry(&gone).is_some()
