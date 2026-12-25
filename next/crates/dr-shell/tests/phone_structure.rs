@@ -417,6 +417,13 @@ fn on_a_desktop_the_structure_fills_the_left_column(cx: &mut TestAppContext) {
     assert!(view.read_with(cx, |ws, _| ws.is_filled(FillPlace::Left)));
     assert!(overs(&view, cx).is_empty());
     assert!(seen(cx, "phone-structure").is_none());
+    // 「返回」 leads back out. The panel is still held while its button is
+    // pressed, and leaving the fill reads it: this used to crash.
+    let back = seen(cx, "v5-templates-back").expect("the way back");
+    cx.simulate_click(back.center(), gpui::Modifiers::default());
+    pump(cx);
+    assert!(!view.read_with(cx, |ws, _| ws.is_filled(FillPlace::Left)));
+    structure(&view, cx);
     let template = view.read_with(cx, |ws, _| ws.book.v3().unwrap().templates[0].id.clone());
     let target = Target::from_key(&format!("template:{template}")).unwrap();
     cx.update(|_, cx| view.update(cx, |ws, cx| ws.open(target.clone(), Open::KEEP, cx)));

@@ -360,32 +360,3 @@ fn the_filled_board_stands_two_cards_wide_and_a_tap_opens_one(cx: &mut TestAppCo
     assert_eq!(front(&ws, cx), Some(format!("entry:{}", s.entries[1])));
     assert_eq!(ws.read_with(cx, |w, cx| w.stand(cx)), Stand::Paper);
 }
-
-/// The project's structure, where templates of one's own are switched on:
-/// its foot row stands inside a phone's window, and leads back out of it.
-#[gpui::test]
-fn the_structure_view_leads_back_out_on_a_phone(cx: &mut TestAppContext) {
-    let s = sample(4);
-    let (ws, cx) = open(cx, &s);
-    cx.update(|window, cx| {
-        dr_shell::v3::set_custom_templates_enabled(true, cx);
-        ws.update(cx, |w, cx| w.open_template_structure(window, cx));
-    });
-    wait(cx, "the structure", |cx| {
-        cx.debug_bounds("v5-template-collection-count").is_some()
-    });
-    let sidebar = ws.read_with(cx, |w, _| w.v3_sidebar.clone().unwrap());
-    assert!(sidebar.read_with(cx, |s, _| s.is_in_structure()));
-    let panel = cx.debug_bounds("v3-sidebar").unwrap();
-    let count = cx.debug_bounds("v5-template-collection-count").unwrap();
-    assert!(panel.right() <= px(W) && count.size.width > px(40.0));
-    // 「返回」, at the end of that row.
-    tap(cx, point(px(W - 24.0), count.center().y));
-    wait(cx, "out of the structure", |cx| {
-        !sidebar.read_with(cx, |s, _| s.is_in_structure())
-    });
-    assert_ne!(
-        ws.read_with(cx, |w, cx| w.stand(cx)),
-        Stand::SideFull(Side::Left)
-    );
-}
