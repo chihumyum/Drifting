@@ -9,7 +9,7 @@ use dr_shell::{
     pages::BottomPanel,
     settings::registry,
     v3::{self, Rendered},
-    workspace::{Side, phone::stand::Stand},
+    workspace::{Side, over::Over, phone::stand::Stand},
 };
 use dr_view_home::{HomeCard, HomePages, v3::Home};
 use dr_workspace::{Actor, Workspace as Library};
@@ -489,24 +489,23 @@ fn what_the_agent_is_told_is_a_page_of_its_own(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn the_structure_line_opens_what_the_desktop_opens(cx: &mut TestAppContext) {
+fn the_structure_line_opens_the_page_over_the_workspace(cx: &mut TestAppContext) {
     let (_dir, lib, book) = seed();
     let (ws, _, cx) = open(cx, &lib, &book);
     template_page(&ws, cx);
+    let stood = ws.read_with(cx, |ws, cx| ws.stand(cx));
     tap(cx, "v3-home-structure");
     wait(cx, "the structure", |cx| {
-        ws.read_with(cx, |ws, cx| {
-            ws.dialog.is_none()
-                && ws
-                    .v3_sidebar
-                    .as_ref()
-                    .is_some_and(|s| s.read(cx).is_in_structure())
+        ws.read_with(cx, |ws, _| {
+            ws.dialog.is_none() && ws.overs().eq([&Over::Structure])
         })
     });
-    assert_eq!(
-        ws.read_with(cx, |ws, cx| ws.stand(cx)),
-        Stand::SideFull(Side::Left)
-    );
+    // The way back leads to Project Home, which stood still under it.
+    ws.update_in(cx, |ws, window, cx| ws.over_back(window, cx));
+    wait(cx, "Project Home", |cx| {
+        ws.read_with(cx, |ws, _| !ws.has_over() && ws.dialog.is_none())
+    });
+    assert_eq!(ws.read_with(cx, |ws, cx| ws.stand(cx)), stood);
     lib.close();
 }
 
