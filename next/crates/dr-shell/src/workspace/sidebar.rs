@@ -2331,7 +2331,7 @@ pub fn notification_center(
     _ws: &mut Workspace,
     window: &mut Window,
     cx: &mut Context<Workspace>,
-) -> impl IntoElement {
+) -> AnyElement {
     let theme = Theme::of(window, cx);
     let p = theme.palette;
     let s = theme.scale;
@@ -2488,6 +2488,21 @@ pub fn notification_center(
                 .disabled(!Notifications::has_clearable(cx))
                 .on_click(|_, _, cx| Notifications::clear(cx)),
         );
+    // A phone opens it at its foot.
+    if dr_ui::touch::is_phone(cx) {
+        return dr_ui::touch::sheet(
+            "notification-center",
+            div().pb(px(m::PAD_Y)).child(header).child(list),
+            std::rc::Rc::new(move |_, cx| {
+                entity.update(cx, |ws, cx| {
+                    ws.notifications_open = false;
+                    cx.notify();
+                })
+            }),
+            window,
+            cx,
+        );
+    }
     let panel = scroll_y("notification-center")
         .occlude()
         .relative()
@@ -2514,6 +2529,7 @@ pub fn notification_center(
         FloatLayer::Popover,
         paper::flat_surface(p.desk, panel),
     )
+    .into_any_element()
 }
 
 /// Brief arrival pill shown under the bell for a few seconds when a new notice

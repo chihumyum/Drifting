@@ -60,7 +60,14 @@ pub(super) fn row(
 ) -> AnyElement {
     let p = Theme::of(window, cx).palette;
     let height = room.foot_height();
-    let desk = p.desk;
+    // Over a page of prose the row stands on the white paper it covers;
+    // anywhere else on the desk.
+    let on_prose = stand == Stand::Paper
+        && ws
+            .nav
+            .current()
+            .is_some_and(|t| t.is_book() || crate::book::doc_of(t).is_some());
+    let ground = if on_prose { p.page } else { p.desk };
     let papers = papers(ws, window, cx);
     let timeline = ws.has_bottom_view(cx).then(|| {
         let shown = matches!(stand, Stand::Foot | Stand::FootFull);
@@ -102,8 +109,8 @@ pub(super) fn row(
                 .h(px(FADE))
                 .bg(linear_gradient(
                     180.0,
-                    linear_color_stop(desk.alpha(0.0), 0.0),
-                    linear_color_stop(desk.solid(), 1.0),
+                    linear_color_stop(ground.alpha(0.0), 0.0),
+                    linear_color_stop(ground.solid(), 1.0),
                 )),
         )
         .child(
@@ -116,7 +123,7 @@ pub(super) fn row(
                 .bottom_0()
                 .h(px(height))
                 .occlude()
-                .bg(desk.solid())
+                .bg(ground.solid())
                 .child(
                     div()
                         .h(px(FOOT_ROW))
@@ -133,7 +140,7 @@ pub(super) fn row(
         .into_any_element()
 }
 
-/// A round of the row: no glass at rest, glass under the finger.
+/// A round of the row.
 fn button(
     id: &'static str,
     icon: Icon,
@@ -147,7 +154,7 @@ fn button(
     let ink = p.ink(if selected { 1 } else { 2 }).solid();
     glass::glass_box(
         id,
-        Kind::Hidden,
+        Kind::Rest,
         Mode::default(),
         selected,
         Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
@@ -233,7 +240,7 @@ fn moons(
     if !open || !ws.phone_fills(side) {
         return glass::glass_box(
             id,
-            Kind::Hidden,
+            Kind::Rest,
             Mode::default(),
             open,
             Spec::new(Tone::Clear, BUTTON / 2.0).ground(Ground::Uneven),
