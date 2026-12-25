@@ -725,6 +725,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "Le fichier de la bibliothèque est endommagé. Envoyez un retour et ne supprimez pas encore ce dossier.",
+      "damagedOnPhone": "Le fichier de la bibliothèque est endommagé. Envoyez un retour.",
       "diskFull": "Le disque est plein. Libérez de l’espace, puis rouvrez Drifting.",
       "newer": "Une version plus récente de Drifting l’a ouverte. Mettez d’abord Drifting à jour.",
       "noPermission": "Drifting ne peut ni lire ni écrire dans ce dossier. Vérifiez ses autorisations.",
@@ -1074,7 +1075,8 @@
   "phoneSettings": {
     "autoImmersiveDesc": "Dès que vous écrivez dans le texte, les outils se retirent et il ne reste que la page.",
     "entityLinkHighlightDesc": "Soulignez les liens par une bande, du texte coloré ou les deux.",
-    "entityLinkStyleDesc": "Utilisez les couleurs d’appartenance, une couleur par type d’entité ou la couleur du texte avec une bande."
+    "entityLinkStyleDesc": "Utilisez les couleurs d’appartenance, une couleur par type d’entité ou la couleur du texte avec une bande.",
+    "restoreConfirm": "Remplacer la bibliothèque actuelle par « {{file}} ».\n\nCréation : {{date}}\nContenu : {{summary}}\nProjets : {{projects}}\n\nUne copie préalable de la bibliothèque actuelle est conservée. Drifting sera rechargé à la fin."
   },
   "plotGrid": {
     "addColumnShort": "Colonne",

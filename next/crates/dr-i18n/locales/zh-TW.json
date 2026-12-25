@@ -712,6 +712,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "資料庫檔案已損壞，請傳送意見回饋，先別刪除這個資料夾。",
+      "damagedOnPhone": "資料庫檔案已損壞，請傳送意見回饋。",
       "diskFull": "磁碟已滿，請騰出一些空間後重新開啟 Drifting。",
       "newer": "它曾被較新版本的 Drifting 開啟，請先更新 Drifting。",
       "noPermission": "Drifting 無法讀寫這個資料夾，請檢查它的權限。",
@@ -1059,7 +1060,8 @@
   "phoneSettings": {
     "autoImmersiveDesc": "開始寫正文就收起工具，只留稿紙。",
     "entityLinkHighlightDesc": "以色帶、文字色或兩者標示實體連結。",
-    "entityLinkStyleDesc": "使用歸屬對象的顏色、依實體類型自訂單一顏色，或保留正文色搭配色帶。"
+    "entityLinkStyleDesc": "使用歸屬對象的顏色、依實體類型自訂單一顏色，或保留正文色搭配色帶。",
+    "restoreConfirm": "以「{{file}}」取代目前資料庫。\n\n建立時間：{{date}}\n內容：{{summary}}\n作品：{{projects}}\n\n會先保留目前資料庫的還原前副本。還原完成後 Drifting 會重新載入。"
   },
   "plotGrid": {
     "addColumnShort": "欄",

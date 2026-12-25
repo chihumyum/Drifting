@@ -725,6 +725,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "O arquivo da biblioteca está danificado. Envie feedback e não apague esta pasta ainda.",
+      "damagedOnPhone": "O arquivo da biblioteca está danificado. Envie feedback.",
       "diskFull": "O disco está cheio. Libere algum espaço e abra o Drifting de novo.",
       "newer": "Uma versão mais recente do Drifting abriu esta biblioteca. Atualize o Drifting primeiro.",
       "noPermission": "O Drifting não consegue ler nem gravar nesta pasta. Verifique as permissões dela.",
@@ -1074,7 +1075,8 @@
   "phoneSettings": {
     "autoImmersiveDesc": "Ao escrever no texto, as ferramentas se recolhem e fica só a página.",
     "entityLinkHighlightDesc": "Destaque links com faixa, texto colorido ou ambos.",
-    "entityLinkStyleDesc": "Use cores por vínculo, uma cor por tipo de entidade ou texto na cor normal com uma faixa."
+    "entityLinkStyleDesc": "Use cores por vínculo, uma cor por tipo de entidade ou texto na cor normal com uma faixa.",
+    "restoreConfirm": "Substituir a biblioteca atual por “{{file}}”.\n\nCriado em: {{date}}\nConteúdo: {{summary}}\nProjetos: {{projects}}\n\nUma cópia prévia da biblioteca atual será salva. O Drifting será recarregado ao terminar."
   },
   "plotGrid": {
     "addColumnShort": "Coluna",

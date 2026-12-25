@@ -310,6 +310,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "El archivo de la biblioteca está dañado. Envía comentarios y no borres esta carpeta todavía.",
+      "damagedOnPhone": "El archivo de la biblioteca está dañado. Envía comentarios.",
       "diskFull": "El disco está lleno. Libera algo de espacio y vuelve a abrir Drifting.",
       "newer": "La abrió una versión más reciente de Drifting. Actualiza Drifting primero.",
       "noPermission": "Drifting no puede leer ni escribir en esta carpeta. Revisa sus permisos.",
@@ -492,7 +493,8 @@
   "phoneSettings": {
     "autoImmersiveDesc": "Al escribir en el texto se recogen las herramientas y solo queda la página.",
     "entityLinkHighlightDesc": "Resalta enlaces con una banda, texto de color o ambos.",
-    "entityLinkStyleDesc": "Usa colores según la pertenencia, un color por tipo de entidad o texto del color del cuerpo con una banda."
+    "entityLinkStyleDesc": "Usa colores según la pertenencia, un color por tipo de entidad o texto del color del cuerpo con una banda.",
+    "restoreConfirm": "Sustituir la biblioteca actual por «{{file}}».\n\nCreada: {{date}}\nContenido: {{summary}}\nProyectos: {{projects}}\n\nPrimero se guarda una copia previa de la biblioteca actual. Drifting se recargará al terminar."
   },
   "positionLink": {
     "copied": "Enlace de posición copiado"

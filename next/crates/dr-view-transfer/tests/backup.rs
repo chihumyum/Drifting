@@ -148,6 +148,9 @@ fn a_backup_is_written_then_checked_asked_about_and_handed_over(cx: &mut TestApp
         panic!("{:?}", state(&d, cx))
     };
     assert!(text.contains("慢钟"), "the books by name: {text}");
+    let kept =
+        cx.update(|_, cx| dr_shell::t(cx, dr_i18n::keys::settings::sync::backup::OPEN_SAFETY));
+    assert!(text.contains(kept.as_ref()), "where the copy is: {text}");
     assert!(
         inspect_states
             .borrow()
@@ -480,6 +483,19 @@ fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
         .cx
         .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
     wait(cx, |cx| matches!(state(&d, cx), State::Confirm { .. }));
+    // It asks all the same, and names no button a phone does not have.
+    let State::Confirm { text, .. } = state(&d, cx) else {
+        unreachable!()
+    };
+    let (said, button) = cx.update(|_, cx| {
+        use dr_i18n::keys::settings::sync::backup as k;
+        (
+            text.contains("慢钟") && text.contains("Drifting-2026-11-08.drifting"),
+            dr_shell::t(cx, k::OPEN_SAFETY),
+        )
+    });
+    assert!(said, "{text}");
+    assert!(!text.contains(button.as_ref()), "{text}");
     cx.update(|window, cx| {
         window.refresh();
         window.draw(cx).clear(cx);

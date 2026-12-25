@@ -712,6 +712,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "ライブラリのファイルが破損しています。フィードバックを送ってください。このフォルダーはまだ削除しないでください。",
+      "damagedOnPhone": "ライブラリのファイルが破損しています。フィードバックを送ってください。",
       "diskFull": "ディスクがいっぱいです。空き容量を確保してから Drifting を開き直してください。",
       "newer": "新しいバージョンの Drifting で開かれたライブラリです。先に Drifting を更新してください。",
       "noPermission": "Drifting はこのフォルダーを読み書きできません。アクセス権を確認してください。",
@@ -1059,7 +1060,8 @@
   "phoneSettings": {
     "autoImmersiveDesc": "本文を書き始めるとツールを収め、ページだけを残します。",
     "entityLinkHighlightDesc": "色帯、文字色、または両方でリンクを強調します。",
-    "entityLinkStyleDesc": "所属先の色、種類別の色、または本文色と色帯を使います。"
+    "entityLinkStyleDesc": "所属先の色、種類別の色、または本文色と色帯を使います。",
+    "restoreConfirm": "「{{file}}」で現在のライブラリを置き換えます。\n\n作成日時：{{date}}\n内容：{{summary}}\n作品：{{projects}}\n\n現在のライブラリは復元前コピーとして保存します。完了後、Driftingを再読み込みします。"
   },
   "plotGrid": {
     "addColumnShort": "列",
