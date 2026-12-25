@@ -90,6 +90,7 @@
 | `sync.quota-exceeded` | 云端空间满了（标志 `quota_exceeded`，或上一次请求 413） |
 | `sync.offline` | 连不上服务器，或账号本身离线（标志 `offline`） |
 | `sync.failing` | 连续失败 3 轮或持续 5 分钟（离线时不算），书库或某本书 |
+| `sync.refused` | 服务端不收某一篇的内容，它只在本机；别的照常同步 |
 | `sync.http-<状态码>` | 上一次失败是服务器报错，比如 `sync.http-503` |
 | `sync.invalid-origin`、`sync.invalid-path` | 服务地址或对象路径不合规 |
 | `sync.integrity-mismatch`、`sync.object-too-large` | 下载的对象校验不过、对象超过 64 MiB |

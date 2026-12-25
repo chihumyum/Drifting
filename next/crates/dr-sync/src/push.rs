@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use bytes::Bytes;
 use dr_store::asset::{AssetRecord, Variant};
 use dr_store::purge::Purge;
-use dr_store::{DocInfo, Library, StoreError, UploadBatch};
+use dr_store::{DocInfo, Library, QuarantineReason, StoreError, UploadBatch};
 use loro::VersionVector;
 
 use crate::client::Outgoing;
@@ -199,6 +199,32 @@ impl SyncEngine {
         }
         out.sort_by_key(|info| !info.doc_id.starts_with("book:"));
         Ok(out)
+    }
+
+    /// How many documents have something the service refused. One deleted on
+    /// another device while it is open here is not among them: its tombstone
+    /// waits.
+    pub(crate) fn refused_docs(&self, library: &Library) -> Result<usize, SyncError> {
+        if !self.memory.has_refused_docs() {
+            return Ok(0);
+        }
+        let mut pending: BTreeSet<String> =
+            library.docs_with_local_changes()?.into_iter().collect();
+        pending.extend(library.docs_to_register()?.into_iter().map(|d| d.doc_id));
+        let mut leaving = library.quarantined()?;
+        leaving.retain(|aside| aside.reason == QuarantineReason::Busy);
+        let leaves = |id: &str| leaving.iter().any(|a| a.subject.as_deref() == Some(id));
+        let mut refused = 0;
+        for info in library.syncable_docs()? {
+            if pending.contains(&info.doc_id)
+                && self.is_refused_as_is(library, &info)?
+                && !leaves(&info.doc_id)
+                && !info.book_id.as_deref().is_some_and(leaves)
+            {
+                refused += 1;
+            }
+        }
+        Ok(refused)
     }
 
     /// Whether the service refused the document at this very version.

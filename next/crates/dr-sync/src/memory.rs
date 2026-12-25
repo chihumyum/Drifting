@@ -188,6 +188,13 @@ impl Memory {
         self.refused.contains_key(subject)
     }
 
+    /// Whether a document's upload was refused.
+    pub fn has_refused_docs(&self) -> bool {
+        self.refused
+            .keys()
+            .any(|subject| subject.starts_with("doc/"))
+    }
+
     /// Whether exactly this upload was refused before.
     pub fn is_refused(&self, subject: &str, what: &str) -> bool {
         self.refused.get(subject).is_some_and(|w| w == what)

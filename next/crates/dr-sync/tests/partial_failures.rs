@@ -413,11 +413,52 @@ fn a_document_the_service_will_not_have_is_not_sent_for_ever() {
     insert_doc(&server, &info, &other_doc());
     a.write("doc:three", "三。");
     a.write("doc:one", "照常。");
-    a.sync();
+    let refused = |a: &mut Device| {
+        let error = a.try_sync().unwrap_err();
+        assert!(
+            matches!(error, SyncError::Refused { documents: 1 }),
+            "{error:?}"
+        );
+        assert!(a.engine.docs_in_order(), "the others keep their schedule");
+    };
+    refused(&mut a);
     b.sync();
     assert_eq!(b.text("doc:one").as_deref(), Some("一。照常。"));
     assert_eq!(a.engine.set_aside_counts(&a.lib).unwrap(), (1, 1));
     server.forget_requests();
-    a.sync();
+    refused(&mut a);
+    refused(&mut a);
     assert_eq!(count(&server, "commit"), 0);
+    // What the service does not have is never passed over in silence.
+    assert_eq!(
+        a.corner(),
+        Some(SyncCornerState::Problem(SyncProblem::Failing))
+    );
+    let mut a = a.restarted(&server, "0.2.0-test");
+    refused(&mut a);
+}
+
+#[test]
+fn a_document_deleted_elsewhere_while_it_is_open_here_is_no_failure() {
+    let server = FakeSyncServer::start(TOKEN);
+    let (mut a, mut b) = two_devices(&server);
+    let open = a
+        .lib
+        .open_doc("doc:two", dr_store::OpenDoc::Existing)
+        .unwrap();
+    b.lib.purge_doc("doc:two").unwrap();
+    b.sync();
+    open.write(dr_store::Origin::User, |doc| {
+        let _ = doc.get_text("body").insert(0, "还在写。");
+    })
+    .unwrap();
+    open.flush().unwrap();
+    for _ in 0..4 {
+        assert!(a.sync().blocked_on_open_doc);
+    }
+    assert_eq!(a.corner(), None);
+    open.close();
+    a.sync();
+    assert_eq!(a.text("doc:two"), None);
+    assert_eq!(a.corner(), None);
 }

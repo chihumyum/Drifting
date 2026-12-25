@@ -129,6 +129,11 @@ pub enum SyncError {
         hard_limit_bytes: u64,
     },
 
+    /// The service will not have these documents as they are: what is written
+    /// in them stays on this device only, which the author has to know.
+    #[error("the service refused {documents} documents")]
+    Refused { documents: usize },
+
     /// The service could not be reached at all.
     #[error("sync network offline or unreachable: {0}")]
     Offline(String),
@@ -220,6 +225,7 @@ impl SyncError {
             Self::StreamRestored { .. } => "sync.stream-restored",
             Self::StreamNotEmpty => "sync.stream-not-empty",
             Self::QuotaExceeded { .. } => "sync.quota-exceeded",
+            Self::Refused { .. } => "sync.refused",
             Self::Offline(_) => "sync.offline",
             Self::Interrupted(_) => "sync.interrupted",
             Self::Server { status, .. } => return format!("sync.http-{status}"),

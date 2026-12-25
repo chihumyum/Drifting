@@ -424,6 +424,15 @@ impl SyncEngine {
                 .adopt_stream(&cycle, Some(stream))
                 .and_then(|()| self.steps(&mut cycle));
         }
+        if ended.is_ok() && cycle.full && cycle.failed.is_none() {
+            // Everything else is in order, and stays on its schedule.
+            let result = match self.refused_docs(library) {
+                Ok(0) => Ok(()),
+                Ok(documents) => Err(SyncError::Refused { documents }),
+                Err(e) => Err(e),
+            };
+            ended = cycle.step(result);
+        }
         cycle.report.cursor = self.memory.seq();
         self.last_report = cycle.report.clone();
         self.docs_failed = ended.is_err() || cycle.docs_failed;
