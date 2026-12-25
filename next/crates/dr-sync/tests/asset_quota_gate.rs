@@ -30,6 +30,7 @@ fn fast_schedule() -> SyncScheduleConfig {
         initial_backoff: Duration::from_millis(80),
         max_backoff: Duration::from_millis(320),
         drain_timeout: Duration::from_secs(4),
+        ..SyncScheduleConfig::default()
     }
 }
 

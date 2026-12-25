@@ -1,42 +1,71 @@
-//! Object-log HTTP protocol (`loro-v2`), origin validation, verified streaming
-//! transfers, cancellation and quota checks.
+//! The `loro-v2` wire contract: errors, items, batch framing, compression and
+//! verified writes. The transport is [`crate::client`].
 //!
-//! Per Decision D6, Hosted Sync v2 reuses the immutable object-log HTTP
-//! contract under a dedicated namespace (`loro-v2`) so the server stores opaque
-//! objects (Loro update batches, snapshots, purge tombstones and asset variant
-//! blobs) without inspecting document schemas.
+//! The service stores opaque bytes and one version vector per document
+//! (`docs/rust-rewrite/modules/m36-sync-v2.md`). It never parses Loro
+//! content, so everything it needs to fold, check and repair a document is in
+//! the metadata of an item.
 
 use std::fs::{self, File};
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Once;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use loro::VersionVector;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use thiserror::Error;
 use url::Url;
 
-/// Object-log namespace for Loro v2 sync objects (`/api/sync/v1/loro-v2/...`).
+use crate::client::CancelToken;
+
+/// Namespace of the account's Loro log (`/api/sync/v1/loro-v2/...`).
 pub const SYNC_NAMESPACE_LORO_V2: &str = "loro-v2";
 
-/// Capability header sent on every Hosted Sync request.
-pub const SYNC_CAPABILITIES_HEADER: &str = "X-Drifting-Sync-Capabilities";
+/// Protocol number sent on every request; the service answers another one
+/// with `426`.
+pub const SYNC_PROTOCOL_HEADER: &str = "X-Drifting-Sync-Protocol";
+pub const SYNC_PROTOCOL: u32 = 1;
 
-/// Capability header value advertising tombstone/removal support.
-pub const SYNC_CAPABILITIES_VALUE: &str = "removals-v1";
+/// Names the stream this device's memory belongs to, on every request but
+/// the first.
+pub const SYNC_STREAM_HEADER: &str = "X-Drifting-Sync-Stream";
 
-/// Content digest header (`sha256:<hex>`).
+/// Content digest of `GET /objects/<id>` (`sha256:<hex>`).
 pub const CONTENT_SHA256_HEADER: &str = "X-Content-Sha256";
 
-/// Metadata header carrying base64url-encoded JSON [`RemoteObjectPayload`].
-pub const OBJECT_META_HEADER: &str = "X-Drifting-Object-Meta";
+/// Media type of `/commit` requests and `/fetch` responses.
+pub const BATCH_CONTENT_TYPE: &str = "application/vnd.drifting.sync-batch";
 
-/// Maximum size of a single sync object (64 MiB).
+/// Largest single object, as transferred (64 MiB).
 pub const MAX_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Largest object before compression (256 MiB).
+pub const MAX_RAW_BYTES: u64 = 256 * 1024 * 1024;
+
+/// Most items in one batch, up and down.
+pub const MAX_BATCH_ITEMS: usize = 256;
+
+/// Most body bytes in a batch of several items, up and down (8 MiB).
+pub const MAX_BATCH_BYTES: u64 = 8 * 1024 * 1024;
+
+/// Objects above this size are never in a `/fetch` answer (4 MiB).
+pub const MAX_FETCH_OBJECT_BYTES: u64 = 4 * 1024 * 1024;
+
+/// Largest batch header (4 MiB).
+pub const MAX_BATCH_HEADER_BYTES: usize = 4 * 1024 * 1024;
+
+/// Most records of a `/changes` page.
+pub const MAX_CHANGES_PAGE: usize = 1000;
+
+/// Most documents or attachments of an `/inventory` page.
+pub const MAX_INVENTORY_PAGE: usize = 2000;
+
+/// Longest a `/changes` request may be held open, in seconds.
+pub const MAX_WAIT_SECONDS: u32 = 25;
 
 /// Default Hosted Sync soft quota (500 MiB).
 pub const DEFAULT_QUOTA_BYTES: u64 = 500 * 1024 * 1024;
@@ -44,16 +73,13 @@ pub const DEFAULT_QUOTA_BYTES: u64 = 500 * 1024 * 1024;
 /// Default Hosted Sync hard limit (1 GiB).
 pub const DEFAULT_HARD_LIMIT_BYTES: u64 = 1024 * 1024 * 1024;
 
+/// `comp` of an update compressed with zstd.
+pub const COMP_ZSTD: &str = "zstd";
+const ZSTD_LEVEL: i32 = 3;
+
 static PART_COUNTER: AtomicU64 = AtomicU64::new(1);
 
-fn ensure_rustls_provider() {
-    static INIT: Once = Once::new();
-    INIT.call_once(|| {
-        let _ = rustls::crypto::ring::default_provider().install_default();
-    });
-}
-
-/// Errors produced by the Hosted Sync v2 protocol and engine.
+/// Errors produced by the Hosted Sync protocol and engine.
 #[derive(Debug, Error)]
 pub enum SyncError {
     #[error("invalid sync origin: {0}")]
@@ -74,6 +100,28 @@ pub enum SyncError {
     #[error("sync session unauthorized or expired")]
     Unauthorized,
 
+    /// The service no longer speaks this App's protocol (`426`). Never
+    /// retried: only an update of the App helps.
+    #[error(
+        "this version of the App is too old for the sync service (protocol {SYNC_PROTOCOL}, needs {minimum})"
+    )]
+    UpgradeRequired { minimum: u32, current: u32 },
+
+    /// An operator emptied the account's stream on purpose. This device keeps
+    /// its library and uploads nothing.
+    #[error("the account's cloud copy was reset; this library no longer syncs")]
+    StreamReset,
+
+    /// The service lost writes it had confirmed (a backup was restored).
+    /// The engine repairs this itself; it reaches callers only when the
+    /// repair keeps failing.
+    #[error("the sync service was restored from a backup")]
+    StreamRestored { stream: String },
+
+    /// The first import found something in the account's stream.
+    #[error("the account already has content")]
+    StreamNotEmpty,
+
     #[error("cloud storage quota exceeded ({used_bytes} / {quota_bytes} bytes)")]
     QuotaExceeded {
         used_bytes: u64,
@@ -81,21 +129,22 @@ pub enum SyncError {
         hard_limit_bytes: u64,
     },
 
+    /// The service could not be reached at all.
     #[error("sync network offline or unreachable: {0}")]
     Offline(String),
+
+    /// A transfer that had started broke off or stopped moving.
+    #[error("sync transfer interrupted: {0}")]
+    Interrupted(String),
 
     #[error("sync server error ({status}): {message}")]
     Server {
         status: u16,
         code: Option<String>,
         message: String,
+        /// `Retry-After`, when the service named a time.
+        retry_after: Option<Duration>,
     },
-
-    /// The remote update in feed record `seq` builds on operations of
-    /// `doc_id` this device does not have. It was neither acknowledged nor
-    /// passed: the record is fetched again (see `SyncEngine`).
-    #[error("remote update {seq} for {doc_id} depends on changes this device does not have yet")]
-    MissingDependencies { doc_id: String, seq: u64 },
 
     #[error("store error: {0}")]
     Store(#[from] dr_store::StoreError),
@@ -124,9 +173,35 @@ impl SyncError {
         matches!(self, Self::QuotaExceeded { .. })
     }
 
-    /// Whether this error represents a transport/offline failure.
+    /// Whether the service could not be reached.
     pub fn is_offline(&self) -> bool {
         matches!(self, Self::Offline(_))
+    }
+
+    /// Whether retrying is pointless until the App or the account changes.
+    pub fn stops_sync(&self) -> bool {
+        matches!(self, Self::UpgradeRequired { .. } | Self::StreamReset)
+    }
+
+    /// Whether nothing else of a cycle can succeed after this error. Any
+    /// other failure stays with the step it happened in.
+    pub(crate) fn ends_cycle(&self) -> bool {
+        matches!(
+            self,
+            Self::Cancelled
+                | Self::Unauthorized
+                | Self::Offline(_)
+                | Self::StreamRestored { .. }
+                | Self::StreamNotEmpty
+        ) || self.stops_sync()
+    }
+
+    /// How long the service asked to be left alone.
+    pub fn retry_after(&self) -> Option<Duration> {
+        match self {
+            Self::Server { retry_after, .. } => *retry_after,
+            _ => None,
+        }
     }
 
     /// The kind of failure as a stable identifier (`sync.http-503`,
@@ -140,10 +215,14 @@ impl SyncError {
             Self::ObjectTooLarge { .. } => "sync.object-too-large",
             Self::Cancelled => "sync.cancelled",
             Self::Unauthorized => "sync.reauth-required",
+            Self::UpgradeRequired { .. } => "sync.upgrade-required",
+            Self::StreamReset => "sync.stream-reset",
+            Self::StreamRestored { .. } => "sync.stream-restored",
+            Self::StreamNotEmpty => "sync.stream-not-empty",
             Self::QuotaExceeded { .. } => "sync.quota-exceeded",
             Self::Offline(_) => "sync.offline",
+            Self::Interrupted(_) => "sync.interrupted",
             Self::Server { status, .. } => return format!("sync.http-{status}"),
-            Self::MissingDependencies { .. } => "sync.missing-dependencies",
             Self::Store(dr_store::StoreError::AlreadyOpen(_)) => "sync.store-already-open",
             Self::Store(dr_store::StoreError::Sqlite(_)) => "sync.store-sqlite",
             Self::Store(dr_store::StoreError::Io(_)) => "sync.store-io",
@@ -157,7 +236,7 @@ impl SyncError {
     }
 }
 
-/// Hosted account storage usage returned by `GET /api/sync/v1/usage`.
+/// Hosted account storage usage and limits.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct HostedUsage {
@@ -210,43 +289,72 @@ pub fn check_asset_quota(
     Ok(())
 }
 
-/// Kind and opaque metadata of an immutable object stored in the `loro-v2`
-/// object log.
+/// One of the two feeds of the account's stream, each with its own cursor.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Channel {
+    /// Updates, document and book tombstones.
+    Docs,
+    /// Attachments and their tombstones.
+    Assets,
+}
+
+impl Channel {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Docs => "docs",
+            Self::Assets => "assets",
+        }
+    }
+}
+
+/// An object or tombstone as committed, and as `/changes` returns it.
 ///
-/// Document IDs (`doc_id`) and document kinds (`kind`) are opaque strings:
-/// book catalog documents, chapters, v3 item trees and Agent conversations all
-/// travel as [`RemoteObjectPayload::LoroUpdate`] without hardcoding document
-/// kinds.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-pub enum RemoteObjectPayload {
-    /// An incremental Loro update batch or snapshot for `doc_id`.
-    #[serde(rename_all = "camelCase")]
-    LoroUpdate {
+/// Document ids and kinds are opaque strings: books, bodies and Agent
+/// conversations all travel as [`SyncItem::Update`].
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(
+    tag = "type",
+    rename_all = "camelCase",
+    rename_all_fields = "camelCase"
+)]
+pub enum SyncItem {
+    /// Loro updates of one document from `start_vv` (exclusive) to `end_vv`.
+    /// An empty `start_vv` makes it the document's complete history.
+    Update {
         doc_id: String,
         kind: String,
+        /// Absent for a document outside every book.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         book_id: Option<String>,
-        /// Base64url-encoded `VersionVector` after applying this batch.
-        vv_base64: String,
-        #[serde(default)]
-        is_snapshot: bool,
+        /// Content format of the document ([`dr_workspace::sync::content_format`]).
+        format: u32,
+        start_vv: String,
+        end_vv: String,
+        size: u64,
+        sha256: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        comp: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        raw_size: Option<u64>,
+        /// Reserved for end-to-end encryption; this version writes none and
+        /// reads none.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        enc: Option<serde_json::Value>,
     },
-    /// An immutable asset variant file belonging to `book_id`.
-    #[serde(rename_all = "camelCase")]
-    AssetBlob {
+    /// One immutable file of an attachment.
+    Asset {
         asset_id: String,
-        book_id: String,
         variant: String,
+        book_id: String,
         mime: String,
         ext: String,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         width: Option<u32>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         height: Option<u32>,
+        size: u64,
+        sha256: String,
     },
-    /// A document purge tombstone (`removals-v1`).
-    #[serde(rename_all = "camelCase")]
     DocPurge {
         doc_id: String,
         kind: String,
@@ -254,49 +362,315 @@ pub enum RemoteObjectPayload {
         book_id: Option<String>,
         purged_ms: i64,
     },
+    /// Every document and attachment of the book, for good.
+    BookPurge { book_id: String, purged_ms: i64 },
+    AssetPurge {
+        asset_id: String,
+        book_id: String,
+        purged_ms: i64,
+    },
 }
 
-/// Metadata record for a stored object in `/api/sync/v1/loro-v2/changes`.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+impl SyncItem {
+    /// Bytes of the body that travels with the item; tombstones have none.
+    pub fn size(&self) -> Option<u64> {
+        match self {
+            Self::Update { size, .. } | Self::Asset { size, .. } => Some(*size),
+            _ => None,
+        }
+    }
+
+    pub fn sha256(&self) -> Option<&str> {
+        match self {
+            Self::Update { sha256, .. } | Self::Asset { sha256, .. } => Some(sha256),
+            _ => None,
+        }
+    }
+
+    pub fn channel(&self) -> Channel {
+        match self {
+            Self::Update { .. } | Self::DocPurge { .. } | Self::BookPurge { .. } => Channel::Docs,
+            Self::Asset { .. } | Self::AssetPurge { .. } => Channel::Assets,
+        }
+    }
+}
+
+/// A record of `/changes`. The item stays as JSON until it is applied: one
+/// this version cannot read must not cost the rest of its page.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct RemoteObjectRecord {
+pub struct FeedRecord {
     pub seq: u64,
-    pub object_key: String,
-    pub sha256: String,
-    pub byte_length: u64,
-    pub created_at: String,
-    pub payload: RemoteObjectPayload,
+    pub id: String,
+    #[serde(flatten)]
+    pub item: serde_json::Map<String, serde_json::Value>,
 }
 
-/// Paginated response from `GET /api/sync/v1/loro-v2/changes`.
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+impl FeedRecord {
+    pub fn parse(&self) -> Result<SyncItem, serde_json::Error> {
+        serde_json::from_value(serde_json::Value::Object(self.item.clone()))
+    }
+
+    /// A string field of the item, whether or not the rest can be read.
+    pub fn text(&self, field: &str) -> Option<&str> {
+        self.item.get(field).and_then(serde_json::Value::as_str)
+    }
+}
+
+/// `GET /changes`.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ChangesPage {
-    pub changes: Vec<RemoteObjectRecord>,
-    pub next_cursor: u64,
+    pub stream: String,
+    pub records: Vec<FeedRecord>,
+    pub cursor: String,
     pub has_more: bool,
+    /// Documents whose complete history the service asks for.
+    #[serde(default)]
+    pub wanted: Vec<WantedDoc>,
+}
+
+/// A document the service needs in full, from a device that has all of `vv`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct WantedDoc {
+    pub doc_id: String,
+    pub vv: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum CommitStatus {
+    Stored,
+    Present,
+    MissingBase,
+    Purged,
+    Quota,
+    Invalid,
+}
+
+/// What the service holds of a document after a commit, for folding.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DocTally {
+    pub tail_count: u64,
+    pub tail_bytes: u64,
+    pub full_bytes: u64,
+}
+
+impl DocTally {
+    /// Whether the tail is long enough to fold into one complete history.
+    pub fn wants_folding(&self) -> bool {
+        self.tail_count >= 512
+            || (self.tail_count >= 64 && self.tail_bytes.saturating_mul(4) >= self.full_bytes)
+    }
+}
+
+/// One item's answer in a commit.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitResult {
+    pub status: CommitStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub seq: Option<u64>,
+    /// With `missingBase`: the version vector the service has.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub have: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub code: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub doc: Option<DocTally>,
+}
+
+/// `POST /commit`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitReply {
+    pub stream: String,
+    pub results: Vec<CommitResult>,
+    pub usage: HostedUsage,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct CommitHeader<'a> {
+    pub expect_empty: bool,
+    pub items: Vec<&'a SyncItem>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FetchHeader {
+    pub stream: String,
+    pub objects: Vec<FetchedObject>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum FetchStatus {
+    Ok,
+    Gone,
+    Deferred,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct FetchedObject {
+    pub id: String,
+    pub status: FetchStatus,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha256: Option<String>,
+}
+
+/// One document of `GET /inventory?channel=docs`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryDoc {
+    pub doc_id: String,
+    pub kind: String,
+    #[serde(default)]
+    pub book_id: Option<String>,
+    pub vv: String,
+    #[serde(default)]
+    pub purged: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryBook {
+    pub book_id: String,
+}
+
+/// One attachment file of `GET /inventory?channel=assets`.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InventoryAsset {
+    pub asset_id: String,
+    /// Absent on the tombstone of a whole attachment.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub variant: Option<String>,
+    pub book_id: String,
+    #[serde(default)]
+    pub purged: bool,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) struct InventoryPage {
+    pub stream: String,
+    #[serde(default)]
+    pub docs: Vec<InventoryDoc>,
+    #[serde(default)]
+    pub books: Vec<InventoryBook>,
+    #[serde(default)]
+    pub assets: Vec<InventoryAsset>,
+    #[serde(default)]
+    pub after: Option<String>,
+    pub has_more: bool,
+}
+
+/// Why an object cannot be used (`POST /damaged`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum DamageReason {
+    /// The bytes do not match their digest or length.
+    Hash,
+    /// The bytes do not decompress to `rawSize`.
+    Decompress,
+    /// Loro cannot read the bytes.
+    Import,
+}
+
+/// `vv` as it travels: canonical bytes, base64url.
+pub fn encode_vv(vv: &VersionVector) -> String {
+    URL_SAFE_NO_PAD.encode(dr_store::vv::encode(vv))
+}
+
+/// Read a version vector; anything but the canonical spelling is refused.
+pub fn decode_vv(text: &str) -> Result<VersionVector, SyncError> {
+    let bytes = URL_SAFE_NO_PAD
+        .decode(text)
+        .map_err(|e| SyncError::IntegrityMismatch {
+            expected: "a base64url version vector".into(),
+            actual: e.to_string(),
+        })?;
+    Ok(dr_store::vv::decode(&bytes)?)
+}
+
+/// `u32 LE` header length, the header, then the bodies in item order.
+pub(crate) fn frame_header(header: &impl Serialize) -> Result<Vec<u8>, SyncError> {
+    let json = serde_json::to_vec(header)?;
+    let mut out = Vec::with_capacity(4 + json.len());
+    out.extend_from_slice(&(json.len() as u32).to_le_bytes());
+    out.extend_from_slice(&json);
+    Ok(out)
+}
+
+/// Splits a framed batch into its JSON header and its concatenated bodies.
+pub(crate) fn split_frame(bytes: &[u8]) -> Option<(&[u8], &[u8])> {
+    let (length, rest) = bytes.split_first_chunk::<4>()?;
+    let length = u32::from_le_bytes(*length) as usize;
+    (length <= MAX_BATCH_HEADER_BYTES && length <= rest.len()).then(|| rest.split_at(length))
+}
+
+/// The bytes to send for `raw`, and whether they are compressed. Compression
+/// is used only where it makes the object smaller.
+pub fn compress(raw: Vec<u8>) -> (Vec<u8>, bool) {
+    match zstd::bulk::compress(&raw, ZSTD_LEVEL) {
+        Ok(packed) if packed.len() < raw.len() => (packed, true),
+        _ => (raw, false),
+    }
+}
+
+/// Undo [`compress`]: exactly `raw_size` bytes, and never more in memory,
+/// whatever the stream claims.
+pub fn decompress(packed: &[u8], raw_size: u64) -> Result<Vec<u8>, SyncError> {
+    if raw_size > MAX_RAW_BYTES {
+        return Err(SyncError::ObjectTooLarge {
+            size: raw_size,
+            limit: MAX_RAW_BYTES,
+        });
+    }
+    let mut raw = Vec::new();
+    zstd::stream::read::Decoder::with_buffer(packed)?
+        .take(raw_size + 1)
+        .read_to_end(&mut raw)?;
+    if raw.len() as u64 != raw_size {
+        return Err(SyncError::IntegrityMismatch {
+            expected: format!("{raw_size} bytes"),
+            actual: format!("{} bytes or more", raw.len()),
+        });
+    }
+    Ok(raw)
 }
 
 /// Compute the canonical `sha256:<lowercase-hex>` digest of `bytes`.
 pub fn sha256_digest(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    let digest = hasher.finalize();
+    format_digest(&Sha256::digest(bytes))
+}
+
+pub(crate) fn format_digest(digest: &[u8]) -> String {
+    use std::fmt::Write as _;
     let mut out = String::with_capacity(7 + 64);
     out.push_str("sha256:");
     for b in digest {
-        use std::fmt::Write as _;
         let _ = write!(&mut out, "{b:02x}");
     }
     out
 }
 
-/// Verify that `bytes` stay within [`MAX_OBJECT_BYTES`], match `expected_byte_length`
-/// (if provided), and match `expected_sha256`.
+/// Verify that `bytes` stay within [`MAX_OBJECT_BYTES`] and are the object
+/// its metadata names.
 pub fn verify_payload_integrity(
     bytes: &[u8],
     expected_sha256: &str,
-    expected_byte_length: Option<u64>,
+    expected_byte_length: u64,
 ) -> Result<(), SyncError> {
     let actual_len = bytes.len() as u64;
     if actual_len > MAX_OBJECT_BYTES {
@@ -305,23 +679,16 @@ pub fn verify_payload_integrity(
             limit: MAX_OBJECT_BYTES,
         });
     }
-    if let Some(expected_len) = expected_byte_length
-        && actual_len != expected_len
-    {
+    if actual_len != expected_byte_length {
         return Err(SyncError::IntegrityMismatch {
-            expected: format!("{expected_len} bytes"),
+            expected: format!("{expected_byte_length} bytes"),
             actual: format!("{actual_len} bytes"),
         });
     }
-    let normalized_expected = if expected_sha256.starts_with("sha256:") {
-        expected_sha256.to_ascii_lowercase()
-    } else {
-        format!("sha256:{}", expected_sha256.to_ascii_lowercase())
-    };
     let actual_sha256 = sha256_digest(bytes);
-    if actual_sha256 != normalized_expected {
+    if actual_sha256 != expected_sha256 {
         return Err(SyncError::IntegrityMismatch {
-            expected: normalized_expected,
+            expected: expected_sha256.to_owned(),
             actual: actual_sha256,
         });
     }
@@ -329,7 +696,7 @@ pub fn verify_payload_integrity(
 }
 
 /// Validate `base_url` and `request_url` against the Hosted Sync origin & path
-/// rules from `src-tauri/src/hosted_sync.rs`:
+/// rules:
 /// - Scheme must be `http` or `https`.
 /// - No username, password or fragment.
 /// - `base_url` must have no query string.
@@ -429,13 +796,11 @@ pub fn write_verified_file_atomic(
     dest: &Path,
     bytes: &[u8],
     expected_sha256: &str,
-    expected_byte_length: Option<u64>,
-    cancel: Option<&AtomicBool>,
+    expected_byte_length: u64,
+    cancel: &CancelToken,
 ) -> Result<(), SyncError> {
     validate_staging_path(dest)?;
-    if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-        return Err(SyncError::Cancelled);
-    }
+    cancel.check()?;
     verify_payload_integrity(bytes, expected_sha256, expected_byte_length)?;
 
     if let Some(parent) = dest.parent() {
@@ -446,16 +811,12 @@ pub fn write_verified_file_atomic(
     let write_res = (|| -> Result<(), SyncError> {
         let mut file = File::create(&part_path)?;
         for chunk in bytes.chunks(64 * 1024) {
-            if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-                return Err(SyncError::Cancelled);
-            }
+            cancel.check()?;
             file.write_all(chunk)?;
         }
         file.sync_all()?;
         drop(file);
-        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-            return Err(SyncError::Cancelled);
-        }
+        cancel.check()?;
         fs::rename(&part_path, dest)?;
         Ok(())
     })();
@@ -477,247 +838,52 @@ fn temp_part_path(dest: &Path) -> PathBuf {
 }
 
 #[derive(Deserialize)]
-struct ServerErrorBody {
+struct ErrorBody {
     #[serde(default)]
     code: Option<String>,
     #[serde(default)]
     message: Option<String>,
     #[serde(default)]
-    error: Option<String>,
-    #[serde(default, rename = "usedBytes")]
-    used_bytes: Option<u64>,
-    #[serde(default, rename = "quotaBytes")]
-    quota_bytes: Option<u64>,
-    #[serde(default, rename = "hardLimitBytes")]
-    hard_limit_bytes: Option<u64>,
+    stream: Option<String>,
+    #[serde(default)]
+    minimum: Option<u32>,
+    #[serde(default)]
+    current: Option<u32>,
 }
 
-/// Blocking HTTP client for `/api/sync/v1/loro-v2/...` and `/api/sync/v1/usage`.
-#[derive(Clone)]
-pub struct SyncHttpClient {
-    base_url: String,
-    http: reqwest::blocking::Client,
-}
-
-impl SyncHttpClient {
-    pub fn new(base_url: impl Into<String>) -> Result<Self, SyncError> {
-        ensure_rustls_provider();
-        let base_url = base_url.into().trim_end_matches('/').to_string();
-        let probe = format!("{base_url}/api/sync/v1/usage");
-        validate_sync_url(&base_url, &probe)?;
-        let http = reqwest::blocking::Client::builder()
-            .timeout(Duration::from_secs(30))
-            // The system's proxy; a development origin on this computer
-            // directly (`dr_platform::proxy`).
-            .proxy(dr_platform::proxy::system())
-            .build()
-            .map_err(|e| SyncError::Offline(e.to_string()))?;
-        Ok(Self { base_url, http })
-    }
-
-    pub fn base_url(&self) -> &str {
-        &self.base_url
-    }
-
-    fn validated_url(&self, path_and_query: &str) -> Result<Url, SyncError> {
-        let full = format!("{}{}", self.base_url, path_and_query);
-        validate_sync_url(&self.base_url, &full)
-    }
-
-    /// Fetch `GET /api/sync/v1/usage`.
-    pub fn fetch_usage(&self, access_token: &str) -> Result<HostedUsage, SyncError> {
-        let url = self.validated_url("/api/sync/v1/usage")?;
-        let resp = self
-            .http
-            .get(url)
-            .bearer_auth(access_token)
-            .header(SYNC_CAPABILITIES_HEADER, SYNC_CAPABILITIES_VALUE)
-            .send()
-            .map_err(|e| SyncError::Offline(e.to_string()))?;
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(parse_error_response(status.as_u16(), resp.text().ok()));
-        }
-        resp.json::<HostedUsage>().map_err(|e| SyncError::Server {
-            status: status.as_u16(),
-            code: None,
-            message: format!("invalid usage JSON: {e}"),
-        })
-    }
-
-    /// Upload an immutable object to `PUT /api/sync/v1/loro-v2/objects/<object_key>`.
-    pub fn put_object(
-        &self,
-        access_token: &str,
-        object_key: &str,
-        payload: &RemoteObjectPayload,
-        bytes: &[u8],
-        cancel: Option<&AtomicBool>,
-    ) -> Result<RemoteObjectRecord, SyncError> {
-        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-            return Err(SyncError::Cancelled);
-        }
-        let byte_len = bytes.len() as u64;
-        if byte_len > MAX_OBJECT_BYTES {
-            return Err(SyncError::ObjectTooLarge {
-                size: byte_len,
-                limit: MAX_OBJECT_BYTES,
-            });
-        }
-        let sha256 = sha256_digest(bytes);
-        let meta_json = serde_json::to_vec(payload)?;
-        let meta_b64 = URL_SAFE_NO_PAD.encode(&meta_json);
-        let encoded_key = URL_SAFE_NO_PAD.encode(object_key.as_bytes());
-        let path = format!("/api/sync/v1/{SYNC_NAMESPACE_LORO_V2}/objects/{encoded_key}");
-        let url = self.validated_url(&path)?;
-
-        let resp = self
-            .http
-            .put(url)
-            .bearer_auth(access_token)
-            .header(SYNC_CAPABILITIES_HEADER, SYNC_CAPABILITIES_VALUE)
-            .header(CONTENT_SHA256_HEADER, &sha256)
-            .header(OBJECT_META_HEADER, meta_b64)
-            .header("Content-Type", "application/octet-stream")
-            .body(bytes.to_vec())
-            .send()
-            .map_err(|e| SyncError::Offline(e.to_string()))?;
-
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(parse_error_response(status.as_u16(), resp.text().ok()));
-        }
-        resp.json::<RemoteObjectRecord>()
-            .map_err(|e| SyncError::Server {
-                status: status.as_u16(),
-                code: None,
-                message: format!("invalid object record JSON: {e}"),
-            })
-    }
-
-    /// Fetch `GET /api/sync/v1/loro-v2/changes?cursor=<cursor>&limit=<limit>&includeRemovals=1`.
-    pub fn list_changes(
-        &self,
-        access_token: &str,
-        cursor: u64,
-        limit: usize,
-    ) -> Result<ChangesPage, SyncError> {
-        let path = format!(
-            "/api/sync/v1/{SYNC_NAMESPACE_LORO_V2}/changes?cursor={cursor}&limit={limit}&includeRemovals=1"
-        );
-        let url = self.validated_url(&path)?;
-        let resp = self
-            .http
-            .get(url)
-            .bearer_auth(access_token)
-            .header(SYNC_CAPABILITIES_HEADER, SYNC_CAPABILITIES_VALUE)
-            .send()
-            .map_err(|e| SyncError::Offline(e.to_string()))?;
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(parse_error_response(status.as_u16(), resp.text().ok()));
-        }
-        resp.json::<ChangesPage>().map_err(|e| SyncError::Server {
-            status: status.as_u16(),
-            code: None,
-            message: format!("invalid changes page JSON: {e}"),
-        })
-    }
-
-    /// Whether this account has nothing at all in `loro-v2`: no update, asset
-    /// or removal was ever recorded (`GET …/changes?cursor=0&limit=1`, removals
-    /// included; the server keeps every removal, so a feed that ever held
-    /// something is never empty again). Asked once; an unreachable server or
-    /// an expired session is an error, never "empty".
-    pub fn feed_is_empty(&self, access_token: &str) -> Result<bool, SyncError> {
-        let page = self.list_changes(access_token, 0, 1)?;
-        Ok(page.changes.is_empty() && !page.has_more)
-    }
-
-    /// Download raw bytes of an object from `GET /api/sync/v1/loro-v2/objects/<encoded_key>`
-    /// and verify its SHA-256 and byte length before returning.
-    pub fn get_object_bytes(
-        &self,
-        access_token: &str,
-        object_key: &str,
-        expected_sha256: &str,
-        expected_byte_length: u64,
-        cancel: Option<&AtomicBool>,
-    ) -> Result<Vec<u8>, SyncError> {
-        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-            return Err(SyncError::Cancelled);
-        }
-        if expected_byte_length > MAX_OBJECT_BYTES {
-            return Err(SyncError::ObjectTooLarge {
-                size: expected_byte_length,
-                limit: MAX_OBJECT_BYTES,
-            });
-        }
-        let encoded_key = URL_SAFE_NO_PAD.encode(object_key.as_bytes());
-        let path = format!("/api/sync/v1/{SYNC_NAMESPACE_LORO_V2}/objects/{encoded_key}");
-        let url = self.validated_url(&path)?;
-        let resp = self
-            .http
-            .get(url)
-            .bearer_auth(access_token)
-            .header(SYNC_CAPABILITIES_HEADER, SYNC_CAPABILITIES_VALUE)
-            .send()
-            .map_err(|e| SyncError::Offline(e.to_string()))?;
-        let status = resp.status();
-        if !status.is_success() {
-            return Err(parse_error_response(status.as_u16(), resp.text().ok()));
-        }
-        let bytes = resp
-            .bytes()
-            .map_err(|e| SyncError::Offline(e.to_string()))?
-            .to_vec();
-        if cancel.is_some_and(|c| c.load(Ordering::SeqCst)) {
-            return Err(SyncError::Cancelled);
-        }
-        verify_payload_integrity(&bytes, expected_sha256, Some(expected_byte_length))?;
-        Ok(bytes)
-    }
-}
-
-fn parse_error_response(status: u16, body: Option<String>) -> SyncError {
-    if status == 401 {
-        return SyncError::Unauthorized;
-    }
-    let parsed = body
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<ServerErrorBody>(raw).ok());
-    if status == 413
-        || parsed
-            .as_ref()
-            .and_then(|p| p.code.as_deref())
-            .is_some_and(|c| c == "QUOTA_EXCEEDED")
-    {
-        let used_bytes = parsed
-            .as_ref()
-            .and_then(|p| p.used_bytes)
-            .unwrap_or(DEFAULT_QUOTA_BYTES);
-        let quota_bytes = parsed
-            .as_ref()
-            .and_then(|p| p.quota_bytes)
-            .unwrap_or(DEFAULT_QUOTA_BYTES);
-        let hard_limit_bytes = parsed
-            .as_ref()
-            .and_then(|p| p.hard_limit_bytes)
-            .unwrap_or(DEFAULT_HARD_LIMIT_BYTES);
-        return SyncError::QuotaExceeded {
-            used_bytes,
-            quota_bytes,
-            hard_limit_bytes,
-        };
-    }
+/// What a refused request means. The status and `code` decide, never the
+/// text; `413` is an oversized request, not a full quota.
+pub(crate) fn error_for_response(
+    status: u16,
+    retry_after: Option<Duration>,
+    body: &[u8],
+) -> SyncError {
+    let parsed = serde_json::from_slice::<ErrorBody>(body).ok();
     let code = parsed.as_ref().and_then(|p| p.code.clone());
+    match (status, code.as_deref()) {
+        (401, _) => return SyncError::Unauthorized,
+        (426, _) => {
+            return SyncError::UpgradeRequired {
+                minimum: parsed.as_ref().and_then(|p| p.minimum).unwrap_or(0),
+                current: parsed.as_ref().and_then(|p| p.current).unwrap_or(0),
+            };
+        }
+        (409, Some("STREAM_RESET")) => return SyncError::StreamReset,
+        (409, Some("STREAM_RESTORED")) => {
+            if let Some(stream) = parsed.as_ref().and_then(|p| p.stream.clone()) {
+                return SyncError::StreamRestored { stream };
+            }
+        }
+        (412, Some("STREAM_NOT_EMPTY")) => return SyncError::StreamNotEmpty,
+        _ => {}
+    }
     let message = parsed
-        .and_then(|p| p.message.or(p.error))
-        .or(body)
+        .and_then(|p| p.message)
         .unwrap_or_else(|| format!("HTTP {status}"));
     SyncError::Server {
         status,
         code,
         message,
+        retry_after,
     }
 }

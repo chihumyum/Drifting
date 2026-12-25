@@ -7,7 +7,7 @@
 //! - `sync.status` and `sync.now` workspace commands;
 //! - Drain on quit (`drain_and_detach`) and drain on library / account switch;
 //! - Book permanent purge (`book.trash` -> `book.purge`) with held-document
-//!   blocking (`AlreadyOpen`), preserved retry cursor, physical asset reclamation
+//!   blocking (`AlreadyOpen`), the tombstone kept for later, physical asset reclamation
 //!   on replica B once released, non-resurrection after offline/reconnect, and
 //!   strict isolation of the second book and outside-library sentinel file.
 
@@ -42,6 +42,7 @@ fn fast_schedule() -> SyncScheduleConfig {
         initial_backoff: Duration::from_millis(80),
         max_backoff: Duration::from_millis(320),
         drain_timeout: Duration::from_secs(4),
+        ..SyncScheduleConfig::default()
     }
 }
 
@@ -452,7 +453,6 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         "B blocks remote purge on held ProseSession",
         || rt_b.snapshot().blocked_on_open_doc,
     );
-    let blocked_cursor = rt_b.snapshot().cursor;
     assert!(
         ws_b.library()
             .purged(&ch_1_doc)
@@ -469,8 +469,8 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         2
     );
 
-    // Release B's open editor session and notify the runtime -> B retries from the
-    // preserved cursor, purges all docs of `book_1`, and reclaims B's physical asset files!
+    // Release B's open editor session and notify the runtime -> B takes up the
+    // tombstone it set aside, purges all docs of `book_1`, and reclaims B's physical asset files!
     drop(held_session_on_b);
     rt_b.notify_holder_released();
 
@@ -482,7 +482,6 @@ fn two_devices_auto_sync_offline_recovery_drain_switch_and_book_purge_asset_recl
         "B finishes book purge and reclaims physical asset files",
         || {
             !rt_b.snapshot().blocked_on_open_doc
-                && rt_b.snapshot().cursor > blocked_cursor
                 && ws_b.library().book_purged(&book_1).unwrap_or(false)
                 && ws_b
                     .library()

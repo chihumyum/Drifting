@@ -1,21 +1,27 @@
-//! M36 Hosted Sync v2: Loro object-log protocol (`loro-v2`), incremental
-//! document/asset sync engine and paper-corner sync status state machine.
+//! M36 Hosted Sync: the `loro-v2` client, the incremental document and
+//! attachment engine, its background runtime and the paper-corner sync
+//! status state machine (`docs/rust-rewrite/modules/m36-sync-v2.md`).
 //!
 //! This crate lives in `Layer::Services` and does not depend on GPUI.
 
+mod backoff;
+pub mod client;
 pub mod diagnostics;
 pub mod engine;
 pub mod fake_server;
 pub mod health;
+mod listen;
+mod memory;
 pub mod protocol;
+mod pull;
+mod push;
 pub mod quota_gate;
+mod repair;
 pub mod runtime;
 
+pub use client::{CancelToken, SyncHttpClient};
 pub use diagnostics::diagnostics_snapshot;
-pub use engine::{
-    AfterRemotePurgeHook, BeforeRemotePurgeHook, PullProgress, PullProgressHook, SYNC_STATE_SCOPE,
-    SyncCycleReport, SyncEngine,
-};
+pub use engine::{PullProgress, PullProgressHook, SyncCycleReport, SyncEngine};
 pub use fake_server::FakeSyncServer;
 pub use health::{
     PaperSyncMarkPresentation, SYNC_FAILING_CYCLES, SYNC_FAILING_FOR_MS, SYNC_MARK_LINGER_MS,
@@ -24,12 +30,11 @@ pub use health::{
     SyncStatusAction, SyncStatusVisual, evaluate_paper_sync_mark, sync_corner_for,
     sync_library_corner_for, sync_problems_of, sync_status_actions_for,
 };
+pub use memory::SYNC_STATE_SCOPE;
 pub use protocol::{
-    CONTENT_SHA256_HEADER, ChangesPage, DEFAULT_HARD_LIMIT_BYTES, DEFAULT_QUOTA_BYTES, HostedUsage,
-    MAX_OBJECT_BYTES, OBJECT_META_HEADER, RemoteObjectPayload, RemoteObjectRecord,
-    SYNC_CAPABILITIES_HEADER, SYNC_CAPABILITIES_VALUE, SYNC_NAMESPACE_LORO_V2, SyncError,
-    SyncHttpClient, check_asset_quota, sha256_digest, validate_staging_path, validate_sync_url,
-    verify_payload_integrity, write_verified_file_atomic,
+    DEFAULT_HARD_LIMIT_BYTES, DEFAULT_QUOTA_BYTES, HostedUsage, MAX_OBJECT_BYTES,
+    SYNC_NAMESPACE_LORO_V2, SyncError, check_asset_quota, sha256_digest, validate_staging_path,
+    validate_sync_url, verify_payload_integrity, write_verified_file_atomic,
 };
 pub use quota_gate::{AssetRefusedCallback, QuotaGate, USAGE_MAX_AGE};
 pub use runtime::{
@@ -40,7 +45,6 @@ pub use runtime::{
 #[cfg(test)]
 mod tests {
     use std::fs;
-    use std::sync::atomic::{AtomicBool, Ordering};
 
     use dr_store::asset::{MAX_COPY_BYTES, SourceImport, Variant, VariantBytes};
     use dr_store::{Library, LibraryOptions, OpenDoc, Origin};
@@ -82,22 +86,22 @@ mod tests {
     }
 
     #[test]
-    fn an_account_feed_is_empty_until_anything_is_recorded_and_errors_are_never_empty() {
+    fn an_account_is_empty_until_anything_is_recorded_and_errors_are_never_empty() {
         let token = "tok-feed-empty";
         let server = FakeSyncServer::start(token);
         let client = SyncHttpClient::new(server.base_url()).expect("client");
-        assert!(client.feed_is_empty(token).expect("asked"));
+        assert!(client.stream_is_empty(token).expect("asked"));
         assert!(
             client
-                .feed_is_empty("tok-someone-else")
+                .stream_is_empty("tok-someone-else")
                 .unwrap_err()
                 .is_unauthorized()
         );
         server.set_offline(true);
-        assert!(client.feed_is_empty(token).unwrap_err().is_offline());
+        assert!(client.stream_is_empty(token).unwrap_err().is_offline());
         server.set_offline(false);
         server.set_forced_status_error(Some(503));
-        assert!(client.feed_is_empty(token).is_err());
+        assert!(client.stream_is_empty(token).is_err());
         server.set_forced_status_error(None);
 
         let dir = TempDir::new().expect("dir");
@@ -105,7 +109,7 @@ mod tests {
         write_loro_text(&lib, "book:b1", "book", Some("b1"), "one");
         let mut engine = SyncEngine::new(server.base_url(), &lib).expect("engine");
         engine.sync_once(&lib, token).expect("upload");
-        assert!(!client.feed_is_empty(token).expect("asked"));
+        assert!(!client.stream_is_empty(token).expect("asked"));
     }
 
     #[test]
@@ -252,8 +256,8 @@ mod tests {
         write_loro_text(&lib_a, "doc:3", "opaque-kind", Some("b1"), "Doc 3 text");
 
         let mut engine_a = SyncEngine::new(server.base_url(), &lib_a).expect("engine a");
-        // Drop the connection after 1 PUT request on the server.
-        server.set_fail_after_requests(Some(1));
+        // The connection is gone before the first batch gets through.
+        server.set_fail_after_requests(Some(0));
         let err = engine_a
             .sync_once_at(&lib_a, "tok-resume", 1_000)
             .expect_err("mid-sync disconnect should fail");
@@ -268,25 +272,25 @@ mod tests {
         let rep_a = engine_a
             .sync_once_at(&lib_a, "tok-resume", 2_000)
             .expect("resume sync a");
-        assert_eq!(rep_a.uploaded_docs, 2);
+        assert_eq!(rep_a.uploaded_docs, 3);
         assert_eq!(engine_a.corner_state(Some("b1"), 2_000), None);
 
         // Now interrupt replica B halfway through downloading.
         let mut engine_b = SyncEngine::new(server.base_url(), &lib_b).expect("engine b");
-        // 1 request for list_changes + 1 request for first object, then fail on second object.
-        server.set_fail_after_requests(Some(2));
+        // The feed is listed, then nothing can be fetched.
+        server.set_fail_after_requests(Some(1));
         let err_b = engine_b
             .sync_once_at(&lib_b, "tok-resume", 3_000)
             .expect_err("mid-download disconnect should fail");
         assert!(err_b.is_offline());
-        assert_eq!(engine_b.cursor(), 1);
+        assert_eq!(engine_b.cursor(), 0, "what is not applied is read again");
 
-        // Reconnect and finish downloading the remaining 2 documents.
+        // Reconnect and finish downloading.
         server.set_fail_after_requests(None);
         let rep_b = engine_b
             .sync_once_at(&lib_b, "tok-resume", 4_000)
             .expect("resume download b");
-        assert_eq!(rep_b.downloaded_docs, 2);
+        assert_eq!(rep_b.downloaded_docs, 3);
         assert_eq!(lib_b.docs(None, None).expect("docs b").len(), 3);
         for id in ["doc:1", "doc:2", "doc:3"] {
             assert_eq!(read_loro_text(&lib_a, id), read_loro_text(&lib_b, id));
@@ -636,6 +640,7 @@ mod tests {
             status: 502,
             code: None,
             message: "bad gateway".into(),
+            retry_after: None,
         };
         tracker.finish_cycle_err(Some("b1"), &server_err, 10_000);
         assert_eq!(
@@ -769,37 +774,26 @@ mod tests {
                 &dest,
                 payload,
                 "sha256:0000",
-                Some(payload.len() as u64),
-                None
+                payload.len() as u64,
+                &CancelToken::default()
             )
             .is_err()
         );
         assert!(!dest.exists());
 
         // Cancelled transfer must fail and leave no file.
-        let cancel = AtomicBool::new(true);
+        let cancel = CancelToken::default();
+        cancel.cancel();
         assert!(matches!(
-            write_verified_file_atomic(
-                &dest,
-                payload,
-                &sha,
-                Some(payload.len() as u64),
-                Some(&cancel)
-            ),
+            write_verified_file_atomic(&dest, payload, &sha, payload.len() as u64, &cancel),
             Err(SyncError::Cancelled)
         ));
         assert!(!dest.exists());
 
         // Valid transfer writes atomically.
-        cancel.store(false, Ordering::SeqCst);
-        write_verified_file_atomic(
-            &dest,
-            payload,
-            &sha,
-            Some(payload.len() as u64),
-            Some(&cancel),
-        )
-        .expect("atomic write");
+        cancel.reset();
+        write_verified_file_atomic(&dest, payload, &sha, payload.len() as u64, &cancel)
+            .expect("atomic write");
         assert_eq!(fs::read(&dest).expect("read"), payload);
     }
 }

@@ -125,6 +125,10 @@ pub struct SyncHealthSnapshot {
     pub init_failed: bool,
     pub reauth_required: bool,
     pub quota_exceeded: bool,
+    /// Sync has ended for good until the App or the account changes: the App
+    /// is too old for the service, or an operator reset the account.
+    #[serde(default)]
+    pub stopped: bool,
     pub library_busy: bool,
     pub library_busy_since_ms: Option<u64>,
     pub library_busy_until_ms: Option<u64>,
@@ -190,29 +194,34 @@ fn busy_visible(
     }
 }
 
-fn library_level_problem(snapshot: &SyncHealthSnapshot, now_ms: u64) -> Option<SyncProblem> {
+/// Everything wrong with the library as a whole, the most pressing first. An
+/// expired session does not hide a full quota.
+fn library_level_problems(snapshot: &SyncHealthSnapshot, now_ms: u64) -> Vec<SyncProblem> {
     if !snapshot.hosted_enabled || snapshot.paused {
-        return None;
+        return Vec::new();
     }
-    if snapshot.init_failed {
-        return Some(SyncProblem::NotStarted);
-    }
-    if snapshot.reauth_required {
-        return Some(SyncProblem::Reauth);
-    }
-    if snapshot.quota_exceeded {
-        return Some(SyncProblem::Quota);
-    }
-    if !snapshot.offline
+    let failing = !snapshot.offline
         && failing_escalated(
             snapshot.library_failed_cycles,
             snapshot.library_failing_since_ms,
             now_ms,
-        )
-    {
-        return Some(SyncProblem::Failing);
-    }
-    None
+        );
+    [
+        (
+            snapshot.init_failed || snapshot.stopped,
+            SyncProblem::NotStarted,
+        ),
+        (snapshot.reauth_required, SyncProblem::Reauth),
+        (snapshot.quota_exceeded, SyncProblem::Quota),
+        (failing, SyncProblem::Failing),
+    ]
+    .into_iter()
+    .filter_map(|(there, problem)| there.then_some(problem))
+    .collect()
+}
+
+fn library_level_problem(snapshot: &SyncHealthSnapshot, now_ms: u64) -> Option<SyncProblem> {
+    library_level_problems(snapshot, now_ms).first().copied()
 }
 
 /// Compute the corner state for `book_id` at `now_ms`.
@@ -329,7 +338,7 @@ pub fn sync_problems_of(snapshot: &SyncHealthSnapshot, now_ms: u64) -> Vec<SyncP
             out.push(p);
         }
     };
-    if let Some(problem) = library_level_problem(snapshot, now_ms) {
+    for problem in library_level_problems(snapshot, now_ms) {
         push_unique(problem);
     }
     for b in snapshot.books.values() {
@@ -449,6 +458,10 @@ impl SyncHealthTracker {
         self.snapshot.quota_exceeded = exceeded;
     }
 
+    pub fn set_stopped(&mut self, stopped: bool) {
+        self.snapshot.stopped = stopped;
+    }
+
     pub fn set_init_failed(&mut self, failed: bool, message: Option<String>) {
         self.snapshot.init_failed = failed;
         if failed {
@@ -506,6 +519,7 @@ impl SyncHealthTracker {
         self.snapshot.reauth_required = false;
         self.snapshot.quota_exceeded = false;
         self.snapshot.init_failed = false;
+        self.snapshot.stopped = false;
         self.snapshot.offline = false;
         self.snapshot.last_error = None;
         self.snapshot.last_error_code = None;
@@ -543,6 +557,32 @@ impl SyncHealthTracker {
         }
     }
 
+    /// A cycle that says nothing about what failed before: it gave way to
+    /// something else, or left out what waits its time after a failure.
+    pub fn finish_cycle_in_part(&mut self, now_ms: u64) {
+        let failing = (
+            self.snapshot.library_failing_since_ms,
+            self.snapshot.library_failed_cycles,
+            self.snapshot.last_error.take(),
+            self.snapshot.last_error_code.take(),
+            self.snapshot.quota_exceeded,
+            self.snapshot.reauth_required,
+            self.snapshot.stopped,
+            self.snapshot.offline,
+        );
+        self.finish_cycle_ok(None, now_ms);
+        (
+            self.snapshot.library_failing_since_ms,
+            self.snapshot.library_failed_cycles,
+            self.snapshot.last_error,
+            self.snapshot.last_error_code,
+            self.snapshot.quota_exceeded,
+            self.snapshot.reauth_required,
+            self.snapshot.stopped,
+            self.snapshot.offline,
+        ) = failing;
+    }
+
     /// Record a failed sync cycle at `now_ms`.
     pub fn finish_cycle_err(
         &mut self,
@@ -563,16 +603,22 @@ impl SyncHealthTracker {
 
         self.snapshot.last_error = Some(err.to_string());
         self.snapshot.last_error_code = Some(err.code());
+        self.snapshot.offline = err.is_offline();
         if err.is_unauthorized() {
             self.snapshot.reauth_required = true;
             return;
         }
-        if err.is_quota_exceeded() {
-            self.snapshot.quota_exceeded = true;
+        if err.stops_sync() {
+            self.snapshot.stopped = true;
             return;
         }
-        if err.is_offline() {
-            self.snapshot.offline = true;
+        if err.is_quota_exceeded() {
+            // Everything but what did not fit went through.
+            self.snapshot.quota_exceeded = true;
+            self.snapshot.reauth_required = false;
+            self.snapshot.library_failing_since_ms = None;
+            self.snapshot.library_failed_cycles = 0;
+            return;
         }
 
         if let Some(id) = book_id {

@@ -1,36 +1,42 @@
 //! Background scheduler and lifecycle coordinator for [`SyncEngine`].
 //!
-//! Drives automatic Hosted Sync v2 in production and integration tests:
-//! - Periodic background sync while an account library is open and signed in;
+//! Drives automatic Hosted Sync in production and integration tests:
+//! - Other devices' changes are heard as they are committed while the App is
+//!   in front ([`crate::listen`]); periodic cycles are the fallback, and rare
+//!   in the background;
 //! - Trailing-debounced sync on local document, asset and purge commits
 //!   (coalescing rapid consecutive edits into a single sync cycle, plus one
-//!   follow-up cycle if local edits arrive while a cycle is in flight);
-//! - Exponential backoff on transient failures, pausing automatic loops on
-//!   `401` (`Reauth`) and `413` (`Quota`) until credentials change or the
-//!   author clicks Retry;
+//!   follow-up cycle if local edits arrive while a cycle is in flight), at
+//!   once when the App goes to the background or a document closes;
+//! - Backoff with chance in it on transient failures, never shorter than the
+//!   service asks for. Attachments wait alone when only they failed. An
+//!   expired session (`401`), an App too old for the service (`426`) and an
+//!   account reset by an operator end automatic cycles until credentials
+//!   change or the author clicks Retry;
 //! - Ordered drain of pending local uploads before switching accounts,
 //!   switching libraries or exiting the app, always bound to the outgoing
 //!   generation's own `(Library, base_url, access_token)` so cross-account
-//!   contamination is impossible;
+//!   contamination is impossible. A cycle under way gives way to it at once,
+//!   and it gives up at its time limit;
 //! - Strict silence (zero network requests) in local-only mode or when signed out.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::thread::{self, JoinHandle, ThreadId};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
-use dr_store::{Library, LibrarySubscription, Origin, StoreError, StoreEvent};
+use dr_store::{Library, LibrarySubscription, Origin, StoreEvent};
 use dr_workspace::{SyncController, SyncNowOutput, SyncStatusSnapshot, Workspace, WsError};
 use serde::{Deserialize, Serialize};
 
-use crate::engine::{
-    AfterRemotePurgeHook, BeforeRemotePurgeHook, PullProgress, PullProgressHook, SyncCycleReport,
-    SyncEngine,
-};
+use crate::backoff::Backoff;
+use crate::client::{CancelToken, SyncHttpClient};
+use crate::engine::{PullProgress, PullProgressHook, SyncCycleReport, SyncEngine};
 use crate::health::{SyncHealthSnapshot, SyncHealthTracker};
+use crate::listen::{Line, Listener};
 use crate::protocol::{HostedUsage, SyncError};
 use crate::quota_gate::{AssetRefusedCallback, QuotaGate};
 
@@ -39,14 +45,16 @@ static NEXT_TARGET_ID: AtomicU64 = AtomicU64::new(1);
 /// Timing parameters for [`SyncRuntime`].
 #[derive(Clone, Debug)]
 pub struct SyncScheduleConfig {
-    /// Interval between idle background sync checks while connected.
+    /// Interval between idle sync checks while the App is in front.
     pub periodic_interval: Duration,
+    /// The same in the background.
+    pub background_interval: Duration,
     /// Trailing quiet window after a local edit before uploading.
     pub edit_debounce: Duration,
     /// Maximum delay from the first coalesced edit before forcing an upload
     /// during continuous writing.
     pub max_debounce_wait: Duration,
-    /// Initial retry delay after a transient failure.
+    /// Initial retry delay after a transient failure (half of it by chance).
     pub initial_backoff: Duration,
     /// Maximum retry delay for exponential backoff.
     pub max_backoff: Duration,
@@ -58,8 +66,9 @@ impl Default for SyncScheduleConfig {
     fn default() -> Self {
         Self {
             periodic_interval: Duration::from_secs(30),
-            edit_debounce: Duration::from_millis(1_500),
-            max_debounce_wait: Duration::from_secs(8),
+            background_interval: Duration::from_secs(5 * 60),
+            edit_debounce: Duration::from_secs(5),
+            max_debounce_wait: Duration::from_secs(30),
             initial_backoff: Duration::from_secs(2),
             max_backoff: Duration::from_secs(60),
             drain_timeout: Duration::from_secs(5),
@@ -109,13 +118,11 @@ impl SyncSessionMode {
     }
 }
 
-/// Open [`Library`] attachment plus optional coordinator hooks for remote
-/// purges and imports.
+/// The open [`Library`] to sync, and the workspace over it where there is
+/// one ([`attach_workspace_target`]).
 pub struct SyncTarget {
     id: u64,
     pub library: Library,
-    pub before_remote_purge: Option<BeforeRemotePurgeHook>,
-    pub after_remote_purge: Option<AfterRemotePurgeHook>,
     workspace: Option<dr_workspace::WeakWorkspace>,
 }
 
@@ -125,30 +132,14 @@ impl SyncTarget {
         Self {
             id: NEXT_TARGET_ID.fetch_add(1, Ordering::Relaxed),
             library,
-            before_remote_purge: None,
-            after_remote_purge: None,
             workspace: None,
         }
-    }
-
-    #[must_use]
-    pub fn with_before_remote_purge(mut self, hook: BeforeRemotePurgeHook) -> Self {
-        self.before_remote_purge = Some(hook);
-        self
-    }
-
-    #[must_use]
-    pub fn with_after_remote_purge(mut self, hook: AfterRemotePurgeHook) -> Self {
-        self.after_remote_purge = Some(hook);
-        self
     }
 
     /// Construct the same coordinated engine for the scheduler and
     /// foreground callers. Never attach repairs without the write lease.
     pub fn engine(&self, base_url: impl Into<String>) -> Result<SyncEngine, SyncError> {
         let mut engine = SyncEngine::new(base_url, &self.library)?;
-        engine.set_before_remote_purge(self.before_remote_purge.clone());
-        engine.set_after_remote_purge(self.after_remote_purge.clone());
         engine.workspace = self.workspace.clone();
         Ok(engine)
     }
@@ -173,6 +164,13 @@ pub struct SyncRuntimeSnapshot {
     pub pending_assets: usize,
     pub pending_purges: usize,
     pub blocked_on_open_doc: bool,
+    /// Records this device cannot use yet, and uploads and attachments the
+    /// service does not take. They hold up nothing else and are shown in
+    /// the diagnostic summary only.
+    #[serde(default)]
+    pub set_aside: usize,
+    #[serde(default)]
+    pub not_taken: usize,
     #[serde(default)]
     pub user_paused: bool,
     /// How far the cycle under way has got bringing the account's books
@@ -198,9 +196,6 @@ enum WorkerCommand {
         paused: bool,
         reply: Option<mpsc::Sender<()>>,
     },
-    FetchUsage {
-        reply: mpsc::Sender<Result<HostedUsage, SyncError>>,
-    },
     PauseForRelease {
         reply: mpsc::Sender<()>,
     },
@@ -215,24 +210,74 @@ enum WorkerCommand {
     },
 }
 
-#[derive(Default)]
 struct SharedQueue {
     commands: VecDeque<WorkerCommand>,
     local_dirty_first_at: Option<Instant>,
     local_dirty_due_at: Option<Instant>,
     manual_retry_requested: bool,
     holder_released: bool,
+    /// Another device committed something.
+    news: bool,
+    /// Whether the App is in front, and whether that changed.
+    foreground: bool,
+    foreground_changed: bool,
+    /// The cycle under way, which gives way to commands.
+    running: Option<CancelToken>,
     shutdown: bool,
+}
+
+impl Default for SharedQueue {
+    fn default() -> Self {
+        Self {
+            commands: VecDeque::new(),
+            local_dirty_first_at: None,
+            local_dirty_due_at: None,
+            manual_retry_requested: false,
+            holder_released: false,
+            news: false,
+            foreground: true,
+            foreground_changed: false,
+            running: None,
+            shutdown: false,
+        }
+    }
+}
+
+impl SharedQueue {
+    /// What local edits wait for is taken care of by the cycle about to run.
+    fn take_edits(&mut self) {
+        self.local_dirty_first_at = None;
+        self.local_dirty_due_at = None;
+    }
+
+    /// Upload what waits for the typing to pause now.
+    fn flush(&mut self) {
+        if self.local_dirty_due_at.is_some() {
+            self.local_dirty_due_at = Some(Instant::now());
+        }
+    }
 }
 
 struct SharedState {
     snapshot: Mutex<SyncRuntimeSnapshot>,
     on_change: Mutex<Option<StateChangeCallback>>,
     on_asset_refused: Mutex<Option<AssetRefusedCallback>>,
-    active_cancel: Mutex<Option<Arc<AtomicBool>>>,
+    /// The connection and token to ask for usage with, without waiting for
+    /// a cycle.
+    account: Mutex<Option<(SyncHttpClient, String)>>,
+    /// Stops a drain that ran out of time.
+    draining: Mutex<Option<CancelToken>>,
 }
 
 impl SharedState {
+    fn set_account(&self, generation: Option<&ActiveGeneration>) {
+        *self.account.lock().unwrap_or_else(|e| e.into_inner()) = generation.map(|g| {
+            // Asking for usage is no part of a cycle and outlives none.
+            let client = g.engine.client().with_cancel(CancelToken::default());
+            (client, g.access_token.clone())
+        });
+    }
+
     /// The progress of the pull under way, into the published snapshot.
     fn publish_pull(&self, pull: PullProgress) {
         let (next, cb) = {
@@ -311,7 +356,7 @@ struct ActiveGeneration {
     drained_for_signout: bool,
     blocked_on_open_doc: bool,
     completed_cycles: u64,
-    backoff_failures: u32,
+    backoff: Backoff,
     last_sync_ok_ms: Option<u64>,
     last_report: Option<SyncCycleReport>,
     immediate_due: bool,
@@ -319,7 +364,23 @@ struct ActiveGeneration {
     next_retry_at: Option<Instant>,
 }
 
-/// Background Hosted Sync v2 runtime.
+impl ActiveGeneration {
+    /// Whether cycles may run by themselves.
+    fn automatic(&self) -> bool {
+        !self.paused_for_action && !self.paused_for_release && !self.user_paused
+    }
+
+    /// Where news would be heard, once the docs channel has been read.
+    fn line(&self) -> Option<Line> {
+        Some(Line {
+            client: self.engine.client().clone(),
+            token: self.access_token.clone(),
+            from: self.engine.listen_from()?,
+        })
+    }
+}
+
+/// Background Hosted Sync runtime.
 pub struct SyncRuntime {
     config: SyncScheduleConfig,
     queue: Arc<(Mutex<SharedQueue>, Condvar)>,
@@ -341,7 +402,8 @@ impl SyncRuntime {
             snapshot: Mutex::new(initial_snap),
             on_change: Mutex::new(None),
             on_asset_refused: Mutex::new(None),
-            active_cancel: Mutex::new(None),
+            account: Mutex::new(None),
+            draining: Mutex::new(None),
         });
 
         let queue_bg = Arc::clone(&queue);
@@ -395,89 +457,131 @@ impl SyncRuntime {
             .clone()
     }
 
+    /// Changes the queue and wakes the worker.
+    fn wake(&self, change: impl FnOnce(&mut SharedQueue)) {
+        let (lock, cvar) = &*self.queue;
+        change(&mut lock.lock().unwrap_or_else(|e| e.into_inner()));
+        cvar.notify_one();
+    }
+
+    /// Queues a command. A cycle under way gives way to it: what it leaves
+    /// undone is done by the drain that follows, or by the next cycle.
+    fn command(&self, command: WorkerCommand) {
+        self.wake(|q| {
+            if let Some(running) = &q.running {
+                running.cancel();
+            }
+            q.commands.push_back(command);
+        });
+    }
+
+    /// Waits for a drain for its time limit, then stops it: the worker lets
+    /// go of the library either way.
+    fn drained(
+        &self,
+        reply: &mpsc::Receiver<Result<SyncCycleReport, SyncError>>,
+    ) -> Result<SyncCycleReport, SyncError> {
+        reply
+            .recv_timeout(self.config.drain_timeout)
+            .unwrap_or_else(|_| {
+                if let Some(draining) = &*self
+                    .shared
+                    .draining
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                {
+                    draining.cancel();
+                }
+                let _ = reply.recv_timeout(Duration::from_secs(1));
+                Err(SyncError::Offline("the last upload ran out of time".into()))
+            })
+    }
+
     /// Reconfigure the attached library and session mode asynchronously.
     pub fn configure_async(&self, target: Option<SyncTarget>, mode: SyncSessionMode) {
-        let (lock, cvar) = &*self.queue;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.commands.push_back(WorkerCommand::Configure {
+        self.command(WorkerCommand::Configure {
             target,
             mode,
             reply: None,
         });
-        cvar.notify_one();
     }
 
     /// Reconfigure the attached library and session mode and wait until the
     /// worker has applied it (including draining any outgoing library/account).
     pub fn configure(&self, target: Option<SyncTarget>, mode: SyncSessionMode) {
         let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands.push_back(WorkerCommand::Configure {
-                target,
-                mode,
-                reply: Some(tx),
-            });
-            cvar.notify_one();
-        }
+        self.command(WorkerCommand::Configure {
+            target,
+            mode,
+            reply: Some(tx),
+        });
         let _ = rx.recv_timeout(self.config.drain_timeout.saturating_mul(2));
     }
 
     /// Pause or resume automatic background sync cycles on behalf of the author.
     pub fn set_user_paused(&self, paused: bool) {
-        let (lock, cvar) = &*self.queue;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.commands.push_back(WorkerCommand::SetUserPaused {
+        self.command(WorkerCommand::SetUserPaused {
             paused,
             reply: None,
         });
-        cvar.notify_one();
+    }
+
+    /// Whether the App is in front. In the background it uploads what is
+    /// waiting at once, stops listening for news and checks rarely; coming
+    /// back it checks at once.
+    pub fn set_foreground(&self, foreground: bool) {
+        self.wake(|q| {
+            if q.foreground != foreground {
+                q.foreground = foreground;
+                q.foreground_changed = true;
+            }
+            if !foreground {
+                q.flush();
+            }
+        });
+    }
+
+    /// Upload local changes now instead of when the typing pauses (a book
+    /// closes, say).
+    pub fn flush_edits(&self) {
+        self.wake(SharedQueue::flush);
     }
 
     /// Fetch the connected account's Hosted Sync storage usage and quota limits.
     pub fn fetch_usage(&self) -> Result<HostedUsage, SyncError> {
-        let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands
-                .push_back(WorkerCommand::FetchUsage { reply: tx });
-            cvar.notify_one();
+        let account = self
+            .shared
+            .account
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        match account {
+            Some((client, token)) => client.fetch_usage(&token),
+            None => Err(SyncError::Offline(format!(
+                "Hosted Sync is not active ({})",
+                self.snapshot().mode
+            ))),
         }
-        rx.recv_timeout(self.config.drain_timeout.saturating_mul(2))
-            .map_err(|_| SyncError::Offline("fetch_usage timed out".into()))?
     }
 
     /// Request an immediate retry (e.g. from the paper-corner hover card or
     /// notification bell Retry button) without blocking the UI thread.
     pub fn trigger_retry(&self) {
-        let (lock, cvar) = &*self.queue;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.manual_retry_requested = true;
-        cvar.notify_one();
+        self.wake(|q| q.manual_retry_requested = true);
     }
 
     /// Notify the runtime that an open document holder may have closed so a
     /// previously blocked remote `DocPurge` (`AlreadyOpen`) can retry promptly.
     pub fn notify_holder_released(&self) {
-        let (lock, cvar) = &*self.queue;
-        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-        q.holder_released = true;
-        cvar.notify_one();
+        self.wake(|q| q.holder_released = true);
     }
 
     /// Run one full sync cycle now and return its report or error.
     pub fn sync_now(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands.push_back(WorkerCommand::SyncNow { reply: tx });
-            cvar.notify_one();
-        }
+        self.wake(|q| q.commands.push_back(WorkerCommand::SyncNow { reply: tx }));
         rx.recv_timeout(self.config.drain_timeout.saturating_mul(3))
-            .map_err(|_| SyncError::Offline("sync_now timed out".into()))?
+            .map_err(|_| SyncError::Interrupted("sync goes on in the background".into()))?
     }
 
     /// Drain pending local uploads while keeping the library attached, then
@@ -485,15 +589,8 @@ impl SyncRuntime {
     /// `POST /api/auth/sign-out` revokes the current bearer token).
     pub fn drain_before_sign_out(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands
-                .push_back(WorkerCommand::DrainBeforeSignOut { reply: tx });
-            cvar.notify_one();
-        }
-        rx.recv_timeout(self.config.drain_timeout)
-            .unwrap_or_else(|_| Err(SyncError::Offline("sign-out drain timed out".into())))
+        self.command(WorkerCommand::DrainBeforeSignOut { reply: tx });
+        self.drained(&rx)
     }
 
     /// Freeze automatic background cycles and wait for any in-flight cycle to
@@ -501,13 +598,7 @@ impl SyncRuntime {
     /// remote imports before [`Self::drain_and_detach`].
     pub fn pause_for_release(&self) {
         let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands
-                .push_back(WorkerCommand::PauseForRelease { reply: tx });
-            cvar.notify_one();
-        }
+        self.command(WorkerCommand::PauseForRelease { reply: tx });
         let _ = rx.recv_timeout(self.config.drain_timeout);
     }
 
@@ -515,34 +606,26 @@ impl SyncRuntime {
     /// so `Workspace::try_shutdown()` / `Library::try_close()` can close cleanly.
     pub fn drain_and_detach(&self) -> Result<SyncCycleReport, SyncError> {
         let (tx, rx) = mpsc::channel();
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.commands
-                .push_back(WorkerCommand::DrainAndDetach { reply: tx });
-            cvar.notify_one();
-        }
-        rx.recv_timeout(self.config.drain_timeout)
-            .unwrap_or_else(|_| Err(SyncError::Offline("drain_and_detach timed out".into())))
+        self.command(WorkerCommand::DrainAndDetach { reply: tx });
+        self.drained(&rx)
     }
 }
 
 impl Drop for SyncRuntime {
     fn drop(&mut self) {
-        if let Some(cancel) = self
+        self.wake(|q| {
+            q.shutdown = true;
+            if let Some(running) = &q.running {
+                running.cancel();
+            }
+        });
+        if let Some(draining) = &*self
             .shared
-            .active_cancel
+            .draining
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .as_ref()
         {
-            cancel.store(true, Ordering::SeqCst);
-        }
-        {
-            let (lock, cvar) = &*self.queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            q.shutdown = true;
-            cvar.notify_all();
+            draining.cancel();
         }
         if let Some(worker) = self.worker.take()
             && worker.thread().id() != thread::current().id()
@@ -572,19 +655,25 @@ fn build_active_snapshot(active: &ActiveGeneration) -> SyncRuntimeSnapshot {
         .engine
         .pending_upload_counts(&active.library)
         .unwrap_or((0, 0, 0));
+    let (set_aside, not_taken) = active
+        .engine
+        .set_aside_counts(&active.library)
+        .unwrap_or_default();
     SyncRuntimeSnapshot {
         mode: "connected".into(),
         attached: true,
         health: active.engine.health_snapshot().clone(),
         cursor: active.engine.cursor(),
         completed_cycles: active.completed_cycles,
-        consecutive_backoff_failures: active.backoff_failures,
+        consecutive_backoff_failures: active.backoff.failures(),
         last_sync_ok_ms: active.last_sync_ok_ms,
         last_report: active.last_report.clone(),
         pending_docs,
         pending_assets,
         pending_purges,
         blocked_on_open_doc: active.blocked_on_open_doc,
+        set_aside,
+        not_taken,
         user_paused: active.user_paused,
         pull: None,
     }
@@ -620,35 +709,134 @@ fn drain_outgoing_generation(
     active: &mut ActiveGeneration,
     shared: &SharedState,
 ) -> Result<SyncCycleReport, SyncError> {
+    let nothing = SyncCycleReport {
+        cursor: active.engine.cursor(),
+        ..SyncCycleReport::default()
+    };
     if active.drained_for_signout {
-        return Ok(SyncCycleReport {
-            cursor: active.engine.cursor(),
-            ..SyncCycleReport::default()
-        });
+        return Ok(nothing);
     }
     let has_pending = active
         .engine
         .has_pending_uploads(&active.library)
         .unwrap_or(false);
     if !has_pending {
-        return Ok(SyncCycleReport {
-            cursor: active.engine.cursor(),
-            ..SyncCycleReport::default()
-        });
+        return Ok(nothing);
     }
     let start_ms = current_time_ms();
     active.engine.health_mut().begin_cycle(None, start_ms);
     shared.publish(build_active_snapshot(active));
 
+    *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) =
+        Some(active.engine.cancel_handle());
     let res = active
         .engine
         .drain_local_changes(&active.library, &active.access_token);
+    *shared.draining.lock().unwrap_or_else(|e| e.into_inner()) = None;
     if let Ok(rep) = &res {
         active.last_sync_ok_ms = Some(current_time_ms());
         active.last_report = Some(rep.clone());
     }
     shared.publish(build_active_snapshot(active));
     res
+}
+
+enum NextStep {
+    Quit,
+    Command(WorkerCommand),
+    RunCycle { manual: bool },
+}
+
+/// Waits for the next thing to do. A cycle it decides on is `running` before
+/// the queue is free again, so that a command never misses it.
+fn next_step(
+    queue: &(Mutex<SharedQueue>, Condvar),
+    active: &mut Option<ActiveGeneration>,
+    listener: &Listener,
+    config: &SyncScheduleConfig,
+) -> NextStep {
+    let (lock, cvar) = queue;
+    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
+    q.running = None;
+    loop {
+        if q.shutdown {
+            return NextStep::Quit;
+        }
+        if let Some(cmd) = q.commands.pop_front() {
+            if let Some(generation) = active {
+                generation.engine.cancel_handle().reset();
+            }
+            if matches!(cmd, WorkerCommand::SyncNow { .. }) {
+                q.take_edits();
+                q.running = active.as_ref().map(|g| g.engine.cancel_handle());
+            }
+            return NextStep::Command(cmd);
+        }
+        let manual = std::mem::take(&mut q.manual_retry_requested);
+        let released = std::mem::take(&mut q.holder_released);
+        let news = std::mem::take(&mut q.news);
+        let foreground = q.foreground;
+        if std::mem::take(&mut q.foreground_changed)
+            && let Some(generation) = active
+        {
+            generation.next_periodic_at = Instant::now()
+                + if foreground {
+                    Duration::ZERO
+                } else {
+                    config.background_interval
+                };
+        }
+        listener.set_line(
+            active
+                .as_ref()
+                .filter(|g| foreground && g.automatic())
+                .and_then(ActiveGeneration::line),
+        );
+
+        let now = Instant::now();
+        let mut wake_at: Option<Instant> = None;
+        let mut run = None;
+        if let Some(generation) = active {
+            if manual && !generation.paused_for_release {
+                run = Some(true);
+            }
+            if generation.automatic() && run.is_none() {
+                if released && generation.blocked_on_open_doc {
+                    generation.next_retry_at = None;
+                    generation.immediate_due = true;
+                }
+                // After a failure nothing but time brings the next try:
+                // neither edits nor news make a service well.
+                let due = generation.next_retry_at.unwrap_or_else(|| {
+                    let edits = q.local_dirty_due_at.unwrap_or(generation.next_periodic_at);
+                    if news {
+                        now
+                    } else {
+                        edits.min(generation.next_periodic_at)
+                    }
+                });
+                if generation.immediate_due || now >= due {
+                    run = Some(false);
+                } else {
+                    wake_at = Some(due);
+                }
+            }
+            if let Some(manual) = run {
+                generation.engine.cancel_handle().reset();
+                q.take_edits();
+                q.running = Some(generation.engine.cancel_handle());
+                return NextStep::RunCycle { manual };
+            }
+        }
+        q = match wake_at {
+            Some(at) => {
+                cvar.wait_timeout(q, at.saturating_duration_since(now))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0
+            }
+            None => cvar.wait(q).unwrap_or_else(|e| e.into_inner()),
+        };
+    }
 }
 
 fn worker_loop(
@@ -659,106 +847,22 @@ fn worker_loop(
     let worker_tid: ThreadId = thread::current().id();
     let mut current_mode = SyncSessionMode::LocalOnly;
     let mut active: Option<ActiveGeneration> = None;
-
-    loop {
-        enum NextStep {
-            Quit,
-            Command(WorkerCommand),
-            RunCycle { manual: bool },
-        }
-
-        let step = {
-            let (lock, cvar) = &*queue;
-            let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-            loop {
-                if q.shutdown {
-                    break NextStep::Quit;
-                }
-                if let Some(cmd) = q.commands.pop_front() {
-                    break NextStep::Command(cmd);
-                }
-                if q.manual_retry_requested {
-                    q.manual_retry_requested = false;
-                    if active.as_ref().is_some_and(|g| !g.paused_for_release) {
-                        q.local_dirty_first_at = None;
-                        q.local_dirty_due_at = None;
-                        break NextStep::RunCycle { manual: true };
-                    }
-                }
-                if q.holder_released {
-                    q.holder_released = false;
-                    if let Some(generation) = active.as_mut()
-                        && generation.blocked_on_open_doc
-                        && !generation.paused_for_action
-                        && !generation.paused_for_release
-                    {
-                        generation.next_retry_at = None;
-                        generation.immediate_due = true;
-                    }
-                }
-
-                let now = Instant::now();
-                let mut wake_at: Option<Instant> = None;
-
-                if let Some(generation) = active.as_ref()
-                    && !generation.paused_for_action
-                    && !generation.paused_for_release
-                    && !generation.user_paused
-                {
-                    if generation.immediate_due {
-                        q.local_dirty_first_at = None;
-                        q.local_dirty_due_at = None;
-                        break NextStep::RunCycle { manual: false };
-                    }
-                    if let Some(due) = q.local_dirty_due_at {
-                        if now >= due {
-                            // If we are currently backing off after an error, respect
-                            // `next_retry_at` so rapid edits while offline do not spin.
-                            if generation.next_retry_at.is_none_or(|r| now >= r) {
-                                q.local_dirty_first_at = None;
-                                q.local_dirty_due_at = None;
-                                break NextStep::RunCycle { manual: false };
-                            }
-                        } else if generation.next_retry_at.is_none_or(|r| due < r) {
-                            wake_at = Some(wake_at.map_or(due, |w| w.min(due)));
-                        }
-                    }
-                    if let Some(retry_at) = generation.next_retry_at {
-                        if now >= retry_at {
-                            q.local_dirty_first_at = None;
-                            q.local_dirty_due_at = None;
-                            break NextStep::RunCycle { manual: false };
-                        }
-                        wake_at = Some(wake_at.map_or(retry_at, |w| w.min(retry_at)));
-                    } else if now >= generation.next_periodic_at {
-                        q.local_dirty_first_at = None;
-                        q.local_dirty_due_at = None;
-                        break NextStep::RunCycle { manual: false };
-                    } else {
-                        wake_at = Some(wake_at.map_or(generation.next_periodic_at, |w| {
-                            w.min(generation.next_periodic_at)
-                        }));
-                    }
-                }
-
-                if let Some(deadline) = wake_at {
-                    let wait = deadline.saturating_duration_since(now);
-                    let (guard, _) = cvar
-                        .wait_timeout(q, wait)
-                        .unwrap_or_else(|e| e.into_inner());
-                    q = guard;
-                } else {
-                    q = cvar.wait(q).unwrap_or_else(|e| e.into_inner());
-                }
+    let listener = {
+        let queue = Arc::downgrade(&queue);
+        let news = move || {
+            if let Some(queue) = queue.upgrade() {
+                queue.0.lock().unwrap_or_else(|e| e.into_inner()).news = true;
+                queue.1.notify_one();
             }
         };
+        let backoff = Backoff::new(config.initial_backoff, config.max_backoff);
+        Listener::start(news, backoff)
+    };
 
-        match step {
+    loop {
+        match next_step(&queue, &mut active, &listener, &config) {
             NextStep::Quit => {
-                *shared
-                    .active_cancel
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner()) = None;
+                shared.set_account(None);
                 drop(active.take());
                 break;
             }
@@ -801,9 +905,10 @@ fn worker_loop(
                             generation.paused_for_action = false;
                             generation.drained_for_signout = false;
                             generation.engine.health_mut().set_reauth_required(false);
-                            generation.backoff_failures = 0;
+                            generation.backoff.reset();
                             generation.next_retry_at = None;
                             generation.immediate_due = true;
+                            shared.set_account(Some(generation));
                             shared.publish(build_active_snapshot(generation));
                         }
                     }
@@ -819,20 +924,12 @@ fn worker_loop(
                 // drain the outgoing generation with its OWN credentials first,
                 // then drop its Library handle before attaching the next one.
                 if let Some(mut outgoing) = active.take() {
+                    listener.set_line(None);
                     let _ = drain_outgoing_generation(&mut outgoing, &shared);
-                    *shared
-                        .active_cancel
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
+                    shared.set_account(None);
                     drop(outgoing);
                 }
-
-                {
-                    let (lock, _) = &*queue;
-                    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    q.local_dirty_first_at = None;
-                    q.local_dirty_due_at = None;
-                }
+                lock_queue(&queue).take_edits();
 
                 current_mode = mode.clone();
                 match (target, mode) {
@@ -847,11 +944,6 @@ fn worker_loop(
                     ) => match target.engine(&base_url) {
                         Ok(mut engine) => {
                             engine.set_pull_progress(Some(pull_progress_hook(&shared)));
-                            let cancel = engine.cancel_handle();
-                            *shared
-                                .active_cancel
-                                .lock()
-                                .unwrap_or_else(|e| e.into_inner()) = Some(cancel);
 
                             let queue_for_sub = Arc::clone(&queue);
                             let debounce = config.edit_debounce;
@@ -869,7 +961,11 @@ fn worker_loop(
                                     StoreEvent::Local(change) => {
                                         if matches!(
                                             change.table.as_str(),
-                                            "doc" | "asset" | "purged_doc"
+                                            "doc"
+                                                | "asset"
+                                                | "purged_doc"
+                                                | "purged_book"
+                                                | "purged_asset"
                                         ) {
                                             mark_local_dirty(&queue_for_sub, debounce, max_wait);
                                         }
@@ -905,13 +1001,14 @@ fn worker_loop(
                                 drained_for_signout: false,
                                 blocked_on_open_doc: false,
                                 completed_cycles: 0,
-                                backoff_failures: 0,
+                                backoff: Backoff::new(config.initial_backoff, config.max_backoff),
                                 last_sync_ok_ms: None,
                                 last_report: None,
                                 immediate_due: true,
                                 next_periodic_at: Instant::now() + config.periodic_interval,
                                 next_retry_at: None,
                             };
+                            shared.set_account(Some(&generation));
                             shared.publish(build_active_snapshot(&generation));
                             active = Some(generation);
                         }
@@ -943,17 +1040,6 @@ fn worker_loop(
                     let _ = tx.send(());
                 }
             }
-            NextStep::Command(WorkerCommand::FetchUsage { reply }) => {
-                let res = if let Some(generation) = active.as_ref() {
-                    generation.engine.fetch_usage(&generation.access_token)
-                } else {
-                    Err(SyncError::Offline(format!(
-                        "Hosted Sync is not active ({})",
-                        current_mode.mode_name()
-                    )))
-                };
-                let _ = reply.send(res);
-            }
             NextStep::Command(WorkerCommand::PauseForRelease { reply }) => {
                 if let Some(generation) = active.as_mut() {
                     generation.paused_for_release = true;
@@ -962,6 +1048,7 @@ fn worker_loop(
             }
             NextStep::Command(WorkerCommand::DrainBeforeSignOut { reply }) => {
                 let res = if let Some(generation) = active.as_mut() {
+                    listener.set_line(None);
                     let r = drain_outgoing_generation(generation, &shared);
                     generation.paused_for_action = true;
                     generation.drained_for_signout = true;
@@ -973,34 +1060,25 @@ fn worker_loop(
             }
             NextStep::Command(WorkerCommand::DrainAndDetach { reply }) => {
                 let res = if let Some(mut outgoing) = active.take() {
+                    listener.set_line(None);
                     let r = drain_outgoing_generation(&mut outgoing, &shared);
-                    *shared
-                        .active_cancel
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner()) = None;
+                    shared.set_account(None);
                     drop(outgoing);
                     r
                 } else {
                     Ok(SyncCycleReport::default())
                 };
-                {
-                    let (lock, _) = &*queue;
-                    let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-                    q.local_dirty_first_at = None;
-                    q.local_dirty_due_at = None;
-                }
+                lock_queue(&queue).take_edits();
                 shared.publish(build_inactive_snapshot(&current_mode, None));
                 let _ = reply.send(res);
             }
             NextStep::Command(WorkerCommand::SyncNow { reply }) => {
                 let res = if let Some(generation) = active.as_mut() {
-                    {
-                        let (lock, _) = &*queue;
-                        let mut q = lock.lock().unwrap_or_else(|e| e.into_inner());
-                        q.local_dirty_first_at = None;
-                        q.local_dirty_due_at = None;
-                    }
-                    run_generation_cycle(generation, true, &config, &queue, &shared)
+                    listener.set_busy(true);
+                    let r = run_generation_cycle(generation, true, &config, &queue, &shared);
+                    listener.set_line(generation.line());
+                    listener.set_busy(false);
+                    r
                 } else {
                     Err(SyncError::Offline(format!(
                         "Hosted Sync is not active ({})",
@@ -1011,11 +1089,18 @@ fn worker_loop(
             }
             NextStep::RunCycle { manual } => {
                 if let Some(generation) = active.as_mut() {
+                    listener.set_busy(true);
                     let _ = run_generation_cycle(generation, manual, &config, &queue, &shared);
+                    listener.set_line(generation.line());
+                    listener.set_busy(false);
                 }
             }
         }
     }
+}
+
+fn lock_queue(queue: &(Mutex<SharedQueue>, Condvar)) -> std::sync::MutexGuard<'_, SharedQueue> {
+    queue.0.lock().unwrap_or_else(|e| e.into_inner())
 }
 
 /// Publishes a pull's progress into the snapshot: its first and last step,
@@ -1054,59 +1139,71 @@ fn run_generation_cycle(
         // generation): live again, so a later sign-out uploads anew.
         generation.drained_for_signout = false;
         generation.user_paused = false;
-        generation.engine.health_mut().set_paused(false);
-        generation.engine.health_mut().set_reauth_required(false);
-        generation.engine.health_mut().set_quota_exceeded(false);
+        let health = generation.engine.health_mut();
+        health.set_paused(false);
+        health.set_reauth_required(false);
+        health.set_quota_exceeded(false);
+        health.set_stopped(false);
     }
 
     let start_ms = current_time_ms();
     generation.engine.health_mut().begin_cycle(None, start_ms);
     shared.publish(build_active_snapshot(generation));
 
-    let result = generation
-        .engine
-        .sync_once(&generation.library, &generation.access_token);
-    generation.next_periodic_at = Instant::now() + config.periodic_interval;
+    let result = if manual {
+        generation
+            .engine
+            .sync_once(&generation.library, &generation.access_token)
+    } else {
+        generation
+            .engine
+            .sync_scheduled(&generation.library, &generation.access_token)
+    };
+    let foreground = lock_queue(queue).foreground;
+    generation.next_periodic_at = Instant::now()
+        + if foreground {
+            config.periodic_interval
+        } else {
+            config.background_interval
+        };
+    let report = generation.engine.last_report().clone();
+    generation.blocked_on_open_doc = report.blocked_on_open_doc;
 
     match &result {
-        Ok(report) => {
-            generation.completed_cycles = generation.completed_cycles.saturating_add(1);
-            generation.backoff_failures = 0;
+        // A command came first; what is left is done after it.
+        Err(SyncError::Cancelled) => generation.immediate_due = true,
+        Err(err) if err.is_unauthorized() || err.stops_sync() => {
+            generation.paused_for_action = true;
             generation.next_retry_at = None;
-            generation.paused_for_action = false;
-            generation.blocked_on_open_doc = false;
-            generation.last_sync_ok_ms = Some(current_time_ms());
-            generation.last_report = Some(report.clone());
-
-            // If new local uploads remain (e.g. a new genesis doc registered
-            // externally or an edit landed mid-cycle), coalesce into one
-            // debounced follow-up cycle.
-            if generation
-                .engine
-                .has_pending_uploads(&generation.library)
-                .unwrap_or(false)
-            {
-                mark_local_dirty(queue, config.edit_debounce, config.max_debounce_wait);
-            }
+        }
+        // The documents are in order; the attachments have their own time.
+        Err(_) if generation.engine.docs_in_order() => {
+            generation.backoff.next(None);
+            generation.next_retry_at = None;
         }
         Err(err) => {
-            if err.is_unauthorized() || err.is_quota_exceeded() {
-                generation.paused_for_action = true;
-                generation.next_retry_at = None;
-                generation.blocked_on_open_doc = false;
-            } else {
-                generation.blocked_on_open_doc =
-                    matches!(err, SyncError::Store(StoreError::AlreadyOpen(_)));
-                let shift = generation.backoff_failures.min(10);
-                let factor = 1u32 << shift;
-                let backoff = config
-                    .initial_backoff
-                    .saturating_mul(factor)
-                    .min(config.max_backoff);
-                generation.backoff_failures = generation.backoff_failures.saturating_add(1);
-                generation.next_retry_at = Some(Instant::now() + backoff);
-            }
+            let wait = generation.backoff.next(err.retry_after());
+            generation.next_retry_at = Some(Instant::now() + wait);
         }
+        Ok(_) => {
+            generation.completed_cycles = generation.completed_cycles.saturating_add(1);
+            generation.backoff.reset();
+            generation.next_retry_at = None;
+            generation.paused_for_action = false;
+            generation.last_sync_ok_ms = Some(current_time_ms());
+            generation.last_report = Some(report);
+        }
+    }
+    // If new local uploads remain (e.g. a new genesis doc registered
+    // externally or an edit landed mid-cycle), coalesce into one debounced
+    // follow-up cycle.
+    if generation.next_retry_at.is_none()
+        && generation
+            .engine
+            .wants_another_cycle(&generation.library)
+            .unwrap_or(false)
+    {
+        mark_local_dirty(queue, config.edit_debounce, config.max_debounce_wait);
     }
 
     shared.publish(build_active_snapshot(generation));
@@ -1169,31 +1266,16 @@ impl SyncController for WorkspaceSyncController {
     }
 }
 
-/// Build a [`SyncTarget`] wired to `ws`'s coordinator hooks (idle-slot release
-/// before remote `DocPurge`, post-merge deterministic repair, journal/gate
-/// cleanup on whole-book purge) and attach `runtime` as `ws`'s
+/// Build a [`SyncTarget`] that works through `ws` (what it only keeps cached
+/// is let go before a remote purge, merged content is repaired, a purged
+/// book's journal and gates go) and attach `runtime` as `ws`'s
 /// [`SyncController`] (`sync.status` / `sync.now`).
 #[must_use]
 pub fn attach_workspace_target(ws: &Workspace, runtime: &Arc<SyncRuntime>) -> SyncTarget {
     ws.set_sync_controller(Some(Arc::new(WorkspaceSyncController {
         runtime: Arc::downgrade(runtime),
     })));
-    let weak_before = ws.downgrade();
-    let weak_after_purge = ws.downgrade();
-
-    let mut target = SyncTarget::new(ws.library().clone())
-        .with_before_remote_purge(Arc::new(move |doc_id| {
-            if let Some(ws) = weak_before.upgrade() {
-                let _ = ws.release_idle_doc_for_remote_purge(doc_id);
-            }
-        }))
-        .with_after_remote_purge(Arc::new(move |_doc_id, purged_book| {
-            if let Some(book_id) = purged_book
-                && let Some(ws) = weak_after_purge.upgrade()
-            {
-                ws.cleanup_purged_book(book_id);
-            }
-        }));
+    let mut target = SyncTarget::new(ws.library().clone());
     target.workspace = Some(ws.downgrade());
     target
 }

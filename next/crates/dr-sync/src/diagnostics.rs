@@ -11,6 +11,9 @@
 //! - an account library is `hosted`: `cloud-attention` while the runtime has
 //!   a problem the author must act on (not started, re-auth, quota, failing,
 //!   a book's own problem), `cloud-paused` while paused, else `cloud-ready`;
+//! - records set aside (`crate::memory`) are `quarantined`, uploads and
+//!   attachments the service does not take count as `failed`: the author sees
+//!   neither anywhere else;
 //! - only counts, flags and stable codes go in ([`SyncError::code`] and the
 //!   `CODE_*` here), never `last_error`'s text, a book id or a path.
 //!
@@ -122,8 +125,8 @@ pub fn diagnostics_snapshot(
             transfers: snapshot.pending_assets as u64,
             gaps: 0,
             conflicts: 0,
-            quarantined: 0,
-            failed: u64::from(library_failed) + books_failed,
+            quarantined: snapshot.set_aside as u64,
+            failed: u64::from(library_failed) + books_failed + snapshot.not_taken as u64,
         },
         error_codes: error_codes(health, now_ms),
     }
@@ -231,6 +234,7 @@ mod tests {
             status,
             code: Some("UPSTREAM".into()),
             message: MANUSCRIPT.into(),
+            retry_after: None,
         }
     }
 
@@ -354,6 +358,19 @@ mod tests {
         assert_eq!(sync.authority_status, "cloud-attention");
         assert_eq!(sync.pending.failed, 1);
         assert_eq!(sync.error_codes, [CODE_QUOTA_EXCEEDED]);
+    }
+
+    #[test]
+    fn what_holds_nothing_up_is_counted_and_is_no_problem() {
+        let mut tracker = connected_tracker();
+        tracker.finish_cycle_ok(None, NOW);
+        let mut snapshot = attached(&tracker);
+        snapshot.set_aside = 2;
+        snapshot.not_taken = 1;
+        let sync = diagnostics_snapshot(&snapshot, false, NOW);
+        assert_eq!(sync.authority_status, "cloud-ready");
+        assert_eq!((sync.pending.quarantined, sync.pending.failed), (2, 1));
+        assert!(sync.error_codes.is_empty(), "{:?}", sync.error_codes);
     }
 
     #[test]
@@ -521,10 +538,16 @@ mod tests {
             },
             SyncError::Offline(PATH.into()),
             server_error(503),
-            SyncError::MissingDependencies {
-                doc_id: "doc-书稿".into(),
-                seq: 7,
+            SyncError::Interrupted(PATH.into()),
+            SyncError::UpgradeRequired {
+                minimum: 2,
+                current: 3,
             },
+            SyncError::StreamReset,
+            SyncError::StreamRestored {
+                stream: MANUSCRIPT.into(),
+            },
+            SyncError::StreamNotEmpty,
             SyncError::Store(dr_store::StoreError::AlreadyOpen("doc-书稿".into())),
             SyncError::Store(dr_store::StoreError::Io(std::io::Error::other(PATH))),
             SyncError::Store(dr_store::StoreError::Asset(MANUSCRIPT.into())),
@@ -546,7 +569,11 @@ mod tests {
                 "sync.quota-exceeded",
                 "sync.offline",
                 "sync.http-503",
-                "sync.missing-dependencies",
+                "sync.interrupted",
+                "sync.upgrade-required",
+                "sync.stream-reset",
+                "sync.stream-restored",
+                "sync.stream-not-empty",
                 "sync.store-already-open",
                 "sync.store-io",
                 "sync.store",

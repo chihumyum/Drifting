@@ -72,30 +72,39 @@ pub trait SyncController: Send + Sync {
     fn sync_now(&self) -> Result<SyncNowOutput>;
 }
 
-/// A project may register a body or template before the first editor opens
-/// it. Only that exact registration can stand in for a missing stored head.
-/// Build the same deterministic empty paragraph as the editor on a copy.
-pub fn upload_copy(
+/// Whether `info` is a body or template a project registered and no editor
+/// opened yet: nothing is stored for it, and whoever opens it first, here or
+/// on another device, starts from the same genesis.
+pub fn is_unopened_prose(
     lib: &dr_store::Library,
     info: &dr_store::DocInfo,
-) -> dr_store::Result<loro::LoroDoc> {
-    match lib.load_copy(&info.doc_id) {
-        Err(e @ dr_store::StoreError::NotFound(_)) => {
-            let Some(id) = lazy_prose(info) else {
-                return Err(e);
-            };
-            if lib.head(&info.doc_id)?.is_some()
-                || lib.doc_info(&info.doc_id)?.as_ref() != Some(info)
-            {
-                return Err(e);
-            }
-            let doc = loro::LoroDoc::new();
-            dr_doc::schema::configure(&doc);
-            doc.import(&dr_doc::prose::genesis(&id))?;
-            Ok(doc)
-        }
-        other => other,
-    }
+) -> dr_store::Result<bool> {
+    Ok(lazy_prose(info).is_some()
+        && lib.head(&info.doc_id)?.is_none()
+        && lib.doc_info(&info.doc_id)?.as_ref() == Some(info))
+}
+
+/// The content format this version writes the document in, and the highest it
+/// reads (`meta.v`); `None` for a kind of document it does not know.
+pub fn content_format(doc_id: &str) -> Option<u32> {
+    use dr_doc::schema as s;
+    use dr_model::DocId;
+    let version = match DocId::parse(doc_id).ok()? {
+        DocId::Book(_) => s::BOOK_SCHEMA_VERSION,
+        DocId::Stats(_) | DocId::Checkpoints(_) | DocId::Layout(_) => s::SIDE_SCHEMA_VERSION,
+        DocId::ProjectTemplate(_) => s::PROJECT_TEMPLATE_SCHEMA_VERSION,
+        DocId::Module(_) => s::CUSTOM_MODULE_SCHEMA_VERSION,
+        DocId::Skill(_) => s::SKILL_SCHEMA_VERSION,
+        DocId::Body(_)
+        | DocId::Template(_)
+        | DocId::Conversation(_)
+        | DocId::Node(_)
+        | DocId::Element(_)
+        | DocId::Storyline(_)
+        | DocId::Category(_)
+        | DocId::Material(_) => s::SCHEMA_VERSION,
+    };
+    u32::try_from(version).ok()
 }
 
 fn lazy_prose(info: &dr_store::DocInfo) -> Option<dr_model::DocId> {
