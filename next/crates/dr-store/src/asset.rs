@@ -23,12 +23,19 @@
 //!   directory goes and the root is synced; on Windows the directories are
 //!   first renamed to a deterministic tombstone with a write-through move.
 //!
+//! What is stored here and what syncs are not the same. An attachment over
+//! [`MAX_SYNC_BYTES`] is kept on this device only, and one whose file has
+//! gone from the disk has nothing to send: [`Library::assets_held_back`]
+//! says which and why, and [`Library::assets_pending_upload`] leaves them
+//! out, so neither holds up the rest. A file that comes back
+//! ([`Library::restore_asset_file`], or put in place by hand) uploads again.
+//!
 //! Making display and thumbnail images (decoding, orientation, resizing,
 //! HEIC through the system codec) is the image pipeline's job
 //! (`src-tauri/src/image_pipeline.rs` in 0.1); here it is only the
 //! [`ImageDeriver`] interface.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io;
 use std::path::{Component, Path, PathBuf};
@@ -49,6 +56,9 @@ const MAX_MARKER_BYTES: u64 = 256;
 pub const MAX_WRITE_BYTES: usize = 64 * 1024 * 1024;
 /// Largest file copied into the store (0.1: `LOCAL_ASSET_FILE_LIMIT`).
 pub const MAX_COPY_BYTES: u64 = 512 * 1024 * 1024;
+/// Largest file the sync service takes. A larger one (up to
+/// [`MAX_COPY_BYTES`]) stays on this device.
+pub const MAX_SYNC_BYTES: u64 = 64 * 1024 * 1024;
 /// Largest display image the pipeline may produce (0.1: 8 MiB).
 pub const MAX_DISPLAY_BYTES: usize = 8 * 1024 * 1024;
 /// Largest thumbnail the pipeline may produce (0.1: 1 MiB).
@@ -103,6 +113,39 @@ pub struct AssetRecord {
     pub created_ms: i64,
     pub uploaded_ms: Option<i64>,
     pub path: PathBuf,
+}
+
+impl AssetRecord {
+    /// Whether its file is where it belongs, with the size recorded.
+    pub fn has_file(&self) -> bool {
+        fs::symlink_metadata(&self.path).is_ok_and(|m| m.is_file() && m.len() == self.size)
+    }
+
+    fn hold(&self) -> Option<AssetHold> {
+        if self.size > MAX_SYNC_BYTES {
+            Some(AssetHold::TooLarge)
+        } else if !self.has_file() {
+            Some(AssetHold::MissingFile)
+        } else {
+            None
+        }
+    }
+}
+
+/// Why an attachment waiting for upload is not sent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum AssetHold {
+    /// Its file is not on the disk, or not of the size recorded.
+    MissingFile,
+    /// Over [`MAX_SYNC_BYTES`].
+    TooLarge,
+}
+
+/// A stored variant that does not sync for now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct HeldAsset {
+    pub record: AssetRecord,
+    pub hold: AssetHold,
 }
 
 /// What to import as a source in one call ([`Library::import_asset`]).
@@ -599,15 +642,16 @@ impl AssetImport<'_> {
 
     /// Store the rows of every variant written, then clear the marker. The
     /// library's [`AssetGate`] is asked first, with every variant's bytes
-    /// (unless the import came down from sync); turned away, the asset's
-    /// directory goes and nothing is stored.
+    /// (unless the import came down from sync, or the source is too large to
+    /// sync); turned away, the asset's directory goes and nothing is stored.
     pub fn commit(self) -> Result<Vec<AssetRecord>> {
-        if !self.records.iter().any(|r| r.variant == Variant::Source) {
+        let source = self.records.iter().find(|r| r.variant == Variant::Source);
+        let Some(source) = source else {
             return Err(StoreError::Asset(
                 "an import needs its source variant".into(),
             ));
-        }
-        if self.gated {
+        };
+        if self.gated && source.size <= MAX_SYNC_BYTES {
             let gate = self
                 .lib
                 .inner
@@ -959,13 +1003,80 @@ impl Library {
             .next())
     }
 
-    /// Variants the sync service has not confirmed yet.
+    /// Variants the sync service has not confirmed yet and can be sent; the
+    /// others are [`Library::assets_held_back`].
     pub fn assets_pending_upload(&self) -> Result<Vec<AssetRecord>> {
+        Ok(self.assets_not_uploaded()?.0)
+    }
+
+    /// Variants the sync service does not have and will not get for now, and
+    /// why. The display and thumbnail of a source held back wait with it:
+    /// alone they are no attachment.
+    pub fn assets_held_back(&self) -> Result<Vec<HeldAsset>> {
+        Ok(self.assets_not_uploaded()?.1)
+    }
+
+    fn assets_not_uploaded(&self) -> Result<(Vec<AssetRecord>, Vec<HeldAsset>)> {
         // A book kept on this device (`local_book`) uploads no bytes.
-        self.asset_rows(
+        let rows = self.asset_rows(
             "uploaded_ms IS NULL AND book_id NOT IN (SELECT book_id FROM local_book)",
             &[],
-        )
+        )?;
+        let sources: HashMap<String, AssetHold> = rows
+            .iter()
+            .filter(|r| r.variant == Variant::Source)
+            .filter_map(|r| Some((r.asset_id.clone(), r.hold()?)))
+            .collect();
+        let (mut pending, mut held) = (Vec::new(), Vec::new());
+        for record in rows {
+            let hold = match sources.get(&record.asset_id) {
+                Some(hold) => Some(*hold),
+                None if record.variant == Variant::Source => None,
+                None => record.hold(),
+            };
+            match hold {
+                Some(hold) => held.push(HeldAsset { record, hold }),
+                None => pending.push(record),
+            }
+        }
+        Ok((pending, held))
+    }
+
+    /// Every stored variant whose file is not on the disk, uploaded or not.
+    /// Looks at each file, so not for every frame. The sync service may
+    /// still have the uploaded ones ([`Library::restore_asset_file`]).
+    pub fn assets_missing_files(&self) -> Result<Vec<AssetRecord>> {
+        let mut rows = self.asset_rows("1", &[])?;
+        rows.retain(|r| !r.has_file());
+        Ok(rows)
+    }
+
+    /// Put the file of a stored variant back from `file` (a download, or one
+    /// the author found). Refused unless it is byte for byte the one
+    /// recorded.
+    pub fn restore_asset_file(
+        &self,
+        asset_id: &str,
+        variant: Variant,
+        file: &Path,
+    ) -> Result<AssetRecord> {
+        let record = self
+            .asset(asset_id, variant)?
+            .ok_or_else(|| StoreError::NotFound(format!("asset {asset_id}")))?;
+        if file_sha256(file)? != (record.sha256.clone(), record.size) {
+            return Err(StoreError::Asset(format!(
+                "not the file recorded for {asset_id}"
+            )));
+        }
+        reject_symlinks(
+            &self.paths().assets,
+            &sanitized_segment(&record.book_id)?,
+            &sanitized_segment(asset_id)?,
+            Some(&record.path),
+        )?;
+        atomic_copy_capped(file, &record.path, record.size)?;
+        self.notify_local(LocalChange::new("asset", asset_id, LocalChangeKind::Update));
+        Ok(record)
     }
 
     /// Record that the sync service holds a variant's bytes.

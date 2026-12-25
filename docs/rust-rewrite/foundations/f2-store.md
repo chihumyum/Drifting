@@ -149,6 +149,9 @@ import.commit()?;                                   // 先写行，再清标记
 lib.import_asset(&SourceImport { .. })?;            // 上面三步的一次性版本
 lib.derive_variants(asset_id, &pipeline)?;          // pipeline: impl ImageDeriver（待做）
 lib.remove_asset(asset_id)?; lib.collect_asset_garbage()?;
+lib.assets_held_back()?;                            // 等上传而传不了的，每条带原因：AssetHold::{MissingFile, TooLarge}
+lib.assets_missing_files()?;                        // 磁盘上找不到文件的（传没传过都算）；逐个看文件，别每帧调
+lib.restore_asset_file(asset_id, variant, &file)?;  // 把找回的（或重新下载的）文件放回去，字节对得上才收
 
 lib.purge_doc(doc_id)?;                             // 一个事务删掉一篇文档的所有行，并记下「删过」
 lib.purged(doc_id)?; lib.purged_docs(Some(book))?; lib.book_purged(book)?; // 删过什么（给同步）
@@ -471,6 +474,7 @@ assets/<书>/<资源>/<版本>.<扩展名>     原样存（图片本来就压缩
 - 导入：`begin_asset_import` 先原子写导入标记 `.drifting-import-v1`（内容是本进程的会话 id）→ 各版本原子写入、有大小上限（内存写入 64 MiB、复制 512 MiB、显示图 8 MiB、缩略图 1 MiB）→ `commit` 一个事务写所有版本的行 → 清标记。
 - 垃圾回收只看**还带标记**的目录：有行就清标记；没有行、标记不是本进程的就删；本进程正在导入的留着；不带标记的目录一律不碰。名字不规范、标记过大或是符号链接都直接报错，不猜。
 - 删除：先删行，再落盘删目录。Unix：删资源目录 → 同步书目录 → 书目录空了就删并同步根目录；Windows：先用写穿的 `MoveFileExW` 把目录改名成 `.<名字>.deleting` 墓碑，再递归删除，中断后可重试。
+- **存在本机的和会同步的不是一回事**（2026-12-25）：本机最大收 512 MiB，同步服务一个对象最大 64 MiB（`MAX_SYNC_BYTES`）。超过的照样存、照样用，只是标成「太大，不同步」，导入时也不问 Hosted 的存储额度。磁盘上文件不见了（或者大小和登记的不一样）的标成「本地缺失」。这两种都不在 `assets_pending_upload` 里，所以不再一个坏附件挡住后面全部上传；原图传不了时它的显示图和缩略图跟着等，单独传上去别的设备也用不了。标记是查的时候看文件算出来的，不存：文件放回来，下一轮自己就传。界面还没做。
 - 图片管线只留了接口 `ImageDeriver`。搬 `src-tauri/src/image_pipeline.rs`（`image` 解码、EXIF 方向、限制尺寸、HEIC/AVIF 走系统解码器）要另开一项。
 
 ### 搬来的文件
