@@ -2431,6 +2431,7 @@ impl Render for Workspace {
                 }
             }))
             .child(dr_ui::scroll_activity::tracker())
+            .child(dr_ui::touch::lifts())
             .child(desk)
             .children(self.projects_layer(window, cx))
             .children(self.toggles_while_immersing(window, cx))
@@ -2684,6 +2685,7 @@ impl Workspace {
             .text_color(p.ink(1).solid())
             .ui_root()
             .children(Self::backdrop(window, cx))
+            .child(dr_ui::touch::lifts())
             .when(shelf_shows, |el| el.child(shelf.view))
             .children(first_run.map(|(view, _)| view))
             .child(strip)

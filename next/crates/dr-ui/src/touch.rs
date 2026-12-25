@@ -19,9 +19,9 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
-    IntoElement, LongPressEvent, MouseButton, ParentElement, Pixels, PlatformInput, ScrollDelta,
-    ScrollEvent, StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window,
-    canvas, div, px,
+    IntoElement, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
+    PlatformInput, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled, TouchEvent,
+    TouchId, TouchPhase, Window, canvas, div, px,
 };
 
 use crate::{
@@ -150,6 +150,32 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
             window.dispatch_event(PlatformInput::Touch(touch), cx);
         }
     });
+}
+
+/// Laid once in the window's root on a phone: a lifted finger is nowhere.
+/// GPUI leaves its pointer where the last tap was, and what comes to lie
+/// there (a row of the card that tap opened) would look hovered.
+pub fn lifts() -> impl IntoElement {
+    canvas(
+        |_, _, _| (),
+        |_, _, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
+                if phase == DispatchPhase::Capture && window.last_input_was_touch() {
+                    window.defer(cx, |window, cx| {
+                        let away = MouseMoveEvent {
+                            position: gpui::point(px(-1.0), px(-1.0)),
+                            ..Default::default()
+                        };
+                        window.dispatch_event(PlatformInput::MouseMove(away), cx);
+                    });
+                }
+            });
+        },
+    )
+    .absolute()
 }
 
 /// The pan's own movement, in px.

@@ -483,3 +483,16 @@ fn a_searched_line_opens_its_page_on_the_paper(cx: &mut TestAppContext) {
     assert_eq!(stand(&view, cx), Stand::Paper);
     assert_eq!(front(&view, cx), Some(chapter.key()));
 }
+
+#[gpui::test]
+fn a_lifted_finger_hovers_on_nothing(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let chapter = chapters(&view, cx).remove(0);
+    show(&view, cx, &chapter);
+    let more = bounds(cx, "phone-more").center();
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    let at = cx.update(|window, _| window.mouse_position());
+    assert!(at.x < px(0.0) && at.y < px(0.0), "{at:?}");
+}
