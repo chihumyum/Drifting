@@ -2291,22 +2291,13 @@ impl ElementOverview {
             move |_, _, _| {},
             move |bounds, _, window, _| {
                 let origin = bounds.origin;
-                let min_sx = f32::from(origin.x) - 16.0;
-                let min_sy = f32::from(origin.y) - 16.0;
-                let max_sx = f32::from(origin.x + bounds.size.width) + 16.0;
-                let max_sy = f32::from(origin.y + bounds.size.height) + 16.0;
+                // Lines are cut to what the canvas can show of them.
+                let in_sight = window.content_mask().bounds;
                 let to_screen = |wx: f32, wy: f32| -> Point<Pixels> {
                     point(
                         origin.x + px(wx * zoom + pan.x),
                         origin.y + px(wy * zoom + pan.y),
                     )
-                };
-                let off_screen = |p0: Point<Pixels>, ctrl: Point<Pixels>, p2: Point<Pixels>| {
-                    let p_min_x = f32::from(p0.x).min(f32::from(p2.x)).min(f32::from(ctrl.x));
-                    let p_max_x = f32::from(p0.x).max(f32::from(p2.x)).max(f32::from(ctrl.x));
-                    let p_min_y = f32::from(p0.y).min(f32::from(p2.y)).min(f32::from(ctrl.y));
-                    let p_max_y = f32::from(p0.y).max(f32::from(p2.y)).max(f32::from(ctrl.y));
-                    p_max_x < min_sx || p_min_x > max_sx || p_max_y < min_sy || p_min_y > max_sy
                 };
                 // 「聚焦」: only between cards in sight.
                 let seen = |a: &str, b: &str| {
@@ -2340,14 +2331,11 @@ impl ElementOverview {
                     let p0 = to_screen(curve.from.0, curve.from.1);
                     let p2 = to_screen(curve.to.0, curve.to.1);
                     let ctrl = to_screen(curve.ctrl.0, curve.ctrl.1);
-                    if off_screen(p0, ctrl, p2) {
-                        continue;
-                    }
                     let touches = active_id
                         .as_deref()
                         .is_some_and(|aid| pair.a == aid || pair.b == aid);
                     let (width, color) = looks[curve.bucket * 2 + usize::from(touches)];
-                    if let Some(path) = strokes::stroked(width, p0, ctrl, p2) {
+                    if let Some(path) = strokes::stroked(width, p0, ctrl, p2, in_sight) {
                         window.paint_path(path, color);
                     }
                 }
@@ -2368,7 +2356,7 @@ impl ElementOverview {
                     let from = to_screen(edge.p0.x_f32(), edge.p0.y_f32());
                     let ctrl = to_screen(edge.ctrl.x_f32(), edge.ctrl.y_f32());
                     let to = to_screen(edge.p2.x_f32(), edge.p2.y_f32());
-                    if let Some(path) = strokes::stroked(px(stroke_w), from, ctrl, to) {
+                    if let Some(path) = strokes::stroked(px(stroke_w), from, ctrl, to, in_sight) {
                         window.paint_path(path, edge.color.alpha(alpha));
                     }
                 }

@@ -495,14 +495,13 @@ fn exchange(a: &Path, b: &Path) -> io::Result<()> {
 }
 
 fn rename_unsupported(err: &io::Error) -> bool {
-    if err.kind() == io::ErrorKind::Unsupported {
-        return true;
-    }
     #[cfg(unix)]
-    if let Some(code) = err.raw_os_error() {
-        return [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOSYS].contains(&code);
-    }
-    false
+    let by_code = err.raw_os_error().is_some_and(|code| {
+        [libc::ENOTSUP, libc::EOPNOTSUPP, libc::EINVAL, libc::ENOSYS].contains(&code)
+    });
+    #[cfg(not(unix))]
+    let by_code = false;
+    by_code || err.kind() == io::ErrorKind::Unsupported
 }
 
 /// Hard links are the portable no-clobber publication; exFAT, SMB and
