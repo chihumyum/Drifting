@@ -464,6 +464,7 @@ impl SettingsPanel {
         };
         let inside = opened.is_some();
         let head = div()
+            .relative()
             .flex_none()
             .pt(px(touch::head(cx)))
             .px(px(12.0))
@@ -496,7 +497,8 @@ impl SettingsPanel {
                     .type_px(20.0, 28.0)
                     .text_color(p.ink(1).solid())
                     .child(name),
-            );
+            )
+            .child(touch::fixed());
         let body = match opened.cloned() {
             Some((section, only)) => scroll_y(ElementId::Name(
                 format!("settings-page-{}", section.slug()).into(),
