@@ -35,9 +35,9 @@ cargo xtask ios --phone --release               # 构建、签名、装进配对
 cargo xtask ios --phone --release --build-only  # 只出签好名的包（手机不在也行）
 ```
 
-- **无线就能装。** 手机用数据线和这台 Mac 配对过一次、开着「开发者模式」（设置 → 隐私与安全性），以后在同一个 Wi-Fi 里、亮着屏解了锁就装得上。配对了几台时用 `--device` 说是哪一台。
+- **无线就能装。** 手机用数据线和这台 Mac 配对过一次、开着「开发者模式」（设置 → 隐私与安全性），以后在同一个 Wi-Fi 里、亮着屏解了锁就装得上。配对了几台时装到连着的那一台；几台都连着就用 `--device` 说是哪一台。
 - **签名要两样，都在开始构建以前就查好**（`xtask/src/ios_phone.rs`）：钥匙串里的 Apple Development 证书，和一份描述文件——同一个团队、写着 `cc.drifting.next.dev`、列着这台手机、没过期。命令不会替你去申请；缺哪样、过没过期，它直接说。
-- **描述文件怎么来：** 在 Xcode 里随便建一个 iOS App 工程，Bundle Identifier 填 `cc.drifting.next.dev`，Team 选自己，勾着 Automatically manage signing，选中手机，Signing 那一栏不再报错就有了。一年到期，到期再开一次。
+- **描述文件怎么来：** 在 Xcode 里随便建一个 iOS App 工程，Bundle Identifier 填 `cc.drifting.next.dev`，Team 选自己，勾着 Automatically manage signing，选中手机，Signing 那一栏不再报错就有了。一年到期，到期再开一次。换了新手机也要这样来一次：许可里列着每一台手机，没列着的装不上。
 - 别拿 `cc.drifting.client` 的描述文件顶替：那是正式版的身份，装上去会盖掉手机上的正式版和它的数据。
 - 和 `simctl` 一样，`devicectl` 直接调系统目录里的，不走 `xcrun`。
 - `--seed`、`--debug-bridge` 只在模拟器上有：它们用的是 Mac 上的文件夹，手机够不着。
