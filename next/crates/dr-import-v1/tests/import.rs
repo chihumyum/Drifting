@@ -1767,8 +1767,11 @@ fn a_chapter_edited_and_then_deleted_does_not_stop_the_import() {
         [&doc],
     )
     .unwrap();
+    // Windows gives no copy of a file that is open.
+    drop(db);
     let blocked = run::import(&old.db, &new.root, &options(&old, &new, Accept::NOTHING)).unwrap();
     assert!(matches!(blocked.0, Outcome::Blocked(_)));
+    let db = rusqlite::Connection::open(&old.db).unwrap();
     db.execute(
         "UPDATE book_node SET deleted_at='2026-12-01T00:00:00.000Z' WHERE id=?1",
         [CHAPTER],
