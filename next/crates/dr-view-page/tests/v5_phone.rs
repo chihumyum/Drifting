@@ -414,6 +414,47 @@ fn a_held_sentence_has_its_own_row(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_press_off_the_comment_keeps_what_is_written(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let at = on_char(&view, cx, at_word("看见"));
+    hold(cx, at);
+    press(cx, "phone-keys-comment");
+    let card = seen(cx, "phone-comment-card").expect("the comment's card");
+    let off = point(px(W / 2.0), card.top() - px(60.0));
+
+    cx.simulate_input("他为什么要打");
+    pump(cx);
+    tap(cx, off);
+    assert!(
+        seen(cx, "phone-comment-card").is_some(),
+        "what is written is not dropped by a press beside it"
+    );
+    let text = view.read_with(cx, |ws, cx| {
+        let composer = ws.composer.as_ref().unwrap().view().read(cx);
+        composer.editor().read(cx).text(cx).to_string()
+    });
+    assert_eq!(text, "他为什么要打");
+    // × lets it go.
+    press(cx, "comment-composer-cancel");
+    assert!(seen(cx, "phone-comment-card").is_none());
+
+    // With nothing written, a press beside it is enough.
+    hold(cx, at);
+    press(cx, "phone-keys-comment");
+    assert!(seen(cx, "phone-comment-card").is_some());
+    tap(cx, off);
+    assert!(seen(cx, "phone-comment-card").is_none());
+    let comments = call_as(
+        &Actor::User,
+        &e.ws,
+        "comment.list",
+        json!({"book": e.book, "target": {"kind": "entry", "id": e.chapter}}),
+    );
+    assert_eq!(comments.as_array().unwrap().len(), 0, "{comments}");
+}
+
+#[gpui::test]
 fn held_words_are_commented_and_handed_over(cx: &mut TestAppContext) {
     let e = env();
     let (view, cx) = open(cx, &e);

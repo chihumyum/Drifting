@@ -428,3 +428,16 @@ pub(super) fn register(cx: &mut App) {
         },
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_row_stands_on_the_keyboard_or_clear_of_the_home_indicator() {
+        assert_eq!(row_bottom(34.0, 300.0), 308.0);
+        assert_eq!(row_bottom(34.0, 0.0), 34.0);
+        // No indicator: never against the window's edge.
+        assert_eq!(row_bottom(0.0, 0.0), 8.0);
+    }
+}

@@ -18,8 +18,8 @@ use dr_view_review::Anchor;
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
 use gpui::{
     Entity, Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PinchEvent,
-    Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchPhase, VisualTestContext,
-    WeakEntity, point, px, size,
+    PlatformInput, Point, ScrollDelta, ScrollEvent, ScrollSource, TestAppContext, TouchEvent,
+    TouchId, TouchPhase, VisualTestContext, WeakEntity, point, px, size,
 };
 use serde_json::{Value, json};
 
@@ -1119,4 +1119,87 @@ fn a_card_in_the_column_resolves_deletes_and_edits_like_a_review_card(cx: &mut T
     wait_for(cx, |_| {
         comment(&reef).is_some_and(|c| c["body"]["text"] == "礁石在退潮时露出")
     });
+}
+
+fn finger(cx: &mut VisualTestContext, phase: TouchPhase, at: Point<gpui::Pixels>) {
+    cx.update(|window, cx| {
+        window.dispatch_event(
+            PlatformInput::Touch(TouchEvent {
+                id: TouchId(1),
+                phase,
+                position: at,
+                ..Default::default()
+            }),
+            cx,
+        );
+    });
+    draw(cx);
+}
+
+/// On a phone the picture takes the window's width, its comments stand
+/// under it, and a finger draws the rectangle a comment is written about.
+#[gpui::test]
+fn on_a_phone_the_comments_stand_under_the_picture(cx: &mut TestAppContext) {
+    let e = env();
+    let id = material(
+        &e,
+        "image",
+        "海岸图",
+        dr_testkit::media::png(640, 400),
+        (640, 400),
+    );
+    let (page, mut cx) = open(cx, &e, &id);
+    let cx = &mut cx;
+    cx.update(|_, cx| dr_ui::touch::set_phone(true, cx));
+    cx.simulate_resize(size(px(393.0), px(852.0)));
+    draw(cx);
+    draw(cx);
+    let fitted = |cx: &mut VisualTestContext| {
+        page.read_with(cx, |p, _| (p.frame().unwrap(), p.stage_origin().unwrap()))
+    };
+    let (frame, origin) = fitted(cx);
+    assert_eq!(origin.0, 0.0);
+    assert!(frame.w > 393.0 * 0.8, "fitted to the width: {}", frame.w);
+
+    // Not drawing, a finger on the picture draws nothing.
+    let (a, b) = (at(&page, cx, (0.2, 0.2)), at(&page, cx, (0.6, 0.7)));
+    finger(cx, TouchPhase::Started, a);
+    finger(cx, TouchPhase::Moved, b);
+    finger(cx, TouchPhase::Cancelled, b);
+    assert!(page.read_with(cx, |p, _| p.composer().is_none()));
+
+    // Drawing takes no room from the picture.
+    page.update(cx, |p, cx| p.set_drawing(true, cx));
+    draw(cx);
+    draw(cx);
+    assert_eq!(fitted(cx).0, frame);
+    // Taken back half way, no rectangle.
+    finger(cx, TouchPhase::Started, a);
+    finger(cx, TouchPhase::Moved, b);
+    finger(cx, TouchPhase::Cancelled, b);
+    assert!(page.read_with(cx, |p, _| p.composer().is_none()));
+    finger(cx, TouchPhase::Started, a);
+    finger(cx, TouchPhase::Moved, b);
+    finger(cx, TouchPhase::Ended, b);
+    draw(cx);
+    let composer = page
+        .read_with(cx, |p, _| p.composer().cloned())
+        .expect("composer");
+    let card = cx
+        .debug_bounds("material-comment-card")
+        .expect("at the window's foot");
+    assert!(card.left() >= px(0.0) && card.right() <= px(393.0));
+    cx.simulate_input("潮位");
+    draw(cx);
+    composer.update(cx, |c, cx| c.save(cx));
+    wait_for(cx, |cx| page.read_with(cx, |p, _| p.comments().len() == 1));
+    draw(cx);
+    draw(cx);
+
+    // The comment under the picture, which still has the whole width.
+    let (frame, origin) = fitted(cx);
+    assert!(frame.w > 393.0 * 0.8, "{}", frame.w);
+    let list = cx.debug_bounds("material-comments").expect("the comments");
+    assert_eq!((list.left(), list.right()), (px(0.0), px(393.0)));
+    assert!(list.top() >= px(origin.1 + frame.y + frame.h));
 }
