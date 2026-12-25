@@ -27,7 +27,7 @@ use crate::{
     sand::{self, Icon},
     style::DrStyled,
     theme::Theme,
-    tokens::{glass as g, motion, radius},
+    tokens::{motion, radius},
 };
 
 pub type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
@@ -409,8 +409,8 @@ impl IconButton {
 
 /// A round button's glass: always drawn as `Ground::Uneven` (`paint_flat`) so
 /// circular controls never paint square cover corners over any surface.
-fn round_spec(_seat: Seat, tone: Tone) -> Spec {
-    Spec::new(tone, g::ROUND / 2.0).ground(glass::Ground::Uneven)
+fn round_spec(_seat: Seat, tone: Tone, round: f32) -> Spec {
+    Spec::new(tone, round / 2.0).ground(glass::Ground::Uneven)
 }
 
 impl RenderOnce for IconButton {
@@ -426,7 +426,8 @@ impl RenderOnce for IconButton {
             primary: self.tone == Tone::Accent,
             ..Mode::default()
         };
-        let spec = round_spec(self.seat, self.tone);
+        let size = theme.density.controls();
+        let spec = round_spec(self.seat, self.tone, size.round);
         let ink = if self.disabled {
             p.ink(4).solid()
         } else if self.tone == Tone::Accent {
@@ -448,14 +449,14 @@ impl RenderOnce for IconButton {
         let tip_shortcut = self.shortcut;
         glass::glass_box(self.id, kind, mode, self.selected, spec, window, cx)
             .debug_selector(move || selector.to_string())
-            .size(px(g::ROUND))
+            .size(px(size.round))
             .flex()
             .flex_none()
             .items_center()
             .justify_center()
             .rounded_full()
             .when(self.seat == Seat::Floating, |el| el.bg(p.page.solid()))
-            .child(sand::icon(self.icon, g::ROUND_ICON, ink))
+            .child(sand::icon(self.icon, size.round_icon, ink))
             .when_some(self.label, |el, label| {
                 el.role(gpui::Role::Button).aria_label(label)
             })
@@ -570,6 +571,7 @@ impl RenderOnce for PanelIconButton {
             (p.ink(1), p.ink(1).alpha(0.05))
         };
         let icon = self.icon;
+        let size = theme.density.controls();
         let id = self.id.clone();
         let group = SharedString::from(format!("panel-icon-{id:?}"));
         let tip = if self.suppress_tooltip {
@@ -582,7 +584,7 @@ impl RenderOnce for PanelIconButton {
         let tip_shortcut = self.shortcut;
         div()
             .id(self.id)
-            .size(px(24.0))
+            .size(px(size.panel))
             .flex()
             .flex_none()
             .items_center()
@@ -597,7 +599,7 @@ impl RenderOnce for PanelIconButton {
                 // The icon's colour is settled when it paints, so the
                 // pointer's deepening reaches it (an icon built in the
                 // parent's colour would keep the colour it was built with).
-                sand::icon(icon, 16.0, rest.solid())
+                sand::icon(icon, size.panel_icon, rest.solid())
                     .group_hover(group, move |st| st.text_color(deep.solid())),
             )
             .when_some(self.label, |el, label| {
@@ -623,7 +625,8 @@ mod round_tests {
         for palette in [&Palette::LIGHT, &Palette::DARK] {
             for seat in [Seat::Alone, Seat::Tray, Seat::Floating] {
                 assert_eq!(
-                    round_spec(seat, Tone::Clear).resolve_ground(palette),
+                    round_spec(seat, Tone::Clear, crate::tokens::glass::ROUND)
+                        .resolve_ground(palette),
                     glass::Ground::Uneven,
                     "a round button ({seat:?}) painted square cover corners"
                 );

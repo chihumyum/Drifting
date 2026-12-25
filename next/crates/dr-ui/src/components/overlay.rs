@@ -105,6 +105,9 @@ pub enum Place {
     Point(Point<Pixels>),
     /// Centred in the window.
     Center,
+    /// The whole window: what lays itself out in it (a phone's card at the
+    /// foot, [`crate::touch::sheet`]).
+    Window,
 }
 
 impl Place {
@@ -132,6 +135,7 @@ pub fn place(place: Place, content: Size<Pixels>, window: Size<Pixels>) -> Point
         }
     };
     let (x, y) = match place {
+        Place::Window => return Point::default(),
         Place::Center => ((ww - w) / 2.0, (wh - h) / 2.0),
         Place::Point(p) => {
             let (px_, py_) = (f32::from(p.x), f32::from(p.y));

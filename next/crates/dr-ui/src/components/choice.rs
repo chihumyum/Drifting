@@ -1187,7 +1187,8 @@ impl gpui::Render for DraggedPill {
         // The copy floats over whatever is under the hand: its rim is the
         // flat line (nothing to cover its corners with); the paper under
         // its words is the copy's own rounded fill.
-        let spec = Spec::new(tone, g::PILL_HEIGHT / 2.0).ground(Ground::Uneven);
+        let pill_h = theme.density.controls().round;
+        let spec = Spec::new(tone, pill_h / 2.0).ground(Ground::Uneven);
         let rim = glass::held_layer(
             glass::GlassState::new(Kind::Rest, Mode::default(), true),
             spec,
@@ -1204,7 +1205,7 @@ impl gpui::Render for DraggedPill {
                 .relative()
                 .left(px(self.lag.x))
                 .top(px(self.lag.y))
-                .h(px(g::PILL_HEIGHT))
+                .h(px(pill_h))
                 .px(px(10.0))
                 .flex()
                 .flex_row()
@@ -1285,6 +1286,9 @@ impl RenderOnce for PillGroup {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        let size = theme.density.controls();
+        let pill_h = size.round;
+        let pill_pad = if theme.touch() { 14.0 } else { PILL_PAD };
         let n = self.pills.len();
         let selected = self.selected;
         let state = use_choice(&self.id, selected, n, window, cx);
@@ -1353,7 +1357,7 @@ impl RenderOnce for PillGroup {
             // While the wave travels the new pill keeps its resting line.
             let lit = on && !travelling;
             let pid = keys[i].clone();
-            let spec = Spec::new(pill.tone, g::PILL_HEIGHT / 2.0)
+            let spec = Spec::new(pill.tone, pill_h / 2.0)
                 .origin(glass::SAMPLE_ORIGINS[i % 4])
                 .ground(Ground::Uneven);
             let band_state = state.clone();
@@ -1381,16 +1385,7 @@ impl RenderOnce for PillGroup {
                         ..Look::new(band_tone.rgb(p), DENSE)
                     };
                     let ground = spec.resolve_ground(p);
-                    glass::paint_band(
-                        bounds,
-                        g::PILL_HEIGHT / 2.0,
-                        &look,
-                        ground,
-                        band,
-                        k,
-                        window,
-                        cx,
-                    );
+                    glass::paint_band(bounds, pill_h / 2.0, &look, ground, band, k, window, cx);
                     window.request_animation_frame();
                 },
             )
@@ -1437,24 +1432,21 @@ impl RenderOnce for PillGroup {
                             .left_0()
                             .size_full(),
                         );
-                    let own = natural[i].map(|w| w + 2.0 * PILL_PAD);
+                    let own = natural[i].map(|w| w + 2.0 * pill_pad);
                     let (width, over) = match (pill.opened, grow) {
                         (Some((icon, t)), _) => {
-                            let own = own.unwrap_or(g::ROUND);
+                            let own = own.unwrap_or(pill_h);
                             let button = div()
                                 .absolute()
                                 .top_0()
                                 .left_0()
-                                .size(px(g::ROUND))
+                                .size(px(pill_h))
                                 .flex()
                                 .items_center()
                                 .justify_center()
                                 .opacity(1.0 - t)
-                                .child(sand::icon(icon, g::ROUND_ICON, p.ink(2).solid()));
-                            (
-                                g::ROUND + (own - g::ROUND) * t,
-                                Some(button.into_any_element()),
-                            )
+                                .child(sand::icon(icon, size.round_icon, p.ink(2).solid()));
+                            (pill_h + (own - pill_h) * t, Some(button.into_any_element()))
                         }
                         (None, elapsed) => {
                             let elapsed = elapsed.unwrap_or_default();
@@ -1485,8 +1477,8 @@ impl RenderOnce for PillGroup {
                 cx,
             )
             .relative()
-            .h(px(g::PILL_HEIGHT))
-            .px(px(PILL_PAD))
+            .h(px(pill_h))
+            .px(px(pill_pad))
             .flex()
             .flex_row()
             .items_center()

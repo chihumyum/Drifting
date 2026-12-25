@@ -510,9 +510,81 @@ impl HoverCard {
     }
 }
 
+/// The card under a finger: it opens as the finger is held on the thing (a
+/// tap on a thing whose tap is its card, [`HoverCard::pressable`]), across
+/// the window's foot, and closes on a press off it.
+fn held(
+    card: HoverCard,
+    state: Entity<HoverCardState>,
+    window: &mut Window,
+    cx: &mut App,
+) -> gpui::Div {
+    let forced = card.open;
+    if let Some(open) = forced
+        && open != (state.read(cx).phase == Phase::Open)
+    {
+        state.update(cx, |s, _| if open { s.open_now() } else { s.dismiss() });
+    }
+    let hold = state.clone();
+    let press = card.press.is_some().then(|| state.clone());
+    let target = div()
+        .id(card.id.clone())
+        .relative()
+        .child(card.target)
+        .when_some(card.press, |el, label| {
+            el.role(gpui::Role::Button).aria_label(label)
+        })
+        .when_some(press, |el, press| {
+            el.on_click(move |_, _, cx| {
+                press.update(cx, |s, cx| {
+                    s.open_now();
+                    cx.notify();
+                })
+            })
+        })
+        .child(crate::touch::on_hold(move |_, _, cx| {
+            hold.update(cx, |s, cx| {
+                s.open_now();
+                cx.notify();
+            })
+        }));
+    let sheet = (state.read(cx).phase == Phase::Open).then(|| {
+        // A row that acts closes the card with it.
+        let done = state.clone();
+        let content = div()
+            .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                let done = done.clone();
+                window.defer(cx, move |_, cx| {
+                    done.update(cx, |s, cx| {
+                        s.dismiss();
+                        cx.notify();
+                    })
+                });
+            })
+            .child((card.card)(window, cx));
+        let close = state.clone();
+        crate::touch::sheet(
+            crate::style::child_id(&card.id, "sheet"),
+            content,
+            Rc::new(move |_, cx| {
+                close.update(cx, |s, cx| {
+                    s.dismiss();
+                    cx.notify();
+                })
+            }),
+            window,
+            cx,
+        )
+    });
+    div().relative().child(target).children(sheet)
+}
+
 impl RenderOnce for HoverCard {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| HoverCardState::new());
+        if crate::touch::is_phone(cx) {
+            return held(self, state, window, cx);
+        }
         // The keyboard's card: open while the keyboard holds it, gone once
         // the keyboard is elsewhere.
         let keyed = self.keys.as_ref().is_some_and(|keys| {
@@ -918,9 +990,11 @@ impl RenderOnce for CardAction {
             ),
             Some((keys, index)) => keyed_row(self.id, self.current, spec, keys, index, window, cx),
         };
+        let touch = theme.touch();
         row.mx(px(m::HOVER_CARD_PAD - 8.0))
             .px(px(8.0))
-            .py(px(4.0))
+            .py(px(if touch { 0.0 } else { 4.0 }))
+            .when(touch, |el| el.h(px(s.menu_row)))
             .flex()
             .flex_row()
             .items_center()
@@ -1198,6 +1272,11 @@ impl RenderOnce for CardBody {
                 .child(rule())
                 .child(div().w_full().min_w_0().flex().flex_col().children(rows));
         }
+        // Across the foot under a finger ([`crate::touch::sheet`]), which
+        // draws the card itself.
+        if theme.touch() {
+            return div().id(self.id).child(body).into_any_element();
+        }
         glass::surface(
             Ground::flat(p.desk),
             div()
@@ -1209,5 +1288,6 @@ impl RenderOnce for CardBody {
                 .child(slab_edge(p, radius::SHEET))
                 .child(body),
         )
+        .into_any_element()
     }
 }

@@ -37,6 +37,7 @@ pub mod style;
 pub mod text;
 pub mod theme;
 pub mod tokens;
+pub mod touch;
 pub mod transitions;
 
 pub use assets::Assets;
