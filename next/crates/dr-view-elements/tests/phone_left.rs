@@ -1,7 +1,7 @@
 //! A phone's left panel (docs/rust-rewrite/phone.md), under a finger: a tap
 //! on a row opens its page on the paper, a held row shows its card at the
-//! foot, a held row that is carried off changes place, the Tabs slide, and
-//! the filled board stands two cards wide.
+//! foot, a held row that is carried off changes place, the lines over the tree
+//! take a tap while it coasts, and the filled board stands two cards wide.
 //!
 //! On GPUI's test platform, with raw touches its own recognizer reads.
 use std::time::{Duration, Instant};
@@ -10,6 +10,7 @@ use dr_shell::{
     Services, Settings, SettingsFile, ShellInfo, Workspace as Shell,
     nav::Target,
     settings::registry,
+    v3::tab_fill::UnfilledLayout,
     workspace::{Side, phone::stand::Stand},
 };
 use dr_workspace::{Actor, Workspace, WorkspaceOptions, library_options};
@@ -290,6 +291,38 @@ fn a_pan_over_the_rows_scrolls_and_neither_holds_nor_opens(cx: &mut TestAppConte
     assert!(now.top() < row.top() - px(100.0), "{row:?} {now:?}");
     assert_eq!(front(&ws, cx), before);
     assert!(cx.debug_bounds("entry-card").is_none());
+}
+
+#[gpui::test]
+fn the_lines_over_the_tree_take_a_tap_while_it_still_coasts(cx: &mut TestAppContext) {
+    let s = sample(150);
+    let (ws, cx) = open(cx, &s);
+    let on_the_tree = point(px(170.0), px(600.0));
+    let flick = |cx: &mut VisualTestContext| {
+        let to = on_the_tree - point(px(0.0), px(160.0));
+        touch(cx, TouchPhase::Started, on_the_tree);
+        drag(cx, on_the_tree, to);
+        touch(cx, TouchPhase::Ended, to);
+    };
+    // On the tree itself the finger only stops it.
+    let before = front(&ws, cx);
+    let was = row_of(cx, &s, 8).unwrap();
+    flick(cx);
+    assert!(row_of(cx, &s, 8).is_none_or(|now| now.top() < was.top() - px(100.0)));
+    tap(cx, on_the_tree);
+    assert_eq!(front(&ws, cx), before);
+
+    // On the line over it the finger still picks 「列表」.
+    let ways = bounds(cx, "v5-tab-unfilled-layout-scroll".into()).unwrap();
+    flick(cx);
+    let list = point(ways.left() + ways.size.width / 4.0, ways.center().y);
+    tap(cx, list);
+    ws.read_with(cx, |w, cx| {
+        let tab = &w.book.v3().unwrap().project.tabs[0];
+        let sidebar = w.v3_sidebar.as_ref().unwrap().read(cx);
+        assert_eq!(tab.id, "tab-all");
+        assert_eq!(sidebar.unfilled_layout(tab), UnfilledLayout::List);
+    });
 }
 
 #[gpui::test]

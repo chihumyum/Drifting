@@ -3821,6 +3821,7 @@ pub mod v3 {
                         .px(px(8.0))
                         .child(dr_ui::touch::pans_sideways())
                         .child(sorts)
+                        .child(dr_ui::touch::fixed())
                         .into_any_element()
                 } else {
                     sorts.into_any_element()

@@ -1244,7 +1244,9 @@ impl Sidebar {
                         )
                 }))
                 .children(split_btn)
-                .children(close_pane_btn);
+                .children(close_pane_btn)
+                // What is below may still coast from a flick.
+                .when(touch, |el| el.relative().child(dr_ui::touch::fixed()));
         let Some(below) = below else {
             return row.into_any_element();
         };
@@ -1263,7 +1265,9 @@ impl Sidebar {
                     .flex()
                     .flex_row()
                     .items_center()
-                    .child(below),
+                    .relative()
+                    .child(below)
+                    .child(dr_ui::touch::fixed()),
             )
             .into_any_element()
     }
@@ -2199,6 +2203,9 @@ impl Render for Sidebar {
                                     .flex_none()
                                     .child(btn),
                             )
+                        })
+                        .when(Theme::of(window, cx).touch(), |el| {
+                            el.relative().child(dr_ui::touch::fixed())
                         })
                         .into_any_element(),
                 )
