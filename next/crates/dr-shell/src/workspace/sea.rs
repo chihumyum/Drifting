@@ -215,6 +215,10 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
+        // Its bubbles point at the desktop's columns and pills.
+        if dr_ui::touch::is_phone(cx) {
+            return None;
+        }
         let guide = pages::guide(cx)?;
         (guide.layer)(covered, window, cx)
     }

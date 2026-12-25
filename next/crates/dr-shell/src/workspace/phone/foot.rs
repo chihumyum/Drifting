@@ -413,7 +413,7 @@ fn papers(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                 .role(gpui::Role::Button)
                 .aria_label(name)
                 .on_click(move |_, window, cx| {
-                    go.update(cx, |ws, cx| ws.to_paper(index, window, cx))
+                    go.update(cx, |ws, cx| ws.bring_paper(index, window, cx))
                 })
                 .children(hold),
         );
@@ -428,7 +428,12 @@ impl Workspace {
     }
 
     /// Brings paper `index` forward (0 is Project Home), alone.
-    pub(super) fn to_paper(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn bring_paper(
+        &mut self,
+        index: usize,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         self.stand_at(Stand::Paper, window, cx);
         match index.checked_sub(1) {
             None => window.dispatch_action(Box::new(ShowProjectHome), cx),
