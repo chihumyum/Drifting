@@ -326,7 +326,8 @@ Inter 的 OFL 没有保留字体名（google/fonts `86aced91` 的 `ofl/inter/OFL
 
 - 走 GPUI 的 `EntityInputHandler`。组字规则是 F4 拆出来的共用 crate `gpui-ime` 的 `LineComposer`（它原本就是从这里的 `Composer` 搬过去的，编辑器用同一个 crate 里的 `Overlay`），dr-ui 自己那份删了。dr-ui 只补两样：字素簇边界（`input::Graphemes`，`unicode-segmentation`），和让系统输入法丢弃拼音的那一下（`input/ime.rs`）。
 - **组字期间的内容不提交**：拼音显示在框里（带下划线），但 `text()` 不含它，`FieldEvent::Changed` 只在提交后的文字变了时才发；组字中按回车是输入法的，不会触发提交。
-- **失焦清掉，并让系统丢弃**（作者定的，和编辑器一致，`gpui_ime::BLUR_RULE`）：焦点离开、切到别的应用或窗口时，正在组的拼音直接丢掉，什么都不提交；同时告诉系统输入法也丢掉——macOS 是这个窗口自己的视图的 `[[view inputContext] discardMarkedText]`（不用 `currentInputContext`，切窗口时那已经是别的窗口的），Windows 是这个窗口还有键盘时的 `ImmNotifyIME(…, NI_COMPOSITIONSTR, CPS_CANCEL, 0)`。GPUI v1.27 没有这个接口，所以 dr-ui 直接调（`objc2`、`windows`，都是 GPUI 自己已经在编的版本）。测试或别的宿主可以用 `input::set_discard_marked_text(cx, |window| …)` 换掉这一下。
+- **失焦清掉，并让系统丢弃**（作者定的，和编辑器一致，`gpui_ime::BLUR_RULE`）：焦点离开、切到别的应用或窗口时，正在组的拼音直接丢掉，什么都不提交；同时告诉系统输入法也丢掉——macOS 是这个窗口自己的视图的 `[[view inputContext] discardMarkedText]`（不用 `currentInputContext`，切窗口时那已经是别的窗口的），Windows 是这个窗口还有键盘时的 `ImmNotifyIME(…, NI_COMPOSITIONSTR, CPS_CANCEL, 0)`。GPUI 没有这个接口，所以 dr-ui 直接调（`objc2`、`windows`，都是 GPUI 自己已经在编的版本）。测试或别的宿主可以用 `input::set_discard_marked_text(cx, |window| …)` 换掉这一下。
+- **组字中点一下，也丢掉拼音**（macOS，2026-12-25）：GPUI `0.3.0` 起，输入法没理这一下点击时，GPUI 会在框的鼠标按下之前叫它丢掉组字、再调 `unmark_text`。平时 `unmark_text` 是「上屏」，点击途中来的（`ime::pointer_press_in_flight`，和编辑器认法一样）改成丢掉，光标落在点的地方。测试 `a_press_drops_the_composition_and_places_the_caret`（`tests/field.rs`、`tests/area.rs`）；真输入法没验过。
 - **失焦之后输入法送来的字不收**：失焦到下一帧之间，窗口还会把输入法的调用转给这个框；这时框已经没有键盘，送来的字（比如输入法迟到的上屏）一律不收。
 - 一行就是一行：粘贴和输入法送来的换行都变成空格。按字素簇移动和删除。
 - 光标 530 ms 闪一次，只在有焦点时；失焦后计时器停掉。

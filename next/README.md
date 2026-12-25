@@ -6,7 +6,7 @@
 
 ## 构建与运行
 
-下面的命令都在 `next/` 里跑。工具链由 `rust-toolchain.toml` 指定（1.98.1），rustup 会自动装上。
+下面的命令都在 `next/` 里跑。工具链由 `rust-toolchain.toml` 指定（1.100.0），rustup 会自动装上。
 
 ```bash
 cargo run -p drifting
@@ -155,18 +155,18 @@ cargo drifting workspace scenario crates/dr-cli/scenarios/writing-loop.json --ap
 - **成员**：`Cargo.toml` 的 `members` 一行一个、按字母排，几路分支同时加 crate 也不冲突。
 - **依赖**：新依赖加进 `[workspace.dependencies]`，至少钉到 minor（`"1.2"`，0.x 钉到 `"0.6"` 这一级）；成员里写 `xxx.workspace = true`。`Cargo.lock` 入库，检查和 CI 都带 `--locked`。
 - **Loro** 精确钉 `=1.18.0`，升级单独做、单独验。
-- **GPUI** 钉在 Zed 的发布标签（现为 `v1.29.3`，决定 D1），依赖直接指向 Zed 仓库的标签，不挂补丁：`v1.27.0` 上挂过的 `patches/gpui/0001`（空闲时停掉显示链接）上游从 `v1.28.1` 起自己做了（zed#65472），升到 `v1.29.3` 时撤掉。作者再决定挂补丁时，依赖改指 fork [chihumyum/zed](https://github.com/chihumyum/zed) 的标签 `v<Zed 标签>-drifting.<n>`：Zed 那个标签上打了这些补丁的提交，补丁文件仍以 `patches/gpui/` 里的为准（[patches/gpui/README.md](patches/gpui/README.md)）。`gpui`、`gpui_platform`、`sum_tree` 三项一起改。
-- **`[patch.crates-io]`** 照抄 Zed 同一标签根目录 `Cargo.toml` 里 GPUI 用得到的补丁。git 依赖不继承上游的 `[patch]`，删了会编不过或行为不同。
-- **许可**：Zed 的 `editor`、`text`、`rope`、`ui`、`theme` 等是 GPL-3.0，不要抄；`gpui` 及其平台 crate、`sum_tree` 是 Apache-2.0，可以参考和依赖。
+- **GPUI** 精确钉在 crates.io 的一个版本（现为 `=0.3.0`，决定 D1），不挂补丁。代码 2026-12-09 从 Zed 的仓库拆到了 [zed-industries/gpui](https://github.com/zed-industries/gpui)，crates.io 上的包就是从那里发的，标签是 `v0.3.0`。`gpui`、`gpui_platform`、`sum_tree`（包名是 `gpui_sum_tree`）三项一起改，来源也必须一样：两种来源混用会有两份 `gpui`，编得过却报 trait 不匹配。作者再决定挂补丁时，三项一起改指我们从 zed-industries/gpui 开的 fork 的标签 `v<版本>-drifting.<n>`，补丁文件仍以 `patches/gpui/` 里的为准（[patches/gpui/README.md](patches/gpui/README.md)）。
+- **`[patch.crates-io]`** 现在是空的。依赖不会把自己的 `[patch]` 带给我们，GPUI 要不要补丁看它 README 的「Optional Dependency Patches」：0.3.0 列的四条只跟 Linux、网页端和 Windows 上的 `screen-capture` 特性有关，我们都用不到。
+- **许可**：Zed 的 `editor`、`text`、`rope`、`ui`、`theme` 等是 GPL-3.0，不要抄；`gpui` 及其平台 crate、`gpui_sum_tree` 是 Apache-2.0，可以参考和依赖。
 
 ### 升级 GPUI
 
 每月一次，单独一个分支：
 
-1. 选 Zed 新的稳定标签，读两个标签之间 `crates/gpui*` 的改动。
-2. 没有挂着的补丁时，把 `gpui`、`gpui_platform`、`sum_tree` 的 `tag` 一起改成 Zed 的新标签。有挂着的补丁时，在 fork 里从 Zed 的新标签开一个分支 `drifting/<新标签>`，把 `patches/gpui/` 里挂着的补丁打上去（打不上就先改补丁文件；上游已经做了的就撤掉），打一个标签 `<新标签>-drifting.1` 推上去，三项改指它。然后对照 Zed 新标签的根 `Cargo.toml` 更新 `[patch.crates-io]`。
-3. 工具链对齐新标签的 `rust-toolchain.toml`，同时改 `next.yml` 里的 `toolchain`。
-4. 让 Cargo 重新解析（`cargo metadata`，锁文件里来自 Zed 仓库或 fork 的 21 个包一起换），然后跑全部检查、`script/bundle-mac --open` 看一眼窗口、标题栏、菜单和深浅色。
+1. 选 crates.io 上新的稳定版，读它的迁移说明（zed-industries/gpui 主干上的 `docs/src/reference/migrations.md`，标签里不一定有）和两个标签之间 `crates/` 的改动。不钉 `main`。
+2. 没有挂着的补丁时，把 `gpui`、`gpui_platform`、`sum_tree` 的版本一起改掉。有挂着的补丁时，在 fork 里从新标签开一个分支 `drifting/<新标签>`，把 `patches/gpui/` 里挂着的补丁打上去（打不上就先改补丁文件；上游已经做了的就撤掉），打一个标签 `<新标签>-drifting.1` 推上去，三项改指它。再看一眼新版 README 的「Optional Dependency Patches」有没有我们用得到的。
+3. 工具链对齐新标签的 `rust-toolchain.toml`（GPUI 不保证最低 Rust 版本，旧的多半编不过），同时改 `Cargo.toml` 的 `rust-version`、`next.yml` 和 `script/release-next.draft.yml` 里的 `toolchain`。
+4. 让 Cargo 重新解析（`cargo metadata`；锁文件里 `gpui*` 那 19 个包应当同一个版本，`gpui` 只有一份），然后跑全部检查、`script/bundle-mac --open` 看一眼窗口、标题栏、菜单和深浅色。
 5. 重跑探针档基准（[benchmarks.md](../docs/rust-rewrite/benchmarks.md)），和升级前对比；输入法矩阵抽测。
 6. 结论和踩到的坑记进提交说明。
 
@@ -174,7 +174,7 @@ cargo drifting workspace scenario crates/dr-cli/scenarios/writing-loop.json --ap
 
 ```text
 next/
-  Cargo.toml            虚拟工作区：成员、钉住的依赖、补丁
+  Cargo.toml            虚拟工作区：成员、钉住的依赖
   rust-toolchain.toml   工具链
   .cargo/config.toml    别名：cargo xtask、cargo drifting
   app/drifting/         可执行程序：窗口、标题栏、菜单、外观、开发探针

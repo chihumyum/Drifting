@@ -51,14 +51,15 @@ Guidance for coding agents working in this standalone Drifting client repository
   file and lockfile, and shares no code with the 0.1 client. Every other rule in
   this file keeps applying to the 0.1 client (`src/`, `src-tauri/`, `crates/`,
   `drizzle/`, …) until the switch-over.
-- GPUI is pinned to a Zed release tag. While the author carries patches,
-  the dependency names the fork's tag instead (`chihumyum/zed`,
-  `v<Zed tag>-drifting.<n>`), which is that Zed tag with
-  `next/patches/gpui` patches applied; the patch files stay the source of
-  truth. Loro is pinned exactly; other dependencies go in
+- GPUI (`gpui`, `gpui_platform`, `gpui_sum_tree`) is pinned to one exact
+  crates.io release (`=0.3.0`, from `zed-industries/gpui`) and carries no
+  patch. If the author decides to carry one, all three entries point at the
+  tag `v<release>-drifting.<n>` of a fork of that repository instead: the
+  release tag with `next/patches/gpui` patches applied; the patch files stay
+  the source of truth. Never mix GPUI sources: `Cargo.lock` holds one `gpui`.
+  Loro is pinned exactly; other dependencies go in
   `[workspace.dependencies]`, pinned at least to a minor version. One
-  workspace member per line, sorted. Keep `[patch.crates-io]` in step with the
-  Zed tag. See `next/README.md`.
+  workspace member per line, sorted. See `next/README.md`.
 - The Agent runtime in `next/` has one in-process driver only. The
   `local`/`sidecar`/`remote` seam rule under "Data and editing invariants"
   applies to the 0.1 client alone (author decision, 2026-11-07).
@@ -77,7 +78,8 @@ Guidance for coding agents working in this standalone Drifting client repository
   client's keychain items and data folder. See
   `docs/rust-rewrite/release-handover.md`.
 - Zed's `editor`, `text`, `rope`, `ui` and `theme` crates are GPL-3.0; do not
-  copy from them. `gpui`, its platform crates and `sum_tree` are Apache-2.0.
+  copy from them. `gpui`, its platform crates and
+  `gpui_sum_tree` are Apache-2.0.
 - Checks, run in `next/` (CI: `.github/workflows/next.yml`, macOS and Windows,
   when `next/`, `docs/rust-rewrite/` or the old resources `next/` still uses
   change):

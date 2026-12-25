@@ -41,16 +41,20 @@
 
 ### 分发与稳定性
 
-- **crates.io**：上面的 `gpui` 停在 0.2.2，发布于 2025-10-22。Zed `main` 已经把框架拆成 `gpui`、`gpui_platform`、`gpui_macos`、`gpui_windows`、`gpui_linux`、`gpui_wgpu`、`gpui_ios` 等，这些都没发到 crates.io（`publish = false`）。
-- **第三方怎么用**：两种做法。
-  - 钉住 Zed 仓库的 git 版本；
-  - 用 Longbridge 每周发的快照 `gpui-pre`。0.3.11 发布于 2026-11-02，对应 zed@f816e1f。gpui-component 0.9.0 用 `=0.3.11` 精确钉住了它。
-- **混用有坑**：把不同来源的 GPUI 混在一起，能编译通过，但会报 trait 不匹配（E0277）。
+这一小节 2026-12-25 按升级到 0.3.0 时读到的源码改过；2026-11-07 调研时 GPUI 还在 Zed 的仓库里，crates.io 上停在 0.2.2。
+
+- **仓库**：2026-12-09 GPUI 从 Zed 拆到 [zed-industries/gpui](https://github.com/zed-industries/gpui)，议题也搬了过去。
+- **crates.io**：同一天发了 0.3.0：`gpui`、`gpui_platform`，各平台的 `gpui_platform_macos` / `_windows` / `_linux` / `_ios` / `_web`，渲染的 `gpui_renderer_d3d11`、`gpui_renderer_wgpu`，以及 `gpui_sum_tree`、`gpui_scheduler` 等，都是同一个版本号。我们精确钉 `=0.3.0`（D1）。
+- **别的来源**：Longbridge 每周发快照 `gpui-pre`，gpui-component 钉的是它。和官方的包不能混：两份 GPUI 混在一起能编译通过，但会报 trait 不匹配（E0277）。
+- **编译时下不下载东西**：0.3.0 的构建脚本不联网。
+  - macOS：开着 `runtime_shaders` 时只把着色器源码拼好带进程序，启动时编；不开时调本机 Xcode 的 `metal`、`metallib` 预编。
+  - Windows：调本机 Windows SDK 的 `fxc.exe`。在别的系统上交叉编译，开发构建塞占位的着色器（只够检查类型），发布构建要用环境变量 `GPUI_SHADERS_DIR` 指一份编好的。
+  - 上游仓库从 0.3.0 之后开始在 GitHub 上发编好的着色器（标签 `shaders-metal-…`、`shaders-d3d11-…`），要自己下载、自己设 `GPUI_SHADERS_DIR` 才会用上，不会自动去取；带校验和的那一套只在主干上。
 - **稳定性**：
-  - README 写明 1.0 之前「版本之间经常有破坏性改动」；
-  - `crates/gpui` 每月有 45–57 个提交；
+  - README 写明 1.0 之前版本之间会有破坏性改动，也不保证最低 Rust 版本，只跟最新稳定版（0.3.0 要 1.100）；
+  - 0.3.0 发布后两周，主干上已经又有破坏性改动（比如视图缓存整个换掉，gpui#648）；迁移说明写在主干的 `docs/src/reference/migrations.md`；
   - 2025-12，Zed 关掉了自定义着色器的 PR（#42905），理由是没有 Zed 的用例就无法验证。
-- **许可证**：`gpui`、各平台 crate 和 `sum_tree` 都是 Apache-2.0。Zed 的 `editor`、`text`、`rope`、`ui`、`theme`、`auto_update` 是 GPL-3.0。
+- **许可证**：`gpui`、各平台 crate 和 `gpui_sum_tree` 都是 Apache-2.0。Zed 的 `editor`、`text`、`rope`、`ui`、`theme`、`auto_update` 是 GPL-3.0。
 
 ### 平台
 
@@ -59,7 +63,7 @@
 | macOS | 用 Metal 渲染，CoreText 处理文字 |
 | Windows | 用 DirectX 11 + DirectComposition 渲染，DirectWrite 处理文字。Zed 的 Windows 版 2025-10-15 转正 |
 | Linux | wgpu 渲染，cosmic-text 处理文字；支持 Wayland 和 X11 |
-| iOS | 实验性的 UIKit 后端（#63068，2026-10-14） |
+| iOS | 实验性的 UIKit 后端（zed#63068，2026-10-14），在 0.3.0 里：目标是 iOS 时 `gpui_platform` 自己选 `gpui_platform_ios`，入口和桌面一样是 `gpui_platform::application().run(…)`，由它调 `UIApplicationMain`；着色器和示例都按最低 iOS 15.0 编，用 Metal；触摸、滚动手势、文字输入、安全区和键盘让位由它接 UIKit。我们没编过 |
 | Android | 没有官方后端 |
 
 ### 绘制能力
@@ -67,7 +71,7 @@
 **有的：**
 
 - 圆角、边框（实线和虚线）、带模糊半径的投影和内阴影；
-- 路径（基于 lyon）；
+- 路径（用 lyon 描述；0.3.0 起按轮廓直接在 GPU 上填充，一条路径里自己和自己重叠的地方不再叠深）；
 - SVG，但只能单色着色；
 - 图片，包括 GIF 和 WebP 动图；
 - 动画：时长、缓动、重复、弹簧。
@@ -86,7 +90,7 @@
   - `shape_line` 处理单行，遇到 `\n` 会 panic；
   - `shape_text` 处理多行，可以换行；
   - `TextRun` 包含长度（按 UTF-8 字节）、字体、颜色、背景、下划线、删除线。**一行只能有一个字号**，没有字距和基线偏移。
-- **断行**：Zed `main` 从 2026-10-29（#64624）开始，换行用 `icu_segmenter` 的 UAX #14，中文标点禁则有基本保证。**钉住的 v1.27.0 不含这个改动**（P0-B 实测「，」「。」会落到行首），新版由编辑器自己断行，见 [P0-B 结论](spikes/p0-b-editor.md)。不支持两端对齐、注音和竖排。
+- **断行**：Zed `main` 从 2026-10-29（#64624）开始，换行用 `icu_segmenter` 的 UAX #14，中文标点禁则有基本保证。调研时钉住的 v1.27.0 不含这个改动（P0-B 实测「，」「。」会落到行首；v1.29.3 起有了），新版由编辑器自己断行，见 [P0-B 结论](spikes/p0-b-editor.md)。不支持两端对齐、注音和竖排。
 - **Zed 编辑器的做法**：DisplayMap 一层层叠起来（Inlay → Fold → Tab → Wrap → Block），每层是一棵 SumTree。WrapMap 在后台重新换行，最多同步等 5 ms。这套设计假定行高统一、只有一种编辑器字体，**不能直接拿来做比例字体的富文本**。
 - **可用的积木**：
   - `list()` 支持可变高度的虚拟化（`splice`、`remeasure`、`scroll_to_reveal_item`）；
@@ -125,7 +129,7 @@
 
 ### 性能与打包
 
-- **帧节奏**：2026-10 重做过。省电模式下约 30 fps，过热时约 60 fps，都可以配置。
+- **帧节奏**：2026-10 重做过。省电模式下约 30 fps，过热时约 60 fps，都可以配置。macOS 14 起 0.3.0 用 `CADisplayLink`（v1.29.3 用的 `CAMetalDisplayLink` 会多压几帧延迟），空闲时暂停，按键处理完当场画一帧。
 - **推断**：这块近期改动多，要盯着。
 - **重绘开销**：变脏的视图会把整个子树重新渲染、重新布局。`.cached(style)` 可以跳过，但要求尺寸确定。
 - **Zed 的打包**：

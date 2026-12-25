@@ -17,8 +17,8 @@
 **要做的事：**
 
 - 建 `next/` 工作区：
-  - `rust-toolchain.toml` 对齐 Zed（1.98.x）；
-  - 钉住一个 Zed 发布标签的 git 版本（决定 D1）；
+  - `rust-toolchain.toml` 对齐钉住的 GPUI（现为 1.100.0）；
+  - 精确钉住 crates.io 上的一个 GPUI 版本（决定 D1；2026-12-25 前钉的是 Zed 发布标签的 git 版本）；
   - `Cargo.lock` 入库。
 - 写一个空窗口，能做到：
   - 自定义标题栏，调整红绿灯位置；
