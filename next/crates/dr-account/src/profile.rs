@@ -53,6 +53,12 @@ pub enum AccountErrorCode {
     MailQuotaExhausted,
     /// The verification mail could not be sent (`MAIL_DELIVERY_FAILED`).
     MailDeliveryFailed,
+    /// The service is busy with this account; nothing was changed
+    /// (`SERVICE_BUSY`).
+    ServiceBusy,
+    /// The service has no account deletion yet (its routes answer 404,
+    /// [`crate::deletion`]).
+    DeletionUnsupported,
     RateLimited,
     Unknown,
 }
@@ -66,8 +72,8 @@ impl AccountErrorCode {
             "EMAIL_NOT_VERIFIED" => Self::EmailNotVerified,
             "INVALID_EMAIL_OR_PASSWORD" | "INVALID_CREDENTIALS" => Self::InvalidCredentials,
             "USER_ALREADY_EXISTS" | "EMAIL_ALREADY_EXISTS" => Self::EmailAlreadyExists,
-            "INVALID_OTP" | "OTP_MISMATCH" => Self::InvalidOtp,
-            "OTP_EXPIRED" | "EXPIRED_OTP" => Self::OtpExpired,
+            "INVALID_OTP" | "OTP_MISMATCH" | "INVALID_CODE" => Self::InvalidOtp,
+            "OTP_EXPIRED" | "EXPIRED_OTP" | "CODE_EXPIRED" => Self::OtpExpired,
             "INVALID_NAME" | "INVALID_PROFILE_NAME" => Self::InvalidName,
             "INVALID_AVATAR" => Self::InvalidAvatar,
             "AVATAR_FILE_SIZE" => Self::AvatarTooLarge,
@@ -76,9 +82,10 @@ impl AccountErrorCode {
             "INVALID_PASSWORD" | "CURRENT_PASSWORD_REQUIRED" => Self::InvalidCurrentPassword,
             "OAUTH_STATE_MISMATCH" | "INVALID_OAUTH_CODE" => Self::OAuthStateMismatch,
             "OAUTH_STATE_EXPIRED" => Self::OAuthStateExpired,
-            "UNAUTHORIZED" | "SESSION_EXPIRED" => Self::Unauthorized,
+            "UNAUTHORIZED" | "SESSION_EXPIRED" | "NEEDS_REAUTH" => Self::Unauthorized,
             "MAIL_QUOTA_EXHAUSTED" => Self::MailQuotaExhausted,
             "MAIL_DELIVERY_FAILED" => Self::MailDeliveryFailed,
+            "SERVICE_BUSY" => Self::ServiceBusy,
             _ if status == Some(429) => Self::RateLimited,
             _ if status == Some(403) && msg_upper.contains("VERIF") => Self::EmailNotVerified,
             _ if matches!(status, Some(401 | 403)) => Self::Unauthorized,
