@@ -43,34 +43,50 @@ pub struct Phone {
     pub model: String,
     pub os: String,
     pub developer_mode: bool,
+    /// It answers now, by cable or over Wi-Fi.
+    pub here: bool,
 }
 
-/// The real iPhones in `devicectl list devices`' JSON.
+/// The real iPhones in `devicectl list devices`' JSON. One that was paired a
+/// moment ago has no `reality`, model name or Developer Mode there until
+/// something has connected to it, so only what is said against it counts.
 fn phones(list: &Value) -> Vec<Phone> {
     let devices = list["result"]["devices"].as_array();
     let real = devices.into_iter().flatten().filter(|d| {
         let hardware = &d["hardwareProperties"];
-        hardware["reality"] == "physical" && hardware["deviceType"] == "iPhone"
+        let real = hardware["reality"].as_str().unwrap_or("physical") == "physical";
+        real && hardware["deviceType"] == "iPhone"
     });
     real.map(|d| {
         let text = |group: &str, key: &str| d[group][key].as_str().unwrap_or_default().to_owned();
         Phone {
             name: text("deviceProperties", "name"),
             udid: text("hardwareProperties", "udid"),
-            model: text("hardwareProperties", "marketingName"),
+            model: match text("hardwareProperties", "marketingName") {
+                unknown if unknown.is_empty() => "iPhone".into(),
+                model => model,
+            },
             os: text("deviceProperties", "osVersionNumber"),
-            developer_mode: text("deviceProperties", "developerModeStatus") == "enabled",
+            developer_mode: text("deviceProperties", "developerModeStatus") != "disabled",
+            here: !matches!(
+                text("connectionProperties", "tunnelState").as_str(),
+                "" | "unavailable"
+            ),
         }
     })
     .collect()
 }
 
-/// The phone `wanted` names (its name or UDID), or the only one there is.
+/// The phone `wanted` names (its name or UDID), or the only one there is, or
+/// the only one that answers.
 fn choose(phones: &[Phone], wanted: Option<&str>) -> Result<Phone, String> {
-    let named: Vec<&Phone> = phones
+    let mut named: Vec<&Phone> = phones
         .iter()
         .filter(|p| wanted.is_none_or(|w| p.name == w || p.udid.eq_ignore_ascii_case(w)))
         .collect();
+    if named.iter().filter(|p| p.here).count() == 1 {
+        named.retain(|p| p.here);
+    }
     let phone = match named[..] {
         [one] => one,
         [] if wanted.is_some() => return Err("no paired iPhone is called that".into()),
@@ -413,6 +429,28 @@ mod tests {
                 .contains("Developer Mode")
         );
         assert!(choose(&[], None).unwrap_err().contains("paired"));
+    }
+
+    #[test]
+    fn the_phone_that_answers_is_taken() {
+        let away = json!({
+            "connectionProperties": {"tunnelState": "unavailable"},
+            "hardwareProperties": {"reality": "physical", "deviceType": "iPhone", "udid": "AWAY", "marketingName": "iPhone 17"},
+            "deviceProperties": {"name": "away", "developerModeStatus": "enabled"},
+        });
+        // Paired a moment ago: nothing has connected to it yet.
+        let new = json!({
+            "connectionProperties": {"tunnelState": "disconnected"},
+            "hardwareProperties": {"deviceType": "iPhone", "udid": "NEW"},
+            "deviceProperties": {"name": "new"},
+        });
+        let both = phones(&json!({"result": {"devices": [away, new]}}));
+        let taken = choose(&both, None).unwrap();
+        assert_eq!(
+            (taken.udid.as_str(), taken.model.as_str()),
+            ("NEW", "iPhone")
+        );
+        assert_eq!(choose(&both, Some("away")).unwrap().udid, "AWAY");
     }
 
     #[test]
