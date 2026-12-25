@@ -10,7 +10,7 @@ use base64::Engine as _;
 use dr_export::v3::{Outline, TreeNode};
 use dr_export::{Cover, Format, Labels, Options};
 use dr_i18n::{I18n, keys};
-use dr_ui::components::{Button, Dialog, Loading, SandCell, Segmented, Switch, scroll_y};
+use dr_ui::components::{Button, Dialog, Loading, SandCell, Segmented, Switch, scroll_within};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
@@ -889,10 +889,9 @@ pub(crate) fn render(
             }
             let mut rows = Vec::new();
             flatten_visible(&outline.tree, 0, m, &mut rows);
-            let mut tree = scroll_y("export-tree")
+            let mut tree = scroll_within("export-tree", TREE_MAX_HEIGHT, cx)
                 .role(gpui::Role::Group)
                 .aria_label(t(mx::SCOPE))
-                .max_h(px(TREE_MAX_HEIGHT))
                 .flex()
                 .flex_col()
                 .when(m.only_book_prose, |el| el.opacity(0.45));
@@ -927,7 +926,11 @@ pub(crate) fn render(
                     } => hung_row(&this, i18n, p, host, node, depth, on, tree_disabled),
                 });
             }
-            scope = scope.child(tree);
+            // On a phone the whole card scrolls: the tree that only says what
+            // the switch above it picked would push the rest far down.
+            if !(m.only_book_prose && dr_ui::touch::is_phone(cx)) {
+                scope = scope.child(tree);
+            }
 
             let flip_titles = this.clone();
             let titles_label = t(keys::k4_book::ENTRY_TITLES);
