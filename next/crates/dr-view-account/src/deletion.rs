@@ -12,7 +12,8 @@ use std::sync::Arc;
 
 use dr_account::deletion::BACKUP_DAYS;
 use dr_account::{AccountError, AccountErrorCode, LibraryRegistry, SessionStatus};
-use dr_i18n::keys::{self, auth::deletion as d};
+use dr_i18n::keys;
+use dr_i18n::keys::auth::deletion as d;
 use dr_shell::dialogs::Close;
 use dr_shell::notifications::{Notifications, Source};
 use dr_shell::strings::tf;
