@@ -5,7 +5,6 @@ agentPanel.budget.continue
 agentPanel.checking
 agentPanel.common.none
 agentPanel.composer.answer
-agentPanel.composer.placeholder
 agentPanel.composer.send
 agentPanel.composer.steer
 agentPanel.composer.steerTitle

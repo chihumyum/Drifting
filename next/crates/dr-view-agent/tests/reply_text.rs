@@ -352,8 +352,8 @@ fn reply_and_question_words_are_selected_by_drag_and_copied(cx: &mut TestAppCont
     drag(cx, at(words, 0.5), at(words, words.size.width.into()));
     assert_eq!(copied(cx).as_deref(), Some(QUESTION));
 
-    // A link's arrow is not copied with its words (a press on the link
-    // itself opens it, so the drag starts in the cell before).
+    // A link is copied as its words (a press on the link itself opens it, so
+    // the drag starts in the cell before).
     let link = piece(cx, &group, 7);
     drag(cx, at(last_cell, 0.5), at(link, link.size.width.into()));
     assert_eq!(

@@ -24,13 +24,16 @@ use dr_testkit::seed::{self, Preset};
 use dr_view_agent::{
     connection::{Connections, PROVIDERS},
     hub::AgentHub,
-    panel::{AgentPanel, AsideTab},
+    panel::{AgentPanel, AsideTab, PanelHead},
     state::ChatSnapshot,
     tools::CompanionTools,
 };
 use dr_workspace::Workspace;
 use futures::{channel::oneshot, executor::block_on};
-use gpui::{Entity, Focusable as _, TestAppContext, VisualTestContext, WindowHandle};
+use gpui::{
+    AppContext as _, Context, Entity, Focusable as _, IntoElement, ParentElement as _, Render,
+    Styled as _, TestAppContext, VisualTestContext, Window, WindowHandle, div, px,
+};
 use serde_json::json;
 
 struct Fixture {
@@ -69,6 +72,23 @@ impl Fixture {
             books: books.try_into().unwrap(),
             text: text.try_into().unwrap(),
         }
+    }
+}
+
+/// The panel under its head, as the shell shows the two.
+struct Framed {
+    head: Entity<PanelHead>,
+    panel: Entity<AgentPanel>,
+}
+
+impl Render for Framed {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .child(div().flex_none().h(px(41.)).child(self.head.clone()))
+            .child(div().flex_1().min_h_0().child(self.panel.clone()))
     }
 }
 
@@ -136,9 +156,15 @@ fn open<'a>(
     let shell_window = cx.add_window(ShellWorkspace::new);
     let shell = shell_window.root(cx).unwrap();
     let (weak, view_hub, view_connections) = (shell.downgrade(), hub.clone(), connections.clone());
-    let (panel, cx) = cx.add_window_view(move |window, cx| {
-        AgentPanel::new(weak, view_hub, view_connections, window, cx)
+    let (framed, cx) = cx.add_window_view(move |window, cx| {
+        let panel = cx.new(|cx| AgentPanel::new(weak, view_hub, view_connections, window, cx));
+        let of = panel.clone();
+        Framed {
+            head: cx.new(|cx| PanelHead::new_observed(of, cx)),
+            panel,
+        }
     });
+    let panel = framed.read_with(cx, |framed, _| framed.panel.clone());
     let views = Views {
         shell,
         shell_window,
@@ -1201,19 +1227,19 @@ fn the_right_column_is_dragged_by_its_edge(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
-/// 「＋」 finds the book's entries by name and opens one in its tab.
+/// 「＋」 has what the author opened last, and opens one in its tab.
 #[gpui::test]
-fn the_new_tab_opens_an_entry_by_name(cx: &mut TestAppContext) {
+fn the_new_tab_opens_an_entry_opened_before(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
-    let (id, title) = an_entry(&fixture);
     let (views, cx) = open(cx, &fixture, Arc::new(ScriptedDriver::new(vec![])));
+    let (id, _) = an_entry(&fixture);
+    touch(&fixture, &id);
     fill(&views.panel, 1280., cx);
     click_on(cx, "agent-aside-plus");
     assert!(
         cx.debug_bounds("agent-new-tab-side").is_none(),
         "no conversation to be beside"
     );
-    cx.simulate_input(&title);
     let row = leak(format!("agent-new-tab-entry-{id}"));
     wait(cx, |cx| cx.debug_bounds(row).is_some());
     click_on(cx, row);
@@ -1231,6 +1257,58 @@ fn the_new_tab_opens_an_entry_by_name(cx: &mut TestAppContext) {
             .panel
             .read_with(cx, |panel, cx| panel.opened_tabs(cx).is_empty())
     );
+    close(&views, &fixture, cx);
+}
+
+fn touch(fixture: &Fixture, id: &str) {
+    let book = fixture.books[0].as_str();
+    let target = json!({"kind": "entry", "id": id});
+    let input = json!({"book": book, "target": target});
+    (fixture.ws)
+        .call(&dr_workspace::Actor::User, "recent.touch", input)
+        .unwrap();
+}
+
+/// 「＋」 has something to ask: of a project nothing was opened in, then of
+/// what was opened last. It is asked in the conversation where there is none
+/// to be beside, and on the side otherwise.
+#[gpui::test]
+fn the_new_tab_asks_the_agent_something(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("主答"), reply("旁答")]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    click_on(cx, "agent-aside-plus");
+    wait(cx, |cx| {
+        cx.debug_bounds("agent-new-tab-ask-0").is_some()
+            && cx.debug_bounds("agent-new-tab-ask-1").is_none()
+    });
+    click_on(cx, "agent-new-tab-ask-0");
+    let done = |panel: &Entity<AgentPanel>, cx: &mut VisualTestContext| {
+        wait(cx, |cx| {
+            snapshot(panel, cx).is_some_and(|s| {
+                s.messages.len() == 2 && s.runs.iter().all(|r| r.state == State::Completed)
+            })
+        })
+    };
+    done(&views.panel, cx);
+    assert!(
+        views
+            .panel
+            .read_with(cx, |panel, _| panel.side_chat().is_none())
+    );
+
+    let (id, title) = an_entry(&fixture);
+    touch(&fixture, &id);
+    click_on(cx, "agent-aside-plus");
+    let row = leak(format!("agent-new-tab-entry-{id}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    click_on(cx, "agent-new-tab-ask-0");
+    let side = wait_side(&views.panel, cx);
+    done(&side, cx);
+    let asked = serde_json::to_string(&driver.requests()[1].conversation).unwrap();
+    assert!(asked.contains(&title) && asked.contains("主答"));
+    drop(side);
     close(&views, &fixture, cx);
 }
 
@@ -1271,9 +1349,9 @@ fn a_memory_floats_over_the_conversation(cx: &mut TestAppContext) {
     close(&views, &fixture, cx);
 }
 
-/// The book's conversations are pills over the filled panel's own: a press
-/// shows one, a press on the one shown renames it; a name looked at and
-/// left is not the author's.
+/// The book's conversations are pills in the filled panel's head, in the
+/// order they were begun: a press shows one, a press on the one shown
+/// renames it; a name looked at and left is not the author's.
 #[gpui::test]
 fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
@@ -1282,21 +1360,42 @@ fn conversations_are_pills_over_the_filled_one(cx: &mut TestAppContext) {
     fill(&views.panel, 1280., cx);
     say(&views.panel, "第一段对话", 1, cx);
     let first = snapshot(&views.panel, cx).unwrap().conversation;
-    views
-        .panel
-        .update(cx, |panel, cx| panel.new_conversation(cx));
-    draw(cx);
-    assert!(cx.debug_bounds("agent-session-new").is_some());
+    // The `+` right after the last pill, as the workspace's.
+    let (last, plus) = (
+        cx.debug_bounds(leak(format!("agent-session-{first}")))
+            .unwrap(),
+        cx.debug_bounds("agent-new-chat").unwrap(),
+    );
+    assert!((f32::from(plus.left() - last.right()) - dr_ui::components::PILL_GAP).abs() < 1.);
+    click_on(cx, "agent-new-chat");
+    wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
     say(&views.panel, "第二段对话", 1, cx);
     let second = snapshot(&views.panel, cx).unwrap().conversation;
     let pill = |id: &dr_model::id::ConversationId| leak(format!("agent-session-{id}"));
     wait(cx, |cx| cx.debug_bounds(pill(&second)).is_some());
-    let (row, chat, history) = (
-        cx.debug_bounds("agent-title-row").unwrap(),
-        cx.debug_bounds("agent-composer-area").unwrap(),
+    // The row begins at the left edge of the head and ends before its
+    // buttons, which stand at the right.
+    let (row, head, history, pills) = (
+        cx.debug_bounds("agent-conversations").unwrap(),
+        cx.debug_bounds("agent-panel-head").unwrap(),
         cx.debug_bounds("agent-rewind-column").unwrap(),
+        [pill(&first), pill(&second)].map(|pill| cx.debug_bounds(pill).unwrap()),
     );
-    assert!(row.left() >= history.right() && row.bottom() <= chat.top());
+    assert!(cx.debug_bounds("agent-title-row").is_none());
+    assert!(pills[0].left() < history.right() && pills[0].right() < pills[1].left());
+    assert!(row.bottom() <= history.top());
+    let right = ["ring", "project", "working", "history"].map(|button| {
+        cx.debug_bounds(match button {
+            "ring" => "agent-context-ring",
+            "project" => "agent-project-memory",
+            "working" => "agent-working-memory",
+            _ => "agent-chat-list",
+        })
+        .unwrap_or_else(|| panic!("{button} was not drawn"))
+    });
+    assert!(row.right() <= right[0].left());
+    assert!((right.windows(2)).all(|two| two[0].right() <= two[1].left()));
+    assert!(head.right() - right[3].right() < px(60.));
     click_on(cx, pill(&first));
     wait(cx, |cx| {
         snapshot(&views.panel, cx).is_some_and(|s| s.conversation == first)
@@ -1367,7 +1466,7 @@ fn the_end_stays_in_view_in_another_width(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
     let fixture = Fixture::new();
-    let driver = Arc::new(ScriptedDriver::new((0..7).map(|_| reply("答")).collect()));
+    let driver = Arc::new(ScriptedDriver::new((0..8).map(|_| reply("答")).collect()));
     let (views, cx) = open(cx, &fixture, driver);
     fill(&views.panel, 1000., cx);
     let mut ids = Vec::new();
@@ -1381,8 +1480,10 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
     }
     let in_view = |id: &dr_model::id::ConversationId, cx: &mut VisualTestContext| {
         let pill = cx.debug_bounds(leak(format!("agent-session-{id}")));
-        let row = cx.debug_bounds("agent-session-pills").unwrap();
-        pill.is_some_and(|pill| pill.left() >= row.left() && pill.right() <= row.right())
+        let row = cx.debug_bounds("agent-session-pills-scroll").unwrap();
+        let plus = cx.debug_bounds("agent-new-chat");
+        (pill.zip(plus))
+            .is_some_and(|(pill, plus)| pill.left() >= row.left() && pill.right() <= plus.left())
     };
     assert!(!in_view(&ids[0], cx));
     for id in [&ids[0], &ids[6], &ids[1]] {
@@ -1394,8 +1495,29 @@ fn the_shown_conversations_pill_is_in_view(cx: &mut TestAppContext) {
         });
         wait(cx, |cx| in_view(id, cx));
     }
+    // One begun from the `+`: its pill is as wide as its name in the end, and
+    // the row narrower by the ring.
+    click_on(cx, "agent-new-chat");
+    wait(cx, |cx| cx.debug_bounds("agent-session-new").is_some());
+    assert!(cx.debug_bounds("agent-context-ring").is_none());
+    say(&views.panel, "第八段对话说另外一件事", 1, cx);
+    let begun = snapshot(&views.panel, cx).unwrap().conversation;
+    wait(cx, |cx| cx.debug_bounds("agent-context-ring").is_some());
+    wait(cx, |cx| in_view(&begun, cx));
+    views.panel.update(cx, |panel, cx| {
+        panel.select_conversation(ids[1].clone(), cx)
+    });
+    wait(cx, |cx| in_view(&ids[1], cx));
     fill(&views.panel, 700., cx);
     wait(cx, |cx| in_view(&ids[1], cx));
+    // The `+` keeps its place at the end of the row, the pills under it.
+    let (pills, plus, row) = (
+        cx.debug_bounds("agent-session-pills-scroll").unwrap(),
+        cx.debug_bounds("agent-new-chat").unwrap(),
+        cx.debug_bounds("agent-conversations").unwrap(),
+    );
+    assert_eq!(pills.right(), plus.center().x);
+    assert!(plus.right() <= row.right());
     close(&views, &fixture, cx);
 }
 
@@ -1439,5 +1561,473 @@ fn the_shown_tab_of_the_right_column_is_in_view(cx: &mut TestAppContext) {
         });
         wait(cx, |cx| in_view(serial, cx));
     }
+    close(&views, &fixture, cx);
+}
+
+/// 「转为正式对话」 on a side chat in the right column: it goes to the
+/// middle with what was typed in it, and is a conversation like the others.
+#[gpui::test]
+fn a_side_chat_goes_to_the_middle_as_a_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("主答"),
+        reply("旁答"),
+        reply("接着答"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    click_on(cx, "agent-aside-plus");
+    click_on(cx, "agent-new-tab-side");
+    let side = views
+        .panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .unwrap();
+    wait(cx, |cx| side.read_with(cx, |side, _| side.is_settled()));
+    draw(cx);
+    let button = "side-agent-promote";
+    assert!(cx.debug_bounds(button).is_none(), "nothing was asked yet");
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    say(&side, "旁问", 1, cx);
+    let id = snapshot(&side, cx).unwrap().conversation;
+    let row = leak(format!("agent-rewind-side-{id}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    composer(&views.panel, "主对话里没发的", cx);
+    composer(&side, "旁聊里没发的", cx);
+    drop(side);
+    click_on(cx, button);
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == id && s.messages.len() == 4)
+    });
+    views.panel.read_with(cx, |panel, cx| {
+        assert!(panel.side_chat().is_none() && panel.opened_tabs(cx).is_empty());
+        assert_eq!(
+            panel.composer().read(cx).text(),
+            "主对话里没发的\n\n旁聊里没发的"
+        );
+    });
+    let pill = leak(format!("agent-session-{id}"));
+    wait(cx, |cx| {
+        cx.debug_bounds(pill).is_some() && cx.debug_bounds("agent-back-to-main").is_none()
+    });
+    assert!(cx.debug_bounds("agent-promote").is_none(), "it is one now");
+    composer(&views.panel, "", cx);
+    say(&views.panel, "接着问", 2, cx);
+    let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
+    assert!(asked.contains("主答") && asked.contains("旁答") && !asked.contains("SIDE_CHAT"));
+    // It hangs under the other's turn no more, and has side chats itself.
+    views
+        .panel
+        .update(cx, |panel, cx| panel.select_conversation(main, cx));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 2)
+    });
+    draw(cx);
+    assert!(cx.debug_bounds(row).is_none() && cx.debug_bounds(pill).is_some());
+    close(&views, &fixture, cx);
+}
+
+/// The narrow panel shows a side chat in its own place, and makes it an
+/// ordinary conversation there.
+#[gpui::test]
+fn a_side_chat_in_the_narrow_panel_is_made_a_conversation(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("主答"), reply("旁答")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    let main = snapshot(&views.panel, cx).unwrap().conversation;
+    views.panel.update_in(cx, |panel, window, cx| {
+        panel.start_side(Some("旁问".into()), window, cx)
+    });
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation != main && s.messages.len() == 2)
+    });
+    wait(cx, |cx| {
+        views.panel.read_with(cx, |panel, _| panel.is_settled())
+    });
+    let id = snapshot(&views.panel, cx).unwrap().conversation;
+    assert!(cx.debug_bounds("agent-back-to-main").is_some());
+    click_on(cx, "agent-promote");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.conversation == id && s.messages.len() == 4)
+    });
+    wait(cx, |cx| cx.debug_bounds("agent-back-to-main").is_none());
+    assert!(cx.debug_bounds("agent-promote").is_none());
+    close(&views, &fixture, cx);
+}
+
+/// Closing a side chat's tab puts it away: one still answering goes on, and
+/// it opens again from its turn or from 「＋」.
+#[gpui::test]
+fn a_side_chat_closed_while_it_answers_is_kept(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (release, blocked) = futures::channel::oneshot::channel();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        reply("主答"),
+        vec![
+            Step::Wait(blocked),
+            Step::Event(DriverEvent::TextDelta {
+                index: 0,
+                text: "旁答".into(),
+            }),
+            Step::Event(DriverEvent::Finish(FinishReason::Complete)),
+        ],
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    views.panel.update_in(cx, |panel, window, cx| {
+        panel.start_side(Some("旁问".into()), window, cx)
+    });
+    wait(cx, |_| driver.requests().len() == 2);
+    let serial = views
+        .panel
+        .read_with(cx, |panel, cx| panel.opened_tabs(cx)[0].0);
+    views
+        .panel
+        .update(cx, |panel, cx| panel.close_tab(serial, cx));
+    draw(cx);
+    assert!(
+        views
+            .panel
+            .read_with(cx, |panel, _| panel.side_chat().is_none())
+    );
+    release.send(()).unwrap();
+    let controller = views
+        .hub
+        .read_with(cx, |hub, _| hub.controller.clone().unwrap());
+    wait(cx, |_| controller.active_count() == 0);
+    let side = controller
+        .list(&fixture.books[0])
+        .unwrap()
+        .into_iter()
+        .find(|c| c.origin.as_ref().is_some_and(|o| o.side))
+        .expect("the side chat");
+    assert_eq!(side.message_count, 2, "its answer came");
+    let row = leak(format!("agent-rewind-side-{}", side.id));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    click_on(cx, "agent-aside-plus");
+    let listed = leak(format!("agent-new-tab-side-{}", side.id));
+    wait(cx, |cx| cx.debug_bounds(listed).is_some());
+    click_on(cx, listed);
+    let again = views
+        .panel
+        .read_with(cx, |panel, _| panel.side_chat().cloned())
+        .unwrap();
+    wait(cx, |cx| {
+        snapshot(&again, cx).is_some_and(|s| s.conversation == side.id && s.messages.len() == 2)
+    });
+    drop(again);
+    close(&views, &fixture, cx);
+}
+
+/// The `+` opens into the new conversation's pill; left with nothing typed it
+/// folds back, left with something typed the pill keeps it, and the first
+/// message makes it the conversation's own with a `+` after it.
+#[gpui::test]
+fn the_plus_opens_into_the_new_conversations_pill(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "第一段对话", 1, cx);
+    let first = snapshot(&views.panel, cx).unwrap().conversation;
+    let old = leak(format!("agent-session-{first}"));
+    let (new, plus) = ("agent-session-new", "agent-new-chat");
+    wait(cx, |cx| cx.debug_bounds(plus).is_some());
+    let at = cx.debug_bounds(plus).unwrap();
+    let back = |cx: &mut VisualTestContext| {
+        click_on(cx, old);
+        wait(cx, |cx| {
+            snapshot(&views.panel, cx).is_some_and(|s| s.conversation == first)
+        });
+    };
+
+    click_on(cx, plus);
+    wait(cx, |cx| {
+        cx.debug_bounds(plus).is_none()
+            && (cx.debug_bounds(new)).is_some_and(|pill| pill.size.width > at.size.width * 2.)
+    });
+    // Where the `+` was.
+    assert_eq!(cx.debug_bounds(new).unwrap().left(), at.left());
+    back(cx);
+    wait(cx, |cx| {
+        cx.debug_bounds(new).is_none() && cx.debug_bounds(plus) == Some(at)
+    });
+
+    click_on(cx, plus);
+    wait(cx, |cx| cx.debug_bounds(new).is_some());
+    cx.simulate_input("写到一半");
+    assert_eq!(text(&views.panel, cx), "写到一半");
+    back(cx);
+    assert_eq!(text(&views.panel, cx), "");
+    std::thread::sleep(Duration::from_millis(500));
+    draw(cx);
+    assert!(cx.debug_bounds(new).is_some() && cx.debug_bounds(plus).is_none());
+    click_on(cx, new);
+    wait(cx, |cx| text(&views.panel, cx) == "写到一半");
+    say(&views.panel, "写到一半", 1, cx);
+    let second = snapshot(&views.panel, cx).unwrap().conversation;
+    assert_ne!(second, first);
+    let made = leak(format!("agent-session-{second}"));
+    wait(cx, |cx| {
+        let (made, plus) = (cx.debug_bounds(made), cx.debug_bounds(plus));
+        cx.debug_bounds(new).is_none()
+            && (made.zip(plus)).is_some_and(|(made, plus)| plus.left() > made.right())
+    });
+    close(&views, &fixture, cx);
+}
+
+/// Another conversation comes in over the one left: no frame in between is
+/// without either, nor shows an empty conversation.
+#[gpui::test]
+fn another_conversation_is_turned_to_without_a_blank_frame(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    fill(&views.panel, 1280., cx);
+    let mut said = Vec::new();
+    for words in ["第一段对话", "第二段对话"] {
+        views
+            .panel
+            .update(cx, |panel, cx| panel.new_conversation(cx));
+        say(&views.panel, words, 1, cx);
+        let shown = snapshot(&views.panel, cx).unwrap();
+        said.push((
+            shown.conversation.clone(),
+            leak(format!("agent-message-{}", shown.messages[0].id)),
+            leak(format!("agent-rewind-turn-{}-1", shown.runs[0].session)),
+        ));
+    }
+    wait(cx, |cx| cx.debug_bounds(said[1].1).is_some());
+    for (to, from) in [(0, 1), (1, 0)] {
+        let id = said[to].0.clone();
+        views
+            .panel
+            .update(cx, |panel, cx| panel.select_conversation(id, cx));
+        let deadline = Instant::now() + Duration::from_secs(20);
+        loop {
+            cx.update(|window, cx| {
+                window.simulate_next_frame(cx);
+                window.draw(cx).clear(cx);
+            });
+            assert!(cx.debug_bounds("agent-empty").is_none());
+            for of in [|s: &(_, _, _)| s.1, |s: &(_, _, _)| s.2] {
+                let (to, from) = (of(&said[to]), of(&said[from]));
+                assert!(
+                    cx.debug_bounds(to).is_some() || cx.debug_bounds(from).is_some(),
+                    "neither {to} nor {from} is drawn"
+                );
+            }
+            if cx.debug_bounds(said[to].1).is_some() && cx.debug_bounds(said[from].1).is_none() {
+                break;
+            }
+            assert!(Instant::now() < deadline, "the page is never turned");
+            cx.run_until_parked();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    close(&views, &fixture, cx);
+}
+
+/// 「撤回到这里」 takes the turns after a reply back, for the model too; the
+/// first question among them is in the composer again. 「恢复」 undoes it until
+/// something else is asked.
+#[gpui::test]
+fn a_conversation_goes_back_to_a_reply(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(
+        ["答一", "答二", "答三", "另答"].map(reply).into(),
+    ));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    for (turn, words) in ["问一", "问二", "问三"].into_iter().enumerate() {
+        say(&views.panel, words, turn + 1, cx);
+    }
+    let sessions: Vec<String> = (snapshot(&views.panel, cx).unwrap().runs.iter())
+        .map(|run| run.session.clone())
+        .collect();
+    let rewind = |at: usize| leak(format!("agent-reply-rewind-{}-1", sessions[at]));
+    let node = |at: usize| leak(format!("agent-rewind-turn-{}-1", sessions[at]));
+    wait(cx, |cx| cx.debug_bounds(rewind(0)).is_some());
+    assert!(
+        cx.debug_bounds(rewind(2)).is_none(),
+        "nothing after the last"
+    );
+    // Its row stands at the reply's end, with what the reply took.
+    let (row, usage) = (
+        cx.debug_bounds(leak(format!("agent-reply-end-{}-1", sessions[2])))
+            .unwrap(),
+        cx.debug_bounds("agent-usage").unwrap(),
+    );
+    assert!(row.contains(&usage.center()));
+
+    let back = |cx: &mut VisualTestContext| {
+        click_on(cx, rewind(0));
+        wait(cx, |cx| {
+            snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 2)
+                && cx.debug_bounds("agent-withdrawn").is_some()
+        });
+        let shown = snapshot(&views.panel, cx).unwrap();
+        assert_eq!((shown.runs.len(), shown.withdrawn.unwrap().turns), (1, 2));
+        assert_eq!(text(&views.panel, cx), "问二");
+        wait(cx, |cx| cx.debug_bounds(node(1)).is_none());
+        assert!(cx.debug_bounds(node(0)).is_some());
+    };
+    back(cx);
+    click_on(cx, "agent-restore");
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 6 && s.runs.len() == 3)
+            && cx.debug_bounds("agent-withdrawn").is_none()
+    });
+    assert_eq!(text(&views.panel, cx), "");
+
+    back(cx);
+    say(&views.panel, "另问", 2, cx);
+    let asked = serde_json::to_string(&driver.requests()[3].conversation).unwrap();
+    assert!(asked.contains("答一") && asked.contains("另问"));
+    assert!(!asked.contains("问二") && !asked.contains("答三"));
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 4)
+            && cx.debug_bounds("agent-withdrawn").is_none()
+    });
+    close(&views, &fixture, cx);
+}
+
+/// A turn begun by a message sent while the Agent was working is one to go
+/// back from: what is left of its run is over.
+#[gpui::test]
+fn a_run_goes_back_to_the_middle(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let (release, blocked) = oneshot::channel();
+    let mut first = vec![Step::Wait(blocked)];
+    first.extend(reply("答一"));
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        first,
+        reply("答二"),
+        reply("答三"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    send(&views.panel, "问一", cx);
+    wait(cx, |cx| {
+        driver.requests().len() == 1
+            && text(&views.panel, cx).is_empty()
+            && (views.panel).read_with(cx, |panel, _| panel.active().is_some())
+    });
+    send(&views.panel, "追问", cx);
+    wait(cx, |cx| text(&views.panel, cx).is_empty());
+    release.send(()).unwrap();
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| {
+            s.messages.len() == 4 && s.runs.iter().all(|r| r.state == State::Completed)
+        })
+    });
+    let shown = snapshot(&views.panel, cx).unwrap();
+    assert_eq!((shown.runs.len(), shown.runs[0].turn), (1, 2));
+    let rewind = leak(format!("agent-reply-rewind-{}-1", shown.runs[0].session));
+    wait(cx, |cx| cx.debug_bounds(rewind).is_some());
+    click_on(cx, rewind);
+    wait(cx, |cx| {
+        snapshot(&views.panel, cx).is_some_and(|s| s.messages.len() == 2)
+    });
+    let shown = snapshot(&views.panel, cx).unwrap();
+    assert_eq!((shown.runs.len(), shown.runs[0].turn), (1, 1));
+    composer(&views.panel, "", cx);
+    say(&views.panel, "另问", 2, cx);
+    let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
+    assert!(asked.contains("答一") && !asked.contains("追问") && !asked.contains("答二"));
+    close(&views, &fixture, cx);
+}
+
+/// 「在旁聊里问」 at an earlier reply is asked with the conversation up to it,
+/// and hangs under that turn.
+#[gpui::test]
+fn a_side_chat_begins_at_the_reply_it_was_asked_at(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(
+        ["答一", "答二", "旁答"].map(reply).into(),
+    ));
+    let (views, cx) = open(cx, &fixture, driver.clone());
+    fill(&views.panel, 1280., cx);
+    say(&views.panel, "问一", 1, cx);
+    say(&views.panel, "问二", 2, cx);
+    let session = snapshot(&views.panel, cx).unwrap().runs[0].session.clone();
+    let ask = leak(format!("agent-reply-side-{session}-1"));
+    wait(cx, |cx| cx.debug_bounds(ask).is_some());
+    click_on(cx, ask);
+    let side = wait_side(&views.panel, cx);
+    wait(cx, |cx| side.read_with(cx, |side, _| side.is_settled()));
+    say(&side, "旁问", 1, cx);
+    let asked = serde_json::to_string(&driver.requests()[2].conversation).unwrap();
+    assert!(asked.contains("答一") && !asked.contains("问二") && !asked.contains("答二"));
+    let kept = snapshot(&side, cx).unwrap().conversation;
+    let row = leak(format!("agent-rewind-side-{kept}"));
+    wait(cx, |cx| cx.debug_bounds(row).is_some());
+    let (row, first) = (
+        cx.debug_bounds(row).unwrap(),
+        cx.debug_bounds(leak(format!("agent-rewind-turn-{session}-1")))
+            .unwrap(),
+    );
+    assert!(first.contains(&row.center()), "under the turn it is about");
+    drop(side);
+    close(&views, &fixture, cx);
+}
+
+/// What the author said stands at the right, as wide as its words: at most
+/// half of the filled panel's transcript, most of the narrow one.
+#[gpui::test]
+fn a_message_is_as_wide_as_its_words(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![reply("答一"), reply("答二")]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "短的", 1, cx);
+    say(&views.panel, &"很长的一句话".repeat(30), 2, cx);
+    let said: Vec<_> = (snapshot(&views.panel, cx).unwrap().messages.iter())
+        .step_by(2)
+        .map(|m| {
+            ["agent-message-bubble-", "agent-message-"].map(|of| leak(format!("{of}{}", m.id)))
+        })
+        .collect();
+    let measure = |cx: &mut VisualTestContext| {
+        draw(cx);
+        [0, 1].map(|at| {
+            let [bubble, row] = said[at].map(|name| cx.debug_bounds(name).unwrap());
+            assert!((bubble.right() - row.right()).abs() < px(1.));
+            bubble.size.width / row.size.width
+        })
+    };
+    cx.simulate_resize(gpui::size(px(360.), px(800.)));
+    let [short, long] = measure(cx);
+    assert!(
+        short < 0.4 && (0.8..=0.91).contains(&long),
+        "{short} {long}"
+    );
+    fill(&views.panel, 1280., cx);
+    let [short, long] = measure(cx);
+    assert!(
+        short < 0.2 && (0.45..=0.51).contains(&long),
+        "{short} {long}"
+    );
+    close(&views, &fixture, cx);
+}
+
+/// A model that ends its turn with nothing leaves a line that says so.
+#[gpui::test]
+fn a_turn_without_an_answer_says_so(cx: &mut TestAppContext) {
+    let fixture = Fixture::new();
+    let driver = Arc::new(ScriptedDriver::new(vec![
+        vec![Step::Event(DriverEvent::Finish(FinishReason::Complete))],
+        reply("答二"),
+    ]));
+    let (views, cx) = open(cx, &fixture, driver);
+    say(&views.panel, "问一", 1, cx);
+    wait(cx, |cx| cx.debug_bounds("agent-no-reply").is_some());
+    views
+        .panel
+        .update(cx, |panel, cx| panel.new_conversation(cx));
+    say(&views.panel, "问二", 1, cx);
+    wait(cx, |cx| cx.debug_bounds("agent-no-reply").is_none());
     close(&views, &fixture, cx);
 }

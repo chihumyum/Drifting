@@ -808,7 +808,7 @@ pub fn read_history(
     offset: usize,
     limit: usize,
 ) -> Result<Value> {
-    let history = crate::conversation(lib, &snapshot.conversation)?;
+    let history = crate::rewind::conversation(lib, &snapshot.conversation)?;
     let entry = history
         .iter()
         .find(|entry| entry.id == source)

@@ -786,6 +786,16 @@ impl LinkedArea {
         cx.notify();
     }
 
+    /// Replaces the words and their links.
+    pub fn set_draft(&mut self, draft: Draft, cx: &mut Context<Self>) {
+        self.at = None;
+        self.area
+            .update(cx, |a, cx| a.set_text(draft.text.clone(), cx));
+        self.draft = draft;
+        self.push_links(cx);
+        cx.notify();
+    }
+
     pub fn text(&self) -> String {
         self.draft.text.clone()
     }
