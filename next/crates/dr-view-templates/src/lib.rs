@@ -39,14 +39,15 @@ pub fn init(cx: &mut App) {
     });
     // 「新建模板」 (`kernel-v5.md` §9). While the left column fills, the
     // structure's floating panel with a new template that is stored only
-    // once the author changes something in it. Otherwise (the left foot of
+    // once the author changes something in it; on a phone, its page likewise.
+    // Otherwise (the left foot of
     // a column that does not fill) the template is stored at once and its
     // full editor opens in a new pill: a pill stands for a stored template.
     dr_shell::v3::add_template_creator(cx, |host, window, cx| {
         let Some(shell) = host.workspace.upgrade() else {
             return;
         };
-        if shell.read(cx).is_filled(FillPlace::Left) {
+        if shell.read(cx).is_filled(FillPlace::Left) || dr_ui::touch::is_phone(cx) {
             shell.update(cx, |ws, cx| ws.new_template_in_structure(window, cx));
             return;
         }

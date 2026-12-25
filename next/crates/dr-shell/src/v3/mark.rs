@@ -32,6 +32,8 @@ pub struct MarkPicker {
     glyph: Entity<TextField>,
     on_pick: OnPick,
     on_dismiss: OnDismiss,
+    /// On a phone's card at the foot ([`MarkPicker::on_sheet`]).
+    sheet: bool,
     _glyph: Subscription,
 }
 
@@ -69,8 +71,16 @@ impl MarkPicker {
             glyph,
             on_pick: Rc::new(on_pick),
             on_dismiss: Rc::new(on_dismiss),
+            sheet: false,
             _glyph: sub,
         }
+    }
+
+    /// Lies on a card another draws (`dr_ui::touch::sheet`), which closes it:
+    /// no surface of its own, and marks a finger can hit.
+    pub fn on_sheet(mut self) -> MarkPicker {
+        self.sheet = true;
+        self
     }
 
     /// The field that takes one character (for tests and the bridge).
@@ -103,6 +113,7 @@ impl Render for MarkPicker {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
+        let cell = if self.sheet { 44.0 } else { 28.0 };
         let mut grid = div()
             .flex()
             .flex_row()
@@ -120,7 +131,7 @@ impl Render for MarkPicker {
                     .aria_label(t(cx, sand_label(name)))
                     .aria_selected(selected)
                     .relative()
-                    .size(px(28.0))
+                    .size(px(cell))
                     .flex()
                     .items_center()
                     .justify_center()
@@ -137,6 +148,22 @@ impl Render for MarkPicker {
                         this.pick(Some(name.to_owned()), window, cx)
                     })),
             );
+        }
+        if self.sheet {
+            return div()
+                .flex()
+                .flex_col()
+                .child(section_label(t(cx, keys::v3_shell::MARK_SAND), &theme))
+                .child(grid)
+                .child(separator(p))
+                .child(section_label(t(cx, keys::v3_shell::MARK_GLYPH), &theme))
+                .child(
+                    div()
+                        .px(px(12.0))
+                        .py(px(4.0))
+                        .w(px(120.0))
+                        .child(self.glyph.clone()),
+                );
         }
         let mut menu = Menu::new("v3-mark-picker")
             .child(section_label(t(cx, keys::v3_shell::MARK_SAND), &theme))

@@ -68,7 +68,7 @@ impl TemplateEditor {
 
     /// Whether the module a `custom` row draws is one of mine (`None`:
     /// not known yet).
-    fn follows(&self, module: &ModuleSpec) -> Option<bool> {
+    pub(super) fn follows(&self, module: &ModuleSpec) -> Option<bool> {
         let id = module.config.module.as_deref()?;
         Some(self.my_modules.as_ref()?.iter().any(|m| m.id == id))
     }
@@ -122,7 +122,7 @@ impl TemplateEditor {
     /// 「存进我的模块」: the module this book's templates use goes into my
     /// modules with a new id, and they use that one from now on (the
     /// command writes the stored templates; the draft follows them).
-    fn adopt(&mut self, module: String, cx: &mut Context<Self>) {
+    pub(super) fn adopt(&mut self, module: String, cx: &mut Context<Self>) {
         let lib = self.host.library.clone();
         let book = self.host.book_id.clone();
         let job = cx.background_spawn(async move {
@@ -147,7 +147,7 @@ impl TemplateEditor {
     }
 
     /// Puts my module `summary` into the draft.
-    fn add_my_module(&mut self, summary: &ModuleSummary) {
+    pub(super) fn add_my_module(&mut self, summary: &ModuleSummary) {
         let mut spec = model::module("custom", summary.name.clone());
         spec.config.module = Some(summary.id.clone());
         model::add_module(&mut self.draft, spec);
@@ -155,7 +155,7 @@ impl TemplateEditor {
 
     /// 「新建模块…」: an empty module of mine, in the draft, open in its
     /// workbench.
-    fn new_module(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn new_module(&mut self, cx: &mut Context<Self>) {
         let name = t(cx, mb::UNTITLED).to_string();
         let lib = self.host.library.clone();
         let value = ModuleValue::empty(&name);
@@ -195,6 +195,23 @@ impl TemplateEditor {
         .detach();
     }
 
+    /// My modules the draft has not got yet.
+    pub(super) fn addable_mine(&self) -> Vec<ModuleSummary> {
+        let placed: Vec<&str> = self
+            .draft
+            .modules
+            .iter()
+            .filter(|m| m.kind == "custom")
+            .filter_map(|m| m.config.module.as_deref())
+            .collect();
+        self.my_modules
+            .iter()
+            .flatten()
+            .filter(|m| !placed.contains(&m.id.as_str()))
+            .cloned()
+            .collect()
+    }
+
     /// The menu's part for custom modules (§9): a line, 「我的模块」 and its
     /// rows, a line, 「新建模块…」.
     pub(super) fn my_modules_menu(
@@ -203,20 +220,7 @@ impl TemplateEditor {
         theme: &Theme,
         cx: &mut Context<Self>,
     ) -> Menu {
-        let placed: Vec<&str> = self
-            .draft
-            .modules
-            .iter()
-            .filter(|m| m.kind == "custom")
-            .filter_map(|m| m.config.module.as_deref())
-            .collect();
-        let mine: Vec<ModuleSummary> = self
-            .my_modules
-            .iter()
-            .flatten()
-            .filter(|m| !placed.contains(&m.id.as_str()))
-            .cloned()
-            .collect();
+        let mine = self.addable_mine();
         if !mine.is_empty() {
             menu = menu.separator(theme).section(t(cx, mb::MY_MODULES), theme);
             for summary in mine {
