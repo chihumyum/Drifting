@@ -7,6 +7,9 @@ use std::rc::Rc;
 use dr_i18n::keys::relation_graph as k_relation;
 use dr_i18n::keys::super_element::isles::detail as k_detail;
 use dr_i18n::keys::super_element::isles::island as k_island;
+use dr_model::id::EntryId;
+use dr_shell::nav::Target;
+use dr_shell::pages::{CardRows, PageMenuHost};
 use dr_shell::strings::{t, tf};
 use dr_ui::Theme;
 use dr_ui::components::{
@@ -17,6 +20,7 @@ use dr_ui::fonts::{Role, weight};
 use dr_ui::sand::{self, Icon, KindMark};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{radius, surface};
+use dr_ui::touch;
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
     AnyElement, App, Context, DragMoveEvent, ElementId, Entity, InteractiveElement, IntoElement,
@@ -55,6 +59,9 @@ impl Render for EntryPeek {
         let Some(facts) = self.facts.clone() else {
             return div().into_any_element();
         };
+        if self.at_foot(cx) {
+            return self.foot_card(&facts, window, cx);
+        }
         match self.mode {
             PeekMode::Peek if facts.card => self.card(&facts, window, cx),
             PeekMode::Peek => div().into_any_element(),
@@ -64,6 +71,39 @@ impl Render for EntryPeek {
 }
 
 impl EntryPeek {
+    /// On a phone: the entry's own card, across the window's foot. A row
+    /// that does something takes the card away with it.
+    fn foot_card(&self, facts: &Facts, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let (Some(host), Ok(id)) = (self.host.as_ref(), facts.id.parse::<EntryId>()) else {
+            return div().into_any_element();
+        };
+        let host = PageMenuHost {
+            workspace: host.workspace.clone(),
+            library: Some(host.library.clone()),
+            book_id: host.book_id.clone(),
+            book: host.book.clone(),
+        };
+        let rows = dr_shell::v3::card::body(
+            &format!("peek-foot-{}", facts.id),
+            &Target::Entry { id, module: None },
+            &host,
+            &CardRows::default(),
+            window,
+            cx,
+        );
+        let done = cx.weak_entity();
+        let close = move |_: &mut Window, cx: &mut App| {
+            let _ = done.update(cx, |peek, cx| peek.close_by_author(cx));
+        };
+        let after = close.clone();
+        let content = div()
+            .on_mouse_up(MouseButton::Left, move |_, window, cx| {
+                window.defer(cx, after.clone());
+            })
+            .child(rows);
+        touch::sheet("peek-foot", content, Rc::new(close), window, cx)
+    }
+
     fn card(&self, facts: &Facts, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
