@@ -393,7 +393,12 @@ impl ReviewView {
         lib: Option<Workspace>,
         cx: &mut Context<Self>,
     ) -> ReviewView {
-        let mut status_filter = StatusFilter::All;
+        // On a phone what is settled is out of the way until it is asked for.
+        let mut status_filter = if dr_ui::touch::is_phone(cx) {
+            StatusFilter::Open
+        } else {
+            StatusFilter::All
+        };
         let mut origin_filter = OriginFilter::All;
         let mut sort_order = SortOrder::Position;
         let mut group_mode = GroupMode::ByTarget;
@@ -4705,6 +4710,7 @@ impl ReviewView {
                 glass::surface(
                     Ground::flat(p.page),
                     div()
+                        .debug_selector(|| "review-new-comment".into())
                         .flex_none()
                         .p(px(10.0))
                         .rounded(px(radius::MD))
@@ -5697,12 +5703,11 @@ impl ReviewView {
             let e_close = entity.clone();
             let e_unbind = entity.clone();
             let cid_unbind = cid.clone();
-            let mut list_box =
-                scroll_y(ElementId::Name(format!("{}-retarget-list", self.id).into()))
-                    .max_h(px(260.0))
-                    .flex()
-                    .flex_col()
-                    .gap(px(4.0));
+            let list_id = ElementId::Name(format!("{}-retarget-list", self.id).into());
+            let mut list_box = dr_ui::components::scroll_within(list_id, 260.0, cx)
+                .flex()
+                .flex_col()
+                .gap(px(4.0));
             for (eid, etitle) in entries {
                 let e_pick = entity.clone();
                 let cid_pick = cid.clone();
@@ -5790,8 +5795,8 @@ impl ReviewView {
                 .i18n
                 .t(keys::comment_rail::snapshot::EMPTY_BLOCK)
                 .to_owned();
-            let mut body_col = scroll_y(ElementId::Name(format!("{}-snap-scroll", self.id).into()))
-                .max_h(px(320.0))
+            let snap_id = ElementId::Name(format!("{}-snap-scroll", self.id).into());
+            let mut body_col = dr_ui::components::scroll_within(snap_id, 320.0, cx)
                 .flex()
                 .flex_col()
                 .gap(px(8.0));
