@@ -496,3 +496,67 @@ fn what_is_read_is_the_text_as_the_dialog_reads_it() {
     assert_eq!(reader.text(&ws, &target, &later).1.trim_end(), "Later");
     ws.close();
 }
+
+#[gpui::test]
+fn an_old_version_has_the_table_and_the_picture_it_had(cx: &mut TestAppContext) {
+    use dr_doc::prose::EmbedKind;
+    use dr_model::{id::EmbedId, pos::PosKey};
+    let dir = tempfile::tempdir().unwrap();
+    let store = dr_store::Library::open(dir.path(), dr_workspace::library_options("test")).unwrap();
+    // The showcase's first book has a picture in its first chapter.
+    let mut seed = dr_testkit::seed::generate_v3(
+        dr_testkit::seed::Preset::Showcase,
+        dr_testkit::seed::DEFAULT_SEED,
+    )
+    .unwrap();
+    seed.books.truncate(1);
+    let body = seed.books[0]
+        .prose
+        .iter_mut()
+        .find(|p| !p.view().embed_refs().is_empty())
+        .expect("a chapter with a picture");
+    let entry = body.doc_id().to_string();
+    let entry = entry.split(['/', ':']).nth(1).unwrap().to_owned();
+    let (made, _) = body.edit_at(dr_model::Origin::Import, None, |t| {
+        let w = t.insert_embed(0, &EmbedId::parse("table-1").unwrap(), &EmbedKind::Table)?;
+        w.add_col("c0", &PosKey::first())?;
+        w.add_row("r0", &PosKey::first())?;
+        w.set_cell("r0", "c0", "Tide")
+    });
+    made.unwrap();
+    let target = api::EntryIn {
+        book: seed.books[0].book_id().to_string(),
+        entry,
+    };
+    seed.write_to(&store).unwrap();
+    seed.write_files_to(&store).unwrap();
+    store.close().unwrap();
+    let ws = Workspace::open_dir(dir.path(), "test").unwrap();
+    ws.run::<api::Create>(&Actor::User, target.clone()).unwrap();
+    // Neither is there now.
+    write(&ws, &target, "Plain");
+    std::thread::sleep(Duration::from_millis(2));
+    ws.run::<api::Create>(&Actor::User, target.clone()).unwrap();
+
+    let (page, _, cx) = open(cx, &ws, &target);
+    until(&page, cx, "as it is now", |d| d.shown().is_some());
+    assert!(cx.debug_bounds("entry-history-table").is_none());
+    assert!(cx.debug_bounds("entry-history-picture").is_none());
+    let n = page.read_with(cx, |d, _| d.points().unwrap().len());
+    let at = tick(cx, n - 2, n);
+    touch(cx, TouchPhase::Started, at);
+    touch(cx, TouchPhase::Ended, at);
+    until(&page, cx, "as it was", |d| d.shown() == d.chosen());
+    let table = cx.debug_bounds("entry-history-table").expect("its table");
+    let picture = cx
+        .debug_bounds("entry-history-picture")
+        .expect("its picture");
+    for b in [table, picture] {
+        assert!(f32::from(b.size.height) > 20.0, "{b:?}");
+    }
+    // It keeps the size it has on the paper: 64 of 100 by default, centred.
+    let share = f32::from(picture.size.width) / f32::from(table.size.width);
+    assert!((share - 0.64).abs() < 0.01, "{share}");
+    assert!((f32::from(picture.center().x) - W / 2.0).abs() < 1.0);
+    ws.close();
+}

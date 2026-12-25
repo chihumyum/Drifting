@@ -15,20 +15,30 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use chrono::Local;
-use dr_doc::prose::{EmbedView, ProseReader};
+use dr_doc::prose::{EmbedView, FileEmbedLook, ProseReader};
 use dr_editor::{DriftingExtension, LinkTargets};
 use dr_i18n::keys;
-use dr_model::id::DocId;
+use dr_model::{
+    id::DocId,
+    v3::{EmbedAlign, EmbedSize},
+};
 use dr_ui::{
     Theme, anim,
     components::{Button, Loading, scroll_y},
     fonts::{Role, weight},
     sand::{self, Icon, MARK_SLOT, MarkLook, paint_kind_mark},
     style::DrStyled,
-    tokens::{Palette, Rgb, TypeScale, surface::HAIRLINE},
+    tokens::{Palette, Rgb, TypeScale, radius, surface::HAIRLINE},
     touch,
 };
-use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api, naming};
+use dr_workspace::{
+    Actor, Workspace,
+    commands::{
+        asset::{AssetGet, AssetGetIn},
+        v3::snapshots as api,
+    },
+    naming,
+};
 use gpui::{prelude::*, *};
 use gpui_prose::{
     Book, Chapter, ChapterSlots, EmbedViews, ProseDoc, ProseEditor, ProseSource, ProseStyle,
@@ -62,6 +72,8 @@ const TICK: [f32; 3] = [14.0, 22.0, 36.0];
 /// the page's head.
 const FADE: f32 = 34.0;
 const FADE_HEAD: f32 = 10.0;
+/// A picture is no taller than on the paper.
+const PICTURE: f32 = 520.0;
 /// Versions held ready to each side of the finger, and held at most.
 const NEAR: usize = 6;
 const HELD: usize = 24;
@@ -112,8 +124,10 @@ enum Embed {
     },
     Picture {
         path: Option<PathBuf>,
-        caption: SharedString,
+        look: FileEmbedLook,
     },
+    /// A file that is not a picture, by its name.
+    File(SharedString),
 }
 
 /// What reading one brings back.
@@ -176,7 +190,7 @@ impl Reader {
                 .embed_refs()
                 .into_iter()
                 .filter_map(|(_, id)| {
-                    let embed = embed(lib, view.embed(&id)?)?;
+                    let embed = embed(lib, &target.book, view.embed(&id)?)?;
                     Some((id.as_str().to_owned(), embed))
                 })
                 .collect();
@@ -221,7 +235,7 @@ impl Reader {
     }
 }
 
-fn embed(lib: &Workspace, view: EmbedView) -> Option<Embed> {
+fn embed(lib: &Workspace, book: &str, view: EmbedView) -> Option<Embed> {
     match view {
         EmbedView::Table {
             cols,
@@ -247,16 +261,21 @@ fn embed(lib: &Workspace, view: EmbedView) -> Option<Embed> {
         }),
         EmbedView::Asset { asset, look, .. } => {
             use dr_store::asset::Variant;
-            let path = asset.and_then(|asset| {
-                [Variant::Display, Variant::Source, Variant::Thumbnail]
-                    .into_iter()
-                    .find_map(|v| lib.library().asset(asset.as_str(), v).ok().flatten())
-                    .map(|record| record.path)
-            });
-            Some(Embed::Picture {
-                path,
-                caption: look.caption.into(),
-            })
+            let asset = asset?;
+            let input = AssetGetIn {
+                book: book.to_owned(),
+                id: asset.to_string(),
+                usages: false,
+            };
+            let info = lib.run::<AssetGet>(&Actor::User, input).ok()?.output;
+            if info.kind != "image" {
+                return Some(Embed::File(info.name.into()));
+            }
+            let path = [Variant::Display, Variant::Source, Variant::Thumbnail]
+                .into_iter()
+                .find_map(|v| lib.library().asset(asset.as_str(), v).ok().flatten())
+                .map(|record| record.path);
+            Some(Embed::Picture { path, look })
         }
         EmbedView::Other { .. } => None,
     }
@@ -1535,6 +1554,7 @@ impl EmbedViews for Embeds {
             Embed::Table { header, rows } => {
                 let line = p.rule.solid();
                 div()
+                    .debug_selector(|| "entry-history-table".into())
                     .w_full()
                     .border_t(px(HAIRLINE))
                     .border_l(px(HAIRLINE))
@@ -1558,26 +1578,81 @@ impl EmbedViews for Embeds {
                     }))
                     .into_any_element()
             }
-            Embed::Picture { path, caption } => div()
+            // As wide and on the side the paper has it.
+            Embed::Picture { path, look } => {
+                let wide = |d: Div| match look.size {
+                    Some(EmbedSize::Small) => d.w(relative(0.36)),
+                    Some(EmbedSize::Full) => d.w_full(),
+                    _ => d.w(relative(0.64)),
+                };
+                let picture = match path.clone() {
+                    Some(path) => img(path)
+                        .w_full()
+                        .max_h(px(PICTURE))
+                        .rounded(px(radius::SM))
+                        .object_fit(ObjectFit::Contain)
+                        .into_any_element(),
+                    None => div()
+                        .h(px(120.0))
+                        .flex()
+                        .items_center()
+                        .justify_center()
+                        .rounded(px(radius::SM))
+                        .border(px(HAIRLINE))
+                        .border_color(p.hairline())
+                        .child(sand::icon(Icon::Image, 20.0, p.ink(4).solid()))
+                        .into_any_element(),
+                };
+                let caption = (!look.caption.is_empty()).then(|| {
+                    wide(div())
+                        .type_px(s.caption, s.line_caption)
+                        .text_color(p.ink(3).solid())
+                        .map(|d| match look.align {
+                            Some(EmbedAlign::Left) => d.text_left(),
+                            Some(EmbedAlign::Right) => d.text_right(),
+                            _ => d.text_center(),
+                        })
+                        .child(look.caption.clone())
+                });
+                div()
+                    .w_full()
+                    .flex()
+                    .flex_col()
+                    .map(|d| match look.align {
+                        Some(EmbedAlign::Left) => d.items_start(),
+                        Some(EmbedAlign::Right) => d.items_end(),
+                        _ => d.items_center(),
+                    })
+                    .gap(px(6.0))
+                    .child(
+                        wide(div())
+                            .debug_selector(|| "entry-history-picture".into())
+                            .child(picture),
+                    )
+                    .children(caption)
+                    .into_any_element()
+            }
+            Embed::File(name) => div()
+                .debug_selector(|| "entry-history-file".into())
                 .w_full()
                 .flex()
-                .flex_col()
                 .items_center()
-                .gap(px(6.0))
-                .children(path.clone().map(|path| {
-                    img(path)
-                        .max_w_full()
-                        .max_h(px(360.0))
-                        .object_fit(ObjectFit::Contain)
-                }))
-                .when(!caption.is_empty(), |el| {
-                    el.child(
-                        div()
-                            .type_px(s.caption, s.line_caption)
-                            .text_color(p.ink(3).solid())
-                            .child(caption.clone()),
-                    )
-                })
+                .gap(px(10.0))
+                .px(px(12.0))
+                .py(px(10.0))
+                .rounded(px(radius::SM))
+                .border(px(HAIRLINE))
+                .border_color(p.hairline())
+                .child(sand::icon(Icon::FileText, 18.0, p.ink(3).solid()))
+                .child(
+                    div()
+                        .flex_1()
+                        .min_w_0()
+                        .truncate()
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(1).solid())
+                        .child(name.clone()),
+                )
                 .into_any_element(),
         })
     }
