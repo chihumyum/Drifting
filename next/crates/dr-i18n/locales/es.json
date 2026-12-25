@@ -194,11 +194,13 @@
     "agreed": "Has aceptado enviar contenido",
     "ask": "Aceptar…",
     "body": "Al usar el Agent, la conversación, las imágenes adjuntas y lo que lee del proyecto (texto, entradas, comentarios, archivos de la documentación, memoria del proyecto, etc.) van directamente de este dispositivo a {{company}}, sin pasar por los servidores de Drifting.",
+    "externalAgents": "Permite a Codex, Claude Code o Antigravity acceder al libro que tienes abierto. Conecta cada herramienta una vez; te sigue al cambiar de libro. Lo que leen se envía a sus propios proveedores de IA.",
     "notAgreed": "Aún no has aceptado enviar contenido",
     "notNow": "Ahora no",
     "suggestions": "Con las sugerencias proactivas activadas, también se envía lo que cambió hace poco.",
     "terms": "{{company}} lo trata según sus propios términos y su política de privacidad.",
     "title": "¿Enviar tu contenido a {{provider}}?",
+    "toolArguments": "Una herramienta en «{{level}}» ya no pregunta antes; lo que el Agent le pasa puede contener lo que has escrito.",
     "withdraw": "Retirar el consentimiento"
   },
   "allProjects": {
@@ -1497,7 +1499,6 @@
         "copied": "Copiado. Añade esta configuración a los ajustes MCP de tu agente externo.",
         "copy": "Copiar configuración MCP",
         "create": "Crear conexión",
-        "desc": "Permite a Codex, Claude Code o Antigravity acceder al libro que tienes abierto. Conecta cada herramienta una vez; te sigue al cambiar de libro.",
         "installed": "{{client}} configurado. Reabre el cliente o reinicia su servidor MCP para cargar la conexión; sigue las solicitudes de aprobación de herramientas al usarlo por primera vez.",
         "installedLeftover": "{{client}} configurado y sus conexiones anteriores por libro revocadas, pero una de sus entradas del cliente cambió o no pudo actualizarse; elimina en el cliente la entrada antigua que empieza por drifting_.",
         "local": "Solo acceso local. Mantén Drifting abierto; el acceso se pausa mientras estás en la estantería. Revocar bloquea las nuevas solicitudes de inmediato; los cambios confirmados permanecen.",

@@ -55,6 +55,23 @@
 
 **测试**：`dr-account` 的 `mail_rate_limit_and_browser_refusals_arrive_as_their_own_codes`；`dr-view-account` 的 `dialog::tests::the_dialog_says_why_a_code_was_not_sent`、`a_browser_sign_in_turned_down_says_so`、`signing_in_waits_for_the_first_sync_and_offers_a_retry`，`tests::sign_out_waits_in_the_dialog_counting_down_and_can_stop_waiting`。都对着本机假服务和 GPUI 测试平台。
 
+## Google 登录和服务端的协议对齐（2026-12-25）
+
+协议是服务仓库的 `docs/native-oauth-v1.md`。在这以前客户端有四处对不上，真用会登录失败，而本机假服务照着客户端的写法答，所以测试一直是绿的：
+
+| 哪一步 | 以前 | 现在（协议） |
+| --- | --- | --- |
+| `GET /api/auth/providers` | 认 `{ "google": true }`，真服务不这么答，所以按钮从不出现 | 认 `{ "providers": [{ "id": "google" }] }` |
+| 浏览器打开的网址 | `/api/auth/native-start?provider=google&…` | `/api/auth/oauth-redirect/google?…` |
+| `POST /api/auth/native-exchange` | 只带 `code`、`codeVerifier` | 还带 `redirectUri` |
+| 换回来的东西 | 当作有 `user` | 只有 `token`，拿它再问一次 `get-session` 才知道是谁 |
+
+- 换令牌被拒（`INVALID_GRANT`：码用过了、过了两分钟、对不上）说「登录等待超时，请重新开始。」
+- 对话框里点「取消」以后，浏览器迟到的回调不再把人登进去（0.1 就是这样）；重新点一次 Google，也不会先冒出上一次留下的报错。
+- `dr-account/src/fake_server.rs` 现在和真服务一样严：网址、`nativeState`、`codeChallenge`、`redirectUri` 不合规就直接失败，换令牌只回 `token`。
+
+**测试**：`google_is_offered_when_the_service_names_it`、`google_oauth_pkce_live_and_cold_start_and_replay_protection`（加了取消以后迟到的回调）。`dr-account/tests/real_server.rs` 对着一个真的服务走（平时忽略，跑法在文件开头）：Google 登录（服务自带的模拟 Google）、拿别处的码来换被拒、注册到注销并由另一台设备发现。
+
 ## 跟着系统代理走（NP，2026-11-24）
 
 账号的客户端（`HostedClient`：登录、注册、会话、资料、Google 换令牌）和同步一样加了 `dr_platform::proxy::system()`：走系统设的代理，开发用的本机服务直连。见 [F7「第六轮」](../foundations/f7-platform.md#第六轮联网跟着系统代理走np2026-11-24)，回归 `dr-account/tests/system_proxy.rs`。系统浏览器里的 Google 登录页本来就跟着系统代理。

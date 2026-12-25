@@ -24,11 +24,22 @@ use crate::session::{ProfileCache, SessionStatus, SessionTokenStore};
 
 const HTTP_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// Providers advertised by `GET /api/auth/providers`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+/// The browser sign-ins the service offers, of the ones this client knows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct AuthProviders {
-    #[serde(default)]
     pub google: bool,
+}
+
+/// `GET /api/auth/providers` (native OAuth v1):
+/// `{ "providers": [{ "id": "google" }] }`.
+#[derive(Debug, Deserialize)]
+struct RawAuthProviders {
+    providers: Vec<RawAuthProvider>,
+}
+
+#[derive(Debug, Deserialize)]
+struct RawAuthProvider {
+    id: String,
 }
 
 /// Purpose passed to `POST /api/auth/email-otp/send-verification-otp`.
@@ -227,8 +238,12 @@ impl HostedClient {
             if !resp.status().is_success() {
                 return Ok(AuthProviders::default());
             }
-            resp.json::<AuthProviders>()
-                .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))
+            let offered: RawAuthProviders = resp
+                .json()
+                .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?;
+            Ok(AuthProviders {
+                google: offered.providers.iter().any(|p| p.id == "google"),
+            })
         }
     }
 
@@ -524,15 +539,17 @@ impl HostedClient {
         }
     }
 
+    /// Trades the browser's single-use `code` for a session. The answer holds
+    /// the token alone, so the account is asked for with it.
     pub fn exchange_native_oauth(
         &self,
         origin: &HostedOrigin,
         code: &str,
-        code_verifier: &str,
+        pending: &PendingNativeOAuth,
     ) -> Result<(HostedUser, String), AccountError> {
         #[cfg(not(feature = "network"))]
         {
-            let _ = (origin, code, code_verifier);
+            let _ = (origin, code, pending);
             return Err(AccountError::new(
                 AccountErrorCode::HostedNotConfigured,
                 "network feature disabled",
@@ -545,14 +562,30 @@ impl HostedClient {
                 .post(origin.endpoint("/api/auth/native-exchange"))
                 .json(&serde_json::json!({
                     "code": code.trim(),
-                    "codeVerifier": code_verifier.trim(),
+                    "codeVerifier": pending.code_verifier,
+                    "redirectUri": pending.redirect_uri,
                 }))
                 .send()
                 .map_err(map_network_err)?;
             if !resp.status().is_success() {
                 return Err(parse_error_response(resp));
             }
-            parse_token_and_user(resp)
+            let token = resp
+                .json::<RawAuthTokenResponse>()
+                .map_err(|e| AccountError::new(AccountErrorCode::Unknown, e.to_string()))?
+                .token
+                .map(|t| t.trim().to_owned())
+                .filter(|t| !t.is_empty())
+                .ok_or_else(|| {
+                    AccountError::new(AccountErrorCode::Unknown, "Missing session token")
+                })?;
+            let (user, replacement) = self.get_session(origin, &token)?.ok_or_else(|| {
+                AccountError::new(
+                    AccountErrorCode::Unauthorized,
+                    "The new session is not known",
+                )
+            })?;
+            Ok((user, replacement.unwrap_or(token)))
         }
     }
 
@@ -1331,7 +1364,7 @@ impl AccountService {
     }
 
     /// Generate PKCE state, persist it to `<data>/native-oauth-state.json`, and return the
-    /// browser redirect URL (`/api/auth/native-start?...`).
+    /// browser redirect URL (`/api/auth/oauth-redirect/google?...`).
     pub fn start_google_oauth(&self) -> Result<String, AccountError> {
         let origin = self.require_origin()?;
         let pending = PendingNativeOAuth::generate("google");
@@ -1352,10 +1385,16 @@ impl AccountService {
             .map_err(|code| AccountError::new(code, "Invalid OAuth callback URL"))?;
         let pending = consume_pending_oauth(&self.data_dir, &parsed.native_state)
             .map_err(|code| AccountError::new(code, "OAuth state verification failed"))?;
-        let (user, token) =
-            self.client
-                .exchange_native_oauth(origin, &parsed.code, &pending.code_verifier)?;
+        let (user, token) = self
+            .client
+            .exchange_native_oauth(origin, &parsed.code, &pending)?;
         self.finish_sign_in(origin, user, &token)
+    }
+
+    /// Stop waiting for the browser: a callback that still arrives signs
+    /// nobody in.
+    pub fn cancel_oauth(&self) {
+        clear_pending_oauth(&self.data_dir);
     }
 
     /// Update profile name and/or avatar image.

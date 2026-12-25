@@ -190,11 +190,13 @@
     "agreed": "已同意发送内容",
     "ask": "同意…",
     "body": "用 Agent 时，对话、附上的图片和它读到的项目内容（正文、条目、批注、素材库文件、项目记忆等）会从这台设备直接发给 {{company}}，不经过 Drifting 的服务器。",
+    "externalAgents": "授权 Codex、Claude Code、Antigravity 等工具访问你当前打开的书。每个工具只需连接一次，换书后跟着切换。它们读到的内容会发给各自的 AI 服务商。",
     "notAgreed": "还没同意发送内容",
     "notNow": "暂不",
     "suggestions": "开着主动建议时，最近改过的内容也会发去。",
     "terms": "{{company}} 按自己的条款和隐私政策处理这些内容。",
     "title": "把内容发给 {{provider}}？",
+    "toolArguments": "设为「{{level}}」的工具不再先问你；Agent 传给它的参数里可能带有你写的内容。",
     "withdraw": "撤回同意"
   },
   "allProjects": {
@@ -1468,7 +1470,6 @@
         "copied": "已复制。将配置添加到外部 Agent 的 MCP 设置中。",
         "copy": "复制 MCP 配置",
         "create": "创建连接",
-        "desc": "授权 Codex、Claude Code、Antigravity 等工具访问你当前打开的书。每个工具只需连接一次，换书后跟着切换。",
         "installed": "已配置 {{client}}。请重新打开客户端或重启它的 MCP 服务以加载连接；首次使用时按客户端提示确认工具权限。",
         "installedLeftover": "已配置 {{client}}，旧的按书连接也已撤销，但其中一条客户端配置已被改动或无法写入，请在客户端里删掉以 drifting_ 开头的旧条目。",
         "local": "仅在本机使用。请保持 Drifting 打开；回到书架时暂停访问。撤销连接后，新请求立即失效。已提交的修改会保留。",

@@ -46,11 +46,13 @@
     "agreed": "내용 전송에 동의함",
     "ask": "동의…",
     "body": "Agent를 사용하면 대화, 첨부한 이미지, Agent가 읽은 작품 내용(본문, 항목, 댓글, 자료실 파일, 작품 메모리 등)이 이 기기에서 {{company}}(으)로 바로 전송됩니다. Drifting 서버를 거치지 않습니다.",
+    "externalAgents": "Codex, Claude Code, Antigravity 등의 도구가 지금 열려 있는 작품에 접근하도록 허용합니다. 도구마다 한 번만 연결하면 작품을 바꿔도 따라갑니다. 도구가 읽은 내용은 각자의 AI 제공업체로 전송됩니다.",
     "notAgreed": "아직 내용 전송에 동의하지 않음",
     "notNow": "나중에",
     "suggestions": "능동적 제안이 켜져 있으면 최근에 바뀐 내용도 전송됩니다.",
     "terms": "{{company}}은(는) 자체 약관과 개인정보 처리방침에 따라 처리합니다.",
     "title": "{{provider}}에 내용을 보낼까요?",
+    "toolArguments": "“{{level}}”(으)로 설정한 도구는 먼저 묻지 않습니다. Agent가 전달하는 인수에 작성한 내용이 포함될 수 있습니다.",
     "withdraw": "동의 철회"
   },
   "allProjects": {

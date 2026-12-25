@@ -81,7 +81,7 @@ impl AccountErrorCode {
             "PASSWORD_TOO_SHORT" | "INVALID_PASSWORD_LENGTH" => Self::PasswordTooShort,
             "INVALID_PASSWORD" | "CURRENT_PASSWORD_REQUIRED" => Self::InvalidCurrentPassword,
             "OAUTH_STATE_MISMATCH" | "INVALID_OAUTH_CODE" => Self::OAuthStateMismatch,
-            "OAUTH_STATE_EXPIRED" => Self::OAuthStateExpired,
+            "OAUTH_STATE_EXPIRED" | "INVALID_GRANT" => Self::OAuthStateExpired,
             "UNAUTHORIZED" | "SESSION_EXPIRED" | "NEEDS_REAUTH" => Self::Unauthorized,
             "MAIL_QUOTA_EXHAUSTED" => Self::MailQuotaExhausted,
             "MAIL_DELIVERY_FAILED" => Self::MailDeliveryFailed,

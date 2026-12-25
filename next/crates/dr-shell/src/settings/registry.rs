@@ -260,7 +260,7 @@ pub static INFO_ROWS: &[InfoRow] = &[
         section: Section::Agent,
         group: None,
         label: keys::settings::agent::mcp_access::TITLE,
-        description: Some(keys::settings::agent::mcp_access::DESC),
+        description: Some(keys::ai_consent::EXTERNAL_AGENTS),
         action: RowAction::Module,
     },
     InfoRow {

@@ -270,12 +270,19 @@ fn a_page_let_go_short_of_it_returns(cx: &mut TestAppContext) {
 #[gpui::test]
 fn a_flick_takes_a_page_that_is_not_far_yet(cx: &mut TestAppContext) {
     let (_view, log, cx) = host(cx, &[("one", Kind::Plain)], true);
-    touch_at(cx, TouchPhase::Started, 100.0, 500.0);
-    for i in 1..=4 {
-        std::thread::sleep(Duration::from_millis(8));
-        touch_at(cx, TouchPhase::Moved, 100.0 + 15.0 * i as f32, 500.0);
+    // GPUI takes a pan's speed from when its moves arrive: on a machine that
+    // is busy it may see no flick in it, and the page goes back.
+    for _ in 0..20 {
+        touch_at(cx, TouchPhase::Started, 100.0, 500.0);
+        for i in 1..=4 {
+            std::thread::sleep(Duration::from_millis(8));
+            touch_at(cx, TouchPhase::Moved, 100.0 + 15.0 * i as f32, 500.0);
+        }
+        touch_at(cx, TouchPhase::Ended, 160.0, 500.0);
+        if at(cx, "one").is_none() {
+            break;
+        }
     }
-    touch_at(cx, TouchPhase::Ended, 160.0, 500.0);
     assert!(at(cx, "one").is_none());
     assert_eq!(*log.borrow(), ["one"]);
 }

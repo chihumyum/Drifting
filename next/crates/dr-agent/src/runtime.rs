@@ -1059,7 +1059,7 @@ impl Worker {
             // first in its own transaction.
             let interval = self.inner.options.stream_flush;
             let mut alarm: Option<(Instant, oneshot::Receiver<()>)> = None;
-            let result = loop {
+            let mut result = loop {
                 match self.journal.flush_due(interval) {
                     None => alarm = None,
                     Some(at) if alarm.as_ref().is_none_or(|(armed, _)| *armed != at) => {
@@ -1148,6 +1148,15 @@ impl Worker {
                     },
                 }
             };
+            // A driver sees an abort as soon as the mailbox does, and may end
+            // its stream before the abort is read here: the run was stopped,
+            // it did not fail.
+            if result.is_err() && self.cancel.is_cancelled() {
+                self.drain()?;
+                if self.halted() {
+                    result = Ok(());
+                }
+            }
             if attempt == 0
                 && message.blocks.is_empty()
                 && calls.is_empty()

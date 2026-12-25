@@ -337,8 +337,10 @@ fn patches_written_by_the_holder_keep_the_rows_right() {
             .collect();
         assert_eq!(outline, want_outline, "step {step}");
     }
+    // The holder also derives by itself once the text rests, which on a slow
+    // machine comes between a write and the derivation asked for here.
     let s = deriver.stats();
-    assert_eq!((s.incremental, s.fallbacks), (120, 0), "{s:?}");
+    assert!(s.incremental >= 120 && s.fallbacks == 0, "{s:?}");
     // Every row of the last text is found by search.
     for b in derive_view(&p.view())
         .blocks

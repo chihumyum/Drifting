@@ -629,11 +629,7 @@ fn answer(
     stream: &TcpStream,
 ) -> Answer<Reply> {
     if request.method == "GET" && request.path == "/api/auth/providers" {
-        return Ok(Reply::Json(json!({
-            "emailPassword": true,
-            "google": false,
-            "apple": false
-        })));
+        return Ok(Reply::Json(json!({ "providers": [] })));
     }
     let mut state = shared.state();
     let token = request

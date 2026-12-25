@@ -119,6 +119,8 @@ stdio 清理在排入异步回收任务之前立即终止进程组／Job；尚�
 | 写入 · 询问（`AskWrite`，新工具的默认） | `write`＋`ask` | 问；可以持续授权 |
 | 禁用（`Disabled`） | `deny` | `mcp_search` 里不出现；照旧调了直接拒，不问，结果是 0.1 的原话 `This external tool is disabled by local policy.`，不碰服务 |
 
+**说清楚内容会到谁手里**（2026-12-25，`aiConsent.externalAgents`、`aiConsent.toolArguments`）：「外部 Agent 访问」的说明最后加一句，它们读到的内容会发给各自的 AI 服务商；一个服务里只要有工具设成「只读 · 自动」，工具列表下面就写一句，设成这一档的工具不再先问，Agent 传给它的参数里可能带有作者写的内容。
+
 **怎么接进运行时**：M27 在问作者之前先问工具执行器 `ToolExecutor::approval`（默认「问」）。只对 `ExternalPlugin` 的调用起作用：`PluginTools` 照档位和授权答「放行」「拒绝（带原因）」或「问」，放行的不记 `PermissionAsked`，拒绝的以 Denied 结算。付费生图照旧每次都问。作者在卡片上的回答照旧记进 journal（`PermissionAnswered`），持续授权本身不进 journal、不同步。
 
 「只读」「写入」在新版只是作者给的标签，也写进授权：`mcp_call` 在运行时里照旧是一次写入（串行、绑配置和工具修订），没有因为标了只读就并行或跳过结算。

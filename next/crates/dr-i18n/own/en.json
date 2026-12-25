@@ -46,11 +46,13 @@
     "agreed": "You agreed to send content",
     "ask": "Agree…",
     "body": "When you use the Agent, the conversation, attached images and what it reads in the project (text, entries, comments, library files, project memory and so on) go from this device straight to {{company}}, not through Drifting’s servers.",
+    "externalAgents": "Allow tools such as Codex, Claude Code, or Antigravity to access the book you have open. Connect each tool once; it follows you when you switch books. What they read goes to their own AI providers.",
     "notAgreed": "You haven’t agreed to send content",
     "notNow": "Not now",
     "suggestions": "With proactive suggestions on, what changed recently is sent too.",
     "terms": "{{company}} handles it under its own terms and privacy policy.",
     "title": "Send your content to {{provider}}?",
+    "toolArguments": "A tool set to “{{level}}” no longer asks first, and what the Agent passes to it may contain your writing.",
     "withdraw": "Withdraw consent"
   },
   "allProjects": {

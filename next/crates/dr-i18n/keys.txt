@@ -636,7 +636,6 @@ settings.agent.mcpAccess.connectAction
 settings.agent.mcpAccess.copied
 settings.agent.mcpAccess.copy
 settings.agent.mcpAccess.create
-settings.agent.mcpAccess.desc
 settings.agent.mcpAccess.installed
 settings.agent.mcpAccess.installedLeftover
 settings.agent.mcpAccess.local

@@ -519,6 +519,13 @@ impl ExtensionsView {
                 .pt(px(4.0))
                 .border_t(px(surface::HAIRLINE))
                 .border_color(p.hairline());
+            let level_of = |name: &str| {
+                rules
+                    .iter()
+                    .find(|r| r.server == server.id && r.tool == name)
+                    .map(|r| r.level)
+                    .unwrap_or_default()
+            };
             for tool in &server.tools {
                 let desc: String = tool.description.chars().take(120).collect();
                 tools_list = tools_list.child(
@@ -551,11 +558,7 @@ impl ExtensionsView {
                                 }),
                         )
                         .child({
-                            let level = rules
-                                .iter()
-                                .find(|r| r.server == server.id && r.tool == tool.name)
-                                .map(|r| r.level)
-                                .unwrap_or_default();
+                            let level = level_of(&tool.name);
                             let selected = ToolLevel::ALL
                                 .iter()
                                 .position(|l| *l == level)
@@ -588,6 +591,15 @@ impl ExtensionsView {
                 );
             }
             col = col.child(tools_list);
+            if server
+                .tools
+                .iter()
+                .any(|tool| level_of(&tool.name) == ToolLevel::AutoRead)
+            {
+                let level = Self::level_label(ToolLevel::AutoRead, cx);
+                let words = tf(cx, keys::ai_consent::TOOL_ARGUMENTS, &[("level", &level)]);
+                col = col.child(note(words, window, cx).debug_selector(|| "mcp-automatic".into()));
+            }
         }
         let mut row = div().flex().flex_wrap().gap(px(6.0));
         let entity = cx.entity();
@@ -1287,8 +1299,21 @@ mod tests {
             view.read_with(cx, |view, cx| view.context(cx).is_some())
         });
         cx.update(|window, _| window.activate_window());
-        // The list has no selectors of its own: open it with a click, then
-        // the keyboard picks the last choice.
+        // A tool that runs by itself says what may go to it; the first of the
+        // four, 只读 · 自动. The list has no selectors of its own: open it with
+        // a click, then the keyboard picks.
+        assert!(cx.debug_bounds("mcp-automatic").is_none());
+        let trigger = cx.debug_bounds("mcp-level-stdio-echo").unwrap();
+        cx.simulate_click(trigger.center(), gpui::Modifiers::none());
+        draw(cx);
+        cx.simulate_keystrokes("home enter");
+        wait("the tool runs by itself", cx, &|cx| {
+            cx.debug_bounds("mcp-automatic").is_some()
+        });
+        assert_eq!(manager.snapshot().rules[0].level, ToolLevel::AutoRead);
+        wait("the controls are live again", cx, &|cx| {
+            view.read_with(cx, |view, cx| view.context(cx).is_some())
+        });
         let trigger = cx.debug_bounds("mcp-level-stdio-echo").unwrap();
         cx.simulate_click(trigger.center(), gpui::Modifiers::none());
         draw(cx);

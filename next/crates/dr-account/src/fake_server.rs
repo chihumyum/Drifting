@@ -16,7 +16,7 @@ use serde_json::{Value, json};
 use crate::deletion::{DELETION_CODE_PATH, DELETION_PATH, DELETION_STATUS_PATH};
 use crate::endpoint::{HostedConfig, HostedOrigin};
 use crate::notices::{NOTICES_PATH, NOTICES_READ_PATH};
-use crate::oauth::pkce_s256_challenge;
+use crate::oauth::{DEFAULT_REDIRECT_URI, pkce_s256_challenge};
 use crate::preferences::{
     RemotePreference, clamp_to_server_clock, compare_iso_timestamps, now_iso8601,
 };
@@ -33,6 +33,7 @@ struct PendingOAuthCode {
     email: String,
     name: String,
     code_challenge: String,
+    redirect_uri: String,
 }
 
 /// The code that deletes an account, and the guesses left at it.
@@ -350,6 +351,11 @@ impl FakeAuthServer {
         self.state.lock().expect("fake state").notices_failure = status;
     }
 
+    /// Whether the service offers Google (`GET /api/auth/providers`).
+    pub fn set_google_enabled(&self, enabled: bool) {
+        self.state.lock().expect("fake state").google_enabled = enabled;
+    }
+
     /// While `Some`, `GET /api/account/v1/notices` answers a signed-in
     /// request with `body` as it is (malformed or oversized responses).
     pub fn set_notices_body(&self, body: Option<String>) {
@@ -361,8 +367,12 @@ impl FakeAuthServer {
         self.state.lock().expect("fake state").notices_refresh = seconds;
     }
 
-    /// Simulate the browser leg of `/api/auth/native-start?...` and return the deep-link
-    /// callback URL `drifting://auth/callback?code=...&nativeState=...`.
+    /// Simulate the browser leg of `/api/auth/oauth-redirect/google?...` and return the
+    /// deep-link callback URL `drifting://auth/callback?code=...&nativeState=...`.
+    ///
+    /// # Panics
+    ///
+    /// When the service would refuse `start_url` (`parseNativeStart` in native OAuth v1).
     #[must_use]
     pub fn simulate_google_oauth_redirect(
         &self,
@@ -370,27 +380,32 @@ impl FakeAuthServer {
         email: &str,
         name: &str,
     ) -> String {
-        let query = start_url.split_once('?').map(|(_, q)| q).unwrap_or("");
-        let mut native_state = String::new();
-        let mut code_challenge = String::new();
-        for pair in query.split('&') {
-            if let Some((k, v)) = pair.split_once('=') {
-                match k {
-                    "nativeState" => native_state = v.to_string(),
-                    "codeChallenge" => code_challenge = v.to_string(),
-                    _ => {}
-                }
-            }
-        }
+        let url = url::Url::parse(start_url).expect("the browser opens a URL");
+        assert_eq!(url.path(), "/api/auth/oauth-redirect/google");
+        let asked: HashMap<String, String> = url.query_pairs().into_owned().collect();
+        let one = |key: &str| asked.get(key).cloned().unwrap_or_default();
+        let (native_state, code_challenge) = (one("nativeState"), one("codeChallenge"));
+        assert!(
+            native_state.len() == 64
+                && native_state
+                    .bytes()
+                    .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        );
+        assert!(code_challenge.len() == 43 && code_challenge.bytes().all(is_base64url));
+        assert_eq!(one("codeChallengeMethod"), "S256");
+        let redirect_uri = one("redirectUri");
+        assert_eq!(redirect_uri, DEFAULT_REDIRECT_URI);
         let mut guard = self.state.lock().expect("fake state");
         guard.next_id += 1;
-        let code = format!("oauth-code-{}", guard.next_id);
+        // The service's codes are 32 random bytes in base64url.
+        let code = format!("{:0>43}", format!("oauth-code-{}", guard.next_id));
         guard.oauth_codes.insert(
             code.clone(),
             PendingOAuthCode {
                 email: email.trim().to_ascii_lowercase(),
                 name: name.trim().to_string(),
                 code_challenge,
+                redirect_uri,
             },
         );
         format!("drifting://auth/callback?code={code}&nativeState={native_state}")
@@ -404,6 +419,10 @@ impl Drop for FakeAuthServer {
             let _ = h.join();
         }
     }
+}
+
+const fn is_base64url(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_')
 }
 
 fn handle_connection(
@@ -708,7 +727,11 @@ fn route_request(
     }
 
     match (method, path) {
-        ("GET", "/api/auth/providers") => (200, None, json!({ "google": guard.google_enabled })),
+        ("GET", "/api/auth/providers") => (
+            200,
+            None,
+            json!({ "providers": if guard.google_enabled { vec![json!({ "id": "google" })] } else { vec![] } }),
+        ),
 
         ("GET", "/api/auth/get-session") => {
             let Some(token) = bearer else {
@@ -998,32 +1021,26 @@ fn route_request(
             (200, None, json!({ "status": true }))
         }
 
+        // Native OAuth v1: every refusal is `INVALID_GRANT`, the code is spent
+        // before anything is checked, and the answer is the token alone.
         ("POST", "/api/auth/native-exchange") => {
-            let code = body
-                .get("code")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-            let verifier = body
-                .get("codeVerifier")
-                .and_then(Value::as_str)
-                .unwrap_or("")
-                .trim();
-
+            let one = |key: &str| body.get(key).and_then(Value::as_str).unwrap_or("");
+            let refused = (
+                400,
+                None,
+                json!({ "code": "INVALID_GRANT", "message": "The sign-in code is invalid or expired." }),
+            );
+            let (code, verifier) = (one("code"), one("codeVerifier"));
+            if code.len() != 43 || !code.bytes().all(is_base64url) {
+                return refused;
+            }
             let Some(pending) = guard.oauth_codes.remove(code) else {
-                return (
-                    400,
-                    None,
-                    json!({ "code": "INVALID_OAUTH_CODE", "message": "Invalid or expired OAuth code" }),
-                );
+                return refused;
             };
-            let computed = pkce_s256_challenge(verifier);
-            if computed != pending.code_challenge {
-                return (
-                    400,
-                    None,
-                    json!({ "code": "OAUTH_STATE_MISMATCH", "message": "PKCE verifier mismatch" }),
-                );
+            if one("redirectUri") != pending.redirect_uri
+                || pkce_s256_challenge(verifier) != pending.code_challenge
+            {
+                return refused;
             }
 
             let email = pending.email.clone();
@@ -1044,18 +1061,8 @@ fn route_request(
                     },
                 );
             }
-            let user = guard
-                .accounts_by_email
-                .get(&email)
-                .expect("account exists")
-                .user
-                .clone();
             let token = issue_token(&mut guard, &email);
-            (
-                200,
-                Some(("set-auth-token", token.clone())),
-                json!({ "token": token, "user": user_to_json(&user) }),
-            )
+            (200, None, json!({ "token": token }))
         }
 
         ("POST", "/api/auth/update-user") => {

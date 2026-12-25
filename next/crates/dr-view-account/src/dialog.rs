@@ -243,6 +243,8 @@ impl AuthDialog {
         let Some(svc) = cx.try_global::<Service>().map(|s| s.inner.clone()) else {
             return;
         };
+        // What an earlier try came back with, after nobody waited for it.
+        cx.update_global::<Service, _>(|svc, _| svc.take_oauth_error());
         match svc.start_google_oauth() {
             Ok(url) => {
                 self.waiting_oauth = true;
@@ -259,6 +261,9 @@ impl AuthDialog {
     }
 
     pub fn cancel_google(&mut self, cx: &mut Context<Self>) {
+        if let Some(svc) = cx.try_global::<Service>() {
+            svc.inner.cancel_oauth();
+        }
         self.waiting_oauth = false;
         self.error = None;
         cx.notify();
