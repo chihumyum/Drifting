@@ -360,9 +360,11 @@ pub fn wire(
     let down = state.clone();
     let up = state.clone();
     let out = state.clone();
-    el.on_hover(move |hovered, _, cx| {
+    el.on_hover(move |hovered, window, cx| {
+        // A finger on its way over a row does not hover on it.
+        let on = *hovered && !window.last_input_was_touch();
         hover.update(cx, |s, cx| {
-            if s.set_hover(*hovered) {
+            if s.set_hover(on) {
                 cx.notify();
             }
         });

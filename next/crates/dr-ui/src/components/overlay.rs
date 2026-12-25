@@ -402,6 +402,15 @@ impl RenderOnce for Dialog {
         let viewport = window.viewport_size();
         let close = self.on_close.clone();
         let mist = self.on_mist.clone().or_else(|| close.clone());
+        // On a phone it keeps inside the system's edges, and what does not
+        // fit scrolls between its title and its actions.
+        let phone = crate::touch::is_phone(cx);
+        let (head, foot) = if phone {
+            (crate::touch::head(cx), crate::touch::edge(cx))
+        } else {
+            (0.0, 0.0)
+        };
+        let pad = if phone { space::S5 } else { space::S8 };
         // Where the card was drawn, by its id, for tests (as a button's).
         let selector = self.id.clone();
         let card = div()
@@ -415,7 +424,10 @@ impl RenderOnce for Dialog {
             .shadow(float_shadow(p))
             .occlude()
             .on_mouse_down(gpui::MouseButton::Left, |_, _, cx| cx.stop_propagation())
-            .p(px(space::S8))
+            .when(phone, |el| {
+                el.max_h(viewport.height - px(head + foot + 16.0))
+            })
+            .p(px(pad))
             .flex()
             .flex_col()
             .gap(px(space::S5))
@@ -472,17 +484,24 @@ impl RenderOnce for Dialog {
                     }),
             )
             .when(!self.body.is_empty(), |el| {
-                el.child(
-                    div()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .gap(px(space::S4))
-                        .font_role(Role::Ui)
-                        .type_px(s.body, s.line_body)
-                        .text_color(p.ink(2).solid())
-                        .children(self.body),
-                )
+                let body = div()
+                    .min_w_0()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S4))
+                    .font_role(Role::Ui)
+                    .type_px(s.body, s.line_body)
+                    .text_color(p.ink(2).solid())
+                    .children(self.body);
+                if phone {
+                    el.child(
+                        super::scroll_y(crate::style::child_id(&self.id, "body"))
+                            .min_h_0()
+                            .child(body.flex_none()),
+                    )
+                } else {
+                    el.child(body)
+                }
             })
             .when(!self.actions.is_empty() || self.status.is_some(), |el| {
                 el.child(
@@ -506,6 +525,8 @@ impl RenderOnce for Dialog {
                     .h(viewport.height)
                     .bg(p.desk.alpha(p.dialog_mist))
                     .occlude()
+                    .pt(px(head))
+                    .pb(px(foot))
                     .flex()
                     .items_center()
                     .justify_center()
