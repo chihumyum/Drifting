@@ -174,7 +174,7 @@ fn another_devices_deletion_of_an_attachment_applies_once() {
     assert!(lib.apply_remote_asset_purge(&record).unwrap());
     assert!(!lib.apply_remote_asset_purge(&record).unwrap());
     assert!(!lib.paths().assets.join("book-1/a").exists());
-    assert_eq!(lib.purged_assets().unwrap(), [record.clone()]);
+    assert_eq!(lib.purged_assets().unwrap(), std::slice::from_ref(&record));
     assert!(lib.purges_to_upload().unwrap().is_empty());
     import_asset(&lib, dir.path(), "book-1", "b").unwrap();
     assert!(matches!(
