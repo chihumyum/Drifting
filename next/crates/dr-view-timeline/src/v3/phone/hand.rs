@@ -102,6 +102,33 @@ impl Timeline {
         self.scroll_sheet_to(sheet.run, sheet.along(at) - room * 0.35, across);
     }
 
+    /// A new lane, after the others: on a phone they often leave no room
+    /// for it, so it is scrolled to.
+    pub(super) fn new_phone_lane(&mut self, cx: &mut Context<Self>) {
+        let lanes = self.lanes().len();
+        self.lane_due = self.view().map(|view| (view.id.clone(), lanes));
+        self.create_lane_entry(cx);
+    }
+
+    /// Scrolls to the end of the lanes when the one asked for is there.
+    pub(super) fn follow_new_lane(&mut self, lanes: usize) {
+        let Some((view, had)) = &self.lane_due else {
+            return;
+        };
+        if self.view().is_none_or(|now| now.id != *view) {
+            self.lane_due = None;
+            return;
+        }
+        let Some(sheet) = self.sheet.filter(|_| lanes > *had) else {
+            return;
+        };
+        self.lane_due = None;
+        let room = self.sheet_room(sheet.run);
+        let (_, end) = sheet.run.turn(sheet.content(sheet.run.turn(room)));
+        let (along, _) = self.gone_by(sheet.run);
+        self.scroll_sheet_to(sheet.run, along, end - room.1);
+    }
+
     /// The scale times `by`, what is `anchor` px into the window along the
     /// story staying there.
     pub(in super::super) fn zoom_sheet(&mut self, by: f32, anchor: f32) {

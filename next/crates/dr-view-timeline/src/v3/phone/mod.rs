@@ -60,6 +60,24 @@ fn mark_of(book: &Book, entry: &str) -> (sand::Kind, Option<Rgb>) {
         })
 }
 
+/// What a lane's name takes on one row over its column, its mark and the
+/// room round them included.
+fn lane_name_width(name: &str, theme: &Theme, window: &Window) -> f32 {
+    let name = SharedString::from(name.to_owned());
+    let run = gpui::TextRun {
+        len: name.len(),
+        font: FontRole::Ui.font(weight::REGULAR),
+        color: gpui::Hsla::transparent_black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let line = window
+        .text_system()
+        .layout_line(&name, px(theme.scale.caption), &[run], None);
+    f32::from(line.width).ceil() + 1.0 + sand::MARK_SLOT + space::S2 + 2.0 * space::S1
+}
+
 fn at(slab: Slab) -> Div {
     div()
         .absolute()
@@ -110,24 +128,45 @@ impl Timeline {
     }
 
     /// Lays the timeline out in a body of `room` px.
-    fn lay_out(&self, view: &TimelineView, lanes: usize, room: (f32, f32)) -> Sheet {
+    fn lay_out(
+        &self,
+        view: &TimelineView,
+        lanes: &[model::Lane],
+        room: (f32, f32),
+        theme: &Theme,
+        window: &Window,
+    ) -> Sheet {
         let run = self.run();
         let layers = self.ruler_layer_count(view);
-        let (min, max) = model::extent(view);
+        let (min, _) = model::extent(view);
+        let last = lanes
+            .iter()
+            .flat_map(|lane| &lane.clips)
+            .map(|clip| clip.at + clip.span.unwrap_or(model::DEFAULT_SPAN))
+            .chain(view.pins.iter().map(|pin| pin.at))
+            .filter(|at| at.is_finite())
+            .fold(min, f64::max);
         let scale = self.active();
         Sheet {
             run,
             min,
-            units: max - min,
+            units: last - min,
             unit: scale.unit(),
             lane: match run {
                 Run::Across => {
                     let row = self.density.dock().row_height * (scale.band / model::ROW);
                     row.clamp(model::BAND_RANGE.0, model::BAND_RANGE.1).round()
                 }
-                Run::Down => Sheet::column(lanes, room.0 - Sheet::pins_width(run, layers)),
+                Run::Down => Sheet::column(
+                    lanes.len(),
+                    room.0 - Sheet::pins_width(run, layers),
+                    lanes
+                        .iter()
+                        .map(|lane| lane_name_width(&lane.title, theme, window))
+                        .fold(0.0, f32::max),
+                ),
             },
-            lanes,
+            lanes: lanes.len(),
             layers,
         }
     }
@@ -167,8 +206,9 @@ impl Timeline {
         );
         let sheet = self
             .view()
-            .map(|view| self.lay_out(view, lanes.len(), room));
+            .map(|view| self.lay_out(view, &lanes, room, theme, window));
         self.sheet = sheet;
+        self.follow_new_lane(lanes.len());
         let mut panel = InlineEdit::wrap_outside_blur(
             div()
                 .size_full()
@@ -590,6 +630,7 @@ impl Timeline {
             };
             let (kind, color) = mark_of(&self.book, &lane.id);
             let id = lane.id.clone();
+            let named = lane.id.clone();
             let name = div()
                 .size_full()
                 .flex()
@@ -612,6 +653,7 @@ impl Timeline {
                 .child(
                     // Two rows of the name and no more, whole ones.
                     div()
+                        .debug_selector(move || format!("v3-lane-name-{named}"))
                         .min_w_0()
                         .max_h(px(2.0 * s.line_caption))
                         .overflow_hidden()
@@ -981,7 +1023,7 @@ impl Timeline {
         } else if view.level.is_some() {
             Button::new("v3-add-lane", t(cx, keys::v3_timeline::NEW_LANE))
                 .icon(Icon::Plus)
-                .on_click(cx.listener(|this, _, _, cx| this.create_lane_entry(cx)))
+                .on_click(cx.listener(|this, _, _, cx| this.new_phone_lane(cx)))
         } else {
             return None;
         };

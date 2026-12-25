@@ -632,6 +632,118 @@ fn the_plus_reaches_every_lane_and_a_new_pin(cx: &mut TestAppContext) {
     );
 }
 
+/// A new lane comes after the others, and is scrolled to where they leave
+/// it no room.
+#[gpui::test]
+fn a_new_lane_is_scrolled_to(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let lanes = |phone: &mut Phone| {
+        phone.reload();
+        phone
+            .timeline
+            .read_with(phone.cx, |t, _| t.lanes())
+            .into_iter()
+            .map(|lane| lane.id)
+            .collect::<Vec<_>>()
+    };
+    for filled in [false, true] {
+        if filled {
+            phone.fill(true);
+        }
+        for _ in 0..4 {
+            let had = lanes(&mut phone);
+            let plus = phone.bounds("v3-timeline-place".into()).center();
+            phone.tap(plus);
+            let new = phone.bounds("v3-place-new-lane".into()).center();
+            phone.tap(new);
+            phone.wait("the lane", |phone| lanes(phone).len() == had.len() + 1);
+            let now = lanes(&mut phone);
+            let last = now.last().unwrap();
+            assert!(!had.contains(last), "it comes last");
+            let row = phone.bounds(format!("v3-lane-row-{last}"));
+            assert!(
+                row.bottom() <= px(H) && row.right() <= px(W),
+                "{} lanes, filled {filled}: {row:?}",
+                now.len()
+            );
+        }
+        let first = lanes(&mut phone)[0].clone();
+        let first = phone.bounds(format!("v3-lane-row-{first}"));
+        let head = phone.bounds("v3-timeline-header".into());
+        assert!(
+            first.top() < head.bottom() || first.left() < px(0.0),
+            "by then they do not all fit: {first:?}"
+        );
+    }
+}
+
+/// However hard the sheet is flung, it stops with the last card in sight,
+/// both ways; and back at its start with the first.
+#[gpui::test]
+fn a_hard_fling_ends_with_a_card_in_sight(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    for filled in [false, true] {
+        if filled {
+            phone.fill(true);
+        }
+        // Between the names, the pins and the window's edges.
+        let first = format!("v3-lane-row-{}", phone.lanes[0]);
+        let (rail, name) = (phone.bounds("v3-lane-rail".into()), phone.bounds(first));
+        let top = if filled { name.bottom() } else { name.top() };
+        let drawer = Bounds::from_corners(point(rail.right(), top), point(px(W), px(H)));
+        let far = |phone: &mut Phone, by: f32| {
+            for _ in 0..12 {
+                let from = drawer.center();
+                let by = if filled { (0.0, by) } else { (by, 0.0) };
+                phone.touch(TouchPhase::Started, from);
+                for i in 1..=6 {
+                    let t = i as f32 / 6.0;
+                    phone.touch(TouchPhase::Moved, from + point(px(by.0 * t), px(by.1 * t)));
+                }
+                phone.touch(TouchPhase::Ended, from + point(px(by.0), px(by.1)));
+                for _ in 0..4 {
+                    std::thread::sleep(Duration::from_millis(8));
+                    phone.cx.update(|window, cx| window.simulate_next_frame(cx));
+                    phone.frame();
+                }
+            }
+            phone.cx.update(dr_ui::touch::stop_coasting);
+            phone.frame();
+        };
+        let shows = |phone: &mut Phone, card: usize| {
+            let card = phone.card(card, 0).expect("the card is drawn");
+            let shown = card.intersect(&drawer);
+            shown.size.width > px(20.0) && shown.size.height > px(20.0)
+        };
+        far(&mut phone, -140.0);
+        assert!(shows(&mut phone, 2), "the last, filled {filled}");
+        far(&mut phone, 140.0);
+        assert!(shows(&mut phone, 0), "the first, filled {filled}");
+    }
+}
+
+/// Over a column a lane's name stays on one row: the columns are wider for
+/// it, and scroll.
+#[gpui::test]
+fn a_lanes_name_does_not_break_over_its_column(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let lane = phone.lanes[0].clone();
+    call(
+        &phone.lib,
+        "entry.update",
+        json!({"book": phone.book, "id": lane, "title": "知微与远舟之夜行"}),
+    );
+    phone.reload();
+    phone.fill(true);
+    let name = phone.bounds(format!("v3-lane-name-{lane}"));
+    let row = phone.bounds(format!("v3-lane-row-{lane}"));
+    let line = phone
+        .cx
+        .update(|window, cx| dr_ui::Theme::of(window, cx).scale.line_caption);
+    assert!(name.size.height < px(1.5 * line), "one row: {name:?}");
+    assert!(name.left() >= row.left() && name.right() <= row.right());
+}
+
 /// The zoom draws the story closer round the middle of what shows, and each
 /// button is one a finger hits.
 #[gpui::test]

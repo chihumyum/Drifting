@@ -160,6 +160,9 @@ pub struct Timeline {
     /// The finger that panned the sheet is up; what still comes is its
     /// coasting.
     coasting: bool,
+    /// A lane was asked for on a phone: the view it goes on, and how many
+    /// it had. It is scrolled to once it is there.
+    lane_due: Option<(String, usize)>,
 }
 
 pub fn init(cx: &mut App) {
@@ -223,6 +226,7 @@ impl Timeline {
             sheet: None,
             held: None,
             coasting: false,
+            lane_due: None,
         }
     }
     pub fn refresh(&mut self, host: &BottomHost, cx: &mut Context<Self>) {

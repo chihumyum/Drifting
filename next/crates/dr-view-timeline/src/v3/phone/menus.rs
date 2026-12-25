@@ -97,7 +97,7 @@ impl Timeline {
             .disabled(self.view().is_none_or(|view| view.level.is_none()))
             .on_click(cx.listener(|this, _, _, cx| {
                 this.popup = None;
-                this.create_lane_entry(cx);
+                this.new_phone_lane(cx);
             })),
         )
         .child(

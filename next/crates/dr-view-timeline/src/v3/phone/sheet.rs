@@ -26,6 +26,10 @@ const COLUMN_FITS: f32 = 80.0;
 const COLUMN: f32 = 92.0;
 /// What is kept free after the last lane.
 const LANES_END: f32 = 10.0;
+/// How much of the window is free after the last card, scrolled to the end:
+/// room to put one there, with the last still in sight however hard the
+/// sheet was flung.
+const STORY_END: f32 = 0.6;
 /// The narrowest a card is drawn along the story, however far the scale is
 /// drawn together: a finger still finds it.
 pub const CARD_MIN: f32 = 24.0;
@@ -63,7 +67,8 @@ pub struct Slab {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Sheet {
     pub run: Run,
-    /// The scale's first unit, and how many units are drawn.
+    /// The scale's first unit, and how many there are up to the end of the
+    /// last thing on it.
     pub min: f64,
     pub units: f64,
     /// Px for one unit along the story, and for one lane.
@@ -74,10 +79,17 @@ pub struct Sheet {
 }
 
 impl Sheet {
-    /// How wide the lanes' columns are in `room` px.
-    pub fn column(lanes: usize, room: f32) -> f32 {
-        let even = (room - LANES_END) / lanes.max(1) as f32;
-        if even >= COLUMN_FITS { even } else { COLUMN }
+    /// How wide the lanes' columns are in `room` px, where the widest name
+    /// over one takes `name`. They scroll, so a name stays on one row unless
+    /// two columns would no longer show.
+    pub fn column(lanes: usize, room: f32, name: f32) -> f32 {
+        let room = room - LANES_END;
+        let (even, name) = (room / lanes.max(1) as f32, name.min(room / 2.0));
+        if even >= name.max(COLUMN_FITS) {
+            even
+        } else {
+            name.max(COLUMN)
+        }
     }
 
     /// The strip the pins stand in, across its layers.
@@ -115,12 +127,12 @@ impl Sheet {
     }
 
     /// The whole scrolled content, (its width, its height), in a window of
-    /// `room`: along the story the scale and half a window past its end, so
+    /// `room`: along the story up to its last card and [`STORY_END`] past it, so
     /// a card can be put after the last one; across it the lanes, and the last
     /// one clear of the edge.
     pub fn content(&self, room: (f32, f32)) -> (f32, f32) {
         let (along, across) = self.run.turn(room);
-        let along = (self.units as f32 * self.unit + along * 0.5).max(along);
+        let along = (self.units as f32 * self.unit + along * STORY_END).max(along);
         self.run.turn((
             along,
             (self.lanes as f32 * self.lane + LANES_END).max(across),
@@ -267,25 +279,33 @@ mod tests {
         assert_eq!(far.card(0, 0.0, 40.0).height, 96.0);
     }
 
-    /// Four lanes share a phone's width; five are wider than it, the fifth
-    /// cut at the edge.
+    /// Four lanes share a phone's width; five are wider than it, the fourth
+    /// cut at the edge. A longer name makes the columns wider, up to two
+    /// of them in sight.
     #[test]
     fn the_columns_share_the_width_until_they_would_be_too_narrow() {
         let room = 393.0 - 50.0;
-        assert_eq!(Sheet::column(4, room), 83.25);
-        assert_eq!(Sheet::column(2, room), 166.5);
-        assert_eq!(Sheet::column(0, room), 333.0);
-        let five = Sheet::column(5, room);
+        assert_eq!(Sheet::column(4, room, 60.0), 83.25);
+        assert_eq!(Sheet::column(2, room, 60.0), 166.5);
+        assert_eq!(Sheet::column(0, room, 0.0), 333.0);
+        let five = Sheet::column(5, room, 60.0);
         assert_eq!(five, COLUMN);
         assert!(five * 3.0 < room && five * 4.0 > room, "the fourth is cut");
+        assert_eq!(Sheet::column(4, room, 97.0), 97.0);
+        assert_eq!(Sheet::column(3, room, 97.0), 111.0);
+        assert_eq!(Sheet::column(4, room, 400.0), 166.5);
     }
 
     #[test]
-    fn the_strips_leave_a_corner_and_the_content_a_half_window_to_drop_in() {
+    fn the_strips_leave_a_corner_and_the_content_room_to_drop_in() {
         let room = (297.0, 260.0);
         let across = sheet(Run::Across);
         assert_eq!(across.corner(), (NAMES_ACROSS, model::RULER));
-        assert_eq!(across.content(room), (1400.0 + 148.5, 260.0));
+        let (width, height) = across.content(room);
+        assert_eq!(height, 260.0);
+        // Scrolled to its end, the last card's end (at 1400) still shows.
+        let shown = 1400.0 - (width - room.0);
+        assert!(shown > 56.0 && shown < room.0 / 2.0, "{shown}");
         // Too low for the lanes: the last scrolls clear of the edge.
         assert_eq!(across.content((297.0, 200.0)).1, 4.0 * 62.0 + LANES_END);
         let down = Sheet {
@@ -293,7 +313,10 @@ mod tests {
             ..sheet(Run::Down)
         };
         assert_eq!(down.corner(), (90.0, NAMES_DOWN));
-        assert_eq!(down.content((303.0, 700.0)), (303.0, 1400.0 + 350.0));
+        let (width, height) = down.content((303.0, 700.0));
+        assert_eq!(width, 303.0);
+        let shown = 1400.0 - (height - 700.0);
+        assert!(shown > 200.0 && shown < 350.0, "{shown}");
         // Never shorter than what shows.
         let short = Sheet {
             units: 10.0,
