@@ -204,13 +204,16 @@ fn seed_of(id: &str) -> u32 {
     hash
 }
 
+/// Turns a PDF's pages by so many.
+pub(crate) type Turn = Rc<dyn Fn(i32, &mut Window, &mut App)>;
+
 /// The pill that turns a PDF's pages: back, `page` (from 1) of `count`, on.
 /// Its ids begin with `of`.
 pub(crate) fn page_turner(
     of: &str,
     page: usize,
     count: usize,
-    turn: Rc<dyn Fn(i32, &mut Window, &mut App)>,
+    turn: Turn,
     window: &mut Window,
     cx: &mut App,
 ) -> AnyElement {

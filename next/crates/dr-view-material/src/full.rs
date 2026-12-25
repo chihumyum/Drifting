@@ -38,7 +38,7 @@ use gpui::{
 };
 
 use crate::media::{PdfDoc, Picture};
-use crate::page::{MediaPage, page_turner};
+use crate::page::{MediaPage, Turn, page_turner};
 use crate::viewport::{self, Frame};
 
 /// Within this many px of the left side a finger takes the page away.
@@ -721,7 +721,7 @@ impl Render for Full {
         let foot = (count > 1 && bars > 0.0).then(|| {
             let read = sheets.read(look, room);
             let turns = this.clone();
-            let turn: Rc<dyn Fn(i32, &mut Window, &mut App)> = Rc::new(move |step, window, cx| {
+            let turn: Turn = Rc::new(move |step, window, cx| {
                 turns.update(cx, |full, cx| {
                     let to = full.read(window, cx).saturating_add_signed(step as isize);
                     full.turn_to(to.min(count - 1), window, cx);
