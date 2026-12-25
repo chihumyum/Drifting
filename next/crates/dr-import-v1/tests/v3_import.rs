@@ -828,7 +828,7 @@ fn compare(view: &BookViewV3<'_>, expected: &manifest::Manifest, lib: &Library) 
     );
     // `checkpoints:<book>`: its deterministic genesis, then one entry
     // checkpoint per 0.1 history row the import replayed (`m10-import.md`
-    // 「快照历史」), each the twin of that row's history label.
+    // 「历史快照」), each the twin of that row's history label.
     imported_checkpoints_match_the_history_labels(view, lib);
     // Level descriptions sit in the `说明` prose module (`in_book = false`),
     // never in a separate `/about` document.

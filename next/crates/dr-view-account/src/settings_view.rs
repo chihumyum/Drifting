@@ -954,7 +954,10 @@ impl Render for DisconnectSyncDialog {
                 .font_role(Role::Ui)
                 .type_px(s.secondary, s.line_body)
                 .text_color(p.ink(2).solid())
-                .child(dr_ui::text::wrapped(t(cx, h::DISCONNECT_DESCRIPTION))),
+                .child(dr_ui::text::wrapped(t(
+                    cx,
+                    h::DEVICE_DISCONNECT_DESCRIPTION,
+                ))),
         );
         if st.pending_count > 0 {
             body = body.child(
@@ -964,7 +967,7 @@ impl Render for DisconnectSyncDialog {
                     .text_color(p.danger.solid())
                     .child(dr_ui::text::wrapped(tf(
                         cx,
-                        h::DISCONNECT_UNUPLOADED,
+                        h::DEVICE_DISCONNECT_UNUPLOADED,
                         &[("count", &st.pending_count)],
                     ))),
             );

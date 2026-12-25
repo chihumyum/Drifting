@@ -1,8 +1,8 @@
 //! Entry checkpoints from the 0.1 snapshot history (`m10-import.md`
-//! 「快照历史」).
+//! 「历史快照」).
 //!
 //! The current format's history (`entry_snapshot.list` / `preview` /
-//! `restore`, the entry's 「快照历史」 dialog) reads entry checkpoints, the
+//! `restore`, the entry's 「历史快照」 dialog) reads entry checkpoints, the
 //! manifests in `checkpoints:<book>`, not the store's history labels. So
 //! every 0.1 history row the import replays becomes one, once the book
 //! document holds the row's metadata:

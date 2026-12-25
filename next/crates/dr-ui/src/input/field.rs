@@ -364,6 +364,16 @@ impl TextField {
         &self.placeholder
     }
 
+    /// Other words for the empty field (a password asked for signing in, then
+    /// one being chosen).
+    pub fn set_placeholder(&mut self, text: impl Into<SharedString>, cx: &mut Context<Self>) {
+        let text = text.into();
+        if self.placeholder != text {
+            self.placeholder = text;
+            cx.notify();
+        }
+    }
+
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         cx.notify();

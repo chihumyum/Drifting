@@ -1,6 +1,6 @@
 //! Each 0.1 snapshot history row becomes an entry checkpoint the current
 //! format's history lists, previews and restores (`m10-import.md`
-//! 「快照历史」), through the same commands the entry's 「快照历史」 dialog
+//! 「历史快照」), through the same commands the entry's 「历史快照」 dialog
 //! calls: `entry_snapshot.list`, `preview`, `restore`.
 
 mod common;
@@ -342,7 +342,7 @@ fn restoring_an_imported_point_brings_back_its_prose_and_fields_and_keeps_the_st
     );
     // A row with only a title: the summary is what the book version that
     // carries the row holds, the earlier row's (no row 0.1's snapshot
-    // service wrote lacks a field of its kind: m10-import.md 「快照历史」).
+    // service wrote lacks a field of its kind: m10-import.md 「历史快照」).
     restore(&ws, CHAPTER, "import-v1:h-2").unwrap();
     assert_eq!(
         prose(&ws, CHAPTER, "mod-prose"),

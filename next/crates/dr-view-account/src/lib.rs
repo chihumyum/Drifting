@@ -544,10 +544,10 @@ impl SignOutDialog {
         match self.phase {
             SignOutPhase::Uploading => tf(
                 cx,
-                so::UPLOADING,
+                so::DEVICE_UPLOADING,
                 &[("count", &dr_shell::sync::pending_count(cx))],
             ),
-            _ => tf(cx, so::PENDING, &[("count", &self.pending)]),
+            _ => tf(cx, so::DEVICE_PENDING, &[("count", &self.pending)]),
         }
     }
 
@@ -3027,7 +3027,7 @@ mod tests {
         let expected: Vec<SharedString> = vcx.update(|_, cx| {
             [3usize, 1]
                 .iter()
-                .map(|n| tf(cx, keys::auth::sign_out::UPLOADING, &[("count", n)]))
+                .map(|n| tf(cx, keys::auth::sign_out::DEVICE_UPLOADING, &[("count", n)]))
                 .collect()
         });
         assert_eq!(*texts.borrow(), expected);

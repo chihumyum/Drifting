@@ -218,7 +218,7 @@ pub const TABLES: &[TableFate] = &[
     t(
         "entity_snapshot_history",
         History,
-        "快照历史：按渲染好的预览回放成可检出的版本和历史点，当时的标题等元数据回放进书目文档",
+        "历史快照：按渲染好的预览回放成可检出的版本和历史点，当时的标题等元数据回放进书目文档",
     ),
     t(
         "inline_mention",

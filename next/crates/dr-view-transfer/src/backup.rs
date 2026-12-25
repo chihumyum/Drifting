@@ -391,8 +391,15 @@ pub fn restore_path(
                             .to_string()
                     })
                     .unwrap_or_default();
+                // 「打开恢复前副本」 is not on a phone, so its question does
+                // not send anyone there.
+                let question = if dr_ui::touch::is_phone(cx) {
+                    keys::phone_settings::RESTORE_CONFIRM
+                } else {
+                    k::RESTORE_CONFIRM
+                };
                 let text = d.i18n.fmt(
-                    k::RESTORE_CONFIRM,
+                    question,
                     &[
                         ("file", &file),
                         ("date", &date),

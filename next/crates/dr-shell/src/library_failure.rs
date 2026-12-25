@@ -147,6 +147,8 @@ pub fn lines(cause: Cause, cx: &App) -> Lines {
     };
     let what_to_do = match cause {
         Cause::Newer => k::cause::NEWER,
+        // A phone shows no folder to delete.
+        Cause::Damaged if touch::is_phone(cx) => k::cause::DAMAGED_ON_PHONE,
         Cause::Damaged => k::cause::DAMAGED,
         Cause::UpgradeUnfinished => k::cause::UPGRADE_UNFINISHED,
         Cause::UpgradedUnopenable => k::cause::UPGRADED_UNOPENABLE,

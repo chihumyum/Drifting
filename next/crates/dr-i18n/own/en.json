@@ -78,7 +78,14 @@
   "auth": {
     "errors": {
       "rateLimited": "Too many attempts. Try again later."
+    },
+    "signOut": {
+      "devicePending": "Changes on this device the cloud doesn't have yet: {{count}}. If you sign out now, they stay on this device and upload when you sign back in to this account.",
+      "deviceUploading": "Uploading this device's changes: {{count}} left."
     }
+  },
+  "consentCard": {
+    "crashReports": "The app sends fault reports without manuscript text so problems can be fixed; turn this off in Settings → Local data → Data use."
   },
   "customModule": {
     "countOf": "{{name}}: {{count}}"
@@ -124,8 +131,9 @@
   },
   "entrySnapshot": {
     "empty": "No snapshots yet",
+    "open": "History snapshots…",
     "save": "Save snapshot",
-    "title": "Snapshot history"
+    "title": "History snapshots"
   },
   "findPanel": {
     "replace": "Replace",
@@ -155,34 +163,34 @@
         "defaults": {
           "act_binding_not_an_idea": "Acts bound to a chapter were treated as bound to no idea, as in 0.1",
           "act_without_boundary": "Acts without a starting point were treated as the book's first act, as in 0.1",
-          "ambiguous_history_template_field": "Template fields with the same name in snapshot history: only the first was kept",
+          "ambiguous_history_template_field": "Template fields with the same name in history snapshots: only the first was kept",
           "ambiguous_template_field": "Fields with the same name in a category template: only the one 0.1 listed first was kept",
           "category_layout_incomplete": "Category layouts that were incomplete were treated as automatic, as in 0.1",
           "chapter_in_group_dropped": "Idea groups on chapters, which 0.1 did not use, were not brought over",
           "chapter_without_book_order": "Chapters without a book order were put first, as 0.1 reads them (book order 0)",
           "comment_target_missing": "Comments on things deleted for good were kept and show without a place",
           "duplicate_act_boundary": "Acts with the same starting point were imported as they were, as in 0.1",
-          "duplicate_history_value_for_template_field": "In snapshot history, of several values under one field name, the first went into the field and the rest were kept as key-values",
+          "duplicate_history_value_for_template_field": "In history snapshots, of several values under one field name, the first went into the field and the rest were kept as key-values",
           "duplicate_value_for_template_field": "Of several values under one field name, the first went into the field and the rest were kept as the entry's own key-values",
           "element_missing_category": "Elements without a category (or whose category was deleted) went into “未分类” under “要素”, as in 0.1",
           "entity_link_dropped": "Links that point to no entry were removed; the words stay",
           "fallback": "Imported as it was; recorded in the import record",
-          "history_preview_missing": "Snapshot history without a preview could not be checked out and was skipped",
-          "history_preview_unreadable": "Snapshot history whose preview could not be read could not be checked out and was skipped",
+          "history_preview_missing": "History snapshots without a preview could not be checked out and were skipped",
+          "history_preview_unreadable": "History snapshots whose preview could not be read could not be checked out and were skipped",
           "idea_group_missing": "Ideas whose group no longer exists went to the top of ideas, as in 0.1",
           "idea_has_legacy_book_order": "Book orders on ideas, which 0.1 did not use, were not brought over",
-          "incompatible_history_node_status": "Writing statuses in snapshot history that did not match their kind were not replayed",
+          "incompatible_history_node_status": "Writing statuses in history snapshots that did not match their kind were not replayed",
           "incompatible_source_node_status": "Writing statuses that did not match their kind became that kind's default status, as 0.1 showed them",
           "membership_target_missing": "Storyline links to a chapter or storyline that no longer exists had nowhere to go and were not brought over",
           "membership_target_trashed": "Chapters' places in deleted storylines were kept; they come back when the storyline is restored",
           "multiple_primary_memberships": "Where a chapter had several main storylines, the last one was kept as main, as in 0.1; the others remain storylines",
-          "orphan_history_source": "Snapshot history of things deleted for good was skipped",
+          "orphan_history_source": "History snapshots of things deleted for good were skipped",
           "pin_binding_missing_idea": "Scale pins whose idea is gone or in Recently Deleted were kept, no longer bound",
           "plot_grid_position_key_regenerated": "Broken position keys in the plot planner were made again in 0.1's order",
           "source_tree_cycle": "Groups and material folders that were each other's parent were cut at the one with the smallest id and put at the top level",
           "source_tree_missing_parent": "Groups and material folders whose parent no longer exists went to the top level, as in 0.1",
           "unknown_node_kind": "Chapters of a kind 0.1 did not know were imported as ideas, as in 0.1",
-          "unreadable_history_metadata": "Titles and other fields in snapshot history that could not be read were not replayed; the text versions were kept",
+          "unreadable_history_metadata": "Titles and other fields in history snapshots that could not be read were not replayed; the text versions were kept",
           "unreadable_source_aliases": "Alias lists that could not be fully read kept only what could be read",
           "unreadable_source_kv_projection": "Field orders that could not be read were sorted by when the fields were created",
           "unreadable_source_template": "Text templates that could not be read were not made into templates; the original stays in the book's catalog",
@@ -298,6 +306,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "The library file is damaged. Send feedback, and don't delete this folder yet.",
+      "damagedOnPhone": "The library file is damaged. Send feedback.",
       "diskFull": "The disk is full. Free up some space, then open Drifting again.",
       "newer": "A newer version of Drifting has opened it. Update Drifting first.",
       "noPermission": "Drifting can't read or write this folder. Check its permissions.",
@@ -472,9 +481,15 @@
     "format": "Format",
     "hideKeyboard": "Hide keyboard",
     "links": "Links",
+    "noteMemory": "Write something to remember…",
     "search": "Search",
-    "yesterday": "Yesterday",
-    "noteMemory": "Write something to remember…"
+    "yesterday": "Yesterday"
+  },
+  "phoneSettings": {
+    "autoImmersiveDesc": "Writing in the paper tucks away the tools and leaves only the paper.",
+    "entityLinkHighlightDesc": "Highlight entity links with a color band, colored text, or both.",
+    "entityLinkStyleDesc": "Use owner colors, one custom color per entity type, or keep prose-colored text with a band.",
+    "restoreConfirm": "Replace the current library with “{{file}}”.\n\nCreated: {{date}}\nContents: {{summary}}\nProjects: {{projects}}\n\nThe current library is saved as a pre-restore copy first. Drifting reloads when the restore finishes."
   },
   "positionLink": {
     "copied": "Location link copied"
@@ -544,6 +559,8 @@
       "justify": "Justify"
     },
     "hosted": {
+      "device_disconnect_description": "Uploads the changes only this device has, then disconnects. Local projects and cloud copies are retained.",
+      "device_disconnect_unuploaded": "{{count}} changes have not been uploaded. After disconnecting they stay on this device only.",
       "library_switch_failed": "Couldn't switch libraries"
     },
     "keys": {
@@ -623,29 +640,29 @@
     "words_short": "{{count}} w"
   },
   "skills": {
-    "title": "Skill",
+    "body": "Body",
+    "description": "Description",
+    "export": "Export",
+    "files": "Attached",
     "import": "Import…",
     "importPrompt": "Import",
-    "thisBook": "This book",
-    "export": "Export",
-    "undo": "Undo",
-    "ok": "OK",
-    "replace": "Replace",
     "keepBoth": "Keep both",
-    "sameName": "A Skill with this name already exists.",
-    "removed": "Deleted “{{name}}”.",
-    "name": "Name",
-    "description": "Description",
-    "body": "Body",
-    "files": "Attached",
     "leftOut": "Not imported",
+    "name": "Name",
+    "ok": "OK",
     "refused": {
-      "noSkillMd": "{{source}} has no SKILL.md.",
       "noDescription": "The SKILL.md in {{source}} has no description at the top.",
+      "noSkillMd": "{{source}} has no SKILL.md.",
       "notUtf8": "The SKILL.md in {{source}} is not UTF-8 text.",
       "tooLarge": "{{source}} is too large.",
       "unreadable": "{{source}} can’t be opened."
-    }
+    },
+    "removed": "Deleted “{{name}}”.",
+    "replace": "Replace",
+    "sameName": "A Skill with this name already exists.",
+    "thisBook": "This book",
+    "title": "Skill",
+    "undo": "Undo"
   },
   "templateEditor": {
     "accept": "Accept entries from elsewhere",
@@ -1041,8 +1058,8 @@
     "lengthDistribution": "Length distribution",
     "longestStreak": "Longest streak",
     "meanWords": "Mean",
-    "membershipDistribution": "Where they appear",
     "medianWords": "Median",
+    "membershipDistribution": "Where they appear",
     "outboundLinks": "References",
     "paragraphsCount": "Paragraphs",
     "projectOverview": "Project overview",

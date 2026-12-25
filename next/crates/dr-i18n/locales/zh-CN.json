@@ -279,12 +279,12 @@
     "sendCode": "发送验证码",
     "signIn": "登录",
     "signOut": {
+      "devicePending": "这台设备上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台设备上，下次登录同一个账号时接着传。",
+      "deviceUploading": "正在把这台设备上的改动传上去，还剩 {{count}} 条。",
       "now": "直接登出",
-      "pending": "这台 Mac 上还有 {{count}} 条改动没传上去。直接登出的话，它们留在这台 Mac 上，下次登录同一个账号时接着传。",
       "stopWaiting": "不等了，直接登出",
       "title": "登出",
-      "uploadFirst": "传完再登出",
-      "uploading": "正在把这台 Mac 上的改动传上去，还剩 {{count}} 条。"
+      "uploadFirst": "传完再登出"
     },
     "signUp": "注册",
     "signingIn": "登录中…",
@@ -358,6 +358,9 @@
     "untitled": "未命名",
     "words": "字",
     "wordsCount": "{{count}} 字"
+  },
+  "consentCard": {
+    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 本地数据 → 数据使用 中关闭。"
   },
   "customModule": {
     "countOf": "{{count}} 个{{name}}"
@@ -438,8 +441,9 @@
   },
   "entrySnapshot": {
     "empty": "暂无快照",
+    "open": "历史快照…",
     "save": "保存快照",
-    "title": "快照历史"
+    "title": "历史快照"
   },
   "feedback": {
     "attachDiagnostics": "附上脱敏诊断摘要",
@@ -529,34 +533,34 @@
         "defaults": {
           "act_binding_not_an_idea": "绑在章节上的幕按旧版当作没有绑构想",
           "act_without_boundary": "没有起点的幕按旧版当作全书第一幕",
-          "ambiguous_history_template_field": "快照历史里同名的模板字段只留第一个",
+          "ambiguous_history_template_field": "历史快照里同名的模板字段只留第一个",
           "ambiguous_template_field": "分类模板里同名的字段只留旧版列在前面的那一个",
           "category_layout_incomplete": "分类的摆放方式不完整时按旧版当作自动摆放",
           "chapter_in_group_dropped": "章节身上的构想分组旧版不用，没有带过来",
           "chapter_without_book_order": "没有书序的章节按旧版的读法排在最前（书序 0）",
           "comment_target_missing": "所属对象已彻底删除的批注照留，显示为找不到位置",
           "duplicate_act_boundary": "起点相同的几幕按旧版照原样导入",
-          "duplicate_history_value_for_template_field": "快照历史里同名字段的几个值，第一个进字段，其余作为键值留下",
+          "duplicate_history_value_for_template_field": "历史快照里同名字段的几个值，第一个进字段，其余作为键值留下",
           "duplicate_value_for_template_field": "同名字段的几个值，第一个进字段，其余作为条目自己的键值留下",
           "element_missing_category": "没有分类（或分类已删除）的要素放进「要素」下的「未分类」，和旧版一样",
           "entity_link_dropped": "指不到条目的人物链接去掉链接，字留着",
           "fallback": "照原样导入，记在回执里",
-          "history_preview_missing": "没有预览的快照历史没法检出，跳过",
-          "history_preview_unreadable": "预览读不出来的快照历史没法检出，跳过",
+          "history_preview_missing": "没有预览的历史快照没法检出，跳过",
+          "history_preview_unreadable": "预览读不出来的历史快照没法检出，跳过",
           "idea_group_missing": "所在分组已不存在的构想放在构想的最外层，和旧版一样",
           "idea_has_legacy_book_order": "构想身上的书序旧版不用，没有带过来",
-          "incompatible_history_node_status": "快照历史里和种类对不上的写作状态不回放",
+          "incompatible_history_node_status": "历史快照里和种类对不上的写作状态不回放",
           "incompatible_source_node_status": "和种类对不上的写作状态换成这一种的默认状态，和旧版显示的一样",
           "membership_target_missing": "指向已不存在的章节或故事线的归属没有地方挂，没有带过来",
           "membership_target_trashed": "已删除的故事线上的归属照留，故事线恢复时章节一起回来",
           "multiple_primary_memberships": "有几条主故事线时，按旧版留最后一条，其余仍是故事线",
-          "orphan_history_source": "所属对象已彻底删除的快照历史跳过",
+          "orphan_history_source": "所属对象已彻底删除的历史快照跳过",
           "pin_binding_missing_idea": "标尺钉绑的构想已不在或在最近删除里，标尺钉留着、不再绑",
           "plot_grid_position_key_regenerated": "情节规划里坏掉的位置键按旧版的顺序重新生成",
           "source_tree_cycle": "互为上级的分组、素材夹在 id 最小的那一个断开，放到最外层",
           "source_tree_missing_parent": "上级已不存在的分组、素材夹放到最外层，和旧版一样",
           "unknown_node_kind": "旧版不认识种类的章节按构想导入，和旧版一样",
-          "unreadable_history_metadata": "快照历史里读不出来的标题等字段不回放，正文版本照留",
+          "unreadable_history_metadata": "历史快照里读不出来的标题等字段不回放，正文版本照留",
           "unreadable_source_aliases": "读不出来的别名列表只留能读的",
           "unreadable_source_kv_projection": "读不出来的字段顺序记录按建立先后排",
           "unreadable_source_template": "读不出来的正文模板不写成模板，原文留在书目里",
@@ -704,6 +708,7 @@
   "libraryOpenFailed": {
     "cause": {
       "damaged": "资料库文件已损坏，请提交反馈，先别删这个文件夹。",
+      "damagedOnPhone": "资料库文件已损坏，请提交反馈。",
       "diskFull": "磁盘已满，请腾出一些空间后重新打开 Drifting。",
       "newer": "它被更新版本的 Drifting 打开过，请先更新 Drifting。",
       "noPermission": "Drifting 不能读写这个文件夹，请检查它的权限。",
@@ -1047,6 +1052,12 @@
     "search": "搜索",
     "yesterday": "昨天"
   },
+  "phoneSettings": {
+    "autoImmersiveDesc": "开始写正文就收起工具，只留稿纸。",
+    "entityLinkHighlightDesc": "选择用色带、文字变色，或两者同时标记实体链接。",
+    "entityLinkStyleDesc": "选择正文实体链接使用归属色、按实体类型统一配色，或保持正文文字颜色并显示色带。",
+    "restoreConfirm": "将用「{{file}}」替换当前资料库。\n\n备份时间：{{date}}\n内容：{{summary}}\n项目：{{projects}}\n\n当前资料库会先自动存成恢复前副本。恢复完成后应用会重新载入。"
+  },
   "plotGrid": {
     "addColumnShort": "列",
     "addRowShort": "行",
@@ -1076,7 +1087,6 @@
     "copied": "已复制位置链接"
   },
   "preAlphaGuide": {
-    "crashReports": "应用会自动发送不含正文的故障报告，方便排查问题；可以在 设置 → 隐私 中关闭。",
     "title": "欢迎使用 Drifting Alpha"
   },
   "projectAgent": {
@@ -1325,7 +1335,6 @@
       "paragraphSentenceValue": "{{paragraphs}} 段 · {{sentences}} 句",
       "recent": "最近",
       "references": "引用",
-      "snapshotButton": "历史快照…",
       "storyline": "故事线",
       "updated": "更新",
       "wordsValue": "{{count}} 字",
@@ -1655,11 +1664,11 @@
       "crop_zoom": "缩放",
       "current_password": "当前密码",
       "description": "正文始终先保存在本机。连接账号后，在你的设备之间同步项目。",
+      "device_disconnect_description": "先把这台设备上还没上传的改动传完，再断开。本地项目和云端副本都会保留。",
+      "device_disconnect_unuploaded": "还有 {{count}} 条改动没传上去，断开后它们只留在这台设备上。",
       "disconnect": "断开同步",
       "disconnect_anyway": "仍然断开",
-      "disconnect_description": "先把本机还没上传的改动传完，再断开。本地项目和云端副本都会保留。",
       "disconnect_now": "不等了，直接断开",
-      "disconnect_unuploaded": "本机还有 {{count}} 条改动没传上去，断开后它们只留在这台 Mac 上。",
       "display_name": "昵称",
       "enabled": "已连接托管同步",
       "last_synced": "上次完成同步：{{time}}",

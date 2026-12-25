@@ -704,6 +704,53 @@ fn fill_settings(cx: &mut TestAppContext) {
     });
 }
 
+/// 编辑器 on a phone: no row for the Tab key, no 「仅 Hover」 among the link
+/// colours (and none of them on when a computer has picked it); the other rows
+/// stay. A window has them all.
+#[gpui::test]
+fn the_editor_settings_leave_out_what_needs_a_keyboard_or_a_pointer(cx: &mut TestAppContext) {
+    const TAB: &str = "settings-row-editor.tab_indent_width";
+    const HOVER: &str = "editor.entity_link_color_mode-仅 Hover";
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    let row = bounds(cx, "rail-editor").center();
+    tap(cx, row);
+    assert!(seen(cx, TAB).is_none(), "no Tab key");
+    assert!(seen(cx, HOVER).is_none(), "nothing hovers");
+    for kept in [
+        "settings-row-editor.paragraph_indent",
+        "settings-row-editor.auto_immersive-control",
+        "settings-row-editor.entity_link_color_mode-control",
+        "settings-row-editor.entity_link_highlight_mode-control",
+        "editor.entity_link_color_mode-随归属",
+        "editor.entity_link_color_mode-按类型",
+        "editor.entity_link_color_mode-正文",
+    ] {
+        bounds(cx, kept);
+    }
+    // Picked on a computer: it stays picked, and is drawn as none of these.
+    let stored = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| Settings::read(cx).str(registry::ENTITY_LINK_COLOR_MODE))
+    };
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| {
+            f.set(registry::ENTITY_LINK_COLOR_MODE, json!("hover"), None)
+        })
+        .unwrap();
+    });
+    pump(cx);
+    assert!(seen(cx, HOVER).is_none());
+    assert_eq!(stored(cx).as_deref(), Some("hover"));
+
+    let (view, cx) = open_desktop(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    bounds(cx, TAB);
+    bounds(cx, HOVER);
+}
+
 /// Every section a phone has: nothing it draws leaves the window's width.
 #[gpui::test]
 fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
@@ -742,6 +789,75 @@ fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
         let back = bounds(cx, leak(format!("settings-{slug}-page-back"))).center();
         tap(cx, back);
         assert!(seen(cx, leak(format!("settings-{slug}-page"))).is_none());
+    }
+}
+
+/// A control beside its words leaves them three fifths of the line; one that
+/// would leave them less stands under them, at the line's start. By measure,
+/// so in every language: 「导出 Markdown ZIP」 left its explanation a column
+/// four characters wide.
+#[gpui::test]
+fn a_button_that_squeezes_its_words_goes_under_them(cx: &mut TestAppContext) {
+    use dr_shell::settings::registry::{INFO_ROWS, Kind, Section};
+    const MARKDOWN: &str = "local.export_all_markdown";
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    for locale in dr_i18n::Locale::ALL {
+        cx.update(|window, cx| {
+            dr_shell::strings::Strings::install(locale, cx);
+            view.update(cx, |ws, cx| ws.open_settings(window, cx));
+        });
+        pump(cx);
+        for section in [Section::Appearance, Section::Editor, Section::LocalData] {
+            let slug = section.slug();
+            let row = bounds(cx, leak(format!("rail-{slug}"))).center();
+            tap(cx, row);
+            let switches = dr_shell::settings::registry::in_section(section)
+                .filter(|def| matches!(def.kind, Kind::Switch))
+                .map(|def| (def.key, true));
+            let buttons = INFO_ROWS
+                .iter()
+                .filter(|row| row.section == section)
+                .map(|row| (row.id, false));
+            let mut under = Vec::new();
+            for (key, switch) in switches.chain(buttons) {
+                let Some(line) = seen(cx, leak(format!("settings-row-{key}"))) else {
+                    continue;
+                };
+                let name = bounds(cx, leak(format!("settings-row-{key}-name")));
+                let control = bounds(cx, leak(format!("settings-row-{key}-control")));
+                let words = seen(cx, leak(format!("settings-row-{key}-description")));
+                let bottom = words.unwrap_or(name).bottom();
+                assert!(
+                    control.right() <= line.right() + px(0.5),
+                    "{locale:?} {key}"
+                );
+                if control.top() >= bottom {
+                    assert!(!switch, "{locale:?} {key}: a switch keeps its line's end");
+                    assert_eq!(control.left(), line.left(), "{locale:?} {key}");
+                    under.push(key);
+                } else {
+                    let left = control.left() - line.left();
+                    assert!(
+                        left >= line.size.width * 0.6,
+                        "{locale:?} {key}: {left} of {} is left to the words",
+                        line.size.width
+                    );
+                }
+            }
+            if section == Section::LocalData {
+                assert!(under.contains(&MARKDOWN), "{locale:?}: {under:?}");
+                if locale == dr_i18n::Locale::ZhCn {
+                    assert!(!under.contains(&"local.backup"), "a short one: {under:?}");
+                }
+            }
+            let back = bounds(cx, leak(format!("settings-{slug}-page-back"))).center();
+            tap(cx, back);
+        }
+        let back = bounds(cx, "settings-list-page-back").center();
+        tap(cx, back);
     }
 }
 

@@ -980,7 +980,7 @@ pub fn summary_zh(r: &Receipt) -> String {
             ));
         }
         if b.history_meta_replayed > 0 {
-            s.push_str("旧版快照历史里当时的标题、梗概等也一起搬了过来：从历史点恢复一个对象时，这些也会恢复。\n\n");
+            s.push_str("旧版历史快照里当时的标题、梗概等也一起搬了过来：从历史点恢复一个对象时，这些也会恢复。\n\n");
         }
         if b.assets_missing + b.assets_mismatched > 0 {
             s.push_str(&zh.fmt(

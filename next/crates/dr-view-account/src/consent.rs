@@ -102,7 +102,7 @@ fn consent_card(id: &ElementId, cx: &mut App) -> AnyElement {
         .debug_selector(|| "consent-card".into())
         .child(
             CardBody::untitled(child_id(id, "card"))
-                .summary(t(cx, keys::pre_alpha_guide::CRASH_REPORTS))
+                .summary(t(cx, keys::consent_card::CRASH_REPORTS))
                 .section(rows),
         )
         .into_any_element()
@@ -141,5 +141,24 @@ mod tests {
             split(&zh.fmt(k::CONSENT, &[("terms", &TERMS_SLOT)])),
             ("继续即视为同意".to_owned(), String::new())
         );
+    }
+
+    /// The card says where the fault reports are turned off in the words the
+    /// settings page itself has there, in every language.
+    #[test]
+    fn the_card_names_the_place_the_switch_is_in() {
+        let switch = registry::find(registry::CRASH_REPORTS).expect("the switch");
+        let group = switch.group.expect("under a heading");
+        for locale in Locale::ALL {
+            let i18n = I18n::new(locale, Platform::Mac);
+            let place = [keys::v3_shell::SETTINGS, switch.section.label(), group]
+                .map(|key| i18n.t(key))
+                .join(" → ");
+            let sentence = i18n.t(keys::consent_card::CRASH_REPORTS);
+            assert!(
+                sentence.contains(&place),
+                "{locale:?}: {sentence:?} does not say {place:?}"
+            );
+        }
     }
 }

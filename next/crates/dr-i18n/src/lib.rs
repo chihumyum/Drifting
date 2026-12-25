@@ -2,8 +2,8 @@
 //!
 //! The strings are the 0.1 client's JSON locales (nine languages), copied
 //! into `locales/` by `script/sync-locales.py` for the keys listed in
-//! `keys.txt`, plus the Windows overlay that turns 「这台 Mac」 into
-//! 「这台电脑」. The build turns every key into a constant
+//! `keys.txt`, plus the Windows overlay that names Windows' own things (the
+//! credential manager, File Explorer). The build turns every key into a constant
 //! ([`keys`]), so a key that does not exist is a compile error, and fails
 //! when a language lacks a key or a translation's `{{placeholders}}` differ
 //! from English.

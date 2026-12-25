@@ -50,7 +50,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, Keystroke, ParentElement, PathPromptOptions,
     Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _, px, relative,
 };
 use serde_json::Value;
 
@@ -359,6 +359,14 @@ impl Render for SettingsPanel {
                 ) || super::has_module_section(*section, cx)
             })
             .filter(|(section, _)| !phone || *section != Section::Keys)
+            // A section found by a row the phone does not have is not found.
+            .filter_map(|(section, only)| match only {
+                Some(mut keys) if phone => {
+                    keys.retain(|key| !off_the_phone(key));
+                    (!keys.is_empty()).then_some((section, Some(keys)))
+                }
+                only => Some((section, only)),
+            })
             .collect();
         if phone {
             if requested.is_some() {
@@ -443,19 +451,43 @@ fn make_way(panel: &Entity<SettingsPanel>, cx: &mut App) {
     }
 }
 
-/// What a phone has no use for: the window's own sizes, and what runs beside
-/// the app on a computer.
+/// What a phone has no use for: the window's own sizes, what only a Tab key
+/// does, and what runs beside the app on a computer.
 fn off_the_phone(id: &str) -> bool {
     matches!(
         id,
         registry::TEXT_SIZE
             | registry::DENSITY
             | registry::PAGE_WIDTH
+            | registry::TAB_INDENT_WIDTH
             | "agent.mcpAccess"
             | "local.markdown_folder"
             | "appearance.replay_guides"
             | "about.update"
     )
+}
+
+/// What a row explains itself with. A phone has no Esc key and no pointer to
+/// rest on a link, so the rows that tell of them have a sentence without.
+fn description(def: &SettingDef, phone: bool) -> Option<Key> {
+    use keys::phone_settings as on_phone;
+    if phone {
+        match def.key {
+            registry::AUTO_IMMERSIVE => return Some(on_phone::AUTO_IMMERSIVE_DESC),
+            registry::ENTITY_LINK_COLOR_MODE => return Some(on_phone::ENTITY_LINK_STYLE_DESC),
+            registry::ENTITY_LINK_HIGHLIGHT_MODE => {
+                return Some(on_phone::ENTITY_LINK_HIGHLIGHT_DESC);
+            }
+            _ => {}
+        }
+    }
+    def.description
+}
+
+/// The options a phone does not offer: a link coloured only under a resting
+/// pointer (仅 Hover) would never be.
+fn option_off_the_phone(key: &str, value: &str) -> bool {
+    key == registry::ENTITY_LINK_COLOR_MODE && value == "hover"
 }
 
 impl SettingsPanel {
@@ -1024,7 +1056,7 @@ impl SettingsPanel {
                     }
                     let control = control(def, window, cx);
                     let mut row = Row::new(def.key, t(cx, def.label), control);
-                    row.description = def.description.map(|d| t(cx, d));
+                    row.description = description(def, phone).map(|d| t(cx, d));
                     // A row of swatches is the slip's width, under its name.
                     row.wide = matches!(def.kind, Kind::ColorMap(_));
                     row.beside = matches!(def.kind, Kind::Switch | Kind::OptionalColor);
@@ -1188,8 +1220,9 @@ impl SettingsPanel {
             };
             let mut row = Row::new(info.id, t(cx, info.label), control);
             row.description = description;
-            // On a phone a button stands at the line's end, and a line that
-            // only leads somewhere is the button.
+            // On a phone a button that leaves the words their room stands at
+            // the line's end, and a line that only leads somewhere is the
+            // button.
             row.beside = !matches!(info.action, RowAction::Version | RowAction::FontsCredit);
             if theme.touch()
                 && let Some(go) = self.phone_go(info, cx)
@@ -1885,7 +1918,11 @@ pub const NAME_GAP: f32 = 24.0;
 /// Above and under what a row holds.
 pub const ROW_PAD_Y: f32 = 11.0;
 /// From a control down to what is under it.
-const UNDER_GAP: f32 = 5.0;
+pub const UNDER_GAP: f32 = 5.0;
+/// On a phone, how much of a line is its words' before a control may stand
+/// beside them: a button that leaves them less, in this language and on this
+/// phone, goes under them.
+const WORDS: f32 = 0.6;
 /// A description's widest, in ems of its own size: about 46 figures
 /// (`46ch`).
 const DESCRIPTION_EMS: f32 = 23.0;
@@ -1905,8 +1942,9 @@ pub(crate) struct Row {
     /// release notes, what recording a shortcut says.
     pub under: Vec<AnyElement>,
     pub wide: bool,
-    /// On a phone, a control that stands at the line's end (a switch), its
-    /// words left of it; any other goes under the name.
+    /// On a phone, a control that stands at the line's end (a switch, a
+    /// button), its words left of it, or under them when it leaves them less
+    /// than [`WORDS`] of the line; any other goes under the name.
     pub beside: bool,
     /// On a phone, what a press anywhere on it does: it opens something, and
     /// a chevron stands where its button would.
@@ -1984,22 +2022,17 @@ impl Row {
                         .cursor_pointer()
                         .on_click(move |_, window, cx| go(window, cx))
                 })
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(16.0))
-                .child(
+                .child(beside_or_under(
                     div()
-                        .flex_1()
-                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap(px(4.0))
                         .child(name)
                         .children(description)
                         .children(self.under),
-                )
-                .child(control.flex_none())
+                    control,
+                    16.0,
+                ))
                 .into_any_element();
         }
         let value = div()
@@ -2036,6 +2069,28 @@ impl Row {
                 .into_any_element()
         }
     }
+}
+
+/// On a phone, a line's words with the control that acts on them: the words
+/// ask for [`WORDS`] of the line and take all that is left, and a control too
+/// wide to stand beside that goes under them, at the line's start.
+pub fn beside_or_under(words: gpui::Div, control: impl IntoElement, gap: f32) -> gpui::Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(gap))
+        .gap_y(px(UNDER_GAP))
+        .child(
+            words
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .flex_basis(relative(WORDS))
+                .min_w_0(),
+        )
+        .child(div().flex_none().max_w_full().child(control))
 }
 
 /// A row with its name, description and control, no hairline above it.
@@ -2300,12 +2355,24 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
         }
         Kind::Choice(options) => {
             let value = file.str(key).unwrap_or_default();
-            let index = options.iter().position(|o| o.value == value).unwrap_or(0);
+            let phone = touch::is_phone(cx);
+            let options: Vec<&'static registry::Opt> = options
+                .iter()
+                .filter(|o| !(phone && option_off_the_phone(key, o.value)))
+                .collect();
+            // Picked on a computer and not offered here: none of them is on.
+            let elsewhere = phone && option_off_the_phone(key, &value);
+            let index = match options.iter().position(|o| o.value == value) {
+                Some(index) => index,
+                None if elsewhere => options.len(),
+                None => 0,
+            };
             let labels: Vec<SharedString> = options.iter().map(|o| t(cx, o.label)).collect();
+            let few = options.len() <= 4;
             let pick = move |i: usize, _: &mut Window, cx: &mut App| {
                 set(key, Value::from(options[i].value), cx)
             };
-            if options.len() <= 4 {
+            if few {
                 Segmented::new(key, labels, index)
                     .on_change(pick)
                     .into_any_element()
@@ -2415,5 +2482,68 @@ mod tests {
         }
         let ids: std::collections::HashSet<_> = registry::INFO_ROWS.iter().map(|r| r.id).collect();
         assert_eq!(ids.len(), registry::INFO_ROWS.len(), "ids are unique");
+    }
+
+    /// What a phone shows of the editor's settings speaks of no key and no
+    /// pointer it does not have, in every language; a window's says what it
+    /// always said.
+    #[test]
+    fn a_phones_editor_rows_name_no_key_and_no_pointer() {
+        // A key's name is a word of its own: "Escritura" names no Esc.
+        let keys = ["Tab", "Esc", "Échap", "Shift", "Umschalt"];
+        let pointer = [
+            "Hover",
+            "hover",
+            "悬停",
+            "游標停留",
+            "ホバー",
+            "マウス",
+            "クリック",
+            "마우스",
+            "클릭",
+            "pasar el cursor",
+            "clic",
+            "Darüberfahren",
+            "Klick",
+            "survol",
+            "mouse",
+            "clique",
+        ];
+        let named = |text: &str| {
+            let latin = |c: char| c.is_alphabetic() && c < '\u{250}';
+            let key = text.split(|c| !latin(c)).find(|word| keys.contains(word));
+            key.or_else(|| pointer.into_iter().find(|word| text.contains(word)))
+                .map(str::to_owned)
+        };
+        let words = |strings: &I18n, def: &SettingDef, phone: bool| {
+            let mut words = vec![strings.t(def.label).to_owned()];
+            words.extend(description(def, phone).map(|key| strings.t(key).to_owned()));
+            if let Kind::Choice(options) = def.kind {
+                words.extend(
+                    options
+                        .iter()
+                        .filter(|o| !(phone && option_off_the_phone(def.key, o.value)))
+                        .map(|o| strings.t(o.label).to_owned()),
+                );
+            }
+            words
+        };
+        for locale in Locale::ALL {
+            let strings = I18n::new(locale, Platform::Mac);
+            for def in registry::in_section(Section::Editor) {
+                assert_eq!(description(def, false), def.description, "{}", def.key);
+                if off_the_phone(def.key) {
+                    continue;
+                }
+                for text in words(&strings, def, true) {
+                    assert_eq!(named(&text), None, "{locale:?} {}: {text:?}", def.key);
+                }
+                // Said another way there because the window's words name one.
+                if description(def, true) != def.description {
+                    let text = def.description.map(|key| strings.t(key)).unwrap_or("");
+                    assert!(named(text).is_some(), "{locale:?} {}: {text:?}", def.key);
+                }
+            }
+        }
     }
 }

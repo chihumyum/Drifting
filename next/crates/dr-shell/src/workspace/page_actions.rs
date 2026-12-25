@@ -135,7 +135,7 @@ pub fn page_actions(
             items: vec![row(
                 "page-history",
                 Icon::Rotate,
-                t(cx, keys::right_sidebar::stats::SNAPSHOT_BUTTON),
+                t(cx, keys::entry_snapshot::OPEN),
                 move |window, cx| {
                     ws.update(cx, |ws, cx| ws.open_history(doc.clone(), &name, window, cx));
                 },

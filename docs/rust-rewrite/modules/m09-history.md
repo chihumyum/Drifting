@@ -1,4 +1,4 @@
-# M09 快照历史
+# M09 历史快照
 
 > 2026-12-02（预览枚举本地化）：快照预览里的单选／多选字段及孤立 `status` 值不再显示原始英文枚举（如 `draft`／`finished`／`discarded`／`drifting`／`resting`），改为按界面语言映射到对应的写作状态名称（`dr-view-history/src/v3.rs` `option_label`，回归 `v3_tests.rs::preview_sections_localizes_builtin_status_enum_values`）。
 
@@ -459,9 +459,9 @@ AutomaticHistory::start_with(ws, Cadence { interval, first_points, gap, quiet })
 - **以后每次退出仍是两遍空扫，约 0.2 秒**（`AutomaticHistory::finish` 一遍，排空以后一遍），大半是 `entries_due_for_capture` 为了读到「持有者里还没落盘的版本」把每篇有快照点的正文打开一次。上面「自动快照点：一个条目变没变只看它自己」一节的待协调已经记了：`dr-store` 能不开持有者就问出开着的文档的内存版本，这一步就能省掉。
 - 后台补点的 30 秒、8 个一批、50 ms、2 秒是按上面的数定的，没在真窗口里数过帧。
 
-## 导入的 0.1 快照历史（2026-11-21）
+## 导入的 0.1 历史快照（2026-11-21）
 
-导入以前只把 0.1 的快照历史写成存储层的标签，条目的「快照历史」里看不到。现在每一行有正文版本的 0.1 历史，导入时写成一个条目快照点（[m10「0.1 的快照历史进条目的『快照历史』」](m10-import.md#01-的快照历史进条目的快照历史2026-11-21)）。对话框和三个命令都没改：
+导入以前只把 0.1 的历史快照写成存储层的标签，条目的「历史快照」里看不到。现在每一行有正文版本的 0.1 历史，导入时写成一个条目快照点（[m10「0.1 的历史快照进条目的『历史快照』」](m10-import.md#01-的历史快照进条目的历史快照2026-11-21)）。对话框和三个命令都没改：
 
 - 点的种类是 `import`（`entry_snapshot.create` 给导入者存的点就叫这个），不是自动点，不参加修剪，多旧都留着；界面照旧不显示种类。
 - 时间是 0.1 那一行的时间，排在新版自己存的点下面。后台补第一个点不碰这些条目；退出时内容和最近一个 0.1 点一样，就不再多存。
@@ -513,7 +513,7 @@ AutomaticHistory::start_with(ws, Cadence { interval, first_points, gap, quiet })
 - `dr-workspace`（`snapshots.rs` 的单测）：`restore_leaves_an_entry_where_it_lives_when_its_place_then_is_deleted`：章在一个分组里时存点，之后改了字、挪到书稿开头，分组进最近删除、再永久删除，两种情况各恢复一次：标题、梗概、正文回到点里的，住处和先后位置是恢复前的，一步撤销回到恢复前。`…_when_its_place_then_holds_no_entries`：同样，分组的「层级」关了；分组的开关不跟着恢复。`restore_still_refuses_a_cycle_or_a_life_where_nothing_can_hold_the_entry`：上表加粗的两种照旧拒绝，书目和清单文档的版本都不变（2026-11-24 成环的那一半挪进下一节的新测试，这一条改名 `restore_still_refuses_a_life_where_nothing_can_hold_the_entry`）。前两条在改之前的代码上失败，第三条改前改后都过。
 - `dr-import-v1`（`tests/history_checkpoints.rs`）：`restoring_a_point_whose_0_1_group_is_gone_keeps_the_element_where_it_lives`：导入的要素旧点（0.1 分组「未庄」已经没有了）能恢复：正文、名字、别名、梗概、事实回到那一行，住处和同级的先后不变，多一个「恢复前」的点，一步撤销回到恢复前。原来 `restoring_an_imported_point_brings_back_its_prose_and_fields_and_keeps_the_state_before` 末尾断言「拒绝、什么都没改」的那一段删掉，由这一条代替。
 
-**真窗口**：`crates/dr-cli/scenarios/import-history.json` 在章的恢复后面加了导入要素的那一种（0.1 分组已经没有了）：从悬停卡打开快照历史、预览、确认恢复，对话框显示恢复成功，字和字段是那一行的，住处不变。副屏、合成 profile，76 步全过（见 [m10 的「真窗口」](m10-import.md#真窗口)）。
+**真窗口**：`crates/dr-cli/scenarios/import-history.json` 在章的恢复后面加了导入要素的那一种（0.1 分组已经没有了）：从悬停卡打开历史快照、预览、确认恢复，对话框显示恢复成功，字和字段是那一行的，住处不变。副屏、合成 profile，76 步全过（见 [m10 的「真窗口」](m10-import.md#真窗口)）。
 
 ## 恢复时成环也留在原地；挂着的目标已经永久删除时跳过（2026-11-24，S2）
 

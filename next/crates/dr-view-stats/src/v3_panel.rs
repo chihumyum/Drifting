@@ -979,7 +979,7 @@ impl View {
                 div()
                     .pt(px(4.0))
                     .child(
-                        Button::new(ui.id("history-btn"), ui.t(stats::SNAPSHOT_BUTTON))
+                        Button::new(ui.id("history-btn"), ui.t(keys::entry_snapshot::OPEN))
                             .icon(Icon::Rotate)
                             .small()
                             .on_click(move |_, window, cx| {
@@ -1661,7 +1661,7 @@ impl View {
                             .child(
                                 Button::new(
                                     ui.id("dash-history-btn"),
-                                    ui.t(stats::SNAPSHOT_BUTTON),
+                                    ui.t(keys::entry_snapshot::OPEN),
                                 )
                                 .icon(Icon::Rotate)
                                 .small()
