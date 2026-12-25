@@ -5,9 +5,9 @@
 
 use dr_ui::{Theme, components::menu::float_shadow, fonts::Role, style::DrStyled};
 use gpui::{
-    AnyElement, Bounds, Context, DispatchPhase, InteractiveElement as _, IntoElement as _,
-    ParentElement as _, Pixels, SharedString, Styled as _, TouchDragEvent, TouchPhase, Window,
-    canvas, div, fill, point, px, size,
+    AnyElement, Bounds, Context, DispatchPhase, HitboxBehavior, InteractiveElement as _,
+    IntoElement as _, ParentElement as _, Pixels, SharedString, Styled as _, TouchDragEvent,
+    TouchPhase, Window, canvas, div, fill, point, px, size,
 };
 
 use super::super::Workspace;
@@ -26,10 +26,27 @@ const MOST_PITCH: f32 = 22.0;
 
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct ForeEdge {
+    /// The touch came down on it. A drag another view took is dispatched to
+    /// every listener as well, and is not the fore-edge's to follow.
+    taken: bool,
     /// Where the finger is on it, from the zone's top.
     at: Option<f32>,
     /// The touch went sideways, and pushes the paper.
     pub(super) pushing: bool,
+}
+
+impl ForeEdge {
+    /// Whether a touch in this phase is the fore-edge's; `on_it` says whether
+    /// it came down there, with nothing over it.
+    fn takes(&mut self, phase: TouchPhase, on_it: bool) -> bool {
+        if phase == TouchPhase::Started {
+            *self = ForeEdge {
+                taken: on_it,
+                ..ForeEdge::default()
+            };
+        }
+        self.taken
+    }
 }
 
 /// The chapters, in the book's order: each entry with prose in it once.
@@ -85,8 +102,8 @@ pub(super) fn strip(
     let entity = cx.entity();
     let (quiet, here, held) = (p.ink(5).solid(), p.ink(2).solid(), p.ink(1).solid());
     let lines = canvas(
-        |bounds, _, _| bounds,
-        move |_, bounds: Bounds<Pixels>, window, _| {
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        move |bounds: Bounds<Pixels>, hitbox, window, _| {
             let (first, step) = pitch(n, height);
             // More chapters than lines have room for: one line for a few.
             let shown = ((height / LEAST_PITCH) as usize).min(n);
@@ -114,14 +131,17 @@ pub(super) fn strip(
                 if phase != DispatchPhase::Bubble {
                     return;
                 }
-                if e.phase == TouchPhase::Started {
-                    if !bounds.contains(&e.start_position) {
+                let on_it = hitbox.is_hovered(window);
+                entity.update(cx, |ws, cx| {
+                    if !ws.phone.fore_edge.takes(e.phase, on_it) {
                         return;
                     }
-                    window.prevent_default();
-                    cx.stop_propagation();
-                }
-                entity.update(cx, |ws, cx| ws.fore_edge_touch(e, bounds, window, cx));
+                    if e.phase == TouchPhase::Started {
+                        window.prevent_default();
+                        cx.stop_propagation();
+                    }
+                    ws.fore_edge_touch(e, bounds, window, cx);
+                });
             });
         },
     )
@@ -180,9 +200,7 @@ impl Workspace {
             moved: (dx, dy),
         };
         match e.phase {
-            TouchPhase::Started => {
-                self.phone.fore_edge = ForeEdge::default();
-            }
+            TouchPhase::Started => {}
             TouchPhase::Moved => {
                 let edge = &mut self.phone.fore_edge;
                 if edge.pushing {
@@ -226,6 +244,19 @@ impl Workspace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_touch_that_came_down_elsewhere_is_not_followed() {
+        let mut edge = ForeEdge::default();
+        assert!(!edge.takes(TouchPhase::Started, false));
+        assert!(!edge.takes(TouchPhase::Moved, true));
+        assert!(!edge.takes(TouchPhase::Ended, true));
+        assert!(edge.takes(TouchPhase::Started, true));
+        assert!(edge.takes(TouchPhase::Moved, false), "and slid off it");
+        // Lifted: the next one is its own again.
+        edge = ForeEdge::default();
+        assert!(!edge.takes(TouchPhase::Moved, true));
+    }
 
     #[test]
     fn each_line_answers_for_its_own_chapter() {
