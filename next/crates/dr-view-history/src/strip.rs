@@ -159,11 +159,7 @@ pub fn labels(wanted: &[(f32, f32)], end: f32) -> Vec<Option<f32>> {
     let mut limit = end;
     for (slot, &(x, width)) in out.iter_mut().zip(wanted).rev() {
         // Only the last name may move back: another would leave its tick.
-        let at = if limit == end {
-            x.min(end - width)
-        } else {
-            x
-        };
+        let at = if limit == end { x.min(end - width) } else { x };
         if at + width <= limit {
             *slot = Some(at);
             limit = at - BETWEEN;
@@ -267,11 +263,7 @@ mod tests {
     #[test]
     fn days_begin_at_midnight_there() {
         let tz = FixedOffset::east_opt(8 * 3600).unwrap();
-        let at = |s: &str| {
-            DateTime::parse_from_rfc3339(s)
-                .unwrap()
-                .timestamp_millis()
-        };
+        let at = |s: &str| DateTime::parse_from_rfc3339(s).unwrap().timestamp_millis();
         let now = at("2026-12-25T13:00:00+08:00");
         let ts = [
             at("2025-12-31T23:59:00+08:00"),

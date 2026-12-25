@@ -36,7 +36,13 @@ fn open<'a>(
     &'a mut VisualTestContext,
 ) {
     cx.executor().allow_parking();
-    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
+    cx.update(|cx| {
+        cx.set_global(dr_ui::theme::ThemeSettings {
+            phone: true,
+            reduce_motion: Some(true),
+            ..Default::default()
+        });
+    });
     let (ws, target) = (ws.clone(), target.clone());
     let said = Rc::new(RefCell::new(Vec::new()));
     let heard = said.clone();
@@ -149,7 +155,7 @@ fn snapshots(ws: &Workspace, target: &api::EntryIn, n: usize) -> Vec<String> {
 }
 
 fn text_of(i: usize) -> String {
-    format!("Version {i}: {}", "word ".repeat(i + 1))
+    format!("Version {i}: {}", vec!["word"; i + 1].join(" "))
 }
 
 fn shows(page: &Entity<EntryHistoryDialog>, cx: &mut VisualTestContext) -> String {
@@ -166,7 +172,7 @@ fn the_paper_follows_the_finger_tick_by_tick(cx: &mut TestAppContext) {
     until(&page, cx, "the newest", |d| {
         d.shown() == Some(ids[6].as_str())
     });
-    assert_eq!(shows(&page, cx), text_of(6).trim());
+    assert_eq!(shows(&page, cx), text_of(6));
 
     // A finger down on a tick, then slid over the others, without lifting.
     let at = tick(cx, 5, 7);
@@ -181,7 +187,7 @@ fn the_paper_follows_the_finger_tick_by_tick(cx: &mut TestAppContext) {
         until(&page, cx, "the version under the finger", |d| {
             d.shown() == Some(ids[i].as_str())
         });
-        assert_eq!(shows(&page, cx), text_of(i).trim());
+        assert_eq!(shows(&page, cx), text_of(i));
     }
     // Nothing of a version is read whole for restoring while it slides.
     assert!(page.read_with(cx, |d, _| d.preview.is_none()));
@@ -201,12 +207,13 @@ fn the_last_ready_version_stays_until_the_next_is_read(cx: &mut TestAppContext) 
     until(&page, cx, "the newest", |d| {
         d.shown() == Some(ids[19].as_str())
     });
-    let near = page.read_with(cx, |d, _| d.phone.as_ref().unwrap().reader());
     until(&page, cx, "its neighbours", |d| {
         !d.phone.as_ref().unwrap().is_reading()
     });
-    // The reader is held up; the finger goes far from what is ready.
-    let held = near.lock().unwrap();
+    // Reading takes a while now; the finger goes far from what is ready.
+    page.update(cx, |d, _| {
+        d.phone.as_mut().unwrap().slow = Duration::from_secs(5)
+    });
     let at = tick(cx, 1, 20);
     touch(cx, TouchPhase::Started, at);
     for _ in 0..5 {
@@ -224,15 +231,16 @@ fn the_last_ready_version_stays_until_the_next_is_read(cx: &mut TestAppContext) 
         .unwrap();
     let i = ids.iter().position(|id| *id == shown).unwrap();
     assert!(i > 1);
-    assert_eq!(kept, text_of(i).trim());
+    assert_eq!(kept, text_of(i));
     // Not to be restored while the paper is another's.
     page.update(cx, |d, cx| d.ask(cx));
     assert!(!page.read_with(cx, |d, _| d.confirming));
-    drop(held);
+    page.update(cx, |d, _| d.phone.as_mut().unwrap().slow = Duration::ZERO);
+    cx.executor().advance_clock(Duration::from_secs(5));
     until(&page, cx, "the one under the finger", |d| {
         d.shown() == Some(ids[1].as_str())
     });
-    assert_eq!(shows(&page, cx), text_of(1).trim());
+    assert_eq!(shows(&page, cx), text_of(1));
     let at = tick(cx, 1, 20);
     touch(cx, TouchPhase::Ended, at);
     ws.close();
@@ -270,7 +278,7 @@ fn restoring_asks_first_and_writes_what_the_dialog_writes(cx: &mut TestAppContex
     });
     tap(cx, "entry-history-confirm");
     until(&page, cx, "the restore", |d| d.restored);
-    assert_eq!(read(&ws, &target), text_of(0).trim());
+    assert_eq!(read(&ws, &target), text_of(0));
     assert_eq!(
         *said.borrow(),
         [
@@ -330,7 +338,7 @@ fn a_refused_restore_says_so_and_asks_anew(cx: &mut TestAppContext) {
     });
     tap(cx, "entry-history-confirm");
     until(&page, cx, "the restore", |d| d.restored);
-    assert_eq!(read(&ws, &target), text_of(1).trim());
+    assert_eq!(read(&ws, &target), text_of(1));
     ws.close();
 }
 
@@ -367,34 +375,61 @@ fn an_entry_without_snapshots_says_so_and_one_can_be_saved(cx: &mut TestAppConte
 #[gpui::test]
 fn an_entry_without_prose_shows_its_fields(cx: &mut TestAppContext) {
     let (_dir, ws, target) = setup();
-    let rows = call(&ws, "entry.list", json!({"book":target.book,"all":true}));
-    let bare = rows
-        .as_array()
+    call(
+        &ws,
+        "entry_template.put",
+        json!({"book":target.book,"template":{"id":"tpl-place","name":"Place","modules":[
+            {"id":"mod-facts","kind":"fields","name":"Facts","config":{"defs":[
+                {"id":"where","name":"Where","field_type":"text"}
+            ]}}
+        ]}}),
+    );
+    let entry = call(
+        &ws,
+        "entry.create",
+        json!({"book":target.book,"title":"Harbour","template":"tpl-place"}),
+    )["id"]
+        .as_str()
         .unwrap()
-        .iter()
-        .map(|e| api::EntryIn {
-            book: target.book.clone(),
-            entry: e["id"].as_str().unwrap().to_owned(),
-        })
-        .find(|t| {
-            let point = ws
-                .run::<api::Create>(&Actor::User, t.clone())
-                .unwrap()
-                .output;
-            point.bodies.is_empty()
-        })
-        .expect("an entry without prose");
+        .to_owned();
+    let bare = api::EntryIn {
+        book: target.book.clone(),
+        entry,
+    };
+    let mut ids = Vec::new();
+    for place in ["North", "South"] {
+        call(
+            &ws,
+            "module.set_field",
+            json!({"book":bare.book,"entry":bare.entry,"module":"mod-facts","field":"where","value":place}),
+        );
+        std::thread::sleep(Duration::from_millis(2));
+        let point = ws
+            .run::<api::Create>(&Actor::User, bare.clone())
+            .unwrap()
+            .output;
+        assert!(point.bodies.is_empty());
+        ids.push(point.id);
+    }
     let (page, _, cx) = open(cx, &ws, &bare);
-    until(&page, cx, "its fields", |d| {
-        d.shown().is_some() && d.preview.is_some()
-    });
-    assert!(cx.debug_bounds("entry-history-title").is_some());
-    assert!(cx.debug_bounds("entry-history-facts").is_some());
-    let facts = page.read_with(cx, |d, _| {
-        super::preview_entries(d.preview.as_ref().unwrap(), &d.strings)
-    });
-    let drawn = page.read_with(cx, |d, _| d.phone.as_ref().unwrap().facts());
-    assert_eq!(drawn, Some(facts));
+    for (i, place) in [(1, "South"), (0, "North")] {
+        let at = tick(cx, i, 2);
+        touch(cx, TouchPhase::Started, at);
+        touch(cx, TouchPhase::Ended, at);
+        until(&page, cx, "its fields as they were", |d| {
+            d.shown() == Some(ids[i].as_str()) && d.preview.is_some()
+        });
+        assert!(cx.debug_bounds("entry-history-title").is_some());
+        assert!(cx.debug_bounds("entry-history-facts").is_some());
+        let (listed, drawn) = page.read_with(cx, |d, _| {
+            (
+                super::preview_entries(d.preview.as_ref().unwrap(), &d.strings),
+                d.phone.as_ref().unwrap().facts(),
+            )
+        });
+        assert_eq!(drawn.as_ref(), Some(&listed), "as the dialog lists them");
+        assert!(listed.contains(&("Where".into(), super::PreviewValue::Text(place.into()))));
+    }
     ws.close();
 }
 

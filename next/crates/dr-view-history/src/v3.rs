@@ -322,6 +322,9 @@ impl EntryHistoryDialog {
     pub fn close(&mut self, cx: &mut Context<Self>) {
         if !self.busy {
             cx.emit(HistoryEvent::Close);
+        } else if let Some(phone) = &mut self.phone {
+            // A finger took the page off already: once what it does is done.
+            phone.left = true;
         }
     }
 }

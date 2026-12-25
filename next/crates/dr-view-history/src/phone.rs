@@ -21,11 +21,11 @@ use dr_i18n::keys;
 use dr_model::id::DocId;
 use dr_ui::{
     Theme, anim,
-    components::{Button, Loading},
+    components::{Button, Loading, scroll_y},
     fonts::{Role, weight},
     sand::{self, Icon, KindMark},
     style::DrStyled,
-    tokens::{Palette, Rgb},
+    tokens::{Palette, Rgb, TypeScale, surface::HAIRLINE},
     touch,
 };
 use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api, naming};
@@ -33,14 +33,12 @@ use gpui::{prelude::*, *};
 use gpui_prose::{
     Book, Chapter, ChapterSlots, EmbedViews, ProseDoc, ProseEditor, ProseSource, ProseStyle,
     layout::Item,
-    text::{
-        Anchor, Edit, EditResult, Resolved, SourceEvent, SourceParagraph, read_paragraphs,
-    },
     schema,
+    text::{Anchor, Edit, EditResult, Resolved, SourceEvent, SourceParagraph, read_paragraphs},
 };
 use loro::LoroDoc;
 
-use super::{EntryHistoryDialog, PreviewValue, preview_bodies, preview_facts};
+use super::{EntryHistoryDialog, HistoryEvent, PreviewValue, preview_bodies, preview_facts};
 use crate::{
     model,
     strip::{self, Day, Strip},
@@ -48,6 +46,8 @@ use crate::{
 
 /// The text's distance from the window's sides (the phone's paper).
 const INSET: f32 = 26.0;
+/// The title's size and line, the paper's own.
+const TITLE: (f32, f32) = (25.0, 34.0);
 /// The mark before the title, and the room after it.
 const MARK: f32 = 18.0;
 const MARK_GAP: f32 = 10.0;
@@ -58,8 +58,10 @@ const TICKS: f32 = 62.0;
 const TICKS_FOOT: f32 = 20.0;
 /// How tall a tick is: any, the first of its day, the one shown.
 const TICK: [f32; 3] = [14.0, 22.0, 36.0];
-/// The paper fades out over this above what stands at the foot.
+/// The paper fades out over this above what stands at the foot, and under
+/// the page's head.
 const FADE: f32 = 34.0;
+const FADE_HEAD: f32 = 10.0;
 /// Versions held ready to each side of the finger, and held at most.
 const NEAR: usize = 6;
 const HELD: usize = 24;
@@ -148,7 +150,12 @@ impl Reader {
         };
         let names: HashMap<String, String> = whole
             .iter()
-            .flat_map(|w| w.bodies.iter().map(|b| b.doc.clone()).zip(preview_bodies(w)))
+            .flat_map(|w| {
+                w.bodies
+                    .iter()
+                    .map(|b| b.doc.clone())
+                    .zip(preview_bodies(w))
+            })
             .map(|(doc, (name, _))| (doc, name))
             .collect();
         let mut out = Read {
@@ -347,10 +354,7 @@ impl Place {
             .find_map(|(i, bid)| Some((i, chapter.doc.line_by_bid(bid)?)));
         let (item_ix, exact) = match found {
             Some((i, line)) => (book.line_item(self.chapter, line), i == 0),
-            None => (
-                book.chapter_item(self.chapter),
-                self.paragraphs.is_empty(),
-            ),
+            None => (book.chapter_item(self.chapter), self.paragraphs.is_empty()),
         };
         editor.list_state().scroll_to(ListOffset {
             item_ix,
@@ -386,6 +390,11 @@ pub(super) struct Phone {
     reading: Option<Task<()>>,
     guarding: Option<(String, Task<()>)>,
     links: Option<Rc<DriftingExtension>>,
+    /// The page is off the window; it closes once what it saves is saved.
+    pub(super) left: bool,
+    /// How long a read takes, for a test to see what is shown meanwhile.
+    #[cfg(test)]
+    pub(super) slow: Duration,
 }
 
 impl Phone {
@@ -404,6 +413,9 @@ impl Phone {
             reading: None,
             guarding: None,
             links: None,
+            left: false,
+            #[cfg(test)]
+            slow: Duration::ZERO,
         }
     }
 
@@ -413,11 +425,6 @@ impl Phone {
 
     fn ready(&self, id: &str) -> bool {
         self.versions.contains_key(id)
-    }
-
-    #[cfg(test)]
-    pub(super) fn reader(&self) -> Arc<Mutex<Reader>> {
-        self.reader.clone()
     }
 
     #[cfg(test)]
@@ -484,6 +491,10 @@ impl EntryHistoryDialog {
     /// The list was read: its ticks, and a choice where there is none.
     pub(super) fn points_read(&mut self, cx: &mut Context<Self>) {
         let Some(phone) = &mut self.phone else { return };
+        if phone.left {
+            cx.emit(HistoryEvent::Close);
+            return;
+        }
         let mut ticks = self.points.clone().unwrap_or_default();
         ticks.reverse();
         ticks.sort_by_key(|p| p.ts);
@@ -539,7 +550,11 @@ impl EntryHistoryDialog {
             if let Some(point) = next {
                 let (lib, target) = (self.lib.clone(), self.target.clone());
                 let reader = phone.reader.clone();
+                #[cfg(test)]
+                let slow = cx.background_executor().timer(phone.slow);
                 phone.reading = Some(cx.spawn(async move |this, cx| {
+                    #[cfg(test)]
+                    slow.await;
                     let id = point.id.clone();
                     let read = cx
                         .background_executor()
@@ -674,6 +689,10 @@ impl EntryHistoryDialog {
         }
     }
 
+    fn is_slid(&self) -> bool {
+        self.phone.as_ref().is_some_and(|p| p.finger.is_some())
+    }
+
     fn strip(&self, width: f32) -> Strip {
         let phone = self.phone.as_ref();
         Strip::new(
@@ -770,15 +789,17 @@ impl EntryHistoryDialog {
         style.gutter = px(INSET);
         style.max_width = px(4000.0);
         style.typewriter = None;
+        // Its scrollbar's thumb, and nothing else: a phone has none.
+        style.muted = transparent_black();
         let links = phone
             .links
             .get_or_insert_with(|| {
-                Rc::new(DriftingExtension::new(Some(Box::new(
-                    dr_editor::v3::LinkTargets {
+                Rc::new(DriftingExtension::new(Some(
+                    Box::new(dr_editor::v3::LinkTargets {
                         workspace: self.lib.clone(),
                         book: self.target.book.clone(),
-                    },
-                ) as Box<dyn LinkTargets>)))
+                    }) as Box<dyn LinkTargets>,
+                )))
             })
             .clone();
         links.set_appearance(settings.link_appearance());
@@ -790,7 +811,10 @@ impl EntryHistoryDialog {
             let slots = Slots {
                 title: point.title.clone().into(),
                 mark: phone.mark,
-                names: bodies.iter().map(|b| b.name.clone().map(Into::into)).collect(),
+                names: bodies
+                    .iter()
+                    .map(|b| b.name.clone().map(Into::into))
+                    .collect(),
                 facts: version.facts.clone(),
                 foot,
             };
@@ -865,7 +889,7 @@ impl EntryHistoryDialog {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let width = f32::from(window.viewport_size().width);
         let edge = touch::edge(cx).max(12.0) + 8.0;
         let foot = FADE + 24.0 + 10.0 + TICKS + 14.0 + 48.0 + edge;
@@ -889,7 +913,7 @@ impl EntryHistoryDialog {
                         .flex()
                         .items_center()
                         .justify_center()
-                        .type_px(17.0, 26.0)
+                        .type_px(s.emphasis, s.line_body)
                         .text_color(p.ink(4).solid())
                         .child(self.strings.t(keys::entry_snapshot::EMPTY).to_owned()),
                 )
@@ -923,7 +947,8 @@ impl EntryHistoryDialog {
 
     /// The version itself.
     fn paper(&self, foot: f32, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let Some(phone) = &self.phone else {
             return div().into_any_element();
         };
@@ -946,12 +971,10 @@ impl EntryHistoryDialog {
             Content::Read(_) => div().into_any_element(),
             Content::Bare => {
                 let title = phone.ticks[at].title.clone().into();
-                div()
-                    .id("entry-history-fields")
+                scroll_y("entry-history-fields")
                     .size_full()
-                    .overflow_y_scroll()
                     .child(title_row(title, phone.mark, window, cx))
-                    .child(facts(&version.facts.borrow(), p))
+                    .child(facts(&version.facts.borrow(), &theme))
                     .child(div().h(px(foot)))
                     .into_any_element()
             }
@@ -959,7 +982,7 @@ impl EntryHistoryDialog {
                 .debug_selector(|| "entry-history-failed".into())
                 .px(px(INSET))
                 .pt(px(24.0))
-                .type_px(15.0, 24.0)
+                .type_px(s.secondary, s.line_body)
                 .text_color(p.danger.solid())
                 .child(self.failure(error))
                 .into_any_element(),
@@ -969,6 +992,19 @@ impl EntryHistoryDialog {
             .absolute()
             .inset_0()
             .child(text)
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left_0()
+                    .right_0()
+                    .h(px(FADE_HEAD))
+                    .bg(linear_gradient(
+                        180.0,
+                        linear_color_stop(p.page.solid(), 0.0),
+                        linear_color_stop(p.page.alpha(0.0), 1.0),
+                    )),
+            )
             // It is read, not written: no caret and no keyboard for a tap;
             // a finger still turns it.
             .child(
@@ -1000,10 +1036,7 @@ impl EntryHistoryDialog {
 
     fn failure(&self, error: &str) -> SharedString {
         self.strings
-            .fmt(
-                keys::snapshot_history::RESTORE_FAILED,
-                &[("error", &error)],
-            )
+            .fmt(keys::snapshot_history::RESTORE_FAILED, &[("error", &error)])
             .into()
     }
 
@@ -1016,7 +1049,7 @@ impl EntryHistoryDialog {
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
+        let (p, s) = (theme.palette, theme.scale);
         let phone = self.phone.as_ref()?;
         let chosen = self.selected.as_deref().and_then(|id| phone.tick(id))?;
         let point = &phone.ticks[chosen];
@@ -1040,15 +1073,11 @@ impl EntryHistoryDialog {
                 .left_0()
                 .right_0()
                 .bottom_0()
-                .child(
-                    div()
-                        .h(px(FADE))
-                        .bg(linear_gradient(
-                            180.0,
-                            linear_color_stop(ground.alpha(0.0), 0.0),
-                            linear_color_stop(ground.solid(), 0.88),
-                        )),
-                )
+                .child(div().h(px(FADE)).bg(linear_gradient(
+                    180.0,
+                    linear_color_stop(ground.alpha(0.0), 0.0),
+                    linear_color_stop(ground.solid(), 0.88),
+                )))
                 .child(
                     div()
                         .relative()
@@ -1067,14 +1096,14 @@ impl EntryHistoryDialog {
                                 .child(
                                     div()
                                         .weight(weight::MEDIUM)
-                                        .type_px(17.0, 24.0)
+                                        .type_px(s.emphasis, s.line_body)
                                         .tabular_nums()
                                         .text_color(p.ink(1).solid())
                                         .child(self.when(point)),
                                 )
                                 .children(words.map(|words| {
                                     div()
-                                        .type_px(14.0, 20.0)
+                                        .type_px(s.secondary, s.line_body)
                                         .tabular_nums()
                                         .text_color(p.ink(3).solid())
                                         .child(words)
@@ -1085,7 +1114,7 @@ impl EntryHistoryDialog {
                             div()
                                 .debug_selector(|| "entry-history-error".into())
                                 .pb(px(10.0))
-                                .type_px(14.0, 20.0)
+                                .type_px(s.secondary, s.line_body)
                                 .text_color(p.danger.solid())
                                 .child(self.failure(error))
                         }))
@@ -1094,6 +1123,7 @@ impl EntryHistoryDialog {
                                 "entry-history-restore",
                                 self.strings.t(keys::snapshot_history::RESTORE).to_owned(),
                             )
+                            .primary()
                             .full_width()
                             .disabled(self.busy || failed)
                             .on_click(move |_, _, cx| ask.update(cx, |d, cx| d.ask(cx))),
@@ -1138,7 +1168,11 @@ impl EntryHistoryDialog {
                         let (older, newer) = (strip.hidden() - strip.scroll, strip.scroll);
                         let shows = |x: f32| {
                             let near = |x: f32, more: f32| {
-                                if more > 0.5 { (x / 28.0).clamp(0.0, 1.0) } else { 1.0 }
+                                if more > 0.5 {
+                                    (x / 28.0).clamp(0.0, 1.0)
+                                } else {
+                                    1.0
+                                }
                             };
                             near(x, older) * near(strip.width - x, newer)
                         };
@@ -1220,8 +1254,12 @@ impl EntryHistoryDialog {
                                     return;
                                 }
                                 window.prevent_default();
-                                cx.stop_propagation();
+                            } else if !slid.read(cx).is_slid() {
+                                return;
                             }
+                            // Every step of it is the ticks' alone: the
+                            // paper's own edge lies under this page.
+                            cx.stop_propagation();
                             let x = match e.phase {
                                 TouchPhase::Started | TouchPhase::Moved => {
                                     Some(f32::from(e.position.x) - left)
@@ -1265,7 +1303,8 @@ impl EntryHistoryDialog {
         if !self.confirming {
             return None;
         }
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let chosen = self.selected.as_ref()?;
         let phone = self.phone.as_ref()?;
         let point = &phone.ticks[phone.tick(chosen)?];
@@ -1279,14 +1318,14 @@ impl EntryHistoryDialog {
             .child(
                 div()
                     .weight(weight::MEDIUM)
-                    .type_px(17.0, 24.0)
+                    .type_px(s.emphasis, s.line_body)
                     .tabular_nums()
                     .text_color(p.ink(1).solid())
                     .child(self.when(point)),
             )
             .child(
                 div()
-                    .type_px(15.0, 22.0)
+                    .type_px(s.secondary, s.line_body)
                     .text_color(p.ink(2).solid())
                     .child(
                         self.strings
@@ -1341,8 +1380,11 @@ fn title_row(
     window: &Window,
     cx: &App,
 ) -> AnyElement {
-    let p = Theme::of(window, cx).palette;
-    const LINE: f32 = 34.0;
+    let theme = Theme::of(window, cx);
+    let p = theme.palette;
+    // It grows with the interface's text, as the paper's does.
+    let more = theme.scale.body - TypeScale::STANDARD.touch().body;
+    let (size, line) = (TITLE.0 + more, TITLE.1 + more);
     div()
         .debug_selector(|| "entry-history-title".into())
         .px(px(INSET))
@@ -1354,7 +1396,7 @@ fn title_row(
             let mark = KindMark::new("entry-history-mark", kind).scale(MARK / 14.0);
             div()
                 .flex_none()
-                .pt(px((LINE - MARK) / 2.0))
+                .pt(px((line - MARK) / 2.0))
                 .child(match color {
                     Some(color) => mark.color(color),
                     None => mark,
@@ -1365,8 +1407,8 @@ fn title_row(
                 .flex_1()
                 .min_w_0()
                 .font_role(Role::Structure)
-                .weight(weight::BOLD)
-                .type_px(25.0, LINE)
+                .weight(weight::MEDIUM)
+                .type_px(size, line)
                 .text_color(p.ink(1).solid())
                 .child(title),
         )
@@ -1374,12 +1416,13 @@ fn title_row(
 }
 
 /// The fields and what else the entry had, each under its name.
-fn facts(facts: &Option<Vec<(String, PreviewValue)>>, p: &'static Palette) -> Div {
+fn facts(facts: &Option<Vec<(String, PreviewValue)>>, theme: &Theme) -> Div {
+    let (p, s) = (theme.palette, theme.scale);
     let rows = facts.iter().flatten().map(|(name, value)| {
         let value = match value {
             PreviewValue::Text(text) => div().child(text.clone()),
             PreviewValue::Bool(true) => div()
-                .h(px(26.0))
+                .h(px(s.line_body))
                 .flex()
                 .items_center()
                 .child(sand::icon(Icon::Check, 14.0, p.ink(2).solid())),
@@ -1388,13 +1431,13 @@ fn facts(facts: &Option<Vec<(String, PreviewValue)>>, p: &'static Palette) -> Di
         div()
             .child(
                 div()
-                    .type_px(14.0, 20.0)
+                    .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(3).solid())
                     .child(name.clone()),
             )
             .child(
                 value
-                    .type_px(17.0, 26.0)
+                    .type_px(s.body, s.line_body)
                     .text_color(p.ink(1).solid()),
             )
     });
@@ -1419,13 +1462,14 @@ struct Slots {
 
 impl ChapterSlots for Slots {
     fn head(&self, chapter: usize, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         let name = self.names.get(chapter).cloned().flatten().map(|name| {
             div()
                 .px(px(INSET))
                 .pt(px(if chapter == 0 { 0.0 } else { 18.0 }))
                 .pb(px(8.0))
-                .type_px(14.0, 20.0)
+                .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
                 .child(name)
         });
@@ -1437,13 +1481,13 @@ impl ChapterSlots for Slots {
         if chapter + 1 < self.names.len() {
             return None;
         }
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
         let under = self.facts.borrow();
         let any = under.as_ref().is_some_and(|f| !f.is_empty());
         Some(
             div()
                 .pb(px(self.foot))
-                .when(any, |el| el.pt(px(20.0)).child(facts(&under, p)))
+                .when(any, |el| el.pt(px(20.0)).child(facts(&under, &theme)))
                 .into_any_element(),
         )
     }
@@ -1469,14 +1513,15 @@ impl EmbedViews for Embeds {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<AnyElement> {
-        let p = Theme::of(window, cx).palette;
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
         Some(match self.0.get(chapter)?.get(id)? {
             Embed::Table { header, rows } => {
                 let line = p.rule.solid();
                 div()
                     .w_full()
-                    .border_t_1()
-                    .border_l_1()
+                    .border_t(px(HAIRLINE))
+                    .border_l(px(HAIRLINE))
                     .border_color(line)
                     .children(rows.iter().enumerate().map(|(i, row)| {
                         div().flex().children(row.iter().map(|cell| {
@@ -1485,11 +1530,11 @@ impl EmbedViews for Embeds {
                                 .min_w_0()
                                 .px(px(8.0))
                                 .py(px(6.0))
-                                .border_r_1()
-                                .border_b_1()
+                                .border_r(px(HAIRLINE))
+                                .border_b(px(HAIRLINE))
                                 .border_color(line)
                                 .font_role(Role::Prose)
-                                .type_px(15.0, 24.0)
+                                .type_px(s.secondary, s.line_body)
                                 .when(*header && i == 0, |el| el.weight(weight::MEDIUM))
                                 .text_color(p.ink(1).solid())
                                 .child(cell.clone())
@@ -1512,7 +1557,7 @@ impl EmbedViews for Embeds {
                 .when(!caption.is_empty(), |el| {
                     el.child(
                         div()
-                            .type_px(14.0, 20.0)
+                            .type_px(s.caption, s.line_caption)
                             .text_color(p.ink(3).solid())
                             .child(caption.clone()),
                     )
