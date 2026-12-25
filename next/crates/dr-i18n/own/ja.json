@@ -459,6 +459,8 @@
     "wide": "広い"
   },
   "phone": {
+    "format": "書式",
+    "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
     "search": "検索"
   },

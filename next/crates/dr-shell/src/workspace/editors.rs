@@ -114,6 +114,14 @@ impl PageView {
         }
     }
 
+    /// Its pickers, links and formats.
+    pub(super) fn assist(&self, cx: &App) -> Entity<dr_editor::assist::Assist> {
+        match self {
+            PageView::Doc(e) => e.read(cx).assist().clone(),
+            PageView::Book(e) => e.read(cx).assist().clone(),
+        }
+    }
+
     pub fn view(&self) -> AnyView {
         match self {
             PageView::Doc(e) => e.clone().into(),

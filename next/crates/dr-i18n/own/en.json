@@ -467,6 +467,8 @@
     "wide": "Wide"
   },
   "phone": {
+    "format": "Format",
+    "hideKeyboard": "Hide keyboard",
     "links": "Links",
     "search": "Search"
   },

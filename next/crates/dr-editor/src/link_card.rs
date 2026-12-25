@@ -92,7 +92,7 @@ pub fn card_facts(ws: &Workspace, book: &str, target: &LinkTarget) -> Option<Car
 }
 
 /// `#rrggbb` as dr-ui's colour.
-fn rgb(hex: &str) -> Option<Rgb> {
+pub(crate) fn rgb(hex: &str) -> Option<Rgb> {
     let v = u32::from_str_radix(hex.trim_start_matches('#'), 16).ok()?;
     (hex.trim_start_matches('#').len() == 6).then(|| Rgb::hex(v))
 }

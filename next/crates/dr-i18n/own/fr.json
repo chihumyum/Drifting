@@ -472,6 +472,8 @@
     "wide": "Large"
   },
   "phone": {
+    "format": "Format",
+    "hideKeyboard": "Masquer le clavier",
     "links": "Liens",
     "search": "Rechercher"
   },

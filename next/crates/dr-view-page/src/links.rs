@@ -34,6 +34,7 @@ pub fn init(cx: &mut App) {
                         cx,
                         dr_i18n::keys::v3_review::DRAW_REGION_COMMENT,
                     ),
+                    hand_to_agent: dr_shell::t(cx, dr_i18n::keys::v3_review::HAND_TO_AGENT),
                     fmt_bold: dr_shell::t(cx, dr_i18n::keys::editor_ui::FMT_BOLD),
                     fmt_italic: dr_shell::t(cx, dr_i18n::keys::editor_ui::FMT_ITALIC),
                     fmt_underline: dr_shell::t(cx, dr_i18n::keys::editor_ui::FMT_UNDERLINE),
