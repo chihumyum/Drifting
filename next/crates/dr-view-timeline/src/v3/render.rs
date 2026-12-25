@@ -22,7 +22,7 @@ use dr_ui::{
 };
 
 impl Timeline {
-    fn header_minimap(
+    pub(super) fn header_minimap(
         &self,
         view: &TimelineView,
         lanes: &[model::Lane],
@@ -305,12 +305,17 @@ impl Timeline {
         .into_any_element()
     }
 
-    fn popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let popup = self.popup.as_ref()?;
+    /// The rows of the menu that is open.
+    pub(super) fn popup_rows(
+        &self,
+        of: &MenuOf,
+        theme: &Theme,
+        cx: &mut Context<Self>,
+    ) -> Option<Div> {
         let book = self.book.v3()?;
-        let theme = Theme::of(window, cx);
         let mut menu = div().flex().flex_col().flex_none();
-        match &popup.of {
+        match of {
+            MenuOf::Place | MenuOf::Layer(_) => return None,
             MenuOf::Views => {
                 for v in book
                     .timeline_views
@@ -412,7 +417,7 @@ impl Timeline {
                     );
             }
             MenuOf::Entries(lane) | MenuOf::Bind(lane) => {
-                let bind = matches!(&popup.of, MenuOf::Bind(_));
+                let bind = matches!(of, MenuOf::Bind(_));
                 if !bind {
                     let target = lane.clone();
                     menu = menu.child(
@@ -452,6 +457,7 @@ impl Timeline {
                         .cursor_grab()
                         .px(px(space::S5))
                         .py(px(space::S1))
+                        .when(theme.touch(), |row| row.min_h(px(theme.scale.menu_row)))
                         .flex()
                         .items_center()
                         .gap(px(space::S3))
@@ -471,6 +477,9 @@ impl Timeline {
                                     })
                                     .unwrap_or(0.);
                                 this.place(id.clone(), Some(target.clone()), end + 1., None, cx);
+                                if this.phone {
+                                    this.show_at(end + 1.);
+                                }
                             }
                         }))
                         .when_some(drag, |row, drag| {
@@ -543,7 +552,7 @@ impl Timeline {
                 }
                 menu = menu
                     .child(separator(theme.palette))
-                    .child(section_label(t(cx, keys::v3_timeline::PIN_COLOR), &theme));
+                    .child(section_label(t(cx, keys::v3_timeline::PIN_COLOR), theme));
                 let mut colors = div()
                     .flex()
                     .gap(px(space::S1))
@@ -612,6 +621,13 @@ impl Timeline {
                 }
             }
         }
+        Some(menu)
+    }
+
+    fn popup(&self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let popup = self.popup.as_ref()?;
+        let theme = Theme::of(window, cx);
+        let menu = self.popup_rows(&popup.of, &theme, cx)?;
         let label = t(
             cx,
             match &popup.of {
@@ -683,7 +699,7 @@ impl Timeline {
         )
     }
 
-    fn lane_card_rows_at(
+    pub(super) fn lane_card_rows_at(
         &self,
         weak: &WeakEntity<Self>,
         lane_id: &str,
@@ -793,7 +809,7 @@ impl Timeline {
         }
     }
 
-    fn can_edit_placement(&self, lane_id: &str, entry_id: &str) -> bool {
+    pub(super) fn can_edit_placement(&self, lane_id: &str, entry_id: &str) -> bool {
         !self.pending.contains_key(entry_id)
             && self.book.v3().is_some_and(|b| {
                 b.memberships
@@ -813,7 +829,7 @@ impl Timeline {
         )
     }
 
-    fn clip_card_rows_for(
+    pub(super) fn clip_card_rows_for(
         &self,
         weak: &WeakEntity<Self>,
         lane_id: &str,
@@ -1898,7 +1914,7 @@ impl Timeline {
     }
 }
 
-const PIN_GUIDE_ALPHA: f32 = 0.48;
+pub(super) const PIN_GUIDE_ALPHA: f32 = 0.48;
 
 fn pin_color(
     pin: &dr_workspace::commands::v3::types::TimelinePin,
@@ -1981,8 +1997,12 @@ impl Render for Timeline {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
         self.density = theme.density;
+        self.follow_phone(cx);
         let dock = theme.density.dock();
         self.follow_fill(cx);
+        if self.phone {
+            return self.phone_view(&theme, window, cx);
+        }
         let lanes = self.lanes();
         let body = self.bounds.clone();
         let mouse = cx.weak_entity();
@@ -2194,6 +2214,7 @@ impl Render for Timeline {
             );
         }
         paper::flat_surface(theme.palette.desk, panel.children(self.popup(window, cx)))
+            .into_any_element()
     }
 }
 

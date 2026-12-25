@@ -29,7 +29,7 @@ use dr_ui::{
     components::{
         Button, Layer as FloatLayer, PanelIconButton, Place, SandCell, Segmented,
         menu::{float_shadow, slab_edge},
-        overlay, paper, scroll_y,
+        overlay, paper, scroll_x, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground},
@@ -573,11 +573,9 @@ pub(super) fn phone_right(
                 .h(px(PHONE_TABS))
                 .w_full()
                 .child(
-                    div()
-                        .id("phone-right-tab-row")
+                    scroll_x("phone-right-tab-row")
                         .debug_selector(|| "phone-right-tab-row".into())
                         .size_full()
-                        .overflow_x_scroll()
                         .track_scroll(&scroll)
                         .px(px(10.0))
                         .flex()
