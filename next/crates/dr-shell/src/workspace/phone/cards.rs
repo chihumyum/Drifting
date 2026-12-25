@@ -14,13 +14,14 @@ use dr_ui::{
     tokens::{Rgb, surface},
     touch,
 };
+use dr_workspace::journal::JournalEntry;
 use gpui::{
-    AnyElement, App, Context, ElementId, InteractiveElement as _, IntoElement as _,
+    AnyElement, App, Context, ElementId, Entity, InteractiveElement as _, IntoElement as _,
     ParentElement as _, SharedString, StatefulInteractiveElement as _, Styled as _, Window, div,
     prelude::FluentBuilder as _, px,
 };
 
-use super::super::{Workspace, outline, page_actions, title_of};
+use super::super::{Workspace, outline, page_actions, title_of, undo};
 use crate::actions::ToggleImmersiveWriting;
 use crate::nav::Target;
 use crate::settings::registry as r;
@@ -42,6 +43,9 @@ pub(super) enum Card {
 impl Workspace {
     pub(super) fn show_card(&mut self, card: Option<Card>, cx: &mut Context<Self>) {
         self.phone.card = card;
+        if card == Some(Card::Page) {
+            self.read_next_undo(cx);
+        }
         cx.notify();
     }
 }
@@ -307,6 +311,11 @@ fn page_card(
             cx,
         ));
     let mut card = div().pb(px(8.0)).flex().flex_col().child(tools);
+    if let Some(last) = ws.next_undo(cx) {
+        card = card
+            .child(hairline(&theme))
+            .child(undo_row(ws, &last, &entity, cx));
+    }
     let host = crate::pages::PageMenuHost {
         workspace: cx.weak_entity(),
         library: ws.library.clone(),
@@ -355,6 +364,32 @@ fn page_card(
         card = card.child(rows);
     }
     Some(card.into_any_element())
+}
+
+/// 「撤销」: the author's last step in the book, which is said under it. What
+/// is written in the text is the keyboard row's to undo.
+fn undo_row(
+    ws: &Workspace,
+    last: &JournalEntry,
+    entity: &Entity<Workspace>,
+    cx: &App,
+) -> gpui::Div {
+    let (entity, seq) = (entity.clone(), last.seq);
+    let mut row = MenuItem::new(
+        "phone-page-undo",
+        Icon::Rotate,
+        t(cx, keys::shell_ui::MENU_UNDO),
+    )
+    .on_click(move |_, _, cx| {
+        entity.update(cx, |ws, cx| {
+            ws.show_card(None, cx);
+            ws.undo_in_book(false, Some(seq), None, cx);
+        });
+    });
+    if let Some(step) = undo::step(last, &ws.book, cx) {
+        row = row.description(step);
+    }
+    div().px(px(8.0)).py(px(4.0)).child(row)
 }
 
 fn outline_card(

@@ -483,6 +483,22 @@ impl EntryPage {
                 .any(|s| s.kind == "prose")
     }
 
+    /// Whether a phone's page leaves out the line over `module`: its only
+    /// text's name says nothing the page does not show. The line stays while
+    /// it carries a comment on the module, which has nowhere else to be seen.
+    pub fn unnamed(&self, module: &Section) -> bool {
+        let Target::Entry { id, .. } = &self.target else {
+            return false;
+        };
+        module.kind == "prose"
+            && self.sections.iter().filter(|s| s.kind == "prose").count() == 1
+            && self
+                .host
+                .book
+                .v3()
+                .is_some_and(|b| b.module_header_comments(id.as_str(), &module.id).is_empty())
+    }
+
     /// Opens or folds `module`'s line on a phone's page.
     pub fn toggle_fold(&mut self, module: &str, cx: &mut Context<Self>) {
         if !self.unfolded.remove(module) {
@@ -677,12 +693,14 @@ impl EntryPage {
             .gap(px(if phone { 0.0 } else { paper::LABEL_GAP }))
             // The text is as wide as the phone's page and brings its own
             // room at the sides; its name stands over it.
-            .child(if surface == Surface::Sheet {
-                div()
-                    .when(phone, |el| el.px(px(paper::PHONE_INSET)))
-                    .child(label)
-            } else {
-                label
+            .when(!(phone && self.unnamed(module)), |el| {
+                el.child(if surface == Surface::Sheet {
+                    div()
+                        .when(phone, |el| el.px(px(paper::PHONE_INSET)))
+                        .child(label)
+                } else {
+                    label
+                })
             })
             .when(!folded, |el| {
                 el.child(

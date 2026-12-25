@@ -394,6 +394,139 @@ fn the_page_card_opens_at_the_foot(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-page-card-card").is_none());
 }
 
+/// Until the author's commands from outside the window have reached it.
+fn until(
+    view: &Entity<Shell>,
+    cx: &mut VisualTestContext,
+    what: &str,
+    done: impl Fn(&Shell) -> bool,
+) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        pump(cx);
+        if view.read_with(cx, |ws, _| done(ws)) {
+            return;
+        }
+        assert!(Instant::now() < deadline, "timed out waiting for {what}");
+        std::thread::sleep(Duration::from_millis(2));
+    }
+}
+
+/// The entry `target` shows.
+fn entry_of(target: &Target) -> String {
+    let Target::Entry { id, .. } = target else {
+        panic!("{target:?} is an entry")
+    };
+    id.to_string()
+}
+
+fn command(lib: &Workspace, name: &str, input: serde_json::Value) {
+    lib.call(&dr_workspace::Actor::User, name, input).unwrap();
+}
+
+/// What the notice at the foot says, and whether it offers 「重做」.
+fn notice(ws: &Shell) -> Option<(String, bool)> {
+    let toast = ws.toast.as_ref()?;
+    Some((toast.text.to_string(), toast.offer.as_ref()?.redo))
+}
+
+#[gpui::test]
+fn the_page_card_takes_back_the_last_step(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let before = chapters(&view, cx);
+    show(&view, cx, &before[0]);
+    let more = bounds(cx, "phone-more").center();
+    let away = point(px(200.0), px(60.0));
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    assert!(
+        seen(cx, "phone-page-undo").is_none(),
+        "nothing was done yet"
+    );
+    tap(cx, away);
+
+    // Two steps: the row takes back the newest, then the one before it.
+    let parent = view.read_with(cx, |ws, _| {
+        let v = ws.book.v3().unwrap();
+        v.entry(&entry_of(&before[0])).unwrap().parent.clone()
+    });
+    let moved = entry_of(&before[1]);
+    command(
+        &lib,
+        "entry.move",
+        json!({"book": id, "id": moved, "parent": parent, "index": 0}),
+    );
+    let first = before[1].clone();
+    until(&view, cx, "the move", |ws| {
+        ws.book.v3().unwrap().manuscript[0].entry == entry_of(&first)
+    });
+    command(
+        &lib,
+        "comment.create",
+        json!({"book": id, "target": {"kind": "entry", "id": moved}, "body": "这里要改"}),
+    );
+    until(&view, cx, "the comment", |ws| {
+        !ws.book.v3().unwrap().open_comments.is_empty()
+    });
+
+    tap(cx, more);
+    let row = bounds(cx, "phone-page-undo").center();
+    tap(cx, row);
+    assert!(
+        seen(cx, "phone-page-card-card").is_none(),
+        "the card is done"
+    );
+    until(&view, cx, "the comment gone", |ws| {
+        ws.book.v3().unwrap().open_comments.is_empty() && notice(ws).is_some_and(|n| n.1)
+    });
+    let said = view.read_with(cx, |ws, _| notice(ws));
+    assert_eq!(said, Some(("批注".into(), true)), "it can be done again");
+    assert_ne!(chapters(&view, cx), before, "the move stays");
+
+    tap(cx, more);
+    let row = bounds(cx, "phone-page-undo").center();
+    tap(cx, row);
+    let front = entry_of(&before[0]);
+    until(&view, cx, "the old order", |ws| {
+        ws.book.v3().unwrap().manuscript[0].entry == front
+    });
+    assert_eq!(chapters(&view, cx), before);
+    until(&view, cx, "the notice", |ws| {
+        notice(ws).is_some_and(|n| n.0.starts_with("移动 · "))
+    });
+
+    tap(cx, more);
+    bounds(cx, "phone-page-card-card");
+    assert!(seen(cx, "phone-page-undo").is_none(), "nothing is left");
+}
+
+/// Deleting the last open paper leads to Project Home, which has no ⋯.
+#[gpui::test]
+fn deleting_an_entry_on_a_phone_can_be_taken_back(cx: &mut TestAppContext) {
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let before = chapters(&view, cx);
+    show(&view, cx, &before[0]);
+    let gone = entry_of(&before[0]);
+    let title = view.read_with(cx, |ws, _| {
+        ws.book.v3().unwrap().entry(&gone).unwrap().title.clone()
+    });
+    command(&lib, "entry.trash", json!({"book": id, "id": gone}));
+    let deleted = gone.clone();
+    until(&view, cx, "the notice", |ws| {
+        ws.book.v3().unwrap().entry(&deleted).is_none() && notice(ws).is_some()
+    });
+    let said = view.read_with(cx, |ws, _| notice(ws));
+    assert_eq!(said, Some((format!("放进最近删除 · {title}"), false)));
+    assert!(seen(cx, "phone-more").is_none());
+    view.update(cx, |ws, cx| ws.press_toast_offer(cx));
+    until(&view, cx, "the entry", |ws| {
+        ws.book.v3().unwrap().entry(&gone).is_some()
+    });
+    assert_eq!(chapters(&view, cx), before);
+}
+
 #[gpui::test]
 fn a_held_pill_closes_its_paper(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();

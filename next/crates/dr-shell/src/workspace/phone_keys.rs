@@ -96,6 +96,11 @@ fn put_keyboard_away(window: &mut Window, cx: &mut App) {
     window.dismiss_virtual_keyboard();
 }
 
+/// How far over the window's foot the row reaches.
+pub(super) fn top(foot: f32, keyboard: f32) -> f32 {
+    row_bottom(foot, keyboard) + HEIGHT
+}
+
 /// The row, if a text wants it. `(foot, keyboard)` is what the system and the
 /// keyboard take of the window's foot.
 pub(super) fn row(
@@ -109,7 +114,7 @@ pub(super) fn row(
     let p = theme.palette;
     let bottom = row_bottom(foot, keyboard);
     // The caret stays clear of the row and what it stands on.
-    let (head, foot) = (px(touch::head(cx)), px(bottom + HEIGHT));
+    let (head, foot) = (px(touch::head(cx)), px(top(foot, keyboard)));
     let prose = assist.read(cx).prose().clone();
     prose.update(cx, |e, cx| e.set_covered(head, foot, window, cx));
 

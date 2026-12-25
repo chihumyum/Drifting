@@ -152,6 +152,9 @@ pub struct Phone {
     show_paper: bool,
     /// The room the window keeps clear, as last drawn.
     room: Room,
+    /// How far over the window's foot the keyboard's row reaches, while it
+    /// is drawn: a notice stands over it.
+    pub(super) keys_top: Option<f32>,
 }
 
 impl Phone {
@@ -167,6 +170,7 @@ impl Phone {
             nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
+            keys_top: None,
         }
     }
 
@@ -570,6 +574,8 @@ pub(super) fn desk(
         super::phone_keys::cleared(room.foot, ws, window, cx);
         Some(foot::row(ws, stand, room, window, cx))
     };
+    ws.phone.keys_top =
+        (bare && row.is_some()).then(|| super::phone_keys::top(room.foot, room.keyboard));
     let entity = cx.entity();
     let desk = div()
         .absolute()

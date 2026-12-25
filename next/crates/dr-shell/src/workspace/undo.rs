@@ -12,6 +12,10 @@
 //! - The notice after turning a 层级 off, moving an entry or changing its
 //!   template ([`super::toast`]) undoes exactly that step, and nothing if a
 //!   newer step of the author's came after it in the book.
+//! - A phone has no ⌘Z and no menu bar: the card behind ⋯ has 「撤销」, which
+//!   says what it takes back ([`StructureUndo::next`]), and deleting an
+//!   entry offers it in the notice too, as Project Home, where deleting the
+//!   last open paper leads, has no ⋯ (author 2026-12-25).
 //! - An Agent's commands are on its own journal stack (`agent:<session>`),
 //!   never the author's: they are taken back through snapshot history.
 
@@ -52,6 +56,10 @@ struct Request {
 pub struct StructureUndo {
     running: Option<Task<()>>,
     queued: VecDeque<Request>,
+    /// On a phone, the step 「撤销」 takes back now, in the book it was read
+    /// for ([`Workspace::read_next_undo`]).
+    next: Option<(String, Option<JournalEntry>)>,
+    reading: Option<Task<()>>,
 }
 
 impl Workspace {
@@ -159,6 +167,7 @@ impl Workspace {
             let result = job.await;
             this.update(cx, |ws, cx| {
                 ws.structure_undo.running = None;
+                ws.read_next_undo(cx);
                 match result {
                     Ok(Some(done)) if ws.book_id == book => {
                         let text = text.unwrap_or_else(|| describe(&done.entry, &ws.book, cx));
@@ -184,14 +193,59 @@ impl Workspace {
         }));
     }
 
+    /// On a phone, reads which step 「撤销」 takes back in the open book.
+    pub(super) fn read_next_undo(&mut self, cx: &mut Context<Self>) {
+        let (Some(lib), true) = (self.library.clone(), self.phone.on) else {
+            return;
+        };
+        let book = self.book_id.clone();
+        if book.is_empty() {
+            return;
+        }
+        let job = cx.background_executor().spawn({
+            let book = book.clone();
+            async move { lib.next_undo_in(&Actor::User, &book) }
+        });
+        self.structure_undo.reading = Some(cx.spawn(async move |this, cx| {
+            let read = job.await;
+            this.update(cx, |ws, cx| {
+                match read {
+                    Ok(next) => ws.structure_undo.next = Some((book, next)),
+                    Err(error) => log::warn!("the last step could not be read: {error}"),
+                }
+                cx.notify();
+            })
+            .ok();
+        }));
+    }
+
+    /// On a phone, the step 「撤销」 takes back in the open book. The first
+    /// call in a book asks for it.
+    pub(super) fn next_undo(&mut self, cx: &mut Context<Self>) -> Option<JournalEntry> {
+        let read = self
+            .structure_undo
+            .next
+            .as_ref()
+            .is_some_and(|(book, _)| *book == self.book_id);
+        if !read {
+            if self.structure_undo.reading.is_none() {
+                self.read_next_undo(cx);
+            }
+            return None;
+        }
+        self.structure_undo.next.as_ref()?.1.clone()
+    }
+
     /// New journal rows (`ws_journal` inserts, their `seq`): a step of the
     /// author's makes an older offer stale, and a move of an entry in the
     /// open book offers its own 「撤销」 — wherever it was made from (the
-    /// sidebar, a list, a board, the element overview).
+    /// sidebar, a list, a board, the element overview). On a phone, deleting
+    /// one does too.
     pub(super) fn journal_recorded(&mut self, seqs: Vec<i64>, cx: &mut Context<Self>) {
         let (Some(lib), Some(&newest)) = (self.library.clone(), seqs.iter().max()) else {
             return;
         };
+        self.read_next_undo(cx);
         let job = cx
             .background_executor()
             .spawn(async move { lib.journal(Some("user"), 8) });
@@ -208,7 +262,8 @@ impl Workspace {
                 ws.drop_stale_offer(row.seq, row.book.as_deref(), cx);
                 let in_book = row.book.as_deref() == Some(ws.book_id.as_str());
                 let made_with = rows.get(at + 1);
-                if in_book && is_offered_move(row, made_with) {
+                let offered = is_offered_move(row, made_with) || ws.phone.on && is_deletion(row);
+                if in_book && offered {
                     let text = describe(row, &ws.book, cx);
                     let book = ws.book_id.clone();
                     ws.offer_undo(text, &book, row.seq, cx);
@@ -246,33 +301,58 @@ fn is_offered_move(row: &JournalEntry, before: Option<&JournalEntry>) -> bool {
     !moved.is_empty() && !just_made
 }
 
-/// What a journal row did, for a notice: an existing label for the
-/// structure commands (「层级」, 「移动」) and the name of what it touched,
-/// `label · name`; the name alone for other commands; the command's own
-/// name when it touched nothing with a name. An entry the row does not name
-/// (`entry.move` names none) is named by its title in `book`.
+/// An entry put into Recently Deleted, with what lived under it.
+fn is_deletion(row: &JournalEntry) -> bool {
+    row.command == "entry.trash" && row.undoable && row.state == "live"
+}
+
+/// What a journal row did, for a notice: [`step`], or 「撤销」 alone for a step
+/// nothing says more about.
 pub fn describe(row: &JournalEntry, book: &crate::book::Book, cx: &App) -> SharedString {
+    step(row, book, cx).unwrap_or_else(|| crate::t(cx, keys::shell_ui::MENU_UNDO))
+}
+
+/// What a journal row did: the existing label of what it is about (「层级」,
+/// 「移动」, 「批注」) and the name of what it touched, `label · name`, or the
+/// one of them there is. An entry the row does not name (`entry.move` names
+/// none) is named by its title in `book`, also after it was deleted.
+pub(super) fn step(row: &JournalEntry, book: &crate::book::Book, cx: &App) -> Option<SharedString> {
+    let v3 = book.v3();
+    let first = row.effects.first();
     let label = match row.command.as_str() {
-        "entry.set_level" => Some(crate::t(cx, keys::v3_shell::LEVEL_SWITCH)),
-        "entry.set_auto_link" | "entry.set_below_auto_link" => {
-            Some(crate::t(cx, keys::v3_levels::AUTO_LINK))
-        }
-        "entry.move" => Some(crate::t(cx, keys::plot_grid::MOVE)),
-        _ => None,
-    };
+        "entry.set_level" => Some(keys::v3_shell::LEVEL_SWITCH),
+        "entry.set_auto_link" | "entry.set_below_auto_link" => Some(keys::v3_levels::AUTO_LINK),
+        "entry.trash" => Some(keys::v3_shell::TRASH),
+        _ => first.and_then(|e| match (e.kind.as_str(), e.action) {
+            ("entry", EffectAction::Moved) => Some(keys::plot_grid::MOVE),
+            ("comment", _) => Some(keys::v3_review::COMMENT_BUTTON),
+            ("membership", _) => Some(keys::v3_shell::BELONG_TO),
+            ("time_pin", _) => Some(keys::project_templates::TIME_PINS),
+            ("relation" | "relation_type" | "relation_row", _) => {
+                Some(keys::relation_graph::RELATIONS)
+            }
+            ("memory", _) => Some(keys::project_memory::TITLE),
+            _ => None,
+        }),
+    }
+    .map(|key| crate::t(cx, key));
     let name = row.effects.iter().find_map(|e| {
         let name = match &e.name {
             Some(name) => name.clone(),
-            None if e.kind == "entry" => book.v3()?.entry(&e.id)?.title.clone(),
+            None if e.kind == "entry" => v3?
+                .entry(&e.id)
+                .map(|entry| entry.title.clone())
+                .or_else(|| v3?.trashed_titles.get(&e.id).cloned())?,
+            None if e.kind == "timeline_view" => v3?.timeline_view(&e.id)?.name.clone(),
             None => return None,
         };
         let name = name.trim().to_owned();
         (!name.is_empty()).then_some(name)
     });
     match (label, name) {
-        (Some(label), name) => offer_text(label, name.as_deref().unwrap_or_default()),
-        (None, Some(name)) => SharedString::from(name),
-        (None, None) => SharedString::from(row.command.clone()),
+        (Some(label), name) => Some(offer_text(label, name.as_deref().unwrap_or_default())),
+        (None, Some(name)) => Some(name.into()),
+        (None, None) => None,
     }
 }
 

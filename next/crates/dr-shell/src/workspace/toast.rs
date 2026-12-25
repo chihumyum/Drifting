@@ -206,7 +206,8 @@ impl Workspace {
             );
         }
         let (bottom, sides) = if dr_ui::touch::is_phone(cx) {
-            (dr_ui::touch::foot(cx) + PHONE_GAP, PHONE_GAP)
+            let foot = self.phone.keys_top.unwrap_or(dr_ui::touch::foot(cx));
+            (foot + PHONE_GAP, PHONE_GAP)
         } else {
             (BOTTOM, 0.0)
         };
