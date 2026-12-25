@@ -184,20 +184,20 @@ impl ProseKind {
     fn owner_sql(self) -> &'static str {
         match self {
             Self::NodeContent => {
-                "SELECT n.id, n.project_id, c.content_json, n.word_count_basis_kind, n.word_count_basis_revision, n.updated_at \
+                "SELECT n.id, n.project_id, c.content_json, n.word_count_basis_kind, n.word_count_basis_revision, n.updated_at, n.deleted_at IS NOT NULL \
                  FROM book_node n LEFT JOIN node_content c ON c.node_id = n.id"
             }
             Self::Element => {
-                "SELECT id, project_id, content_json, NULL, NULL, updated_at FROM element"
+                "SELECT id, project_id, content_json, NULL, NULL, updated_at, 0 FROM element"
             }
             Self::Storyline => {
-                "SELECT id, project_id, content_json, NULL, NULL, updated_at FROM storylines"
+                "SELECT id, project_id, content_json, NULL, NULL, updated_at, 0 FROM storylines"
             }
             Self::Category => {
-                "SELECT id, project_id, content_json, NULL, NULL, updated_at FROM element_category"
+                "SELECT id, project_id, content_json, NULL, NULL, updated_at, 0 FROM element_category"
             }
             Self::LibraryItem => {
-                "SELECT id, project_id, body_json, NULL, NULL, updated_at FROM library_item WHERE kind = 'text'"
+                "SELECT id, project_id, body_json, NULL, NULL, updated_at, 0 FROM library_item WHERE kind = 'text'"
             }
         }
     }
@@ -247,6 +247,9 @@ pub struct ProseOwner {
     pub snapshot: bool,
     pub revision: Option<i64>,
     pub freshness: Freshness,
+    /// A chapter or idea in the 0.1 trash. The handoff of 0.1 up to alpha.16
+    /// cannot refresh one, so its cache may stay unproven for good.
+    pub trashed_node: bool,
 }
 
 impl ProseOwner {
@@ -309,9 +312,12 @@ impl Legacy {
                     r.get::<_, Option<String>>(3)?,
                     r.get::<_, Option<i64>>(4)?,
                     r.get::<_, String>(5)?,
+                    r.get::<_, bool>(6)?,
                 ))
             })?;
-            for (id, project_id, cache, basis_kind, basis_revision, updated_at) in rows {
+            for (id, project_id, cache, basis_kind, basis_revision, updated_at, trashed_node) in
+                rows
+            {
                 let doc_id = format!("{}:{}", kind.prefix(), id);
                 let update_count = updates.get(&doc_id).copied().unwrap_or(0);
                 let snapshot = snapshots.contains(&doc_id);
@@ -358,6 +364,7 @@ impl Legacy {
                     snapshot,
                     revision,
                     freshness,
+                    trashed_node,
                 });
             }
         }

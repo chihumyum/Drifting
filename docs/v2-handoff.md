@@ -34,6 +34,11 @@ be imported exactly, even if the author skips the last 0.1.x release.
    and rewrites a cache that differs:
    - chapters and ideas through `materializeCanonicalNodeProse`, so outline,
      word count and basis travel with the cache;
+   - a chapter or idea in the trash by setting only its cache: the projection
+     refuses a deleted node, and its older basis has it measured again when it
+     is restored. Builds up to `0.1.0-alpha.16` failed on one that was edited
+     before it was deleted, on every pass, so the importer does not stop a
+     handed-off library for it ([m10-import](rust-rewrite/modules/m10-import.md));
    - elements, storylines, categories and material notes by setting only the
      cache column, in a derived transaction, without changing `updated_at`;
      the open workspace's store is updated to match.

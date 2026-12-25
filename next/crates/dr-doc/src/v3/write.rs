@@ -1,5 +1,8 @@
 //! Typed writers for a universal kernel v3 book document (`kernel-v3.md`).
 
+use std::cell::RefCell;
+use std::collections::HashMap;
+
 use dr_model::id::*;
 use dr_model::kind::*;
 use dr_model::pos::PosKey;
@@ -487,7 +490,14 @@ impl TemplateWriterV3 {
         cfg.insert("defs", LoroValue::List(defs_list.into()))?;
         let init_kv = cfg.ensure_mergeable_map("initial_kv")?;
         for k in init_kv.keys() {
-            init_kv.delete(&k)?;
+            if !spec
+                .config
+                .initial_kv
+                .iter()
+                .any(|kv| kv.id.as_str() == &*k)
+            {
+                init_kv.delete(&k)?;
+            }
         }
         for kv in &spec.config.initial_kv {
             put_kv(&cfg, "initial_kv", kv)?;
@@ -736,18 +746,59 @@ impl EntryWriterV3 {
 pub struct EntriesTreeWriterV3<'a> {
     view: BookViewV3<'a>,
     tree: LoroTree,
+    /// The tree node of every entry, kept between calls ([`Self::indexed`]).
+    index: Option<RefCell<HashMap<String, TreeID>>>,
 }
 
 impl EntriesTreeWriterV3<'_> {
-    fn node(&self, id: &EntryId) -> Result<TreeID> {
+    /// Keep the index of the tree's nodes instead of reading the whole tree
+    /// for each entry, for a caller that writes all of them. Only while this
+    /// writer alone makes and deletes entries: others' would be missed.
+    pub fn indexed(self) -> Self {
+        let index = self.read_index();
+        Self {
+            index: Some(RefCell::new(index)),
+            ..self
+        }
+    }
+
+    fn read_index(&self) -> HashMap<String, TreeID> {
         self.view
             .tree_index(book_v3::ENTRIES)
-            .get(id.as_str())
-            .and_then(|v| v.first().copied())
-            .ok_or_else(|| DocError::Missing {
-                collection: book_v3::ENTRIES,
-                id: id.to_string(),
-            })
+            .into_iter()
+            .filter_map(|(id, copies)| Some((id, *copies.first()?)))
+            .collect()
+    }
+
+    fn find(&self, id: &EntryId) -> Option<TreeID> {
+        match &self.index {
+            Some(index) => index.borrow().get(id.as_str()).copied(),
+            None => self
+                .view
+                .tree_index(book_v3::ENTRIES)
+                .get(id.as_str())
+                .and_then(|v| v.first().copied()),
+        }
+    }
+
+    fn made(&self, id: &EntryId, node: TreeID) {
+        if let Some(index) = &self.index {
+            index.borrow_mut().insert(id.to_string(), node);
+        }
+    }
+
+    /// Entries were deleted: read the index again.
+    fn deleted(&self) {
+        if let Some(index) = &self.index {
+            index.replace(self.read_index());
+        }
+    }
+
+    fn node(&self, id: &EntryId) -> Result<TreeID> {
+        self.find(id).ok_or_else(|| DocError::Missing {
+            collection: book_v3::ENTRIES,
+            id: id.to_string(),
+        })
     }
 
     fn parent(&self, parent: Option<&EntryId>) -> Result<TreeParentId> {
@@ -767,11 +818,7 @@ impl EntriesTreeWriterV3<'_> {
         template: Option<&EntryTemplateId>,
         level: bool,
     ) -> Result<EntryWriterV3> {
-        if self
-            .view
-            .tree_index(book_v3::ENTRIES)
-            .contains_key(id.as_str())
-        {
+        if self.find(id).is_some() {
             return Err(DocError::Missing {
                 collection: book_v3::ENTRIES,
                 id: format!("{id} already exists"),
@@ -780,6 +827,7 @@ impl EntriesTreeWriterV3<'_> {
         let p = self.parent(parent)?;
         self.tree.enable_fractional_index(0);
         let t = self.tree.create(p)?;
+        self.made(id, t);
         let meta = self.tree.get_meta(t)?;
         meta.insert("id", id.as_str())?;
         meta.insert("title", title)?;
@@ -800,11 +848,7 @@ impl EntriesTreeWriterV3<'_> {
         template: Option<&EntryTemplateId>,
         level: bool,
     ) -> Result<EntryWriterV3> {
-        if self
-            .view
-            .tree_index(book_v3::ENTRIES)
-            .contains_key(id.as_str())
-        {
+        if self.find(id).is_some() {
             return Err(DocError::Missing {
                 collection: book_v3::ENTRIES,
                 id: format!("{id} already exists"),
@@ -813,6 +857,7 @@ impl EntriesTreeWriterV3<'_> {
         let p = self.parent(parent)?;
         self.tree.enable_fractional_index(0);
         let t = self.tree.create_at(p, index)?;
+        self.made(id, t);
         let meta = self.tree.get_meta(t)?;
         meta.insert("id", id.as_str())?;
         meta.insert("title", title)?;
@@ -1045,6 +1090,7 @@ impl EntriesTreeWriterV3<'_> {
     /// Take out of every row the members no longer stored at all, and the
     /// rows left without a stored entry on a side (`REL-ROW-SIDES`).
     fn prune_relations(&self) -> Result<()> {
+        self.deleted();
         let (_, stored) = crate::catalog::read::forest_entry_status(&self.tree);
         let mut txn = BookTxnV3 { view: self.view };
         for row in self.view.relations_raw() {
@@ -1618,6 +1664,7 @@ impl<'a> BookTxnV3<'a> {
         EntriesTreeWriterV3 {
             view: self.view,
             tree: self.view.tree(book_v3::ENTRIES),
+            index: None,
         }
     }
 
