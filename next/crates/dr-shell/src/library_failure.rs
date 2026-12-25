@@ -423,7 +423,7 @@ pub fn export(cx: &mut App) {
         .or_else(|| std::env::var_os("USERPROFILE"))
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from("."));
-    let chosen = cx.prompt_for_new_path(&home, Some(&export_name(&id)));
+    let chosen = dr_ui::files::choose_new(&home, Some(&export_name(&id)), cx);
     set_progress(cx, Some(PageButton::Export), None);
     cx.spawn(async move |cx| {
         let to = match chosen.await {

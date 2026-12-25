@@ -1834,12 +1834,15 @@ impl Assist {
         let focus = self.editor.read(cx).focus_handle(cx);
         window.focus(&focus, cx);
         cx.notify();
-        let prompt = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: None,
-        });
+        let prompt = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: None,
+            },
+            cx,
+        );
         let Some(ws) = self.ws.clone() else {
             return;
         };

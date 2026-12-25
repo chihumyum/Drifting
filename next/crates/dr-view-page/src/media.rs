@@ -682,12 +682,15 @@ impl MediaModule {
     fn pick_from_computer(&mut self, cx: &mut Context<Self>) {
         self.add_menu_open = false;
         self.picker_open = false;
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: None,
-        });
+        let picked = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: None,
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {
                 return;

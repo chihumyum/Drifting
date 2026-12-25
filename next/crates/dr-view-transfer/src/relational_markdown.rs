@@ -19,7 +19,7 @@ pub fn export_all(cx: &mut App) {
         return;
     };
     let suggested = dr_export::relational_markdown::relational_markdown_filename(SystemTime::now());
-    let prompt = cx.prompt_for_new_path(&start_dir(), Some(&suggested));
+    let prompt = dr_ui::files::choose_new(&start_dir(), Some(&suggested), cx);
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(mut path))) = prompt.await else {
             return;

@@ -168,12 +168,15 @@ pub fn set_project_folder(book: String, folder: Option<PathBuf>, cx: &mut App) {
 /// 「为本项目单独选择」: asks for the folder `book`'s project folder goes in.
 pub fn choose_for_project(book: String, cx: &mut App) {
     let prompt = t(cx, keys::settings::sync::projection::CHOOSE_PROJECT);
-    let pending = cx.prompt_for_paths(gpui::PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(prompt),
-    });
+    let pending = dr_ui::files::choose(
+        gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt),
+        },
+        cx,
+    );
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = pending.await else {
             return;
@@ -191,12 +194,15 @@ pub fn is_on(cx: &App) -> bool {
 
 pub fn choose(cx: &mut App) {
     let prompt = t(cx, keys::settings::sync::projection::CHOOSE);
-    let pending = cx.prompt_for_paths(gpui::PathPromptOptions {
-        files: false,
-        directories: true,
-        multiple: false,
-        prompt: Some(prompt),
-    });
+    let pending = dr_ui::files::choose(
+        gpui::PathPromptOptions {
+            files: false,
+            directories: true,
+            multiple: false,
+            prompt: Some(prompt),
+        },
+        cx,
+    );
     cx.spawn(async move |cx| {
         let Ok(Ok(Some(paths))) = pending.await else {
             return;

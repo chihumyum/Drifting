@@ -418,12 +418,15 @@ impl LegacyImport {
         }
         self.window = Some(window.window_handle());
         self.state = State::Picking;
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: false,
-            directories: true,
-            multiple: false,
-            prompt: Some(t(cx, keys::import_dialog::CHOOSE_FOLDER)),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: false,
+                directories: true,
+                multiple: false,
+                prompt: Some(t(cx, keys::import_dialog::CHOOSE_FOLDER)),
+            },
+            cx,
+        );
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = paths.await;
             // In the window it was started in: the dialog is not drawn while
@@ -570,12 +573,15 @@ impl LegacyImport {
         if !matches!(self.state, State::Ready(_)) {
             return;
         }
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: None,
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: None,
+            },
+            cx,
+        );
         self.task = Some(cx.spawn_in(window, async move |this, cx| {
             let answer = paths.await;
             cx.update(|_, cx| {

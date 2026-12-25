@@ -50,12 +50,15 @@ pub fn import(cx: &mut App) {
         let Some(lib) = ws.library.clone() else {
             return;
         };
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(dr_shell::t(cx, keys::module_bench::IMPORT_MODULE_FILE)),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(dr_shell::t(cx, keys::module_bench::IMPORT_MODULE_FILE)),
+            },
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             let path = match paths.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),
@@ -155,7 +158,8 @@ pub fn export(id: String, cx: &mut App) {
         .flatten()
         .map(|(_, v)| v.name)
         .unwrap_or_default();
-        let path = cx.prompt_for_new_path(&start_dir(), Some(&module_file::module_filename(&name)));
+        let path =
+            dr_ui::files::choose_new(&start_dir(), Some(&module_file::module_filename(&name)), cx);
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(path))) = path.await {
                 cx.update(|cx| export_path(lib, id, author, path, cx));
