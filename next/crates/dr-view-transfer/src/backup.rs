@@ -202,8 +202,11 @@ pub fn backup(cx: &mut App) {
         let Some(lib) = ws.library.clone() else {
             return;
         };
-        let path =
-            cx.prompt_for_new_path(&start_dir(), Some(&backup_filename(chrono::Local::now())));
+        let path = dr_ui::files::choose_new(
+            &start_dir(),
+            Some(&backup_filename(chrono::Local::now())),
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             if let Ok(Ok(Some(path))) = path.await {
                 cx.update(|cx| {
@@ -290,12 +293,15 @@ pub fn restore(replace: Replace, cx: &mut App) {
         let Some(lib) = ws.library.clone() else {
             return;
         };
-        let paths = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(dr_shell::t(cx, k::RESTORE_BUTTON)),
-        });
+        let paths = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: false,
+                prompt: Some(dr_shell::t(cx, k::RESTORE_BUTTON)),
+            },
+            cx,
+        );
         cx.spawn(async move |_, cx| {
             let path = match paths.await {
                 Ok(Ok(Some(paths))) => paths.into_iter().next(),

@@ -1821,7 +1821,8 @@ fn held_card(shelf: &Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> Opt
         book.name.clone().into()
     };
     let entity = cx.entity();
-    let act = |f: Box<dyn Fn(&mut Shelf, ShelfBook, &mut Window, &mut Context<Shelf>)>| {
+    type Act = Box<dyn Fn(&mut Shelf, ShelfBook, &mut Window, &mut Context<Shelf>)>;
+    let act = |f: Act| {
         let (entity, book) = (entity.clone(), book.clone());
         move |_: &ClickEvent, window: &mut Window, cx: &mut App| {
             entity.update(cx, |shelf, cx| {

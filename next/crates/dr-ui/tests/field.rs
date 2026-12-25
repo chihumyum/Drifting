@@ -39,6 +39,37 @@ impl Render for Host {
     }
 }
 
+/// iOS's keyboard sends Return as the text "\n" (`gpui_ime::keys`): in a
+/// single line it submits, and is no space at the end.
+#[gpui::test]
+fn return_that_arrives_as_text_submits(cx: &mut TestAppContext) {
+    cx.update(|cx| cx.bind_keys(dr_ui::input::field::bindings()));
+    let (host, cx) = cx.add_window_view(Host::new);
+    let (field, events) = host.read_with(cx, |h, _| (h.field.clone(), h.events.clone()));
+    cx.update(|window, cx| {
+        window.activate_window();
+        window.focus(&field.focus_handle(cx), cx);
+    });
+    cx.run_until_parked();
+    let insert = |text: &str, cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            field.update(cx, |f, cx| f.replace_text_in_range(None, text, window, cx))
+        });
+        cx.run_until_parked();
+    };
+    gpui_ime::keys::set_arrive_as_text(true);
+    insert("\n", cx);
+    gpui_ime::keys::set_arrive_as_text(cfg!(target_os = "ios"));
+    assert_eq!(field.read_with(cx, |f, _| f.text()), "林");
+    let submitted = |events: &[FieldEvent]| {
+        events
+            .iter()
+            .filter(|e| matches!(e, FieldEvent::Submitted(text) if text == "林"))
+            .count()
+    };
+    assert_eq!(submitted(&events.borrow()), 1);
+}
+
 #[gpui::test]
 fn secure_field_masks_paint_and_ime_and_never_copies_the_secret(cx: &mut TestAppContext) {
     cx.update(|cx| cx.bind_keys(dr_ui::input::field::bindings()));

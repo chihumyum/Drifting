@@ -176,7 +176,7 @@ impl ViewMode {
 
 /// The library's shortcuts: ⌘A, Esc, ⌘V (Ctrl off macOS).
 pub fn bindings() -> Vec<KeyBinding> {
-    let (all, paste) = if cfg!(target_os = "macos") {
+    let (all, paste) = if cfg!(target_vendor = "apple") {
         ("cmd-a", "cmd-v")
     } else {
         ("ctrl-a", "ctrl-v")
@@ -1795,12 +1795,15 @@ impl LibraryPanel {
     /// The header `+` button: picks images and PDFs directly (`v5-tracks.md`
     /// line 393 — no intermediate menu).
     pub fn pick_files(&mut self, cx: &mut Context<Self>) {
-        let picked = cx.prompt_for_paths(PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: true,
-            prompt: None,
-        });
+        let picked = dr_ui::files::choose(
+            PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: true,
+                prompt: None,
+            },
+            cx,
+        );
         let folder = self.target_folder();
         self.pending.push(cx.spawn(async move |this, cx| {
             let Ok(Ok(Some(paths))) = picked.await else {

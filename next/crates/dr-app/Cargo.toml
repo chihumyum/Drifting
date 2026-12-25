@@ -1,0 +1,53 @@
+[package]
+name = "dr-app"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+description = "What the desktop app (app/drifting) and the phone app (app/drifting-ios) put together the same way: opening the library, Hosted sync, the views"
+
+[dependencies]
+dr-account.workspace = true
+# PF: where ⌘V in a body reads other programs' formatting from
+# (`set_clipboard_html` with dr-platform's reader).
+dr-editor.workspace = true
+dr-platform.workspace = true
+dr-shell.workspace = true
+# F2's device identity for the library (writing days, epochs).
+dr-store.workspace = true
+dr-sync.workspace = true
+dr-ui.workspace = true
+dr-view-account.workspace = true
+dr-view-agent.workspace = true
+dr-view-element-overview.workspace = true
+dr-view-elements.workspace = true
+dr-view-feedback.workspace = true
+dr-view-home.workspace = true
+dr-view-import.workspace = true
+dr-view-material.workspace = true
+dr-view-module-bench.workspace = true
+dr-view-page.workspace = true
+dr-view-plot.workspace = true
+dr-view-relations.workspace = true
+dr-view-sea.workspace = true
+dr-view-shelf.workspace = true
+dr-view-templates.workspace = true
+dr-view-timeline.workspace = true
+dr-view-transfer.workspace = true
+dr-workspace.workspace = true
+# M41's restore waits on the shell's library swap.
+futures.workspace = true
+gpui.workspace = true
+log.workspace = true
+# The library's open failure by SQLite's class of error (`library::open_failure_cause`).
+rusqlite.workspace = true
+
+[dev-dependencies]
+dr-testkit.workspace = true
+gpui = { workspace = true, features = ["test-support"] }
+gpui-prose.workspace = true
+gpui_platform = { workspace = true, features = ["runtime_shaders", "test-support"] }
+serde_json.workspace = true
+sha2.workspace = true
+tempfile.workspace = true

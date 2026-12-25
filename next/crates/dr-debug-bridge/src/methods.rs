@@ -24,7 +24,7 @@ use gpui::{
 };
 use serde_json::{Value, json};
 
-type Out = Result<Value, BridgeError>;
+pub(crate) type Out = Result<Value, BridgeError>;
 
 /// How long a screenshot waits for motion to end: dr-ui's longest
 /// transition (the structural one, sidebars) is 420 ms.
@@ -34,7 +34,7 @@ const SETTLE_MS: u64 = 500;
 pub const METHODS: &[(&str, &str)] = &[
     (
         "app.info",
-        "version, profile, pid, whether there is a library, and each window: active, visible (a covered window draws no frames), bounds",
+        "version, profile, pid, whether there is a library, and each window: active, visible (a covered window draws no frames), bounds, and what the system covers of it (safeArea, keyboard)",
     ),
     (
         "app.quit",
@@ -100,6 +100,14 @@ pub const METHODS: &[(&str, &str)] = &[
     (
         "input.touch",
         "{x, y | id/name/role (as ui.press), to_x?, to_y?, dx?, dy?, ms?, hold_ms?, rest_ms?, lift?}: one finger on the window as a touch screen reports it: down, held hold_ms, moved to a point (or by dx, dy) over ms, held rest_ms, lifted. A tap, a long press or a pan, as GPUI reads it. lift: false leaves the finger down (a picture of a pan under way); the next touch lifts it first, lift: true only lifts it",
+    ),
+    (
+        "keyboard.state",
+        "what the system's keyboard sees of the focused text: whether it is up, the document's length, the selection and marked text (UTF-16) with the text in them, the text around the caret and their rectangles; iOS",
+    ),
+    (
+        "keyboard.insert / delete / mark / unmark / select",
+        "{text} for insert and mark, {start, end} for select: the UITextInput message UIKit sends the focused text for a key (insertText:, \"\\n\" for Return), Delete, a composition's letters, accepting them as they stand, a new selection; answers keyboard.state; iOS",
     ),
     (
         "ui.find",
@@ -188,7 +196,7 @@ pub const METHODS: &[(&str, &str)] = &[
     ("methods", "this list"),
 ];
 
-fn bad(msg: impl Into<String>) -> BridgeError {
+pub(crate) fn bad(msg: impl Into<String>) -> BridgeError {
     BridgeError::new(codes::BAD_REQUEST, msg)
 }
 
@@ -237,6 +245,10 @@ fn update_workspace<R>(
 /// Runs one method.
 pub async fn call(method: &str, params: Value, cx: &mut AsyncApp) -> Out {
     let p = if params.is_null() { json!({}) } else { params };
+    if let Some(op) = method.strip_prefix("keyboard.") {
+        cx.update(pump)?;
+        return crate::uikit::call(op, &p, cx).await;
+    }
     match method {
         "methods" => Ok(json!(
             METHODS
@@ -476,6 +488,13 @@ fn info(cx: &mut App) -> Out {
         let workspace = handle.downcast::<Workspace>().is_some();
         let w = handle.update(cx, |_, window, cx| {
             let b = window.bounds();
+            let insets = window.insets();
+            let edges = |e: gpui::Edges<gpui::Pixels>| {
+                json!({
+                    "top": f32::from(e.top), "right": f32::from(e.right),
+                    "bottom": f32::from(e.bottom), "left": f32::from(e.left),
+                })
+            };
             let on_primary = window
                 .display(cx)
                 .zip(cx.primary_display())
@@ -491,6 +510,8 @@ fn info(cx: &mut App) -> Out {
                     "width": f32::from(b.size.width), "height": f32::from(b.size.height),
                 },
                 "scale": window.scale_factor(),
+                "safeArea": edges(insets.safe_area),
+                "keyboard": edges(insets.ime),
                 "appearance": format!("{:?}", window.appearance()),
                 "primaryDisplay": on_primary,
             })
@@ -726,21 +747,23 @@ fn drop_files(p: &Value, cx: &mut App) -> Out {
     })
 }
 
-fn drag(p: &Value, cx: &mut App) -> Out {
-    let pair = |k: &str| -> Result<(f32, f32), BridgeError> {
-        let a = p
-            .get(k)
-            .and_then(Value::as_array)
-            .filter(|a| a.len() == 2)
-            .ok_or_else(|| bad(format!("params.{k}: [x, y]")))?;
-        let n = |v: &Value| {
-            v.as_f64()
-                .map(|v| v as f32)
-                .ok_or_else(|| bad(format!("params.{k}: numbers")))
-        };
-        Ok((n(&a[0])?, n(&a[1])?))
+/// A window position given as `[x, y]`.
+fn pair(p: &Value, k: &str) -> Result<(f32, f32), BridgeError> {
+    let a = p
+        .get(k)
+        .and_then(Value::as_array)
+        .filter(|a| a.len() == 2)
+        .ok_or_else(|| bad(format!("params.{k}: [x, y]")))?;
+    let n = |v: &Value| {
+        v.as_f64()
+            .map(|v| v as f32)
+            .ok_or_else(|| bad(format!("params.{k}: numbers")))
     };
-    let (from, to) = (pair("from")?, pair("to")?);
+    Ok((n(&a[0])?, n(&a[1])?))
+}
+
+fn drag(p: &Value, cx: &mut App) -> Out {
+    let (from, to) = (pair(p, "from")?, pair(p, "to")?);
     let steps = p
         .get("steps")
         .and_then(Value::as_u64)

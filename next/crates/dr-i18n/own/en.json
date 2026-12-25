@@ -467,6 +467,8 @@
     "wide": "Wide"
   },
   "phone": {
+    "cannotChooseFiles": "The phone version can't choose files yet",
+    "cannotExportFiles": "The phone version can't export files yet",
     "format": "Format",
     "hideKeyboard": "Hide keyboard",
     "links": "Links",

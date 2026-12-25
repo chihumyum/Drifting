@@ -6,7 +6,7 @@
 
 作者对原型「退役 0.1 前的几处空白」第四页的五处答「按推荐做」。以前启动时资料库打不开，壳拿到 `library: None` 照常开「全部项目」，写着「0 个项目」，「新建项目」点了没反应，看起来像书全没了。现在整个窗口换成一页安静的说明。
 
-**什么时候出。** 应用启动时打开资料库失败（`app/drifting/src/library.rs` 的 `open_active`），`main.rs` 照旧记日志、照旧在作者允许时上报 `library-open-failed:<代号>`，再把 `LibraryFailure`（原因、代号、要打开的文件夹）放进 `Services::library_failure`，和 `library: None` 一起交给壳。窗口（`Workspace::library_failure`）只要没有资料库、又有这份失败，就只画这一页：没有书架、没有「0 个项目」、没有首次引导、没有导入的自动弹窗、没有切项目那一行，也不开设置；首次引导做没做过都一样。之后有资料库被接上（换库成功，`library::take_up`），失败就清掉、照常开书架；换账号时换库这条路不在这次范围里，换库失败的「没能切换书库」照旧。
+**什么时候出。** 应用启动时打开资料库失败（`crates/dr-app/src/library.rs` 的 `open_active`），`main.rs` 照旧记日志、照旧在作者允许时上报 `library-open-failed:<代号>`，再把 `LibraryFailure`（原因、代号、要打开的文件夹）放进 `Services::library_failure`，和 `library: None` 一起交给壳。窗口（`Workspace::library_failure`）只要没有资料库、又有这份失败，就只画这一页：没有书架、没有「0 个项目」、没有首次引导、没有导入的自动弹窗、没有切项目那一行，也不开设置；首次引导做没做过都一样。之后有资料库被接上（换库成功，`library::take_up`），失败就清掉、照常开书架；换账号时换库这条路不在这次范围里，换库失败的「没能切换书库」照旧。
 
 **原因怎么认。** 一处，`library::open_failure_cause`，按错误本身的类型认，不解析字符串；拿不准的都算「认不出」：
 
@@ -37,7 +37,7 @@
 
 关掉换库所需的放手和收尾（`release::begin` / `finish`）和换库那条路一样；`after_drain` 落盘和退出前的钩子改成不管启动时有没有库都登记，这样从这一页接上的库退出时也会落盘。
 
-**测试和验收。** 原因表每一行：`app/drifting/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（七种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对七种原因的每一行字、七颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文；2026-12-17 起 `the_recovery_buttons_follow_the_cause_and_the_safety_copy`、`a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up`、`the_safety_copy_is_exported_where_the_dialog_says` 核对三颗恢复按钮什么时候有、失败换成新原因、成了接上书架、导出写到面板选的地方）；真的升级中断后导出和恢复：`app/drifting/src/library.rs` 的 `a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run`，存储层：`dr-store/tests/migrate.rs` 的 `a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside`；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
+**测试和验收。** 原因表每一行：`crates/dr-app/src/library.rs` 的 `each_open_failure_is_one_of_the_pages_causes`；标成更新版本写的库、不是数据库的文件，各自以对的原因和代号到壳里、窗口不出书架：同一文件的 `a_refused_library_reaches_the_shell_as_its_cause_and_code`。页面：`dr-shell/tests/library_failure.rs`（七种原因的三行字和按钮、没有书架和首次引导和导入弹窗、首次引导做没做过都一样、「提交反馈」带着那一行、「退出」走退出流程、有资料库时不出这一页；`every_word_on_the_page_is_in_each_of_the_nine_languages` 核对七种原因的每一行字、七颗按钮、反馈那一行在九种语言里都有，除英文外没有一句是英文；2026-12-17 起 `the_recovery_buttons_follow_the_cause_and_the_safety_copy`、`a_retry_that_fails_shows_the_new_failure_and_a_restore_that_opens_takes_the_library_up`、`the_safety_copy_is_exported_where_the_dialog_says` 核对三颗恢复按钮什么时候有、失败换成新原因、成了接上书架、导出写到面板选的地方）；真的升级中断后导出和恢复：`crates/dr-app/src/library.rs` 的 `a_stopped_upgrades_safety_copy_is_exported_and_restored_in_this_run`，存储层：`dr-store/tests/migrate.rs` 的 `a_failed_upgrades_snapshot_is_exported_and_restored_with_the_library_set_aside`；真的反馈对话框没有资料库也能开、预填、能发：`dr-view-feedback/tests/dialog.rs`；「检查更新」一直走到「重启以更新」并装上：`dr-view-update/tests/updates.rs`。真窗口（带调试桥的开发构建、一次性 profile）里两种原因、深浅色、中英文各截了图，按钮在读屏树里都找得到。仓库里的场景格式没有改坏库文件的步骤，这次没加场景。
 
 ### 内核 v5：UP 第三版视觉打磨（2026-11-17）
 

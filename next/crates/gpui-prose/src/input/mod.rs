@@ -19,6 +19,7 @@ mod objects;
 pub mod selection;
 mod span;
 pub mod system_ime;
+pub(crate) mod told;
 pub mod touch;
 
 pub use actions::{KEY_CONTEXT, KeyScheme, bind_keys, bind_keys_for, key_bindings};

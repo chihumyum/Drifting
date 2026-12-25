@@ -92,7 +92,7 @@ pub enum KeyScheme {
 impl KeyScheme {
     /// The scheme of the platform this build runs on (Linux follows Windows).
     pub fn native() -> KeyScheme {
-        if cfg!(target_os = "macos") {
+        if cfg!(target_vendor = "apple") {
             KeyScheme::Mac
         } else {
             KeyScheme::Windows

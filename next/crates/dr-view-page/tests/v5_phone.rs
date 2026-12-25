@@ -302,6 +302,57 @@ fn an_opened_page_is_read_until_its_text_is_tapped(cx: &mut TestAppContext) {
     assert!(seen(cx, "phone-foot").is_some());
 }
 
+/// Every time, not only the first: with the keyboard away nothing of it
+/// covers the page any more.
+#[gpui::test]
+fn a_tap_on_a_line_the_keyboard_covers_brings_it_out(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    for _ in 0..2 {
+        let foot = seen(cx, "phone-foot").expect("the foot row");
+        let at = point(px(200.0), foot.top() - px(6.0));
+        tap(cx, at);
+        assert!(writing(&view, cx));
+        let row = seen(cx, "phone-keys").expect("the row over the keyboard");
+        assert!(at.y > row.top() - px(33.0), "{at:?} {row:?}");
+        let head = body(&view, cx).read_with(cx, |p, _| p.selection().head);
+        let caret = on_char(&view, cx, head);
+        // Its line, and one under it.
+        assert!(caret.y + px(33.0) <= row.top(), "{caret:?} {row:?}");
+        press(cx, "phone-keys-hide");
+    }
+}
+
+/// The torii asks the workspace, whatever had the caret last: a text whose
+/// keyboard was put away, or a comment that was let go.
+#[gpui::test]
+fn the_foot_row_answers_after_writing(cx: &mut TestAppContext) {
+    let e = env();
+    let (view, cx) = open(cx, &e);
+    let home = |view: &Entity<Shell>, cx: &mut VisualTestContext| {
+        view.read_with(cx, |ws, _| ws.nav.active_index().is_none())
+    };
+    let plain = on_char(&view, cx, 2);
+    tap(cx, plain);
+    assert!(writing(&view, cx));
+    press(cx, "phone-keys-hide");
+    press(cx, "phone-pill-0");
+    pump(cx);
+    assert!(home(&view, cx));
+
+    press(cx, "phone-pill-1");
+    pump(cx);
+    assert!(!home(&view, cx));
+    cx.executor().advance_clock(Duration::from_secs(1));
+    let plain = on_char(&view, cx, 2);
+    hold(cx, plain);
+    press(cx, "phone-keys-comment");
+    press(cx, "comment-composer-cancel");
+    press(cx, "phone-pill-0");
+    pump(cx);
+    assert!(home(&view, cx));
+}
+
 #[gpui::test]
 fn a_pan_over_the_text_moves_the_page_only(cx: &mut TestAppContext) {
     let e = env();

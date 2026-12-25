@@ -431,7 +431,7 @@ pub fn menu(
     })
     .child(row(Icon::Zi, t(cx, keys::settings::rail::KEYS), None));
     let to_settings = close.clone();
-    let settings_hint = if cfg!(target_os = "macos") {
+    let settings_hint = if cfg!(target_vendor = "apple") {
         "⌘,"
     } else {
         "Ctrl+,"

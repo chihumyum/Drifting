@@ -54,18 +54,24 @@ tracing-log.workspace = true
 tracing-subscriber.workspace = true
 uuid.workspace = true
 
-[target.'cfg(target_os = "macos")'.dependencies]
-# `clipboard`: the pasteboard's HTML, and AppKit's RTF-to-HTML for what
-# Pages and other Cocoa text views copy (the bindings GPUI's macOS backend
-# already builds; these features add declarations, not crates).
+[target.'cfg(any(target_os = "macos", target_os = "ios"))'.dependencies]
 objc2.workspace = true
-objc2-app-kit = { workspace = true, features = ["NSAttributedString", "NSPasteboard"] }
 # `CFCGTypes`: the rectangle `image_codec` draws a decoded picture into.
 objc2-core-foundation = { workspace = true, features = ["CFCGTypes"] }
 objc2-core-graphics.workspace = true
 objc2-foundation.workspace = true
 objc2-image-io.workspace = true
 objc2-security.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+# `clipboard`: the pasteboard's HTML, and AppKit's RTF-to-HTML for what
+# Pages and other Cocoa text views copy (the bindings GPUI's macOS backend
+# already builds; these features add declarations, not crates).
+objc2-app-kit = { workspace = true, features = ["NSAttributedString", "NSPasteboard"] }
+
+[target.'cfg(target_os = "ios")'.dependencies]
+# `clipboard` on iOS: the pasteboard's HTML (what GPUI's iOS backend builds).
+objc2-ui-kit = { workspace = true, features = ["UIPasteboard"] }
 
 [target.'cfg(windows)'.dependencies]
 # `image_codec`: HEIC, HEIF and AVIF through WIC; `clipboard`: the

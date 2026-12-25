@@ -472,6 +472,8 @@
     "wide": "Large"
   },
   "phone": {
+    "cannotChooseFiles": "La version téléphone ne permet pas encore de choisir des fichiers",
+    "cannotExportFiles": "La version téléphone ne permet pas encore d’exporter des fichiers",
     "format": "Format",
     "hideKeyboard": "Masquer le clavier",
     "links": "Liens",
