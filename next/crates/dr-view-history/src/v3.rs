@@ -3,7 +3,7 @@ use crate::{HistoryEvent, model};
 use dr_i18n::{I18n, Locale, Platform, keys};
 use dr_ui::{
     Theme,
-    components::{Button, Dialog, Loading, scroll_y},
+    components::{Button, Dialog, Loading, scroll_within},
     sand::{self, Icon},
     style::DrStyled,
 };
@@ -330,10 +330,8 @@ impl Render for EntryHistoryDialog {
         if self.points.is_none() && self.busy {
             content = content.child(Loading::new("entry-history-loading"));
         }
-        let mut list = scroll_y("entry-history-list")
-            .max_h(px(
-                (f32::from(window.viewport_size().height) - 250.0).max(160.0)
-            ))
+        let most = (f32::from(window.viewport_size().height) - 250.0).max(160.0);
+        let mut list = scroll_within("entry-history-list", most, cx)
             .flex()
             .flex_col()
             .gap(px(rail.card_gap - 2.0));
@@ -389,12 +387,14 @@ impl Render for EntryHistoryDialog {
                 }
                 list = list.child(row);
                 if let Some(preview) = self.preview.as_ref().filter(|v| v.point.id == point.id) {
-                    let mut detail =
-                        scroll_y(ElementId::Name(format!("entry-history-preview-{i}").into()))
-                            .max_h(px(crate::PREVIEW_MAX_HEIGHT))
-                            .flex()
-                            .flex_col()
-                            .gap(px(rail.item_gap));
+                    let mut detail = scroll_within(
+                        ElementId::Name(format!("entry-history-preview-{i}").into()),
+                        crate::PREVIEW_MAX_HEIGHT,
+                        cx,
+                    )
+                    .flex()
+                    .flex_col()
+                    .gap(px(rail.item_gap));
                     for (section, (label, value)) in preview_entries(preview, &self.strings)
                         .into_iter()
                         .enumerate()

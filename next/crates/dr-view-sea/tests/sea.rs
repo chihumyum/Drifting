@@ -450,3 +450,23 @@ fn turning_the_markdown_folders_off_on_the_first_run_goes_on_and_stays_off(
         "no step is left to ask"
     );
 }
+
+/// A phone has no Markdown folders: with nothing else to ask, the first run
+/// goes from the name straight to the shelf.
+#[gpui::test]
+fn a_phone_is_not_asked_where_the_markdown_folders_go(cx: &mut TestAppContext) {
+    use dr_shell::mirror;
+    shell(cx);
+    let cx = cx.add_empty_window();
+    let run = cx.update(|window, cx| {
+        mirror::init(cx);
+        first_run::add_folder_step(cx);
+        dr_ui::touch::set_phone(true, cx);
+        cx.new(|cx| FirstRun::new(window, cx, |_, _| {}))
+    });
+    cx.update(|window, cx| run.update(cx, |run, cx| run.show_card(window, cx)));
+    assert!(matches!(
+        run.read_with(cx, |run, _| run.stage()),
+        Stage::Leaving | Stage::Done
+    ));
+}
