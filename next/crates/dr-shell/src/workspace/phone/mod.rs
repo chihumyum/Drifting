@@ -134,6 +134,8 @@ pub struct Phone {
     coasting: bool,
     card: Option<cards::Card>,
     fore_edge: fore_edge::ForeEdge,
+    /// A page was opened: the panel over the paper goes at the next frame.
+    show_paper: bool,
     /// The room the window keeps clear, as last drawn.
     room: Room,
 }
@@ -148,6 +150,7 @@ impl Phone {
             coasting: false,
             card: None,
             fore_edge: fore_edge::ForeEdge::default(),
+            show_paper: false,
             room: Room::default(),
         }
     }
@@ -244,6 +247,13 @@ impl Workspace {
             }
         }
         cx.notify();
+    }
+
+    /// On a phone, whatever hides the paper goes: a page was opened, or a
+    /// panel sent the author to a place in the one in front. A timeline half
+    /// up stays, with the paper over it.
+    pub fn show_paper(&mut self) {
+        self.phone.show_paper = self.phone.on;
     }
 
     /// A book's saved layout was read: a phone starts on its paper.
@@ -460,6 +470,11 @@ pub(super) fn desk(
     let room = room(window);
     ws.phone.room = room;
     let now = anim::now();
+    if std::mem::take(&mut ws.phone.show_paper)
+        && !matches!(ws.stand(cx), Stand::Paper | Stand::Foot)
+    {
+        ws.stand_at(Stand::Paper, window, cx);
+    }
     let stand = ws.stand(cx);
     if ws.phone.pan.is_none() {
         let rest = |tween: &mut Tween, to: f32| {
