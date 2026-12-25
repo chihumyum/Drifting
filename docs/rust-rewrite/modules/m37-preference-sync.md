@@ -22,12 +22,23 @@
    - 服务端按 key 取 `changedAt` 最晚的一方（LWW），若客户端 `changedAt` 晚于服务端时钟则夹到服务端时钟。
    - 遇到服务端返回 `404 Not Found` 时当不支持处理（`PreferenceEndpointStatus::Unsupported`），不报错、偏好留在本机。
 
+### 什么时候去拿（2026-12-25）
+
+以前只在登录成功和本机改了设置以后才同步一次，另一台改的要等这台自己改点什么才看得到。现在这几个时候也拉一次：
+
+- 切回这个窗口时，离上次超过 30 秒（`PREFERENCE_FOCUS_INTERVAL`）；
+- 「立即同步」：书库和偏好一起；
+- 结束暂停时。暂停期间不换偏好。
+
+一个设置改掉又改回原来的值，也算作者最后的选择（`snapshot_synced_preferences`）：以前比一眼基线没变就当没改，会被另一台的旧选择盖掉。
+
 ## 2. 自动化测试证据
 
 - `dr-account`：
   - `tests::preference_sync_lww_future_clock_clamping_and_404_unsupported`：两台设备对同一账号同步偏好，验证逐键最后写入获胜（LWW）、未改动默认值不覆盖远端改动、客户端未来时间（`2099`）被服务端时钟夹住后被后续正常写入覆盖、以及服务端返回 `404` 时不报错。
 - `dr-view-account`：
   - `tests::settings_file_preference_sync_never_uploads_device_or_byok_keys`：两台设备通过 `SettingsFile` 与 `FakeAuthServer` 同步，验证跟账号的项（含快捷键与 Agent 迭代上限）完整同步，且本机项从不上传或覆盖。
+  - `tests::coming_back_syncing_now_and_the_end_of_a_pause_bring_the_accounts_settings`（2026-12-25）：上面三个时候都拿到另一台改的；暂停时不换；改掉又改回的值赢过另一台更早的选择。
   - `tests::changing_account_scoped_setting_in_settings_schedules_preference_sync_without_device_noise`（2026-11-19）：验证在设置中修改跟账号同步的项（`appearance.theme`、`editor.font_size`、`keys.bindings`）会经 `dr_shell::settings::on_changed` 立即触发 1 秒防抖上传（`schedule_preference_sync`）并落到 `FakeAuthServer`，而修改本机项（`appearance.interface_text_size`、`appearance.reduce_motion`、`privacy.crash_reports`）、BYOK 模型键、`device_memory` 或远端同步写回不会误触发上传。
 
 ## 交回

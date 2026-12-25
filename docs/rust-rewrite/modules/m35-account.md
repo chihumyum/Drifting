@@ -187,6 +187,28 @@
 
 `dr-account` 的测试在 `dr-account/src/deletion.rs`：真书库、本机假服务。验证码错、过期、猜满五次；回答丢了；服务端没有这条路；会话过期不当注销；登记表写不进去再来；停在清会话之前；连着注销两次；登出过的账号在别处注销，换个人登录，它的书库原样不动；注销时别的请求撞上 401。
 
+## 对着真服务端走一遍（2026-12-25）
+
+服务端是服务仓库的本机容器（PostgreSQL、对象存储、Mailpit），账号和书都是合成的。走过：注册、邮箱密码登录、浏览器登录（服务端用 Google 的替身，`DRIFTING_OAUTH_MOCK=1`）、两台设备、公告到达并在每台上标为已读、注销、登录着导入 0.1 的账号书库。两台同时导入同一个 0.1 账号库时服务端只收一台的，另一台说「这个账号已经有书了，直接同步就行。」，同步以后书一样。
+
+照这一遍改的：
+
+- **注册后自己要验证码。** 真服务端注册时不寄码，要客户端再要一次；假服务照着改了。寄的时候对话框写「正在向 … 发送验证码…」（`auth.verify.sending`，九种语言）。
+- **新密码至少 10 位**（`MIN_NEW_PASSWORD_LENGTH`），和真服务端的注册、重设一样。设置里改密码仍是 8–128，这是 0.1 和服务端现在的规矩。
+- **示例书只写进打开着的本机书库**（`seed_local_samples`）。开发版重启会丢登录：先照登记打开账号的书库，随后发现凭证没了才换回本机。以前在这中间写示例书，会写进账号的书库、跟着传上去。
+- **表单**：打开时光标在第一格；Tab、⇧Tab 在各格之间走（`dr_ui` 的 `tab_through`，反馈、导出、Agent 的几张表单、查找替换、项目模板一起接上；手机版没有接）。
+
+`dr-account/tests/real_server.rs` 平时跳过，要跑时起一套服务端的本机容器：
+
+```bash
+DR_ACCOUNT_REAL_SERVER=http://localhost:<端口> \
+DR_ACCOUNT_REAL_MAIL=http://localhost:<Mailpit 端口> \
+DR_ACCOUNT_REAL_SQL="docker exec -i <postgres 容器> psql -U drifting -d drifting_hosted -XAtq -v ON_ERROR_STOP=1" \
+cargo test -p dr-account --test real_server -- --ignored
+```
+
+没走过的：线上的服务、真的 Google 账号、免密登录和找回密码、系统钥匙串、Windows。
+
 ## 定下的事
 
 - **分层**：协议、状态机、OAuth PKCE、书库注册表与本机假服务全部放在服务层 crate `next/crates/dr-account`（`Layer::Services`，不依赖 GPUI）；界面弹窗、首次运行步骤、设置页与书库切换挂接放在界面层 crate `next/crates/dr-view-account`（`Layer::Interface`）。
@@ -238,7 +260,7 @@ dr_view_account::apply_account_state(state, cx);
 - 无阻塞项。M37 偏好同步与 M36 同步 v2 直接复用 `dr_account::AccountService` 的会话令牌与 `HostedClient`。
 - **轨道 4（整合协调）**：`apply_account_state` 先更新账号展示，随后异步换库；换库失败或已有释放过程时，目前只记日志，旧库仍保留。请在后续会话状态接线时核对账号展示与实际打开书库的一致性及失败提示；本次没有据此认定数据丢失，也不扩成一轮界面复审。
   - **2026-11-20 修了最小的一版（作者定：照建议做最小的）。** 账号栏和「设置 → 账号」显示的是打开着的那个书库的账号（`dr_view_account::shown_account_state`：平时就是账号状态本身，只有在等换库时才留住开始等那一刻显示的账号，不另存一份常驻的副本）。`apply_account_state` 不用换库时立刻换过去；要换库时先不动，换成了才换；换库失败时账号栏留在原来的账号上，弹一条「没能切换书库」，日志照记。每次书库换完（包括同步监督 `crates/dr-app/src/sync.rs` 后来重试换成的那次），只要打开的书库正是账号要的那个，账号栏就跟上；跟上这一步不启动偏好同步。故意没做的：换库失败以后，账号模块里面的会话还是新账号的（令牌、资料缓存和 `libraries.json` 都不回滚），只是账号栏显示打开着的书库的账号；同步监督会一直重试换库，两者对不上时不启动同步。偏好同步照旧按里面的会话走。更大的那版改法（记一份「已生效」的账号状态、失败时回滚凭据、退出登录先换库）留在分支 `agy/shell-platform-playback-as-left`，没有采用。回归见 `dr-view-account` 的 `a_failed_library_swap_keeps_the_account_bar_on_the_open_library`。
-- **轨道 4 / 作者**：本批证据来自合成账号、本机假服务与 GPUI 契约；真实 Hosted、浏览器 OAuth／深链及跨平台系统钥匙串仍留给后续授权验收。
+- **轨道 4 / 作者**：本批证据来自合成账号、本机假服务与 GPUI 契约；本机的真服务端 2026-12-25 走过（见上文「对着真服务端走一遍」），线上的 Hosted、真的浏览器 OAuth／深链及跨平台系统钥匙串仍留给后续授权验收。
 
 ## 交回
 

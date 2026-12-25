@@ -566,7 +566,7 @@ impl Render for FindBar {
         let bar = tab_through(
             bar,
             replacing
-                .then(|| [&self.field, &self.replace_field])
+                .then_some([&self.field, &self.replace_field])
                 .into_iter()
                 .flatten()
                 .map(|field| field.focus_handle(cx)),
