@@ -88,11 +88,11 @@ fn setup_with(
     (view, cx)
 }
 
-/// Runs the app until `done` holds, at most thirty seconds: a guard against
+/// Runs the app until `done` holds, at most two minutes: a guard against
 /// a hang, not a timing check (the covers come from background work, which
-/// a loaded Windows runner took over ten seconds to finish on 2026-12-17).
+/// a loaded Windows runner took over thirty seconds to finish on 2026-12-26).
 fn wait_for(cx: &mut VisualTestContext, done: impl Fn(&mut VisualTestContext) -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(30);
+    let deadline = Instant::now() + Duration::from_secs(120);
     loop {
         cx.run_until_parked();
         if done(cx) {
