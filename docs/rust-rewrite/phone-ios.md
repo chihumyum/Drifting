@@ -102,9 +102,21 @@ GPUI 0.3.0 只跟一根手指，不认捏合，但它有捏合这个事件（Mac
 
 ## 帧率
 
-`Info.plist` 里要有 `CADisableMinimumFrameDurationOnPhone`，没有它，iPhone 会把应用锁在每秒 60 帧，屏幕能到 120 也没用。`main.rs` 有一条测试看着它。
+屏幕能到 120 的 iPhone，要两样都做才给 120，少一样就是整整 60：
 
-量法：启动时带 `DRIFTING_DEV_FRAMES=<秒>` 和 `DRIFTING_DEV_PROBE=-`。打开三秒以后，先空转那么久（屏幕多久来要一帧，`frames_asked`），再每一帧都把整个窗口重画那么久（`frames_drawn`），各报中位、95%、99% 和最长的间隔。
+- `Info.plist` 里有 `CADisableMinimumFrameDurationOnPhone`。`main.rs` 有一条测试看着它。
+- 要帧的那个 `CADisplayLink` 说清楚自己要多少。GPUI 0.3.0 建它的时候没说，也不给外面；但系统每一帧都把它交给场景代理的 `renderFrame:`，`src/frame_rate.rs` 接在那个方法前面，给它设成 80–120、要 120，再照原样往下走。没有东西要画时它本来就停着，不多耗电。升级 GPUI 时看一眼：上游自己设了，就把这个文件删掉；方法改了名字，日志里会有一行警告，帧率退回 60。
+
+低电量模式、机身太热、「限制帧速率」打开时，系统照样只给 60。
+
+量法：启动时带 `DRIFTING_DEV_FRAMES=<秒>` 和 `DRIFTING_DEV_PROBE=-`。打开三秒以后，先空转那么久（屏幕多久来要一帧，`frames_asked`），再每一帧都把整个窗口重画那么久（`frames_drawn`），各报中位、95%、99% 和最长的间隔。`screen` 那一行说屏幕最多多少帧、是不是低电量模式。
+
+2026-12-26，iPhone 18 Pro Max（iOS 27.3），发布配置，各量 5 秒：
+
+| | 空转的中位 | 整窗重画：中位 / 99% / 最长 | 5 秒里重画的帧数 |
+| --- | --- | --- | --- |
+| 只有 `Info.plist` 那一项 | 16.67 ms | 16.67 / 16.75 / 16.75 ms | 301 |
+| 两样都有 | 8.33 ms | 8.33 / 8.41 / 8.42 ms | 602 |
 
 ## 量过的
 

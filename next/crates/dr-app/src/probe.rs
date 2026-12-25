@@ -90,6 +90,18 @@ pub fn shell_ready() {
     emit("shell_ready", &[]);
 }
 
+/// What a phone's screen can do, and whether the system is saving power,
+/// which holds every app to half of it.
+pub fn screen(most: u64, low_power: bool) {
+    emit(
+        "screen",
+        &[
+            ("frames_a_second", Value::Int(most)),
+            ("low_power", Value::Int(low_power.into())),
+        ],
+    );
+}
+
 /// Records the window's starting appearance and schedules the first-frame
 /// hook. GPUI runs `on_next_frame` callbacks right after a frame is drawn.
 pub fn window_opened(window: &mut Window, cx: &mut App) {

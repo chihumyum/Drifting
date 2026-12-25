@@ -11,6 +11,8 @@ mod app;
 #[cfg(target_os = "ios")]
 mod files;
 #[cfg(target_os = "ios")]
+mod frame_rate;
+#[cfg(target_os = "ios")]
 mod pinch;
 
 #[cfg(target_os = "ios")]

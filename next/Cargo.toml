@@ -185,6 +185,8 @@ objc2-app-kit = { version = "0.3", default-features = false, features = ["std", 
 # is asked for by (declarations over the system framework, no code).
 block2 = "0.6"
 objc2-ui-kit = { version = "0.3", default-features = false, features = ["std"] }
+# The display link that asks for a phone's frames (`app/drifting-ios`).
+objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CADisplayLink", "CAFrameRateRange", "objc2-core-foundation"] }
 objc2-uniform-type-identifiers = { version = "0.3", default-features = false, features = ["std", "UTType"] }
 
 proptest = "1.12"
