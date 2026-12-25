@@ -20,12 +20,12 @@ use dr_export::import::{
     import_docs, order_import_files, parse_file,
 };
 use dr_i18n::{I18n, Key, keys};
-use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select, scroll_y};
+use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select, paper, scroll_within};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::space;
-use dr_ui::{Theme, fonts::Role};
+use dr_ui::{Theme, fonts::Role, form, touch};
 use dr_workspace::{Actor, Workspace};
 use gpui::{
     App, AppContext as _, Context, Entity, InteractiveElement, IntoElement, ParentElement,
@@ -234,6 +234,7 @@ impl DocumentsDialog {
                     cx,
                 )
                 .small()
+                .tall()
             });
             cx.subscribe(&title, |_, _, _: &FieldEvent, cx| cx.notify())
                 .detach();
@@ -457,13 +458,15 @@ impl Render for DocumentsDialog {
                 .child(text)
         };
         let section = |title: SharedString| {
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(space::S2))
-                .child(label(title))
+            let head = if theme.touch() {
+                paper::label(title, &theme).px(px(2.0))
+            } else {
+                label(title)
+            };
+            div().flex().flex_col().gap(px(space::S2)).child(head)
         };
         let running = self.running;
+        let phone = theme.touch();
 
         let choices: Vec<Choice> = self
             .levels
@@ -495,20 +498,17 @@ impl Render for DocumentsDialog {
         );
 
         let (files_btn, folder_btn, clear_btn) = (this.clone(), this.clone(), this.clone());
+        let pick = Button::new("import-files", t(k::CHOOSE_FILES))
+            .icon(Icon::FileText)
+            .small()
+            .disabled(running)
+            .on_click(move |_, window, cx| files_btn.update(cx, |d, cx| d.pick(false, window, cx)));
         let mut pickers = div()
             .flex()
             .flex_row()
             .items_center()
             .gap(px(space::S3))
-            .child(
-                Button::new("import-files", t(k::CHOOSE_FILES))
-                    .icon(Icon::FileText)
-                    .small()
-                    .disabled(running)
-                    .on_click(move |_, window, cx| {
-                        files_btn.update(cx, |d, cx| d.pick(false, window, cx))
-                    }),
-            )
+            .child(pick)
             .child(
                 Button::new("import-folder", t(k::CHOOSE_FOLDER))
                     .icon(Icon::Folder)
@@ -528,8 +528,7 @@ impl Render for DocumentsDialog {
                     .on_click(move |_, _, cx| clear_btn.update(cx, |d, cx| d.clear(cx))),
             );
         }
-        let mut list = scroll_y("import-files-list")
-            .max_h(px(LIST_MAX_HEIGHT))
+        let mut list = scroll_within("import-files-list", LIST_MAX_HEIGHT, cx)
             .flex()
             .flex_col()
             .gap(px(space::S2));
@@ -554,6 +553,47 @@ impl Render for DocumentsDialog {
                 _ => None,
             };
             let rm_this = this.clone();
+            if phone {
+                // The file and how it stands on one line, the title it gets
+                // under them.
+                let remove =
+                    Button::new(gpui::ElementId::Name(format!("import-rm-{idx}").into()), "")
+                        .icon(Icon::Close)
+                        .text()
+                        .disabled(running)
+                        .on_click(move |_, _, cx| rm_this.update(cx, |d, cx| d.remove(idx, cx)));
+                list = list.child(
+                    div()
+                        .debug_selector(move || format!("import-file-{idx}"))
+                        .flex()
+                        .flex_col()
+                        .child(
+                            div()
+                                .flex()
+                                .flex_row()
+                                .items_center()
+                                .gap(px(space::S2))
+                                .child(
+                                    label(item.filename.clone().into())
+                                        .flex_1()
+                                        .min_w_0()
+                                        .px(px(2.0))
+                                        .truncate(),
+                                )
+                                .child(sand::icon(status_icon, 14.0, color.solid()))
+                                .child(label(status).flex_none().text_color(color.solid()))
+                                .child(remove),
+                        )
+                        .child(item.title.clone())
+                        .children(detail.map(|(text, color)| {
+                            label(text.into())
+                                .pt(px(4.0))
+                                .px(px(2.0))
+                                .text_color(color.solid())
+                        })),
+                );
+                continue;
+            }
             list = list.child(
                 div()
                     .flex()
@@ -639,35 +679,51 @@ impl Render for DocumentsDialog {
             })
         };
         let (close, go, dismiss) = (this.clone(), this.clone(), this.clone());
-        let mut dialog = Dialog::new("import-documents", t(k::TITLE))
-            .width(WIDTH)
-            .body(body)
-            .action(
-                Button::new("import-close", t(keys::common::CLOSE))
-                    .disabled(running)
-                    .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx))),
-            )
-            .action(
-                Button::new(
-                    "import-start",
-                    i18n.fmt(k::START, &[("count", &self.ready())]),
+        let start = Button::new(
+            "import-start",
+            i18n.fmt(k::START, &[("count", &self.ready())]),
+        )
+        .primary()
+        .icon(Icon::CaseDew)
+        .busy(running)
+        .disabled(!self.can_start())
+        .on_click(move |_, _, cx| go.update(cx, |d, cx| d.start(cx)));
+        let dialog = if theme.touch() {
+            let foot = div()
+                .children(
+                    status.map(|status: SharedString| form::said(status, p.ink(2).solid(), &theme)),
                 )
-                .primary()
-                .icon(Icon::CaseDew)
-                .busy(running)
-                .disabled(!self.can_start())
-                .on_click(move |_, _, cx| go.update(cx, |d, cx| d.start(cx))),
+                .child(start.wide());
+            let body = form::over_foot("import-body", body, foot, cx);
+            touch::Page::new(
+                "import-documents",
+                t(k::TITLE),
+                t(keys::common::CLOSE),
+                move |_, cx| dismiss.update(cx, |d, cx| d.close(cx)),
             )
-            .on_close(move |_, cx| dismiss.update(cx, |d, cx| d.close(cx)));
-        if let Some(status) = status {
-            dialog = dialog.status(
-                div()
-                    .font_role(Role::Ui)
-                    .type_px(s.secondary, s.line_body)
-                    .text_color(p.ink(2).solid())
-                    .child(status),
-            );
-        }
+            .render(body, window, cx)
+        } else {
+            let mut dialog = Dialog::new("import-documents", t(k::TITLE))
+                .width(WIDTH)
+                .body(body)
+                .action(
+                    Button::new("import-close", t(keys::common::CLOSE))
+                        .disabled(running)
+                        .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx))),
+                )
+                .action(start)
+                .on_close(move |_, cx| dismiss.update(cx, |d, cx| d.close(cx)));
+            if let Some(status) = status {
+                dialog = dialog.status(
+                    div()
+                        .font_role(Role::Ui)
+                        .type_px(s.secondary, s.line_body)
+                        .text_color(p.ink(2).solid())
+                        .child(status),
+                );
+            }
+            dialog.into_any_element()
+        };
         let focus = match &self.focus {
             Some(focus) => focus.clone(),
             None => {

@@ -532,3 +532,66 @@ fn hung_entries_are_rows_of_their_own_after_the_ones_living_there(cx: &mut TestA
         assert_eq!(m.options(cx).0.hung, vec![pick.clone()]);
     });
 }
+
+/// On a phone the dialog is a page (docs/rust-rewrite/phone.md): the format
+/// and the book's lines first, the entries after them; the button stands at
+/// the foot, over the keyboard too, and the way back closes it.
+#[gpui::test]
+fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) {
+    use dr_ui::touch;
+    use gpui::{Modifiers, px, size};
+    const W: f32 = 393.0;
+    const H: f32 = 852.0;
+    const KEYBOARD: f32 = 336.0;
+    let e = env();
+    cx.update(|cx| {
+        touch::set_phone(true, cx);
+        touch::set_room(47.0, 34.0, 34.0, cx);
+    });
+    let (dialog, cx) = open(cx, &e, Request::Manuscript);
+    cx.simulate_resize(size(px(W), px(H)));
+    wait_for(cx, |cx| {
+        dialog.read_with(cx, |d, _| {
+            d.manuscript().is_some_and(|m| m.outline.is_some())
+        })
+    });
+    // Every entry can be ticked by hand.
+    dialog.update(cx, |d, cx| {
+        d.manuscript_mut().unwrap().set_only_book_prose(false);
+        cx.notify();
+    });
+    draw(cx);
+    let at = |cx: &mut VisualTestContext, s: &'static str| {
+        cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"))
+    };
+    let page = at(cx, "manuscript-export");
+    assert_eq!((page.right(), page.bottom()), (px(W), px(H)));
+    let cover = at(cx, "export-cover");
+    let group = at(cx, selector(format!("export-row-{}", e.group)));
+    assert!(cover.bottom() < group.top(), "the entries come last");
+    for id in [&e.group, &e.chapters[0], &e.chapters[1]] {
+        let row = at(cx, selector(format!("export-row-{id}")));
+        assert!(row.size.height >= px(44.0), "{row:?}");
+        assert!(row.left() >= px(0.0) && row.right() <= px(W), "{row:?}");
+    }
+    let go = at(cx, "export-go");
+    assert!(go.size.height >= px(44.0) && go.bottom() <= px(H - 34.0));
+    cx.update(|_, cx| touch::set_room(47.0, 34.0, KEYBOARD, cx));
+    draw(cx);
+    let go = at(cx, "export-go");
+    assert!(go.bottom() <= px(H - KEYBOARD), "{go:?}");
+
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    let _watch = cx.update(|_, cx| {
+        cx.subscribe(&dialog, move |_, event: &dr_view_export::ExportEvent, _| {
+            if matches!(event, dr_view_export::ExportEvent::Close) {
+                seen.set(true);
+            }
+        })
+    });
+    let back = at(cx, "manuscript-export-back");
+    cx.simulate_click(back.center(), Modifiers::none());
+    cx.run_until_parked();
+    assert!(closed.get());
+}

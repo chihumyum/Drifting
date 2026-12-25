@@ -456,3 +456,49 @@ fn a_01_backup_is_handed_to_the_01_import(cx: &mut TestAppContext) {
     );
     assert_eq!(handed.borrow().len(), 2);
 }
+
+/// On a phone the question is a card at the window's foot
+/// (docs/rust-rewrite/phone.md); a press off it is 「取消」.
+#[gpui::test]
+fn on_a_phone_the_question_is_a_card_at_the_foot(cx: &mut TestAppContext) {
+    use dr_ui::touch;
+    use gpui::{Modifiers, point, px, size};
+    const W: f32 = 393.0;
+    const H: f32 = 852.0;
+    let (dir, lib) = library();
+    cx.update(|cx| {
+        touch::set_phone(true, cx);
+        touch::set_room(47.0, 34.0, 34.0, cx);
+    });
+    let (view, cx) = setup(cx, lib.clone());
+    cx.simulate_resize(size(px(W), px(H)));
+    let file = dir.path().join("Drifting-2026-11-08.drifting");
+    let d = cx
+        .cx
+        .update(|cx| backup::backup_path(lib.clone(), file.clone(), cx));
+    wait(cx, |cx| !d.read_with(cx, |d, _| d.is_working()));
+    cx.update(|_, cx| d.update(cx, |d, cx| d.close(cx)));
+    let (replace, seen) = recording(Ok(()));
+    let d = cx
+        .cx
+        .update(|cx| backup::restore_path(lib.clone(), file.clone(), replace, cx));
+    wait(cx, |cx| matches!(state(&d, cx), State::Confirm { .. }));
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let at = |cx: &mut VisualTestContext, s: &'static str| {
+        cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"))
+    };
+    let card = at(cx, "transfer-dialog-card");
+    assert!(card.left() > px(0.0) && card.right() < px(W), "{card:?}");
+    assert!(card.top() > px(H / 2.0) && card.bottom() <= px(H - 34.0));
+    for button in ["transfer-close", "transfer-confirm"] {
+        let button = at(cx, button);
+        assert!(button.size.height >= px(44.0));
+        assert!(card.contains(&button.center()));
+    }
+    cx.simulate_click(point(px(W / 2.0), px(100.0)), Modifiers::none());
+    wait(cx, |cx| !shown(&view, cx));
+    assert!(seen.borrow().is_empty(), "nothing was replaced");
+}

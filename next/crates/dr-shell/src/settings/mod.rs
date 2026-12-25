@@ -234,6 +234,20 @@ impl Settings {
         &cx.global::<Settings>().file
     }
 
+    /// What `def` is in this shape of the client: what the author set, else
+    /// its default here, which on a phone can be the phone's own
+    /// ([`registry::phone_default`]).
+    pub fn in_use(def: &registry::SettingDef, cx: &App) -> serde_json::Value {
+        let file = Settings::read(cx);
+        file.stored(def, None)
+            .or_else(|| {
+                dr_ui::touch::is_phone(cx)
+                    .then(|| registry::phone_default(def))
+                    .flatten()
+            })
+            .unwrap_or_else(|| def.default_value())
+    }
+
     /// What a module keeps on this device under `key`
     /// ([`SettingsFile::device_memory`]); `None` without the settings
     /// (a module's own tests).

@@ -52,6 +52,8 @@ use dr_ui::{
     components::Button,
     fonts::{Role, weight},
     style::DrStyled,
+    tokens::radius,
+    touch,
 };
 use gpui::{
     AnyElement, App, Global, InteractiveElement as _, IntoElement as _, ParentElement as _,
@@ -212,7 +214,10 @@ impl PageButton {
 /// 「退出 Drifting」.
 pub fn buttons(failure: &LibraryFailure, cx: &App) -> Vec<PageButton> {
     let mut out = Vec::with_capacity(7);
-    if failure.cause == Cause::Newer && update_button(cx).is_some() {
+    // A phone has no folder to open, is updated by its store, and is left
+    // by its own gesture.
+    let phone = touch::is_phone(cx);
+    if !phone && failure.cause == Cause::Newer && update_button(cx).is_some() {
         out.push(PageButton::Update);
     }
     if cx.has_global::<RecoveryHook>() {
@@ -227,11 +232,13 @@ pub fn buttons(failure: &LibraryFailure, cx: &App) -> Vec<PageButton> {
             out.push(PageButton::Export);
         }
     }
-    if failure.folder.is_some() {
+    if !phone && failure.folder.is_some() {
         out.push(PageButton::Reveal);
     }
     out.push(PageButton::Feedback);
-    out.push(PageButton::Quit);
+    if !phone {
+        out.push(PageButton::Quit);
+    }
     out
 }
 
@@ -475,6 +482,12 @@ const SAID_GAP: f32 = 14.0;
 /// The heading: the structure face, a little larger than 「全部项目」.
 const HEADING_SIZE: f32 = 24.0;
 const HEADING_LINE: f32 = 32.0;
+/// On a phone: how far the page's words stand in, and its buttons, one under
+/// the other.
+const PHONE_INSET: f32 = 16.0;
+const PHONE_PAD: f32 = 14.0;
+const PHONE_BUTTON_GAP: f32 = 10.0;
+const PHONE_VEIL: f32 = 0.88;
 
 /// The page's column: the lines and the buttons, centred in the window.
 /// `on_feedback` opens the feedback dialog with [`feedback_message`].
@@ -495,61 +508,85 @@ pub(crate) fn page(
             .child(dr_ui::text::wrapped(text))
     };
     let running = busy(cx);
-    let row = buttons(failure, cx).into_iter().map(|which| {
-        let label = button_label(which, cx);
-        let button = Button::new(which.id(), label);
-        match which {
-            PageButton::Retry | PageButton::Restore | PageButton::Export => {
-                let copy = failure.safety_copy.clone();
-                button
-                    .busy(running == Some(which))
-                    .disabled(running.is_some())
-                    .on_click(move |_, _, cx| match which {
-                        PageButton::Retry => recover(Recover::Retry, cx),
-                        PageButton::Restore => {
-                            if let Some(id) = copy.clone() {
-                                recover(Recover::Restore(id), cx)
-                            }
-                        }
-                        _ => export(cx),
-                    })
-            }
-            PageButton::Update => match update_button(cx) {
-                Some(update) => button
-                    .busy(update.busy)
-                    .disabled(update.run.is_none())
-                    .when_some(update.run, |b, run| b.on_click(move |_, _, cx| run(cx))),
-                None => button.disabled(true),
-            },
-            PageButton::Reveal => {
-                let folder = failure.folder.clone();
-                button.on_click(move |_, _, cx| {
-                    if let Some(folder) = &folder {
-                        cx.open_with_system(folder);
+    let phone = theme.touch();
+    let row = buttons(failure, cx)
+        .into_iter()
+        .enumerate()
+        .map(|(i, which)| {
+            let label = button_label(which, cx);
+            let button = Button::new(which.id(), label)
+                .map(|b| if phone { b.wide() } else { b })
+                // The first way to get the library back is what the page is for.
+                .map(|b| {
+                    if phone && i == 0 && which != PageButton::Feedback {
+                        b.primary()
+                    } else {
+                        b
                     }
-                })
+                });
+            match which {
+                PageButton::Retry | PageButton::Restore | PageButton::Export => {
+                    let copy = failure.safety_copy.clone();
+                    button
+                        .busy(running == Some(which))
+                        .disabled(running.is_some())
+                        .on_click(move |_, _, cx| match which {
+                            PageButton::Retry => recover(Recover::Retry, cx),
+                            PageButton::Restore => {
+                                if let Some(id) = copy.clone() {
+                                    recover(Recover::Restore(id), cx)
+                                }
+                            }
+                            _ => export(cx),
+                        })
+                }
+                PageButton::Update => match update_button(cx) {
+                    Some(update) => button
+                        .busy(update.busy)
+                        .disabled(update.run.is_none())
+                        .when_some(update.run, |b, run| b.on_click(move |_, _, cx| run(cx))),
+                    None => button.disabled(true),
+                },
+                PageButton::Reveal => {
+                    let folder = failure.folder.clone();
+                    button.on_click(move |_, _, cx| {
+                        if let Some(folder) = &folder {
+                            cx.open_with_system(folder);
+                        }
+                    })
+                }
+                PageButton::Feedback => {
+                    let open = on_feedback.clone();
+                    button.on_click(move |_, window, cx| open(window, cx))
+                }
+                PageButton::Quit => button.text().on_click(|_, _, cx| crate::quit::request(cx)),
             }
-            PageButton::Feedback => {
-                let open = on_feedback.clone();
-                button.on_click(move |_, window, cx| open(window, cx))
-            }
-            PageButton::Quit => button.text().on_click(|_, _, cx| crate::quit::request(cx)),
-        }
-        .into_any_element()
-    });
+            .into_any_element()
+        });
     div()
         .absolute()
         .inset_0()
         .flex()
         .items_center()
         .justify_center()
-        .px(px(32.0))
+        .px(px(if phone { PHONE_INSET } else { 32.0 }))
+        .when(phone, |el| {
+            el.pt(px(touch::head(cx))).pb(px(touch::edge(cx)))
+        })
         .child(
             div()
                 .id("library-failure")
+                .debug_selector(|| "library-failure".into())
                 .w(px(WIDTH))
                 .max_w_full()
-                .mt(px(-RAISE))
+                .when(!phone, |el| el.mt(px(-RAISE)))
+                // On a phone the sea is under it: the words lie on a veil.
+                .when(phone, |el| {
+                    el.w_full()
+                        .p(px(PHONE_PAD))
+                        .rounded(px(radius::SM))
+                        .bg(p.desk.alpha(PHONE_VEIL))
+                })
                 .flex()
                 .flex_col()
                 .child(
@@ -566,7 +603,13 @@ pub(crate) fn page(
                         .flex_col()
                         .gap(px(LINE_GAP))
                         .font_role(Role::Ui)
-                        .type_px(s.secondary, s.line_body + 2.0)
+                        .map(|el| {
+                            if phone {
+                                el.type_px(s.body, 25.0)
+                            } else {
+                                el.type_px(s.secondary, s.line_body + 2.0)
+                            }
+                        })
                         .text_color(p.ink(2).solid())
                         .when_some(lines.second, |el, second| {
                             el.child(line("library-failure-second", second))
@@ -577,9 +620,13 @@ pub(crate) fn page(
                     div()
                         .mt(px(BUTTONS_GAP))
                         .flex()
-                        .flex_row()
-                        .flex_wrap()
-                        .gap(px(BUTTON_GAP))
+                        .map(|el| {
+                            if phone {
+                                el.flex_col().gap(px(PHONE_BUTTON_GAP))
+                            } else {
+                                el.flex_row().flex_wrap().gap(px(BUTTON_GAP))
+                            }
+                        })
                         .children(row),
                 )
                 .when_some(said(cx), |el, said| {

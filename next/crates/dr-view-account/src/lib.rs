@@ -601,6 +601,68 @@ impl SignOutDialog {
     }
 }
 
+impl SignOutDialog {
+    /// The question on a phone: a card at the foot; a press off it is 取消.
+    fn on_phone(
+        &self,
+        text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use keys::auth::sign_out as so;
+        type Act = fn(&mut SignOutDialog, &mut Window, &mut Context<SignOutDialog>);
+        let entity = cx.entity();
+        let answer = |id: &'static str, label: SharedString, act: Act| {
+            let entity = entity.clone();
+            Button::new(id, label)
+                .wide()
+                .on_click(move |_, window, cx| entity.update(cx, |d, cx| act(d, window, cx)))
+        };
+        let answers = match self.phase {
+            SignOutPhase::Asking => vec![
+                answer("sign-out-now", t(cx, so::NOW), SignOutDialog::sign_out_now),
+                answer(
+                    "sign-out-upload-first",
+                    t(cx, so::UPLOAD_FIRST),
+                    SignOutDialog::upload_first,
+                )
+                .primary(),
+            ],
+            SignOutPhase::Uploading => vec![
+                answer(
+                    "sign-out-cancel",
+                    t(cx, keys::common::CANCEL),
+                    SignOutDialog::cancel,
+                ),
+                answer(
+                    "sign-out-stop-waiting",
+                    t(cx, so::STOP_WAITING),
+                    SignOutDialog::sign_out_now,
+                ),
+            ],
+            SignOutPhase::SigningOut => vec![
+                Button::new("sign-out-signing-out", t(cx, keys::user_menu::SIGNING_OUT))
+                    .wide()
+                    .disabled(true)
+                    .busy(true),
+            ],
+        };
+        let off = entity.clone();
+        dr_ui::form::question(
+            "sign-out-confirm-dialog",
+            t(cx, so::TITLE),
+            div()
+                .id("sign-out-status")
+                .debug_selector(|| "sign-out-status".into())
+                .child(dr_ui::text::wrapped(text)),
+            answers.into_iter().map(IntoElement::into_any_element),
+            Rc::new(move |window, cx| off.update(cx, |d, cx| d.cancel(window, cx))),
+            window,
+            cx,
+        )
+    }
+}
+
 impl Render for SignOutDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use keys::auth::sign_out as so;
@@ -610,6 +672,9 @@ impl Render for SignOutDialog {
         let entity = cx.entity();
 
         let text = self.status_text(cx);
+        if theme.touch() {
+            return div().child(self.on_phone(text, window, cx));
+        }
         let body = div()
             .id("sign-out-status")
             .debug_selector(|| "sign-out-status".into())
@@ -1317,6 +1382,10 @@ impl Step for WelcomeStep {
         let done_email = done.clone();
         let done_local = done;
 
+        if theme.touch() {
+            return phone_welcome(google_enabled, done_local, &theme, window, cx);
+        }
+
         div()
             .p(px(space::S8))
             .flex()
@@ -1387,6 +1456,74 @@ impl Step for WelcomeStep {
             .child(consent_line("first-run-consent", window, cx))
             .into_any_element()
     }
+}
+
+/// The welcome under a finger (the phone prototype's `fr`): the ways on one
+/// under the other, each across the card, the consent line under them.
+fn phone_welcome(
+    google: bool,
+    done: Done,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = theme.palette;
+    let way = |id: &'static str, label: SharedString, then: fn(&mut Window, &mut App)| {
+        let done = done.clone();
+        Button::new(id, label)
+            .wide()
+            .on_click(move |_, window, cx| {
+                Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
+                done(window, cx);
+                then(window, cx);
+            })
+    };
+    div()
+        .px(px(20.0))
+        .pt(px(22.0))
+        .pb(px(14.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .pb(px(6.0))
+                .font_role(Role::Structure)
+                .type_px(22.0, 30.0)
+                .weight(weight::MEDIUM)
+                .text_color(p.ink(1).solid())
+                .child(t(cx, keys::pre_alpha_guide::TITLE)),
+        )
+        .when(google, |el| {
+            el.child(way(
+                "first-run-google",
+                tf(
+                    cx,
+                    keys::auth::social::CONTINUE_WITH,
+                    &[("provider", &"Google")],
+                ),
+                open_auth_dialog_google,
+            ))
+        })
+        .child(way(
+            "first-run-email",
+            t(cx, keys::first_run::EMAIL),
+            open_auth_dialog,
+        ))
+        .child(way(
+            "first-run-local",
+            t(cx, keys::first_run::LOCAL),
+            |_, _| {},
+        ))
+        .child(
+            div()
+                .min_h(px(44.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(consent_line("first-run-consent", window, cx)),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]

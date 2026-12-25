@@ -364,3 +364,66 @@ fn import_dialog_copy_names_target_and_files_across_all_locales() {
         assert!(!i18n.t(keys::v3_transfer::FILES_TITLE).trim().is_empty());
     }
 }
+
+/// On a phone the dialog is a page (docs/rust-rewrite/phone.md): each file on
+/// lines of its own as wide as the window, 「开始导入」 at the foot, the way
+/// back closes it.
+#[gpui::test]
+fn on_a_phone_it_is_a_page_with_its_button_at_the_foot(cx: &mut TestAppContext) {
+    use dr_ui::touch;
+    use gpui::{Modifiers, px, size};
+    const W: f32 = 393.0;
+    const H: f32 = 852.0;
+    let dir = tempfile::tempdir().unwrap();
+    let lib = Lib::open(
+        Library::open(dir.path().join("library"), library_options(VERSION)).unwrap(),
+        WorkspaceOptions::default(),
+    )
+    .unwrap();
+    out(&lib, "project.create", json!({"name": "慢钟"}));
+    let long = format!("{}.md", "很长的文件名".repeat(8));
+    let paths = [long.as_str(), "2 雨夜.txt"].map(|name| {
+        let path = dir.path().join(name);
+        std::fs::write(&path, "雨夜。\n\n她没回头。").unwrap();
+        path
+    });
+    cx.update(|cx| {
+        touch::set_phone(true, cx);
+        touch::set_room(47.0, 34.0, 34.0, cx);
+    });
+    let (view, cx) = setup(cx, lib);
+    cx.simulate_resize(size(px(W), px(H)));
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(dr_shell::actions::ImportDocuments), cx)
+    });
+    wait(cx, |cx| dialog(&view, cx).is_some());
+    let d = dialog(&view, cx).unwrap();
+    cx.update(|window, cx| d.update(cx, |d, cx| d.add(paths.to_vec(), window, cx)));
+    wait(cx, |cx| d.read_with(cx, |d, _| d.ready() == 2));
+    cx.update(|window, cx| {
+        window.refresh();
+        window.draw(cx).clear(cx);
+    });
+    let at = |cx: &mut VisualTestContext, s: &'static str| {
+        cx.debug_bounds(s).unwrap_or_else(|| panic!("{s} is drawn"))
+    };
+    let page = at(cx, "import-documents");
+    assert_eq!((page.right(), page.bottom()), (px(W), px(H)));
+    for s in [
+        "import-file-0",
+        "import-file-1",
+        "import-rm-0",
+        "import-rm-1",
+    ] {
+        let line = at(cx, s);
+        assert!(
+            line.left() >= px(0.0) && line.right() <= px(W),
+            "{s}: {line:?}"
+        );
+    }
+    let start = at(cx, "import-start");
+    assert!(start.size.height >= px(44.0) && start.bottom() <= px(H - 34.0));
+    let back = at(cx, "import-documents-back");
+    cx.simulate_click(back.center(), Modifiers::none());
+    wait(cx, |cx| dialog(&view, cx).is_none());
+}

@@ -9,8 +9,8 @@ use dr_ui::style::DrStyled;
 use dr_ui::tokens::space;
 use dr_ui::{Theme, fonts::Role};
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _, IntoElement,
-    ParentElement, Render, SharedString, Styled, Window, div, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, InteractiveElement as _,
+    IntoElement, ParentElement, Render, SharedString, Styled, Window, div, px,
 };
 
 /// The dialog's width.
@@ -162,6 +162,116 @@ impl TransferDialog {
     }
 }
 
+impl TransferDialog {
+    /// The dialog's focus, taken as it first shows.
+    fn take_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::FocusHandle {
+        match &self.focus {
+            Some(focus) => focus.clone(),
+            None => {
+                let focus = cx.focus_handle();
+                self.focus = Some(focus.clone());
+                let take = focus.clone();
+                window.defer(cx, move |window, cx| window.focus(&take, cx));
+                focus
+            }
+        }
+    }
+
+    /// The same on a phone: a card at the window's foot, which a press off
+    /// it closes unless it works.
+    fn on_phone(&self, theme: &Theme, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let p = theme.palette;
+        let lines = |text: &str| {
+            div().flex().flex_col().gap(px(space::S2)).children(
+                text.split('\n')
+                    .filter(|l| !l.trim().is_empty())
+                    .map(|l| dr_ui::text::wrapped(l.to_owned())),
+            )
+        };
+        let this = cx.entity();
+        let close = |label: Key| {
+            let close = this.clone();
+            Button::new("transfer-close", self.i18n.t(label))
+                .wide()
+                .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx)))
+        };
+        let (title, about, answers): (Key, AnyElement, Vec<Button>) = match &self.state {
+            State::Working {
+                title,
+                name,
+                progress,
+            } => (
+                *title,
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S3))
+                    .child(dr_ui::text::wrapped(name.clone()))
+                    .child(Progress::new(*progress))
+                    .into_any_element(),
+                Vec::new(),
+            ),
+            State::Done { title, text } | State::Failed { title, text, .. } => (
+                *title,
+                lines(text).into_any_element(),
+                vec![close(keys::common::CLOSE)],
+            ),
+            State::FailedFiles { title, files } => (
+                *title,
+                div()
+                    .id("transfer-failed-files")
+                    .debug_selector(|| "transfer-failed-files".into())
+                    .flex()
+                    .flex_col()
+                    .gap(px(space::S3))
+                    .children(files.iter().map(|(name, _, text)| {
+                        div()
+                            .flex()
+                            .flex_col()
+                            .child(
+                                div()
+                                    .font_role(Role::Index)
+                                    .type_px(theme.scale.caption, theme.scale.line_caption)
+                                    .text_color(p.ink(3).solid())
+                                    .child(dr_ui::text::wrapped(name.clone())),
+                            )
+                            .child(lines(text))
+                    }))
+                    .into_any_element(),
+                vec![close(keys::common::CLOSE)],
+            ),
+            State::Confirm {
+                title,
+                text,
+                confirm,
+            } => {
+                let go = this.clone();
+                (
+                    *title,
+                    lines(text).into_any_element(),
+                    vec![
+                        close(keys::common::CANCEL),
+                        Button::new("transfer-confirm", self.i18n.t(*confirm))
+                            .danger()
+                            .wide()
+                            .on_click(move |_, _, cx| go.update(cx, |d, cx| d.confirm(cx))),
+                    ],
+                )
+            }
+        };
+        let off = this.clone();
+        dr_ui::form::question(
+            "transfer-dialog",
+            self.i18n.t(title).to_owned(),
+            about,
+            answers.into_iter().map(IntoElement::into_any_element),
+            std::rc::Rc::new(move |_, cx| off.update(cx, |d, cx| d.close(cx))),
+            window,
+            cx,
+        )
+    }
+}
+
 impl Render for TransferDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -187,6 +297,14 @@ impl Render for TransferDialog {
                 .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx)));
             if primary { b.primary() } else { b }
         };
+        if theme.touch() {
+            let card = self.on_phone(&theme, window, cx);
+            return div()
+                .track_focus(&self.take_focus(window, cx))
+                .key_context("TransferDialog")
+                .on_action(cx.listener(|d, _: &dr_shell::actions::Dismiss, _, cx| d.close(cx)))
+                .child(card);
+        }
         let mut dialog = match &self.state {
             State::Working {
                 title,
@@ -260,16 +378,7 @@ impl Render for TransferDialog {
         if !self.is_working() {
             dialog = dialog.on_close(move |_, cx| this.update(cx, |d, cx| d.close(cx)));
         }
-        let focus = match &self.focus {
-            Some(focus) => focus.clone(),
-            None => {
-                let focus = cx.focus_handle();
-                self.focus = Some(focus.clone());
-                let take = focus.clone();
-                window.defer(cx, move |window, cx| window.focus(&take, cx));
-                focus
-            }
-        };
+        let focus = self.take_focus(window, cx);
         div()
             .track_focus(&focus)
             .key_context("TransferDialog")

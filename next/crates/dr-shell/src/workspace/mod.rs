@@ -2602,6 +2602,12 @@ impl Workspace {
     ) -> gpui::AnyElement {
         let p = Theme::of(window, cx).palette;
         self.sync_traffic_lights(window, cx);
+        // A phone's lies on the sea, as the bookshelf it stands for.
+        let phone = dr_ui::touch::is_phone(cx);
+        if phone {
+            phone::whole_window(window, cx);
+            self.sea_shelf(window, cx);
+        }
         let strip = chrome::drag_region(
             div()
                 .id("library-failure-drag-strip")
@@ -2632,6 +2638,10 @@ impl Workspace {
             .bg(p.desk.solid())
             .text_color(p.ink(1).solid())
             .ui_root()
+            .when(phone, |el| {
+                el.children(Self::backdrop(window, cx))
+                    .child(dr_ui::touch::lifts())
+            })
             .child(page)
             .child(strip)
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))

@@ -23,10 +23,10 @@ use dr_ui::{
     tokens::{radius, surface},
 };
 use gpui::{
-    App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement, IntoElement,
-    KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, ParentElement, Point,
-    Render, RenderImage, ScrollDelta, ScrollEvent, SharedString, Styled, Subscription, Task,
-    Window, div, img, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, FocusHandle, Focusable, InteractiveElement,
+    IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    ParentElement, Point, Render, RenderImage, ScrollDelta, ScrollEvent, SharedString, Styled,
+    Subscription, Task, Window, div, img, prelude::FluentBuilder as _, px,
 };
 use image::{DynamicImage, Frame, GenericImageView as _, RgbaImage, imageops::FilterType};
 use smallvec::SmallVec;
@@ -35,6 +35,8 @@ use crate::{
     Service, apply_account_state, open_auth_dialog, request_sign_out, shown_account_state,
     sign_out, sign_out_immediate,
 };
+
+mod phone;
 
 pub struct AccountSettingsView {
     display_name: Entity<TextField>,
@@ -71,7 +73,9 @@ impl AccountSettingsView {
         let conf_pw_ph = t(cx, h::CONFIRM_PASSWORD);
 
         let display_name = cx.new(|cx| {
-            let mut f = TextField::new("account-display-name", window, cx).placeholder(name_ph);
+            let mut f = TextField::new("account-display-name", window, cx)
+                .tall()
+                .placeholder(name_ph);
             if !initial_name.is_empty() {
                 f.set_text(initial_name, cx);
             }
@@ -79,16 +83,19 @@ impl AccountSettingsView {
         });
         let current_password = cx.new(|cx| {
             TextField::new("account-current-password", window, cx)
+                .tall()
                 .placeholder(cur_pw_ph)
                 .secure(true)
         });
         let new_password = cx.new(|cx| {
             TextField::new("account-new-password", window, cx)
+                .tall()
                 .placeholder(new_pw_ph)
                 .secure(true)
         });
         let confirm_password = cx.new(|cx| {
             TextField::new("account-confirm-password", window, cx)
+                .tall()
                 .placeholder(conf_pw_ph)
                 .secure(true)
         });
@@ -402,6 +409,9 @@ impl Render for AccountSettingsView {
         use keys::settings::hosted::session as sess;
 
         let theme = Theme::of(window, cx);
+        if theme.touch() {
+            return self.on_phone(&theme, window, cx);
+        }
         let p = theme.palette;
         let s = theme.scale;
         let (page, rail) = (theme.density.page(), theme.density.rail());
@@ -497,21 +507,7 @@ impl Render for AccountSettingsView {
         if state.status.has_account() {
             self.refresh_usage_if_needed(cx);
             let sync_st = dr_shell::sync::status(cx);
-            let sync_headline = if sync_st.restore.is_some() {
-                t(cx, h::restore::TITLE)
-            } else if sync_st.quota_blocked {
-                t(cx, h::QUOTA_BLOCKED)
-            } else if sync_st.init_failed {
-                t(cx, h::NOT_STARTED)
-            } else if sync_st.paused {
-                t(cx, h::PAUSED)
-            } else if sync_st.retrying {
-                t(cx, h::RETRYING)
-            } else if sync_st.syncing || sync_st.pending_count > 0 {
-                t(cx, h::PENDING)
-            } else {
-                t(cx, h::ENABLED)
-            };
+            let sync_headline = sync_headline(&sync_st, cx);
 
             let mut sync_meta = div().flex().flex_col().gap(px(rail.row_gap)).child(
                 div()
@@ -845,8 +841,29 @@ impl Render for AccountSettingsView {
             col = col.child(profile_section).child(password_section);
         }
 
-        col
+        col.into_any_element()
     }
+}
+
+/// How 托管同步 stands, in a line.
+fn sync_headline(st: &dr_shell::sync::SyncUiStatus, cx: &App) -> SharedString {
+    use keys::settings::hosted as h;
+    let key = if st.restore.is_some() {
+        h::restore::TITLE
+    } else if st.quota_blocked {
+        h::QUOTA_BLOCKED
+    } else if st.init_failed {
+        h::NOT_STARTED
+    } else if st.paused {
+        h::PAUSED
+    } else if st.retrying {
+        h::RETRYING
+    } else if st.syncing || st.pending_count > 0 {
+        h::PENDING
+    } else {
+        h::ENABLED
+    };
+    t(cx, key)
 }
 
 fn format_bytes(bytes: u64) -> String {
@@ -955,33 +972,45 @@ impl Render for DisconnectSyncDialog {
         } else {
             t(cx, h::DISCONNECT_ANYWAY)
         };
+        let now = (st.pending_count > 0 || st.offline || st.retrying).then(|| {
+            Button::new("disconnect-now", immediate_label).on_click(move |_, window, cx| {
+                close_immediate(window, cx);
+                sign_out_immediate(cx);
+            })
+        });
+        let cancel = Button::new("disconnect-cancel", t(cx, keys::common::CANCEL))
+            .on_click(move |_, window, cx| close_cancel(window, cx));
+        let confirm = Button::new("disconnect-confirm", t(cx, h::DISCONNECT))
+            .primary()
+            .on_click(move |_, window, cx| {
+                close_drain(window, cx);
+                sign_out(cx);
+            });
+        if theme.touch() {
+            let answers = [Some(cancel), now, Some(confirm)];
+            return div().child(dr_ui::form::question(
+                "disconnect-sync-dialog",
+                t(cx, h::DISCONNECT),
+                body,
+                answers
+                    .into_iter()
+                    .flatten()
+                    .map(|b| b.wide().into_any_element()),
+                close_x,
+                window,
+                cx,
+            ));
+        }
 
         let mut dialog = Dialog::new("disconnect-sync-dialog", t(cx, h::DISCONNECT))
             .width(420.0)
             .on_close(move |window, cx| close_x(window, cx))
             .body(body)
-            .action(
-                Button::new("disconnect-cancel", t(cx, keys::common::CANCEL))
-                    .text()
-                    .on_click(move |_, window, cx| close_cancel(window, cx)),
-            );
-        if st.pending_count > 0 || st.offline || st.retrying {
-            dialog = dialog.action(Button::new("disconnect-now", immediate_label).on_click(
-                move |_, window, cx| {
-                    close_immediate(window, cx);
-                    sign_out_immediate(cx);
-                },
-            ));
+            .action(cancel.text());
+        if let Some(now) = now {
+            dialog = dialog.action(now);
         }
-        dialog = dialog.action(
-            Button::new("disconnect-confirm", t(cx, h::DISCONNECT))
-                .primary()
-                .on_click(move |_, window, cx| {
-                    close_drain(window, cx);
-                    sign_out(cx);
-                }),
-        );
-        div().child(dialog)
+        div().child(dialog.action(confirm))
     }
 }
 
@@ -1055,6 +1084,18 @@ impl AvatarCropDialog {
         let max_tx = ((disp_w - CROP_VIEWPORT) / 2.0).max(0.0);
         let max_ty = ((disp_h - CROP_VIEWPORT) / 2.0).max(0.0);
         (disp_w, disp_h, max_tx, max_ty)
+    }
+
+    /// Moves the picture by so many px under the circle.
+    fn pan(&mut self, dx: f32, dy: f32, cx: &mut Context<Self>) {
+        let (_, _, max_tx, max_ty) = self.display_metrics();
+        if max_tx > 0.5 {
+            self.offset_x = (self.offset_x + dx / max_tx).clamp(-1.0, 1.0);
+        }
+        if max_ty > 0.5 {
+            self.offset_y = (self.offset_y + dy / max_ty).clamp(-1.0, 1.0);
+        }
+        cx.notify();
     }
 
     fn set_zoom(&mut self, next: f32, cx: &mut Context<Self>) {
@@ -1174,6 +1215,13 @@ impl Render for AvatarCropDialog {
                 }),
             )
             .on_scroll(cx.listener(|this, ev: &ScrollEvent, _, cx| {
+                // A finger moves the picture; the buttons under it zoom.
+                if dr_ui::touch::is_phone(cx) {
+                    let by = dr_ui::touch::pan_delta(ev);
+                    this.pan(f32::from(by.x), f32::from(by.y), cx);
+                    cx.stop_propagation();
+                    return;
+                }
                 let dy = match ev.delta {
                     ScrollDelta::Lines(pt) => pt.y * 0.1,
                     ScrollDelta::Pixels(pt) => f32::from(pt.y) / 160.0,
@@ -1290,26 +1338,32 @@ impl Render for AvatarCropDialog {
             );
         }
 
+        let cancel = Button::new("avatar-crop-cancel", t(cx, keys::common::CANCEL))
+            .disabled(self.busy)
+            .on_click(move |_, window, cx| close_cancel(window, cx));
+        let confirm = Button::new("avatar-crop-confirm", t(cx, h::CROP_CONFIRM))
+            .primary()
+            .disabled(self.busy)
+            .busy(self.busy)
+            .on_click(move |_, window, cx| e_confirm.update(cx, |d, cx| d.confirm(window, cx)));
+        if theme.touch() {
+            return div().child(dr_ui::form::question(
+                "avatar-crop-dialog",
+                t(cx, h::CROP_TITLE),
+                body,
+                [cancel, confirm].map(|b| b.wide().into_any_element()),
+                close_x,
+                window,
+                cx,
+            ));
+        }
         div().child(
             Dialog::new("avatar-crop-dialog", t(cx, h::CROP_TITLE))
                 .width(380.0)
                 .on_close(move |window, cx| close_x(window, cx))
                 .body(body)
-                .action(
-                    Button::new("avatar-crop-cancel", t(cx, keys::common::CANCEL))
-                        .text()
-                        .disabled(self.busy)
-                        .on_click(move |_, window, cx| close_cancel(window, cx)),
-                )
-                .action(
-                    Button::new("avatar-crop-confirm", t(cx, h::CROP_CONFIRM))
-                        .primary()
-                        .disabled(self.busy)
-                        .busy(self.busy)
-                        .on_click(move |_, window, cx| {
-                            e_confirm.update(cx, |d, cx| d.confirm(window, cx))
-                        }),
-                ),
+                .action(cancel.text())
+                .action(confirm),
         )
     }
 }

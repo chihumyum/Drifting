@@ -59,11 +59,15 @@ pub struct Button {
     disabled: bool,
     busy: bool,
     full_width: bool,
+    wide: bool,
     truncate: bool,
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
     on_click: Option<OnClick>,
 }
+
+/// How high a [`Button::wide`] is; its ends are round.
+const WIDE: f32 = 48.0;
 
 impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -76,6 +80,7 @@ impl Button {
             disabled: false,
             busy: false,
             full_width: false,
+            wide: false,
             truncate: false,
             tooltip: None,
             shortcut: None,
@@ -125,6 +130,14 @@ impl Button {
     }
 
     pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
+    /// What a page or a card is for, under a finger: as wide as what it
+    /// stands in, 48px high, round at its ends.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
         self.full_width = true;
         self
     }
@@ -189,6 +202,7 @@ impl RenderOnce for Button {
         let p = theme.palette;
         let s = theme.scale;
         let height = match (self.variant, self.size) {
+            _ if self.wide => WIDE,
             (Variant::Text, Size::Small) => (s.control_height - 6.0).max(24.0),
             (_, Size::Small) => s.control_height - 4.0,
             (_, Size::Regular) => s.control_height,
@@ -200,6 +214,7 @@ impl RenderOnce for Button {
             (Variant::Secondary, _) => p.ink(2).solid(),
             (Variant::Text, _) => p.ink(3).solid(),
         };
+        let corner = if self.wide { WIDE / 2.0 } else { radius::SM };
         let interactive = !self.disabled;
         let text_small = self.variant == Variant::Text && self.size == Size::Small;
         let text_group = (self.variant == Variant::Text && interactive)
@@ -210,6 +225,8 @@ impl RenderOnce for Button {
             let icon_size = if text_small { 13.0 } else { 14.0 };
             let (font_px, line_px) = if text_small {
                 (s.caption, s.line_caption)
+            } else if self.wide {
+                (s.body, s.line_body)
             } else {
                 (s.secondary, s.line_body)
             };
@@ -226,7 +243,7 @@ impl RenderOnce for Button {
                 .items_center()
                 .justify_center()
                 .gap(px(if text_small { 5.0 } else { 6.0 }))
-                .rounded(px(radius::SM))
+                .rounded(px(corner))
                 .font_role(Role::Ui)
                 .type_px(font_px, line_px)
                 .weight(weight::MEDIUM)
@@ -272,7 +289,7 @@ impl RenderOnce for Button {
                 Kind::Rest,
                 mode,
                 false,
-                Spec::new(tone, radius::SM),
+                Spec::new(tone, corner),
                 window,
                 cx,
             );

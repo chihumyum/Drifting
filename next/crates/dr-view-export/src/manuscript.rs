@@ -10,12 +10,14 @@ use base64::Engine as _;
 use dr_export::v3::{Outline, TreeNode};
 use dr_export::{Cover, Format, Labels, Options};
 use dr_i18n::{I18n, keys};
-use dr_ui::components::{Button, Dialog, Loading, SandCell, Segmented, Switch, scroll_within};
+use dr_ui::components::{
+    Button, Dialog, Loading, SandCell, Segmented, Switch, paper, scroll_within,
+};
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
 use dr_ui::tokens::{Rgb, radius};
-use dr_ui::{Theme, fonts::Role};
+use dr_ui::{Theme, fonts::Role, form, touch};
 use dr_workspace::Workspace;
 use gpui::{
     AnyElement, AppContext as _, Context, Entity, ImageFormat, InteractiveElement, IntoElement,
@@ -84,10 +86,11 @@ impl ManuscriptState {
     ) -> ManuscriptState {
         let prefs = Prefs::get(cx);
         let mine = prefs.books.get(&book).cloned().unwrap_or_default();
-        let title = cx.new(|cx| TextField::new("export-title", window, cx).small());
+        let title = cx.new(|cx| TextField::new("export-title", window, cx).small().tall());
         let author = cx.new(|cx| {
             TextField::new("export-author", window, cx)
                 .small()
+                .tall()
                 .with_text(prefs.author.clone())
         });
         for field in [&title, &author] {
@@ -668,6 +671,13 @@ fn hung_rule(color: Rgb) -> impl IntoElement {
 /// A section of the dialog: its label in index type, then its controls.
 fn section(theme: &Theme, label: SharedString) -> gpui::Div {
     let (s, rail) = (theme.scale, theme.density.rail());
+    if theme.touch() {
+        return div()
+            .flex()
+            .flex_col()
+            .gap(px(8.0))
+            .child(paper::label(label, theme).px(px(2.0)));
+    }
     div().flex().flex_col().gap(px(rail.item_gap)).child(
         div()
             .font_role(Role::Index)
@@ -680,6 +690,9 @@ fn section(theme: &Theme, label: SharedString) -> gpui::Div {
 /// A label and a control on one line.
 fn line(theme: &Theme, label: SharedString, control: impl IntoElement) -> gpui::Div {
     let (s, rail) = (theme.scale, theme.density.rail());
+    if theme.touch() {
+        return form::field(label, control, theme);
+    }
     div()
         .flex()
         .flex_row()
@@ -906,7 +919,7 @@ pub(crate) fn render(
                         &this,
                         m,
                         i18n,
-                        p,
+                        &theme,
                         node,
                         depth,
                         if full {
@@ -923,7 +936,7 @@ pub(crate) fn render(
                         node,
                         depth,
                         on,
-                    } => hung_row(&this, i18n, p, host, node, depth, on, tree_disabled),
+                    } => hung_row(&this, i18n, &theme, host, node, depth, on, tree_disabled),
                 });
             }
             // On a phone the whole card scrolls: the tree that only says what
@@ -1014,15 +1027,26 @@ pub(crate) fn render(
                 .child(line(&theme, t(mx::AUTHOR), m.author.clone()))
                 .child(line(&theme, t(mx::COVER), cover));
 
-            div()
-                .flex()
-                .flex_col()
-                .gap(px(rail.section_gap))
-                .child(format)
-                .child(scope)
-                .child(contents)
-                .child(info)
-                .into_any_element()
+            let column = div().flex().flex_col();
+            if theme.touch() {
+                // A phone's page: what the book is called comes before the
+                // long list of what goes in it.
+                column
+                    .gap(px(22.0))
+                    .child(format)
+                    .child(info)
+                    .child(contents)
+                    .child(scope)
+                    .into_any_element()
+            } else {
+                column
+                    .gap(px(rail.section_gap))
+                    .child(format)
+                    .child(scope)
+                    .child(contents)
+                    .child(info)
+                    .into_any_element()
+            }
         }
     };
 
@@ -1036,6 +1060,26 @@ pub(crate) fn render(
     let close = this.clone();
     let go = on(|m, cx| m.export(cx));
     let dismiss = this.clone();
+    let export = Button::new(
+        "export-go",
+        i18n.fmt(mx::EXPORT, &[("format", &m.format.label())]),
+    )
+    .primary()
+    .icon(Icon::CaseRise)
+    .busy(m.busy == Some(Busy::Export))
+    .disabled(!m.can_export(cx))
+    .on_click(move |_, _, cx| go(cx));
+    if theme.touch() {
+        let foot = div()
+            .children(status.map(|(text, color)| form::said(text, color.solid(), &theme)))
+            .child(export.wide());
+        let (title, back) = (t(mx::TITLE), t(keys::common::CLOSE));
+        let body = form::over_foot("export-body", body, foot, cx);
+        return touch::Page::new("manuscript-export", title, back, move |_, cx| {
+            dismiss.update(cx, |d, cx| d.close(cx))
+        })
+        .render(body, window, cx);
+    }
     let mut d = Dialog::new("manuscript-export", t(mx::TITLE))
         .width(WIDTH)
         .body(body)
@@ -1044,17 +1088,7 @@ pub(crate) fn render(
                 .disabled(running)
                 .on_click(move |_, _, cx| close.update(cx, |d, cx| d.close(cx))),
         )
-        .action(
-            Button::new(
-                "export-go",
-                i18n.fmt(mx::EXPORT, &[("format", &m.format.label())]),
-            )
-            .primary()
-            .icon(Icon::CaseRise)
-            .busy(m.busy == Some(Busy::Export))
-            .disabled(!m.can_export(cx))
-            .on_click(move |_, _, cx| go(cx)),
-        )
+        .action(export)
         .on_close(move |_, cx| dismiss.update(cx, |d, cx| d.close(cx)));
     if let Some((text, color)) = status {
         d = d.status(
@@ -1103,6 +1137,12 @@ fn tick(
         })
 }
 
+/// How wide the arrow that folds a row's level stands: under a finger, wide
+/// enough to be pressed beside the row's tick.
+fn fold_width(theme: &Theme) -> f32 {
+    if theme.touch() { 36.0 } else { 16.0 }
+}
+
 /// An entry where it lives: the arrow that folds what is below it, its
 /// mark and title, and its tick.
 #[allow(clippy::too_many_arguments)]
@@ -1110,12 +1150,13 @@ fn node_row(
     this: &Entity<ExportDialog>,
     m: &ManuscriptState,
     i18n: &I18n,
-    p: &dr_ui::tokens::Palette,
+    theme: &Theme,
     node: &TreeNode,
     depth: usize,
     state: gpui::Toggled,
     tree_disabled: bool,
 ) -> AnyElement {
+    let p = &theme.palette;
     let has_below = !node.children.is_empty() || !node.hung.is_empty();
     let is_collapsed = m.collapsed.contains(&node.id);
     let label = row_label(node, i18n);
@@ -1141,7 +1182,8 @@ fn node_row(
                 &[("name", &label)],
             )))
             .flex_none()
-            .size(px(16.0))
+            .w(px(fold_width(theme)))
+            .h(px(if theme.touch() { 44.0 } else { 16.0 }))
             .flex()
             .items_center()
             .justify_center()
@@ -1158,10 +1200,18 @@ fn node_row(
                     })
                 })
             })
-            .child(sand::icon(chevron, 11.0, p.muted().solid()))
+            .child(sand::icon(
+                chevron,
+                if theme.touch() { 14.0 } else { 11.0 },
+                p.muted().solid(),
+            ))
             .into_any_element()
     } else {
-        div().flex_none().size(px(16.0)).into_any_element()
+        div()
+            .flex_none()
+            .w(px(fold_width(theme)))
+            .h(px(16.0))
+            .into_any_element()
     };
     let (toggle, id) = (this.clone(), node.id.clone());
     let cell = SandCell::new(
@@ -1199,13 +1249,14 @@ fn node_row(
 fn hung_row(
     this: &Entity<ExportDialog>,
     i18n: &I18n,
-    p: &dr_ui::tokens::Palette,
+    theme: &Theme,
     host: &str,
     node: &TreeNode,
     depth: usize,
     on: bool,
     tree_disabled: bool,
 ) -> AnyElement {
+    let p = &theme.palette;
     let label = row_label(node, i18n);
     let (toggle, host_id, member) = (this.clone(), host.to_owned(), node.id.clone());
     let cell = SandCell::new(
@@ -1251,7 +1302,7 @@ fn hung_row(
                 .bottom(px(3.0))
                 .child(hung_rule(p.ink(4))),
         )
-        .child(div().flex_none().size(px(16.0)))
+        .child(div().flex_none().w(px(fold_width(theme))).h(px(16.0)))
         .child(div().flex_1().min_w_0().child(cell))
         .into_any_element()
 }

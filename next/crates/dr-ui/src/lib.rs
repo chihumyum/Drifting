@@ -26,6 +26,7 @@ pub mod charts;
 pub mod components;
 pub mod drag;
 pub mod fonts;
+pub mod form;
 pub mod glass;
 pub mod input;
 pub mod linked;

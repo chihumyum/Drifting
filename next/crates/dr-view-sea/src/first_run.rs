@@ -33,6 +33,7 @@ use dr_ui::{
     style::DrStyled as _,
     theme::Theme,
     tokens::{motion, space},
+    touch,
 };
 use gpui::{
     AnyElement, App, Context, Global, InteractiveElement, IntoElement, MouseButton, ParentElement,
@@ -56,6 +57,13 @@ const CARD_IN_DELAY: Duration = Duration::from_millis(120);
 pub const SAMPLE_LANDING_DELAY: Duration = Duration::from_millis(240);
 /// The ring a landing book makes.
 const LANDING_RING: f32 = 1.3;
+
+/// A phone's card stands at the window's foot, this far from its sides (the
+/// phone prototype's `.wel`), and the language at its head.
+const PHONE_CARD_INSET: f32 = 16.0;
+const PHONE_CARD_RADIUS: f32 = 20.0;
+const PHONE_LANGUAGE_RIGHT: f32 = 14.0;
+const PHONE_LANGUAGE_WIDTH: f32 = 160.0;
 
 /// What the hand does on the card: go on when it is answered.
 pub type Done = Rc<dyn Fn(&mut Window, &mut App)>;
@@ -269,6 +277,7 @@ impl Render for FirstRun {
             window.request_animation_frame();
         }
         let leaving = self.stage == Stage::Leaving;
+        let phone = theme.touch();
         let sea = self.sea.clone();
         let root = div()
             .id("first-run")
@@ -280,6 +289,11 @@ impl Render for FirstRun {
             .items_center()
             .justify_center()
             .p(px(24.0))
+            .when(phone, |el| {
+                el.items_end()
+                    .p(px(PHONE_CARD_INSET))
+                    .pb(px(touch::edge(cx).max(PHONE_CARD_INSET)))
+            })
             // The bare desk: a ring where the hand presses it.
             .when(!leaving, |el| {
                 el.on_mouse_down(MouseButton::Left, move |e, window, _| {
@@ -294,19 +308,27 @@ impl Render for FirstRun {
             this.update(cx, |run, cx| run.next(window, cx)).ok();
         });
         let pane = |step: &Rc<dyn Step>, k: f32, window: &mut Window, cx: &mut App| {
+            let across = window.viewport_size().width;
             div()
-                .w(px(step.width()))
-                .max_w(window.viewport_size().width - px(48.0))
+                .map(|el| {
+                    if phone {
+                        el.w(across - px(2.0 * PHONE_CARD_INSET))
+                    } else {
+                        el.w(px(step.width())).max_w(across - px(48.0))
+                    }
+                })
                 .opacity(k)
                 .child(step.render(done.clone(), window, cx))
         };
         let Some(front) = self.front.clone() else {
             return root;
         };
+        let round = if phone { PHONE_CARD_RADIUS } else { 2.0 };
         let mut card = div()
             .id("first-run-card")
+            .debug_selector(|| "first-run-card".into())
             .relative()
-            .rounded(px(2.0))
+            .rounded(px(round))
             .overflow_hidden()
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -321,10 +343,11 @@ impl Render for FirstRun {
             )));
         }
         card = card.child(pane(&front, front_k, window, cx));
-        let glass = SeaGlass::resting(2.0)
+        let glass = SeaGlass::resting(round)
             .arrive(true)
             .hover(false)
             .rest(if leaving { 0.0 } else { 0.85 });
+        let head = touch::head(cx);
         let language = language_corner(cx);
         root.child(
             div()
@@ -334,8 +357,13 @@ impl Render for FirstRun {
         .child(
             div()
                 .absolute()
-                .right(px(20.0))
-                .bottom(px(16.0))
+                .map(|el| {
+                    if phone {
+                        el.right(px(PHONE_LANGUAGE_RIGHT)).top(px(head + 4.0))
+                    } else {
+                        el.right(px(20.0)).bottom(px(16.0))
+                    }
+                })
                 .opacity(opacity)
                 .child(language),
         )
@@ -347,7 +375,12 @@ impl Render for FirstRun {
 fn language_corner(cx: &mut App) -> impl IntoElement {
     let current = dr_shell::strings::Strings::get(cx).locale();
     let index = Locale::ALL.iter().position(|l| *l == current).unwrap_or(0);
-    div().w(px(200.0)).child(
+    let width = if touch::is_phone(cx) {
+        PHONE_LANGUAGE_WIDTH
+    } else {
+        200.0
+    };
+    div().w(px(width)).child(
         Select::new(
             "first-run-language",
             Locale::ALL
