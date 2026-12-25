@@ -185,7 +185,7 @@ mod tests {
         assert_eq!(R.after_x(-31.0, true), RF);
         assert_eq!(R.after_x(57.0, true), Stand::Paper);
         assert_eq!(RF.after_x(300.0, true), R);
-        // The statistics never fill.
+        // A page's own columns never fill.
         assert_eq!(R.after_x(-200.0, false), R);
     }
 

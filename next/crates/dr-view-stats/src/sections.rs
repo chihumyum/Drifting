@@ -7,12 +7,18 @@ use dr_ui::{
     style::DrStyled,
     tokens::Rgb,
 };
-use gpui::{Div, ElementId, IntoElement, ParentElement, SharedString, Styled, div, px};
+use gpui::{
+    Div, ElementId, IntoElement, ParentElement, SharedString, Styled, div,
+    prelude::FluentBuilder as _, px,
+};
 use keys::right_sidebar::stats;
 pub(crate) struct Ui<'a> {
     pub theme: Theme,
     pub i18n: &'a I18n,
     pub id: SharedString,
+    /// One column of a phone's width: what does not fit goes on a line of
+    /// its own, nothing is cut short.
+    pub narrow: bool,
 }
 impl Ui<'_> {
     pub fn id(&self, name: &str) -> ElementId {
@@ -50,10 +56,17 @@ impl Ui<'_> {
             .items_start()
             .justify_between()
             .gap(px(r.pad_x))
-            .child(self.small(key).line_height(px(s.line_body)).flex_none())
+            .child(
+                self.small(key)
+                    .line_height(px(s.line_body))
+                    // A long name and a long value share a narrow row.
+                    .when(!self.narrow, |el| el.flex_none())
+                    .when(self.narrow, |el| el.min_w_0()),
+            )
             .child(
                 div()
                     .min_w_0()
+                    .when(self.narrow, |el| el.text_right())
                     .font_role(Role::Ui)
                     .tabular_nums()
                     .type_px(s.secondary, s.line_body)

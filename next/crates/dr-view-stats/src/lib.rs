@@ -7,6 +7,7 @@ pub mod recorder;
 mod sections;
 pub mod v3;
 pub mod v3_panel;
+mod worked;
 
 use std::collections::HashMap;
 use std::sync::{Arc, Condvar, Mutex};

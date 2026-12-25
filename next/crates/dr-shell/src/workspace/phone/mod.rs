@@ -215,15 +215,14 @@ impl Workspace {
         }
     }
 
-    /// Whether the panel at `side` can fill the window (the statistics have
-    /// nothing more to show; a page's own columns do not).
-    pub(super) fn phone_fills(&self, side: Side) -> bool {
+    /// Whether the panels at the sides can fill the window (a page's own
+    /// columns do not).
+    pub(super) fn phone_fills(&self) -> bool {
         !self.page_panels_shown()
-            && (side == Side::Left || self.right.panes.focused_tab() != RightTab::Stats)
     }
 
     fn stand_fills(&self, stand: Stand) -> bool {
-        stand.side().is_none_or(|side| self.phone_fills(side))
+        stand.side().is_none() || self.phone_fills()
     }
 
     /// Brings the workspace to `to`, one thing over the paper at a time.

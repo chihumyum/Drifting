@@ -3,8 +3,14 @@
 //! All charts render directly with GPUI primitives (`canvas`, `paint_quad`,
 //! `PathBuilder`) and `dr_ui` tokens (`surface::HAIRLINE`, `radius::{SM, MD}`,
 //! `theme.scale.*`, `sand::Readout`, `components::Segmented`).
+//!
+//! In a phone's one column ([`Ui::narrow`]) they show the same: what a chart
+//! reads out has a line of its own under the chart's name, the year stands in
+//! two halves, and nothing is cut short that fits on a second line. A finger
+//! reads every chart the same way ([`touch::reads`]).
 
 use std::cell::{Cell, RefCell};
+use std::ops::Range;
 use std::rc::Rc;
 
 use dr_i18n::keys;
@@ -15,10 +21,11 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled as _,
     tokens::{radius, surface},
+    touch,
 };
 use gpui::{
     AnyElement, Bounds, Context, Corners, ElementId, Hsla, InteractiveElement as _,
-    IntoElement as _, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels,
+    IntoElement as _, MouseMoveEvent, ParentElement as _, PathBuilder, Pixels, Point,
     StatefulInteractiveElement as _, Styled as _, canvas, div, point, prelude::FluentBuilder as _,
     px, relative, size,
 };
@@ -28,11 +35,91 @@ use crate::{
         self, CumulativeSeries, DailyTrend, HeatmapGrid, LengthDistribution, ProjectedEta,
         ReadingTime, TrendRange, WeekdayStats,
     },
-    model::Live,
     sections::Ui,
-    v3::{ChapterBar, Document, GroupRhythm, StructureSummary, TemplateBreakdown},
+    v3::{ChapterBar, GroupRhythm, StructureSummary, TemplateBreakdown},
     v3_panel::{Open, View},
 };
+
+/// Which of `count` parts side by side `share` of their width falls in.
+fn part_at(share: f32, count: usize) -> Option<usize> {
+    let last = count.checked_sub(1)?;
+    Some(((share * count as f32) as usize).min(last))
+}
+
+/// Laid in a chart whose parts are read and no more: a finger on it tells
+/// `at` where it is, tapped, held or going along.
+fn under_a_finger(
+    ui: &Ui<'_>,
+    name: &str,
+    cx: &mut Context<View>,
+    at: impl Fn(&mut View, Point<f32>, &mut Context<View>) + Clone + 'static,
+) -> Option<AnyElement> {
+    if !ui.theme.touch() {
+        return None;
+    }
+    let read = |view: gpui::WeakEntity<View>| {
+        let at = at.clone();
+        move |share: Point<f32>, _: &mut gpui::Window, cx: &mut gpui::App| {
+            view.update(cx, |view, cx| at(view, share, cx)).ok();
+        }
+    };
+    let (tap, held) = (read(cx.weak_entity()), read(cx.weak_entity()));
+    Some(touch::reads(format!("{}-{name}", ui.id), tap, held).into_any_element())
+}
+
+/// A chart's card. What it reads out stands beside its name; in a phone's
+/// column under it, where it has the whole width and its coming and going
+/// moves nothing.
+fn chart_card(
+    ui: &Ui<'_>,
+    name: &str,
+    selector: &'static str,
+    title: gpui::SharedString,
+    readout: AnyElement,
+    body: impl IntoIterator<Item = AnyElement>,
+) -> AnyElement {
+    let (beside, under) = if ui.narrow {
+        (None, Some(readout))
+    } else {
+        (Some(readout), None)
+    };
+    paper::slip_card(
+        ui.id(name),
+        Some(selector),
+        &ui.theme,
+        Some(title),
+        beside,
+        under.into_iter().chain(body),
+    )
+    .into_any_element()
+}
+
+/// The line over a chart: what it says at `rest`, or what is being `read` in
+/// its place. In a phone's column either may wrap, and the chart under the
+/// finger stays where it is: the line is as high as the taller of the two.
+fn over_chart(
+    ui: &Ui<'_>,
+    name: &'static str,
+    rest: gpui::Div,
+    read: Option<gpui::Div>,
+) -> AnyElement {
+    let line = div()
+        .id(ui.id(name))
+        .debug_selector(move || name.into())
+        .w_full()
+        .min_w_0();
+    match read {
+        Some(read) if ui.narrow => line
+            .flex()
+            .flex_row()
+            .items_start()
+            .child(rest.flex_none().w_full().invisible())
+            .child(read.flex_none().w_full().ml(relative(-1.0))),
+        Some(read) => line.child(read),
+        None => line.child(rest),
+    }
+    .into_any_element()
+}
 
 /// Compact KPI tile on a paper slip with optional caption and sand `Readout` progress bar.
 pub(crate) fn kpi_tile(
@@ -80,9 +167,9 @@ pub(crate) fn kpi_tile(
                 .tabular_nums()
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.ink(3).solid())
-                .overflow_hidden()
-                .whitespace_nowrap()
-                .text_ellipsis()
+                .when(!ui.narrow, |el| {
+                    el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                })
                 .child(sub_text),
         );
     }
@@ -110,18 +197,90 @@ pub(crate) fn format_reading_time(ui: &Ui<'_>, rt: ReadingTime) -> gpui::SharedS
     }
 }
 
+/// The rhythm's bars on a phone: painted, all of them in the width there is
+/// however many, and read by where the finger is. A tap opens the one it is
+/// on; a finger held reads it, and those it then goes along.
+fn bars_under_a_finger(
+    ui: &Ui<'_>,
+    bars: Vec<(f32, Hsla)>,
+    hovered: Option<usize>,
+    gap: f32,
+    open: Option<Open>,
+    cx: &mut Context<View>,
+) -> AnyElement {
+    let count = bars.len();
+    let wash = ui.theme.palette.wash_accent();
+    let paint = canvas(
+        |_, _, _| (),
+        move |bounds: Bounds<Pixels>, _, window, _| {
+            let slot = f32::from(bounds.size.width) / count.max(1) as f32;
+            let bar_w = slot - gap.min(slot * 0.3);
+            let round = px(radius::SM.min(bar_w * 0.5));
+            for (i, (bar_h, mut color)) in bars.into_iter().enumerate() {
+                let x = bounds.left() + px(slot * i as f32);
+                if hovered == Some(i) {
+                    let column =
+                        Bounds::new(point(x, bounds.top()), size(px(slot), bounds.size.height));
+                    window.paint_quad(gpui::fill(column, wash));
+                } else if hovered.is_some() {
+                    color.a *= 0.32;
+                }
+                let bar = Bounds::new(
+                    point(x + px((slot - bar_w) * 0.5), bounds.bottom() - px(bar_h)),
+                    size(px(bar_w), px(bar_h)),
+                );
+                window.paint_quad(gpui::fill(bar, color).corner_radii(Corners {
+                    top_left: round,
+                    top_right: round,
+                    ..Default::default()
+                }));
+            }
+        },
+    )
+    .size_full();
+    let (tapped, held) = (cx.weak_entity(), cx.weak_entity());
+    div()
+        .relative()
+        .size_full()
+        .child(paint)
+        .child(touch::reads(
+            format!("{}-rhythm", ui.id),
+            move |share, window, cx| {
+                let entry = tapped
+                    .read_with(cx, |view, _| {
+                        let bars = view.loaded()?.rhythm_bars();
+                        Some(bars.get(part_at(share.x, count)?)?.entry_id.clone())
+                    })
+                    .ok()
+                    .flatten();
+                if let (Some(open), Some(id)) = (&open, entry) {
+                    open(crate::v3::Scope::Entry { id, module: None }, window, cx);
+                }
+            },
+            move |share, _, cx| {
+                held.update(cx, |view, cx| {
+                    if let Some(i) = part_at(share.x, count) {
+                        view.set_hovered_rhythm(i, true, cx);
+                    }
+                })
+                .ok();
+            },
+        ))
+        .into_any_element()
+}
+
 /// Interactive Length Rhythm bar chart — shared by compact rail mode and wide filled mode.
 ///
 /// Every bar sits inside a full-height (`h_full()`) interactive hit column so even
-/// 0-word or tiny bars trigger hover reliably. Includes a dashed horizontal average
-/// reference line, sibling dimming on hover, click-to-open, and a zero-jitter
-/// reserved 2-line detail readout strip.
+/// 0-word or tiny bars trigger hover reliably (on a phone they are painted:
+/// [`bars_under_a_finger`]). Includes a dashed horizontal average reference line,
+/// sibling dimming on hover, click-to-open, and a zero-jitter reserved 2-line
+/// detail readout strip.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_length_rhythm(
     ui: &Ui<'_>,
     bars: &[ChapterBar],
-    docs: &[Document],
-    live: &Live,
+    effective_words: &[u64],
     group_rhythm: &[GroupRhythm],
     hovered_idx: Option<usize>,
     active_entry_id: Option<&str>,
@@ -135,8 +294,7 @@ pub(crate) fn render_length_rhythm(
     let p = ui.theme.palette;
     let s = ui.theme.scale;
 
-    let effective_words: Vec<u64> = bars.iter().map(|b| b.effective_words(live, docs)).collect();
-    let stats = analytics::compute_rhythm_stats(&effective_words);
+    let stats = analytics::compute_rhythm_stats(effective_words);
     let max_words = stats.max_words.max(1);
     let plot_h = if wide { 132.0f32 } else { 68.0f32 };
     let avg_ratio = (stats.avg_words / max_words as f64).clamp(0.0, 1.0) as f32;
@@ -160,32 +318,16 @@ pub(crate) fn render_length_rhythm(
     .left_0()
     .size_full();
 
-    // Full-height interactive bar columns.
-    let mut cols = div()
-        .relative()
-        .size_full()
-        .flex()
-        .flex_row()
-        .items_stretch()
-        .gap(px(if wide { 3.0 } else { 2.0 }));
-
-    for (i, (bar, &words)) in bars.iter().zip(&effective_words).enumerate() {
-        let ratio = if words == 0 {
-            0.0
-        } else {
-            (words as f32 / max_words as f32).clamp(0.0, 1.0)
-        };
+    let bar_of = |i: usize, bar: &ChapterBar, words: u64| -> (f32, Hsla) {
         let bar_h = if words == 0 {
             3.0
         } else {
+            let ratio = (words as f32 / max_words as f32).clamp(0.0, 1.0);
             (plot_h * ratio).max(4.0)
         };
-        let is_hovered = hovered_idx == Some(i);
-        let is_active = active_entry_id == Some(bar.entry_id.as_str());
-
-        let bar_color = if is_hovered {
+        let color = if hovered_idx == Some(i) {
             p.accent.solid()
-        } else if is_active {
+        } else if active_entry_id == Some(bar.entry_id.as_str()) {
             p.accent.alpha(0.85)
         } else if words == 0 {
             p.ink(4).alpha(0.35)
@@ -196,58 +338,77 @@ pub(crate) fn render_length_rhythm(
                 _ => p.ink(2).alpha(0.55),
             }
         };
+        (bar_h, color)
+    };
+    let gap = if wide { 3.0 } else { 2.0 };
 
-        let dim_sibling = any_hovered && !is_hovered;
-        let open_click = open.clone();
-        let eid = bar.entry_id.clone();
-
-        let inner_bar = div()
-            .w_full()
-            .h(px(bar_h))
-            .rounded_t(px(radius::SM))
-            .bg(bar_color)
-            .when(dim_sibling, |el| el.opacity(0.32));
-
-        let col = div()
-            .id(ui.id(&format!("rhythm-bar-{i}-{}", bar.entry_id)))
-            .debug_selector(move || format!("rhythm-bar-{i}"))
-            .flex_1()
-            .min_w(px(3.0))
-            .h_full()
+    let cols = if ui.theme.touch() {
+        let painted = bars
+            .iter()
+            .zip(effective_words)
+            .enumerate()
+            .map(|(i, (bar, &words))| bar_of(i, bar, words))
+            .collect();
+        bars_under_a_finger(ui, painted, hovered_idx, gap, open.clone(), cx)
+    } else {
+        // Full-height interactive bar columns.
+        let mut cols = div()
+            .relative()
+            .size_full()
             .flex()
-            .flex_col()
-            .justify_end()
-            .rounded_t(px(radius::SM))
-            .when(is_hovered, |el| el.bg(p.wash_accent()))
-            .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
-                this.set_hovered_rhythm(i, *hovered, cx);
-            }))
-            // A tap opens it: a finger held on it asks what a pointer over it
-            // does.
-            .when(ui.theme.touch(), |el| {
-                let this = cx.weak_entity();
-                el.relative().child(dr_ui::touch::on_hold(move |_, _, cx| {
-                    let _ = this.update(cx, |this, cx| this.set_hovered_rhythm(i, true, cx));
-                }))
-            })
-            .when_some(open_click, move |el, open| {
-                el.cursor_pointer().on_click(move |_, window, cx| {
-                    open(
-                        crate::v3::Scope::Entry {
-                            id: eid.clone(),
-                            module: None,
-                        },
-                        window,
-                        cx,
-                    )
-                })
-            })
-            .child(inner_bar);
+            .flex_row()
+            .items_stretch()
+            .gap(px(gap));
 
-        cols = cols.child(col);
-    }
+        for (i, (bar, &words)) in bars.iter().zip(effective_words).enumerate() {
+            let (bar_h, bar_color) = bar_of(i, bar, words);
+            let is_hovered = hovered_idx == Some(i);
+            let dim_sibling = any_hovered && !is_hovered;
+            let open_click = open.clone();
+            let eid = bar.entry_id.clone();
+
+            let inner_bar = div()
+                .w_full()
+                .h(px(bar_h))
+                .rounded_t(px(radius::SM))
+                .bg(bar_color)
+                .when(dim_sibling, |el| el.opacity(0.32));
+
+            let col = div()
+                .id(ui.id(&format!("rhythm-bar-{i}-{}", bar.entry_id)))
+                .debug_selector(move || format!("rhythm-bar-{i}"))
+                .flex_1()
+                .min_w(px(3.0))
+                .h_full()
+                .flex()
+                .flex_col()
+                .justify_end()
+                .rounded_t(px(radius::SM))
+                .when(is_hovered, |el| el.bg(p.wash_accent()))
+                .on_hover(cx.listener(move |this, hovered: &bool, _, cx| {
+                    this.set_hovered_rhythm(i, *hovered, cx);
+                }))
+                .when_some(open_click, move |el, open| {
+                    el.cursor_pointer().on_click(move |_, window, cx| {
+                        open(
+                            crate::v3::Scope::Entry {
+                                id: eid.clone(),
+                                module: None,
+                            },
+                            window,
+                            cx,
+                        )
+                    })
+                })
+                .child(inner_bar);
+
+            cols = cols.child(col);
+        }
+        cols.into_any_element()
+    };
 
     let plot = div()
+        .debug_selector(|| "rhythm-plot".into())
         .relative()
         .w_full()
         .h(px(plot_h))
@@ -399,9 +560,9 @@ pub(crate) fn render_length_rhythm(
                     .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.ink(2).solid())
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .when(!ui.narrow, |el| {
+                        el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                    })
                     .child(line1),
             )
             .child(
@@ -410,9 +571,9 @@ pub(crate) fn render_length_rhythm(
                     .tabular_nums()
                     .type_px(s.caption, s.line_caption)
                     .text_color(p.muted().solid())
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .when(!ui.narrow, |el| {
+                        el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                    })
                     .child(line2),
             )
     };
@@ -548,7 +709,7 @@ pub(crate) fn render_length_rhythm(
 /// 53×7 Writing Activity Heatmap card (sand-ink 5-level scale, interactive hover readout).
 pub(crate) fn render_activity_heatmap(
     ui: &Ui<'_>,
-    grid: &HeatmapGrid,
+    grid: &Rc<HeatmapGrid>,
     daily_target: Option<i64>,
     hovered: Option<usize>,
     bounds_slot: Rc<Cell<Option<Bounds<Pixels>>>>,
@@ -558,7 +719,6 @@ pub(crate) fn render_activity_heatmap(
     let p = ui.theme.palette;
     let s = ui.theme.scale;
     let columns = grid.columns.max(1);
-    let cell_count = grid.cells.len();
 
     let header_right = if let Some(cell) = hovered.and_then(|i| grid.cells.get(i)) {
         let hit = daily_target.is_some_and(|t| t > 0) && cell.hit_target;
@@ -596,31 +756,118 @@ pub(crate) fn render_activity_heatmap(
             ))
     };
 
-    // Month labels positioned proportionally across the 53 columns.
+    let level_colors: [Hsla; 5] = [0, 1, 2, 3, 4].map(|l| heat_level_color(p, l));
+
+    let year = if ui.narrow {
+        // The year in two halves, one under the other: in a phone's width
+        // the whole of it would be a row of dots. The weeks end together.
+        let half = columns.div_ceil(2);
+        div()
+            .w_full()
+            .flex()
+            .flex_col()
+            .gap(px(10.0))
+            .child(heat_strip(
+                ui,
+                grid,
+                0..columns - half,
+                half,
+                hovered,
+                None,
+                cx,
+            ))
+            .child(heat_strip(
+                ui,
+                grid,
+                columns - half..columns,
+                half,
+                hovered,
+                Some(bounds_slot),
+                cx,
+            ))
+            .into_any_element()
+    } else {
+        heat_strip(
+            ui,
+            grid,
+            0..columns,
+            columns,
+            hovered,
+            Some(bounds_slot),
+            cx,
+        )
+    };
+
+    let legend = div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .items_center()
+        .justify_end()
+        .gap(px(4.0))
+        .children(
+            level_colors
+                .into_iter()
+                .map(|c| div().w(px(10.0)).h(px(10.0)).rounded(px(radius::SM)).bg(c)),
+        );
+
+    chart_card(
+        ui,
+        "dash-heatmap-card",
+        "dash-heatmap-card",
+        ui.t(v5_stats::ACTIVITY_HEATMAP),
+        header_right.into_any_element(),
+        [year, legend.into_any_element()],
+    )
+}
+
+/// The weeks `weeks` of the year in a row, as wide as `slots` of them, the
+/// last at its end: the months over them, the days of the week beside.
+fn heat_strip(
+    ui: &Ui<'_>,
+    grid: &Rc<HeatmapGrid>,
+    weeks: Range<usize>,
+    slots: usize,
+    hovered: Option<usize>,
+    bounds_slot: Option<Rc<Cell<Option<Bounds<Pixels>>>>>,
+    cx: &mut Context<View>,
+) -> AnyElement {
+    use keys::v5_stats;
+    let p = ui.theme.palette;
+    let s = ui.theme.scale;
+    // The empty places before the first week.
+    let before = slots - weeks.len();
+    let days = weeks.start * 7..(weeks.end * 7).min(grid.cells.len());
+    // The days' names (a phone's are larger), 4 from the weeks.
+    let beside = if ui.narrow { 34.0 } else { 28.0 };
+
     let month_row = div()
         .relative()
-        .w_full()
         .h(px(16.0))
-        .ml(px(28.0))
+        .ml(px(beside))
         .font_role(Role::Index)
         .type_px(s.caption, s.caption)
         .text_color(p.muted().solid())
-        .children(grid.month_labels.iter().map(|(col, label)| {
-            div()
-                .absolute()
-                .top_0()
-                .left(relative(*col as f32 / columns as f32))
-                .whitespace_nowrap()
-                .child(label.clone())
-        }));
+        .children(
+            grid.month_labels
+                .iter()
+                .filter(|(week, _)| weeks.contains(week))
+                .map(|(week, label)| {
+                    let at = (week - weeks.start + before) as f32 / slots as f32;
+                    div()
+                        .absolute()
+                        .top_0()
+                        .left(relative(at))
+                        .whitespace_nowrap()
+                        .child(label.clone())
+                }),
+        );
 
     let weekday_col = div()
         .flex_none()
-        .w(px(24.0))
-        .h(px(98.0))
+        .w(px(beside - 4.0))
         .flex()
         .flex_col()
-        .justify_between()
         .font_role(Role::Index)
         .type_px(s.caption, s.caption)
         .text_color(p.muted().solid())
@@ -637,7 +884,8 @@ pub(crate) fn render_activity_heatmap(
             .into_iter()
             .map(|k| {
                 div()
-                    .h(px(14.0))
+                    .flex_1()
+                    .min_h_0()
                     .flex()
                     .items_center()
                     .children(k.map(|key| ui.t(key)))
@@ -646,19 +894,21 @@ pub(crate) fn render_activity_heatmap(
 
     let level_colors: [Hsla; 5] = [0, 1, 2, 3, 4].map(|l| heat_level_color(p, l));
     let ring_color = p.ink(1).alpha(0.75);
-    let paint_levels: Vec<u8> = grid.cells.iter().map(|c| c.level).collect();
+    let (shown, first) = (grid.clone(), days.start);
+    let paint_days = days.clone();
     let paint_bounds = bounds_slot.clone();
-
     let grid_canvas = canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
-            paint_bounds.set(Some(bounds));
+            if let Some(slot) = paint_bounds {
+                slot.set(Some(bounds));
+            }
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
             if w <= 0.0 || h <= 0.0 {
                 return;
             }
-            let col_step = w / columns as f32;
+            let col_step = w / slots as f32;
             let row_step = h / 7.0;
             let cell = (col_step.min(row_step) - 2.5).max(4.0);
             let pad_x = (col_step - cell) * 0.5;
@@ -666,17 +916,16 @@ pub(crate) fn render_activity_heatmap(
             let ox = f32::from(bounds.origin.x);
             let oy = f32::from(bounds.origin.y);
 
-            for (i, &lvl) in paint_levels.iter().enumerate() {
-                let col = i / 7;
-                let row = i % 7;
+            for day in paint_days {
+                let (col, row) = (before + (day - first) / 7, day % 7);
                 let x = ox + col as f32 * col_step + pad_x;
                 let y = oy + row as f32 * row_step + pad_y;
                 let rect = Bounds::new(point(px(x), px(y)), size(px(cell), px(cell)));
-                let color = level_colors[usize::from(lvl.min(4))];
+                let color = level_colors[usize::from(shown.cells[day].level.min(4))];
                 window
                     .paint_quad(gpui::fill(rect, color).corner_radii(Corners::all(px(radius::SM))));
 
-                if hovered == Some(i) {
+                if hovered == Some(day) {
                     let ring = Bounds::new(
                         point(px(x - 1.0), px(y - 1.0)),
                         size(px(cell + 2.0), px(cell + 2.0)),
@@ -695,86 +944,87 @@ pub(crate) fn render_activity_heatmap(
     )
     .size_full();
 
+    // The day at a share of the weeks' width and height.
+    let day_at = move |share: Point<f32>| -> Option<usize> {
+        let week = part_at(share.x, slots)?.checked_sub(before)?;
+        let day = first + week * 7 + part_at(share.y, 7)?;
+        days.contains(&day).then_some(day)
+    };
+    let name = format!("dash-heatmap-cells-{first}");
+    let under = under_a_finger(ui, &name, cx, {
+        let day_at = day_at.clone();
+        move |view, share, cx| {
+            if let Some(day) = day_at(share) {
+                view.set_hovered_heatmap(Some(day), cx);
+            }
+        }
+    });
     let move_bounds = bounds_slot;
     let interactive_grid = div()
-        .id(ui.id("dash-heatmap-cells"))
-        .debug_selector(|| "dash-heatmap-cells".into())
+        .id(ui.id(&name))
+        .debug_selector(move || {
+            if first == 0 {
+                "dash-heatmap-cells".into()
+            } else {
+                "dash-heatmap-cells-late".into()
+            }
+        })
+        .relative()
         .flex_1()
         .min_w_0()
-        .h(px(98.0))
-        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-            let Some(bounds) = move_bounds.get() else {
-                return;
-            };
-            let w = f32::from(bounds.size.width);
-            let h = f32::from(bounds.size.height);
-            if w <= 0.0 || h <= 0.0 {
-                return;
-            }
-            let local = e.position - bounds.origin;
-            let col = ((f32::from(local.x) / w) * columns as f32).floor() as isize;
-            let row = ((f32::from(local.y) / h) * 7.0).floor() as isize;
-            let idx = if col >= 0 && (col as usize) < columns && (0..7).contains(&row) {
-                let i = col as usize * 7 + row as usize;
-                (i < cell_count).then_some(i)
+        // A day is square; across a wide page the weeks stand further apart.
+        .map(|el| {
+            if ui.narrow {
+                el.aspect_ratio(slots as f32 / 7.0)
             } else {
-                None
-            };
-            this.set_hovered_heatmap(idx, cx);
-        }))
-        .on_hover(cx.listener(|this, on: &bool, _, cx| {
-            if !*on {
-                this.set_hovered_heatmap(None, cx);
+                el.h(px(98.0))
             }
-        }))
-        .child(grid_canvas);
+        })
+        .when(!ui.theme.touch(), |el| {
+            el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let Some(bounds) = move_bounds.as_ref().and_then(|slot| slot.get()) else {
+                    return;
+                };
+                let day = bounds.contains(&e.position).then(|| {
+                    let from = e.position - bounds.origin;
+                    day_at(point(
+                        f32::from(from.x) / f32::from(bounds.size.width).max(1.0),
+                        f32::from(from.y) / f32::from(bounds.size.height).max(1.0),
+                    ))
+                });
+                this.set_hovered_heatmap(day.flatten(), cx);
+            }))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                if !*on {
+                    this.set_hovered_heatmap(None, cx);
+                }
+            }))
+        })
+        .child(grid_canvas)
+        .children(under);
 
-    let legend = div()
+    div()
         .w_full()
         .flex()
-        .flex_row()
-        .items_center()
-        .justify_end()
+        .flex_col()
         .gap(px(4.0))
-        .children(
-            level_colors
-                .into_iter()
-                .map(|c| div().w(px(10.0)).h(px(10.0)).rounded(px(radius::SM)).bg(c)),
-        );
-
-    paper::slip_card(
-        ui.id("dash-heatmap-card"),
-        Some("dash-heatmap-card"),
-        &ui.theme,
-        Some(ui.t(v5_stats::ACTIVITY_HEATMAP)),
-        Some(header_right.into_any_element()),
-        vec![
+        .child(month_row)
+        .child(
             div()
                 .w_full()
                 .flex()
-                .flex_col()
+                .flex_row()
+                .items_stretch()
                 .gap(px(4.0))
-                .child(month_row)
-                .child(
-                    div()
-                        .w_full()
-                        .flex()
-                        .flex_row()
-                        .items_center()
-                        .gap(px(4.0))
-                        .child(weekday_col)
-                        .child(interactive_grid),
-                )
-                .into_any_element(),
-            legend.into_any_element(),
-        ],
-    )
-    .into_any_element()
+                .child(weekday_col)
+                .child(interactive_grid),
+        )
+        .into_any_element()
 }
 
 pub(crate) fn render_daily_trend(
     ui: &Ui<'_>,
-    trend: &DailyTrend,
+    trend: &Rc<DailyTrend>,
     range: TrendRange,
     daily_target: Option<i64>,
     hovered: Option<usize>,
@@ -807,7 +1057,7 @@ pub(crate) fn render_daily_trend(
     });
 
     // Sub-header readout / legend (zero-jitter).
-    let readout = if let Some(pt) = hovered.and_then(|i| trend.points.get(i)) {
+    let read = hovered.and_then(|i| trend.points.get(i)).map(|pt| {
         let hit = daily_target.is_some_and(|t| t > 0) && pt.hit_target;
         let summary = format!(
             "{} · {} · {}: {}",
@@ -817,8 +1067,6 @@ pub(crate) fn render_daily_trend(
             ui.n(pt.rolling_avg_7.round() as i64)
         );
         div()
-            .id(ui.id("daily-trend-readout"))
-            .debug_selector(|| "daily-trend-readout".into())
             .min_w_0()
             .flex()
             .flex_row()
@@ -831,9 +1079,9 @@ pub(crate) fn render_daily_trend(
             .child(
                 div()
                     .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .when(!ui.narrow, |el| {
+                        el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                    })
                     .child(summary),
             )
             .when(hit, |el| {
@@ -845,17 +1093,16 @@ pub(crate) fn render_daily_trend(
                     )),
                 )
             })
-    } else {
+    });
+    let rest = {
         let mut strip = div()
-            .id(ui.id("daily-trend-readout"))
-            .debug_selector(|| "daily-trend-readout".into())
             .w_full()
             .flex()
             .flex_row()
             .flex_wrap()
             .items_center()
             .justify_between()
-            .gap(px(8.0))
+            .gap_x(px(8.0))
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
@@ -900,9 +1147,10 @@ pub(crate) fn render_daily_trend(
         }
         strip
     };
+    let readout = over_chart(ui, "daily-trend-readout", rest, read);
 
-    let points = trend.points.clone();
-    let count = points.len();
+    let painted = trend.clone();
+    let count = trend.points.len();
     let max_val = trend.max_value.max(1.0);
     let target_val = daily_target.filter(|&t| t > 0).map(|t| t as f64);
     let paint_bounds = bounds_slot.clone();
@@ -918,6 +1166,7 @@ pub(crate) fn render_daily_trend(
     let chart_canvas = canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
+            let points = &painted.points;
             paint_bounds.set(Some(bounds));
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
@@ -1028,25 +1277,38 @@ pub(crate) fn render_daily_trend(
         .h(px(156.0))
         .border_b(px(surface::HAIRLINE))
         .border_color(p.hairline())
-        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-            let Some(bounds) = move_bounds.get() else {
-                return;
-            };
-            let w = f32::from(bounds.size.width);
-            if w <= 0.0 || count == 0 {
-                return;
-            }
-            let local_x = f32::from(e.position.x - bounds.origin.x);
-            let idx = ((local_x / w) * count as f32).floor() as isize;
-            let hit = (idx >= 0 && (idx as usize) < count).then_some(idx as usize);
-            this.set_hovered_daily(hit, cx);
-        }))
-        .on_hover(cx.listener(|this, on: &bool, _, cx| {
-            if !*on {
-                this.set_hovered_daily(None, cx);
-            }
-        }))
-        .child(chart_canvas);
+        .relative()
+        .when(!ui.theme.touch(), |el| {
+            el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let Some(bounds) = move_bounds.get() else {
+                    return;
+                };
+                let w = f32::from(bounds.size.width);
+                if w <= 0.0 || count == 0 {
+                    return;
+                }
+                let local_x = f32::from(e.position.x - bounds.origin.x);
+                let idx = ((local_x / w) * count as f32).floor() as isize;
+                let hit = (idx >= 0 && (idx as usize) < count).then_some(idx as usize);
+                this.set_hovered_daily(hit, cx);
+            }))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                if !*on {
+                    this.set_hovered_daily(None, cx);
+                }
+            }))
+        })
+        .child(chart_canvas)
+        .children(under_a_finger(
+            ui,
+            "dash-daily-plot",
+            cx,
+            move |view, share, cx| {
+                if let Some(i) = part_at(share.x, count) {
+                    view.set_hovered_daily(Some(i), cx);
+                }
+            },
+        ));
 
     let axis_row = axis_dates_row(
         ui,
@@ -1062,7 +1324,7 @@ pub(crate) fn render_daily_trend(
         Some(ui.t(v5_stats::DAILY_TREND)),
         Some(switcher.into_any_element()),
         vec![
-            readout.into_any_element(),
+            readout,
             plot_box.into_any_element(),
             axis_row.into_any_element(),
         ],
@@ -1072,7 +1334,7 @@ pub(crate) fn render_daily_trend(
 
 pub(crate) fn render_cumulative_growth(
     ui: &Ui<'_>,
-    series: &CumulativeSeries,
+    series: &Rc<CumulativeSeries>,
     range: TrendRange,
     word_target: Option<i64>,
     hovered: Option<usize>,
@@ -1089,16 +1351,15 @@ pub(crate) fn render_cumulative_growth(
         TrendRange::D365 => ui.t(v5_stats::RANGE365D),
     });
 
-    let readout = if let Some(pt) = hovered.and_then(|i| series.points.get(i)) {
+    let read = hovered.and_then(|i| series.points.get(i)).map(|pt| {
         div()
-            .id(ui.id("cumulative-readout"))
-            .debug_selector(|| "cumulative-readout".into())
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
             .text_color(p.ink(1).solid())
             .child(format!("{} · {}", pt.day, ui.words(pt.total_words)))
-    } else if let Some(eta) = &series.eta {
+    });
+    let rest = if let Some(eta) = &series.eta {
         let eta_text = match eta {
             ProjectedEta::TargetReached => ui.t(v5_stats::ETA_TARGET_REACHED),
             ProjectedEta::NoPace => ui.t(v5_stats::ETA_NO_PACE),
@@ -1107,14 +1368,13 @@ pub(crate) fn render_cumulative_growth(
             }
         };
         div()
-            .id(ui.id("cumulative-readout"))
-            .debug_selector(|| "cumulative-readout".into())
             .w_full()
             .flex()
             .flex_row()
+            .when(ui.narrow, |el| el.flex_wrap())
             .items_center()
             .justify_between()
-            .gap(px(8.0))
+            .gap_x(px(8.0))
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
@@ -1131,25 +1391,24 @@ pub(crate) fn render_cumulative_growth(
             .child(
                 div()
                     .min_w_0()
-                    .overflow_hidden()
-                    .whitespace_nowrap()
-                    .text_ellipsis()
+                    .when(!ui.narrow, |el| {
+                        el.overflow_hidden().whitespace_nowrap().text_ellipsis()
+                    })
                     .text_color(p.ink(2).solid())
                     .child(format!("{}: {}", ui.t(v5_stats::PROJECTED_ETA), eta_text)),
             )
     } else {
         div()
-            .id(ui.id("cumulative-readout"))
-            .debug_selector(|| "cumulative-readout".into())
             .font_role(Role::Index)
             .tabular_nums()
             .type_px(s.caption, s.line_caption)
             .text_color(p.muted().solid())
             .child(format!("+{}", ui.words(series.net_gain)))
     };
+    let readout = over_chart(ui, "cumulative-readout", rest, read);
 
-    let points = series.points.clone();
-    let count = points.len();
+    let painted = series.clone();
+    let count = series.points.len();
     let max_words = series.max_words.max(1) as f64;
     let target_val = word_target.filter(|&t| t > 0).map(|t| t as f64);
     let paint_bounds = bounds_slot.clone();
@@ -1163,6 +1422,7 @@ pub(crate) fn render_cumulative_growth(
     let chart_canvas = canvas(
         |_, _, _| (),
         move |bounds: Bounds<Pixels>, _, window, _| {
+            let points = &painted.points;
             paint_bounds.set(Some(bounds));
             let w = f32::from(bounds.size.width);
             let h = f32::from(bounds.size.height);
@@ -1258,25 +1518,38 @@ pub(crate) fn render_cumulative_growth(
         .h(px(156.0))
         .border_b(px(surface::HAIRLINE))
         .border_color(p.hairline())
-        .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-            let Some(bounds) = move_bounds.get() else {
-                return;
-            };
-            let w = f32::from(bounds.size.width);
-            if w <= 0.0 || count == 0 {
-                return;
-            }
-            let local_x = f32::from(e.position.x - bounds.origin.x);
-            let idx = ((local_x / w) * count as f32).floor() as isize;
-            let hit = (idx >= 0 && (idx as usize) < count).then_some(idx as usize);
-            this.set_hovered_cumulative(hit, cx);
-        }))
-        .on_hover(cx.listener(|this, on: &bool, _, cx| {
-            if !*on {
-                this.set_hovered_cumulative(None, cx);
-            }
-        }))
-        .child(chart_canvas);
+        .relative()
+        .when(!ui.theme.touch(), |el| {
+            el.on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
+                let Some(bounds) = move_bounds.get() else {
+                    return;
+                };
+                let w = f32::from(bounds.size.width);
+                if w <= 0.0 || count == 0 {
+                    return;
+                }
+                let local_x = f32::from(e.position.x - bounds.origin.x);
+                let idx = ((local_x / w) * count as f32).floor() as isize;
+                let hit = (idx >= 0 && (idx as usize) < count).then_some(idx as usize);
+                this.set_hovered_cumulative(hit, cx);
+            }))
+            .on_hover(cx.listener(|this, on: &bool, _, cx| {
+                if !*on {
+                    this.set_hovered_cumulative(None, cx);
+                }
+            }))
+        })
+        .child(chart_canvas)
+        .children(under_a_finger(
+            ui,
+            "dash-cumulative-plot",
+            cx,
+            move |view, share, cx| {
+                if let Some(i) = part_at(share.x, count) {
+                    view.set_hovered_cumulative(Some(i), cx);
+                }
+            },
+        ));
 
     let axis_row = axis_dates_row(
         ui,
@@ -1292,7 +1565,7 @@ pub(crate) fn render_cumulative_growth(
         Some(ui.t(v5_stats::CUMULATIVE_GROWTH)),
         Some(range_badge.into_any_element()),
         vec![
-            readout.into_any_element(),
+            readout,
             plot_box.into_any_element(),
             axis_row.into_any_element(),
         ],
@@ -1379,6 +1652,8 @@ pub(crate) fn render_weekday_distribution(
     };
 
     let mut cols = div()
+        .debug_selector(|| "dash-weekday-plot".into())
+        .relative()
         .w_full()
         .h(px(plot_h + 24.0))
         .flex()
@@ -1415,9 +1690,11 @@ pub(crate) fn render_weekday_distribution(
                 .gap(px(4.0))
                 .rounded(px(radius::SM))
                 .when(is_hot, |el| el.bg(p.wash_accent()))
-                .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                    this.set_hovered_weekday(i, *on, cx);
-                }))
+                .when(!ui.theme.touch(), |el| {
+                    el.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                        this.set_hovered_weekday(i, *on, cx);
+                    }))
+                })
                 .child(
                     div()
                         .w_full()
@@ -1450,15 +1727,19 @@ pub(crate) fn render_weekday_distribution(
         );
     }
 
-    paper::slip_card(
-        ui.id("dash-weekday-card"),
-        Some("dash-weekday-card"),
-        &ui.theme,
-        Some(ui.t(v5_stats::WEEKDAY_DISTRIBUTION)),
-        Some(header_right.into_any_element()),
-        vec![cols.into_any_element()],
+    let cols = cols.children(under_a_finger(ui, "dash-weekday", cx, |view, share, cx| {
+        if let Some(day) = part_at(share.x, 7) {
+            view.set_hovered_weekday(day, true, cx);
+        }
+    }));
+    chart_card(
+        ui,
+        "dash-weekday-card",
+        "dash-weekday-card",
+        ui.t(v5_stats::WEEKDAY_DISTRIBUTION),
+        header_right.into_any_element(),
+        [cols.into_any_element()],
     )
-    .into_any_element()
 }
 
 /// Auto-binned Document Length Distribution Histogram with Mean & Median readouts.
@@ -1513,9 +1794,15 @@ pub(crate) fn render_length_histogram(
             .child(ui.small("—"))
             .into_any_element()
     } else {
+        let count = dist.bins.len();
+        // A phone's column is too narrow for both ends of every bin: the
+        // ends stand between the bars instead.
+        let ends_between = ui.narrow && count > 1;
         let mut cols = div()
+            .debug_selector(|| "dash-hist-plot".into())
+            .relative()
             .w_full()
-            .h(px(plot_h + 36.0))
+            .h(px(plot_h + if ends_between { 18.0 } else { 36.0 }))
             .flex()
             .flex_row()
             .items_stretch()
@@ -1557,9 +1844,11 @@ pub(crate) fn render_length_histogram(
                     .gap(px(4.0))
                     .rounded(px(radius::SM))
                     .when(is_hot, |el| el.bg(p.wash_accent()))
-                    .on_hover(cx.listener(move |this, on: &bool, _, cx| {
-                        this.set_hovered_hist(i, *on, cx);
-                    }))
+                    .when(!ui.theme.touch(), |el| {
+                        el.on_hover(cx.listener(move |this, on: &bool, _, cx| {
+                            this.set_hovered_hist(i, *on, cx);
+                        }))
+                    })
                     .child(
                         div()
                             .w_full()
@@ -1595,7 +1884,7 @@ pub(crate) fn render_length_histogram(
                                     .when(any_hot && !is_hot, |el| el.opacity(0.32)),
                             ),
                     )
-                    .child(
+                    .children((!ends_between).then(|| {
                         div()
                             .w_full()
                             .text_center()
@@ -1610,22 +1899,57 @@ pub(crate) fn render_length_histogram(
                             .overflow_hidden()
                             .whitespace_nowrap()
                             .text_ellipsis()
-                            .child(range_lbl),
-                    ),
+                            .child(range_lbl)
+                    })),
             );
         }
-        cols.into_any_element()
+        let cols = cols.children(under_a_finger(
+            ui,
+            "dash-hist",
+            cx,
+            move |view, share, cx| {
+                if let Some(bin) = part_at(share.x, count) {
+                    view.set_hovered_hist(bin, true, cx);
+                }
+            },
+        ));
+        let mut body = div().w_full().flex().flex_col().gap(px(4.0)).child(cols);
+        if ends_between {
+            let ends = dist.bins.iter().map(|bin| bin.min_words);
+            let last = dist.bins.last().map(|bin| bin.max_words + 1);
+            let part = 1.0 / count as f32;
+            body = body.child(
+                div()
+                    .relative()
+                    .w_full()
+                    .h(px(s.line_caption))
+                    .font_role(Role::Index)
+                    .tabular_nums()
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.muted().solid())
+                    .children(ends.chain(last).enumerate().map(|(i, end)| {
+                        div()
+                            .absolute()
+                            .top_0()
+                            .left(relative((i as f32 - 0.5) * part))
+                            .w(relative(part))
+                            .text_center()
+                            .whitespace_nowrap()
+                            .child(analytics::compact_bound(end))
+                    })),
+            );
+        }
+        body.into_any_element()
     };
 
-    paper::slip_card(
-        ui.id("dash-length-hist-card"),
-        Some("dash-length-hist-card"),
-        &ui.theme,
-        Some(ui.t(v5_stats::LENGTH_DISTRIBUTION)),
-        Some(header_right.into_any_element()),
-        vec![body],
+    chart_card(
+        ui,
+        "dash-length-hist-card",
+        "dash-length-hist-card",
+        ui.t(v5_stats::LENGTH_DISTRIBUTION),
+        header_right.into_any_element(),
+        [body],
     )
-    .into_any_element()
 }
 
 pub(crate) fn render_structure_reading(

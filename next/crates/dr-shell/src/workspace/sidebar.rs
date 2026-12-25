@@ -76,7 +76,7 @@ impl LeftTab {
 pub enum RightTab {
     Review,
     /// 「关系」 (RL, `kernel-v5.md` §19): drawn by a module
-    /// ([`crate::pages::set_relations`]); it never fills the window.
+    /// ([`crate::pages::set_relations`]).
     Relations,
     Library,
     Stats,
@@ -540,9 +540,6 @@ pub(super) fn phone_right(
             entity.update(cx, |ws, cx| {
                 if ws.right.panes.focused_tab() == tab {
                     return;
-                }
-                if tab == RightTab::Stats && ws.is_filled(FillPlace::Right) {
-                    ws.exit_fill(window, cx);
                 }
                 RightTab::click(ws, pane, tab, window, cx);
             });

@@ -235,7 +235,7 @@ fn moons(
             .role(gpui::Role::Button)
             .aria_label(label)
     };
-    if !open || !ws.phone_fills(side) {
+    if !open || !ws.phone_fills() {
         return glass::glass_box(
             id,
             Kind::Rest,
