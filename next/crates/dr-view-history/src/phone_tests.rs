@@ -373,6 +373,33 @@ fn an_entry_without_snapshots_says_so_and_one_can_be_saved(cx: &mut TestAppConte
 }
 
 #[gpui::test]
+fn the_page_goes_when_it_is_put_away_and_not_before_a_save_is_done(cx: &mut TestAppContext) {
+    let (_dir, ws, target) = setup();
+    let (page, said, cx) = open(cx, &ws, &target);
+    until(&page, cx, "the empty list", |d| !d.busy);
+    tap(cx, "entry-history-page-back");
+    pump(cx);
+    assert_eq!(said.borrow().as_slice(), [HistoryEvent::Close]);
+
+    // Put away while a snapshot is being saved: it goes once that is done.
+    let (page, said, cx) = open(cx, &ws, &target);
+    until(&page, cx, "the empty list", |d| !d.busy);
+    page.update(cx, |d, cx| {
+        d.save(cx);
+        d.close(cx);
+    });
+    assert!(said.borrow().is_empty());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while said.borrow().is_empty() {
+        assert!(Instant::now() < deadline, "the page never goes");
+        pump(cx);
+    }
+    let points = ws.run::<api::List>(&Actor::User, target.clone()).unwrap();
+    assert_eq!(points.output.len(), 1);
+    ws.close();
+}
+
+#[gpui::test]
 fn an_entry_without_prose_shows_its_fields(cx: &mut TestAppContext) {
     let (_dir, ws, target) = setup();
     call(

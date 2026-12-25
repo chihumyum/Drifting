@@ -23,7 +23,7 @@ use dr_ui::{
     Theme, anim,
     components::{Button, Loading, scroll_y},
     fonts::{Role, weight},
-    sand::{self, Icon, KindMark},
+    sand::{self, Icon, MARK_SLOT, MarkLook, paint_kind_mark},
     style::DrStyled,
     tokens::{Palette, Rgb, TypeScale, surface::HAIRLINE},
     touch,
@@ -682,10 +682,13 @@ impl EntryHistoryDialog {
 
     /// A restore was refused: what it is asked with is read afresh, and the
     /// author asks again.
-    pub(super) fn refused(&mut self) {
+    pub(super) fn refused(&mut self, cx: &mut Context<Self>) {
         if let Some(phone) = &mut self.phone {
             phone.guarding = None;
             self.preview = None;
+            if phone.left {
+                cx.emit(HistoryEvent::Close);
+            }
         }
     }
 
@@ -1393,14 +1396,24 @@ fn title_row(
         .flex()
         .gap(px(MARK_GAP))
         .children(mark.map(|(kind, color)| {
-            let mark = KindMark::new("entry-history-mark", kind).scale(MARK / 14.0);
-            div()
-                .flex_none()
-                .pt(px((line - MARK) / 2.0))
-                .child(match color {
-                    Some(color) => mark.color(color),
-                    None => mark,
-                })
+            // It stands: every version has its own title, and a mark that
+            // arrived with each would flicker under the finger.
+            let look = MarkLook {
+                kind,
+                color,
+                hollow: false,
+                level: 1.0,
+                stretch: (1.0, 1.0),
+            };
+            div().flex_none().pt(px((line - MARK) / 2.0)).child(
+                canvas(
+                    |_, _, _| (),
+                    move |bounds, _, window, cx| {
+                        paint_kind_mark(bounds, MARK / MARK_SLOT, look, p, window, cx)
+                    },
+                )
+                .size(px(MARK)),
+            )
         }))
         .child(
             div()

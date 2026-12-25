@@ -305,7 +305,7 @@ impl EntryHistoryDialog {
                     }
                     Err(e) => {
                         d.error = Some(e.to_string());
-                        d.refused();
+                        d.refused(cx);
                         // Keep the old preview. Selecting again explicitly reads
                         // fresh guards; a refused restore never retries silently.
                         if d.pending_seq > d.known_seq {

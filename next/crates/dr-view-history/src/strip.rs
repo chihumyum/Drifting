@@ -152,12 +152,15 @@ pub fn day_starts<Tz: TimeZone>(tz: &Tz, ts: &[i64]) -> Vec<usize> {
 /// Where the days' names stand: `wanted` is each name's place and width,
 /// left to right, in a row `end` long. A name begins under its tick, moves
 /// back from the row's end if it must, and is left out where the next day's
-/// has no room beside it.
+/// has no room beside it. The day that is under way where the row begins is
+/// named there.
 pub fn labels(wanted: &[(f32, f32)], end: f32) -> Vec<Option<f32>> {
     const BETWEEN: f32 = 8.0;
     let mut out = vec![None; wanted.len()];
     let mut limit = end;
-    for (slot, &(x, width)) in out.iter_mut().zip(wanted).rev() {
+    let under_way = wanted.iter().rposition(|&(x, _)| x < 0.0);
+    for (i, (slot, &(x, width))) in out.iter_mut().zip(wanted).enumerate().rev() {
+        let x = if under_way == Some(i) { 0.0 } else { x };
         // Only the last name may move back: another would leave its tick.
         let at = if limit == end { x.min(end - width) } else { x };
         if at + width <= limit {
@@ -294,6 +297,16 @@ mod tests {
         assert_eq!(
             labels(&[(0.0, 30.0), (300.0, 30.0), (320.0, 28.0)], WIDTH),
             [Some(0.0), None, Some(320.0)]
+        );
+        // A day whose first tick is past the row's start is named there,
+        // until the next day's name reaches it.
+        assert_eq!(
+            labels(&[(-90.0, 30.0), (-40.0, 30.0), (100.0, 28.0)], WIDTH),
+            [Some(-90.0), Some(0.0), Some(100.0)]
+        );
+        assert_eq!(
+            labels(&[(-40.0, 30.0), (20.0, 28.0)], WIDTH),
+            [None, Some(20.0)]
         );
     }
 
