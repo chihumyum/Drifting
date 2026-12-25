@@ -37,7 +37,7 @@ use dr_view_shelf_art::{
 use gpui::{
     AnyElement, App, ClickEvent, Context, Div, ElementId, InteractiveElement, IntoElement,
     ParentElement, SharedString, StatefulInteractiveElement, Styled, Window, canvas, div,
-    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px,
+    linear_color_stop, linear_gradient, prelude::FluentBuilder as _, px, relative,
 };
 
 use crate::art;
@@ -431,9 +431,12 @@ fn cover(
         .child(paper)
         .into_any_element()
     };
-    let line = match book.edited_ms {
-        Some(at) => format!("{} · {}", amount(&book, cx), format::ago(at, now, cx)),
-        None => amount(&book, cx),
+    let (amount, when) = match book.edited_ms {
+        Some(at) => (
+            format!("{} · ", amount(&book, cx)),
+            Some(format::ago(at, now, cx)),
+        ),
+        None => (amount(&book, cx), None),
     };
     let place = format!("shelf-card-{}", book.id);
     div()
@@ -461,12 +464,17 @@ fn cover(
         .child(
             div()
                 .mx(px(RIM))
-                .truncate()
+                // Where both do not fit on a line, the time goes under.
+                .flex()
+                .flex_row()
+                .flex_wrap()
+                .whitespace_nowrap()
                 .font_role(Role::Index)
                 .tabular_nums()
                 .type_px(s.caption, s.line_caption)
                 .text_color(p.muted().solid())
-                .child(line),
+                .child(amount)
+                .children(when),
         )
         // A sample written this launch lands on its own ring once it is
         // first drawn (M24).
@@ -803,6 +811,9 @@ pub(crate) struct Pill {
     pub ink: Option<Rgb>,
     /// It does not answer.
     pub off: bool,
+    /// One of two that share a row while both can say all of their words;
+    /// else each has a row.
+    pub shares: bool,
 }
 
 impl Default for Pill {
@@ -812,6 +823,7 @@ impl Default for Pill {
             main: false,
             ink: None,
             off: false,
+            shares: false,
         }
     }
 }
@@ -847,8 +859,10 @@ pub(crate) fn pill(
         cx,
     )
     .debug_selector(move || selector)
-    .flex_1()
-    .min_w_0()
+    .map(|el| match look.shares {
+        true => el.flex_grow(1.0).flex_basis(relative(0.46)),
+        false => el.flex_1().min_w_0(),
+    })
     .h(px(look.height))
     .px(px(12.0))
     .rounded_full()
@@ -864,7 +878,14 @@ pub(crate) fn pill(
     .type_px(s.body, s.line_body)
     .text_color(ink)
     .children(icon.map(|icon| sand::icon(icon, 18.0, ink)))
-    .child(div().min_w_0().truncate().child(label))
+    .child(
+        div()
+            .map(|el| match look.shares {
+                true => el.flex_none().whitespace_nowrap(),
+                false => el.min_w_0().truncate(),
+            })
+            .child(label),
+    )
 }
 
 // The cards at the foot.
@@ -1219,6 +1240,7 @@ fn question(
     let look = Pill {
         height: 44.0,
         off: busy,
+        shares: true,
         ..Pill::default()
     };
     let back: touch::Close = {
@@ -1283,6 +1305,7 @@ fn question(
                 .mt(px(14.0))
                 .flex()
                 .flex_row()
+                .flex_wrap()
                 .gap(px(10.0))
                 .child(no)
                 .child(yes),
