@@ -75,13 +75,16 @@ pub(super) struct Version {
     content: Content,
     /// Its fields and the like, as the desktop lists them; `None` until the
     /// whole of it is read.
-    facts: Rc<RefCell<Option<Vec<(String, PreviewValue)>>>>,
+    facts: Facts,
 }
+
+/// What an entry kept beside its bodies, once it is read.
+type Facts = Rc<RefCell<Option<Vec<(String, PreviewValue)>>>>;
 
 enum Content {
     /// Its prose, not drawn yet.
     Read(Vec<Body>),
-    Drawn(Drawn),
+    Drawn(Box<Drawn>),
     /// An entry with no prose of its own.
     Bare,
     Failed(String),
@@ -845,11 +848,11 @@ impl EntryHistoryDialog {
                 e.set_embed_views(Some(Rc::new(Embeds(embeds))), cx);
                 e
             });
-            version.content = Content::Drawn(Drawn {
+            version.content = Content::Drawn(Box::new(Drawn {
                 editor,
                 style: style.clone(),
                 last,
-            });
+            }));
         }
         if let Content::Drawn(drawn) = &mut version.content {
             let restyled = drawn.style != style;
@@ -1469,7 +1472,7 @@ struct Slots {
     title: SharedString,
     mark: Option<(sand::Kind, Option<Rgb>)>,
     names: Vec<Option<SharedString>>,
-    facts: Rc<RefCell<Option<Vec<(String, PreviewValue)>>>>,
+    facts: Facts,
     foot: f32,
 }
 
