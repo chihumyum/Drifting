@@ -103,6 +103,58 @@ pub fn word_range(text: &str, byte: usize) -> Range<usize> {
         .map_or(byte..byte, |s| s.range.clone())
 }
 
+/// Whether `c` closes what a sentence quoted or bracketed.
+fn closes(c: char) -> bool {
+    matches!(
+        c,
+        '”' | '’' | '」' | '』' | '）' | ')' | '】' | '》' | '〉' | '"' | '\'' | ']'
+    )
+}
+
+/// The sentence around `byte`: what a held finger selects. It ends after
+/// 。！？ (and `.` `!` `?` where the word ends, and an ellipsis that a
+/// closing mark or the paragraph's end follows) with the marks that close
+/// it (`”` `」` …); the spaces before a sentence are not its own. At the end
+/// of the text, the last one.
+pub fn sentence_range(text: &str, byte: usize) -> Range<usize> {
+    let byte = byte.min(text.len());
+    let trimmed = |start: usize, end: usize| {
+        let s = &text[start..end];
+        let lead = s.len() - s.trim_start().len();
+        start + lead..start + lead + s.trim().len()
+    };
+    let mut start = 0;
+    let mut last = 0..0;
+    let mut chars = text.char_indices().peekable();
+    while let Some((_, c)) = chars.next() {
+        let next = chars.peek().map(|&(_, c)| c);
+        let ends = match c {
+            '。' | '！' | '？' => true,
+            '.' | '!' | '?' => next.is_none_or(|n| n.is_whitespace() || closes(n)),
+            '…' => next.is_none_or(closes),
+            _ => false,
+        };
+        // 「？！」 is one end.
+        if !ends || next.is_some_and(|n| matches!(n, '。' | '！' | '？' | '!' | '?')) {
+            continue;
+        }
+        while chars.peek().is_some_and(|&(_, c)| closes(c)) {
+            chars.next();
+        }
+        let end = chars.peek().map_or(text.len(), |&(i, _)| i);
+        let range = trimmed(start, end);
+        if !range.is_empty() {
+            if byte < end {
+                return range;
+            }
+            last = range;
+        }
+        start = end;
+    }
+    let rest = trimmed(start, text.len());
+    if rest.is_empty() { last } else { rest }
+}
+
 /// Where ⌥→ goes from `byte`: the end of the next word (skipping spaces and
 /// punctuation), or `None` if no word follows in this text.
 pub fn next_word_end(text: &str, byte: usize) -> Option<usize> {
@@ -286,6 +338,31 @@ mod tests {
         assert_eq!(next_word_end(text, 0), Some(6));
         assert_eq!(prev_word_start(text, 12), Some(6));
         assert_eq!(next_word_end(text, 21), None);
+    }
+
+    #[test]
+    fn a_sentence_keeps_the_marks_that_close_it() {
+        let at = |text: &str, part: &str| {
+            let range = sentence_range(text, text.find(part).unwrap());
+            text[range].to_owned()
+        };
+        let text = "他没有回头。“你去哪儿？”她问。雨停了？！还没有……";
+        assert_eq!(at(text, "回头"), "他没有回头。");
+        assert_eq!(at(text, "你去"), "“你去哪儿？”");
+        assert_eq!(at(text, "她问"), "她问。");
+        assert_eq!(at(text, "雨"), "雨停了？！");
+        assert_eq!(at(text, "还没有"), "还没有……");
+        // A finger past the last character: the last sentence.
+        let end = "一句。两句。";
+        assert_eq!(&end[sentence_range(end, end.len())], "两句。");
+
+        let text = "It cost 3.5 pounds. \"Really?\" He left";
+        assert_eq!(at(text, "cost"), "It cost 3.5 pounds.");
+        assert_eq!(at(text, "Really"), "\"Really?\"");
+        assert_eq!(at(text, "He"), "He left");
+
+        assert_eq!(sentence_range("", 0), 0..0);
+        assert_eq!(sentence_range("   ", 1), 0..0);
     }
 
     #[test]

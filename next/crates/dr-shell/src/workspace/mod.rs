@@ -29,6 +29,7 @@ pub mod outline;
 pub mod page_actions;
 mod page_panels;
 pub mod phone;
+mod phone_keys;
 mod recent;
 pub mod review;
 mod sea;
@@ -2437,7 +2438,7 @@ impl Render for Workspace {
             .children(self.toggles_while_immersing(window, cx))
             .when_some(self.settings.clone(), |el, panel| el.child(panel))
             .when_some(self.search.clone(), |el, panel| el.child(panel))
-            .children(self.composer_overlay())
+            .children(self.composer_overlay(window, cx))
             .when_some(self.dialog.clone(), |el, dialog| el.child(dialog))
             .children(self.toast_overlay(cx))
             .when_some(self.history.clone(), |el, dialog| el.child(dialog))

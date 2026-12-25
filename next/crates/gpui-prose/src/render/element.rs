@@ -54,6 +54,8 @@ pub struct ParagraphElement {
     /// Receives the caret's bounds; the caret layer paints it.
     pub cursor_out: Rc<std::cell::Cell<Option<Bounds<Pixels>>>>,
     pub autoscroll: bool,
+    /// What covers the page's top and bottom: the caret stays clear of it.
+    pub covered: (Pixels, Pixels),
     pub comp: Option<CompSpan>,
     pub selection_color: Hsla,
     pub text_color: Hsla,
@@ -249,11 +251,7 @@ impl Element for ParagraphElement {
             match self.typewriter.filter(|_| self.comp.is_none()) {
                 // Typewriter scrolling: the caret's row to the line.
                 Some(position) => {
-                    let view = super::flow::uncovered(
-                        window.content_mask().bounds,
-                        &window.insets(),
-                        window.viewport_size(),
-                    );
+                    let view = window.content_mask().bounds;
                     if let Some(wanted) = typewriter_bounds(cursor, view, position) {
                         window.request_autoscroll(wanted);
                     }
@@ -262,8 +260,8 @@ impl Element for ParagraphElement {
                 None => {
                     let margin = self.line_height;
                     window.request_autoscroll(Bounds::from_corners(
-                        point(cursor.left(), cursor.top() - margin),
-                        point(cursor.right(), cursor.bottom() + margin),
+                        point(cursor.left(), cursor.top() - margin - self.covered.0),
+                        point(cursor.right(), cursor.bottom() + margin + self.covered.1),
                     ));
                 }
             }

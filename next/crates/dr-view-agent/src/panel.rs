@@ -188,6 +188,8 @@ pub struct AgentPanel {
     /// composer, so they are taken after it.
     followed: bool,
     handed: Vec<dr_shell::pages::AgentImages>,
+    /// Words handed over before it did.
+    handed_words: Vec<String>,
     /// Context pressure breakdown modal visibility.
     show_context_modal: bool,
     /// Inline conversation rename state (conversation id, field, field subscription).
@@ -339,6 +341,7 @@ impl AgentPanel {
             tray_generation: 0,
             followed: false,
             handed: Vec::new(),
+            handed_words: Vec::new(),
             show_context_modal: false,
             selection: TextSelection::new(cx.focus_handle()),
             renaming: None,
@@ -435,6 +438,9 @@ impl AgentPanel {
         self.followed = true;
         for images in std::mem::take(&mut self.handed) {
             self.take_images(images, cx);
+        }
+        for words in std::mem::take(&mut self.handed_words) {
+            self.take_words(words, cx);
         }
         self.ask_waiting(cx);
     }
@@ -1065,6 +1071,7 @@ impl AgentPanel {
             && self.old.settled()
             && self.attaching == 0
             && self.handed.is_empty()
+            && self.handed_words.is_empty()
             && self.aside.settled()
             && !self
                 .thumbs
@@ -1200,6 +1207,22 @@ impl AgentPanel {
             dr_shell::pages::AgentImages::Files(paths) => self.attach_paths(paths, cx),
             dr_shell::pages::AgentImages::Bytes(items) => self.attach_bytes(items, cx),
         }
+    }
+
+    /// Words handed over from a phone's page (a selection, a name;
+    /// [`dr_shell::Workspace::give_agent_words`]): put before what the
+    /// composer holds, for the author to go on from.
+    pub fn take_words(&mut self, words: String, cx: &mut Context<Self>) {
+        if !self.followed {
+            self.handed_words.push(words);
+            return;
+        }
+        let mut draft = self.composer_draft(cx);
+        let text = format!("{words}{}", draft.text);
+        draft.changed(&text);
+        self.linked
+            .update(cx, |field, cx| field.set_draft(draft, cx));
+        cx.notify();
     }
 
     /// ⌘V in the composer: files on the clipboard, or an image without any

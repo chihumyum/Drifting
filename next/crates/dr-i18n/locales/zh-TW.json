@@ -1043,6 +1043,8 @@
     "signIn": "重新登入"
   },
   "phone": {
+    "format": "格式",
+    "hideKeyboard": "收起鍵盤",
     "links": "連結",
     "search": "搜尋"
   },

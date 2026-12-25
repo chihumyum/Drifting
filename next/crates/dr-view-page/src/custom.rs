@@ -124,7 +124,7 @@ fn fill_button(ws: &WeakEntity<ShellWorkspace>, entry: &str, module: &str, cx: &
     let group = SharedString::from(format!("v3-mod-head-{module}"));
     div()
         .debug_selector(|| "custom-module-fill".into())
-        .when(!filled, |el| {
+        .when(!filled && !dr_ui::touch::is_phone(cx), |el| {
             el.invisible().group_hover(group, |st| st.visible())
         })
         .child(button)
@@ -1475,13 +1475,24 @@ impl Edit for Editor {
         // the item's words (the item reaches into both margins, so the
         // pointer on its way to them stays on it); items side by side: both
         // at the item's corner.
+        // On a phone 删除 is always there, and there is no grip: nothing is
+        // dragged with a pointer.
+        let phone = dr_ui::touch::is_phone(cx);
         let shown = |el: gpui::Div| {
-            el.absolute()
-                .invisible()
-                .group_hover(group.clone(), |st| st.visible())
+            el.absolute().when(!phone, |el| {
+                el.invisible().group_hover(group.clone(), |st| st.visible())
+            })
         };
         let down = each.dir == dr_model::custom_module::EachDir::Col;
-        let tools: Vec<AnyElement> = if down {
+        let tools: Vec<AnyElement> = if phone {
+            vec![
+                shown(div())
+                    .top(px(2.0))
+                    .right_0()
+                    .child(remove)
+                    .into_any_element(),
+            ]
+        } else if down {
             vec![
                 shown(div())
                     .top(px(2.0))

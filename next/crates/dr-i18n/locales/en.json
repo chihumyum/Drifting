@@ -1051,6 +1051,8 @@
     "signIn": "Sign in again"
   },
   "phone": {
+    "format": "Format",
+    "hideKeyboard": "Hide keyboard",
     "links": "Links",
     "search": "Search"
   },

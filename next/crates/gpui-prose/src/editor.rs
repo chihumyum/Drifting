@@ -96,8 +96,6 @@ pub struct ProseEditor {
     /// The view's height at the last frame (typewriter scrolling realigns
     /// when it changes).
     drawn_height: Option<Pixels>,
-    /// The software keyboard's height at the last frame (a phone's).
-    keyboard_height: Pixels,
     pub(crate) selecting: bool,
     pub(crate) undo_chapters: Vec<usize>,
     pub(crate) redo_chapters: Vec<usize>,
@@ -195,7 +193,6 @@ impl ProseEditor {
             autoscroll: false,
             realign_typewriter: false,
             drawn_height: None,
-            keyboard_height: Pixels::ZERO,
             selecting: false,
             undo_chapters: Vec::new(),
             redo_chapters: Vec::new(),
@@ -718,16 +715,6 @@ impl ProseEditor {
             && self.style.typewriter.is_some()
             && self.selection.is_empty()
             && self.composition.is_none()
-            && self.focus.is_focused(window)
-        {
-            self.autoscroll = true;
-            cx.notify();
-        }
-        // The software keyboard came up, or grew (its candidates), over the
-        // page: the caret's row comes out from under it.
-        let keyboard = window.insets().ime.bottom;
-        if keyboard > std::mem::replace(&mut self.keyboard_height, keyboard)
-            && self.is_flow()
             && self.focus.is_focused(window)
         {
             self.autoscroll = true;
@@ -1476,6 +1463,12 @@ impl Render for ProseEditor {
                     .rounded(px(3.))
                     .bg(self.style.muted.opacity(0.35))
             }))
+            .when(self.touch(), |root| {
+                root.child(crate::input::touch::handles(
+                    cx.entity(),
+                    self.cursor_layer.read(cx).color,
+                ))
+            })
             .child(
                 canvas(
                     |_, _, _| {},

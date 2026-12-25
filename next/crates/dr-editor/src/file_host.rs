@@ -51,6 +51,8 @@ pub struct EditorFileStrings {
     pub kind_pdf: SharedString,
     pub write_comment: SharedString,
     pub draw_region_comment: SharedString,
+    /// On a name's card on a phone.
+    pub hand_to_agent: SharedString,
     // Editor slash menu, selection bar, @-create, and table toolbar strings.
     pub fmt_bold: SharedString,
     pub fmt_italic: SharedString,
@@ -106,6 +108,7 @@ impl Default for EditorFileStrings {
             kind_pdf: "PDF".into(),
             write_comment: "写批注".into(),
             draw_region_comment: "框一块写批注".into(),
+            hand_to_agent: "交给 Agent".into(),
             fmt_bold: "粗体".into(),
             fmt_italic: "斜体".into(),
             fmt_underline: "下划线".into(),

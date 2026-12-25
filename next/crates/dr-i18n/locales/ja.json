@@ -1043,6 +1043,8 @@
     "signIn": "再ログイン"
   },
   "phone": {
+    "format": "書式",
+    "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",
     "search": "検索"
   },

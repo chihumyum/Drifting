@@ -84,6 +84,7 @@ use loro::LoroValue;
 
 use crate::entity_links::{self, NameIndex};
 
+pub mod phone;
 pub mod relate;
 
 /// The pause after typing before automatic links are written.
@@ -504,6 +505,17 @@ struct CommentMentionIndex {
     titles: std::collections::BTreeMap<String, String>,
 }
 
+/// The paragraph formats every selected paragraph has.
+#[derive(Default)]
+struct ActiveBlocks {
+    body: bool,
+    h1: bool,
+    h2: bool,
+    h3: bool,
+    quote: bool,
+    list: bool,
+}
+
 /// The pickers, automatic links and selection bar of one editor.
 pub struct Assist {
     ws: Option<Workspace>,
@@ -582,6 +594,8 @@ pub struct Assist {
     /// document's session ([`Self::follow_composition`]).
     composing: Option<usize>,
     _composition: Subscription,
+    /// What only the phone keeps ([`phone`]).
+    phone: phone::PhoneState,
 }
 
 /// A paragraph's links before an edit: chapter, block id, line, and
@@ -657,6 +671,7 @@ impl Assist {
             relate: relate::Relate::new(),
             composing: None,
             _composition: composition,
+            phone: Default::default(),
         };
         assist.watch_relation_focus(window, cx);
         // What the book is called now: new names are told from these.
@@ -727,6 +742,7 @@ impl Assist {
             relate: relate::Relate::new(),
             composing: None,
             _composition: composition,
+            phone: Default::default(),
         }
     }
 
@@ -1088,6 +1104,7 @@ impl Assist {
                 self.note_before(cx);
                 self.update_menu(cx);
                 self.schedule_bar(window, cx);
+                self.phone_changed(window, cx);
             }
             _ => {}
         }
@@ -2274,6 +2291,10 @@ impl Assist {
         let DecorationEvent::Pointed { ids } = event else {
             return;
         };
+        // A finger taps a name; nothing rests on one ([`phone`]).
+        if dr_ui::touch::is_phone(cx) {
+            return;
+        }
         // While a relation is being made or link interaction is off, a name is not carded.
         if self.relate.composing() || !self.entity_link_interactive {
             if self.pointed_link.take().is_some() {
@@ -2360,19 +2381,25 @@ impl Assist {
 
     fn open_card(&mut self, chapter: usize, id: SharedString, cx: &mut Context<Self>) {
         self.card_task = None;
-        if self.pointed_link.as_ref() != Some(&(chapter, id.clone())) {
-            return;
+        if self.pointed_link.as_ref() == Some(&(chapter, id.clone())) {
+            self.show_card(chapter, id, cx);
         }
+    }
+
+    /// Opens the card of link `id`; whether it has one.
+    fn show_card(&mut self, chapter: usize, id: SharedString, cx: &mut Context<Self>) -> bool {
         let Some(ws) = self.ws.as_ref() else {
-            return;
+            return false;
         };
         let Some(target) = self.link_target(chapter, &id, cx) else {
-            return;
+            return false;
         };
-        if let Some(facts) = crate::link_card::card_facts(ws, &self.book, &target) {
-            self.card = Some(OpenCard { chapter, id, facts });
-            cx.notify();
-        }
+        let Some(facts) = crate::link_card::card_facts(ws, &self.book, &target) else {
+            return false;
+        };
+        self.card = Some(OpenCard { chapter, id, facts });
+        cx.notify();
+        true
     }
 
     /// A plain click on a live link: the host opens its target. Returns whether
@@ -2474,7 +2501,8 @@ impl Assist {
     fn schedule_bar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.hide_bar();
         let sel = self.editor.read(cx).selection();
-        if sel.is_empty() {
+        // A phone's row has the bar's buttons ([`phone`]).
+        if sel.is_empty() || dr_ui::touch::is_phone(cx) {
             cx.notify();
             return;
         }
@@ -2953,21 +2981,11 @@ impl Assist {
         .into_any_element()
     }
 
-    fn bar_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::of(window, cx);
-        let p = theme.palette;
-        let strings = crate::file_host::strings(cx);
-        let this = cx.entity();
-        #[derive(Default)]
-        struct ActiveBlocks {
-            body: bool,
-            h1: bool,
-            h2: bool,
-            h3: bool,
-            quote: bool,
-        }
+    /// Which of the bar's marks (in its order) and paragraph formats the
+    /// whole selection has; at a bare caret, what is typed there gets.
+    fn active_formats(&self, cx: &mut Context<Self>) -> (Vec<bool>, ActiveBlocks) {
         let comment_only = self.profile == AssistProfile::Comment;
-        let (active, active_blocks): (Vec<bool>, ActiveBlocks) = self.editor.update(cx, |e, _| {
+        self.editor.update(cx, |e, _| {
             let marks = [
                 inline::BOLD,
                 inline::ITALIC,
@@ -2991,6 +3009,7 @@ impl Assist {
             let mut all_h2 = !comment_only;
             let mut all_h3 = !comment_only;
             let mut all_quote = true;
+            let mut all_listed = true;
             for (chapter, range) in parts {
                 let Some(ch) = e.book().chapters.get(chapter) else {
                     continue;
@@ -3006,6 +3025,7 @@ impl Assist {
                     let line = doc.line(ix);
                     let quoted = line.block.get(block::QUOTE).is_some();
                     all_quote &= quoted;
+                    all_listed &= line.block.get(block::LIST).is_some();
                     if !comment_only {
                         let special = quoted
                             || line.block.get(block::LIST).is_some()
@@ -3026,12 +3046,22 @@ impl Assist {
                     h2: all_h2,
                     h3: all_h3,
                     quote: all_quote,
+                    list: all_listed,
                 }
             } else {
                 ActiveBlocks::default()
             };
             (marks, blocks)
-        });
+        })
+    }
+
+    fn bar_element(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let strings = crate::file_host::strings(cx);
+        let this = cx.entity();
+        let comment_only = self.profile == AssistProfile::Comment;
+        let (active, active_blocks) = self.active_formats(cx);
         let mac = cfg!(target_vendor = "apple");
         let block_shortcut = |choice: BlockChoice| -> Option<&'static str> {
             match (choice, mac) {
@@ -3255,6 +3285,11 @@ impl Render for Assist {
                     })
                 });
             }
+        }
+        let phone = dr_ui::touch::is_phone(cx);
+        self.editor.update(cx, |e, cx| e.set_touch(phone, cx));
+        if phone {
+            return root.children(self.phone_card(window, cx));
         }
         // The relation lines under the card, and the relation composer.
         if self.profile != AssistProfile::Comment {
@@ -3528,9 +3563,25 @@ fn wrap_at(
                 }
             }
         })
+        // A finger's: a tap on a name before the text has it, a held finger.
+        .capture_any_mouse_down({
+            let assist = assist.clone();
+            move |event, window, cx| {
+                if dr_ui::touch::is_phone(cx)
+                    && assist.update(cx, |a, cx| a.phone_tap(event, window, cx))
+                {
+                    window.prevent_default();
+                    cx.stop_propagation();
+                }
+            }
+        })
+        .child(phone::finger(assist.clone()))
         .on_mouse_up(gpui::MouseButton::Left, {
             let assist = assist.clone();
             move |event: &gpui::MouseUpEvent, _, cx| {
+                if dr_ui::touch::is_phone(cx) {
+                    return;
+                }
                 // A plain click on an entity link, or a plain/Cmd/Ctrl click on a URL link.
                 let cmd_or_plain = !event.modifiers.modified()
                     || (event.modifiers.platform && !event.modifiers.shift && !event.modifiers.alt)

@@ -1495,4 +1495,5 @@ mod objects;
 mod present;
 mod press;
 mod text_drag;
+mod touch;
 mod windows_ime;

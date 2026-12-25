@@ -848,6 +848,33 @@ const NUMBER: (f32, f32) = (28.0, 34.0);
 const BLANK_WIDTH: f32 = 140.0;
 const BLANK_PARAGRAPH: f32 = 56.0;
 
+/// A phone's rows (the phone prototype's `.kv`): the names' column is as wide
+/// as the longest name wants between these two (a longer one wraps), and a
+/// hairline stands between two rows, this far from each.
+const PHONE_KEY: (f32, f32) = (58.0, 96.0);
+const PHONE_ROW_PAD: f32 = 10.0;
+
+/// How wide the names' column is on a phone, names written at `size`: a
+/// full-width character is as wide as the size, any other a little over
+/// half of it.
+pub fn phone_key_width<'a>(names: impl Iterator<Item = &'a str>, size: f32) -> f32 {
+    names
+        .map(|name| {
+            name.chars()
+                .map(|c| {
+                    if c as u32 >= 0x2e80 {
+                        size
+                    } else {
+                        size * 0.58
+                    }
+                })
+                .sum::<f32>()
+        })
+        .fold(0.0, f32::max)
+        .ceil()
+        .clamp(PHONE_KEY.0, PHONE_KEY.1)
+}
+
 /// `YYYY-MM-DD` as a calendar leaf, the weekday in the interface's
 /// language; `None` for anything else.
 pub fn leaf_day(text: &str, cx: &App) -> Option<LeafDay> {
@@ -1163,11 +1190,17 @@ impl TypedFields {
                             .flex()
                             .items_center()
                             .justify_center()
-                            .p(px(2.0))
                             .rounded(px(radius::XS))
-                            .invisible()
-                            .group_hover(group, |st| st.visible())
-                            .hover(|st| st.bg(p.wash_hover()))
+                            .map(|el| {
+                                if theme.touch() {
+                                    el.p(px(8.0)).mx(px(-4.0))
+                                } else {
+                                    el.p(px(2.0))
+                                        .invisible()
+                                        .group_hover(group, |st| st.visible())
+                                        .hover(|st| st.bg(p.wash_hover()))
+                                }
+                            })
                             .on_click(move |_, _, cx| {
                                 cx.stop_propagation();
                                 let _ = weak_rm.update(cx, |v, cx| {
@@ -1215,8 +1248,19 @@ impl Render for TypedFields {
         self.sync(window, cx);
         let theme = Theme::of(window, cx);
         let (p, s) = (theme.palette, theme.scale);
-        let mut list = div().flex().flex_col().gap(px(ROW_GAP));
-        for def in self.host.module.config.defs.clone() {
+        let phone = theme.touch();
+        let defs = self.host.module.config.defs.clone();
+        let key_width = if phone {
+            phone_key_width(defs.iter().map(|d| d.name.as_str()), s.label)
+        } else {
+            KEY_WIDTH
+        };
+        let rows = defs.len();
+        let mut list = div()
+            .flex()
+            .flex_col()
+            .when(!phone, |el| el.gap(px(ROW_GAP)));
+        for (nth, def) in defs.into_iter().enumerate() {
             let value = self
                 .desired
                 .get(&def.id)
@@ -1407,6 +1451,33 @@ impl Render for TypedFields {
             let field_click = def.id.clone();
             let focus_click = return_focus;
             let comment_label = t(cx, dr_i18n::keys::v3_review::WRITE_COMMENT);
+            // On a phone the value takes the button's room: a finger held on
+            // the row writes the comment.
+            let held = phone.then(|| {
+                let (ws, entry, module, field) = (
+                    ws_click.clone(),
+                    entry_click.clone(),
+                    mod_click.clone(),
+                    field_click.clone(),
+                );
+                dr_ui::touch::on_hold(move |e, window, cx| {
+                    let at = e.start_position;
+                    ws.update(cx, |ws, cx| {
+                        ws.open_part_composer(
+                            &entry,
+                            &module,
+                            dr_workspace::dto::CommentPartDto::Field {
+                                field: field.clone(),
+                            },
+                            Some(at),
+                            None,
+                            window,
+                            cx,
+                        );
+                    })
+                    .ok();
+                })
+            });
             let comment_btn = div()
                 .id(SharedString::from(format!(
                     "v3-field-comment-{}-{}",
@@ -1480,16 +1551,23 @@ impl Render for TypedFields {
                             });
                         }
                     })
+                    .children(held)
                     .flex()
                     .flex_row()
                     .gap(px(KEY_GAP))
                     // The room the flash's frame at rest took after the
                     // comment button (it takes none now, r1206).
-                    .pr(px(KEY_GAP))
+                    .when(!phone, |el| el.pr(px(KEY_GAP)))
+                    .when(phone && nth > 0, |el| {
+                        el.pt(px(PHONE_ROW_PAD))
+                            .border_t(px(surface::HAIRLINE))
+                            .border_color(p.hairline())
+                    })
+                    .when(phone && nth + 1 < rows, |el| el.pb(px(PHONE_ROW_PAD)))
                     .items_start()
                     .child(
                         div()
-                            .w(px(KEY_WIDTH))
+                            .w(px(key_width))
                             .flex_none()
                             .font_role(Role::Index)
                             .type_px(s.label, WORDS.1)
@@ -1526,7 +1604,7 @@ impl Render for TypedFields {
                                 }),
                             ),
                     )
-                    .child(comment_btn)
+                    .when(!phone, |el| el.child(comment_btn))
                     .child(
                         SandFrame::new(
                             ElementId::Name(

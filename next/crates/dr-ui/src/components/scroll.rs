@@ -25,12 +25,19 @@ pub fn scroll_within(id: impl Into<ElementId>, most: f32, cx: &App) -> Stateful<
     }
 }
 
-/// Horizontal scroll container that stops wheel propagation.
+/// Horizontal scroll container that stops wheel propagation. Under a
+/// finger it keeps only what goes sideways: a pan up or down that began on
+/// it is the page's.
 pub fn scroll_x(id: impl Into<ElementId>) -> Stateful<Div> {
     div()
         .id(id.into())
         .overflow_x_scroll()
-        .on_scroll(|_, _, cx| cx.stop_propagation())
+        .on_scroll(|e, window, cx| {
+            let by = e.delta.pixel_delta(window.line_height());
+            if !crate::touch::is_phone(cx) || by.x.abs() > by.y.abs() {
+                cx.stop_propagation();
+            }
+        })
 }
 
 /// Two-axis scroll container that stops wheel propagation.
