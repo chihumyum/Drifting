@@ -20,17 +20,23 @@ use std::rc::Rc;
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, Global, HitboxBehavior, InteractiveElement,
     IntoElement, LongPressEvent, MouseButton, MouseMoveEvent, MouseUpEvent, ParentElement, Pixels,
-    PlatformInput, ScrollDelta, ScrollEvent, StatefulInteractiveElement as _, Styled, TouchEvent,
-    TouchId, TouchPhase, Window, canvas, div, px,
+    PlatformInput, ScrollDelta, ScrollEvent, ScrollSource, SharedString,
+    StatefulInteractiveElement as _, Styled, TouchEvent, TouchId, TouchPhase, Window, canvas, div,
+    px,
 };
 
 use crate::{
     Theme,
     components::{
+        IconButton,
         menu::{float_shadow, slab_edge},
         overlay::{self, Layer, Place},
+        paper,
     },
+    fonts::{Role, weight},
     glass::{self, Ground},
+    sand::Icon,
+    style::DrStyled as _,
     theme::ThemeSettings,
 };
 
@@ -40,6 +46,10 @@ pub const SHEET_INSET: f32 = 8.0;
 pub const SHEET_RADIUS: f32 = 18.0;
 /// The room kept between a card and the window's top.
 const SHEET_TOP: f32 = 64.0;
+/// How far a page's head stands from the window's sides.
+const PAGE_HEAD_INSET: f32 = 12.0;
+/// How far a finger may stray and still have tapped.
+const TAP_SLOP: f32 = 10.0;
 
 /// Draws the app for a phone (or stops): the whole window at a finger's
 /// sizes. A setting of the author's does not turn it off.
@@ -152,7 +162,59 @@ pub fn stop_coasting(window: &mut Window, cx: &mut App) {
     });
 }
 
-/// Laid once in the window's root on a phone: a lifted finger is nowhere.
+/// Where a touch came down, and how far it has moved since.
+type Down = (gpui::Point<Pixels>, Pixels);
+
+/// The touch that caught a coasting scroll on something [`fixed`].
+#[derive(Clone, Default)]
+struct Caught(Rc<Cell<Option<Down>>>);
+
+impl Global for Caught {}
+
+/// Laid in what does not move with the page (`relative`): the foot row, a
+/// page's head. While a flick still coasts GPUI takes the next touch,
+/// wherever it lands, for the finger that stops it, and not for a tap; one
+/// that lands here is a tap all the same ([`lifts`] sends it on).
+pub fn fixed() -> impl IntoElement {
+    canvas(
+        |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
+        |_, hitbox, window, cx| {
+            if !is_phone(cx) {
+                return;
+            }
+            let caught = cx.default_global::<Caught>().0.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, _| {
+                // The catching touch starts its pan at once, unmoved.
+                if phase == DispatchPhase::Capture
+                    && e.touch_phase == TouchPhase::Started
+                    && e.source == ScrollSource::Touch
+                    && pan_delta(e) == gpui::Point::default()
+                    && hitbox.should_handle_scroll(window)
+                {
+                    caught.set(Some((e.position, px(0.0))));
+                }
+            });
+        },
+    )
+    .absolute()
+    .inset_0()
+}
+
+/// A finger that comes down and goes up again at `at`.
+fn tap(at: gpui::Point<Pixels>, window: &mut Window, cx: &mut App) {
+    for phase in [TouchPhase::Started, TouchPhase::Ended] {
+        let touch = TouchEvent {
+            id: TouchId(u64::MAX),
+            phase,
+            position: at,
+            ..Default::default()
+        };
+        window.dispatch_event(PlatformInput::Touch(touch), cx);
+    }
+}
+
+/// Laid once in the window's root on a phone: a lifted finger is nowhere,
+/// and a tap on something [`fixed`] is one.
 /// GPUI leaves its pointer where the last tap was, and what comes to lie
 /// there (a row of the card that tap opened) would look hovered.
 pub fn lifts() -> impl IntoElement {
@@ -162,6 +224,26 @@ pub fn lifts() -> impl IntoElement {
             if !is_phone(cx) {
                 return;
             }
+            let caught = cx.default_global::<Caught>().0.clone();
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
+                if phase != DispatchPhase::Capture {
+                    return;
+                }
+                let Some((at, moved)) = caught.get() else {
+                    return;
+                };
+                let d = pan_delta(e);
+                let moved = moved + d.x.abs() + d.y.abs();
+                match e.touch_phase {
+                    _ if moved > px(TAP_SLOP) => caught.set(None),
+                    TouchPhase::Ended => {
+                        caught.set(None);
+                        window.defer(cx, move |window, cx| tap(at, window, cx));
+                    }
+                    TouchPhase::Started | TouchPhase::Cancelled => caught.set(None),
+                    _ => caught.set(Some((at, moved))),
+                }
+            });
             window.on_mouse_event(|_: &MouseUpEvent, phase, window, cx| {
                 if phase == DispatchPhase::Capture && window.last_input_was_touch() {
                     window.defer(cx, |window, cx| {
@@ -275,6 +357,102 @@ pub fn sheet(
             .child(surface),
     )
     .into_any_element()
+}
+
+/// A page over the whole window: a round way back and its name at the head,
+/// one thing to do at the right, its body under them. Everything a phone
+/// shows outside the workspace that is not a card at the foot is one of
+/// these; one opened from another is drawn after it, over it.
+///
+/// The body fills what is left and scrolls itself; it leaves [`edge`] free
+/// at its foot.
+pub struct Page {
+    id: ElementId,
+    name: SharedString,
+    label: SharedString,
+    back: Close,
+    act: Option<AnyElement>,
+}
+
+impl Page {
+    /// `label` is what the way back is called, `back` what it does.
+    pub fn new(
+        id: impl Into<ElementId>,
+        name: impl Into<SharedString>,
+        label: impl Into<SharedString>,
+        back: impl Fn(&mut Window, &mut App) + 'static,
+    ) -> Page {
+        Page {
+            id: id.into(),
+            name: name.into(),
+            label: label.into(),
+            back: Rc::new(back),
+            act: None,
+        }
+    }
+
+    /// What stands at the head's right: a word that saves, a round button.
+    pub fn act(mut self, act: impl IntoElement) -> Page {
+        self.act = Some(act.into_any_element());
+        self
+    }
+
+    pub fn render(self, body: impl IntoElement, window: &mut Window, cx: &mut App) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let p = theme.palette;
+        let Page {
+            id,
+            name,
+            label,
+            back,
+            act,
+        } = self;
+        let way_back = crate::style::child_id(&id, "back");
+        let (page, button) = (id.to_string(), way_back.to_string());
+        let head = div()
+            .relative()
+            .flex_none()
+            .pt(px(head(cx)))
+            .px(px(PAGE_HEAD_INSET))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(8.0))
+            .child(
+                div().debug_selector(move || button).flex_none().child(
+                    IconButton::new(way_back, Icon::ArrowBack)
+                        .label(label)
+                        .on_click(move |_, window, cx| back(window, cx)),
+                ),
+            )
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .truncate()
+                    .font_role(Role::Structure)
+                    .weight(weight::BOLD)
+                    .type_px(20.0, 28.0)
+                    .text_color(p.ink(1).solid())
+                    .child(name),
+            )
+            .children(act.map(|act| div().flex_none().child(act)))
+            .child(fixed());
+        paper::flat_surface(
+            p.desk,
+            div()
+                .id(id)
+                .debug_selector(move || page)
+                .absolute()
+                .inset_0()
+                .occlude()
+                .flex()
+                .flex_col()
+                .child(head)
+                .child(div().flex_1().min_h_0().child(body)),
+        )
+        .into_any_element()
+    }
 }
 
 /// Whether `bounds` hold a finger at `at`.

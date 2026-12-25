@@ -820,6 +820,7 @@ impl SearchPanel {
             .flex_col()
             .child(
                 div()
+                    .relative()
                     .flex_none()
                     .px(px(12.0))
                     .pb(px(8.0))
@@ -843,11 +844,13 @@ impl SearchPanel {
                             .type_px(20.0, 28.0)
                             .text_color(p.ink(1).solid())
                             .child(self.i18n.t(keys::phone::SEARCH)),
-                    ),
+                    )
+                    .child(touch::fixed()),
             )
             .child(div().flex_1().min_h_0().child(body))
             .child(
                 div()
+                    .relative()
                     .flex_none()
                     .px(px(12.0))
                     .pt(px(8.0))
@@ -864,7 +867,8 @@ impl SearchPanel {
                                     clear.update(cx, |panel, cx| panel.set_query("", cx))
                                 }),
                         )
-                    }),
+                    })
+                    .child(touch::fixed()),
             );
         glass::surface(Ground::flat(p.desk), sheet).into_any_element()
     }
