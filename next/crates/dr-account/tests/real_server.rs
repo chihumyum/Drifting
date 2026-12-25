@@ -1,24 +1,32 @@
-//! Signing in and deleting an account against a real service. Ignored: they
-//! need one running locally with Google's stand-in (`DRIFTING_OAUTH_MOCK=1`)
-//! and Mailpit for its mail.
+//! Signing in, preferences, notices and deleting an account against a real
+//! service. Ignored: they need one running locally with Google's stand-in
+//! (`DRIFTING_OAUTH_MOCK=1`), Mailpit for its mail, and its database (a notice
+//! is written there, as the operator console would).
 //!
 //! ```sh
 //! DR_ACCOUNT_REAL_SERVER=http://localhost:3131 DR_ACCOUNT_REAL_MAIL=http://localhost:8131 \
+//! DR_ACCOUNT_REAL_SQL="docker exec -i <postgres> psql -U drifting -d drifting_hosted -XAtq -v ON_ERROR_STOP=1" \
 //! cargo test -p dr-account --test real_server -- --ignored
 //! ```
 #![cfg(feature = "network")]
 
+use std::collections::BTreeMap;
+use std::io::Write as _;
 use std::path::Path;
+use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use dr_account::notices::{AccountNotices, NoticesEndpoint};
+use dr_account::preferences::{PreferenceLedger, PreferenceLedgerEntry, now_iso8601};
 use dr_account::{
-    AccountErrorCode, AccountService, HostedClient, HostedConfig, HostedOrigin, SessionStatus,
+    AccountError, AccountErrorCode, AccountService, HostedClient, HostedConfig, HostedOrigin,
+    OtpPurpose, SessionStatus,
 };
 use dr_platform::SecretStore;
 use reqwest::blocking::{Client, Response};
 use reqwest::header::{COOKIE, LOCATION, SET_COOKIE};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tempfile::TempDir;
 
 fn env(name: &str) -> String {
@@ -88,7 +96,7 @@ fn browser(start: &str, email: &str, decision: &str) -> String {
         assert_eq!(answer.status(), 200);
         let page = answer.text().unwrap();
         let link = page.split("href=\"").nth(1).expect("a link to the app");
-        return link.split('"').next().unwrap().replace("&amp;", "&");
+        return link.split('"').next().unwrap().replace("&#38;", "&");
     }
     panic!("the browser never came back to the app");
 }
@@ -123,6 +131,51 @@ fn mailed_code(email: &str, seen: &[String]) -> String {
         std::thread::sleep(Duration::from_millis(200));
     }
     panic!("no code was mailed");
+}
+
+const PASSWORD: &str = "correct-horse-battery";
+
+/// `ask`, again a little later while the service has had too many of its kind
+/// from this address (the tests all share one).
+fn patiently<T>(ask: impl Fn() -> Result<T, AccountError>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    loop {
+        match ask() {
+            Ok(answer) => return answer,
+            Err(err) if err.code == AccountErrorCode::RateLimited && Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_secs(2));
+            }
+            Err(err) => panic!("{err:?}"),
+        }
+    }
+}
+
+/// Signs `email` up on `svc`; the code it was mailed.
+fn sign_up(svc: &AccountService, email: &str) -> String {
+    patiently(|| svc.sign_up_email("合成作者", email, PASSWORD));
+    patiently(|| svc.send_verification_otp(email, OtpPurpose::EmailVerification));
+    let code = mailed_code(email, &[]);
+    let state = patiently(|| svc.verify_email_otp(email, &code, Some(PASSWORD)));
+    assert_eq!(state.status, SessionStatus::Connected);
+    code
+}
+
+/// Runs `query` in the service's database.
+fn sql(query: &str) -> String {
+    let command = env("DR_ACCOUNT_REAL_SQL");
+    let mut words = command.split_whitespace();
+    let mut psql = Command::new(words.next().expect("a command"))
+        .args(words)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("the database");
+    let mut stdin = psql.stdin.take().unwrap();
+    stdin.write_all(query.as_bytes()).unwrap();
+    drop(stdin);
+    let out = psql.wait_with_output().unwrap();
+    assert!(out.status.success(), "{query}");
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
 }
 
 #[test]
@@ -195,18 +248,10 @@ fn an_account_is_deleted_with_the_mailed_code_and_its_other_device_finds_out() {
     );
     // Signed up by mail on one device, signed in by mail on another.
     let svc = device(here.path());
-    // Signing up mails the code too.
-    svc.sign_up_email("合成作者", &email, "correct-horse-battery")
-        .expect("sign up");
-    let seen = vec![mailed_code(&email, &[])];
-    let state = svc
-        .verify_email_otp(&email, &seen[0], Some("correct-horse-battery"))
-        .expect("verified and signed in");
-    let user = state.user.expect("the account");
+    let seen = vec![sign_up(&svc, &email)];
+    let user = svc.state().user.expect("the account");
     let other = device(there.path());
-    other
-        .sign_in_email(&email, "correct-horse-battery")
-        .expect("signed in there");
+    patiently(|| other.sign_in_email(&email, PASSWORD));
 
     svc.request_deletion_code().expect("a deletion code");
     let code = mailed_code(&email, &seen);
@@ -219,9 +264,133 @@ fn an_account_is_deleted_with_the_mailed_code_and_its_other_device_finds_out() {
     assert_eq!((state.user, state.is_account_library), (None, false));
     let client = HostedClient::new();
     assert!(client.is_account_deleted(&origin(), &user.id).unwrap());
-    let err = svc.sign_in_email(&email, "correct-horse-battery");
-    assert_eq!(err.unwrap_err().code, AccountErrorCode::InvalidCredentials);
+    patiently(|| match svc.sign_in_email(&email, PASSWORD) {
+        Err(err) if err.code == AccountErrorCode::InvalidCredentials => Ok(()),
+        Err(err) => Err(err),
+        Ok(_) => panic!("signed in to an account that is gone"),
+    });
 
     let state = other.session_refused();
     assert_eq!((state.user, state.is_account_library), (None, false));
+}
+
+#[test]
+#[ignore = "needs a real service"]
+fn a_preference_changed_on_one_device_is_the_others_too() {
+    let (here, there, email) = (
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+        address("preferences"),
+    );
+    let (first, second) = (device(here.path()), device(there.path()));
+    sign_up(&first, &email);
+    patiently(|| second.sign_in_email(&email, PASSWORD));
+    let keys = ["appearance.theme", "editor.line_height"];
+    let local = |theme: &str, height: f64| -> BTreeMap<String, Value> {
+        [(keys[0], json!(theme)), (keys[1], json!(height))]
+            .map(|(key, value)| (key.to_owned(), value))
+            .into()
+    };
+    let changed = |ledger: &PreferenceLedger, key: &str| {
+        let mut ledger = ledger.clone();
+        let entry = PreferenceLedgerEntry {
+            changed_at: now_iso8601(),
+            pending: true,
+        };
+        ledger.entries.insert(key.to_owned(), entry);
+        ledger
+    };
+
+    // The author turned the theme on the first; the second has its defaults.
+    let ledger = changed(&PreferenceLedger::default(), keys[0]);
+    let sent = first
+        .sync_preferences(&keys, &local("dark", 1.8), &ledger)
+        .unwrap();
+    assert!(sent.supported);
+    assert!(sent.pushed_keys.iter().any(|key| key == keys[0]));
+    assert!(sent.applied.is_empty(), "{:?}", sent.applied);
+    let got = second
+        .sync_preferences(&keys, &local("light", 1.8), &PreferenceLedger::default())
+        .unwrap();
+    assert_eq!(got.applied.get(keys[0]), Some(&json!("dark")));
+
+    // Later the other way round. The service is written in JavaScript: a whole
+    // number comes back without its point.
+    let ledger = changed(&got.ledger, keys[1]);
+    second
+        .sync_preferences(&keys, &local("dark", 2.0), &ledger)
+        .unwrap();
+    let got = first
+        .sync_preferences(&keys, &local("dark", 1.8), &sent.ledger)
+        .unwrap();
+    assert_eq!(got.applied.get(keys[1]).and_then(Value::as_f64), Some(2.0));
+    let again = first
+        .sync_preferences(&keys, &local("dark", 2.0), &got.ledger)
+        .unwrap();
+    assert!(again.pushed_keys.is_empty(), "nothing is sent twice");
+}
+
+#[test]
+#[ignore = "needs a real service"]
+fn a_notice_reaches_its_account_and_is_read_on_every_device() {
+    let (here, there, other) = (
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+        TempDir::new().unwrap(),
+    );
+    let (email, stranger) = (address("notice"), address("stranger"));
+    let (first, second, third) = (
+        device(here.path()),
+        device(there.path()),
+        device(other.path()),
+    );
+    sign_up(&first, &email);
+    patiently(|| second.sign_in_email(&email, PASSWORD));
+    sign_up(&third, &stranger);
+    let id = first.state().user.unwrap().id;
+    let notice = format!("notice-{id}");
+    sql(&format!(
+        "insert into notice (id, user_id, content, published_by, expires_at) values \
+         ('{notice}', '{id}', '{{\"zh\":{{\"title\":\"合成公告\",\"body\":\"第一行\\n第二行\"}}}}', \
+         'operator@example.test', now() + interval '1 day')"
+    ));
+    let read = |svc: &AccountService| -> AccountNotices {
+        match svc.read_notices().expect("the notices") {
+            NoticesEndpoint::Supported(notices) => notices,
+            NoticesEndpoint::Unsupported => panic!("the service has no notices"),
+        }
+    };
+    let mine = |svc: &AccountService| {
+        let notices = read(svc);
+        let found = notices.notices.iter().find(|one| one.id == notice).cloned();
+        (found, notices.read_through)
+    };
+
+    let (found, read_through) = mine(&second);
+    let found = found.expect("the notice");
+    let words = found.text_for("en").expect("its only language");
+    assert_eq!(
+        (&*words.title, &*words.body),
+        ("合成公告", "第一行\n第二行")
+    );
+    assert!(found.personal && read_through < found.seq);
+    assert_eq!(mine(&third).0, None, "another account's");
+
+    // Read on one device, it is read on the other; the mark never passes the
+    // newest notice nor goes back.
+    let marked = first.mark_notices_read(found.seq + 1000).expect("the mark");
+    let NoticesEndpoint::Supported(marked) = marked else {
+        panic!("the service has no read mark");
+    };
+    assert!(marked >= found.seq && marked < found.seq + 1000);
+    assert_eq!(
+        first.mark_notices_read(0).unwrap(),
+        NoticesEndpoint::Supported(marked)
+    );
+    assert_eq!(mine(&second).1, marked);
+
+    sql(&format!(
+        "update notice set withdrawn_at = now() where id = '{notice}'"
+    ));
+    assert_eq!(mine(&first).0, None, "withdrawn");
 }

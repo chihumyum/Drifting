@@ -107,7 +107,12 @@ impl std::error::Error for AccountError {}
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignUpOutcome {
     SignedIn(AccountState),
-    VerificationRequired { email: String },
+    /// The account is there; its email has to be verified before it signs in.
+    /// The service mails no code by itself: ask for one
+    /// ([`AccountService::send_verification_otp`]).
+    VerificationRequired {
+        email: String,
+    },
 }
 
 /// Snapshot of the current account & active-library state.
@@ -1304,10 +1309,6 @@ impl AccountService {
             let state = self.finish_sign_in(origin, user, &token)?;
             return Ok(SignUpOutcome::SignedIn(state));
         }
-        // Account requires email OTP verification before signing in.
-        let _ = self
-            .client
-            .send_verification_otp(origin, email, OtpPurpose::EmailVerification);
         Ok(SignUpOutcome::VerificationRequired {
             email: email.trim().to_string(),
         })

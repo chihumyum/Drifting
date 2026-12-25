@@ -335,6 +335,7 @@
     },
     "useOtp": "用邮箱验证码登录",
     "verify": {
+      "sending": "正在向 {{email}} 发送验证码…",
       "sent": "验证码已发送到 {{email}}，10 分钟内有效。",
       "submit": "验证并登录",
       "verifying": "验证中…"

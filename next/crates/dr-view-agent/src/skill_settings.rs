@@ -36,7 +36,7 @@ use dr_ui::{
     files::Chosen,
     fonts::Role,
     form,
-    input::{FieldEvent, TextArea, TextField},
+    input::{FieldEvent, TextArea, TextField, tab_through},
     sand::{self, Icon},
     style::DrStyled as _,
     tokens::radius,
@@ -52,9 +52,10 @@ use dr_workspace::{
     },
 };
 use gpui::{
-    AnyElement, App, AppContext as _, Context, Entity, InteractiveElement as _, IntoElement,
-    ParentElement, PathPromptOptions, Render, SharedString, StatefulInteractiveElement as _,
-    Styled, Subscription, Window, div, prelude::FluentBuilder as _, px,
+    AnyElement, App, AppContext as _, Context, Entity, Focusable as _, InteractiveElement as _,
+    IntoElement, ParentElement, PathPromptOptions, Render, SharedString,
+    StatefulInteractiveElement as _, Styled, Subscription, Window, div,
+    prelude::FluentBuilder as _, px,
 };
 
 use keys::skills as k;
@@ -1273,6 +1274,16 @@ impl SkillsView {
             .flex()
             .flex_col()
             .gap(px(14.0))
+            .map(|form| {
+                tab_through(
+                    form,
+                    [
+                        detail.name.focus_handle(cx),
+                        detail.description.focus_handle(cx),
+                        detail.body.focus_handle(cx),
+                    ],
+                )
+            })
             .child(line(k::NAME, name, cx))
             .child(line(
                 k::DESCRIPTION,

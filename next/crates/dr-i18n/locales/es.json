@@ -343,6 +343,7 @@
     },
     "useOtp": "Entrar con un código por correo",
     "verify": {
+      "sending": "Enviando código a {{email}}…",
       "sent": "Enviado a {{email}}. Válido durante 10 minutos.",
       "submit": "Verificar y entrar",
       "verifying": "Verificando…"

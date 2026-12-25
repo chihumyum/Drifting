@@ -339,6 +339,7 @@
     },
     "useOtp": "Sign in with an email code",
     "verify": {
+      "sending": "Sending a code to {{email}}…",
       "sent": "Sent to {{email}}. The code is valid for 10 minutes.",
       "submit": "Verify and sign in",
       "verifying": "Verifying…"

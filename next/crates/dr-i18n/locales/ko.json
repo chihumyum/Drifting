@@ -339,6 +339,7 @@
     },
     "useOtp": "이메일 코드로 로그인",
     "verify": {
+      "sending": "{{email}}로 코드 보내는 중…",
       "sent": "{{email}}로 보냈습니다. 코드는 10분간 유효합니다.",
       "submit": "인증 후 로그인",
       "verifying": "검증 중…"

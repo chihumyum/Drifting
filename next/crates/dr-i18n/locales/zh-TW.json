@@ -339,6 +339,7 @@
     },
     "useOtp": "用電子郵件驗證碼登入",
     "verify": {
+      "sending": "正在寄送驗證碼至 {{email}}…",
       "sent": "已寄至 {{email}}，驗證碼有效期限 10 分鐘。",
       "submit": "驗證並登入",
       "verifying": "正在驗證…"

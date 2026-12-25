@@ -27,6 +27,7 @@ use dr_ui::{
     input::{
         area::TextArea,
         field::{FieldEvent, TextField},
+        tab_through,
     },
     sand::{self, Icon},
     style::DrStyled,
@@ -736,8 +737,13 @@ impl Render for Fields {
                 }),
             );
         }
-        page::column(look, ROW_ROOM, div().flex().flex_col().child(list))
-            .when(self.last, |el| el.pb(px(80.0)))
+        let stops: Vec<_> = self
+            .rows
+            .iter()
+            .flat_map(|row| [row.key.focus_handle(cx), row.value.focus_handle(cx)])
+            .collect();
+        let list = tab_through(div(), stops).flex().flex_col().child(list);
+        page::column(look, ROW_ROOM, list).when(self.last, |el| el.pb(px(80.0)))
     }
 }
 

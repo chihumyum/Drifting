@@ -157,6 +157,34 @@ fn the_controls_line_up_and_a_long_name_wraps_in_its_column(cx: &mut TestAppCont
     );
 }
 
+/// The rail's title stands beside the way back where both fit (中文), and is
+/// not there at all where they do not (Zurück, Einstellungen): it is never cut
+/// off in the middle.
+#[gpui::test]
+fn the_title_beside_the_way_back_is_whole_or_not_there(cx: &mut TestAppContext) {
+    init(cx);
+    let (_panel, vcx) = cx.add_window_view(SettingsPanel::new);
+    for (locale, there) in [("zh-CN", true), ("de", false), ("fr", false)] {
+        vcx.update(|_, cx| {
+            Settings::update(cx, |file| {
+                file.set(registry::UI_LOCALE, json!(locale), None).unwrap()
+            });
+        });
+        draw_at(vcx, 1440.0, 900.0);
+        let (back, title) = (
+            bounds(vcx, "settings-close".into()),
+            bounds(vcx, "settings-title".into()),
+        );
+        let beside = title.top() < back.bottom();
+        assert_eq!(beside, there, "{locale}: {title:?} by {back:?}");
+        if beside {
+            assert!(title.left() >= back.right() && title.right() <= px(240.0));
+        } else {
+            assert!(title.top() >= px(dr_shell::workspace::TITLEBAR_HEIGHT));
+        }
+    }
+}
+
 /// A long line of words in the control's place (the version) wraps inside
 /// the slip instead of running off its right edge.
 #[gpui::test]

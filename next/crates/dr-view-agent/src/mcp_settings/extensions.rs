@@ -5,7 +5,7 @@ use dr_mcp::outbound::{
 };
 use dr_ui::{
     components::{Choice, Dialog, Layer, Place, Select, float},
-    input::TextArea,
+    input::{TextArea, tab_through},
     sand::Icon,
     tokens::{radius, surface},
 };
@@ -866,7 +866,21 @@ impl ExtensionsView {
                         .mark("mcp-cancel-server"),
                 ),
         );
-        col.into_any_element()
+        let mut stops = vec![editor.name.focus_handle(cx)];
+        if editor.stdio {
+            stops.extend([
+                editor.command.focus_handle(cx),
+                editor.args.focus_handle(cx),
+                editor.cwd.focus_handle(cx),
+            ]);
+        } else {
+            stops.push(editor.url.focus_handle(cx));
+        }
+        stops.push(editor.public.focus_handle(cx));
+        for secret in &editor.secrets {
+            stops.extend([secret.name.focus_handle(cx), secret.value.focus_handle(cx)]);
+        }
+        tab_through(col, stops).into_any_element()
     }
 }
 impl Render for ExtensionsView {

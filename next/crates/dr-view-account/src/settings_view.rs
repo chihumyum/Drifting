@@ -17,7 +17,10 @@ use dr_ui::{
     Theme,
     components::{Button, Dialog, IconButton},
     fonts::Role,
-    input::field::{FieldEvent, TextField},
+    input::{
+        field::{FieldEvent, TextField},
+        tab_through,
+    },
     sand::{self, Icon},
     style::DrStyled,
     tokens::{radius, surface},
@@ -461,10 +464,13 @@ impl Render for AccountSettingsView {
                 .into_any_element()
         };
 
+        // A line under it only where something follows.
         let status_row = div()
             .py(px(page.row_pad_y))
-            .border_b(px(surface::HAIRLINE))
-            .border_color(p.local_hairline())
+            .when(state.status.has_account(), |el| {
+                el.border_b(px(surface::HAIRLINE))
+                    .border_color(p.local_hairline())
+            })
             .flex()
             .flex_row()
             .items_center()
@@ -501,6 +507,7 @@ impl Render for AccountSettingsView {
             .gap(px((page.section_gap - 2.0) * 0.5))
             .child(
                 div()
+                    .pt(px(page.row_pad_y))
                     .font_role(Role::Ui)
                     .type_px(s.secondary, s.line_body)
                     .text_color(p.muted().solid())
@@ -572,7 +579,7 @@ impl Render for AccountSettingsView {
             }
 
             if let Some(last_ms) = sync_st.last_sync_ok_ms {
-                let time_label = format_sync_time(last_ms);
+                let time_label = synced_ago(last_ms, cx);
                 sync_meta = sync_meta.child(
                     div()
                         .font_role(Role::Index)
@@ -635,7 +642,7 @@ impl Render for AccountSettingsView {
                     Button::new("account-sync-now", t(cx, h::SYNC_NOW))
                         .small()
                         .disabled(sync_st.syncing || state.status != SessionStatus::Connected)
-                        .on_click(|_, _, cx| dr_shell::sync::sync_now(cx)),
+                        .on_click(|_, _, cx| crate::sync_now(cx)),
                 )
                 .child(
                     Button::new("account-sync-pause", pause_label)
@@ -804,11 +811,13 @@ impl Render for AccountSettingsView {
                         .font_role(Role::Ui)
                         .type_px(s.secondary, s.line_body)
                         .text_color(p.muted().solid())
-                        .child(format!(
-                            "{} {}",
-                            t(cx, h::PASSWORD_DESCRIPTION),
-                            t(cx, h::PASSWORD_SESSIONS)
-                        )),
+                        .child({
+                            let (length, sessions) =
+                                (t(cx, h::PASSWORD_DESCRIPTION), t(cx, h::PASSWORD_SESSIONS));
+                            // No space after a Chinese or Japanese full stop.
+                            let gap = if length.ends_with('。') { "" } else { " " };
+                            format!("{length}{gap}{sessions}")
+                        }),
                 )
                 .child(self.current_password.clone())
                 .child(self.new_password.clone())
@@ -844,6 +853,7 @@ impl Render for AccountSettingsView {
 
             let deletion_row = div()
                 .pt(px(page.sub_heading_top))
+                .pb(px(page.row_pad_y - 4.0))
                 .border_t(px(surface::HAIRLINE))
                 .border_color(p.local_hairline())
                 .flex()
@@ -858,6 +868,14 @@ impl Render for AccountSettingsView {
                     ),
                 );
 
+            let password_section = tab_through(
+                password_section,
+                [
+                    self.current_password.focus_handle(cx),
+                    self.new_password.focus_handle(cx),
+                    self.confirm_password.focus_handle(cx),
+                ],
+            );
             col = col
                 .child(profile_section)
                 .child(password_section)
@@ -905,18 +923,13 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-fn format_sync_time(ts_ms: u64) -> String {
-    let now = dr_shell::sync::current_time_ms();
-    let secs = now.saturating_sub(ts_ms) / 1000;
-    if secs < 60 {
-        "< 1m".to_owned()
-    } else if secs < 3600 {
-        format!("{}m", secs / 60)
-    } else if secs < 86_400 {
-        format!("{}h", secs / 3600)
-    } else {
-        format!("{}d", secs / 86_400)
-    }
+/// When it last finished syncing, in the notification center's words.
+fn synced_ago(ts_ms: u64, cx: &App) -> SharedString {
+    dr_shell::notifications::ago(
+        std::time::UNIX_EPOCH + std::time::Duration::from_millis(ts_ms),
+        std::time::SystemTime::now(),
+        cx,
+    )
 }
 
 fn build_preview_render_image(source: &DynamicImage) -> Arc<RenderImage> {

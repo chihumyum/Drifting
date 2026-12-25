@@ -27,8 +27,9 @@ use gpui::{
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, InspectorElementId,
     InteractiveElement, IntoElement, KeyBinding, LayoutId, MouseButton, MouseDownEvent,
     MouseMoveEvent, MouseUpEvent, PaintQuad, ParentElement, Pixels, Point, Render, ShapedLine,
-    SharedString, Style, Styled, Task, TextRun, UTF16Selection, UnderlineStyle, Window, actions,
-    div, fill, point, prelude::FluentBuilder as _, px, relative, size,
+    SharedString, Style, Styled, Task, TextRun, TextStyle, TruncateFrom, UTF16Selection,
+    UnderlineStyle, Window, actions, div, fill, point, prelude::FluentBuilder as _, px, relative,
+    size,
 };
 
 use crate::{
@@ -917,6 +918,10 @@ impl EntityInputHandler for TextField {
             }
             return;
         }
+        // Tab goes on to a form's next field ([`super::tab_through`]).
+        if text == "\t" {
+            return;
+        }
         if ime::return_as_a_key(range16.as_ref(), text, &self.composer, window, cx) {
             return;
         }
@@ -1150,6 +1155,30 @@ struct LineElement {
     focused: bool,
 }
 
+/// A placeholder within `width`: cut at a character, with an ellipsis, when
+/// the field is too narrow for it.
+fn fitted(
+    text: SharedString,
+    width: Pixels,
+    style: &TextStyle,
+    font_size: Pixels,
+    window: &Window,
+) -> SharedString {
+    let shaper = window.text_system();
+    let run = style.to_run(text.len());
+    if shaper
+        .shape_line(text.clone(), font_size, &[run], None)
+        .width()
+        <= width
+    {
+        return text;
+    }
+    shaper
+        .line_wrapper(style.font(), font_size)
+        .truncate_line(text, width, "…", &[], TruncateFrom::End)
+        .0
+}
+
 struct LinePrepaint {
     line: ShapedLine,
     selection: Option<PaintQuad>,
@@ -1195,8 +1224,18 @@ impl gpui::Element for LineElement {
         let field = self.field.read(cx);
         let composer = &field.composer;
         let style = window.text_style();
+        let font_size = style.font_size.to_pixels(window.rem_size());
         let (text, color): (SharedString, _) = if composer.text().is_empty() {
-            (field.placeholder.clone(), p.ink(4).solid())
+            (
+                fitted(
+                    field.placeholder.clone(),
+                    bounds.size.width,
+                    &style,
+                    font_size,
+                    window,
+                ),
+                p.ink(4).solid(),
+            )
         } else {
             (field.display_text().into(), style.color)
         };
@@ -1236,7 +1275,6 @@ impl gpui::Element for LineElement {
             .collect(),
             _ => vec![run],
         };
-        let font_size = style.font_size.to_pixels(window.rem_size());
         let line = window
             .text_system()
             .shape_line(text, font_size, &runs, None);
@@ -1341,6 +1379,33 @@ impl gpui::Element for LineElement {
             f.last_layout = Some(line);
             f.last_bounds = Some(bounds);
             f.pressed_out = None;
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[gpui::test]
+    fn a_placeholder_wider_than_its_field_ends_in_an_ellipsis(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, _| {
+            let style = window.text_style();
+            let size = px(14.0);
+            let width = |text: &SharedString| {
+                window
+                    .text_system()
+                    .shape_line(text.clone(), size, &[style.to_run(text.len())], None)
+                    .width()
+            };
+            let whole = SharedString::from("Einstellungen durchsuchen…");
+            let room = width(&whole);
+            assert_eq!(fitted(whole.clone(), room, &style, size, window), whole);
+            let cut = fitted(whole.clone(), room * 0.6, &style, size, window);
+            assert!(cut.ends_with('…') && cut.len() < whole.len(), "{cut}");
+            assert!(whole.starts_with(cut.trim_end_matches('…')), "{cut}");
+            assert!(width(&cut) <= room * 0.6, "{cut}");
         });
     }
 }

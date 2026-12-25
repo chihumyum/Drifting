@@ -172,6 +172,7 @@ auth.titles.signin
 auth.titles.signup
 auth.titles.verify
 auth.useOtp
+auth.verify.sending
 auth.verify.sent
 auth.verify.submit
 auth.verify.verifying

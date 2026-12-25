@@ -18,6 +18,10 @@ pub const MAX_AVATAR_UPLOAD_BYTES: usize = 5 * 1024 * 1024;
 pub const AVATAR_CANVAS_SIZE: u32 = 256;
 pub const MAX_AVATAR_DATA_URL_BYTES: usize = 128 * 1024;
 pub const MIN_PASSWORD_BYTES: usize = 8;
+/// The shortest password a form takes that says how long one must be
+/// (registering, setting a new one with a code), as in 0.1. The service
+/// itself takes [`MIN_PASSWORD_BYTES`], which changing one goes by.
+pub const MIN_NEW_PASSWORD_LENGTH: usize = 10;
 pub const MAX_PASSWORD_LENGTH: usize = 128;
 
 const JPEG_DATA_URL_PREFIX: &str = "data:image/jpeg;base64,";

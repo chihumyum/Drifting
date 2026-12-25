@@ -1156,6 +1156,10 @@ impl EntityInputHandler for TextArea {
             }
             return;
         }
+        // Tab goes on to a form's next field ([`super::tab_through`]).
+        if text == "\t" {
+            return;
+        }
         if ime::return_as_a_key(range16.as_ref(), text, &self.composer, window, cx) {
             return;
         }

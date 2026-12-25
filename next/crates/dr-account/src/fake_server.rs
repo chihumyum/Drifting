@@ -828,7 +828,7 @@ fn route_request(
                     json!({ "token": token, "user": user_to_json(&user) }),
                 )
             } else {
-                issue_otp(&mut guard, &email);
+                // No code yet: the client asks for one, as with the service.
                 (
                     200,
                     None,

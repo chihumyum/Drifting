@@ -343,6 +343,7 @@
     },
     "useOtp": "Se connecter avec un code par e-mail",
     "verify": {
+      "sending": "Envoi du code à {{email}}…",
       "sent": "Envoyé à {{email}}. Code valable 10 minutes.",
       "submit": "Vérifier et se connecter",
       "verifying": "Vérification…"

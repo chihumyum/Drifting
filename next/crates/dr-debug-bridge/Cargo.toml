@@ -28,9 +28,7 @@ dr-platform.workspace = true
 dr-shell.workspace = true
 # The library's pre-restore copies (`library.info`, M41).
 dr-store.workspace = true
-# The chapter page's head and the element pages' fields, which `ui.focus`
-# and `page.text` reach (M03, M11).
-dr-view-elements.workspace = true
+# The chapter page's head, which `ui.focus` and `page.text` reach (M03).
 dr-view-page.workspace = true
 dr-view-import.workspace = true
 # M41's dialog, read in `state.get` (`transfer`).

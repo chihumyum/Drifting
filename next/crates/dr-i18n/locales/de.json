@@ -339,6 +339,7 @@
     },
     "useOtp": "Mit E-Mail-Code anmelden",
     "verify": {
+      "sending": "Code wird an {{email}} gesendet…",
       "sent": "An {{email}} gesendet. Der Code gilt 10 Minuten.",
       "submit": "Bestätigen und anmelden",
       "verifying": "Wird geprüft…"

@@ -32,7 +32,7 @@ pub const VERBS: &str = "  app info | state | methods | actions | focus | quit |
   app type <text>                       type into the focused text field
   app key <keys…>                       press keys (secondary-z, enter, escape, …)
   app click <x> <y>                     click at a window position
-  app open <chapter title | page key | link>
+  app open <entry title | page key | link>
   app text [page key]                   the paragraphs the page shows
   app wait [--text S] [--timeout MS]    until the book and the pages on screen are read
   app screenshot <file.png>             the window, drawn inside the app
@@ -120,15 +120,7 @@ pub fn request(a: &AppCall) -> Result<(String, Value, Option<PathBuf>), String> 
         },
         "open" => {
             let what = a.args.join(" ");
-            let page_key = what == "book"
-                || [
-                    "chapter:",
-                    "idea:",
-                    "storyline:",
-                    "element:",
-                    "category:",
-                    "material:",
-                ]
+            let page_key = ["entry:", "template:", "material:", "book:", "book-view:"]
                 .iter()
                 .any(|p| what.starts_with(p));
             let p = if page_key {
@@ -136,7 +128,7 @@ pub fn request(a: &AppCall) -> Result<(String, Value, Option<PathBuf>), String> 
             } else if what.contains("://") {
                 json!({ "link": what })
             } else {
-                json!({ "chapter": what })
+                json!({ "entry": what })
             };
             Ok(("nav.open".into(), p, None))
         }
@@ -227,11 +219,8 @@ mod tests {
         let r = |v, a: &[&str]| request(&call(v, a)).unwrap();
         assert_eq!(r("state", &[]).0, "state.get");
         assert_eq!(r("book", &["慢钟"]).1, json!({"name": "慢钟"}));
-        assert_eq!(r("open", &["第一章"]).1, json!({"chapter": "第一章"}));
-        assert_eq!(
-            r("open", &["chapter:ab"]).1,
-            json!({"target": "chapter:ab"})
-        );
+        assert_eq!(r("open", &["第一章"]).1, json!({"entry": "第一章"}));
+        assert_eq!(r("open", &["entry:ab"]).1, json!({"target": "entry:ab"}));
         assert_eq!(
             r("open", &["drifting-next-dev://open/b/chapters/x"]).1,
             json!({"link": "drifting-next-dev://open/b/chapters/x"})

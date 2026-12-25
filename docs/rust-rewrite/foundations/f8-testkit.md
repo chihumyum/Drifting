@@ -433,7 +433,7 @@ cd next
 cargo xtask dev --debug-bridge                 # 这个 worktree 的开发版，带调试桥（前台运行）
 cargo drifting app info                        # 版本、profile、窗口（在不在前台、有没有被遮住）
 cargo drifting app book 慢钟                     # 打开一本书，和在书架上点书卡一样（app shelf 回书架）
-cargo drifting app open 第二章 面馆             # 按章名、页面键（chapter:<id>、book）或位置链接打开
+cargo drifting app open 第二章 面馆             # 按条目的标题、页面键（entry:<id>、book:<id>）或位置链接打开
 cargo drifting app wait --text 周阿婆           # 等书目和屏幕上的页读好，还可以等某段文字出现
 cargo drifting app text                        # 这一页编辑器里的段落和选区
 cargo drifting app type 灯塔亮了。              # 走 GPUI 的输入路径打字；没有输入框拿着焦点就报 no_input
