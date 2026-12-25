@@ -36,6 +36,7 @@ use prose_linebreak as linebreak;
 use crate::{
     components::{
         Align, Layer, Menu, MenuItem, MenuWidth, Place, RowIcon, float,
+        menu::room_by,
         overlay::{probe, use_bounds},
     },
     input::{
@@ -662,11 +663,6 @@ pub type Candidates = Rc<dyn Fn(&str, &App) -> Vec<AtItem>>;
 
 /// How many rows the `@` list shows.
 pub const AT_ROWS: usize = 7;
-/// On a phone, what the list keeps of the room it stands in: its gap to the
-/// field, its own padding, and the window's margin.
-const PHONE_GAPS: f32 = 28.0;
-/// The least of it there: one row a finger hits.
-const HIT: f32 = 44.0;
 
 /// What a [`LinkedArea`] says to its owner.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -984,16 +980,12 @@ impl Render for LinkedArea {
                 .unwrap_or_default();
             let most = Theme::of(window, cx).scale.menu_row * AT_ROWS as f32;
             // On a phone it stands over the field, or under it where there is
-            // more room, clear of the status bar and the keyboard.
-            let phone = (*bounds.read(cx))
-                .filter(|_| crate::touch::is_phone(cx))
-                .map(|field| {
-                    let window = f32::from(window.viewport_size().height);
-                    let over = f32::from(field.top()) - crate::touch::head(cx);
-                    let under = window - crate::touch::foot(cx) - f32::from(field.bottom());
-                    (field, over >= under, over.max(under) - PHONE_GAPS)
-                });
-            let most = phone.map_or(most, |(_, _, room)| most.min(room.max(HIT)));
+            // more room.
+            let phone = (*bounds.read(cx)).and_then(|field| {
+                let (over, room) = room_by(field, window, cx)?;
+                Some((field, over, room))
+            });
+            let most = phone.map_or(most, |(_, _, room)| most.min(room));
             let mut rows = div()
                 .id(crate::style::child_id(&self.id, "at-scroll"))
                 .max_h(px(most))

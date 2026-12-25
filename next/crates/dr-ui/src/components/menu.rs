@@ -14,16 +14,16 @@
 use std::rc::Rc;
 
 use gpui::{
-    AnyElement, App, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement, IntoElement,
-    ParentElement, RenderOnce, SharedString, StatefulInteractiveElement, Styled, Window, canvas,
-    div, point, prelude::FluentBuilder as _, px,
+    AnyElement, App, Bounds, BoxShadow, ClickEvent, ElementId, Hsla, InteractiveElement,
+    IntoElement, ParentElement, Pixels, RenderOnce, SharedString, StatefulInteractiveElement,
+    Styled, Window, canvas, div, point, prelude::FluentBuilder as _, px,
 };
 
 use crate::{
     fonts::{Role, weight},
     glass::{self, Ground, Kind, Mode, SLAB_ORIGIN, Spec, Tone},
     sand::{self, Icon, KindMark},
-    style::DrStyled,
+    style::{DrStyled, child_id},
     theme::Theme,
     tokens::{Palette, Rgb, menu as m, radius},
 };
@@ -319,6 +319,24 @@ pub fn slab_edge(p: &'static Palette, radius: f32) -> impl IntoElement {
     .size_full()
 }
 
+/// On a phone, what a list keeps of the room it stands in: its gap to what
+/// opened it, its own padding, and the window's margin.
+const PHONE_GAPS: f32 = 28.0;
+/// The least of it there: one row a finger hits.
+const HIT: f32 = 44.0;
+
+/// On a phone, where a list goes that something at `rect` opens: whether
+/// over it or under it, whichever has more room between the status bar and
+/// the keyboard, and how high the list can be there.
+pub fn room_by(rect: Bounds<Pixels>, window: &Window, cx: &App) -> Option<(bool, f32)> {
+    crate::touch::is_phone(cx).then(|| {
+        let height = f32::from(window.viewport_size().height);
+        let over = f32::from(rect.top()) - crate::touch::head(cx);
+        let under = height - crate::touch::foot(cx) - f32::from(rect.bottom());
+        (over >= under, (over.max(under) - PHONE_GAPS).max(HIT))
+    })
+}
+
 /// A menu surface holding `children` (rows, separators, labels or anything
 /// richer). Place it in a [`crate::components::overlay::float`] to float it.
 #[derive(IntoElement)]
@@ -326,6 +344,7 @@ pub struct Menu {
     id: ElementId,
     width: MenuWidth,
     width_px: Option<f32>,
+    most: Option<f32>,
     children: Vec<AnyElement>,
 }
 
@@ -335,6 +354,7 @@ impl Menu {
             id: id.into(),
             width: MenuWidth::Standard,
             width_px: None,
+            most: None,
             children: Vec::new(),
         }
     }
@@ -354,6 +374,12 @@ impl Menu {
     /// dialog's 「覆盖…」 list, 220).
     pub fn exactly(mut self, width: f32) -> Self {
         self.width_px = Some(width);
+        self
+    }
+
+    /// Its rows scroll past `height` ([`room_by`]).
+    pub fn at_most(mut self, height: f32) -> Self {
+        self.most = Some(height);
         self
     }
 
@@ -386,6 +412,23 @@ impl RenderOnce for Menu {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let w = self.width_px.unwrap_or(self.width.px());
+        let rows = div()
+            .relative()
+            .py(px(m::PAD_Y))
+            .flex()
+            .flex_col()
+            .children(self.children);
+        let rows = match self.most {
+            Some(most) => super::scroll_y(child_id(&self.id, "rows"))
+                .debug_selector({
+                    let rows = child_id(&self.id, "rows").to_string();
+                    move || rows
+                })
+                .max_h(px(most))
+                .child(rows)
+                .into_any_element(),
+            None => rows.into_any_element(),
+        };
         glass::surface(
             Ground::flat(p.desk),
             div()
@@ -396,14 +439,7 @@ impl RenderOnce for Menu {
                 .shadow(float_shadow(p))
                 .occlude()
                 .child(slab_edge(p, radius::SHEET))
-                .child(
-                    div()
-                        .relative()
-                        .py(px(m::PAD_Y))
-                        .flex()
-                        .flex_col()
-                        .children(self.children),
-                ),
+                .child(rows),
         )
     }
 }
