@@ -292,6 +292,14 @@ fn settling_in_a_process_of_its_own() {
 #[test]
 fn killed_again_and_again_every_book_is_there_once_in_the_end() {
     let device = Device::without_samples();
+    let doing = || {
+        let settling = device.registry().settling;
+        settling
+            .move_in
+            .into_iter()
+            .find_map(|m| m.doing)
+            .map(|doing| doing.into)
+    };
     let (mut kills, mut halfway) = (0, 0);
     let mut wait = 0;
     while !device.registry().settling.is_done() {
@@ -308,15 +316,23 @@ fn killed_again_and_again_every_book_is_there_once_in_the_end() {
             .unwrap();
         let mut said = BufReader::new(child.stderr.take().unwrap()).lines();
         while said.next().unwrap().unwrap() != "open" {}
-        std::thread::sleep(Duration::from_millis(wait));
+        if halfway < 3 {
+            // As soon as it is in a book it was not in before: how long that
+            // takes is the machine's affair.
+            let before = doing();
+            while child.try_wait().unwrap().is_none() && doing().is_none_or(|b| before == Some(b)) {
+                std::thread::sleep(Duration::from_micros(200));
+            }
+        } else {
+            std::thread::sleep(Duration::from_millis(wait));
+            wait += 15;
+        }
         if child.try_wait().unwrap().is_none() {
             child.kill().unwrap();
             kills += 1;
         }
         child.wait().unwrap();
-        wait += 15;
-        let settling = device.registry().settling;
-        halfway += usize::from(settling.move_in.iter().any(|m| m.doing.is_some()));
+        halfway += usize::from(doing().is_some());
         // Whatever moment it was, the author's books open.
         let library = device.open();
         let there = contents(&library);
