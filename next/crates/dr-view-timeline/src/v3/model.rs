@@ -99,6 +99,15 @@ pub const FILLED: Scale = Scale {
     step: 100.0,
     band: FILLED_ROW,
 };
+/// The phone's scale at first, at its half and filled: a card without a span
+/// is 56 px along the story, so a book placed card after card shows four or
+/// five of them across the drawer (the phone's prototype, 2026-12-25: 64 px
+/// a chapter across, 68 down). The lane is the bar's, drawn as tall as the
+/// density says; filled, the lanes share the width instead.
+pub const PHONE: Scale = Scale {
+    step: 70.0,
+    band: ROW,
+};
 /// How far a tick can be pinched (`W9Bottom`: 12–200 px).
 pub const STEP_RANGE: (f32, f32) = (12.0, 200.0);
 /// How far a lane can be pinched (`W9Bottom`: 28–140 px).
