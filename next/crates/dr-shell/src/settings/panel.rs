@@ -50,7 +50,7 @@ use gpui::{
     AnyElement, App, AppContext as _, Context, ElementId, Entity, EventEmitter, FocusHandle,
     Focusable, InteractiveElement, IntoElement, Keystroke, ParentElement, PathPromptOptions,
     Render, ScrollHandle, SharedString, StatefulInteractiveElement, Styled, Subscription, Window,
-    div, prelude::FluentBuilder as _, px,
+    div, prelude::FluentBuilder as _, px, relative,
 };
 use serde_json::Value;
 
@@ -1220,8 +1220,9 @@ impl SettingsPanel {
             };
             let mut row = Row::new(info.id, t(cx, info.label), control);
             row.description = description;
-            // On a phone a button stands at the line's end, and a line that
-            // only leads somewhere is the button.
+            // On a phone a button that leaves the words their room stands at
+            // the line's end, and a line that only leads somewhere is the
+            // button.
             row.beside = !matches!(info.action, RowAction::Version | RowAction::FontsCredit);
             if theme.touch()
                 && let Some(go) = self.phone_go(info, cx)
@@ -1917,7 +1918,11 @@ pub const NAME_GAP: f32 = 24.0;
 /// Above and under what a row holds.
 pub const ROW_PAD_Y: f32 = 11.0;
 /// From a control down to what is under it.
-const UNDER_GAP: f32 = 5.0;
+pub const UNDER_GAP: f32 = 5.0;
+/// On a phone, how much of a line is its words' before a control may stand
+/// beside them: a button that leaves them less, in this language and on this
+/// phone, goes under them.
+const WORDS: f32 = 0.6;
 /// A description's widest, in ems of its own size: about 46 figures
 /// (`46ch`).
 const DESCRIPTION_EMS: f32 = 23.0;
@@ -1937,8 +1942,9 @@ pub(crate) struct Row {
     /// release notes, what recording a shortcut says.
     pub under: Vec<AnyElement>,
     pub wide: bool,
-    /// On a phone, a control that stands at the line's end (a switch), its
-    /// words left of it; any other goes under the name.
+    /// On a phone, a control that stands at the line's end (a switch, a
+    /// button), its words left of it, or under them when it leaves them less
+    /// than [`WORDS`] of the line; any other goes under the name.
     pub beside: bool,
     /// On a phone, what a press anywhere on it does: it opens something, and
     /// a chevron stands where its button would.
@@ -2016,22 +2022,17 @@ impl Row {
                         .cursor_pointer()
                         .on_click(move |_, window, cx| go(window, cx))
                 })
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(16.0))
-                .child(
+                .child(beside_or_under(
                     div()
-                        .flex_1()
-                        .min_w_0()
                         .flex()
                         .flex_col()
                         .gap(px(4.0))
                         .child(name)
                         .children(description)
                         .children(self.under),
-                )
-                .child(control.flex_none())
+                    control,
+                    16.0,
+                ))
                 .into_any_element();
         }
         let value = div()
@@ -2068,6 +2069,28 @@ impl Row {
                 .into_any_element()
         }
     }
+}
+
+/// On a phone, a line's words with the control that acts on them: the words
+/// ask for [`WORDS`] of the line and take all that is left, and a control too
+/// wide to stand beside that goes under them, at the line's start.
+pub fn beside_or_under(words: gpui::Div, control: impl IntoElement, gap: f32) -> gpui::Div {
+    div()
+        .w_full()
+        .flex()
+        .flex_row()
+        .flex_wrap()
+        .items_center()
+        .gap_x(px(gap))
+        .gap_y(px(UNDER_GAP))
+        .child(
+            words
+                .flex_grow(1.0)
+                .flex_shrink(1.0)
+                .flex_basis(relative(WORDS))
+                .min_w_0(),
+        )
+        .child(div().flex_none().max_w_full().child(control))
 }
 
 /// A row with its name, description and control, no hairline above it.
