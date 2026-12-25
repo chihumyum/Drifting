@@ -3456,6 +3456,94 @@ fn the_clicked_comment_stays_in_place_while_the_list_gives_way(cx: &mut TestAppC
     );
 }
 
+/// The plus's field is the list's first row. Wherever the list stands, half
+/// open or filled, it comes into sight with the caret in it, and does again
+/// when the plus is pressed with the field already open further up.
+#[gpui::test]
+fn a_new_comment_is_written_in_sight_wherever_the_list_stands(cx: &mut TestAppContext) {
+    use gpui::{Bounds, Modifiers, MouseButton, Pixels, ScrollDelta, ScrollEvent, point, px, size};
+
+    let e = env();
+    for n in 0..18 {
+        let ch = chapter(&e, &format!("合成章 {n}"), "雨夜，钟楼停了。");
+        for i in 0..3 {
+            comment(&e, Some(&ch), "comment", &format!("批注 {n}-{i}"));
+        }
+    }
+    let (view, _opened, cx) = open_tab(cx, &e, None);
+    cx.update(|window, _| window.activate_window());
+    let still = |cx: &mut VisualTestContext| {
+        for _ in 0..4 {
+            redraw(cx);
+        }
+    };
+    let down = |cx: &mut VisualTestContext, over| {
+        cx.simulate_mouse_move(over, None::<MouseButton>, Modifiers::none());
+        for _ in 0..3 {
+            cx.simulate_event(ScrollEvent {
+                position: over,
+                delta: ScrollDelta::Pixels(point(px(0.0), px(-500.0))),
+                ..Default::default()
+            });
+            still(cx);
+        }
+    };
+    let field = |cx: &mut VisualTestContext, height: f32| -> Option<Bounds<Pixels>> {
+        cx.debug_bounds("review-new-comment")
+            .filter(|b| b.top() > px(40.0) && b.bottom() <= px(height))
+    };
+    for (width, height, fill) in [(340.0, 640.0, false), (1500.0, 700.0, true)] {
+        cx.simulate_resize(size(px(width), px(height)));
+        cx.update(|_, cx| {
+            dr_view_review::v3_panel::set_fill_width("review-test", fill.then_some(width), cx)
+        });
+        assert!(wait_for(cx, |cx| {
+            redraw(cx);
+            listed_ids(&view, cx).len() == 54
+        }));
+        still(cx);
+        assert_eq!(view.read_with(cx, |v, _| v.columns() > 1), fill);
+        let middle = point(px(width / 2.0), px(height / 2.0));
+        down(cx, middle);
+        let plus = cx
+            .debug_bounds("review-test-new-floating")
+            .expect("the plus");
+        cx.simulate_click(plus.center(), Modifiers::none());
+        still(cx);
+        assert!(field(cx, height).is_some(), "in sight, filled {fill}");
+        cx.simulate_input("钟楼");
+        still(cx);
+
+        // Scrolled away with the field open: the plus brings it back, with
+        // what is in it.
+        down(cx, middle);
+        assert!(field(cx, height).is_none(), "scrolled away, filled {fill}");
+        cx.simulate_click(plus.center(), Modifiers::none());
+        still(cx);
+        assert!(field(cx, height).is_some(), "in sight again, filled {fill}");
+        cx.simulate_input("停了");
+        still(cx);
+        let save = cx.debug_bounds("review-test-float-save").expect("its save");
+        cx.simulate_click(save.center(), Modifiers::none());
+        assert!(wait_for(cx, |_| {
+            listed(&e)
+                .iter()
+                .any(|c| c["body"]["text"] == "钟楼停了" || c["body"] == "钟楼停了")
+        }));
+        still(cx);
+        // Read in with the rest, and out of the way of the next.
+        let made = listed(&e)
+            .into_iter()
+            .find(|c| c.to_string().contains("钟楼停了"))
+            .unwrap();
+        out(
+            &e.ws,
+            "comment.delete",
+            json!({"book": e.book, "id": made["id"]}),
+        );
+    }
+}
+
 #[gpui::test]
 fn the_columns_beside_the_sheet_stay_narrowed_across_width_probe_redraws_and_resize_sheet(
     cx: &mut TestAppContext,
