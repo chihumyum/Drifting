@@ -43,6 +43,9 @@ pub struct SeenRequest {
     pub body_bytes: u64,
 }
 
+/// The code that deletes the synthetic account (no mail goes out here).
+pub const DELETION_CODE: &str = "246810";
+
 struct State {
     expected_token: String,
     revoke_token_on_sign_out: bool,
@@ -50,6 +53,8 @@ struct State {
     synthetic_user_id: String,
     synthetic_email: String,
     synthetic_name: String,
+    /// Its account is gone: every session is refused.
+    account_deleted: bool,
     offline: bool,
     forced_status_error: Option<u16>,
     broken_routes: BTreeMap<String, u16>,
@@ -79,7 +84,8 @@ impl Shared {
 }
 
 /// Loopback server for `/api/sync/v1/usage` and `/api/sync/v1/loro-v2/...`,
-/// plus synthetic `/api/auth/...` session routes for two-window smoke runs.
+/// plus synthetic `/api/auth/...` session routes and `/api/account/v1/deletion` for
+/// window runs.
 pub struct FakeSyncServer {
     base_url: String,
     shared: Arc<Shared>,
@@ -98,6 +104,7 @@ impl FakeSyncServer {
                 synthetic_user_id: "synthetic-sync-user-1".into(),
                 synthetic_email: "synthetic-sync@loopback.invalid".into(),
                 synthetic_name: "Synthetic Author".into(),
+                account_deleted: false,
                 offline: false,
                 forced_status_error: None,
                 broken_routes: BTreeMap::new(),
@@ -181,6 +188,11 @@ impl FakeSyncServer {
         state.synthetic_user_id = id.into();
         state.synthetic_email = email.into();
         state.synthetic_name = name.into();
+    }
+
+    /// Deletes the account, as another device or the operator would.
+    pub fn delete_account(&self) {
+        self.shared.state().account_deleted = true;
     }
 
     /// Answer every sync request with `status`.
@@ -617,8 +629,27 @@ fn answer(
         .header("authorization")
         .and_then(|v| v.strip_prefix("Bearer "))
         .unwrap_or("");
-    if token != state.expected_token || state.revoked_tokens.contains(token) {
+    if request.method == "POST" && request.path == "/api/account/v1/deletion/status" {
+        let asked: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        let deleted = state.account_deleted && asked["userId"] == state.synthetic_user_id;
+        return Ok(Reply::Json(json!({ "deleted": deleted })));
+    }
+    if token != state.expected_token
+        || state.revoked_tokens.contains(token)
+        || state.account_deleted
+    {
         return Err(refuse(401, "UNAUTHORIZED", "Invalid bearer token"));
+    }
+    if request.method == "POST" && request.path == "/api/account/v1/deletion/code" {
+        return Ok(Reply::Json(json!({ "expiresIn": 600 })));
+    }
+    if request.method == "POST" && request.path == "/api/account/v1/deletion" {
+        let sent: Value = serde_json::from_slice(&request.body).unwrap_or_default();
+        if sent["code"] != DELETION_CODE {
+            return Err(refuse(400, "INVALID_CODE", "Another code"));
+        }
+        state.account_deleted = true;
+        return Ok(Reply::Json(json!({ "deleted": true })));
     }
     if request.method == "GET" && request.path == "/api/auth/get-session" {
         return Ok(Reply::Json(json!({

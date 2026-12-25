@@ -124,7 +124,7 @@
 | `client.rs` | HTTP：进展计时、代理、批量下载、取消 |
 | `engine.rs` | 一轮的步骤和汇总 |
 | `push.rs` / `pull.rs` / `repair.rs` | 推；拉；折叠、补传、对账、恢复 |
-| `memory.rs` | 记得的事 |
+| `memory.rs` | 记得的事；账号注销后把它们全忘掉（`forget_account`） |
 | `runtime.rs` / `listen.rs` / `backoff.rs` | 调度、排空；听消息；等多久 |
 | `health.rs` / `diagnostics.rs` / `quota_gate.rs` | 状态机；反馈摘要；附件配额 |
 | `fake_server.rs`、`fake_server/log.rs` | 本机假服务，能丢应答、断网、恢复备份、弄坏字节、撑满配额 |
