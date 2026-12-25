@@ -31,6 +31,7 @@ use loro::{
 
 use crate::core::{Committed, Core, Imported, check_borrowed, configured};
 use crate::error::{DocError, Result};
+use crate::incoming::{UpdateRefusal, merged_copy};
 use crate::peer::{PeerId, genesis_peer};
 use crate::schema::{self, GENESIS_VERSION, SCHEMA_VERSION};
 
@@ -108,7 +109,7 @@ fn read(doc: &LoroDoc) -> (Vec<ConversationEntry>, ConversationProblems) {
 ///
 /// A cache of one document's list, never stored. It names the list it
 /// describes by its length and last value. The list only grows: nothing
-/// deletes from it ([`validate_update`] refuses an update that does, and no
+/// deletes from it ([`validate_updates`] refuses an update that does, and no
 /// API makes one), so a list of the same length is the same list, and the
 /// last value guards against a list replaced underneath. Any other list (an
 /// import, another writer, another device's entries merged in) rebuilds the
@@ -245,10 +246,10 @@ impl ConversationDoc {
         core.transact(&origin, None, || append(&core.doc, index, entry))
     }
 
-    /// Import remote bytes after [`validate_update`] accepted them (the same
+    /// Import remote bytes after [`validate_updates`] accepted them (the same
     /// check store-owned imports run).
     pub fn import(&mut self, bytes: &[u8], origin: Origin) -> Result<Imported> {
-        validate_update(&self.core.doc, bytes)?;
+        validate_updates(&self.id, &self.core.doc, &[bytes]).map_err(invalid)?;
         let pending = self.core.import(bytes, &origin)?;
         Ok(Imported {
             pending,
@@ -273,35 +274,45 @@ impl ConversationDoc {
     }
 }
 
-/// Check an incoming update before it is imported into `doc` (a
-/// conversation document with its genesis), without changing `doc`. Refused:
+/// Check incoming updates before they are imported into `doc`, the
+/// conversation `id` (or nothing yet: the updates then bring its genesis),
+/// without changing `doc`. Refused:
 ///
 /// - an operation that deletes from the entry list: entries are never
 ///   deleted, and changing or moving one is a deletion plus an insert;
 /// - an operation on `meta.v` or `meta.doc` by anyone but this document's
 ///   genesis (another conversation's bytes, or a rewritten identity);
-/// - an update that depends on changes `doc` does not have yet: Loro would
-///   keep its operations pending and apply them, unchecked, when the missing
-///   changes arrive. Import those first, then this one again.
+/// - updates that depend on changes neither `doc` nor the others have: Loro
+///   would keep their operations pending and apply them, unchecked, when the
+///   missing changes arrive. Import those first, then these again.
 ///
 /// Everything else is accepted, entries this version cannot read and other
-/// root containers included (a later version may add them). The answer
-/// depends only on the update's own operations, so every device holding
-/// what it depends on answers the same. This is protocol validation, not
+/// root containers included (a later version may add them), as long as the
+/// document then has its genesis. The answer
+/// depends only on the updates' own operations, so every device holding
+/// what they depend on answers the same. This is protocol validation, not
 /// authentication of the remote writer.
-pub fn validate_update(doc: &LoroDoc, bytes: &[u8]) -> Result<()> {
-    let id = match doc
-        .get_map(schema::conversation::META)
-        .get(schema::meta::DOC)
+pub fn validate_updates(
+    id: &ConversationId,
+    doc: &LoroDoc,
+    updates: &[&[u8]],
+) -> std::result::Result<(), UpdateRefusal> {
+    let genesis = genesis_peer(
+        &DocId::Conversation(id.clone()).to_string(),
+        GENESIS_VERSION,
+    );
+    let candidate = merged_copy(doc, updates)?;
+    if candidate.export_pending_updates()?.is_some() {
+        return Err(UpdateRefusal::MissingDependencies);
+    }
+    if !candidate.oplog_vv().is_empty()
+        && candidate
+            .get_map(schema::conversation::META)
+            .get(schema::meta::DOC)
+            .is_none()
     {
-        Some(ValueOrContainer::Value(LoroValue::String(s))) => s.to_string(),
-        _ => return Err(invalid("the document has no identity (no genesis)")),
-    };
-    let genesis = genesis_peer(&id, GENESIS_VERSION);
-    let candidate = doc.fork();
-    if candidate.import(bytes)?.pending.is_some() {
-        return Err(invalid(
-            "the update depends on changes this device does not have yet",
+        return Err(UpdateRefusal::Content(
+            "the conversation has no identity (no genesis)".into(),
         ));
     }
     let changes = candidate
@@ -321,8 +332,8 @@ pub fn validate_update(doc: &LoroDoc, bytes: &[u8]) -> Result<()> {
                     ContainerType::List,
                     JsonOpContent::List(JsonListOp::Delete { .. }),
                 ) => {
-                    return Err(invalid(
-                        "an entry was deleted, changed or moved; entries are only appended",
+                    return Err(UpdateRefusal::Content(
+                        "an entry was deleted, changed or moved; entries are only appended".into(),
                     ));
                 }
                 (
@@ -332,7 +343,7 @@ pub fn validate_update(doc: &LoroDoc, bytes: &[u8]) -> Result<()> {
                 ) if change.id.peer != genesis
                     && (key == schema::meta::DOC || key == schema::meta::VERSION) =>
                 {
-                    return Err(invalid("document identity changed"));
+                    return Err(UpdateRefusal::OtherDocument("another conversation".into()));
                 }
                 _ => {}
             }

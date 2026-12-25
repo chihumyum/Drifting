@@ -678,7 +678,7 @@ pub const INVARIANTS: &[Invariant] = &[
         "CONVERSATION-HISTORY",
         "已有的对话条目不删、不改、不挪，对话的身份不变",
         [Command],
-        "导入前 conversation::validate_update 只看这份更新自己的操作：删条目（改和挪也是删加插）、创世以外的人改 meta.v / meta.doc、依赖本机还没有的变更，一律拒；同一份字节在每台设备上得到同一个答案，老实设备之间不会因为各自见过的不同而分叉。F3 的 library_options 把它装进 F2 的导入校验。被拒的更新会挡住同一设备之后的更新，所以同步要按因果顺序送，提前到的等依赖到了再送一次",
+        "导入前 conversation::validate_updates 只看这批更新自己的操作：删条目（改和挪也是删加插）、创世以外的人改 meta.v / meta.doc、依赖本机还没有的变更，一律拒；同一份字节在每台设备上得到同一个答案，老实设备之间不会因为各自见过的不同而分叉。F3 的 library_options 把它装进 F2 的导入校验。被拒的更新会挡住同一设备之后的更新，所以同步要按因果顺序送，提前到的等依赖到了再送一次",
         [
             "conversation_import_rejects_deletion_and_reads_a_conflict_alike",
             "a_deletion_is_refused_whatever_the_receiver_has_seen",

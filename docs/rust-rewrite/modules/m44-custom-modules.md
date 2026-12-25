@@ -101,7 +101,7 @@ check_path(&ModuleValue, block, &[ItemStep]) -> Result<(), String>; // 从条目
 ### 我的模块的文档、书里的抄本和值（`dr-doc`）
 
 ```rust
-dr_doc::custom_module::{genesis, validate_import, ModuleDoc, BorrowedModuleDoc, ModuleDocView, ModuleDocTxn, ModuleInfo, ModuleOrigin};
+dr_doc::custom_module::{genesis, validate_updates, ModuleDoc, BorrowedModuleDoc, ModuleDocView, ModuleDocTxn, ModuleInfo, ModuleOrigin};
 ModuleDocView::{info(), raw_value(), value()};
 ModuleDocTxn::save(&ModuleInfo, &ModuleValue);   // 过校验器，整份写成一个值
 

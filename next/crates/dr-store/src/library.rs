@@ -21,7 +21,7 @@ use crate::events::{
 };
 use crate::file_io::{durable_replace_file, sync_file, temporary_sibling};
 use crate::history::{self, ChangeSummary};
-use crate::holder::{self, Closing, DocHandle, Shared};
+use crate::holder::{self, Closing, DocHandle, Holder, ImportedBatch, Shared};
 use crate::identity::Device;
 use crate::index::{DeriveInput, DerivedUpdate, Deriver, DocIndex};
 use crate::migrate::{self, Durability, MIGRATIONS, Migration, MigrationFault, OpenReport};
@@ -61,9 +61,15 @@ impl Default for CompactionPolicy {
 }
 
 pub type ConfigureDoc = Arc<dyn Fn(&LoroDoc) + Send + Sync>;
-/// An application schema guard for incoming Loro bytes, run on the holder
-/// thread against the settled document before the import mutates it.
-pub type ValidateImport = Arc<dyn Fn(&str, &LoroDoc, &[u8]) -> Result<()> + Send + Sync>;
+/// An application schema guard for incoming Loro updates, run against the
+/// settled document before an import changes it, with everything about to be
+/// imported at once (a check of the merged document then costs one copy of
+/// it, however many updates arrived). When it refuses several, the store asks
+/// again with fewer to find the one to leave out.
+///
+/// [`StoreError::MissingDependencies`] holds updates back rather than
+/// refusing them.
+pub type ValidateImport = Arc<dyn Fn(&str, &LoroDoc, &[&[u8]]) -> Result<()> + Send + Sync>;
 
 #[derive(Clone)]
 pub struct LibraryOptions {
@@ -514,6 +520,18 @@ struct OpeningSlot<'a> {
     armed: bool,
 }
 
+impl OpeningSlot<'_> {
+    /// The document is open: whoever waited gets this holder too.
+    fn fill(mut self, handle: DocHandle) -> DocHandle {
+        let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
+        docs.insert(self.doc_id.to_string(), Slot::Open(handle.weak()));
+        self.inner.docs_changed.notify_all();
+        self.armed = false;
+        handle
+    }
+}
+
+/// Frees the slot if loading fails or the genesis closure panics.
 impl Drop for OpeningSlot<'_> {
     fn drop(&mut self) {
         if self.armed {
@@ -1062,41 +1080,111 @@ impl Library {
         if self.inner.read_only {
             return Err(StoreError::ReadOnly);
         }
-        {
-            let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
-            loop {
-                match docs.get(doc_id) {
-                    None => break,
-                    Some(Slot::Open(weak)) => {
-                        if let Some(shared) = weak.upgrade() {
-                            return Ok(DocHandle::from_shared(shared));
-                        }
-                    }
-                    Some(Slot::Opening) => {}
-                }
-                docs = self
-                    .inner
-                    .docs_changed
-                    .wait(docs)
-                    .unwrap_or_else(|e| e.into_inner());
-            }
-            docs.insert(doc_id.to_string(), Slot::Opening);
-        }
-        // Frees the slot if loading fails or the genesis closure panics.
-        let mut opening = OpeningSlot {
-            inner: &self.inner,
-            doc_id,
-            armed: true,
+        let opening = match self.claim(doc_id) {
+            Ok(handle) => return Ok(handle),
+            Err(opening) => opening,
         };
         let (doc, stats) = self.load_for_holder(doc_id, how)?;
         let handle = holder::spawn(self.inner.clone(), doc_id, doc, stats)?;
-        {
-            let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
-            docs.insert(doc_id.to_string(), Slot::Open(handle.weak()));
-            self.inner.docs_changed.notify_all();
+        Ok(opening.fill(handle))
+    }
+
+    /// The open document's handle, or the right to open it: everyone else
+    /// who wants it waits until the slot is filled or dropped.
+    fn claim<'a>(&'a self, doc_id: &'a str) -> std::result::Result<DocHandle, OpeningSlot<'a>> {
+        let mut docs = self.inner.docs.lock().unwrap_or_else(|e| e.into_inner());
+        loop {
+            match docs.get(doc_id) {
+                None => break,
+                Some(Slot::Open(weak)) => {
+                    if let Some(shared) = weak.upgrade() {
+                        return Ok(DocHandle::from_shared(shared));
+                    }
+                }
+                Some(Slot::Opening) => {}
+            }
+            docs = self
+                .inner
+                .docs_changed
+                .wait(docs)
+                .unwrap_or_else(|e| e.into_inner());
         }
-        opening.armed = false;
-        Ok(handle)
+        docs.insert(doc_id.to_string(), Slot::Opening);
+        Err(OpeningSlot {
+            inner: &self.inner,
+            doc_id,
+            armed: true,
+        })
+    }
+
+    /// [`DocHandle::import_batch`] for a document that may not be here yet.
+    /// One that is new is registered as `doc` in the same transaction that
+    /// stores its first operations, and only when there are any: updates
+    /// that cannot be used, or not yet, leave no empty document behind (no
+    /// handle then).
+    ///
+    /// Refused with [`StoreError::OtherDocument`] when the document is
+    /// stored here with another kind or book, and with
+    /// [`StoreError::Purged`] when it, or its book, was purged.
+    pub fn receive(
+        &self,
+        doc: &DocInfo,
+        updates: Vec<Vec<u8>>,
+        origin: Origin,
+    ) -> Result<(ImportedBatch, Option<DocHandle>)> {
+        let doc_id = doc.doc_id.as_str();
+        validate_doc_id(doc_id)?;
+        if self.inner.read_only {
+            return Err(StoreError::ReadOnly);
+        }
+        let opening = match self.claim(doc_id) {
+            Ok(handle) => {
+                self.check_identity(doc)?;
+                return Ok((handle.import_batch(updates, origin)?, Some(handle)));
+            }
+            Err(opening) => opening,
+        };
+        let registered = self.check_identity(doc)?;
+        crate::purge::check_creatable(&self.inner.reader(), doc_id, doc.book_id.as_deref())?;
+        let loro = self.inner.new_doc();
+        let loaded = load_into(&self.inner.reader(), doc_id, &loro)?;
+        if loaded.is_some() {
+            loro.set_peer_id(peer_for(&self.inner, doc_id)?)?;
+        }
+        let new = loaded.is_none();
+        let mut holder = Holder::new(
+            self.inner.clone(),
+            doc.clone(),
+            registered,
+            loro.clone(),
+            loaded.unwrap_or_default(),
+        )?;
+        let imported = holder.import_batch(&origin, &updates)?;
+        if new {
+            if imported.committed.seq.is_none() {
+                return Ok((imported, None));
+            }
+            loro.set_peer_id(peer_for(&self.inner, doc_id)?)?;
+        }
+        let handle = opening.fill(holder.start()?);
+        Ok((imported, Some(handle)))
+    }
+
+    /// Whether `doc` is in the registry; an error when it is there with
+    /// another kind or book.
+    fn check_identity(&self, doc: &DocInfo) -> Result<bool> {
+        match self.doc_info(&doc.doc_id)? {
+            None => Ok(false),
+            Some(stored) if stored == *doc => Ok(true),
+            Some(stored) => Err(StoreError::OtherDocument(format!(
+                "{} is a {} of {} here, not a {} of {}",
+                doc.doc_id,
+                stored.kind,
+                stored.book_id.as_deref().unwrap_or("no book"),
+                doc.kind,
+                doc.book_id.as_deref().unwrap_or("no book"),
+            ))),
+        }
     }
 
     fn load_for_holder(&self, doc_id: &str, how: OpenDoc<'_>) -> Result<(LoroDoc, LoadStats)> {

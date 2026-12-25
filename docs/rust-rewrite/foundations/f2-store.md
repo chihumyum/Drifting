@@ -66,7 +66,7 @@ options.configure_doc = Some(Arc::new(dr_doc::schema::configure)); // F1 接入�
 options.deriver = Some(Arc::new(my_deriver));      // F1/F3 接入点：派生索引
 options.derive_idle = Duration::from_millis(150);   // 空闲多久就派生（默认值）；压缩看 options.compaction.idle
 options.background_quiet = Duration::from_millis(500); // 后台补建索引：别人停手这么久才写（默认值）
-options.validate_import = Some(Arc::new(|doc_id, doc, bytes| ..)); // F3 接入点：远端字节导入前先验（M27 的对话）
+options.validate_import = Some(Arc::new(|doc_id, doc, updates: &[&[u8]]| ..)); // F3 接入点：远端更新导入前先验，一批问一次
 let lib = Library::open(root, options)?;           // 新建 / 迁移 / 自动换代
 let ro = Library::open_read_only(root, options)?;  // 只读：不迁移、不拿锁、不拍快照（dr-cli inspect）
 lib.open_report(); lib.epoch_change();              // 迁了几条、快照在哪；换代了吗、为什么
@@ -81,6 +81,8 @@ h.write(Origin::User, |doc| { /* 只改，不提交 */ })?;          // 落盘�
 h.write(Origin::Command, |doc| ..)?;                // 作者的命令：Loro 来源 user:command，事件和存下的行也是它
 h.write_agent(AgentWrite { session, turn, call, summary }, |doc| ...)?; // 同一事务里留结算记录
 h.import(bytes, Origin::Sync)?;                     // 远端更新：导入、落盘、记下服务器已有
+let batch = h.import_batch(updates, Origin::Sync)?; // 同一篇的多条，任意顺序：一行、一次事件、一次索引；逐条的结果在 batch.outcomes
+let (batch, handle) = lib.receive(&doc_info, updates, Origin::Sync)?; // 同上，这台还没有的文档也行（没有一条用得上就什么都不建）
 h.read(|doc| ...)?;                                 // 持有者线程上读：导出、光标位置、回看都在这里
 h.doc();                                            // DocView：任何线程可读的当前状态，不许改
 h.doc().with_doc(|doc: &LoroDoc| ..);               // 同上，给要 &LoroDoc 的类型化读取（dr-doc 的视图）
@@ -271,7 +273,14 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 - **别的线程读到的可能是写了一半的样子。** 写入任务在持有者线程上一步一步改同一份文档，别的线程用 `DocView` 或 `with_doc` 读「当前状态」时，会看到这次写入已经做完的那几步：比如一条记录刚建出来、里面的东西还没写全。要读到两次写入之间的状态，放进 `h.read`。先读后写的调用靠 dr-workspace 的记录观察（摘要在 `h.read` 里取）加提交时比对拦住，拿半截状态算出来的东西提交不进去；但在提交之前就拿读到的东西做校验、直接报错的地方，要再观察一次，分清是有人同时在写还是真的不对（2026-11-24 在情节格的保存上撞到过，见 `dr-view-plot/src/v3.rs` 的 `prepare_from`）。
 - **类型化读取**：dr-doc 的视图要的是 `&LoroDoc`，用 `h.doc().with_doc(|doc| ..)` 借出同一篇文档。规矩和 `DocView` 一样：只读当前状态，上面那些会提交的操作不许在这里做。
 - **提交选项在写闭包开始前就设好**（第七轮，F1 要的）：持有者先 `set_next_commit_options(来源和提交信息)`，再跑闭包，最后照旧 `commit_with`。Loro 会在闭包中途自己提交一次（导入的屏障，比如 dr-doc 在写入中途导入种子；解析已删文字上的锚点），中途提交的那一部分也带着这次写入的来源和提交信息，剩下的留给最后那次提交。闭包什么都没写时，最后那次空提交会把选项一起丢掉，不会带进下一次写入。所以写闭包里不用再自己设，也不用把种子放在最前面（测试 `a_part_way_commit_carries_the_writes_origin_and_message`）。
-- **远端字节先验再导入**（M27 加的 `LibraryOptions::validate_import`）：`h.import` 在结清之后、导入之前，把文档 id、文档和字节交给回调；回调报错就什么都不导入。F3 装的回调只验对话文档（只追加、不许改旧条目）。回调只该读：它 panic 时这次导入被拒、持有者照常；它要是往文档里写了东西，单独存成 `outside` 一行。只有 `h.import` 这一条路会把外来的 Loro 字节放进库（建文档的创世、写闭包都是本机的；整库恢复是自己的备份，有哈希核对），所以这一处就够了。
+- **远端更新先验再导入**（`LibraryOptions::validate_import`）：`h.import`、`h.import_batch` 和 `lib.receive` 在结清之后、导入之前，把文档 id、文档和要导入的几条更新一次交给回调；回调报错就先不导入。F3 装的回调验对话（只追加、不许改旧条目）、书目、自制模板、自制模块和 Skill，规则在 dr-doc 的 `validate_updates`。回调只该读：它 panic 时这次导入被拒、持有者照常；它要是往文档里写了东西，单独存成 `outside` 一行。只有这三个入口会把外来的 Loro 字节放进库（建文档的创世、写闭包都是本机的；整库恢复是自己的备份，有哈希核对）。
+- **一批更新一起导入**（`import_batch`、`receive`，2026-12-25）：同一篇文档的多条更新，任意顺序，可以夹着一份完整历史，合成一行、一个事务、一次事件、一次派生。
+  - 每条更新有自己的结果（`UpdateOutcome`）：`Applied`（文档已经有它的全部操作，包括本来就有的）、`Waiting`（缺它依赖的操作）、`Refused { reason, error }`（用不了，`reason` 是 `QuarantineReason`）。坏的一条不影响别的。`Err` 只在落盘失败之类整批都没成的时候返回，原样再送一次就行。
+  - 回调整批只问一次；它拒绝时对半分着再问，找出是哪几条，其余的照样导入。被拒的在别的导进去之后再问一次，因为它可能只是缺了前面那条。
+  - 等着的更新不落盘也不算服务器已有：文档开着时它留在内存里，依赖到了 Loro 自己补上；文档关了就没了，所以调用方要把它记下来，等依赖到了再送。
+  - `receive` 收这台还没有的文档：`loro_doc` 那一行和第一批操作在同一个事务里；没有一条用得上，就一行都不留。文档登记成别的种类或别的书时是 `StoreError::OtherDocument`，删过的是 `StoreError::Purged`。
+  - 一条条 `import`，不用 Loro 的 `import_batch`：后者先检出再整篇算差异，事件是 `Checkout`，编辑器和索引都接不住。
+  - 测试 `tests/import_batch.rs`、`dr-workspace/tests/remote_updates.rs`。
 - **写闭包开始时文档是干净的**：持有者在每件事之前先结清（重试没存进去的、把外部改动单独提交成 `Outside`），所以写闭包拿到的文档没有待提交的事务，闭包里的改动全属于这一次写。F4 的镜像拆掉之前，这一点不变（测试 `a_write_starts_on_a_settled_document_and_typed_readers_borrow_it`）。
 - **兜底**：`DocView` 取出的容器技术上还能改。万一有人改了，持有者在下一件事之前把它单独提交成 `Outside` 来源（提交信息 `outside`）；存不进去就拒绝接下来的写入。
 - **失败**：追加失败（比如磁盘满）时改动留在内存里，记下来源和随它要写的东西（标签、结算、同步版本）；之后先用原来源重试，重试不成功就拒绝新写入。写入闭包 panic：已做的改动照样提交落盘，返回 `WritePanicked`；读取闭包 panic：返回 `ReadPanicked`，持有者照常运行。
@@ -351,7 +360,7 @@ DDL 以 `migrations/0000_baseline.sql` 为准：所有表 `STRICT`，时间一�
 ### 同步状态
 
 - `sync_doc.remote_vv`：服务器已有到哪。`export_for_upload` 先 `sync_to_disk`（断电也不会丢、并抬高水位），再从文档导出 `remote_vv` 之后的改动；收到确认后 `mark_uploaded` 合并进去。
-- 从服务器导入时，存储层自动把那份数据包含的版本（Loro 的 `decode_import_blob_meta`）并进 `remote_vv`，所以两台设备共有的创世变更不会被当成「只在本机」。
+- 从服务器导入时，存储层自动把那份数据包含的版本（Loro 的 `decode_import_blob_meta`）并进 `remote_vv`，所以两台设备共有的创世变更不会被当成「只在本机」。还缺依赖、没应用上的那部分不算。
 - `docs_with_local_changes`：`loro_head.vv` 超出 `remote_vv` 的文档，就是「有改动只在这台电脑上」。
 - 资源文件带 `uploaded_ms`：`assets_pending_upload`、`mark_asset_uploaded`。
 - 旧版的写入者、HLC、`device_seq` 都不要。

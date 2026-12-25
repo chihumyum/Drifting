@@ -61,13 +61,14 @@ pub mod machine;
 pub mod migrate;
 mod origin;
 pub mod purge;
+pub mod quarantine;
 pub mod vv;
 
 pub use error::{MigrationFailure, Result, StoreError};
 pub use events::{LibrarySubscription, LocalChange, LocalChangeKind, StoreEvent};
 pub use holder::{
     AgentWrite, AtomicNewDocument, AtomicScope, Committed, ContainerChange, DocEvent, DocHandle,
-    DocView, EventSubscription, HolderStats, Imported, PendingWrite,
+    DocView, EventSubscription, HolderStats, Imported, ImportedBatch, PendingWrite, UpdateOutcome,
 };
 pub use identity::Device;
 pub use library::{
@@ -78,6 +79,7 @@ pub use library::{
 pub use local_book::LocalBook;
 pub use migrate::{Durability, MIGRATIONS, Migration, MigrationStage, OpenReport};
 pub use origin::{AGENT_PREFIX, COMMAND_ORIGIN, Origin};
+pub use quarantine::QuarantineReason;
 
 /// Unix time in milliseconds.
 pub fn now_ms() -> i64 {
