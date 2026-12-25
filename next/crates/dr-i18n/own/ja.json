@@ -459,8 +459,6 @@
     "wide": "広い"
   },
   "phone": {
-    "cannotChooseFiles": "スマートフォン版ではまだファイルを選べません",
-    "cannotExportFiles": "スマートフォン版ではまだファイルを書き出せません",
     "format": "書式",
     "hideKeyboard": "キーボードを閉じる",
     "links": "リンク",

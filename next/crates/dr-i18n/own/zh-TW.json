@@ -459,8 +459,6 @@
     "wide": "寬"
   },
   "phone": {
-    "cannotChooseFiles": "手機版還不能選擇檔案",
-    "cannotExportFiles": "手機版還不能匯出檔案",
     "format": "格式",
     "hideKeyboard": "收起鍵盤",
     "links": "連結",

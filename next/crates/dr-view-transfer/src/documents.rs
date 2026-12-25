@@ -21,6 +21,7 @@ use dr_export::import::{
 };
 use dr_i18n::{I18n, Key, keys};
 use dr_ui::components::{Button, Choice, Dialog, RowIcon, Select, paper, scroll_within};
+use dr_ui::files::Chosen;
 use dr_ui::input::{FieldEvent, TextField};
 use dr_ui::sand::{self, Icon};
 use dr_ui::style::DrStyled;
@@ -212,10 +213,12 @@ impl DocumentsDialog {
 
     /// Adds files (only those of the kinds read, in natural name order) and
     /// reads each on its own thread.
-    pub fn add(&mut self, mut paths: Vec<PathBuf>, window: &mut Window, cx: &mut Context<Self>) {
+    pub fn add(&mut self, paths: impl Into<Chosen>, window: &mut Window, cx: &mut Context<Self>) {
         if self.running {
             return;
         }
+        let chosen = paths.into();
+        let mut paths = chosen.to_vec();
         paths.retain(|p| {
             p.extension()
                 .is_some_and(|e| IMPORT_EXTENSIONS.iter().any(|x| e.eq_ignore_ascii_case(x)))
@@ -248,9 +251,12 @@ impl DocumentsDialog {
                 warnings: Vec::new(),
                 title,
             });
-            let job = cx
-                .background_executor()
-                .spawn(async move { parse_file(&path) });
+            let chosen = chosen.clone();
+            let job = cx.background_executor().spawn(async move {
+                let parsed = parse_file(&path);
+                drop(chosen);
+                parsed
+            });
             self.tasks.push(cx.spawn(async move |this, cx| {
                 let parsed = job.await;
                 this.update(cx, |d, cx| d.parsed(index, parsed, cx)).ok();
@@ -425,6 +431,7 @@ impl DocumentsDialog {
                         .into(),
                 ),
             },
+            IMPORT_EXTENSIONS,
             cx,
         );
         self.tasks.push(cx.spawn_in(window, async move |this, cx| {
@@ -433,11 +440,15 @@ impl DocumentsDialog {
                 _ => return,
             };
             let files = if folder {
-                let dir = picked.into_iter().next();
                 cx.background_executor()
-                    .spawn(async move { dir.map(|d| files_in_folder(&d).unwrap_or_default()) })
+                    .spawn(async move {
+                        let found = picked
+                            .first()
+                            .and_then(|dir| files_in_folder(dir).ok())
+                            .unwrap_or_default();
+                        picked.with(found)
+                    })
                     .await
-                    .unwrap_or_default()
             } else {
                 picked
             };

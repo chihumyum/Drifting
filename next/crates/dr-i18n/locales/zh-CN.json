@@ -1038,8 +1038,6 @@
     "signIn": "重新登录"
   },
   "phone": {
-    "cannotChooseFiles": "手机版还不能选文件",
-    "cannotExportFiles": "手机版还不能导出文件",
     "format": "格式",
     "hideKeyboard": "收起键盘",
     "links": "链接",

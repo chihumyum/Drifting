@@ -1842,6 +1842,7 @@ impl Assist {
                 multiple: true,
                 prompt: None,
             },
+            dr_ui::files::PICTURES_AND_PDFS,
             cx,
         );
         let Some(ws) = self.ws.clone() else {

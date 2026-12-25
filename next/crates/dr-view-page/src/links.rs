@@ -12,7 +12,7 @@ pub fn init(cx: &mut App) {
                     slash_image_or_pdf: dr_shell::t(cx, k::SLASH_IMAGE_OR_PDF),
                     find_file: dr_shell::t(cx, k::FIND_FILE),
                     all_folders: dr_shell::t(cx, k::ALL_FOLDERS),
-                    pick_from_computer: dr_shell::t(cx, k::PICK_FROM_COMPUTER),
+                    pick_from_computer: crate::media::from_outside(cx),
                     empty: dr_shell::t(cx, k::EMPTY),
                     prose_caption_placeholder: dr_shell::t(cx, k::PROSE_CAPTION_PLACEHOLDER),
                     size_heading: dr_shell::t(cx, k::SIZE_HEADING),

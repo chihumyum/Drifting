@@ -4,6 +4,8 @@
 //! dialog shows how far it is, then goes; a file that is not a book is
 //! refused with the 0.1 reason and nothing written.
 
+mod sheets;
+
 use std::time::{Duration, Instant};
 
 use dr_shell::{Services, SettingsFile, ShellInfo, Workspace};
@@ -315,4 +317,45 @@ fn a_v3_book_uses_the_same_save_and_import_flow(cx: &mut TestAppContext) {
         before
     );
     lib.close();
+}
+
+/// A phone has no place to name: the whole file is written first, then handed
+/// over under its own name; a picked file is a copy that goes when it is read.
+#[gpui::test]
+fn on_a_phone_a_project_is_handed_over_and_picked_again(cx: &mut TestAppContext) {
+    let (dir, lib, id) = library();
+    let (view, cx) = setup(cx, lib.clone());
+    let folder = dir.path().join("passing");
+    let phone = cx.update(|_, cx| sheets::Phone::new(&folder, cx));
+
+    cx.update(|window, cx| {
+        window.dispatch_action(Box::new(dr_view_shelf::ExportBook { book: id }), cx)
+    });
+    wait_for(cx, |_| phone.shown.borrow().is_some());
+    assert!(!cx.did_prompt_for_new_path());
+    assert!(shown(&view, cx).is_none(), "no dialog under the sheet");
+    let handed = phone.shown.borrow().as_ref().unwrap().0.clone();
+    assert_eq!(handed.file_name().unwrap(), "慢钟.driftingproject");
+    let taken = dir.path().join("慢钟.driftingproject");
+    std::fs::copy(&handed, &taken).unwrap();
+    phone.answer(true);
+    wait_for(cx, |_| sheets::passing(&folder) == 0);
+    assert!(shown(&view, cx).is_none());
+
+    // Closed without picking: nothing happens.
+    let import = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.dispatch_action(Box::new(dr_view_shelf::ImportBook), cx));
+        cx.run_until_parked();
+    };
+    import(cx);
+    assert!(shown(&view, cx).is_none());
+
+    phone.pick.replace(vec![taken.clone()]);
+    import(cx);
+    wait_for(cx, |cx| shown(&view, cx).is_none() && books(&lib) == 2);
+    wait_for(cx, |_| sheets::passing(&folder) == 0);
+    assert!(taken.is_file(), "the author's own file is only read");
+    let asked = phone.asked.borrow();
+    assert_eq!(asked[0].reads, ["driftingproject", "driftingbook"]);
+    assert!(asked[0].files && !asked[0].folders && !asked[0].multiple);
 }
