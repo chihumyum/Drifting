@@ -1324,21 +1324,19 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
         .is_some_and(|ws| !ws.read(cx).book_id.is_empty());
     let back_ws = shelf.ws.clone();
     let back_btn = can_return.then(|| {
-        div()
-            .mb(px(6.0))
-            .px(px(4.0))
-            .debug_selector(|| "shelf-back".into())
-            .child(
-                Button::new("shelf-back", t(cx, keys::shell_ui::BACK_PLAIN))
-                    .text()
-                    .small()
-                    .icon(Icon::ArrowBack)
-                    .on_click(move |_, window, cx| {
-                        let _ = back_ws.update(cx, |ws, cx| {
-                            ws.close_shelf(window, cx);
-                        });
-                    }),
-            )
+        // Its arrow begins where the column's words do (10 in): a text
+        // button keeps 7 of its own round what it says.
+        div().mb(px(6.0)).pl(px(3.0)).flex().flex_row().child(
+            Button::new("shelf-back", t(cx, keys::shell_ui::BACK_PLAIN))
+                .text()
+                .small()
+                .icon(Icon::ArrowBack)
+                .on_click(move |_, window, cx| {
+                    let _ = back_ws.update(cx, |ws, cx| {
+                        ws.close_shelf(window, cx);
+                    });
+                }),
+        )
     });
     let deleted = {
         let entity = entity.clone();
@@ -1369,6 +1367,7 @@ fn rail(shelf: &mut Shelf, window: &mut Window, cx: &mut Context<Shelf>) -> AnyE
         )
         .child(
             div()
+                .debug_selector(|| "shelf-rail-count".into())
                 .mx(px(10.0))
                 .mt(px(10.0))
                 .font_role(Role::Index)
