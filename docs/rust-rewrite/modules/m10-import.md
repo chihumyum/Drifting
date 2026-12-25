@@ -406,8 +406,8 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 1. **登录了 Hosted 账号时，「导入 Drifting 0.1」导进这个账号自己的书库。** 和没登录时一样，先写进数据目录里一个新的 `reimport-v5-<uuid>/`，全部导完、索引建好才换过去。换的时候 `libraries.json` 里这个账号那一行改指新目录：id 还是 `account-<哈希>`，owner 还是这个账号；原来那个空的账号书库目录留在磁盘上，不再登记（`dr_account::LibraryRegistry::adopt_for_account`）。换完，账号状态跟着改（`dr_view_account::follow_library_registry`），同步监督看到打开的正是账号书库，就照常连上，把整个库传上去。
 2. **只在这个账号在新格式这边什么都没有时才导。** 这就是「一个账号只由一台设备导入」（「待协调」第 8 条）。
    - 本机：打开着的账号书库里一篇文档都没有。回收站里的书、只在这台设备上的书都算有。选了旧库就查，有就当场拒绝。
-   - 服务端：开始写之前问一次这个账号的 `loro-v2` 里有没有记录（`GET …/loro-v2/changes?cursor=0&limit=1&includeRemovals=1`，`dr_sync::SyncHttpClient::feed_is_empty`）。服务端一直留着删除记录，所以只要传过东西就不会再是空的。有记录就拒绝。问不到也拒绝，不猜：断网、服务端出错、登录过期，或者这台设备上没有这个账号的会话。
-   - 导完、换库之前再问一次服务端，再看一次本机书库。这时才发现有东西，就留着导好的目录不换、不登记，照样拒绝。
+   - 服务端：开始写之前问一次这个账号的 `loro-v2` 里有没有记录（`dr_sync::SyncHttpClient::stream_is_empty`）。服务端一直留着删除记录，所以只要传过东西就不会再是空的。有记录就拒绝。问不到也拒绝，不猜：断网、服务端出错、登录过期，或者这台设备上没有这个账号的会话。
+   - 导完、换库之前用新书库去占这个账号：第一批只在账号还空着时才收（`SyncEngine::claim_account`，[m36](m36-sync-v2.md#登录状态下导入-01)），再看一次本机书库。没占到就留着导好的目录不换、不登记，照样拒绝。两台设备同时导，只有一台成。
    - 一开始就被拒时什么都不写：不建目录，不写清单和续导指针，不碰 `libraries.json`，不认领旧版的安装身份，也不往服务端传东西。
    - 第一台导完、同步上去以后，别的设备登录同一个账号，靠同步拿到全部书。它们再导，本机或服务端已经有东西，被拒。
 3. **没登录时一切照旧。** 导进一个新的本机书库，登记成 `Local`。登录不会把本机书库的书带进账号书库；退出登录回到本机书库，账号书库还是导进来的那个。
@@ -427,7 +427,6 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 
 ### 已知边界
 
-- **两台设备几乎同时导同一个账号。** 第一台问过服务端、还没传上去时，第二台也问了，两边都会导。这时可能在同一批操作 ID 下写出不同内容（「待协调」第 8 条说的那种情况）。服务端没有「先占住」的接口，客户端只能把这个空档缩到「最后一次问服务端」到「第一次上传」之间。要彻底挡住，需要服务端加一个原子的「领取导入」，写在「待协调」第 33 条。
 - **第二台设备 0.1 库里多出来的字进不来。** 原来设想的「之后的设备只拉 v2，自己多出来的改动逐篇提示作者」没做，现在是直接拒绝第二台导入。
 - **导完换库前才被拒时，导好的目录留在数据目录里**，不登记、不删；续导指针还指着它，下次再导同一个旧库还是先问服务端，照样被拒。
 
@@ -462,7 +461,7 @@ M3 Pro，release；机器同时在跑别的构建（最后一次跑时一分钟�
 - `next/crates/dr-view-import/src/reimport.rs`：`locate`（找打开着的书库属于哪个数据目录，账号书库在 `libraries/` 下）、`entry_of`、`pending_pointer`、`commit_selection` 的两种登记、`AccountCheck`、`Refusal`、`library_is_empty`、`import_for`。
 - `next/crates/dr-view-import/src/flow.rs`：`find_libraries`、选库时的本机检查、开始时取会话、`Msg::Refused`、换库前的再检查、换完调 `follow_library_registry`。
 - `next/crates/dr-account/src/library_registry.rs`：`adopt_for_account`、`registry_lock`；`client.rs`：`reload_active_library`。
-- `next/crates/dr-sync/src/protocol.rs`：`feed_is_empty`。
+- `next/crates/dr-sync/src/client.rs`：`stream_is_empty`；`engine.rs`：`claim_account`。
 - `next/crates/dr-view-account/src/lib.rs`：`follow_library_registry`。
 
 ## 内核 v5：0.1 导入收尾、素材夹、素材说明／出处批注与清单投影（T8，2026-11-15）
@@ -1353,7 +1352,7 @@ cargo xtask check
 31. **K3 / K4：应用样书入口与 v3 索引接线。** 本段提供样书的 v3 生成／写库入口，原 App 仍按并存规则走 v2.2 的 `ensure_built_in`；旧索引不能用于 v3 书目。K4 接好新版工作区和索引后再切换默认入口／样书 once-only 接线并解除旧派生器门槛。本段没有跨入 dr-workspace、dr-index 或 dr-shell。
 32. **交回检查 / M40：Markdown 往返的链接前感叹号（已修复、阻塞解除）。** 同步 main `16f062d7` 后，全量测试在 `dr-mirror::body::tests::what_is_written_reads_back` 生成并稳定复现了失败：普通文本反斜杠和 `!` 后紧接带链接的「钟」，写出后被读成图片，只剩反斜杠。生成器的 `out.ends_with("\\!")` 把偶数个反斜杠也当作感叹号已转义。自动保存的 proptest 种子为 `37793c5b665db11cb1d76bdbe23dca949c368d4f15ef153ebb753c9c1a75c6d4`；直接运行同一测试二进制立即重现（0 通过／1 失败）。相关 dr-mirror／dr-export 源码与当时 main 一致。本项超出 K3 的两个 crate，作者明确授权后由 `897551ac` 一行修复并保留自动回归种子；定向 29 项和最终 workspace 2033 项均通过。
 
-33. **服务端 / M36：导入前「先占住」账号。** 登录状态下导入只能问服务端「这个账号的 `loro-v2` 是不是空的」，两台设备几乎同时问都会得到「空」（见「登录状态下导入 → 已知边界」）。要彻底做到一个账号只由一台设备导入，需要服务端给一个原子的领取：比如在 `loro-v2` 里写一条固定键的对象（同键已有就 `409`），客户端领到了才开始写。服务端在独立仓库，这一轮没动。
+33. ~~**服务端 / M36：导入前「先占住」账号。**~~ 已做（2026-12-25）：第一批上传带 `expectEmpty`，服务端只在账号空着时收，两台设备同时导只有一台成（见「登录状态下导入」第 2 条）。
 
 ## 内核 v5 · 0.1 内置「关联」下的笔记关系（RI，2026-11-18）
 
