@@ -460,7 +460,8 @@
   },
   "phone": {
     "links": "リンク",
-    "search": "検索"
+    "search": "検索",
+    "yesterday": "昨日"
   },
   "positionLink": {
     "copied": "位置リンクをコピーしました"

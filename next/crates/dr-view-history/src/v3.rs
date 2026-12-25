@@ -10,6 +10,11 @@ use dr_ui::{
 use dr_workspace::{Actor, Workspace, commands::v3::snapshots as api};
 use gpui::{prelude::*, *};
 
+#[path = "phone.rs"]
+mod phone;
+#[cfg(test)]
+#[path = "phone_tests.rs"]
+mod phone_tests;
 #[cfg(test)]
 #[path = "v3_tests.rs"]
 pub(crate) mod tests;
@@ -34,6 +39,8 @@ pub struct EntryHistoryDialog {
     _watch: Task<()>,
     focus: FocusHandle,
     restored: bool,
+    /// The page a phone shows instead of the dialog.
+    phone: Option<phone::Phone>,
 }
 impl EventEmitter<HistoryEvent> for EntryHistoryDialog {}
 impl EntryHistoryDialog {
@@ -111,6 +118,7 @@ impl EntryHistoryDialog {
             _watch: watch,
             focus: cx.focus_handle(),
             restored: false,
+            phone: dr_ui::touch::is_phone(cx).then(phone::Phone::new),
         };
         d.reload(cx);
         d
@@ -123,6 +131,8 @@ impl EntryHistoryDialog {
     }
     fn reload(&mut self, cx: &mut Context<Self>) {
         let (lib, target) = (self.lib.clone(), self.target.clone());
+        // A phone's page lists no first lines: it reads the versions.
+        let excerpts = if self.phone.is_some() { 0 } else { 30 };
         self.reads += 1;
         self.busy = true;
         self.task = Some(cx.spawn(async move |this, cx| {
@@ -140,7 +150,7 @@ impl EntryHistoryDialog {
                         .map(|o| o.output);
                     let mut summaries = std::collections::BTreeMap::new();
                     if let Ok(points) = &list {
-                        for pt in points.iter().take(30) {
+                        for pt in points.iter().take(excerpts) {
                             if let Ok(prev) = lib.run::<api::Preview>(
                                 &Actor::User,
                                 api::PointIn {
@@ -173,6 +183,7 @@ impl EntryHistoryDialog {
                     }
                     Err(e) => d.error = Some(e.to_string()),
                 }
+                d.points_read(cx);
                 if d.pending_seq > d.known_seq {
                     d.reload(cx);
                 }
@@ -235,6 +246,7 @@ impl EntryHistoryDialog {
                     Ok(_) => d.reload(cx),
                     Err(e) => {
                         d.error = Some(e.to_string());
+                        d.points_read(cx);
                         if d.pending_seq > d.known_seq {
                             d.reload(cx);
                         }
@@ -284,10 +296,16 @@ impl EntryHistoryDialog {
                         cx.emit(HistoryEvent::Restored {
                             doc: format!("entry:{}", d.target.entry),
                         });
-                        d.reload(cx);
+                        if d.phone.is_some() {
+                            // Back to the page, which is that version now.
+                            cx.emit(HistoryEvent::Close);
+                        } else {
+                            d.reload(cx);
+                        }
                     }
                     Err(e) => {
                         d.error = Some(e.to_string());
+                        d.refused();
                         // Keep the old preview. Selecting again explicitly reads
                         // fresh guards; a refused restore never retries silently.
                         if d.pending_seq > d.known_seq {
@@ -314,6 +332,14 @@ impl Focusable for EntryHistoryDialog {
 }
 impl Render for EntryHistoryDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.phone.is_some() {
+            let page = self.render_page(window, cx);
+            return div()
+                .absolute()
+                .inset_0()
+                .track_focus(&self.focus)
+                .child(page);
+        }
         let theme = Theme::of(window, cx);
         let (p, s, rail) = (theme.palette, theme.scale, theme.density.rail());
         let mut content = div().flex().flex_col().gap(px(rail.card_pad_y));
@@ -506,7 +532,7 @@ impl Render for EntryHistoryDialog {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 enum PreviewValue {
     Text(String),
     Bool(bool),
@@ -515,31 +541,50 @@ enum PreviewValue {
 /// Display historical definitions and stored content, without current-template
 /// filtering. Unnamed retained modules still show all their content.
 fn preview_entries(p: &api::PreviewOut, strings: &dr_i18n::I18n) -> Vec<(String, PreviewValue)> {
-    let modules = p
-        .template
+    let mut out: Vec<_> = preview_bodies(p)
+        .into_iter()
+        .map(|(name, text)| (name, PreviewValue::Text(text)))
+        .collect();
+    out.extend(preview_facts(p, strings));
+    out
+}
+
+fn preview_modules(p: &api::PreviewOut) -> &[dr_workspace::commands::v3::types::ModuleSpec] {
+    p.template
         .as_ref()
         .map(|t| t.modules.as_slice())
-        .unwrap_or_default();
-    let name = |id: &str| {
-        modules
-            .iter()
-            .find(|m| m.id == id)
-            .map(|m| m.name.clone())
-            .unwrap_or_else(|| id.to_owned())
-    };
+        .unwrap_or_default()
+}
+
+fn module_name(p: &api::PreviewOut, id: &str) -> String {
+    preview_modules(p)
+        .iter()
+        .find(|m| m.id == id)
+        .map(|m| m.name.clone())
+        .unwrap_or_else(|| id.to_owned())
+}
+
+/// Each body once, by its module's name.
+fn preview_bodies(p: &api::PreviewOut) -> Vec<(String, String)> {
+    p.bodies
+        .iter()
+        .map(|b| {
+            let module = b.doc.rsplit('/').next().unwrap_or_default();
+            (module_name(p, module), b.text.clone())
+        })
+        .collect()
+}
+
+/// Everything the entry kept beside its bodies.
+fn preview_facts(p: &api::PreviewOut, strings: &dr_i18n::I18n) -> Vec<(String, PreviewValue)> {
+    let modules = preview_modules(p);
+    let name = |id: &str| module_name(p, id);
     let text = |v: &serde_json::Value| match v {
         serde_json::Value::String(s) => s.clone(),
         serde_json::Value::Null => String::new(),
         other => other.to_string(),
     };
-    // Each body once, by its module's name.
     let mut out = Vec::new();
-    for b in &p.bodies {
-        out.push((
-            name(b.doc.rsplit('/').next().unwrap_or_default()),
-            PreviewValue::Text(b.text.clone()),
-        ));
-    }
     if let Some(fields) = p.metadata.get("fields").and_then(|v| v.as_object()) {
         for (module, values) in fields {
             if let Some(values) = values.as_object() {

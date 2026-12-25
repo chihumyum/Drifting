@@ -1044,7 +1044,8 @@
   },
   "phone": {
     "links": "リンク",
-    "search": "検索"
+    "search": "検索",
+    "yesterday": "昨日"
   },
   "plotGrid": {
     "addColumnShort": "列",

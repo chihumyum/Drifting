@@ -1044,7 +1044,8 @@
   },
   "phone": {
     "links": "連結",
-    "search": "搜尋"
+    "search": "搜尋",
+    "yesterday": "昨天"
   },
   "plotGrid": {
     "addColumnShort": "欄",

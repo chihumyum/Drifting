@@ -2252,6 +2252,7 @@ version = "0.0.0"
 dependencies = [
  "chrono",
  "dr-doc",
+ "dr-editor",
  "dr-i18n",
  "dr-model",
  "dr-store",
@@ -2260,6 +2261,7 @@ dependencies = [
  "dr-ui",
  "dr-workspace",
  "gpui",
+ "gpui-prose",
  "log",
  "loro",
  "serde_json",

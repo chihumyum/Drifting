@@ -1052,7 +1052,8 @@
   },
   "phone": {
     "links": "Links",
-    "search": "Search"
+    "search": "Search",
+    "yesterday": "Yesterday"
   },
   "plotGrid": {
     "addColumnShort": "Column",

@@ -1039,7 +1039,8 @@
   },
   "phone": {
     "links": "链接",
-    "search": "搜索"
+    "search": "搜索",
+    "yesterday": "昨天"
   },
   "plotGrid": {
     "addColumnShort": "列",

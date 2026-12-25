@@ -473,7 +473,8 @@
   },
   "phone": {
     "links": "Links",
-    "search": "Pesquisar"
+    "search": "Pesquisar",
+    "yesterday": "Ontem"
   },
   "positionLink": {
     "copied": "Link de posição copiado"

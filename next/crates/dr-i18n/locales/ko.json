@@ -1044,7 +1044,8 @@
   },
   "phone": {
     "links": "링크",
-    "search": "검색"
+    "search": "검색",
+    "yesterday": "어제"
   },
   "plotGrid": {
     "addColumnShort": "열",
