@@ -37,12 +37,19 @@ struct Host {
 }
 impl Render for Host {
     fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().flex().flex_col().justify_end().child(
-            div()
-                .w_full()
-                .h(px(self.height))
-                .child(self.timeline.clone()),
-        )
+        div()
+            .size_full()
+            .flex()
+            .flex_col()
+            .justify_end()
+            // Under everything, as in the shell's root.
+            .child(dr_ui::touch::lifts())
+            .child(
+                div()
+                    .w_full()
+                    .h(px(self.height))
+                    .child(self.timeline.clone()),
+            )
     }
 }
 
@@ -435,6 +442,34 @@ fn a_tap_after_a_flick_against_the_end_counts(cx: &mut TestAppContext) {
     let at = phone.at_card(0, 0);
     phone.tap(at);
     assert!(phone.sheet_open(), "the card's own card opened");
+}
+
+/// The head stands still while the lanes coast: a tap on it is a tap, and
+/// does not only stop them.
+#[gpui::test]
+fn a_tap_on_the_head_counts_while_the_lanes_coast(cx: &mut TestAppContext) {
+    let mut phone = Phone::open(cx);
+    let from = phone.lane_middle(1) + point(px(200.0), px(0.0));
+    phone.touch(TouchPhase::Started, from);
+    for i in 1..=4 {
+        phone.touch(
+            TouchPhase::Moved,
+            from - point(px(12.0 * i as f32), px(0.0)),
+        );
+    }
+    phone.touch(TouchPhase::Ended, from - point(px(48.0), px(0.0)));
+    let track = format!("v3-track-{}", phone.lanes[0]);
+    let step = |phone: &mut Phone| {
+        std::thread::sleep(Duration::from_millis(8));
+        phone.cx.update(|window, cx| window.simulate_next_frame(cx));
+        phone.frame();
+        phone.bounds(track.clone()).left()
+    };
+    let (first, then) = (step(&mut phone), step(&mut phone));
+    assert!(then < first, "still coasting: {first} {then}");
+    let plus = phone.bounds("v3-timeline-place".into()).center();
+    phone.tap(plus);
+    assert!(phone.seen("v3-place-new-pin".into()).is_some());
 }
 
 impl Phone<'_> {

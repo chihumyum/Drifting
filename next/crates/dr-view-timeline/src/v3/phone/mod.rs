@@ -238,6 +238,7 @@ impl Timeline {
         let row = div()
             .id("v3-timeline-header")
             .debug_selector(|| "v3-timeline-header".into())
+            .relative()
             .h(px(dock.head_height))
             .flex_none()
             .flex()
@@ -372,6 +373,8 @@ impl Timeline {
                 .disabled(!has_view)
                 .on_click(more),
         ))
+        // It stands still while the lanes coast: a tap on it counts.
+        .child(touch::fixed())
         .into_any_element()
     }
 
