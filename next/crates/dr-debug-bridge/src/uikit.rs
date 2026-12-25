@@ -21,7 +21,9 @@ use dr_debug_protocol::wire::codes;
 use gpui::AsyncApp;
 use serde_json::Value;
 
-use crate::methods::{Out, bad};
+use crate::methods::Out;
+#[cfg(target_os = "ios")]
+use crate::methods::bad;
 
 /// `keyboard.<op>`.
 #[cfg(target_os = "ios")]

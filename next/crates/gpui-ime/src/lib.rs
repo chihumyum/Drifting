@@ -8,7 +8,9 @@
 //!   committed text and the input method's virtual text in UTF-16.
 //! - [`line`]: one line of text that owns its buffer (dr-ui's fields).
 //!
-//! [`keys`] tells a key from text where the system sends both as text (iOS).
+//! [`keys`] tells a key from text where the system sends both as text (iOS);
+//! [`told`] tells when a keyboard that remembers the text has to hear of a
+//! change.
 //!
 //! Shared rules: marked text is never reported as committed; composing over
 //! a selection replaces it only on confirm; deleting all marked text cancels
@@ -20,11 +22,13 @@
 pub mod keys;
 pub mod line;
 pub mod overlay;
+pub mod told;
 pub mod units;
 
 pub use keys::TextKey;
 pub use line::{Boundaries, Change, LineComposer, Scalars};
 pub use overlay::{Marked16, Marking, Overlay, Virtual16};
+pub use told::Told;
 
 /// What losing focus does with marked text: always [`BlurRule::Discard`]
 /// (the author's decision). A named constant so hosts can assert it.

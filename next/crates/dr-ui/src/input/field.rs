@@ -40,7 +40,7 @@ use crate::{
     tokens::radius,
 };
 
-use gpui_ime::{Change, LineComposer};
+use gpui_ime::{Change, LineComposer, Told};
 
 use super::ime::{self, EditHistory, EditKind, EditSnapshot, Graphemes};
 
@@ -178,6 +178,8 @@ impl std::fmt::Debug for FieldEvent {
 pub struct TextField {
     focus: FocusHandle,
     composer: LineComposer,
+    /// What the system's keyboard knows of the text (iOS, [`gpui_ime::told`]).
+    told: Told<LineComposer>,
     history: EditHistory,
     placeholder: SharedString,
     icon: Option<Icon>,
@@ -245,6 +247,7 @@ impl TextField {
             last_layout: None,
             last_bounds: None,
             pressed_out: None,
+            told: Told::default(),
             scroll_x: 0.0,
             selecting: false,
             caret_on: true,
@@ -866,7 +869,9 @@ impl EntityInputHandler for TextField {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.unmark();
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Insert, true);
         }
@@ -900,7 +905,9 @@ impl EntityInputHandler for TextField {
         let was_composing = self.composer.is_composing();
         let had_sel = !self.composer.selection().is_empty();
         let text = text.replace(['\r', '\n'], " ");
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace(range16, &text);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             let kind = if text.is_empty() {
                 EditKind::Delete
@@ -926,7 +933,9 @@ impl EntityInputHandler for TextField {
             return;
         }
         let before = self.snapshot();
+        let typed_over = ime::typed_over(&self.composer);
         let change = self.composer.replace_and_mark(range16, text, selected16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         if change == Change::Committed {
             self.record_commit(before, EditKind::Other, true);
         }
@@ -978,7 +987,9 @@ impl EntityInputHandler for TextField {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let typed_over = ime::typed_over(&self.composer);
         self.composer.set_selected_utf16(range16);
+        ime::typed(&mut self.told, typed_over, &self.composer);
         self.moved(window, cx);
     }
 }
@@ -1275,6 +1286,9 @@ impl gpui::Element for LineElement {
             ElementInputHandler::new(bounds, self.field.clone()),
             cx,
         );
+        self.field.update(cx, |field, _| {
+            ime::tell_the_keyboard(&mut field.told, &field.composer, &focus, window);
+        });
         if let Some(selection) = prepaint.selection.take() {
             window.paint_quad(selection);
         }

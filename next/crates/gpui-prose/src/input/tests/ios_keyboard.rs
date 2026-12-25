@@ -367,3 +367,43 @@ fn the_system_can_read_move_and_measure_the_selection(cx: &mut TestAppContext) {
     });
     assert_eq!(hit, Some(4));
 }
+
+/// The keyboard remembers what it typed and is told of the rest: untold, it
+/// went on composing the pinyin a tap had dropped, at the new caret.
+#[gpui::test]
+fn the_keyboard_hears_of_what_it_did_not_type(cx: &mut TestAppContext) {
+    let (editor, cx) = sample(cx, &[plain("春眠不觉晓"), list("处处")]);
+    let _keys = KeysAsText::on();
+    let news = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| window.draw(cx).clear(cx));
+        editor.read_with(cx, |e, _| e.told.news())
+    };
+    editor.update_in(cx, |e, window, cx| e.select(0, 5..5, window, cx));
+    let start = news(cx);
+    let uikit = |cx: &mut VisualTestContext, f: &dyn Fn(&mut Uikit)| {
+        f(&mut Uikit {
+            editor: &editor,
+            cx,
+        });
+    };
+    uikit(cx, &|k| {
+        k.insert_text("，");
+        k.set_marked_text("wen");
+        k.set_marked_text("闻");
+        k.unmark_text();
+        k.select(2..2);
+    });
+    assert_eq!(news(cx), start, "typed, composed and moved by the keyboard");
+    // A tap elsewhere drops the marked text and moves the caret.
+    uikit(cx, &|k| k.set_marked_text("zh"));
+    assert_eq!(news(cx), start);
+    editor.update_in(cx, |e, window, cx| e.press_at(0, 4, 1, false, window, cx));
+    assert_eq!(news(cx), start + 1, "the composition is over");
+    uikit(cx, &|k| assert_eq!(k.marked(), None));
+    // Return is the editor's own work, and so is undo.
+    uikit(cx, &|k| k.insert_text("\n"));
+    assert_eq!(news(cx), start + 2, "a paragraph split");
+    undo(&editor, cx);
+    assert_eq!(news(cx), start + 3, "undone");
+    assert_eq!(news(cx), start + 3, "told once");
+}

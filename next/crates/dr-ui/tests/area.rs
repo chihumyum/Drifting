@@ -133,6 +133,38 @@ fn return_that_arrives_as_text_is_enter(cx: &mut TestAppContext) {
     );
 }
 
+/// iOS's keyboard remembers what it typed (`gpui_ime::told`): it hears of
+/// the changes it did not make, once each.
+#[gpui::test]
+fn the_keyboard_hears_of_what_it_did_not_type(cx: &mut TestAppContext) {
+    let (area, _, cx) = host(cx, |a| a.with_text("甲"));
+    gpui_ime::keys::set_arrive_as_text(true);
+    height(cx);
+    let news = |cx: &mut VisualTestContext| {
+        height(cx);
+        area.read_with(cx, |a, _| a.keyboard_news())
+    };
+    type_in(&area, "乙", cx);
+    cx.update(|window, cx| {
+        area.update(cx, |a, cx| {
+            a.replace_and_mark_text_in_range(None, "bing", Some(4..4), window, cx)
+        })
+    });
+    height(cx);
+    type_in(&area, "丙", cx);
+    assert_eq!(news(cx), 0, "typed and composed");
+    // A message box after sending.
+    area.update(cx, |a, cx| a.set_text("", cx));
+    assert_eq!(news(cx), 1, "emptied");
+    assert_eq!(news(cx), 1);
+    // Return is a key of the app's.
+    type_in(&area, "\n", cx);
+    cx.run_until_parked();
+    let told = news(cx);
+    gpui_ime::keys::set_arrive_as_text(cfg!(target_os = "ios"));
+    assert_eq!(told, 2);
+}
+
 #[gpui::test]
 fn punctuation_wrap_is_opt_in_and_the_caret_follows_its_rows(cx: &mut TestAppContext) {
     for wrap in [false, true] {

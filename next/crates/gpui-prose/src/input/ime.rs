@@ -246,6 +246,7 @@ impl ProseEditor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        self.keyboard_typed();
         if !typed.is_empty() {
             cx.emit(crate::AuthorTyped {
                 chapter: self.selection.chapter,
@@ -519,6 +520,7 @@ impl EntityInputHandler for ProseEditor {
         if self.input_is_late(window, cx) || self.commit_is_a_press(window, cx) {
             return;
         }
+        self.keyboard_types();
         // The input method accepts the marked text as it stands.
         if let Some(comp) = self.composition.clone() {
             self.commit_text(comp.at..comp.at + comp.replaced, &comp.text, window, cx);
@@ -555,6 +557,7 @@ impl EntityInputHandler for ProseEditor {
         if self.edit_is_a_key(range16.as_ref(), text, window, cx) {
             return;
         }
+        self.keyboard_types();
         // Typing with an embed selected or on a horizontal rule types after it.
         let mut range16 = range16;
         self.leave_embed_for_text(&mut range16, window, cx);
@@ -610,6 +613,7 @@ impl EntityInputHandler for ProseEditor {
         if self.input_is_late(window, cx) {
             return;
         }
+        self.keyboard_types();
         let mut range16 = range16;
         if self.composition.is_none() {
             // Composing with an embed selected or on a horizontal rule composes after it.
@@ -655,6 +659,7 @@ impl EntityInputHandler for ProseEditor {
         if marking == Some(Marking::Cancelled) {
             self.drop_marked_text();
         }
+        self.keyboard_typed();
         self.autoscroll = true;
         self.reset_blink(cx);
         cx.notify();
@@ -735,9 +740,11 @@ impl EntityInputHandler for ProseEditor {
         if self.composition.is_some() {
             return;
         }
+        self.keyboard_types();
         let range = self.virtual_range_to_doc(range16);
         self.selection = Selection::new(self.selection.chapter, range.start, range.end);
         self.clamp_selection();
+        self.keyboard_typed();
         cx.notify();
     }
 }

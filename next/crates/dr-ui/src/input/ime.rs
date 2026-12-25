@@ -21,8 +21,8 @@ use std::{
     time::{Duration, Instant},
 };
 
-use gpui::{App, Global, KeyDownEvent, Keystroke, PlatformInput, Window};
-use gpui_ime::{Boundaries, LineComposer};
+use gpui::{App, FocusHandle, Global, KeyDownEvent, Keystroke, PlatformInput, Window};
+use gpui_ime::{Boundaries, LineComposer, Told};
 use icu_segmenter::{WordSegmenter, WordSegmenterBorrowed, options::WordBreakInvariantOptions};
 use unicode_segmentation::UnicodeSegmentation as _;
 
@@ -58,6 +58,38 @@ pub(crate) fn return_as_a_key(
         );
     });
     true
+}
+
+/// A field's state before an edit the system's keyboard asks for, for
+/// [`typed`]; `None` where the system keeps no state of its own
+/// ([`gpui_ime::told`]).
+pub(crate) fn typed_over(composer: &LineComposer) -> Option<LineComposer> {
+    gpui_ime::keys::arrive_as_text().then(|| composer.clone())
+}
+
+/// The keyboard's edit is done.
+pub(crate) fn typed(
+    told: &mut Told<LineComposer>,
+    before: Option<LineComposer>,
+    after: &LineComposer,
+) {
+    if let Some(before) = before {
+        told.typed(&before, after.clone());
+    }
+}
+
+/// With each frame: tells the system of a change that was not its
+/// keyboard's (a tap, an undo, a message box emptied by sending). Marked
+/// text is the keyboard's own; what happens around it is told once it ends.
+pub(crate) fn tell_the_keyboard(
+    told: &mut Told<LineComposer>,
+    now: &LineComposer,
+    focus: &FocusHandle,
+    window: &Window,
+) {
+    if gpui_ime::keys::arrive_as_text() && !now.is_composing() && told.shown(now.clone()) {
+        window.notify_text_input_changed(focus);
+    }
 }
 
 /// A segment between two word boundaries; `word` is true for letters,
