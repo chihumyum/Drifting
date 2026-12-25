@@ -1322,6 +1322,13 @@ impl Sidebar {
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
+        // Under a finger a Tab and its 「×」 are big enough to hit.
+        let touch = theme.touch();
+        let (tab_h, badge_size, cross) = if touch {
+            (36.0, 24.0, 11.0)
+        } else {
+            (26.0, 15.0, 8.0)
+        };
         if !cx.has_active_drag()
             && let Some(drag) = self.row_drag.take()
             && let Some(tab) = drag.tab
@@ -1357,8 +1364,10 @@ impl Sidebar {
             .flex_row()
             .flex_wrap()
             .items_center()
-            .gap_x(px(4.0))
-            .gap_y(px(8.0));
+            .gap_x(px(if touch { 12.0 } else { 4.0 }))
+            .gap_y(px(if touch { 14.0 } else { 8.0 }))
+            // What its first line's 「×」 sticks out by.
+            .when(touch, |el| el.pt(px(8.0)));
         // The gap: as wide as what would land there, outlined in the colour
         // the column's other drops draw their line in.
         let slot_id = self.id_of("v3-tab-slot");
@@ -1369,7 +1378,7 @@ impl Sidebar {
                 .debug_selector(move || selector.to_string())
                 .flex_none()
                 .w(px(width))
-                .h(px(26.0))
+                .h(px(tab_h))
                 .rounded(px(radius::SM))
                 .border(px(surface::HAIRLINE))
                 .border_dashed()
@@ -1418,8 +1427,10 @@ impl Sidebar {
                 .relative()
                 .left(px(dx))
                 .top(px(dy))
-                .h(px(26.0))
+                .h(px(tab_h))
                 .px(px(10.0))
+                // Its 「×」 is not over its name.
+                .when(touch && !root, |el| el.pr(px(18.0)))
                 .flex()
                 .items_center()
                 .rounded(px(radius::SM))
@@ -1460,10 +1471,14 @@ impl Sidebar {
             let remove = tab.id.clone();
             let badge = div()
                 .id(self.id_of(&format!("v3-tab-remove-{}", tab.id)))
+                .debug_selector({
+                    let sel = self.id_of(&format!("v3-tab-remove-{}", tab.id));
+                    move || sel.to_string()
+                })
                 .absolute()
-                .top(px(-5.0))
-                .right(px(-5.0))
-                .size(px(15.0))
+                .top(px(-badge_size / 3.0))
+                .right(px(-badge_size / 3.0))
+                .size(px(badge_size))
                 .rounded_full()
                 .bg(p.desk.solid())
                 .border(px(0.5))
@@ -1474,7 +1489,7 @@ impl Sidebar {
                 .role(gpui::Role::Button)
                 .aria_label(t(cx, keys::v3_tabs::REMOVE))
                 .cursor_pointer()
-                .child(sand::icon(Icon::Close, 8.0, p.ink(2).solid()))
+                .child(sand::icon(Icon::Close, cross, p.ink(2).solid()))
                 .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                 .on_click(cx.listener(move |this, _, _, cx| {
                     cx.stop_propagation();
@@ -1496,6 +1511,7 @@ impl Sidebar {
                         .flex_none()
                         .child(overlay::probe(bounds))
                         .child(chip)
+                        .child(dr_ui::touch::carried())
                         .when(!root, |el| el.child(badge)),
                 )
                 .from(from),
