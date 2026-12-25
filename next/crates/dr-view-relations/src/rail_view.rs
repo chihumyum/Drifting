@@ -460,7 +460,10 @@ impl RelationsRail {
                     .border_color(flat_border(hovered))
                     .text_color(p.ink(1).solid())
                     .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
-                        if *hovered && dr_ui::scroll_activity::is_scrolling(cx) {
+                        if *hovered
+                            && (dr_ui::touch::is_phone(cx)
+                                || dr_ui::scroll_activity::is_scrolling(cx))
+                        {
                             return;
                         }
                         let now = hovered.then(|| hover_key.to_string());
@@ -580,6 +583,9 @@ impl RelationsRail {
             .id(id("wrap"))
             .w_full()
             .on_hover(cx.listener(move |rail, hovered: &bool, _, cx| {
+                if *hovered && dr_ui::touch::is_phone(cx) {
+                    return;
+                }
                 let now = hovered.then(|| hover_key.to_string());
                 if *hovered || rail.hover_card.as_deref() == Some(hover_key.as_ref()) {
                     rail.hover_card = now;

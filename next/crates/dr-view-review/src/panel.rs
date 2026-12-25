@@ -3551,29 +3551,32 @@ impl ReviewView {
                 .left_0()
                 .size_full(),
             )
-            .on_hover(move |hovered, _, cx| {
-                let ids = if *hovered {
-                    vec![pointed.clone()]
-                } else {
-                    Vec::new()
-                };
-                ReviewFocus::point_cards(ids, cx);
-                if let Some(v) = hover_view.upgrade() {
-                    v.update(cx, |this, cx| {
-                        if *hovered {
-                            if this.hovered_card.as_deref() != Some(hover_cid.as_str()) {
-                                this.hovered_card = Some(hover_cid.clone());
+            // A finger that went by points at nothing.
+            .when(!dr_ui::touch::is_phone(cx), |d| {
+                d.on_hover(move |hovered, _, cx| {
+                    let ids = if *hovered {
+                        vec![pointed.clone()]
+                    } else {
+                        Vec::new()
+                    };
+                    ReviewFocus::point_cards(ids, cx);
+                    if let Some(v) = hover_view.upgrade() {
+                        v.update(cx, |this, cx| {
+                            if *hovered {
+                                if this.hovered_card.as_deref() != Some(hover_cid.as_str()) {
+                                    this.hovered_card = Some(hover_cid.clone());
+                                    cx.notify();
+                                }
+                            } else if this.hovered_card.as_deref() == Some(hover_cid.as_str()) {
+                                this.hovered_card = None;
+                                if this.over_editing_body.as_deref() == Some(hover_cid.as_str()) {
+                                    this.over_editing_body = None;
+                                }
                                 cx.notify();
                             }
-                        } else if this.hovered_card.as_deref() == Some(hover_cid.as_str()) {
-                            this.hovered_card = None;
-                            if this.over_editing_body.as_deref() == Some(hover_cid.as_str()) {
-                                this.over_editing_body = None;
-                            }
-                            cx.notify();
-                        }
-                    });
-                }
+                        });
+                    }
+                })
             })
             .child(inner)
             .when_some(
@@ -5545,6 +5548,14 @@ impl ReviewView {
                 && let Some(held) = self.held_in_place(&next_keys, &row_specs, rail.card_gap)
             {
                 top = held;
+            }
+            // A phone's new comment is written over the list's first row,
+            // whichever row was at the top.
+            let writes = |keys: &[ReviewRowKey]| {
+                matches!(keys.first(), Some(ReviewRowKey::FloatingComposer))
+            };
+            if dr_ui::touch::is_phone(cx) && writes(&next_keys) && !writes(&self.list_keys) {
+                top = ListOffset::default();
             }
             self.list.reset(row_specs.len());
             self.list.scroll_to(top);

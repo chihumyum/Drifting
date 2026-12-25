@@ -328,12 +328,7 @@ impl ReviewView {
         )
         .label(self.i18n.t(keys::review_panel::NEW_COMMENT))
         .on_click(move |_, window, cx| {
-            entity.update(cx, |this, cx| {
-                this.open_floating_composer(window, cx);
-                // Its field is the list's first row.
-                this.list.scroll_to(ListOffset::default());
-                cx.notify();
-            });
+            entity.update(cx, |this, cx| this.open_floating_composer(window, cx));
         });
         div()
             .flex_none()
