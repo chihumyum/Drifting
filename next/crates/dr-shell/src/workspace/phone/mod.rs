@@ -174,6 +174,11 @@ impl Phone {
         }
     }
 
+    /// Whether one of the shell's cards is up from the foot.
+    pub(super) fn card_up(&self) -> bool {
+        self.card.is_some()
+    }
+
     /// How far right of its place the paper is now.
     pub fn paper_x(&self) -> f32 {
         self.paper.value(anim::now())

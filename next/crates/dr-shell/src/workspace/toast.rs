@@ -179,9 +179,11 @@ impl Workspace {
         self.undo_in_book(offer.redo, Some(offer.seq), text, cx);
     }
 
-    /// The notice over everything, centred at the bottom.
+    /// The notice over everything, centred at the bottom. A phone's card
+    /// comes up over the same place and goes before it: ⋯ has the step the
+    /// notice offers.
     pub(super) fn toast_overlay(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let toast = self.toast.as_ref()?;
+        let toast = self.toast.as_ref().filter(|_| !self.phone.card_up())?;
         let mut pill = NotificationPill::new(
             gpui::ElementId::Name(format!("workspace-toast-{}", toast.serial).into()),
             toast.text.clone(),

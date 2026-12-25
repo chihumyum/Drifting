@@ -495,10 +495,17 @@ fn the_page_card_takes_back_the_last_step(cx: &mut TestAppContext) {
     until(&view, cx, "the notice", |ws| {
         notice(ws).is_some_and(|n| n.0.starts_with("移动 · "))
     });
+    assert!(seen(cx, "workspace-toast-offer-1").is_some());
 
     tap(cx, more);
     bounds(cx, "phone-page-card-card");
     assert!(seen(cx, "phone-page-undo").is_none(), "nothing is left");
+    assert!(
+        seen(cx, "workspace-toast-offer-1").is_none(),
+        "the notice is not over the card"
+    );
+    tap(cx, away);
+    assert!(seen(cx, "workspace-toast-offer-1").is_some());
 }
 
 /// Deleting the last open paper leads to Project Home, which has no ⋯.
