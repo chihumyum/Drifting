@@ -1173,6 +1173,45 @@ fn an_address_on_the_internet_shows_the_key_field_by_itself(cx: &mut TestAppCont
     });
 }
 
+/// On a phone's settings the form is a card at the window's foot: one press
+/// adds the key's field, 「取消」 lets it go and nothing was connected.
+#[gpui::test]
+fn on_a_phone_a_service_is_filled_in_on_a_card(cx: &mut TestAppContext) {
+    shell(cx);
+    cx.update(|cx| {
+        dr_ui::touch::set_phone(true, cx);
+        dr_ui::theme::set_reduce_motion(Some(true), cx);
+    });
+    let store = Arc::new(SecretStore::in_memory());
+    let (connections, view, vcx) = open(cx, store, true);
+    vcx.simulate_resize(gpui::size(gpui::px(393.0), gpui::px(852.0)));
+    draw(vcx);
+    assert!(vcx.debug_bounds("local-model-card-card").is_none());
+    view.update_in(vcx, |view, window, cx| view.open_new(window, cx));
+    draw(vcx);
+    draw(vcx);
+    let card = vcx.debug_bounds("local-model-card-card").unwrap();
+    assert!(card.left() >= gpui::px(0.0) && card.right() <= gpui::px(393.0));
+    let tap = |vcx: &mut VisualTestContext, id: &'static str| {
+        let at = vcx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+        assert!(
+            at.left() >= card.left() && at.right() <= card.right(),
+            "{id}"
+        );
+        vcx.simulate_click(at.center(), gpui::Modifiers::default());
+        draw(vcx);
+        draw(vcx);
+    };
+    tap(vcx, "local-model-add-key");
+    assert!(form(&view, vcx).unwrap().key_shown);
+    tap(vcx, "local-model-cancel");
+    assert!(form(&view, vcx).is_none());
+    assert!(vcx.debug_bounds("local-model-card-card").is_none());
+    connections.read_with(vcx, |state, _| {
+        assert!(state.local_servers().is_empty());
+    });
+}
+
 /// 作者 2026-11-23/24: a service on the internet over https. Its list is
 /// asked (that is how the key is checked) but not offered: the form asks for
 /// a model name, which takes the context the list gives for it. Named by its

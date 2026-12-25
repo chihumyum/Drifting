@@ -28,13 +28,15 @@
 //! description under the control. However wide the window, the name and
 //! its control stay as close.
 
+use std::rc::Rc;
+
 use dr_i18n::{Key, keys, normalize};
 use dr_platform::diagnostics::{SummaryInput, UpdateSnapshot};
 use dr_ui::{
     Theme,
     components::{
-        Button, Choice, ColorSwatch, IconButton, NumberField, Range, SectionHeader, Segmented,
-        Select, Switch, color, menu::section_label, paper, scroll_y,
+        Button, Choice, ColorSwatch, NumberField, Range, SectionHeader, Segmented, Select, Switch,
+        color, menu::section_label, paper, scroll_y,
     },
     fonts::{Role, weight},
     glass::{self, Ground, Kind as GlassKind, Mode, Spec, Tone},
@@ -63,6 +65,9 @@ use crate::{ShellInfo, Strings};
 pub enum PanelEvent {
     Close,
 }
+
+/// What a line that is a button does.
+type Press = Rc<dyn Fn(&mut Window, &mut App)>;
 
 pub struct SettingsPanel {
     focus: FocusHandle,
@@ -429,6 +434,15 @@ impl Render for SettingsPanel {
     }
 }
 
+/// Settings closes before a dialog comes up over the page. On a phone what
+/// comes up is a page or a card over this one, and the way back from it is
+/// here.
+fn make_way(panel: &Entity<SettingsPanel>, cx: &mut App) {
+    if !touch::is_phone(cx) {
+        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+    }
+}
+
 /// What a phone has no use for: the window's own sizes, and what runs beside
 /// the app on a computer.
 fn off_the_phone(id: &str) -> bool {
@@ -452,82 +466,65 @@ impl SettingsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let theme = Theme::of(window, cx);
-        let p = theme.palette;
         let opened = self
             .opened
             .and_then(|open| found.iter().find(|(section, _)| *section == open));
         let entity = cx.entity();
-        let name = match opened {
-            Some((section, _)) => t(cx, section.label()),
-            None => t(cx, keys::v3_shell::SETTINGS),
-        };
-        let inside = opened.is_some();
-        let head = div()
-            .relative()
-            .flex_none()
-            .pt(px(touch::head(cx)))
-            .px(px(12.0))
-            .flex()
-            .flex_row()
-            .items_center()
-            .gap(px(8.0))
-            .child(
-                div().debug_selector(|| "settings-close".into()).child(
-                    IconButton::new("settings-close", Icon::ArrowBack)
-                        .label(t(cx, keys::shell_ui::BACK_PLAIN))
-                        .on_click(move |_, _, cx| {
-                            entity.update(cx, |panel, cx| {
-                                if inside {
-                                    panel.opened = None;
-                                    cx.notify();
-                                } else {
-                                    cx.emit(PanelEvent::Close);
-                                }
-                            })
-                        }),
-                ),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .font_role(Role::Structure)
-                    .weight(weight::BOLD)
-                    .type_px(20.0, 28.0)
-                    .text_color(p.ink(1).solid())
-                    .child(name),
-            )
-            .child(touch::fixed());
-        let body = match opened.cloned() {
-            Some((section, only)) => scroll_y(ElementId::Name(
-                format!("settings-page-{}", section.slug()).into(),
-            ))
-            .px(px(16.0))
-            .child(self.section(section, only.as_deref(), window, cx)),
-            None => scroll_y("settings-list")
-                .px(px(m::ROW_INSET))
-                .child(self.phone_list(found, window, cx)),
-        }
-        .flex_1()
-        .min_h_0()
-        .pb(px(touch::foot(cx) + 24.0));
-        paper::flat_surface(
-            p.desk,
-            div()
-                .id("settings")
-                .track_focus(&self.focus)
-                .absolute()
-                .inset_0()
-                .occlude()
-                .flex()
-                .flex_col()
-                .child(head)
-                .child(body),
+        let list = touch::Page::new(
+            "settings-list-page",
+            t(cx, keys::v3_shell::SETTINGS),
+            t(cx, keys::shell_ui::BACK_PLAIN),
+            move |_, cx| entity.update(cx, |_, cx| cx.emit(PanelEvent::Close)),
         )
-        .into_any_element()
+        .render(
+            scroll_y("settings-list")
+                .size_full()
+                .px(px(PHONE_INSET))
+                .pb(px(touch::edge(cx) + PHONE_FOOT))
+                .child(self.phone_list(found, window, cx)),
+            window,
+            cx,
+        );
+        // The section stands over the list it was opened from.
+        let page = opened.cloned().map(|(section, only)| {
+            let entity = cx.entity();
+            let body = self.section(section, only.as_deref(), window, cx);
+            touch::Page::new(
+                ElementId::Name(format!("settings-{}-page", section.slug()).into()),
+                t(cx, section.label()),
+                t(cx, keys::shell_ui::BACK_PLAIN),
+                move |window, cx| {
+                    window.blur(cx);
+                    entity.update(cx, |panel, cx| {
+                        panel.opened = None;
+                        cx.notify();
+                    })
+                },
+            )
+            .render(
+                scroll_y(ElementId::Name(
+                    format!("settings-page-{}", section.slug()).into(),
+                ))
+                .size_full()
+                .px(px(PHONE_INSET))
+                .pb(px(touch::edge(cx) + PHONE_FOOT))
+                .child(body),
+                window,
+                cx,
+            )
+        });
+        div()
+            .id("settings")
+            .track_focus(&self.focus)
+            .absolute()
+            .inset_0()
+            .occlude()
+            .child(list)
+            .children(page)
+            .into_any_element()
     }
 
+    /// The search, the account, then each group's sections on one slip.
     fn phone_list(
         &self,
         found: &[(Section, Option<Vec<&'static str>>)],
@@ -535,58 +532,184 @@ impl SettingsPanel {
         cx: &mut Context<Self>,
     ) -> gpui::Div {
         let theme = Theme::of(window, cx);
-        let p = theme.palette;
-        let s = theme.scale;
         let mut list = div()
             .flex()
             .flex_col()
-            .child(div().px(px(8.0)).pt(px(12.0)).child(self.search.clone()));
-        let mut group: Option<Key> = None;
+            .pt(px(8.0))
+            .child(self.search.clone());
+        if found
+            .iter()
+            .any(|(section, _)| *section == Section::Account)
+        {
+            list = list.child(self.phone_account(&theme, window, cx));
+        }
+        let mut groups: Vec<(Key, Vec<Section>)> = Vec::new();
         for (section, _) in found {
-            if group != Some(section.group()) {
-                group = Some(section.group());
-                list = list.child(
-                    div()
-                        .pt(px(16.0))
-                        .child(section_label(t(cx, section.group()), &theme)),
-                );
+            if *section == Section::Account {
+                continue;
             }
-            let (entity, to) = (cx.entity(), *section);
+            match groups.last_mut() {
+                Some((group, sections)) if *group == section.group() => sections.push(*section),
+                _ => groups.push((section.group(), vec![*section])),
+            }
+        }
+        for (i, (group, sections)) in groups.into_iter().enumerate() {
+            let rows: Vec<AnyElement> = sections
+                .into_iter()
+                .enumerate()
+                .map(|(i, section)| self.phone_row(section, i > 0, &theme, window, cx))
+                .collect();
             list = list.child(
-                glass::glass_box(
-                    ElementId::Name(format!("rail-{}", section.slug()).into()),
-                    GlassKind::Hidden,
-                    Mode::default(),
-                    false,
-                    Spec::new(Tone::Clear, radius::MENU_ROW),
-                    window,
-                    cx,
-                )
-                .debug_selector(move || format!("rail-{}", to.slug()))
-                .h(px(s.menu_row.max(48.0)))
-                .px(px(m::ROW_PAD_X))
-                .flex()
-                .flex_row()
-                .items_center()
-                .gap(px(m::ICON_GAP))
-                .cursor_pointer()
-                .font_role(Role::Ui)
-                .type_px(s.menu_text, s.menu_line)
-                .text_color(p.ink(1).solid())
-                .child(sand::icon(section_icon(to), 18.0, p.muted().solid()))
-                .child(div().flex_1().child(t(cx, section.label())))
-                .child(sand::icon(Icon::ChevronRight, 14.0, p.muted().solid()))
-                .on_click(move |_, window, cx| {
-                    window.blur(cx);
-                    entity.update(cx, |panel, cx| {
-                        panel.opened = Some(to);
-                        cx.notify();
-                    })
-                }),
+                div()
+                    .pt(px(18.0))
+                    .child(paper::label(t(cx, group), &theme).pb(px(paper::LABEL_GAP)))
+                    .child(glass::surface(
+                        Ground::flat(theme.palette.paper),
+                        paper::slip_box(
+                            ElementId::Name(format!("settings-group-{i}").into()),
+                            theme.palette,
+                        )
+                        .gap(px(0.0))
+                        .px(px(theme.density.page().slip_pad_x))
+                        .children(rows),
+                    )),
             );
         }
         list
     }
+
+    /// Opens `section` from the list.
+    fn open_section(&self, section: Section, cx: &mut Context<Self>) -> Press {
+        let entity = cx.entity();
+        Rc::new(move |window, cx| {
+            window.blur(cx);
+            entity.update(cx, |panel, cx| {
+                panel.opened = Some(section);
+                cx.notify();
+            })
+        })
+    }
+
+    /// The account, over the groups: who is signed in, or that no one is.
+    fn phone_account(
+        &self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let open = self.open_section(Section::Account, cx);
+        let status =
+            crate::account::status_line(cx).unwrap_or_else(|| t(cx, keys::user_menu::LOCAL_STATUS));
+        div()
+            .id("rail-account")
+            .debug_selector(|| "rail-account".into())
+            .role(gpui::Role::Button)
+            .aria_label(t(cx, Section::Account.label()))
+            .mt(px(8.0))
+            .py(px(12.0))
+            .px(px(2.0))
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(14.0))
+            .cursor_pointer()
+            .on_click(move |_, window, cx| open(window, cx))
+            .child(crate::account::avatar(46.0, window, cx))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .child(
+                        div()
+                            .truncate()
+                            .font_role(Role::Structure)
+                            .weight(weight::MEDIUM)
+                            .type_px(theme.scale.title - 2.0, theme.scale.line_title - 2.0)
+                            .text_color(p.ink(1).solid())
+                            .child(crate::account::display_name(cx)),
+                    )
+                    .child(
+                        div()
+                            .truncate()
+                            .font_role(Role::Ui)
+                            .type_px(s.caption + 1.0, s.line_caption + 2.0)
+                            .text_color(p.muted().solid())
+                            .child(status),
+                    ),
+            )
+            .child(sand::icon(Icon::ChevronRight, 14.0, p.muted().solid()))
+            .into_any_element()
+    }
+
+    fn phone_row(
+        &self,
+        section: Section,
+        rule: bool,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let (p, s) = (theme.palette, theme.scale);
+        let open = self.open_section(section, cx);
+        // What it is set to, where one word says it.
+        let value = match section {
+            Section::Appearance => choice_label(registry::THEME, cx),
+            Section::Language => Some(Settings::locale(cx).native_name().into()),
+            _ => None,
+        };
+        glass::glass_box(
+            ElementId::Name(format!("rail-{}", section.slug()).into()),
+            GlassKind::Hidden,
+            Mode::default(),
+            false,
+            Spec::new(Tone::Clear, radius::MENU_ROW),
+            window,
+            cx,
+        )
+        .debug_selector(move || format!("rail-{}", section.slug()))
+        .role(gpui::Role::Button)
+        .aria_label(t(cx, section.label()))
+        .min_h(px(PHONE_ROW))
+        .flex()
+        .flex_row()
+        .items_center()
+        .gap(px(12.0))
+        .when(rule, |el| {
+            el.border_t(px(surface::HAIRLINE))
+                .border_color(p.subtle_hairline())
+        })
+        .cursor_pointer()
+        .font_role(Role::Ui)
+        .type_px(s.menu_text, s.menu_line)
+        .text_color(p.ink(1).solid())
+        .child(sand::icon(section_icon(section), 20.0, p.ink(2).solid()))
+        .child(div().flex_1().min_w_0().child(t(cx, section.label())))
+        .children(value.map(|value: SharedString| {
+            div()
+                .flex_none()
+                .type_px(s.secondary, s.menu_line)
+                .text_color(p.ink(3).solid())
+                .child(value)
+        }))
+        .child(sand::icon(Icon::ChevronRight, 14.0, p.muted().solid()))
+        .on_click(move |_, window, cx| open(window, cx))
+        .into_any_element()
+    }
+}
+
+/// The words of what a fixed-choice setting is set to.
+fn choice_label(key: &'static str, cx: &App) -> Option<SharedString> {
+    let def = registry::find(key)?;
+    let Kind::Choice(options) = def.kind else {
+        return None;
+    };
+    let value = Settings::read(cx).str(key).unwrap_or_default();
+    options
+        .iter()
+        .find(|o| o.value == value)
+        .or(options.first())
+        .map(|o| t(cx, o.label))
 }
 
 fn section_icon(section: Section) -> Icon {
@@ -773,23 +896,25 @@ impl SettingsPanel {
         // is left of it.
         let named = touch::is_phone(cx);
         let own = super::section_head(section, window, cx);
-        let mut bare = named && own.is_none();
+        let bare = named && own.is_none();
         let mut head = match own {
             Some(own) => head.child(div().flex_1().child(own)),
             None if named => head.child(div().flex_1()),
             None => head.child(paper::label(t(cx, section.label()), &theme).flex_1()),
         };
-        if section == Section::Editor && editor_changed(cx) {
-            bare = false;
-            head = head.child(
-                Button::new(
-                    "editor-reset-style",
-                    t(cx, keys::settings::editor::RESET_STYLE),
-                )
-                .text()
-                .small()
-                .on_click(|_, _, cx| reset_editor_style(cx)),
-            );
+        // On a phone it stands on its first heading's line, under the preview.
+        let mut reset = (section == Section::Editor && editor_changed(cx)).then(|| {
+            Button::new(
+                "editor-reset-style",
+                t(cx, keys::settings::editor::RESET_STYLE),
+            )
+            .text()
+            .small()
+            .on_click(|_, _, cx| reset_editor_style(cx))
+            .into_any_element()
+        });
+        if !named && let Some(reset) = reset.take() {
+            head = head.child(reset);
         }
         if section == Section::Keys && !Settings::read(cx).key_bindings().is_empty() {
             head = head.child(
@@ -859,15 +984,20 @@ impl SettingsPanel {
                 // Rows under no heading open the section (本地数据's backup
                 // and restore).
                 let mut heading: Option<Key> = None;
-                self.info_rows(
-                    &mut slip,
-                    section,
-                    &|r| r.group.is_none(),
-                    &mut heading,
-                    &wanted,
-                    window,
-                    cx,
-                );
+                // On a phone the Agent's page opens with its model, as the
+                // rest of it is a long way down.
+                let settings_first = phone && section == Section::Agent;
+                if !settings_first {
+                    self.info_rows(
+                        &mut slip,
+                        section,
+                        &|r| r.group.is_none(),
+                        &mut heading,
+                        &wanted,
+                        window,
+                        cx,
+                    );
+                }
                 // The settings under no heading come before the headed ones
                 // (r1206: 界面字号 sat after 强调色 and read as part of it).
                 let (loose, headed): (Vec<&'static SettingDef>, Vec<&'static SettingDef>) =
@@ -890,7 +1020,7 @@ impl SettingsPanel {
                         && def.group != heading
                     {
                         heading = def.group;
-                        slip.heading(t(cx, group), &theme);
+                        slip.heading_with(t(cx, group), reset.take(), &theme);
                     }
                     let control = control(def, window, cx);
                     let mut row = Row::new(def.key, t(cx, def.label), control);
@@ -904,6 +1034,17 @@ impl SettingsPanel {
                         row.under.push(detail);
                     }
                     slip.row(row, &theme);
+                }
+                if settings_first {
+                    self.info_rows(
+                        &mut slip,
+                        section,
+                        &|r| r.group.is_none(),
+                        &mut heading,
+                        &wanted,
+                        window,
+                        cx,
+                    );
                 }
                 // Under the settings' last heading when they share it (数据使用).
                 self.info_rows(
@@ -1047,7 +1188,40 @@ impl SettingsPanel {
             };
             let mut row = Row::new(info.id, t(cx, info.label), control);
             row.description = description;
+            // On a phone a button stands at the line's end, and a line that
+            // only leads somewhere is the button.
+            row.beside = !matches!(info.action, RowAction::Version | RowAction::FontsCredit);
+            if theme.touch()
+                && let Some(go) = self.phone_go(info, cx)
+            {
+                row.control = sand::icon(Icon::ChevronRight, 14.0, theme.palette.muted().solid())
+                    .into_any_element();
+                row.go = Some(go);
+            }
             slip.row(row, &theme);
+        }
+    }
+
+    /// Where a line of 关于 leads, on a phone.
+    fn phone_go(&self, info: &'static InfoRow, cx: &mut Context<Self>) -> Option<Press> {
+        match info.action {
+            RowAction::Open { url, .. } => Some(Rc::new(move |_, cx| cx.open_url(url))),
+            RowAction::Feedback => Some(Rc::new(self.leave_for(crate::actions::SendFeedback, cx))),
+            _ => None,
+        }
+    }
+
+    /// [`make_way`], then `action` is asked of the window: its page or
+    /// dialog comes up over what is there.
+    fn leave_for(
+        &self,
+        action: impl gpui::Action + Clone,
+        cx: &mut Context<Self>,
+    ) -> impl Fn(&mut Window, &mut App) + 'static {
+        let panel = cx.entity();
+        move |window, cx| {
+            make_way(&panel, cx);
+            window.dispatch_action(Box::new(action.clone()), cx);
         }
     }
 
@@ -1090,8 +1264,8 @@ impl SettingsPanel {
                 Button::new("open-feedback", t(cx, keys::settings::about::FEEDBACK))
                     .small()
                     .on_click(move |_, window, cx| {
-                        // Settings closes; the dialog comes up over the page.
-                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                        // The dialog comes up over the page.
+                        make_way(&panel, cx);
                         window.dispatch_action(Box::new(crate::actions::SendFeedback), cx);
                     })
                     .into_any_element()
@@ -1108,8 +1282,8 @@ impl SettingsPanel {
                     Button::new(id, t(cx, label))
                         .small()
                         .on_click(move |_, window, cx| {
-                            // Settings closes; the dialog comes up over the page.
-                            panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                            // The dialog comes up over the page.
+                            make_way(&panel, cx);
                             if backup {
                                 window.dispatch_action(Box::new(crate::actions::BackupLibrary), cx);
                             } else {
@@ -1117,7 +1291,8 @@ impl SettingsPanel {
                                     .dispatch_action(Box::new(crate::actions::RestoreLibrary), cx);
                             }
                         });
-                if backup {
+                // A phone has no folder to open.
+                if backup || touch::is_phone(cx) {
                     return button.into_any_element();
                 }
                 // 「打开恢复前副本」, the 0.1 ghost button beside 恢复….
@@ -1150,7 +1325,7 @@ impl SettingsPanel {
                 )
                 .small()
                 .on_click(move |_, window, cx| {
-                    panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                    make_way(&panel, cx);
                     window
                         .dispatch_action(Box::new(crate::actions::ExportAllRelationalMarkdown), cx);
                 })
@@ -1165,7 +1340,7 @@ impl SettingsPanel {
                     .small()
                     .disabled(!has_lib)
                     .on_click(move |_, window, cx| {
-                        panel.update(cx, |_, cx| cx.emit(PanelEvent::Close));
+                        make_way(&panel, cx);
                         window.dispatch_action(Box::new(crate::actions::ImportDocuments), cx);
                     })
                     .into_any_element()
@@ -1528,7 +1703,13 @@ pub fn diagnostics_summary(cx: &App) -> String {
 /// Whether any editor setting differs from its default.
 fn editor_changed(cx: &App) -> bool {
     let file = Settings::read(cx);
-    registry::in_section(Section::Editor).any(|d| file.is_changed(d, None))
+    let phone = touch::is_phone(cx);
+    registry::in_section(Section::Editor).any(|d| {
+        match phone.then(|| registry::phone_default(d)).flatten() {
+            Some(own) => file.stored(d, None).is_some_and(|v| v != own),
+            None => file.is_changed(d, None),
+        }
+    })
 }
 
 /// 还原推荐样式: every editor setting back to its default.
@@ -1540,13 +1721,27 @@ pub fn reset_editor_style(cx: &mut App) {
     });
 }
 
+/// How high the preview is on a phone, whatever it is set in: a slider under
+/// it stays under the finger that drags it. At a phone's own type it holds
+/// the first paragraph and the second one's first line.
+const PHONE_PREVIEW_H: f32 = 320.0;
+
 /// The editor section's preview: a heading and two paragraphs (the 0.1
 /// client's sample) set in the editor's settings.
 fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
     let p = theme.palette;
-    let look = crate::workspace::EditorLook::read(cx);
+    let mut look = crate::workspace::EditorLook::read(cx);
+    let in_use = |key| registry::find(key).map(|def| Settings::in_use(def, cx));
+    let mut h1 = look.size_of(1);
+    if theme.touch() {
+        let number = |key| in_use(key).and_then(|v| v.as_f64()).unwrap_or(1.0) as f32;
+        look.font_size = number(registry::FONT_SIZE);
+        look.line_height = number(registry::LINE_HEIGHT);
+        look.paragraph_spacing = number(registry::PARAGRAPH_SPACING);
+        h1 = (look.font_size * registry::PHONE_HEADINGS[0]).round();
+    }
     let custom_family = fonts::resolved_prose_family(cx);
-    let justify = Settings::read(cx).bool(registry::JUSTIFY);
+    let justify = in_use(registry::JUSTIFY).and_then(|v| v.as_bool()) == Some(true);
     let apply_face = |el: gpui::Div| match &custom_family {
         Some(fam) => el.font_family(SharedString::from(fam.clone())),
         None => el.font_role(Role::Prose),
@@ -1559,7 +1754,6 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
             .text_color(p.ink(1).solid())
             .child(format!("{}{text}", "\u{3000}".repeat(look.indent)))
     };
-    let h1 = look.size_of(1);
     let mut header = div()
         .pb(px(8.0))
         .flex()
@@ -1592,6 +1786,9 @@ fn editor_preview(theme: &Theme, cx: &App) -> AnyElement {
             .p(px(28.0))
             .w(px(look.page_width))
             .max_w_full()
+            .when(theme.touch(), |el| {
+                el.h(px(PHONE_PREVIEW_H)).overflow_hidden()
+            })
             .rounded(px(radius::SHEET))
             .shadow(paper::sheet_shadow(p))
             .child(header)
@@ -1664,6 +1861,12 @@ fn about_header(theme: &Theme, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// On a phone: how far a settings page stands from the window's sides, what
+/// it leaves under its last line, and the height of a line of the list.
+const PHONE_INSET: f32 = 16.0;
+const PHONE_FOOT: f32 = 24.0;
+const PHONE_ROW: f32 = 54.0;
+
 /// The content column's widest: one column, centred in what the rail
 /// leaves (2026-12-06, 甲 + 纸片).
 pub const COLUMN_MAX: f32 = 760.0;
@@ -1705,6 +1908,9 @@ pub(crate) struct Row {
     /// On a phone, a control that stands at the line's end (a switch), its
     /// words left of it; any other goes under the name.
     pub beside: bool,
+    /// On a phone, what a press anywhere on it does: it opens something, and
+    /// a chevron stands where its button would.
+    go: Option<Press>,
     /// The hairline above it, when it comes right after another row.
     pub rule: bool,
 }
@@ -1719,6 +1925,7 @@ impl Row {
             under: Vec::new(),
             wide: false,
             beside: false,
+            go: None,
             rule: false,
         }
     }
@@ -1727,6 +1934,8 @@ impl Row {
         let p = theme.palette;
         let s = theme.scale;
         let id = self.id;
+        let go = self.go;
+        let label = self.label.clone();
         let row_selector = format!("settings-row-{id}");
         let name_selector = format!("settings-row-{id}-name");
         let control_selector = format!("settings-row-{id}-control");
@@ -1769,6 +1978,12 @@ impl Row {
             });
         if theme.touch() && self.beside {
             return el
+                .when_some(go, |el, go| {
+                    el.role(gpui::Role::Button)
+                        .aria_label(label)
+                        .cursor_pointer()
+                        .on_click(move |_, window, cx| go(window, cx))
+                })
                 .flex()
                 .flex_row()
                 .items_center()
@@ -1879,7 +2094,22 @@ impl Slip {
     }
 
     fn heading(&mut self, text: SharedString, theme: &Theme) {
-        self.items.push(sub_heading(text, theme).into_any_element());
+        self.heading_with(text, None, theme);
+    }
+
+    /// A heading, with something to do at the end of its line.
+    fn heading_with(&mut self, text: SharedString, act: Option<AnyElement>, theme: &Theme) {
+        let heading = sub_heading(text, theme);
+        self.items.push(match act {
+            Some(act) => div()
+                .flex()
+                .flex_row()
+                .items_end()
+                .child(heading.flex_1().min_w_0())
+                .child(div().flex_none().child(act))
+                .into_any_element(),
+            None => heading.into_any_element(),
+        });
         self.last = Last::Other;
     }
 
@@ -2046,7 +2276,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
         // dr-ui's Switch draws no accessibility node; the row's name and
         // state go on a box around it (as the template editor's switches do).
         Kind::Switch => {
-            let on = file.bool(key);
+            let on = Settings::in_use(def, cx).as_bool() == Some(true);
             div()
                 .id(ElementId::Name(format!("switch-{key}").into()))
                 .role(gpui::Role::CheckBox)
@@ -2102,7 +2332,7 @@ fn control(def: &'static SettingDef, window: &mut Window, cx: &mut App) -> AnyEl
         } => {
             // The slider and the number beside it: one value, one callback
             // (the 0.1 client's GlassRange with its field).
-            let value = file.number(key);
+            let value = Settings::in_use(def, cx).as_f64().unwrap_or(0.0);
             let label = t(cx, def.label);
             let pick = move |v: f64, _: &mut Window, cx: &mut App| set(key, Value::from(v), cx);
             let mut field =

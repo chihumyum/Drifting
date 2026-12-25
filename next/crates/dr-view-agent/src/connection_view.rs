@@ -378,7 +378,10 @@ impl ConnectionView {
             );
             col = col.child(actions);
         }
-        if self.open == Some(provider) && provider != Provider::Chatgpt {
+        let opened = self.open == Some(provider) && provider != Provider::Chatgpt;
+        if opened && settings && theme.touch() {
+            col = col.child(self.key_card(provider, provider_name(provider).into(), window, cx));
+        } else if opened {
             let connect = cx.entity();
             let close = cx.entity();
             col = col.child(self.field.clone()).child(
@@ -535,6 +538,85 @@ impl ConnectionView {
             );
         }
         col.into_any_element()
+    }
+}
+
+impl ConnectionView {
+    /// Filling in a key from a phone's settings: a card over the keyboard
+    /// (the phone prototype's `ai`), a press off it lets the key go.
+    fn key_card(
+        &self,
+        provider: Provider,
+        name: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let id = provider.as_str();
+        let operation = self.connections.read(cx).operation;
+        let failure = (self.connections.read(cx).failure_provider == Some(provider))
+            .then(|| self.connections.read(cx).failure)
+            .flatten()
+            .map(|failure| t(cx, failure_key(failure, provider)));
+        let entity = cx.entity();
+        let close: dr_ui::touch::Close =
+            std::rc::Rc::new(move |window: &mut Window, cx: &mut App| {
+                entity.update(cx, |view, cx| {
+                    if view.connections.read(cx).operation.is_some() {
+                        return;
+                    }
+                    view.open = None;
+                    view.field.update(cx, |field, cx| field.set_text("", cx));
+                    window.blur(cx);
+                    cx.notify();
+                })
+            });
+        let (cancel, connect) = (close.clone(), cx.entity());
+        let about = div()
+            .pt(px(8.0))
+            .flex()
+            .flex_col()
+            .child(self.field.clone())
+            .children(failure.map(|text| {
+                dr_ui::form::said(text, theme.palette.danger.solid(), &theme)
+                    .pt(px(10.0))
+                    .pb(px(0.0))
+            }))
+            .children(key_page(provider).map(|url| {
+                dr_ui::form::link(
+                    format!("key-page-{id}"),
+                    t(cx, keys::agent_panel::onboarding::GET_KEY),
+                    false,
+                    move |_, cx| cx.open_url(url),
+                    &theme,
+                )
+            }));
+        let answers = [
+            Button::new(
+                format!("key-cancel-{id}"),
+                t(cx, keys::settings::common::CANCEL),
+            )
+            .disabled(operation.is_some())
+            .on_click(move |_, window, cx| cancel(window, cx)),
+            Button::new(
+                format!("key-connect-{id}"),
+                t(cx, keys::settings::common::CONNECT),
+            )
+            .primary()
+            .disabled(operation.is_some())
+            .busy(operation == Some(Operation::Connecting(provider)))
+            .on_click(move |_, _, cx| connect.update(cx, |view, cx| view.connect(cx))),
+        ]
+        .map(|button| button.wide().into_any_element());
+        dr_ui::form::question(
+            format!("key-card-{id}"),
+            name,
+            about,
+            answers,
+            close,
+            window,
+            cx,
+        )
     }
 }
 

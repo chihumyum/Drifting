@@ -30,16 +30,18 @@ use dr_ui::{
     Theme,
     components::{Button, Dialog, Switch, scroll_y},
     fonts::Role,
+    form,
     input::{
         area::TextArea,
         field::{FieldEvent, TextField},
     },
     sand::{self, Icon},
     style::DrStyled,
-    tokens::space,
+    tokens::{radius, space},
+    touch,
 };
 use gpui::{
-    AppContext as _, Context, Entity, Focusable as _, InteractiveElement, IntoElement,
+    AnyElement, AppContext as _, Context, Entity, Focusable as _, InteractiveElement, IntoElement,
     ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div,
     prelude::FluentBuilder as _, px,
 };
@@ -72,6 +74,8 @@ pub struct FeedbackDialog {
     attach: bool,
     preview: bool,
     phase: Phase,
+    /// On a phone: the page's scrolled fields.
+    sight: form::Sight,
     close: Close,
     sending: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -116,6 +120,7 @@ impl FeedbackDialog {
         let contact = cx.new(|cx| {
             let mut field = TextField::new("feedback-contact", window, cx)
                 .small()
+                .tall()
                 .placeholder(contact_placeholder);
             if let Some(email) = account_email {
                 field.set_text(email, cx);
@@ -136,6 +141,7 @@ impl FeedbackDialog {
             attach: true,
             preview: false,
             phase: Phase::Editing,
+            sight: form::Sight::default(),
             close,
             sending: None,
             _subscriptions: subscriptions,
@@ -376,6 +382,140 @@ impl FeedbackDialog {
     }
 }
 
+impl FeedbackDialog {
+    /// The same on a phone (the phone prototype's `fb`): a page, what is to
+    /// be said at its head, 「发送」 over the keyboard.
+    fn on_phone(
+        &mut self,
+        title: SharedString,
+        by_email: bool,
+        can_send: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let theme = Theme::of(window, cx);
+        let (p, s) = (theme.palette, theme.scale);
+        let entity = cx.entity();
+        let locked = self.locked();
+        let shown = self.attach && self.preview;
+        let see = entity.clone();
+        let attach = div()
+            .flex_none()
+            .flex()
+            .flex_row()
+            .items_center()
+            .gap(px(space::S3))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .font_role(Role::Ui)
+                    .type_px(s.body, s.line_body)
+                    .text_color(p.ink(1).solid())
+                    .child(dr_ui::text::wrapped(t(cx, fb::ATTACH_DIAGNOSTICS)))
+                    .child(form::link(
+                        "feedback-preview",
+                        t(cx, if shown { fb::HIDE_PREVIEW } else { fb::PREVIEW }),
+                        !self.attach || locked,
+                        move |_, cx| see.update(cx, |d, cx| d.toggle_preview(cx)),
+                        &theme,
+                    )),
+            )
+            .child(
+                Switch::new("feedback-attach", self.attach)
+                    .disabled(locked)
+                    .on_change({
+                        let entity = entity.clone();
+                        move |on, _, cx| entity.update(cx, |d, cx| d.set_attach(on, cx))
+                    }),
+            );
+        let mut fields: Vec<AnyElement> = Vec::new();
+        if let Some(follow_up) = &self.follow_up {
+            let at = chrono::DateTime::<chrono::Local>::from(follow_up.at);
+            fields
+                .push(form::line(at.format("%m/%d %H:%M").to_string(), &theme).into_any_element());
+        }
+        let first = fields.len();
+        fields.push(self.message.clone().into_any_element());
+        fields
+            .push(form::field(t(cx, fb::CONTACT), self.contact.clone(), &theme).into_any_element());
+        fields.push(attach.into_any_element());
+        if shown {
+            fields.push(
+                div()
+                    .id("feedback-preview-card")
+                    .debug_selector(|| "feedback-preview-card".into())
+                    .flex_none()
+                    .p(px(12.0))
+                    .rounded(px(radius::SM))
+                    .bg(p.paper.solid())
+                    .font_role(Role::Index)
+                    .type_px(s.caption, s.line_caption)
+                    .text_color(p.ink(3).solid())
+                    .child(self.summary.clone())
+                    .into_any_element(),
+            );
+        }
+        let said = match self.phase {
+            Phase::Sent => Some((fb::SENT, p.ink(2).solid())),
+            Phase::Failed => Some((fb::FAILED, p.danger.solid())),
+            _ => None,
+        }
+        .map(|(key, color)| form::said(t(cx, key), color, &theme));
+        let button = if self.phase == Phase::Sent {
+            let entity = entity.clone();
+            Button::new("feedback-close", t(cx, fb::CLOSE))
+                .wide()
+                .on_click(move |_, window, cx| entity.update(cx, |d, cx| d.dismiss(window, cx)))
+        } else {
+            let label = if by_email {
+                fb::SEND_BY_EMAIL
+            } else if self.phase == Phase::Sending {
+                fb::SENDING
+            } else {
+                fb::SEND
+            };
+            let entity = entity.clone();
+            Button::new("feedback-send", t(cx, label))
+                .primary()
+                .wide()
+                .disabled(!can_send)
+                .busy(self.phase == Phase::Sending)
+                .when(by_email, |b| b.icon(Icon::ArrowOut))
+                .on_click(move |_, window, cx| entity.update(cx, |d, cx| d.submit(window, cx)))
+        };
+        let ignore = (self.follow_up.is_some() && self.phase != Phase::Sent).then(|| {
+            let entity = entity.clone();
+            form::links([form::link(
+                "feedback-cancel",
+                t(cx, fb::crash::IGNORE),
+                self.phase == Phase::Sending,
+                move |window, cx| entity.update(cx, |d, cx| d.ignore(window, cx)),
+                &theme,
+            )])
+        });
+        let foot = div()
+            .flex()
+            .flex_col()
+            .children(said)
+            .child(button)
+            .children(ignore);
+        let focused = [
+            self.message.read(cx).focus_handle(cx),
+            self.contact.read(cx).focus_handle(cx),
+        ]
+        .iter()
+        .position(|f| f.is_focused(window))
+        .map(|i| i + first);
+        self.sight.keep(focused, cx);
+        let body = form::body("feedback-body", &self.sight.scroll, fields, foot, cx);
+        touch::Page::new("feedback-dialog", title, t(cx, fb::CLOSE), {
+            move |window, cx| entity.update(cx, |d, cx| d.close_button(window, cx))
+        })
+        .render(body, window, cx)
+    }
+}
+
 impl Render for FeedbackDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::of(window, cx);
@@ -486,6 +626,13 @@ impl Render for FeedbackDialog {
         });
 
         let message = self.message.clone();
+        if theme.touch() {
+            return div()
+                .absolute()
+                .inset_0()
+                .key_context(KEY_CONTEXT)
+                .child(self.on_phone(title, by_email, can_send, window, cx));
+        }
         let mut dialog = Dialog::new("feedback-dialog", title)
             .width(WIDTH)
             .on_close({

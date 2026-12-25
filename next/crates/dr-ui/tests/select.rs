@@ -143,3 +143,38 @@ fn plain_choices_draw_no_mark_before_the_name(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("words-mark").is_none());
     assert!(cx.debug_bounds("things-mark").is_some());
 }
+
+/// A long choice on a setting's line, as settings lays it out.
+struct LongHost;
+impl Render for LongHost {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        div().size_full().px(px(32.0)).flex().flex_col().child(
+            div().min_w_0().flex().flex_col().items_start().child(
+                div()
+                    .max_w_full()
+                    .flex()
+                    .flex_row()
+                    .items_center()
+                    .child(Select::new(
+                        "long",
+                        vec![Choice::new(
+                            Icon::Thinking,
+                            "The model chosen before is not in this list any more; choose another",
+                        )],
+                        0,
+                    )),
+            ),
+        )
+    }
+}
+
+#[gpui::test]
+fn on_a_phone_a_long_choice_is_cut_short_at_the_side(cx: &mut TestAppContext) {
+    cx.update(|cx| dr_ui::touch::set_phone(true, cx));
+    let (_, cx) = cx.add_window_view(|_, _| LongHost);
+    cx.simulate_resize(size(px(393.), px(852.)));
+    draw(cx);
+    let trigger = cx.debug_bounds("long").unwrap();
+    assert_eq!(trigger.left(), px(32.));
+    assert!(trigger.right() <= px(361.), "{trigger:?}");
+}

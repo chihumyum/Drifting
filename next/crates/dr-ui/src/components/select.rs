@@ -271,6 +271,8 @@ impl RenderOnce for Select {
         .debug_selector(move || sel_dbg.to_string())
         .h(px(s.control_height))
         .min_w(px(160.0))
+        // A long choice is cut short at the window's side.
+        .when(theme.touch(), |el| el.max_w_full())
         .px(px(10.0))
         .flex()
         .flex_row()
@@ -392,10 +394,14 @@ impl RenderOnce for Select {
                 st.open
             });
             if now_open {
+                // On a phone the filter would bring the keyboard up over the
+                // choices: it waits to be pressed.
+                let phone = crate::touch::is_phone(cx);
                 let focus_target = toggle
                     .read(cx)
                     .filter
                     .as_ref()
+                    .filter(|_| !phone)
                     .map(|f| f.focus_handle(cx))
                     .unwrap_or_else(|| toggle.read(cx).focus.clone());
                 w.focus(&focus_target, cx);
@@ -446,6 +452,33 @@ impl RenderOnce for Select {
                             f(i, w, cx);
                         }
                     }),
+                );
+            }
+            // Under a finger the choices are a card at the window's foot.
+            if theme.touch() {
+                let shut = state.clone();
+                return crate::touch::sheet(
+                    child_id(&self.id, "list"),
+                    div()
+                        .py(px(8.0))
+                        .flex()
+                        .flex_col()
+                        .when_some(
+                            state.read(cx).filter.clone().filter(|_| searchable),
+                            |el, filter| {
+                                el.child(div().px(px(12.0)).pt(px(4.0)).pb(px(8.0)).child(filter))
+                            },
+                        )
+                        .children(items),
+                    std::rc::Rc::new(move |_, cx| {
+                        shut.update(cx, |st, cx| {
+                            st.open = false;
+                            st.query.clear();
+                            cx.notify();
+                        })
+                    }),
+                    window,
+                    cx,
                 );
             }
             let dismiss = state.clone();
@@ -534,6 +567,10 @@ impl RenderOnce for Select {
                 overlay::float(Place::below(b, 4.0), Layer::Popover, floated).into_any_element()
             }
         });
-        div().relative().child(trigger).children(list)
+        div()
+            .relative()
+            .when(theme.touch(), |el| el.min_w_0().max_w_full())
+            .child(trigger)
+            .children(list)
     }
 }

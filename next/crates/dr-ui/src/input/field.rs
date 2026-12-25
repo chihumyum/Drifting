@@ -186,6 +186,7 @@ pub struct TextField {
     meta: Option<SharedString>,
     disabled: bool,
     small: bool,
+    tall: bool,
     mono: bool,
     bare: bool,
     secure: bool,
@@ -240,6 +241,7 @@ impl TextField {
             meta: None,
             disabled: false,
             small: false,
+            tall: false,
             mono: false,
             bare: false,
             secure: false,
@@ -270,6 +272,13 @@ impl TextField {
 
     pub fn small(mut self) -> Self {
         self.small = true;
+        self
+    }
+
+    /// A form's field: under a finger as high as the button it leads to.
+    /// Nothing else about it changes, and nothing at all off a phone.
+    pub fn tall(mut self) -> Self {
+        self.tall = true;
         self
     }
 
@@ -1000,7 +1009,12 @@ impl Render for TextField {
         let p = theme.palette;
         let s = theme.scale;
         let focused = self.focus.is_focused(window);
-        let height = s.control_height - if self.small { 6.0 } else { 0.0 };
+        let tall = self.tall && theme.touch();
+        let height = if tall {
+            crate::form::FIELD
+        } else {
+            s.control_height - if self.small { 6.0 } else { 0.0 }
+        };
         let bare = self.bare;
         let el = if bare {
             div().id(self.id.clone())
@@ -1085,7 +1099,7 @@ impl Render for TextField {
                 if self.trailing.is_some() {
                     el.pl(px(8.0)).pr(px(4.0)).gap(px(4.0))
                 } else {
-                    el.px(px(10.0)).gap(px(8.0))
+                    el.px(px(if tall { 14.0 } else { 10.0 })).gap(px(8.0))
                 }
             })
             .when_some(self.icon, |el, icon| {

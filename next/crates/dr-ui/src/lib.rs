@@ -27,6 +27,7 @@ pub mod components;
 pub mod drag;
 pub mod files;
 pub mod fonts;
+pub mod form;
 pub mod glass;
 pub mod input;
 pub mod linked;

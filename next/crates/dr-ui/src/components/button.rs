@@ -59,11 +59,15 @@ pub struct Button {
     disabled: bool,
     busy: bool,
     full_width: bool,
+    wide: bool,
     truncate: bool,
     tooltip: Option<SharedString>,
     shortcut: Option<SharedString>,
     on_click: Option<OnClick>,
 }
+
+/// How high a [`Button::wide`] is; its ends are round.
+const WIDE: f32 = 48.0;
 
 impl Button {
     pub fn new(id: impl Into<ElementId>, label: impl Into<SharedString>) -> Button {
@@ -76,6 +80,7 @@ impl Button {
             disabled: false,
             busy: false,
             full_width: false,
+            wide: false,
             truncate: false,
             tooltip: None,
             shortcut: None,
@@ -125,6 +130,14 @@ impl Button {
     }
 
     pub fn full_width(mut self) -> Self {
+        self.full_width = true;
+        self
+    }
+
+    /// What a page or a card is for, under a finger: as wide as what it
+    /// stands in, 48px high, round at its ends.
+    pub fn wide(mut self) -> Self {
+        self.wide = true;
         self.full_width = true;
         self
     }
@@ -189,6 +202,7 @@ impl RenderOnce for Button {
         let p = theme.palette;
         let s = theme.scale;
         let height = match (self.variant, self.size) {
+            _ if self.wide => WIDE,
             (Variant::Text, Size::Small) => (s.control_height - 6.0).max(24.0),
             (_, Size::Small) => s.control_height - 4.0,
             (_, Size::Regular) => s.control_height,
@@ -201,7 +215,7 @@ impl RenderOnce for Button {
             (Variant::Text, _) => p.ink(3).solid(),
         };
         // Under a finger a button is a pill (the phone prototype's).
-        let round = if theme.touch() {
+        let round = if self.wide || theme.touch() {
             height / 2.0
         } else {
             radius::SM
@@ -216,6 +230,8 @@ impl RenderOnce for Button {
             let icon_size = if text_small { 13.0 } else { 14.0 };
             let (font_px, line_px) = if text_small {
                 (s.caption, s.line_caption)
+            } else if self.wide {
+                (s.body, s.line_body)
             } else {
                 (s.secondary, s.line_body)
             };

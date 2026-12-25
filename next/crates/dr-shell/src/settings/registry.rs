@@ -506,6 +506,25 @@ pub enum Initial {
     Computed,
 }
 
+impl Initial {
+    fn value(self) -> Value {
+        match self {
+            Initial::Unsigned(value) => Value::from(value),
+            Initial::Bool(b) => Value::Bool(b),
+            Initial::Str(s) => Value::from(s),
+            Initial::Num(n) => Value::from(n),
+            Initial::Null | Initial::Computed => Value::Null,
+            Initial::ColorMap(pairs) => {
+                let mut map = serde_json::Map::new();
+                for (k, v) in pairs {
+                    map.insert((*k).to_owned(), Value::from(*v));
+                }
+                Value::Object(map)
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
 pub struct SettingDef {
     /// Stable storage key, `section.name`.
@@ -581,20 +600,7 @@ impl SettingDef {
 
     /// The default as a value (`Null` for [`Initial::Computed`]).
     pub fn default_value(&self) -> Value {
-        match self.default {
-            Initial::Unsigned(value) => Value::from(value),
-            Initial::Bool(b) => Value::Bool(b),
-            Initial::Str(s) => Value::from(s),
-            Initial::Num(n) => Value::from(n),
-            Initial::Null | Initial::Computed => Value::Null,
-            Initial::ColorMap(pairs) => {
-                let mut map = serde_json::Map::new();
-                for (k, v) in pairs {
-                    map.insert((*k).to_owned(), Value::from(*v));
-                }
-                Value::Object(map)
-            }
-        }
+        self.default.value()
     }
 }
 
@@ -638,6 +644,26 @@ pub const ENTITY_LINK_COLOR_MODE: &str = "editor.entity_link_color_mode";
 pub const ENTITY_LINK_HIGHLIGHT_MODE: &str = "editor.entity_link_highlight_mode";
 pub const ENTITY_LINK_BAND_STYLE: &str = "editor.entity_link_band_style";
 pub const ENTITY_LINK_KIND_COLORS: &str = "editor.entity_link_kind_colors";
+
+/// What the prose is set in on a phone until the author sets it: 18 on 33,
+/// 14 under a paragraph, justified. What is set by hand is one setting for
+/// both shapes.
+const PHONE_PROSE: [(&str, Initial); 4] = [
+    (FONT_SIZE, Initial::Num(18.0)),
+    (LINE_HEIGHT, Initial::Num(33.0 / 18.0)),
+    (PARAGRAPH_SPACING, Initial::Num(14.0 / 18.0)),
+    (JUSTIFY, Initial::Bool(true)),
+];
+/// H1, H2 and H3 on a phone, over the prose's size: 22, 20 and 19 over 18.
+pub const PHONE_HEADINGS: [f32; 3] = [22.0 / 18.0, 20.0 / 18.0, 19.0 / 18.0];
+
+/// `def`'s default on a phone, where it is not the same as a window's.
+pub fn phone_default(def: &SettingDef) -> Option<Value> {
+    PHONE_PROSE
+        .iter()
+        .find(|(key, _)| *key == def.key)
+        .map(|(_, initial)| initial.value())
+}
 pub const CRASH_REPORTS: &str = "privacy.crash_reports";
 
 pub const DEFAULT_LINK_KIND_COLORS: &[(&str, &str)] = &[

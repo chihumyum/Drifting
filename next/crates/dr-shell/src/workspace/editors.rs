@@ -51,6 +51,7 @@ use crate::Settings;
 use crate::actions as edit;
 use crate::book;
 use crate::nav::{Target, location};
+use crate::settings::registry;
 
 /// The paper's side margins around the text: the text stands this far in
 /// from the paper's edges, on an entry's sheet (whose own padding is none
@@ -65,16 +66,6 @@ pub const TITLE_SIZE: f32 = 42.0;
 /// page's title at 25 on 34.
 pub const PHONE_GUTTER: f32 = dr_ui::components::paper::PHONE_INSET;
 pub const PHONE_TITLE: (f32, f32) = (25.0, 34.0);
-/// The prose as it stands on a phone until the author sets it: 18 on 33, 14
-/// under a paragraph, justified.
-const PHONE_PROSE: [(&str, f64); 3] = [
-    (dr_editor::settings::FONT_SIZE, 18.0),
-    (dr_editor::settings::LINE_HEIGHT, 33.0 / 18.0),
-    (dr_editor::settings::PARAGRAPH_SPACING, 14.0 / 18.0),
-];
-/// H1, H2 and H3 on a phone (22, 20 and 19 over 18): under the page's title,
-/// which is smaller there too.
-const PHONE_HEADINGS: [f32; 3] = [22.0 / 18.0, 20.0 / 18.0, 19.0 / 18.0];
 
 /// A page's title on a phone, at the interface's text size.
 pub fn phone_title(theme: &Theme) -> (f32, f32) {
@@ -325,21 +316,14 @@ pub fn editor_settings(cx: &App) -> EditorSettings {
     let file = Settings::read(cx);
     let phone = dr_ui::touch::is_phone(cx);
     let mut settings = EditorSettings::from_values(|key| {
-        let kept = || {
-            crate::settings::registry::find(key).is_some_and(|def| file.stored(def, None).is_some())
-        };
-        if phone && !kept() {
-            if key == dr_editor::settings::JUSTIFY {
-                return Some(true.into());
-            }
-            if let Some((_, value)) = PHONE_PROSE.iter().find(|(k, _)| *k == key) {
-                return Some((*value).into());
-            }
-        }
-        Some(file.get(key))
+        Some(match registry::find(key) {
+            // A phone has its own defaults, which settings shows too.
+            Some(def) if phone => Settings::in_use(def, cx),
+            _ => file.get(key),
+        })
     });
     if phone {
-        settings.heading_scale = PHONE_HEADINGS;
+        settings.heading_scale = registry::PHONE_HEADINGS;
     }
     settings.page_width -= 2.0 * page_gutter(cx);
     settings.font_family = crate::settings::fonts::resolved_prose_family(cx);

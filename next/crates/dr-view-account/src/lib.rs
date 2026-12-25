@@ -444,32 +444,35 @@ pub fn init(mut service: Service, cx: &mut App) {
 
 /// Opens the [`AuthDialog`] modal over the workspace in `window`.
 pub fn open_auth_dialog(window: &mut Window, cx: &mut App) {
-    let handle = window.window_handle();
-    let slot: Rc<std::cell::Cell<Option<gpui::EntityId>>> = Rc::new(std::cell::Cell::new(None));
-    let slot_close = slot.clone();
-    let close: dr_shell::dialogs::Close = Rc::new(move |_, cx| {
-        if let Some(id) = slot_close.get() {
-            dr_shell::dialogs::hide(cx, id);
-        }
-    });
-    let view = cx.new(|cx| AuthDialog::new(close, window, cx));
-    slot.set(Some(view.entity_id()));
-    dr_shell::dialogs::show_in(handle, cx, view.into());
+    open_auth(false, None, window, cx);
 }
 
 /// Opens the [`AuthDialog`] modal and immediately initiates Google PKCE OAuth.
 pub fn open_auth_dialog_google(window: &mut Window, cx: &mut App) {
+    open_auth(true, None, window, cx);
+}
+
+/// `signed_in` runs when the dialog closes on an account.
+fn open_auth(google: bool, signed_in: Option<Done>, window: &mut Window, cx: &mut App) {
     let handle = window.window_handle();
     let slot: Rc<std::cell::Cell<Option<gpui::EntityId>>> = Rc::new(std::cell::Cell::new(None));
     let slot_close = slot.clone();
-    let close: dr_shell::dialogs::Close = Rc::new(move |_, cx| {
+    let close: dr_shell::dialogs::Close = Rc::new(move |window, cx| {
         if let Some(id) = slot_close.get() {
             dr_shell::dialogs::hide(cx, id);
+        }
+        let has_account = cx
+            .try_global::<Service>()
+            .is_some_and(|svc| svc.state.status.has_account());
+        if let Some(signed_in) = signed_in.as_ref().filter(|_| has_account) {
+            signed_in(window, cx);
         }
     });
     let view = cx.new(|cx| {
         let mut dialog = AuthDialog::new(close, window, cx);
-        dialog.start_google(cx);
+        if google {
+            dialog.start_google(cx);
+        }
         dialog
     });
     slot.set(Some(view.entity_id()));
@@ -601,6 +604,68 @@ impl SignOutDialog {
     }
 }
 
+impl SignOutDialog {
+    /// The question on a phone: a card at the foot; a press off it is 取消.
+    fn on_phone(
+        &self,
+        text: SharedString,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        use keys::auth::sign_out as so;
+        type Act = fn(&mut SignOutDialog, &mut Window, &mut Context<SignOutDialog>);
+        let entity = cx.entity();
+        let answer = |id: &'static str, label: SharedString, act: Act| {
+            let entity = entity.clone();
+            Button::new(id, label)
+                .wide()
+                .on_click(move |_, window, cx| entity.update(cx, |d, cx| act(d, window, cx)))
+        };
+        let answers = match self.phase {
+            SignOutPhase::Asking => vec![
+                answer("sign-out-now", t(cx, so::NOW), SignOutDialog::sign_out_now),
+                answer(
+                    "sign-out-upload-first",
+                    t(cx, so::UPLOAD_FIRST),
+                    SignOutDialog::upload_first,
+                )
+                .primary(),
+            ],
+            SignOutPhase::Uploading => vec![
+                answer(
+                    "sign-out-cancel",
+                    t(cx, keys::common::CANCEL),
+                    SignOutDialog::cancel,
+                ),
+                answer(
+                    "sign-out-stop-waiting",
+                    t(cx, so::STOP_WAITING),
+                    SignOutDialog::sign_out_now,
+                ),
+            ],
+            SignOutPhase::SigningOut => vec![
+                Button::new("sign-out-signing-out", t(cx, keys::user_menu::SIGNING_OUT))
+                    .wide()
+                    .disabled(true)
+                    .busy(true),
+            ],
+        };
+        let off = entity.clone();
+        dr_ui::form::question(
+            "sign-out-confirm-dialog",
+            t(cx, so::TITLE),
+            div()
+                .id("sign-out-status")
+                .debug_selector(|| "sign-out-status".into())
+                .child(dr_ui::text::wrapped(text)),
+            answers.into_iter().map(IntoElement::into_any_element),
+            Rc::new(move |window, cx| off.update(cx, |d, cx| d.cancel(window, cx))),
+            window,
+            cx,
+        )
+    }
+}
+
 impl Render for SignOutDialog {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         use keys::auth::sign_out as so;
@@ -610,6 +675,9 @@ impl Render for SignOutDialog {
         let entity = cx.entity();
 
         let text = self.status_text(cx);
+        if theme.touch() {
+            return div().child(self.on_phone(text, window, cx));
+        }
         let body = div()
             .id("sign-out-status")
             .debug_selector(|| "sign-out-status".into())
@@ -1317,6 +1385,10 @@ impl Step for WelcomeStep {
         let done_email = done.clone();
         let done_local = done;
 
+        if theme.touch() {
+            return phone_welcome(google_enabled, done_local, &theme, window, cx);
+        }
+
         div()
             .p(px(space::S8))
             .flex()
@@ -1387,6 +1459,77 @@ impl Step for WelcomeStep {
             .child(consent_line("first-run-consent", window, cx))
             .into_any_element()
     }
+}
+
+/// The welcome under a finger (the phone prototype's `fr`): the ways on one
+/// under the other, each across the card, the consent line under them. The
+/// sign-in's pages lie over it, and the way back from them is here: only an
+/// account, or going on without one, answers it.
+fn phone_welcome(
+    google: bool,
+    done: Done,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> AnyElement {
+    let p = theme.palette;
+    let answered: Done = Rc::new(move |window, cx| {
+        Settings::set_device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY, Some(true.into()));
+        done(window, cx);
+    });
+    let account = |id: &'static str, label: SharedString, google: bool| {
+        let answered = answered.clone();
+        Button::new(id, label)
+            .wide()
+            .on_click(move |_, window, cx| open_auth(google, Some(answered.clone()), window, cx))
+    };
+    let locally = answered.clone();
+    div()
+        .px(px(20.0))
+        .pt(px(22.0))
+        .pb(px(14.0))
+        .flex()
+        .flex_col()
+        .gap(px(10.0))
+        .child(
+            div()
+                .pb(px(6.0))
+                .font_role(Role::Structure)
+                .type_px(theme.scale.title + 2.0, theme.scale.line_title + 2.0)
+                .weight(weight::MEDIUM)
+                .text_color(p.ink(1).solid())
+                .child(t(cx, keys::pre_alpha_guide::TITLE)),
+        )
+        .when(google, |el| {
+            el.child(account(
+                "first-run-google",
+                tf(
+                    cx,
+                    keys::auth::social::CONTINUE_WITH,
+                    &[("provider", &"Google")],
+                ),
+                true,
+            ))
+        })
+        .child(account(
+            "first-run-email",
+            t(cx, keys::first_run::EMAIL),
+            false,
+        ))
+        .child(
+            Button::new("first-run-local", t(cx, keys::first_run::LOCAL))
+                .wide()
+                .on_click(move |_, window, cx| locally(window, cx)),
+        )
+        .child(
+            div()
+                .min_h(px(44.0))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(consent_line("first-run-consent", window, cx)),
+        )
+        .into_any_element()
 }
 
 #[cfg(test)]
@@ -1553,6 +1696,77 @@ mod tests {
             .debug_bounds("consent-card")
             .expect("a press opens the card");
         assert!(card.top() >= terms.bottom(), "the card opens downward");
+    }
+
+    /// On a phone the sign-in lies over the welcome, which waits for an
+    /// answer: pressing 「用邮箱继续」 is not one, going on locally is.
+    #[gpui::test]
+    fn on_a_phone_the_welcome_waits_for_an_answer(cx: &mut TestAppContext) {
+        let server = FakeAuthServer::start();
+        let tmp = TempDir::new().expect("tempdir");
+        let svc = Arc::new(
+            AccountService::new(
+                server.config(),
+                tmp.path(),
+                "cc.drifting.next.dev",
+                Arc::new(SecretStore::in_memory()),
+            )
+            .expect("hosted service"),
+        );
+        cx.update(|cx| {
+            let _ = dr_ui::init(cx);
+            dr_shell::init(
+                shell_info(),
+                Services::default(),
+                SettingsFile::in_memory(),
+                cx,
+            );
+            init(Service::with_service(svc), cx);
+            dr_ui::touch::set_phone(true, cx);
+        });
+
+        struct Welcome(Rc<std::cell::Cell<u32>>);
+        impl gpui::Render for Welcome {
+            fn render(
+                &mut self,
+                window: &mut Window,
+                cx: &mut gpui::Context<Self>,
+            ) -> impl IntoElement {
+                let answered = self.0.clone();
+                let done: Done = Rc::new(move |_, _| answered.set(answered.get() + 1));
+                div()
+                    .w(px(361.0))
+                    .child(WelcomeStep.render(done, window, cx))
+            }
+        }
+        let answered = Rc::new(std::cell::Cell::new(0));
+        let count = answered.clone();
+        let window = cx.add_window(|_, _| Welcome(count));
+        let cx = &mut gpui::VisualTestContext::from_window(window.into(), cx);
+        let seen = |cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| Settings::device_memory(cx, FIRST_RUN_ACCOUNT_SEEN_KEY).is_some())
+        };
+        let press = |cx: &mut gpui::VisualTestContext, id: &'static str| {
+            cx.run_until_parked();
+            cx.update(|window, cx| {
+                window.refresh();
+                window.draw(cx).clear(cx)
+            });
+            let way = cx.debug_bounds(id).unwrap_or_else(|| panic!("no {id}"));
+            assert!(way.size.height >= px(44.0), "{id} under a finger: {way:?}");
+            assert!(
+                way.right() <= px(361.0),
+                "{id} wider than the card: {way:?}"
+            );
+            cx.simulate_click(way.center(), gpui::Modifiers::default());
+            cx.run_until_parked();
+        };
+        press(cx, "first-run-email");
+        assert_eq!(answered.get(), 0, "the sign-in only lies over it");
+        assert!(!seen(cx));
+        press(cx, "first-run-local");
+        assert_eq!(answered.get(), 1);
+        assert!(seen(cx));
     }
 
     #[gpui::test]

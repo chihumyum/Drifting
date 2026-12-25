@@ -437,13 +437,19 @@ fn open_desktop<'a>(
 #[gpui::test]
 fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
     let (_dir, lib, id) = seed();
+    fill_settings(cx);
     let (view, cx) = open(cx, &lib, &id);
     cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
     pump(cx);
-    let row = bounds(cx, "rail-editor").center();
+    let row = bounds(cx, "rail-editor");
+    assert!(row.size.height >= px(48.0) && row.right() <= px(W));
+    bounds(cx, "rail-account");
     assert!(seen(cx, "rail-keys").is_none(), "a phone has no shortcuts");
-    tap(cx, row);
-    assert!(seen(cx, "rail-editor").is_none());
+    tap(cx, row.center());
+    // The section is a page over the list, as wide as the window.
+    let page = bounds(cx, "settings-editor-page");
+    assert_eq!((page.left(), page.right()), (px(0.0), px(W)));
+    assert_eq!((page.top(), page.bottom()), (px(0.0), px(H)));
     // A name stands over its control; a switch at its line's end.
     let at = |cx: &mut VisualTestContext, s: &'static str| bounds(cx, s);
     let name = at(cx, "settings-row-editor.font_size-name");
@@ -451,11 +457,138 @@ fn settings_open_one_section_at_a_time(cx: &mut TestAppContext) {
     assert!(name.bottom() <= control.top());
     assert!(control.right() <= px(W));
     assert!(seen(cx, "settings-row-editor.page_width").is_none());
-    let back = bounds(cx, "settings-close").center();
+    let back = bounds(cx, "settings-editor-page-back").center();
     tap(cx, back);
-    bounds(cx, "rail-editor");
+    assert!(seen(cx, "settings-editor-page").is_none());
+    // What a section opens lies over it: the way back is the section.
+    let row = bounds(cx, "rail-local-data").center();
+    tap(cx, row);
+    let backup = bounds(cx, "open-backup").center();
+    tap(cx, backup);
+    let back = bounds(cx, "settings-local-data-page-back").center();
+    tap(cx, back);
+    assert!(seen(cx, "settings-local-data-page").is_none());
+    let back = bounds(cx, "settings-list-page-back").center();
     tap(cx, back);
     assert!(view.read_with(cx, |ws, _| ws.settings.is_none()));
+}
+
+/// The editor's settings say what the paper is really set in: a phone's own
+/// defaults until the author sets one, which both shapes then share; and
+/// 「还原推荐样式」 goes back to them.
+#[gpui::test]
+fn the_editor_settings_show_the_phones_own_defaults(cx: &mut TestAppContext) {
+    use dr_shell::settings::{panel, registry::find};
+    let (_dir, lib, id) = seed();
+    let (view, cx) = open(cx, &lib, &id);
+    let used = |cx: &mut VisualTestContext, key: &str| {
+        let def = find(key).unwrap();
+        cx.update(|_, cx| Settings::in_use(def, cx))
+    };
+    let phones = [
+        (registry::FONT_SIZE, json!(18.0)),
+        (registry::LINE_HEIGHT, json!(33.0 / 18.0)),
+        (registry::PARAGRAPH_SPACING, json!(14.0 / 18.0)),
+        (registry::JUSTIFY, json!(true)),
+    ];
+    for (key, value) in &phones {
+        assert_eq!(&used(cx, key), value, "{key}");
+        assert_ne!(used(cx, key), find(key).unwrap().default_value(), "{key}");
+    }
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    let row = bounds(cx, "rail-editor").center();
+    tap(cx, row);
+    assert!(
+        seen(cx, "editor-reset-style").is_none(),
+        "nothing is set yet"
+    );
+
+    // A window's own default, set by hand, is a change on a phone.
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(17.0), None)).unwrap();
+    });
+    assert_eq!(used(cx, registry::FONT_SIZE), json!(17.0));
+    // The preview is as high in any size: the sliders under it stay where
+    // the finger is.
+    let preview = bounds(cx, "settings-editor-preview");
+    cx.update(|_, cx| {
+        Settings::update(cx, |f| f.set(registry::FONT_SIZE, json!(24.0), None)).unwrap();
+    });
+    assert_eq!(bounds(cx, "settings-editor-preview"), preview);
+    let reset = bounds(cx, "editor-reset-style").center();
+    tap(cx, reset);
+    assert_eq!(used(cx, registry::FONT_SIZE), json!(18.0));
+    assert!(seen(cx, "editor-reset-style").is_none());
+
+    // The desktop's stay as they were.
+    cx.update(|_, cx| {
+        panel::reset_editor_style(cx);
+        dr_ui::touch::set_phone(false, cx);
+    });
+    for (key, _) in &phones {
+        assert_eq!(used(cx, key), find(key).unwrap().default_value(), "{key}");
+    }
+}
+
+/// The sections other modules fill, each with an empty row of theirs.
+fn fill_settings(cx: &mut TestAppContext) {
+    use dr_shell::settings::set_module_row;
+    cx.update(|cx| {
+        for def in registry::Section::ALL
+            .into_iter()
+            .flat_map(registry::in_section)
+        {
+            if matches!(def.kind, registry::Kind::Module(_)) {
+                set_module_row(cx, def.key, |_, _| div().into_any_element());
+            }
+        }
+        for row in registry::INFO_ROWS {
+            if row.action == registry::RowAction::Module {
+                set_module_row(cx, row.id, |_, _| div().into_any_element());
+            }
+        }
+    });
+}
+
+/// Every section a phone has: nothing it draws leaves the window's width.
+#[gpui::test]
+fn no_settings_line_is_wider_than_the_phone(cx: &mut TestAppContext) {
+    use dr_shell::settings::registry::Section;
+    let (_dir, lib, id) = seed();
+    fill_settings(cx);
+    let (view, cx) = open(cx, &lib, &id);
+    cx.update(|window, cx| view.update(cx, |ws, cx| ws.open_settings(window, cx)));
+    pump(cx);
+    let leak = |s: String| -> &'static str { Box::leak(s.into_boxed_str()) };
+    for section in Section::ALL {
+        let slug = section.slug();
+        let Some(row) = seen(cx, leak(format!("rail-{slug}"))) else {
+            assert_eq!(slug, "keys", "{slug} has no line in the list");
+            continue;
+        };
+        if row.bottom() > px(H) {
+            // Scrolled to under a finger.
+            swipe(cx, (200.0, 700.0), (0.0, -400.0));
+        }
+        let row = bounds(cx, leak(format!("rail-{slug}"))).center();
+        tap(cx, row);
+        let page = bounds(cx, leak(format!("settings-{slug}-page")));
+        assert_eq!(page.right(), px(W), "{slug}");
+        for def in dr_shell::settings::registry::in_section(section) {
+            for part in ["name", "control", "description"] {
+                let line = leak(format!("settings-row-{}-{part}", def.key));
+                if let Some(at) = seen(cx, line) {
+                    assert!(
+                        at.left() >= px(0.0) && at.right() <= px(W),
+                        "{line} is at {at:?}"
+                    );
+                }
+            }
+        }
+        let back = bounds(cx, leak(format!("settings-{slug}-page-back"))).center();
+        tap(cx, back);
+        assert!(seen(cx, leak(format!("settings-{slug}-page"))).is_none());
+    }
 }
 
 #[gpui::test]

@@ -19,6 +19,7 @@ use dr_ui::{
     sand::{self, Icon},
     style::DrStyled,
     tokens::space,
+    touch,
 };
 use gpui::{
     App, AppContext as _, BorrowAppContext as _, Context, Entity, InteractiveElement as _,
@@ -27,6 +28,8 @@ use gpui::{
 };
 
 use crate::{Service, apply_account_state};
+
+mod phone;
 
 pub const WIDTH: f32 = 420.0;
 
@@ -64,6 +67,14 @@ pub struct AuthDialog {
     /// Signed in, the dialog's last step: waiting for the account's library
     /// to finish its first sync (0.1's「正在同步书库」).
     syncing: Option<SyncingStep>,
+    /// The step an email's verification was asked from: where the way back
+    /// leads on a phone.
+    verify_from: AuthMode,
+    /// On a phone: the page in front as last drawn, its scrolled fields, and
+    /// the sea under the last step.
+    page_in_front: Option<phone::PhonePage>,
+    sight: dr_ui::form::Sight,
+    sea: phone::SeaUnder,
     close: Close,
     task: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -77,18 +88,27 @@ impl AuthDialog {
         let password_ph = t(cx, f::PASSWORD_SIGNUP_PLACEHOLDER);
         let code_ph = t(cx, f::CODE_PLACEHOLDER);
 
-        let pen_name =
-            cx.new(|cx| TextField::new("auth-pen-name", window, cx).placeholder(pen_name_ph));
-        let email = cx.new(|cx| TextField::new("auth-email", window, cx).placeholder(email_ph));
+        let pen_name = cx.new(|cx| {
+            TextField::new("auth-pen-name", window, cx)
+                .placeholder(pen_name_ph)
+                .tall()
+        });
+        let email = cx.new(|cx| {
+            TextField::new("auth-email", window, cx)
+                .placeholder(email_ph)
+                .tall()
+        });
         let password = cx.new(|cx| {
             TextField::new("auth-password", window, cx)
                 .placeholder(password_ph.clone())
                 .secure(true)
+                .tall()
         });
         let confirm_password = cx.new(|cx| {
             TextField::new("auth-confirm-password", window, cx)
                 .placeholder(password_ph)
                 .secure(true)
+                .tall()
         });
         let otp = cx.new(|cx| TextField::new("auth-otp", window, cx).placeholder(code_ph));
 
@@ -116,6 +136,10 @@ impl AuthDialog {
             busy: false,
             error: None,
             syncing: None,
+            verify_from: AuthMode::SignIn,
+            page_in_front: None,
+            sight: dr_ui::form::Sight::default(),
+            sea: None,
             close,
             task: None,
             _subscriptions: subs,
@@ -171,20 +195,30 @@ impl AuthDialog {
 
     fn on_field(
         &mut self,
-        _: &Entity<TextField>,
+        field: &Entity<TextField>,
         event: &FieldEvent,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         match event {
-            FieldEvent::Changed(_) => {
+            FieldEvent::Changed(text) => {
                 self.error = None;
+                // A phone's boxes take the code's figures alone.
+                if touch::is_phone(cx) && *field == self.otp {
+                    let figures = phone::figures(text);
+                    if figures != *text {
+                        self.otp.update(cx, |f, cx| f.set_text(figures, cx));
+                    }
+                }
                 cx.notify();
             }
             FieldEvent::Cancelled => {
                 if !self.busy {
                     (self.close.clone())(window, cx);
                 }
+            }
+            FieldEvent::Submitted(_) if touch::is_phone(cx) => {
+                self.phone_return(field, window, cx);
             }
             FieldEvent::Submitted(_) => self.submit(window, cx),
             FieldEvent::Blurred => {}
@@ -305,6 +339,7 @@ impl AuthDialog {
                             Ok(state) => d.finish_signed_in(state, window, cx),
                             Err(err) if err.code == AccountErrorCode::EmailNotVerified => {
                                 d.mode = AuthMode::VerifyEmail;
+                                d.verify_from = AuthMode::SignIn;
                                 d.otp_sent = false;
                                 d.error = None;
                                 d.send_code(cx);
@@ -350,6 +385,7 @@ impl AuthDialog {
                             }
                             Ok(SignUpOutcome::VerificationRequired { .. }) => {
                                 d.mode = AuthMode::VerifyEmail;
+                                d.verify_from = AuthMode::SignUp;
                                 d.otp_sent = true;
                                 d.error = None;
                                 cx.notify();
@@ -675,6 +711,12 @@ impl Render for AuthDialog {
         use keys::auth::titles as ti;
         use keys::auth::verify as vf;
 
+        if touch::is_phone(cx) {
+            return div()
+                .absolute()
+                .inset_0()
+                .child(self.render_phone(window, cx));
+        }
         let theme = Theme::of(window, cx);
         let p = theme.palette;
         let s = theme.scale;
@@ -1077,6 +1119,9 @@ impl Render for AuthDialog {
 }
 
 #[cfg(test)]
+mod phone_tests;
+
+#[cfg(test)]
 mod tests {
     use std::cell::Cell;
     use std::rc::Rc;
@@ -1093,7 +1138,7 @@ mod tests {
     use super::*;
     use crate::tests::{fake_sync_control, shell_info};
 
-    fn service(server: &FakeAuthServer, dir: &TempDir) -> Arc<AccountService> {
+    pub(super) fn service(server: &FakeAuthServer, dir: &TempDir) -> Arc<AccountService> {
         Arc::new(
             AccountService::new(
                 server.config(),
@@ -1105,7 +1150,7 @@ mod tests {
         )
     }
 
-    fn start(svc: Arc<AccountService>, cx: &mut TestAppContext) {
+    pub(super) fn start(svc: Arc<AccountService>, cx: &mut TestAppContext) {
         cx.update(|cx| {
             let _ = dr_ui::fonts::register(cx);
             dr_shell::init(
@@ -1132,7 +1177,7 @@ mod tests {
     }
 
     /// Runs until the dialog's request is answered.
-    fn settle(window: WindowHandle<AuthDialog>, vcx: &mut VisualTestContext) {
+    pub(super) fn settle(window: WindowHandle<AuthDialog>, vcx: &mut VisualTestContext) {
         let deadline = std::time::Instant::now() + Duration::from_secs(5);
         loop {
             vcx.run_until_parked();
