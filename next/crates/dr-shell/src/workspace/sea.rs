@@ -189,6 +189,11 @@ impl Workspace {
     /// itself knows whether this device saw it: once on a device, UP,
     /// kernel-v5 §15 item 50).
     pub(super) fn sea_guide(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        // Its bubbles point at the desktop's columns and pills; a phone has
+        // its own first opening (`phone::nudge`).
+        if dr_ui::touch::is_phone(cx) {
+            return;
+        }
         let Some(guide) = pages::guide(cx) else {
             return;
         };
@@ -205,6 +210,7 @@ impl Workspace {
     /// the guide has already been seen.
     pub(super) fn sea_guide_opening(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.sea.guided = None;
+        self.phone.nudge = Default::default();
         self.guide_layer(true, window, cx);
     }
 
@@ -215,7 +221,6 @@ impl Workspace {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<AnyElement> {
-        // Its bubbles point at the desktop's columns and pills.
         if dr_ui::touch::is_phone(cx) {
             return None;
         }

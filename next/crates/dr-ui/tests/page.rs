@@ -27,6 +27,8 @@ enum Kind {
     Plain,
     FromEdge,
     Stays,
+    /// Its head lies over the body, shown or not.
+    Over(bool),
 }
 
 type Log = Rc<RefCell<Vec<&'static str>>>;
@@ -62,7 +64,12 @@ impl Render for Host {
             .borrow_mut()
             .insert("workspace, inline", touch::foot(cx));
         let workspace = div()
+            .id("workspace")
             .size_full()
+            .on_click(cx.listener(|host, _, _, cx| {
+                host.card = true;
+                cx.notify();
+            }))
             .child(Reads("workspace", self.feet.clone()));
         let mut root = div()
             .size_full()
@@ -83,8 +90,10 @@ impl Render for Host {
                 Kind::Plain => page,
                 Kind::FromEdge => page.from_edge(30.0),
                 Kind::Stays => page.stays(),
+                Kind::Over(shown) => page.over(if shown { 1.0 } else { 0.0 }),
             };
             let body = div()
+                .debug_selector(|| "body".into())
                 .size_full()
                 .flex()
                 .flex_col()
@@ -109,8 +118,19 @@ impl Render for Host {
             root = root.child(page.render(body, window, cx));
         }
         root.when(self.card, |el| {
-            let card = div().h(px(100.0));
-            el.child(touch::sheet("card", card, Rc::new(|_, _| ()), window, cx))
+            let (host, log, rows) = (cx.entity(), self.log.clone(), self.log.clone());
+            let card = div()
+                .id("row")
+                .h(px(100.0))
+                .on_click(move |_, _, _| rows.borrow_mut().push("row"));
+            let close = move |_: &mut Window, cx: &mut App| {
+                log.borrow_mut().push("close");
+                host.update(cx, |host, cx| {
+                    host.card = false;
+                    cx.notify();
+                });
+            };
+            el.child(touch::sheet("card", card, Rc::new(close), window, cx))
         })
     }
 }
@@ -184,7 +204,10 @@ fn drag(cx: &mut VisualTestContext, from: (f32, f32), by: (f32, f32)) {
 }
 
 fn tap(cx: &mut VisualTestContext, at: Bounds<Pixels>) {
-    let (x, y) = (f32::from(at.center().x), f32::from(at.center().y));
+    tap_at(cx, f32::from(at.center().x), f32::from(at.center().y));
+}
+
+fn tap_at(cx: &mut VisualTestContext, x: f32, y: f32) {
     touch_at(cx, TouchPhase::Started, x, y);
     touch_at(cx, TouchPhase::Ended, x, y);
 }
@@ -324,7 +347,9 @@ fn a_page_lifted_only_from_its_edge(cx: &mut TestAppContext) {
     press(cx, (40.0, 500.0), (200.0, 0.0));
     assert_eq!(left(cx, "one"), 0.0);
     touch_at(cx, TouchPhase::Cancelled, 240.0, 500.0);
-    drag(cx, (20.0, 500.0), (200.0, 0.0));
+    // From there it is the page's even on a thing that moves sideways.
+    let strip = f32::from(at(cx, "one-back").unwrap().bottom()) + 20.0;
+    drag(cx, (20.0, strip), (200.0, 0.0));
     assert_eq!(*log.borrow(), ["one"]);
 }
 
@@ -437,4 +462,55 @@ fn what_is_on_a_page_reaches_the_windows_foot(cx: &mut TestAppContext) {
     assert_eq!(draw(cx, |host| host.open.clear()), on_row);
     assert_eq!(foot("workspace"), Some(ROOM.1));
     assert_eq!(cx.update(|_, cx| touch::foot(cx)), ROOM.1);
+}
+
+/// Two quick taps on what opens a card: the second is not for the card.
+#[gpui::test]
+fn the_second_tap_on_what_opened_a_card_does_nothing(cx: &mut TestAppContext) {
+    let (view, log, cx) = host(cx, &[], true);
+    let up = |cx: &VisualTestContext| view.read_with(cx, |host, _| host.card);
+    let on_card = H - ROOM.1 - 50.0;
+    for y in [on_card, 300.0] {
+        tap_at(cx, 200.0, y);
+        assert!(up(cx));
+        let card = at(cx, "card-card").unwrap();
+        assert!(card.top() < px(on_card) && card.top() > px(300.0));
+        tap_at(cx, 200.0, y);
+        // A third goes on from the same two.
+        tap_at(cx, 200.0, y);
+        assert!(up(cx));
+        assert!(log.borrow().is_empty(), "{:?}", log.borrow());
+        // One of its own is answered however soon it comes.
+        tap_at(cx, 100.0, 200.0);
+        assert_eq!(*log.borrow(), ["close"]);
+        assert!(!up(cx));
+        log.borrow_mut().clear();
+    }
+
+    tap_at(cx, 200.0, on_card);
+    tap_at(cx, 100.0, on_card);
+    tap_at(cx, 100.0, on_card);
+    assert_eq!(
+        *log.borrow(),
+        ["row", "row"],
+        "two on the card are both its"
+    );
+}
+
+#[gpui::test]
+fn a_head_over_the_body_can_be_put_away(cx: &mut TestAppContext) {
+    let (view, log, cx) = host(cx, &[("one", Kind::Over(true))], true);
+    let page = at(cx, "one");
+    assert_eq!(at(cx, "body"), page, "the body has all of it");
+    let back = at(cx, "one-back").unwrap();
+    view.update(cx, |host, cx| {
+        host.open = vec![("one", Kind::Over(false))];
+        cx.notify();
+    });
+    assert!(at(cx, "one-back").is_none());
+    assert_eq!(at(cx, "body"), page, "and does not move");
+    tap(cx, back);
+    assert!(log.borrow().is_empty());
+    drag(cx, (100.0, 500.0), (120.0, 0.0));
+    assert_eq!(*log.borrow(), ["one"], "a finger still lifts it");
 }

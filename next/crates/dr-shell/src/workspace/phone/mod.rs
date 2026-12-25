@@ -21,6 +21,7 @@
 mod cards;
 mod foot;
 mod fore_edge;
+mod nudge;
 pub mod stand;
 
 use dr_ui::{
@@ -32,9 +33,9 @@ use dr_ui::{
 };
 use gpui::{
     AnyElement, App, Context, DispatchPhase, Focusable as _, HitboxBehavior,
-    InteractiveElement as _, IntoElement as _, ParentElement as _, Pixels, Point, ScrollDelta,
-    ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _, TouchPhase, Window,
-    canvas, div, prelude::FluentBuilder as _, px,
+    InteractiveElement as _, IntoElement as _, MouseDownEvent, ParentElement as _, Pixels, Point,
+    ScrollDelta, ScrollEvent, ScrollSource, StatefulInteractiveElement as _, Styled as _,
+    TouchDragEvent, TouchPhase, Window, canvas, div, prelude::FluentBuilder as _, px,
 };
 
 use super::fill::FillPlace;
@@ -141,6 +142,8 @@ pub struct Phone {
     coasting: bool,
     card: Option<cards::Card>,
     fore_edge: fore_edge::ForeEdge,
+    /// What the first book opened shows of the panels ([`nudge`]).
+    pub(super) nudge: nudge::Nudge,
     /// A page was opened: the panel over the paper goes at the next frame.
     show_paper: bool,
     /// The room the window keeps clear, as last drawn.
@@ -157,6 +160,7 @@ impl Phone {
             coasting: false,
             card: None,
             fore_edge: fore_edge::ForeEdge::default(),
+            nudge: nudge::Nudge::default(),
             show_paper: false,
             room: Room::default(),
         }
@@ -364,6 +368,9 @@ impl Workspace {
             };
             if pan.moved.0.hypot(pan.moved.1) > slop {
                 pan.kind = self.pan_kind(at, pan.moved, window, cx);
+                if pan.kind == Pan::Paper {
+                    pan.moved.0 += self.take_nudged();
+                }
             }
         }
         let taken = matches!(pan.kind, Pan::Paper | Pan::Foot | Pan::Pills);
@@ -501,8 +508,9 @@ pub(super) fn desk(
     {
         ws.stand_at(Stand::Paper, window, cx);
     }
+    ws.nudge(window, cx);
     let stand = ws.stand(cx);
-    if ws.phone.pan.is_none() {
+    if ws.phone.pan.is_none() && !ws.nudged() {
         let rest = |tween: &mut Tween, to: f32| {
             if tween.to != to {
                 tween.retarget_motion(to, now, motion::STRUCTURAL, theme.reduce_motion);
@@ -569,6 +577,19 @@ pub(super) fn desk(
             canvas(
                 |bounds, window, _| window.insert_hitbox(bounds, HitboxBehavior::Normal),
                 move |_, hitbox, window, _| {
+                    // GPUI offers every finger that comes down as a drag.
+                    let down = entity.clone();
+                    window.on_mouse_event(move |e: &TouchDragEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture && e.phase == TouchPhase::Started {
+                            down.update(cx, |ws, cx| ws.touched_while_nudged(cx));
+                        }
+                    });
+                    let down = entity.clone();
+                    window.on_mouse_event(move |_: &MouseDownEvent, phase, _, cx| {
+                        if phase == DispatchPhase::Capture {
+                            down.update(cx, |ws, cx| ws.touched_while_nudged(cx));
+                        }
+                    });
                     window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                         if phase != DispatchPhase::Capture {
                             return;
@@ -641,6 +662,8 @@ fn paper(
     let p = theme.palette;
     let page = stage::phone_page(ws, window_w, window, cx);
     let aside = x != 0.0;
+    // Aside by itself: a tap on it is the page's own.
+    let nudged = ws.nudged();
     let entity = cx.entity();
     let quiet = stand == Stand::Paper && !aside && !ws.immersive && !ws.phone_writing(window, cx);
     // The finger that began on it is its own until it lifts.
@@ -677,7 +700,9 @@ fn paper(
                     .w(px(surface::HAIRLINE))
                     .bg(p.local_hairline()),
             )
-            .child(
+        })
+        .when(aside && !nudged, |el| {
+            el.child(
                 div()
                     .id("phone-paper-back")
                     .debug_selector(|| "phone-paper-back".into())
