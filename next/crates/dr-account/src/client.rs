@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dr_platform::SecretStore;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::deletion;
 use crate::endpoint::{HostedConfig, HostedOrigin};

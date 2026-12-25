@@ -251,7 +251,7 @@ impl Render for AccessView {
             .gap(px(10.0))
             .py(px(12.0))
             .child(heading(k::TITLE, window, cx))
-            .child(note(t(cx, k::DESC), window, cx));
+            .child(note(t(cx, keys::ai_consent::EXTERNAL_AGENTS), window, cx));
         for client in [Client::Codex, Client::ClaudeCode, Client::Antigravity] {
             let installed: Vec<_> = grants
                 .iter()

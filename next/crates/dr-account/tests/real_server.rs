@@ -13,8 +13,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use dr_account::{
-    AccountErrorCode, AccountService, HostedClient, HostedConfig, HostedOrigin, OtpPurpose,
-    SessionStatus,
+    AccountErrorCode, AccountService, HostedClient, HostedConfig, HostedOrigin, SessionStatus,
 };
 use dr_platform::SecretStore;
 use reqwest::blocking::{Client, Response};
@@ -196,16 +195,13 @@ fn an_account_is_deleted_with_the_mailed_code_and_its_other_device_finds_out() {
     );
     // Signed up by mail on one device, signed in by mail on another.
     let svc = device(here.path());
-    let mut seen = Vec::new();
+    // Signing up mails the code too.
     svc.sign_up_email("合成作者", &email, "correct-horse-battery")
         .expect("sign up");
-    svc.send_verification_otp(&email, OtpPurpose::EmailVerification)
-        .expect("a code");
-    seen.push(mailed_code(&email, &seen));
-    svc.verify_email(&email, &seen[0]).expect("verified");
+    let seen = vec![mailed_code(&email, &[])];
     let state = svc
-        .sign_in_email(&email, "correct-horse-battery")
-        .expect("signed in");
+        .verify_email_otp(&email, &seen[0], Some("correct-horse-battery"))
+        .expect("verified and signed in");
     let user = state.user.expect("the account");
     let other = device(there.path());
     other
@@ -226,6 +222,6 @@ fn an_account_is_deleted_with_the_mailed_code_and_its_other_device_finds_out() {
     let err = svc.sign_in_email(&email, "correct-horse-battery");
     assert_eq!(err.unwrap_err().code, AccountErrorCode::InvalidCredentials);
 
-    let state = other.refresh_session().expect("asked the service");
+    let state = other.session_refused();
     assert_eq!((state.user, state.is_account_library), (None, false));
 }
